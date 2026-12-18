@@ -8,7 +8,7 @@ import { maxTime, millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
 import { EMOTION_VALUES } from '../../constants/emotions'
-import { atWallTime, dateParts, localDate } from './card-dates'
+import { atWallTime, dateParts, LOCAL_SETTERS, localDate } from './card-dates'
 
 /** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
 export interface CardEvent {
@@ -266,6 +266,9 @@ const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
  * `Intl`: `dates.parts(at, { timeZone, calendar })` and `dates.at({ year, month, day, hour, minute }, timeZone)`. A
  * `Date` built from local fields, and each local setter, also asks the host (see `localDate`). All of them only
  * compute, so they give the script no reach outside. The host function of `dates` leaves the global scope.
+ *
+ * `Date.now()`, `new Date()`, and `Date()` read one clock. The check of a recipe moves it to the time of a timer with
+ * `__airiClock`, so a script that keeps `Date.now` in a variable at the top of its module reads the same time.
  */
 const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
   tag,
@@ -291,16 +294,22 @@ const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
     return value === null ? Number.NaN : value
   }
   const numbers = values => values.map(value => String(Number(value)))
+  let shift = 0
+  Object.defineProperty(globalThis, '__airiClock', { value: (ms) => { shift = ms } })
+  const now = () => Real.now() + shift
+  // A function, not a class, because a script can call \`Date()\` without \`new\` for the text of now.
   function LocalDate(...args) {
     if (!new.target)
-      return Real()
+      return new Real(now()).toString()
+    if (args.length === 0)
+      return new Real(now())
     return args.length >= 2 ? new Real(local({ args: numbers(args) })) : new Real(...args)
   }
   LocalDate.prototype = Real.prototype
-  LocalDate.now = Real.now
+  LocalDate.now = now
   LocalDate.parse = Real.parse
   LocalDate.UTC = Real.UTC
-  for (const name of ['setFullYear', 'setMonth', 'setDate', 'setHours', 'setMinutes', 'setSeconds', 'setMilliseconds']) {
+  for (const name of ${JSON.stringify(LOCAL_SETTERS)}) {
     Real.prototype[name] = function (...values) {
       return this.setTime(local({ at: String(this.getTime()), method: name, args: numbers(values) }))
     }
@@ -336,7 +345,7 @@ function installDates(context: QuickJSContext) {
 /**
  * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the elements of
  * the card (see `card-node.ts`), and can export `on(event, data, state)`, which returns an effect, and
- * `actions(data, state)`, which lists what the character can do on it. A module exports one card at its top, or
+ * `actions(data, state, stored)`, which lists what the character can do on it. A module exports one card at its top, or
  * several cards by name in `cards`, as the module of a recipe does. The script keeps nothing between calls: the
  * producer made `data`, and the card writes `state` back to its part.
  *
@@ -496,14 +505,12 @@ export class CardScript {
    */
   atTime<T>(at: number, run: () => T): T {
     const shift = Math.round(at - Date.now())
-    // A function, not a class, because a script can call `Date()` without `new` for the text of now.
-    const set = `globalThis.__realDate ??= Date; { const Real = globalThis.__realDate; const now = () => Real.now() + ${shift}; function Clock(...args) { if (!new.target) return new Real(now()).toString(); return args.length === 0 ? new Real(now()) : new Real(...args) } Clock.prototype = Real.prototype; Clock.now = now; Clock.parse = Real.parse; Clock.UTC = Real.UTC; globalThis.Date = Clock }`
-    this.context.unwrapResult(this.context.evalCode(set, 'clock.js')).dispose()
+    this.context.unwrapResult(this.context.evalCode(`globalThis.__airiClock(${shift})`, 'clock.js')).dispose()
     try {
       return run()
     }
     finally {
-      this.context.unwrapResult(this.context.evalCode('globalThis.Date = globalThis.__realDate', 'clock.js')).dispose()
+      this.context.unwrapResult(this.context.evalCode('globalThis.__airiClock(0)', 'clock.js')).dispose()
     }
   }
 

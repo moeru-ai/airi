@@ -13,7 +13,10 @@ function changes(next: unknown, before: unknown) {
   return next !== undefined && JSON.stringify(next) !== JSON.stringify(before)
 }
 
-/** A card whose events wake each other runs at most this many different events in a check. */
+/**
+ * A card whose events wake each other runs at most this many different events of its elements and its timers in a
+ * check. Each action that `actions` lists runs, because the list is finite and the model sends each one.
+ */
 const MAX_CHECKED_EVENTS = 64
 
 /** The events that the elements of a card send, made up in the shapes that the host sends, so the check can run `on`. */
@@ -149,15 +152,22 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       }
       // The end of a drag or a pinch runs on the state and the storage that its move left, as the hand sends it.
       const moved = new Map<string, { state: unknown, stored: unknown }>()
+      // The events of the elements and the timers that the check ran, and whether it left some unchecked.
+      let checked = 0
+      let unchecked = false
       for (const { event, state: queued, stored: queuedStored, text, action, fromTimer } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
         // An action can share its name with a button and take a value of another shape, so its example runs on its own.
         const key = `${action ? 'action' : fromTimer !== undefined ? 'timer' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
         if (seen.has(key))
           continue
-        if (seen.size === MAX_CHECKED_EVENTS)
-          break
+        if (!action && checked === MAX_CHECKED_EVENTS) {
+          unchecked = true
+          continue
+        }
         seen.add(key)
+        if (!action)
+          checked++
         // Only the end of a gesture reads what its move left. An action can name a phase in its own value.
         const gesture = !action && phase === 'end' ? moved.get(event.name) : undefined
         const state = gesture ? gesture.state : queued
@@ -215,6 +225,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           }
         }
       }
+      if (unchecked)
+        proposalOnly.push(`Card "${card.name}": the check ran ${MAX_CHECKED_EVENTS} events of the elements and the timers and left the rest unchecked. The actions all ran.`)
     }
     return problems
   }, problem => [problem])

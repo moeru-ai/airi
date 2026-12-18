@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
 import type { CardLedger, CardPlace } from '../../../../libs/bubble-cards/card-ledger'
+import type { CardLedgerStore } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
 import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
 import type { CardEventPhase } from './card-node-view'
@@ -18,10 +19,10 @@ import { useDownload } from '../../../../composables/download'
 import { useCardTimerLabels } from '../../../../composables/use-card-timer-labels'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
-import { addQuestion, answerQuestion, applyTimers, shownQuestions, sourceOf, workAlive } from '../../../../libs/bubble-cards/card-ledger'
+import { placeOf, shownQuestions } from '../../../../libs/bubble-cards/card-ledger'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
-import { CardTimerClock } from '../../../../libs/bubble-cards/card-timers'
-import { CardPartRuntime, heldUseOf, livePartOf, timerEvent } from '../../../../libs/bubble-cards/part-runtime'
+import { CardTimerScheduler } from '../../../../libs/bubble-cards/card-timer-scheduler'
+import { CardPartRuntime, heldUseOf, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -77,8 +78,9 @@ function timerWords(timer: CardHeldUse['timer']) {
 }
 
 /**
- * Whether the part takes no events. In the chat, a part takes events until its card ends it, or a newer part of its
- * kind comes, so the owner can play on while the chat goes on. An archived chat takes none.
+ * Whether the part takes no events. In the chat, a part takes events until its card ends it, also when a newer part of
+ * its kind comes, so the owner can play on while the chat goes on. An archived chat takes none, and neither does a part
+ * that sync brought from another device.
  */
 const locked = computed(() => {
   if (context.preview)
@@ -86,7 +88,7 @@ const locked = computed(() => {
   const current = place.value
   if (!current || sessions.sessionMetas[current.sessionId]?.archivedAt !== undefined)
     return true
-  return !livePartOf(sessions.getSessionMessagesIfLoaded(current.sessionId) ?? [], current.messageId, current.partId)
+  return !livePartOf(sessions.getSessionMessagesIfLoaded(current.sessionId) ?? [], current.messageId, current.partId, runtimeStore.runnerId)
 })
 
 /**
@@ -131,24 +133,19 @@ watch(() => node.value.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? '']
 }, { immediate: true })
 
 /**
- * The runtime of a preview and its ledger, which the view keeps. The view changes its ledger with the functions of the
- * ledger of the chat (see `card-ledger.ts`), so its timers, its questions, and its stops follow the rules of the chat.
+ * The runtime of a preview, and its ledger, which the view keeps in memory. A `CardTimerScheduler` runs that ledger, as
+ * one runs the ledger of the chat, so the timers, the questions, and the stops of a preview follow the rules of the
+ * chat: a fire that fails or misses stalls, and a next time waits for the owner.
  */
 const PREVIEW_ID = 'preview'
 const previewPlace = computed<CardPlace>(() => ({ sessionId: PREVIEW_ID, messageId: PREVIEW_ID, partId: PREVIEW_ID, kind: props.part.kind }))
-const previewTimers = new CardTimerClock()
-/** The time that the clock of the view waits for, by the name of each timer. */
-const previewArmed = new Map<string, number>()
 const previewLedger = shallowRef<CardLedger>({ entries: [] })
 const previewEnded = shallowRef(false)
-/** The fires of the timers of the view run one at a time, after the change of the ledger that armed them. */
-let previewFires: Promise<void> = Promise.resolve()
-const preview = context.preview ? createPreviewRuntime() : undefined
+const preview = context.preview ? createPreview() : undefined
 
 function stopPreview() {
-  preview?.dispose()
-  previewTimers.dispose()
-  previewArmed.clear()
+  preview?.runtime.dispose()
+  preview?.scheduler.stop()
   previewLedger.value = { entries: [] }
 }
 onBeforeUnmount(stopPreview)
@@ -157,75 +154,42 @@ watch(() => context.preview, (on) => {
   if (!on)
     stopPreview()
 })
-
-/** Changes the ledger of the view, and arms its clock as the ledger is now. A timer whose fire runs waits for its end. */
-function inPreviewLedger<T>(run: (ledger: CardLedger) => T): T {
-  const ledger = structuredClone(toRaw(previewLedger.value))
-  const result = run(ledger)
-  previewLedger.value = ledger
-  const firing = new Set((ledger.work ?? []).flatMap(work => work.kind === 'fire' && work.from ? [work.from.name] : []))
-  const due = new Map(ledger.entries.flatMap(entry => entry.name !== undefined && !firing.has(entry.name) ? [[entry.name, entry.at] as const] : []))
-  for (const [name, at] of due) {
-    if (previewArmed.get(name) === at)
-      continue
-    previewArmed.set(name, at)
-    previewTimers.arm(name, at, (missed) => {
-      previewArmed.delete(name)
-      previewFires = previewFires.then(() => firePreviewTimer(name, at, missed)).catch(error => console.warn('[cards] A timer of a preview did not fire:', error))
-    })
-  }
-  for (const name of previewArmed.keys()) {
-    if (!due.has(name)) {
-      previewTimers.disarm(name)
-      previewArmed.delete(name)
-    }
-  }
-  return result
-}
-
-/** Fires a timer of the view as a timer in the chat fires, also for a missed time. A fired timer leaves the ledger. */
-async function firePreviewTimer(name: string, at: number, missed: boolean) {
-  const fire = nanoid()
-  const timer = inPreviewLedger((ledger) => {
-    const current = ledger.entries.find(entry => entry.name === name && entry.at === at)
-    if (current)
-      ledger.work = [...(ledger.work ?? []), { id: fire, ...previewPlace.value, kind: 'fire', from: sourceOf(name, current), at, context: PREVIEW_ID }]
-    return current
-  })
-  if (!timer || !preview)
-    return
-  try {
-    const { event, options } = timerEvent(name, timer, missed, fire)
-    await preview.dispatch(event, 'wake', options)
-  }
-  finally {
-    // The card set the timer again when it has another time now. A stop of its chain removed it already.
-    inPreviewLedger((ledger) => {
-      if (!workAlive(ledger, fire))
-        return
-      ledger.work = (ledger.work ?? []).filter(work => work.id !== fire)
-      ledger.entries = ledger.entries.filter(entry => entry.name !== name || entry.at !== at)
-    })
-  }
-}
+if (preview)
+  void preview.scheduler.start()
 
 /** The purpose that the recipe of the card gives a capability now, or undefined when the recipe does not declare it. */
 function purposeOf(kind: string) {
   return recipe.value?.permissions?.find(entry => entry.kind === kind)?.purpose
 }
 
-function createPreviewRuntime() {
+function createPreview() {
   const { ask } = useCardAsk()
+  const ledger: CardLedgerStore = {
+    read: async () => structuredClone(toRaw(previewLedger.value)),
+    // The change runs at once and alone, as one transaction does.
+    transact: async (run) => {
+      const next = structuredClone(toRaw(previewLedger.value))
+      const result = run(next)
+      previewLedger.value = next
+      return { result, ledger: structuredClone(next) }
+    },
+  }
+  /** What a change of the ledger gave, or undefined after the preview stopped. */
+  function unless<T>(result: T | 'stale') {
+    return result === 'stale' ? undefined : result
+  }
   const host: CardPartHost = {
     script: async () => ({ script: props.script, card: props.card }),
     read: () => previewEnded.value ? undefined : { data: props.part.data, state: state.value, text: props.part.text },
     apply: async (change, work) => {
+      const stopped = unless(await schedulerOf().apply(previewPlace.value, change, {}, work))
+      if (!stopped)
+        return undefined
       if (change.ended)
         previewEnded.value = true
-      const stopped = inPreviewLedger(ledger => applyTimers(ledger, previewPlace.value, change, {}, work === undefined || workAlive(ledger, work)))
       if ('state' in change || change.text !== undefined)
         await context.update('state' in change ? change.state : props.part.state, change.text ?? props.part.text)
-      return stopped
+      return { stopped }
     },
     capability: (kind) => {
       const permission = recipe.value?.permissions?.find(entry => entry.kind === kind)
@@ -239,27 +203,16 @@ function createPreviewRuntime() {
     store: async (_script, value) => {
       previewStored.value = { value }
     },
-    hold: async (held, work) => {
+    hold: async (held, work, budget) => {
       const purpose = purposeOf(held.use.kind)
-      if (purpose === undefined)
-        return
-      inPreviewLedger((ledger) => {
-        if (work === undefined || workAlive(ledger, work))
-          addQuestion(ledger, { id: nanoid(), ...previewPlace.value, event: held.event, purpose, module: '', ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
-      })
+      if (purpose !== undefined)
+        await schedulerOf().hold(previewPlace.value, held, work, budget, { purpose, module: '', snapshot: {} })
     },
-    begin: async (kind, event, from, parent) => inPreviewLedger((ledger) => {
-      if (parent !== undefined && !workAlive(ledger, parent))
-        return undefined
-      const id = nanoid()
-      ledger.work = [...(ledger.work ?? []), { id, ...previewPlace.value, kind, event, ...(from ? { from } : {}), context: PREVIEW_ID }]
-      return id
-    }),
+    begin: async (operation, event, from, parent, budget) => unless(await schedulerOf().begin(previewPlace.value, operation, event, from, parent, PREVIEW_ID, budget)),
     end: async (work) => {
-      inPreviewLedger((ledger) => {
-        ledger.work = (ledger.work ?? []).filter(record => record.id !== work)
-      })
+      await schedulerOf().end(work)
     },
+    take: async (budget, call) => unless(await schedulerOf().take(budget, call)) ?? false,
     allowAlways: async (kind) => {
       if (recipe.value)
         await recipes.setPermissionAllowed(recipe.value.id, kind, true)
@@ -275,7 +228,23 @@ function createPreviewRuntime() {
     // A preview has no stage of a character.
     act: () => {},
   }
-  return new CardPartRuntime(host)
+  const runtime = new CardPartRuntime(host)
+  const scheduler = new CardTimerScheduler(ledger, {
+    context: PREVIEW_ID,
+    runtime: () => runtime,
+    firable: () => 'fire',
+    placeOf: async record => placeOf(record),
+    endFire: async (fire, outcome) => {
+      await scheduler.endFire(fire, outcome)
+    },
+    // The view reads the questions from `previewLedger`, which the change wrote already.
+    publish: () => {},
+  })
+  // The host reaches the scheduler through this function, because the scheduler needs the runtime of the host.
+  function schedulerOf() {
+    return scheduler
+  }
+  return { runtime, scheduler }
 }
 
 /** The use that waits for the owner, with the purpose that the recipe gave when the card asked. */
@@ -287,35 +256,14 @@ const held = computed<CardHeldUse | undefined>(() => {
   return place.value ? runtimeStore.held[cardPlaceKey(place.value)] : undefined
 })
 
-/**
- * Answers the question of a preview. The code of a preview is the code that the view shows, so the answer checks the
- * purpose only.
- */
-async function decidePreview(runtime: CardPartRuntime, choice: 'once' | 'always' | 'deny', id: string) {
-  const answer = nanoid()
-  const allows = choice !== 'deny'
-  const question = inPreviewLedger(ledger => answerQuestion(ledger, id, allows, answer, PREVIEW_ID))
-  if (!question)
-    return
-  try {
-    await runtime.decide(question, choice, purposeOf(question.use.kind) === question.purpose, answer)
-  }
-  finally {
-    if (allows) {
-      inPreviewLedger((ledger) => {
-        ledger.work = (ledger.work ?? []).filter(record => record.id !== answer)
-      })
-    }
-  }
-}
-
 /** Answers the question that this view shows, by its id, so a second answer to it decides nothing. */
 async function decide(choice: 'once' | 'always' | 'deny') {
   const id = held.value?.id
   if (id === undefined)
     return
+  // The code of a preview is the code that the view shows, so its answer checks the purpose only.
   if (preview)
-    await decidePreview(preview, choice, id)
+    await preview.scheduler.decide(choice, id, async question => purposeOf(question.use.kind) === question.purpose)
   else if (place.value)
     await runtimeStore.decide(choice, id)
 }
@@ -323,7 +271,7 @@ async function decide(choice: 'once' | 'always' | 'deny') {
 /** Runs one event of the hand in the runtime of the part. */
 function dispatch(event: CardEvent, base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
   if (preview)
-    return preview.dispatch(event, 'hand', { base })
+    return preview.runtime.dispatch(event, 'hand', { base })
   return runtimeStore.dispatch(place.value!, event, 'hand', { base })
 }
 

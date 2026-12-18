@@ -1,4 +1,4 @@
-import { RECIPE_PERMISSION_KINDS } from '@proj-airi/core-agent'
+import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
@@ -78,7 +78,7 @@ const recipeContentEntries = {
   background: v.optional(v.boolean()),
   module: v.optional(v.string()),
   cards: v.optional(recipeCardsSchema),
-  permissions: v.optional(v.array(recipePermissionSchema)),
+  permissions: v.optional(v.pipe(v.array(recipePermissionSchema), v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'))),
 }
 
 const recipeSchema = v.strictObject({

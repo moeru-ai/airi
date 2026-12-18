@@ -1,10 +1,11 @@
 import type { CardFetchRequest } from './script'
 
 /**
- * The ledger of the timers of the cards: the one record of every timer, every question that waits for the owner, and
- * every piece of work that runs for a card. The chat keeps one ledger for each chat space in the database of the
- * profile, and changes it in one transaction for each change. A preview keeps one in its view. Both change it only with
- * the functions of this module, so the chat and a preview follow the same rules.
+ * The ledger of the timers of the cards: the one record of every timer, every question that waits for the owner, every
+ * piece of work that runs for a card, and the calls that a press still allows. The chat keeps one ledger for the
+ * profile in its database, and changes it in one transaction for each change. A preview keeps one in its view. Both
+ * change it only with the functions of this module and with `CardTimerScheduler`, so the chat and a preview follow the
+ * same rules.
  */
 
 /** The effects that call the model or the network. */
@@ -27,6 +28,15 @@ export interface CardPlace {
   kind: string
 }
 
+/**
+ * The calls that a press still allows to the events that follow from it, kept in the ledger under an id. A timer, a
+ * question, and the work of a call name the budget, and each call that one of them takes leaves it in a transaction.
+ */
+export interface CardBudget {
+  id: string
+  allows: CardCall[]
+}
+
 /** A timer that a card set. Its event is `{ name, value }`, with the name of the timer. */
 export interface CardTimer {
   /** When it fires next, in milliseconds since the Unix epoch. */
@@ -45,8 +55,8 @@ export interface CardTimer {
    * sets starts a new one. A stop from outside the chain stops all of its timers, questions, and work.
    */
   chain?: string
-  /** The calls that the press before it still allows. */
-  allows?: CardCall[]
+  /** The budget of the press before it, which its event spends. */
+  budget?: string
 }
 
 /**
@@ -86,11 +96,11 @@ export interface CardSource {
   purpose?: string
 }
 
-/** What a question runs when the owner allows it. */
+/** What a question runs when the owner allows it. A call names the budget that its answer spends. */
 export type CardUse
   = | { kind: 'timers', next: { name: string, timer: CardTimer } }
-    | { kind: 'model', prompt: string, text: string, allows: CardCall[] }
-    | { kind: 'network', request: CardFetchRequest, allows: CardCall[] }
+    | { kind: 'model', prompt: string, text: string, budget?: string }
+    | { kind: 'network', request: CardFetchRequest, budget?: string }
 
 /**
  * A use that waits for the owner. It keeps the purpose and the code that it shows, so an answer runs it only while the
@@ -110,29 +120,49 @@ export interface CardQuestion extends CardPlace, CardPartSnapshot {
   askedAt: number
 }
 
+/** What a piece of work does: the event of a timer that fired, a call that waits for its answer, or an allowed use. */
+export type CardOperation = 'fire' | 'ask' | 'fetch' | 'answer'
+
 /**
- * Work that runs for a part: the event of a timer that fired, a call that waits for its answer, or a use that the owner
- * allowed in a question. The effects of the work set timers only while it is in the ledger. A stop of its chain, the
- * end of its part, or a recipe that turns off removes it, so a late answer sets nothing.
+ * Work that runs for a part. The events of the work set timers only while it is in the ledger. A stop of its chain, the
+ * end of its part, or a recipe that turns off removes it, so a late answer and its refusals set nothing.
  */
 export interface CardWork extends CardPlace {
   id: string
-  kind: 'fire' | 'ask' | 'fetch' | 'answer'
+  operation: CardOperation
   /** The event that the answer of a call comes back as. */
   event?: string
   from?: CardSource
   /** The time of the timer that fired, for `fire`. */
   at?: number
+  /** The budget that the answer of a call spends. */
+  budget?: string
   /** The context that runs it. Work of a context that is gone gets no answer. */
   context: string
+}
+
+/**
+ * A write of a part to its chat that the ledger keeps until the chat stored it. The chat stores the state of a part
+ * after the ledger keeps the timers of the same event, so a start completes a write that a quit cut off.
+ */
+export interface CardPartWrite extends CardPlace {
+  state: unknown
+  text: string
+  ended?: true
+  /** Which write it is, so the end of an older write leaves a newer one. */
+  rev: string
 }
 
 export interface CardLedger {
   /** The turn of the context that runs the timers. A context that starts takes the next turn, and the ledger takes no change of an older one. */
   epoch?: number
+  /** The id of this ledger, which the parts that it runs record (see `ChatSlicesPart.runner`). The first start makes it. */
+  runner?: string
   entries: CardTimerEntry[]
   questions?: CardQuestion[]
   work?: CardWork[]
+  budgets?: Record<string, CardCall[]>
+  parts?: CardPartWrite[]
 }
 
 /** The key of a part in the runtimes, the ledger, and `held`. */
@@ -155,6 +185,11 @@ export function sourceOf(name: string, timer: CardTimer): CardSource {
   return { name, repeats: Boolean(timer.repeats), ...(timer.chain ? { chain: timer.chain } : {}), ...(timer.purpose !== undefined ? { purpose: timer.purpose } : {}) }
 }
 
+/** A piece of work of a part. Every record of work comes from here, so the place of the part keeps its kind. */
+export function newWork(place: CardPlace, operation: CardOperation, fields: Omit<CardWork, keyof CardPlace | 'operation'>): CardWork {
+  return { ...fields, ...placeOf(place), operation }
+}
+
 function inPart(place: CardPlace) {
   const key = cardPlaceKey(place)
   return (record: CardPlace) => cardPlaceKey(record) === key
@@ -169,10 +204,23 @@ export function questionChain(question: CardQuestion) {
 }
 
 /**
+ * The members of the chain `chain` of a part, by name: its timers, and its next times that wait for the owner. A stop
+ * of the chain removes them all, the lists name them before the stop, and the card hears the stop of each.
+ */
+export function chainMembers(ledger: CardLedger, place: CardPlace, chain: string): string[] {
+  const ofPart = inPart(place)
+  const names = [
+    ...ledger.entries.filter(record => ofPart(record) && record.chain === chain).flatMap(record => record.name !== undefined ? [record.name] : []),
+    ...(ledger.questions ?? []).filter(record => ofPart(record) && record.use.kind === 'timers' && questionChain(record) === chain).map(record => record.event),
+  ]
+  return [...new Set(names)]
+}
+
+/**
  * The chain of the timer `name` of a part: the chain of its entry, or else of the work or the question that follows
  * from it, for a timer whose entry left after it fired.
  */
-export function chainOfName(ledger: CardLedger, place: CardPlace, name: string) {
+function chainOfName(ledger: CardLedger, place: CardPlace, name: string) {
   const ofPart = inPart(place)
   const entry = ledger.entries.find(record => ofPart(record) && record.name === name)
   if (entry?.chain)
@@ -190,19 +238,19 @@ export function workAlive(ledger: CardLedger, id: string) {
 }
 
 /**
- * Removes every record of the chain `chain` of a part: its timers, its questions, and its work. It returns the names of
- * the timers that it removed, whose card hears their stop.
+ * Removes every record of the chain `chain` of a part: its timers, its questions, and its work. It returns the members
+ * that it removed (see `chainMembers`), whose card hears their stop.
  */
 export function removeChain(ledger: CardLedger, place: CardPlace, chain: string): string[] {
   const ofPart = inPart(place)
-  const removed = ledger.entries.filter(record => ofPart(record) && record.chain === chain)
-  ledger.entries = ledger.entries.filter(record => !removed.includes(record))
+  const members = chainMembers(ledger, place, chain)
+  ledger.entries = ledger.entries.filter(record => !ofPart(record) || record.chain !== chain)
   ledger.questions = (ledger.questions ?? []).filter(record => !ofPart(record) || questionChain(record) !== chain)
   ledger.work = (ledger.work ?? []).filter(record => !ofPart(record) || record.from?.chain !== chain)
-  return removed.flatMap(record => record.name !== undefined ? [record.name] : [])
+  return members
 }
 
-/** Removes every record of a part, for a part that its card ended. */
+/** Removes every record of a part, for a part that its card ended. A write of the part to its chat stays. */
 export function removePart(ledger: CardLedger, place: CardPlace) {
   const ofPart = inPart(place)
   ledger.entries = ledger.entries.filter(record => !ofPart(record))
@@ -213,11 +261,44 @@ export function removePart(ledger: CardLedger, place: CardPlace) {
 /**
  * A change of the timers of a part. `timers` sets a timer by name, or removes one with null. `stop` marks a removal as
  * the stop of the card, from the chain `from` of the event that stops. `ended` removes every record of the part.
+ * `budget` keeps the calls that the press still allows, for the timers and the calls that name it.
  */
 export interface CardTimersChange {
   timers?: Record<string, CardTimer | null>
   stop?: { from?: string }
   ended?: true
+  budget?: CardBudget
+}
+
+/** Keeps a budget under its id, unless the ledger keeps it already. */
+export function keepBudget(ledger: CardLedger, budget: CardBudget | undefined) {
+  if (budget)
+    (ledger.budgets ??= {})[budget.id] ??= [...budget.allows]
+}
+
+/** Takes one call from a budget. It returns false when the budget does not allow it any more. */
+export function takeCall(ledger: CardLedger, budget: string, call: CardCall) {
+  const allows = ledger.budgets?.[budget]
+  const index = allows?.indexOf(call) ?? -1
+  if (!allows || index < 0)
+    return false
+  allows.splice(index, 1)
+  return true
+}
+
+/** Drops the budgets that no timer, question, or work names any more. */
+export function pruneBudgets(ledger: CardLedger) {
+  if (!ledger.budgets)
+    return
+  const named = new Set<string | undefined>([
+    ...ledger.entries.map(record => record.budget),
+    ...(ledger.work ?? []).map(record => record.budget),
+    ...(ledger.questions ?? []).map(record => record.use.kind === 'timers' ? record.use.next.timer.budget : record.use.budget),
+  ])
+  for (const id of Object.keys(ledger.budgets)) {
+    if (!named.has(id))
+      delete ledger.budgets[id]
+  }
 }
 
 /**
@@ -227,8 +308,8 @@ export interface CardTimersChange {
  *
  * A stop of the card from outside the chain of the stopped timer stops that chain. A stop from the chain itself leaves
  * it on, for example an alarm that stops itself and sets a snooze with the answer of its ask. A timer that the card
- * sets or stops takes the place of a question about a timer of its name. It returns the names of the other timers
- * that a chain stop removed, whose card hears their stop.
+ * sets or stops takes the place of a question about a timer of its name. It returns the other members of the chains
+ * that a stop removed, whose card hears their stop.
  */
 export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTimersChange, snapshot: CardPartSnapshot, sets: boolean): string[] {
   if (change.ended) {
@@ -237,6 +318,8 @@ export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTi
   }
   const ofPart = inPart(place)
   const stopped: string[] = []
+  if (sets)
+    keepBudget(ledger, change.budget)
   for (const [name, timer] of Object.entries(change.timers ?? {})) {
     const key = cardTimerKey({ ...place, name })
     const current = ledger.entries.find(record => cardTimerKey(record) === key)
@@ -252,19 +335,31 @@ export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTi
     }
     ledger.entries = ledger.entries.filter(record => record !== current)
     if (chain && chain !== change.stop?.from)
-      stopped.push(...removeChain(ledger, place, chain))
+      stopped.push(...removeChain(ledger, place, chain).filter(member => member !== name))
   }
   keepSnapshot(ledger, place, snapshot)
-  return stopped
+  return [...new Set(stopped)]
 }
 
 /** Keeps the snapshot of a part on its records. */
-export function keepSnapshot(ledger: CardLedger, place: CardPlace, snapshot: CardPartSnapshot) {
+function keepSnapshot(ledger: CardLedger, place: CardPlace, snapshot: CardPartSnapshot) {
   const ofPart = inPart(place)
   const { data, state, text } = snapshot
   const fields = { ...(data !== undefined ? { data } : {}), ...(state !== undefined ? { state } : {}), ...(text !== undefined ? { text } : {}) }
   ledger.entries = ledger.entries.map(record => ofPart(record) ? { ...record, ...fields } : record)
   ledger.questions = (ledger.questions ?? []).map(record => ofPart(record) ? { ...record, ...fields } : record)
+}
+
+/** Keeps a write of a part to its chat, in place of an older write of the part. */
+export function keepPartWrite(ledger: CardLedger, write: CardPartWrite) {
+  const ofPart = inPart(write)
+  ledger.parts = [...(ledger.parts ?? []).filter(record => !ofPart(record)), write]
+}
+
+/** Drops the write `rev` of a part after the chat stored it. A newer write of the part stays. */
+export function donePartWrite(ledger: CardLedger, place: CardPlace, rev: string) {
+  const ofPart = inPart(place)
+  ledger.parts = (ledger.parts ?? []).filter(record => !ofPart(record) || record.rev !== rev)
 }
 
 /** Keeps a question. A newer question of the same kind and event of a part takes the place of an older one. */
@@ -286,13 +381,15 @@ export function takeQuestion(ledger: CardLedger, id: string) {
 
 /**
  * Takes the question `id` out of the ledger for an answer of the owner. An answer that allows the use starts the work
- * `work` of the use, so a stop of the chain of the question before the use writes drops what it sets. It returns
- * undefined when an answer or a stop took the question already.
+ * `work` of the use, which keeps the budget of the use, so a stop of the chain of the question before the use writes
+ * drops what it sets. It returns undefined when an answer or a stop took the question already.
  */
 export function answerQuestion(ledger: CardLedger, id: string, allows: boolean, work: string, context: string) {
   const question = takeQuestion(ledger, id)
-  if (question && allows)
-    ledger.work = [...(ledger.work ?? []), { id: work, ...placeOf(question), kind: 'answer', event: question.event, ...(question.from ? { from: question.from } : {}), context }]
+  if (question && allows) {
+    const budget = question.use.kind === 'timers' ? question.use.next.timer.budget : question.use.budget
+    ledger.work = [...(ledger.work ?? []), newWork(question, 'answer', { id: work, event: question.event, ...(question.from ? { from: question.from } : {}), ...(budget ? { budget } : {}), context })]
+  }
   return question
 }
 

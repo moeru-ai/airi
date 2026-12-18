@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { CardTimerView } from '../../../stores/chat/card-runtime'
 
+import { errorMessageFrom } from '@moeru/std'
 import { AnimatedHeight, Button } from '@proj-airi/ui'
 import { useNow } from '@vueuse/core'
 import { differenceInMinutes } from 'date-fns'
 import { millisecondsInHour, millisecondsInSecond } from 'date-fns/constants'
-import { useTemplateRef } from 'vue'
+import { ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import { useCardTimerLabels } from '../../../composables/use-card-timer-labels'
 import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../composables/use-list-reorder-motion'
@@ -54,16 +56,47 @@ function markOf(timer: CardTimerView) {
   return new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' }).format(differenceInMinutes(timer.at, now.value, { roundingMethod: 'ceil' }), 'minute')
 }
 
-/** The second line: the recipe, the text of the card, the next time, the last miss, and the conversation. */
+/**
+ * The second line: the recipe, the text of the card, the next time, the last miss, the other timers that a stop of
+ * this one stops, and the conversation.
+ */
 function detailsOf(timer: CardTimerView) {
   const title = sessions.sessionMetas[timer.sessionId]?.title
+  const others = timer.stopsWith?.length ?? 0
   return [
     props.showRecipe ? recipes.recipes.find(recipe => recipe.id === timer.recipeId)?.name : undefined,
     timer.text,
     timerRepeats(timer) && timer.every && !timer.stalled && !timer.asking ? t(`${KEY}.next`, { when: whenOf(timer.at, now.value.getTime()) }) : undefined,
     timer.missed !== undefined && timer.stalled !== 'missed' ? t(`${KEY}.missed`, { when: whenOf(timer.missed, now.value.getTime()) }) : undefined,
+    others && !timer.stalled ? t(`${KEY}.stops-with`, { count: others }, others) : undefined,
     title ? t(`${KEY}.in`, { title }) : undefined,
   ].filter(Boolean).join(' · ')
+}
+
+/** The keys of the timers whose stop runs, so their buttons wait and take no second press. */
+const stopping = ref<string[]>([])
+
+/**
+ * Stops a timer and says what went wrong. The row leaves the list when the stop lands, so a problem shows as a
+ * notification: no window runs the timers, or the card of the timer did not show the stop.
+ */
+async function stop(key: string) {
+  if (stopping.value.includes(key))
+    return
+  stopping.value = [...stopping.value, key]
+  try {
+    const result = await runtime.stopTimer(key)
+    if (result.status === 'not-running')
+      toast.error(t(`${KEY}.stop-not-running`))
+    else if (result.status === 'stopped' && result.card === 'failed')
+      toast.warning(t(`${KEY}.stop-failed`))
+  }
+  catch (error) {
+    toast.error(t(`${KEY}.stop-not-running`), { description: errorMessageFrom(error) })
+  }
+  finally {
+    stopping.value = stopping.value.filter(each => each !== key)
+  }
 }
 
 const box = useTemplateRef<{ $el: HTMLElement }>('box')
@@ -105,7 +138,8 @@ const { holdLeavingItem } = useListReorderMotion({
           size="sm"
           :icon="timer.stalled ? 'i-mingcute:close-line' : 'i-mingcute:stop-circle-line'"
           :label="timer.stalled ? t(`${KEY}.remove`) : t(`${KEY}.stop`)"
-          @click="runtime.stopTimer(timer.key)"
+          :loading="stopping.includes(timer.key)"
+          @click="stop(timer.key)"
         />
       </li>
     </TransitionGroup>

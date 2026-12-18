@@ -56,6 +56,23 @@ export interface RecipeCard {
 export const RECIPE_PERMISSION_KINDS = ['model', 'network', 'files', 'timers'] as const
 
 /**
+ * The capabilities that a list of permissions declares more than once. A recipe gives each capability one purpose, so
+ * the owner allows the purpose that the questions and the settings show. Proposals, imports, and backups refuse a
+ * list with any.
+ *
+ * @example
+ * repeatedPermissionKinds([{ kind: 'timers', purpose: 'Water' }, { kind: 'timers', purpose: 'Review' }])
+ * // => ['timers']
+ */
+export function repeatedPermissionKinds(permissions: readonly { kind: string }[]): string[] {
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const { kind } of permissions)
+    (seen.has(kind) ? repeated : seen).add(kind)
+  return [...repeated]
+}
+
+/**
  * A capability that the code of a recipe uses. The edit page of the recipe lists each one with its purpose. A use asks
  * the owner in the chat, unless the owner allowed it for good.
  */

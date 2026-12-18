@@ -106,7 +106,7 @@ export function atWallTime(wall: CardWallTime, timeZone?: string): number {
 // America/Los_Angeles gives 09:00. Card scripts run local `Date` operations here, in V8.
 // Source: quickjs-emscripten 0.32.0 compared with V8 under `TZ=America/Los_Angeles`.
 // Removal condition: QuickJS converts local fields as V8 does.
-const LOCAL_SETTERS = ['setFullYear', 'setMonth', 'setDate', 'setHours', 'setMinutes', 'setSeconds', 'setMilliseconds'] as const
+export const LOCAL_SETTERS = ['setFullYear', 'setMonth', 'setDate', 'setHours', 'setMinutes', 'setSeconds', 'setMilliseconds'] as const
 
 /**
  * Runs a local `Date` operation of a card script in V8, with the arguments that the script gave: `new Date(...args)`

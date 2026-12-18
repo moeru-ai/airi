@@ -15,6 +15,11 @@ export const syncedRoles = {
    * the answers of the owner, and the writes of the timers reach the one runtime and the one index.
    */
   cardTimers: 'card-timers',
+  /**
+   * The context is the leader of the windows. Each heartbeat carries the roles, so every context reads the leader here
+   * again after it timed the leader out, for example after a sleep. The leader id of the coordination stays empty then.
+   */
+  leader: 'leader',
 } as const
 
 /** Shares the installed runtime without importing its transport and election implementation. */

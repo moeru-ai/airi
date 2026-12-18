@@ -5,7 +5,7 @@ import type { InferOutput } from 'valibot'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS } from '@proj-airi/core-agent'
+import { MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
 import { isEqual } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
@@ -515,6 +515,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const unexplained = permissions.filter(permission => !permission.purpose).map(permission => permission.kind)
         if (unexplained.length)
           return approvalProblems([`Recipe not saved: permissions gives no purpose for ${unexplained.join(', ')}. Give one sentence for each.`])
+        const repeated = repeatedPermissionKinds(permissions)
+        if (repeated.length)
+          return approvalProblems([`Recipe not saved: permissions lists ${repeated.join(', ')} more than once. Give each capability once, with one purpose.`])
         const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind))
         const toolProblems = await problemsOfRecipeTools(module)
         // The rules of the card language come with the problems of cards, so the model can fix a card without guessing.

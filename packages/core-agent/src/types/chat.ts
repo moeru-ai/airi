@@ -90,6 +90,11 @@ export interface ChatSlicesPart {
   text: string
   /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
   ended?: true
+  /**
+   * The ledger of the cards that runs the part: one profile on one device. Sync can bring the part to another device,
+   * which shows it and runs nothing, because its timers and its work stay in the ledger that runs it.
+   */
+  runner?: string
   /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
 }

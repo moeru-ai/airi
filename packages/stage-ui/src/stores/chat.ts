@@ -826,6 +826,11 @@ export const useChatStore = defineStore('chat', () => {
       ...usable.some(recipe => recipe.module && recipe.cards?.length)
         ? await createTimerTools({
             timers: () => ownRecipe === undefined ? cardRuntime.timers : cardRuntime.timers.filter(timer => timer.recipeId === ownRecipe),
+            state: () => {
+              if (cardRuntime.timersProblem)
+                return { problem: cardRuntime.timersProblem }
+              return cardRuntime.timersReady ? 'ready' : 'loading'
+            },
             stop: key => cardRuntime.stopTimer(key, ownRecipe),
             recipeName: id => recipes.recipes.find(recipe => recipe.id === id)?.name,
             conversation: id => chatSession.sessionMetas[id]?.title,
@@ -1528,7 +1533,13 @@ export const useChatStore = defineStore('chat', () => {
       createMinecraftContext,
     ],
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
-    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent, [SHOW_PART_TOOL_NAME]: showPartContent, [LIST_TIMERS_TOOL_NAME]: listTimersContent },
+    toolContents: {
+      [DRAW_CARD_TOOL_NAME]: drawCardContent,
+      [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent,
+      // A part of a recipe records the ledger of this device, which runs it. Another device that sync brings it to shows it.
+      [SHOW_PART_TOOL_NAME]: { ...showPartContent, contentOf: (args, result) => showPartContent.contentOf(args, result).map(part => part.type === 'part' && cardRuntime.runnerId ? { ...part, runner: cardRuntime.runnerId } : part) },
+      [LIST_TIMERS_TOOL_NAME]: listTimersContent,
+    },
     createId: nanoid,
     unwrapMessage: message => toRaw(message),
     onStateChange: syncRuntimeState,

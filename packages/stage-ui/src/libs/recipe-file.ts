@@ -1,6 +1,6 @@
 import type { RecipeFields } from '../stores/recipes'
 
-import { RECIPE_PERMISSION_KINDS } from '@proj-airi/core-agent'
+import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 
 import * as v from 'valibot'
 
@@ -26,7 +26,10 @@ const recipeFileSchema = v.object({
     background: v.optional(v.boolean()),
     module: v.optional(v.string()),
     cards: v.optional(recipeCardsSchema),
-    permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(RECIPE_PERMISSION_KINDS), purpose: v.pipe(v.string(), v.trim(), v.minLength(1)) }))),
+    permissions: v.optional(v.pipe(
+      v.array(v.strictObject({ kind: v.picklist(RECIPE_PERMISSION_KINDS), purpose: v.pipe(v.string(), v.trim(), v.minLength(1)) })),
+      v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'),
+    )),
   }),
 })
 

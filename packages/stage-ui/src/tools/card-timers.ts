@@ -37,7 +37,7 @@ interface ListedTimer {
   due?: string
   missed?: string
   stalled?: CardTimerStall
-  /** The timer fired, and the next time that its card asked for waits for the owner to allow it on the card. */
+  /** The next time that its card asked for waits for the owner to allow it on the card. */
   waiting?: { name: string, at: string, every?: string }
   /** The other timers of its chain, which a stop of it stops too. */
   stopsWith?: string[]
@@ -47,8 +47,11 @@ interface ListedTimer {
 /**
  * What the list tool returns. The model reads it as JSON.
  * - `shown`: the reply shows the card of the timers, which `part` names, and `timers` lists them.
+ * - `problems`: no context read the timers yet, or they did not start, so the list does not say which timers there are.
  */
-interface ListTimersResult { status: 'shown', part: string, timers: ListedTimer[] }
+type ListTimersResult
+  = | { status: 'shown', part: string, timers: ListedTimer[] }
+    | { status: 'problems', problems: string[] }
 
 /**
  * What the stop tool returns.
@@ -102,6 +105,8 @@ export const listTimersContent: ToolContent = { kind: 'part', contentOf: timersP
  */
 export async function createTimerTools(options: {
   timers: () => readonly CardTimerView[]
+  /** Whether a context read the timers: `ready`, `loading`, or why they did not start. */
+  state: () => 'ready' | 'loading' | { problem: string }
   stop: (key: string) => Promise<CardTimerStop>
   recipeName: (recipeId: string) => string | undefined
   conversation: (sessionId: string) => string | undefined
@@ -132,12 +137,17 @@ export async function createTimerTools(options: {
       name: LIST_TIMERS_TOOL_NAME,
       description: [
         'Lists the timers that the cards of recipes set. The owner sees them as a card in your reply and can stop each one there. Use it when the owner asks about reminders or timers.',
-        'A timer with `waiting` fired, and the next time that its card asked for waits for the owner to allow it on the card.',
+        'A timer with `waiting` waits for the owner to allow it on the card, and `stopsWith` names the other timers that a stop of it stops.',
         'A timer belongs to its card, and the card sets its next time. To change when a timer comes, send its card an event with',
         `${CARD_EVENT_TOOL_NAME} when this conversation shows the card. Otherwise tell the owner to change it on the card.`,
       ].join(' '),
       parameters: await toJsonSchema(listTimersParameters),
       execute: async () => {
+        const state = options.state()
+        if (state === 'loading')
+          return JSON.stringify({ status: 'problems', problems: ['No window read the timers yet. Try again soon.'] } satisfies ListTimersResult)
+        if (state !== 'ready')
+          return JSON.stringify({ status: 'problems', problems: [`The timers of the cards did not start: ${state.problem}`] } satisfies ListTimersResult)
         const timers = [...options.timers()].sort((a, b) => a.at - b.at).map(listed)
         return JSON.stringify({ status: 'shown', part: nanoid(), timers } satisfies ListTimersResult)
       },

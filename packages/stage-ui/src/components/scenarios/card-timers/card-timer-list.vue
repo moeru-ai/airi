@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { CardTimerView } from '../../../stores/chat/card-runtime'
 
-import { AnimatedHeight, Skeleton } from '@proj-airi/ui'
+import { Alert, AnimatedHeight, Button, Skeleton } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardTimerRows from './card-timer-rows.vue'
@@ -30,9 +30,22 @@ const props = withDefaults(defineProps<{
 const KEY = 'stage.chat.timers'
 
 const { t } = useI18n()
-// Until a context reads the timers after a start, the list holds one row of skeleton in place of "no timers".
-const { timersReady } = storeToRefs(useCardRuntimeStore())
+// Until a context reads the timers after a start, the list holds one row of skeleton in place of "no timers". A start
+// that fails shows its reason with a retry in place of the skeleton.
+const runtime = useCardRuntimeStore()
+const { timersReady, timersProblem } = storeToRefs(runtime)
 const reducedMotion = usePreferredReducedMotion()
+const retrying = ref(false)
+
+async function retry() {
+  retrying.value = true
+  try {
+    await runtime.retryTimers()
+  }
+  finally {
+    retrying.value = false
+  }
+}
 
 const groups = computed(() => {
   const sorted = [...props.timers].sort((a, b) => a.at - b.at)
@@ -64,8 +77,16 @@ const { holdLeavingItem } = useListReorderMotion({
         :class="['relative flex flex-col', props.onCard ? 'gap-3.5' : 'gap-3']"
         @before-leave="holdLeavingItem"
       >
+        <Alert v-if="timersProblem" key="failed" tone="danger" :title="t(`${KEY}.failed`)">
+          {{ timersProblem }}
+          <template #actions>
+            <Button size="sm" variant="secondary" :loading="retrying" @click="retry">
+              {{ t(`${KEY}.retry`) }}
+            </Button>
+          </template>
+        </Alert>
         <Skeleton
-          v-if="props.timers.length === 0 && !timersReady"
+          v-else-if="props.timers.length === 0 && !timersReady"
           key="loading"
           :animation="reducedMotion === 'reduce' ? 'none' : 'pulse'"
           :class="['w-full', props.onCard ? 'h-9 rounded-md' : 'h-13 rounded-lg']"
