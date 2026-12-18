@@ -53,6 +53,7 @@ const {
   allAudioTranscriptionProvidersMetadata,
   allVisionProvidersMetadata,
 } = storeToRefs(providersStore)
+// A quiet state shows nothing. Only a provider that is known not to sync gets a mark.
 const { replicaSyncState } = storeToRefs(providerConfigStore)
 
 const allArtistryProvidersMetadata = computed<ProviderSourceCard[]>((): ProviderSourceCard[] => {
@@ -296,7 +297,7 @@ const providerBlocks = computed(() => {
           :icon-image="provider.iconImage"
           :to="providerSettingsRouteOf(provider)"
           :configured="provider.configured"
-          :sync-state="replicaSyncState[provider.id]"
+          :sync-state="replicaSyncState[provider.id] === 'not-uploaded' ? 'not-uploaded' : undefined"
           :pricing="provider.pricing"
           :deployment="provider.deployment"
           :beginner-recommended="provider.beginnerRecommended"

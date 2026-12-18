@@ -17,10 +17,22 @@ const props = defineProps<{
   beginnerRecommended?: boolean
 }>()
 
-/** A quiet state shows nothing. Only a provider that is known not to sync gets a mark. */
-const syncIcon = computed(() => props.syncState === 'not-uploaded'
-  ? { className: 'i-solar:cloud-cross-outline', labelKey: 'settings.pages.providers.sync.not-uploaded' }
-  : undefined)
+const syncIcons = {
+  'synced': {
+    className: 'i-solar:cloud-check-outline',
+    labelKey: 'settings.pages.providers.sync.synced',
+  },
+  'pending': {
+    className: 'i-solar:cloud-upload-outline',
+    labelKey: 'settings.pages.providers.sync.pending',
+  },
+  'not-uploaded': {
+    className: 'i-solar:cloud-cross-outline',
+    labelKey: 'settings.pages.providers.sync.not-uploaded',
+  },
+} as const
+
+const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : undefined)
 </script>
 
 <template>
