@@ -104,9 +104,10 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /**
-   * Changes what a recipe does. Its source, switch, and approval stay.
+   * Changes what a recipe does with the fields that the owner changed. A field that `fields` leaves out keeps its stored
+   * value. The source, the switch, and the approval stay.
    */
-  async function update(id: string, fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) {
+  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>) {
     await change(id, fields)
   }
 
@@ -125,10 +126,10 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /**
    * Approves a recipe that waits, and turns it on. A change of an approved recipe moves into that recipe. See
-   * `recipesRepo.accept`. With `shown`, a record whose content differs from what its card showed stays, and the result
+   * `recipesRepo.accept`. `shown` is what the owner saw. A record whose content differs from it stays, and the result
    * says `stale`. Every window and conversation that waits on the recipe hears the decision.
    */
-  async function accept(id: string, shown?: RecipeContent): Promise<RecipeAcceptResult> {
+  async function accept(id: string, shown: RecipeContent): Promise<RecipeAcceptResult> {
     const result = await recipesRepo.accept(id, shown, Date.now())
     const target = recipes.value.find(recipe => recipe.id === id)?.replaces
     await publish(target ? [id, target] : [id])

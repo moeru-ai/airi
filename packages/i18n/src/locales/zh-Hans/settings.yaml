@@ -1285,6 +1285,8 @@ pages:
           keep: '{name}沿用聊天审批'
         new_version_note: 这是待批准的新版本。批准后将替换当前配方。
         approve_unsaved: 先保存或放弃修改，再批准。
+        approve_stale: 「{name}」在批准生效前又有了改动。请先查看新版本，再批准。
+        edit_conflict: 编辑期间，你改过的部分在别处也被修改了。保存后使用你的内容。
         remove_confirm: 再点一次删除
         deleted: '已删除「{name}」。'
         discard: 放弃修改
@@ -1294,7 +1296,7 @@ pages:
         timers:
           title: 定时器
           button: 定时器 | 定时器 {count} | 定时器 {count}
-          description: 应用关闭或设备休眠时，晚了一分钟以上的定时器记为错过，不会补发。
+          description: 定时器只在应用打开、设备唤醒时触发。到点时如果应用已关闭或设备在休眠，这一次会标为「已错过」，之后不再补发。
           always:
             title: 重复定时器授权
             description: 开启后，这个配方的卡片设置重复定时器时不再询问。

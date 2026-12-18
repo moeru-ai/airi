@@ -343,11 +343,60 @@ function installDates(context: QuickJSContext) {
 }
 
 /**
+ * Evaluates a module in `context` and gives its exports. The clock of the script reads `clockShiftMs` ahead from the
+ * start of the module. A module without top-level await settles at once, and its jobs run here.
+ *
+ * @throws {Error} When the module does not evaluate.
+ */
+function evaluateModule(runtime: QuickJSRuntime, context: QuickJSContext, source: string, name: string, clockShiftMs = 0): QuickJSHandle {
+  installDates(context)
+  context.unwrapResult(context.evalCode(PRELUDE, 'prelude.js')).dispose()
+  if (clockShiftMs)
+    context.unwrapResult(context.evalCode(`globalThis.__airiClock(${clockShiftMs})`, 'clock.js')).dispose()
+  const evaluated = context.unwrapResult(context.evalCode(source, name, { type: 'module' }))
+  runtime.executePendingJobs()
+  const state = context.getPromiseState(evaluated)
+  if (state.type === 'rejected') {
+    // The runtime refuses to dispose while a handle lives, so the error goes before the throw.
+    const reason = state.error.consume(error => context.dump(error))
+    evaluated.dispose()
+    throw new Error(`The card script ${name} failed to load: ${reason?.message ?? String(reason)}`)
+  }
+  if (state.type === 'pending') {
+    evaluated.dispose()
+    throw new Error(`The card script ${name} did not finish loading.`)
+  }
+  // A settled promise gives its value as a new handle, so the promise itself goes. A module that is no promise is its own
+  // exports.
+  if (!state.notAPromise)
+    evaluated.dispose()
+  return state.value
+}
+
+/** Walks the keys of a path from `exports` and reads the value there with `use`. A step on no object reads undefined. */
+function at<T>(context: QuickJSContext, exports: QuickJSHandle, path: readonly string[], use: (handle: QuickJSHandle) => T): T {
+  // `context.undefined` is static, so disposing it does nothing.
+  let handle: QuickJSHandle = exports.dup()
+  try {
+    for (const key of path) {
+      const next: QuickJSHandle = context.typeof(handle) === 'object' ? context.getProp(handle, key) : context.undefined
+      handle.dispose()
+      handle = next
+    }
+    return use(handle)
+  }
+  finally {
+    handle.dispose()
+  }
+}
+
+/**
  * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the elements of
  * the card (see `card-node.ts`), and can export `on(event, data, state)`, which returns an effect, and
  * `actions(data, state, stored)`, which lists what the character can do on it. A module exports one card at its top, or
  * several cards by name in `cards`, as the module of a recipe does. The script keeps nothing between calls: the
- * producer made `data`, and the card writes `state` back to its part.
+ * producer made `data`, the card writes `state` back to its part, and the recipe keeps `stored`. Each call evaluates the
+ * module again in a new context, so a variable at the top of the module starts again on every call.
  *
  * The runtime reaches nothing outside it. Its one host function computes dates for `dates` and reads no data. A host
  * function that reached outside would be a permission that the owner grants.
@@ -357,9 +406,15 @@ function installDates(context: QuickJSContext) {
 export class CardScript {
   private constructor(
     private readonly runtime: QuickJSRuntime,
+    /** The context of the first evaluation. It answers the reads of exported values and runs no function. */
     private readonly context: QuickJSContext,
     private readonly exports: QuickJSHandle,
+    private readonly source: string,
+    private readonly name: string,
   ) {}
+
+  /** How far ahead of the real time the clock of the calls reads, while `atTime` runs. */
+  private clockShiftMs = 0
 
   /**
    * Evaluates the module source of a card script.
@@ -373,27 +428,7 @@ export class CardScript {
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     const context = runtime.newContext()
     try {
-      installDates(context)
-      context.unwrapResult(context.evalCode(PRELUDE, 'prelude.js')).dispose()
-      const evaluated = context.unwrapResult(context.evalCode(source, name, { type: 'module' }))
-      // A module without top-level await settles at once. Its jobs run here, so its exports are ready.
-      runtime.executePendingJobs()
-      const state = context.getPromiseState(evaluated)
-      if (state.type === 'rejected') {
-        // The runtime refuses to dispose while a handle lives, so the error goes before the throw.
-        const reason = state.error.consume(error => context.dump(error))
-        evaluated.dispose()
-        throw new Error(`The card script ${name} failed to load: ${reason?.message ?? String(reason)}`)
-      }
-      if (state.type === 'pending') {
-        evaluated.dispose()
-        throw new Error(`The card script ${name} did not finish loading.`)
-      }
-      // A settled promise gives its value as a new handle, so the promise itself goes. A module that is no promise is
-      // its own exports.
-      if (!state.notAPromise)
-        evaluated.dispose()
-      const exports = state.value
+      const exports = evaluateModule(runtime, context, source, name)
       const hasView = context.getProp(exports, 'view').consume(view => context.typeof(view)) === 'function'
       const hasCards = context.getProp(exports, 'cards').consume(cards => context.typeof(cards)) === 'object'
       const hasTools = context.getProp(exports, 'tools').consume(tools => context.typeof(tools)) === 'object'
@@ -401,7 +436,7 @@ export class CardScript {
         exports.dispose()
         throw new Error(`The module ${name} exports no view function, no cards, and no tools.`)
       }
-      return new CardScript(runtime, context, exports)
+      return new CardScript(runtime, context, exports, source, name)
     }
     catch (error) {
       context.dispose()
@@ -440,21 +475,9 @@ export class CardScript {
     return this.at(path, handle => this.context.typeof(handle))
   }
 
-  /** Walks the keys of a path from the exports and reads the value there with `use`. A step on no object reads undefined. */
+  /** Reads the value at a path from the exports of the first evaluation with `use`. */
   private at<T>(path: readonly string[], use: (handle: QuickJSHandle) => T): T {
-    // `context.undefined` is static, so disposing it does nothing.
-    let handle: QuickJSHandle = this.exports.dup()
-    try {
-      for (const key of path) {
-        const next: QuickJSHandle = this.context.typeof(handle) === 'object' ? this.context.getProp(handle, key) : this.context.undefined
-        handle.dispose()
-        handle = next
-      }
-      return use(handle)
-    }
-    finally {
-      handle.dispose()
-    }
+    return at(this.context, this.exports, path, use)
   }
 
   /** The names under an export that is an object, for example the tools of a module. */
@@ -504,13 +527,12 @@ export class CardScript {
    * computes its next time from `Date.now()` sets it again only then. The clock goes back after `run`.
    */
   atTime<T>(at: number, run: () => T): T {
-    const shift = Math.round(at - Date.now())
-    this.context.unwrapResult(this.context.evalCode(`globalThis.__airiClock(${shift})`, 'clock.js')).dispose()
+    this.clockShiftMs = Math.round(at - Date.now())
     try {
       return run()
     }
     finally {
-      this.context.unwrapResult(this.context.evalCode('globalThis.__airiClock(0)', 'clock.js')).dispose()
+      this.clockShiftMs = 0
     }
   }
 
@@ -605,35 +627,51 @@ export class CardScript {
     }
   }
 
-  /** Calls an export with JSON arguments, within the time budget of a call. */
+  /**
+   * Calls an export with JSON arguments, within the time budget of a call. The call runs in a new context with a new
+   * evaluation of the module, which goes when the call ends.
+   */
   private invoke(path: readonly string[], args: unknown[]): CallOutcome {
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
-    return this.at<CallOutcome>(path, (fn) => {
-      if (this.context.typeof(fn) !== 'function')
-        return { missing: true }
-      const parse = this.context.getProp(this.context.global, 'JSON').consume(json => this.context.getProp(json, 'parse'))
-      const handles: QuickJSHandle[] = []
-      try {
-        // The arguments cross as JSON text, and the script parses them into its own values.
-        for (const arg of args) {
-          const parsed = this.context.newString(JSON.stringify(arg ?? null)).consume(text => this.context.callFunction(parse, this.context.undefined, text))
-          if (parsed.error) {
-            parsed.error.dispose()
-            return { error: 'an argument did not cross into the script' }
+    const context = this.runtime.newContext()
+    let exports: QuickJSHandle | undefined
+    try {
+      exports = evaluateModule(this.runtime, context, this.source, this.name, this.clockShiftMs)
+      return at<CallOutcome>(context, exports, path, (fn) => {
+        if (context.typeof(fn) !== 'function')
+          return { missing: true }
+        const parse = context.getProp(context.global, 'JSON').consume(json => context.getProp(json, 'parse'))
+        const handles: QuickJSHandle[] = []
+        try {
+          // The arguments cross as JSON text, and the script parses them into its own values.
+          for (const arg of args) {
+            const parsed = context.newString(JSON.stringify(arg ?? null)).consume(text => context.callFunction(parse, context.undefined, text))
+            if (parsed.error) {
+              parsed.error.dispose()
+              return { error: 'an argument did not cross into the script' }
+            }
+            handles.push(parsed.value)
           }
-          handles.push(parsed.value)
+          const result = context.callFunction(fn, context.undefined, ...handles)
+          if (result.error) {
+            const error = result.error.consume(value => context.dump(value))
+            return { error: typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error) }
+          }
+          return { value: result.value.consume(value => context.dump(value)) }
         }
-        const result = this.context.callFunction(fn, this.context.undefined, ...handles)
-        if (result.error) {
-          const error = result.error.consume(value => this.context.dump(value))
-          return { error: typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error) }
+        finally {
+          handles.forEach(handle => handle.dispose())
+          parse.dispose()
         }
-        return { value: result.value.consume(value => this.context.dump(value)) }
-      }
-      finally {
-        handles.forEach(handle => handle.dispose())
-        parse.dispose()
-      }
-    })
+      })
+    }
+    catch (error) {
+      // The module evaluated once at load, so a failure here is the time budget or the memory limit of this call.
+      return { error: errorMessageFrom(error) ?? 'The module did not evaluate.' }
+    }
+    finally {
+      exports?.dispose()
+      context.dispose()
+    }
   }
 }

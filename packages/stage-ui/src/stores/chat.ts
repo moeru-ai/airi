@@ -817,10 +817,7 @@ export const useChatStore = defineStore('chat', () => {
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
-      ...await createRecipeTools(usable, async (recipe, script) => {
-        const userId = chatSession.index?.userId
-        return userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null
-      }),
+      ...await createRecipeTools(usable, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
       // that runs the timers checks the recipe of a stop again.
       ...usable.some(recipe => recipe.module && recipe.cards?.length)

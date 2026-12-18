@@ -2,11 +2,14 @@
 import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
+import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import RecipeEditor from '../components/recipe-editor.vue'
 
@@ -38,8 +41,13 @@ async function approve() {
   const current = recipe.value
   if (!current)
     return
-  await recipesStore.accept(current.id)
-  if (current.replaces)
+  // The button works only while the form shows the stored record, so the record at the click is what the owner saw.
+  const result = await recipesStore.accept(current.id, cloneDeep(recipeContentOf(current)))
+  if (result === 'stale') {
+    toast.error(t(`${KEY}.approve_stale`, { name: current.name }))
+    return
+  }
+  if (result === 'accepted' && current.replaces)
     void router.replace(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}`)
 }
 
@@ -55,8 +63,8 @@ async function reject() {
   void router.replace(current.replaces ? `/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}` : '/settings/modules/memory-long-term-recipes')
 }
 
-/** Saves the edits. The page stays, so the owner can go on with the recipe. */
-async function save(fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) {
+/** Saves the fields that the owner changed. The page stays, so the owner can go on with the recipe. */
+async function save(fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>) {
   await recipesStore.update(recipeId.value, fields)
   trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
 }
@@ -69,7 +77,7 @@ async function save(fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) {
     :type="recipe.decision ? 'decision' : 'instructions'"
     :recipe="recipe"
     :targets="decisionTargets"
-    @save="save"
+    @change="save"
     @approve="approve"
     @reject="reject"
   />

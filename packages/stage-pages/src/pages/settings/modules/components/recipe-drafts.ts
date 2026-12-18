@@ -33,7 +33,16 @@ export interface AnswerRow {
 }
 
 /**
+ * An unsaved form and the form of the stored recipe when the edits began. Save writes only the fields that differ from
+ * `start`, so a field that changed in storage meanwhile keeps that change.
+ */
+export interface RecipeDraft {
+  form: RecipeForm
+  start: RecipeForm
+}
+
+/**
  * The unsaved forms of the recipe edit pages, by recipe. Leaving the page keeps the form, so the next visit shows the
  * same edits. Save and Discard drop it. The forms live in this window only, and a reload drops them.
  */
-export const recipeDrafts = new Map<string, RecipeForm>()
+export const recipeDrafts = new Map<string, RecipeDraft>()

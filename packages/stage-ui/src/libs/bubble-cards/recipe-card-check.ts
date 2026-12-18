@@ -3,6 +3,7 @@ import type { CardAction, CardEvent, CardScript, CardStorageDeclaration } from '
 
 import { errorMessageFrom } from '@moeru/std'
 
+import { recipeToolName, recipeToolPrefix, TOOL_NAME_MAX } from '../../tools/recipe-tools'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
 import { readCardNode } from './card-node'
@@ -252,7 +253,15 @@ export async function problemsOfRecipeTools(module: string | undefined): Promise
     return []
   return withModule(module, (script) => {
     const problems: string[] = []
+    // The chat names a tool from the id of its recipe, so a prefix of the longest form stands for every recipe.
+    const prefix = recipeToolPrefix('recipe:00000000')
+    const named = new Map<string, string>()
     for (const name of script.keys(['tools'])) {
+      const toolName = recipeToolName(prefix, name).slice(prefix.length + 1)
+      const other = named.get(toolName)
+      if (other !== undefined)
+        problems.push(`Tools "${other}" and "${name}" both become the tool name "${toolName}". Give them names that differ in letters, digits, or "_", within the first ${TOOL_NAME_MAX - prefix.length - 1} characters.`)
+      named.set(toolName, name)
       if (typeof script.read(['tools', name, 'description']) !== 'string')
         problems.push(`Tool "${name}" needs a description: a string that says what it computes.`)
       if (script.typeOf(['tools', name, 'run']) !== 'function')

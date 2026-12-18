@@ -72,11 +72,11 @@ chat:
     stop: Stop
     remove: Remove
     waiting: Waiting for approval
-    stops-with: 'Also stops 1 other timer | Also stops {count} other timers'
+    stops-with: 'A stop also stops 1 other timer | A stop also stops {count} other timers'
     failed: The timers did not start
     retry: Retry
-    stop-failed: The timer stopped, but its card did not show it
-    stop-not-running: No window runs the timers right now. Try again soon.
+    stop-failed: The timer stopped. Its card did not update.
+    stop-not-running: The timers are not available right now. Try again soon.
     when:
       yesterday: Yesterday {time}
       today: Today {time}

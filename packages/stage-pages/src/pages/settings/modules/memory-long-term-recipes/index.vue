@@ -7,6 +7,7 @@ import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/sta
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
+import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
@@ -16,6 +17,7 @@ import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { Button, Checkbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
 import { useElementSize, useFileDialog, usePreferredReducedMotion, useWindowSize } from '@vueuse/core'
+import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -187,6 +189,8 @@ function addRecipe(type: RecipeType) {
 const approvingId = ref<string>()
 
 async function approve(recipe: Recipe, event: MouseEvent) {
+  // The approval holds for the version on the row at the click. Another version that comes during the motion stays.
+  const shown = cloneDeep(recipeContentOf(recipe))
   const button = event.currentTarget as HTMLElement
   if (reducedMotion.value !== 'reduce') {
     button.style.width = `${button.offsetWidth}px`
@@ -194,8 +198,10 @@ async function approve(recipe: Recipe, event: MouseEvent) {
     approvingId.value = recipe.id
     await new Promise(resolve => setTimeout(resolve, TRANSITION_VERTICAL_DURATION))
   }
-  await recipesStore.accept(recipe.id)
+  const result = await recipesStore.accept(recipe.id, shown)
   approvingId.value = undefined
+  if (result === 'stale')
+    toast.error(t(`${KEY}.approve_stale`, { name: recipe.name }))
 }
 
 // The first press on Delete arms it as the confirmation, and a second press deletes. A mouse that leaves the button

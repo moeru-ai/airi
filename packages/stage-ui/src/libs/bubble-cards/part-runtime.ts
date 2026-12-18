@@ -78,6 +78,15 @@ export interface CardHeld {
   use: CardUse
 }
 
+/** What a step on the storage of a recipe gives back, and the new value to keep, if it changed the storage. */
+export interface StoredStep<T> {
+  result: T
+  store?: { value: unknown }
+}
+
+/** How the storage step of an event ended: the event runs on with its effects, or it ends here. */
+type RunStep = { effects: CardEffects, stored: unknown } | { handedOver: true } | { problem: string } | { press: ('send' | 'open' | 'save')[] }
+
 /** What the runtime of a part reaches outside it. The chat and a preview each give their own. */
 export interface CardPartHost {
   /** The script of the part. Undefined when its card is gone, for example after the recipe was turned off. */
@@ -96,10 +105,12 @@ export interface CardPartHost {
   capability: (kind: CardHeldKind | 'files') => CardCapability
   /** The purpose that the recipe gives for a capability now. */
   purpose: (kind: CardHeldKind) => string
-  /** The storage of the recipe as `script` reads it, or `null` for a module that declares none. */
-  stored: (script: CardScript) => Promise<unknown>
-  /** Keeps a new storage of the recipe with the version that `script` declares. */
-  store: (script: CardScript, value: unknown) => Promise<void>
+  /**
+   * Runs `use` with the storage of the recipe as `script` reads it, or `null` for a module that declares none. The value
+   * in `store` is kept with the version that `script` declares. The parts of a recipe share its storage, so no other
+   * event of the recipe reads it between the read and the write.
+   */
+  withStored: <T>(script: CardScript, use: (stored: unknown) => StoredStep<T>) => Promise<T>
   /** Keeps a use that waits for the owner, with the budget that it names. An event of work that left the ledger keeps none. */
   hold: (held: CardHeld, work: string | undefined, budget: CardBudget | undefined) => Promise<void>
   /** The owner allows the capability always, in the answer to a question. */
@@ -131,6 +142,11 @@ export interface CardHandEffects {
   send?: string
   open?: { name: string, accept?: string }
   save?: { fileName?: string, text: string, type?: string, name?: string }
+  /**
+   * What the press left for the event of a saved file, which the view sends after the owner saves it. The event spends
+   * it, so a file adds no press.
+   */
+  receipt?: Pick<CardDispatchOptions, 'allows' | 'budget'>
 }
 
 /**
@@ -362,18 +378,28 @@ export class CardPartRuntime {
     if (!loaded)
       return { status: 'problem', problem: 'The card of the part is not there now.' }
     const state = base ? base.state : part.state
-    const stored = await this.host.stored(loaded.script)
-    if (handedOver())
+    const step = await this.host.withStored(loaded.script, (stored): StoredStep<RunStep> => {
+      if (handedOver())
+        return { result: { handedOver: true } }
+      const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored)
+      if ('problem' in outcome)
+        return { result: { problem: outcome.problem } }
+      const effects: CardEffects = outcome.effects ?? {}
+      // A send, an open, or a save needs the hand of the owner. An event of the model with one of them changes nothing,
+      // so the owner presses it on the card and gets all of its effects at once, for example "Finish and export".
+      const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
+      if (origin === 'model' && press.length)
+        return { result: { press } }
+      // The storage is local data like the state, so every origin keeps it, an event of the model included.
+      return { result: { effects, stored }, store: effects.store }
+    })
+    if ('handedOver' in step)
       return HANDED_OVER
-    const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored)
-    if ('problem' in outcome)
-      return { status: 'problem', problem: outcome.problem }
-    const effects: CardEffects = outcome.effects ?? {}
-    // A send, an open, or a save needs the hand of the owner. An event of the model with one of them changes nothing, so
-    // the owner presses it on the card and gets all of its effects at once, for example "Finish and export".
-    const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
-    if (origin === 'model' && press.length)
-      return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press } }) }
+    if ('problem' in step)
+      return { status: 'problem', problem: step.problem }
+    if ('press' in step)
+      return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press: step.press } }) }
+    const { effects, stored } = step
     // The state under the hand is stored at the end of a drag, also when the end itself changes nothing.
     const update = effects.update ?? (base && { state: base.state, text: base.text })
     const text = update?.text ?? part.text
@@ -432,9 +458,6 @@ export class CardPartRuntime {
         change.budget = handOn
       }
     }
-    // The storage is local data like the state, so every origin keeps it, an event of the model included.
-    if (effects.store)
-      await this.host.store(loaded.script, effects.store.value)
     const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [] }
     if (!applied)
       return HANDED_OVER
@@ -472,6 +495,14 @@ export class CardPartRuntime {
           hand.open = effects.open
         if (effects.save)
           hand.save = effects.save
+      }
+      // The budget that a timer or a call of this event took goes to the ledger, and the event of the file shares it.
+      const ledgerBudget = handOn && (change.budget || repeating || askCall?.taken || fetchCall?.taken) ? handOn.id : undefined
+      if (hand.save?.name) {
+        if ('id' in spend)
+          hand.receipt = { budget: spend.id }
+        else
+          hand.receipt = ledgerBudget ? { budget: ledgerBudget } : { allows: [...spend.local] }
       }
     }
     const done: CardDispatchResult = {

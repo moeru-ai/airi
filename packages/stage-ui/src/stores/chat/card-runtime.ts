@@ -23,6 +23,7 @@ import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
+import { capabilityOf } from '../../libs/recipe-content'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useRecipeStorageStore } from '../recipe-storage'
 import { useRecipesStore } from '../recipes'
@@ -483,22 +484,20 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           await recipes.setPermissionAllowed(found.recipe.id, kind, true)
       },
       capability: (kind) => {
-        const permission = owner()?.recipe.permissions?.find(entry => entry.kind === kind)
-        if (!permission)
-          return 'missing'
-        return permission.allowed ? 'allowed' : 'ask'
+        const found = owner()
+        return found ? capabilityOf(found.recipe, kind, recipes.recipes) : 'missing'
       },
       purpose: kind => (owner() && purposeOf(owner()!.recipe, kind)) ?? '',
       // The storage belongs to the recipe and the profile, so every part of the recipe in every session reads one value.
-      stored: async (script) => {
-        const found = owner()
-        return found ? storedFor(script, await storage.load(found.recipe.id, PROFILE_CHAT_SCOPE_ID)) : null
-      },
-      store: async (script, value) => {
+      withStored: async (script, use) => {
         const found = owner()
         const declared = script.storage()
-        if (found && declared)
-          await storage.write(found.recipe.id, PROFILE_CHAT_SCOPE_ID, value, declared.version)
+        if (!found)
+          return use(null).result
+        return storage.change(found.recipe.id, PROFILE_CHAT_SCOPE_ID, (record) => {
+          const step = use(storedFor(script, record))
+          return { result: step.result, ...(step.store && declared ? { write: { value: step.store.value, version: declared.version } } : {}) }
+        })
       },
       ask: async (prompt, text, signal) => {
         const found = owner()

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
+import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
 import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
@@ -17,7 +18,8 @@ import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormatDistance } from 'date-fns'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { cloneDeep } from 'es-toolkit'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
@@ -31,7 +33,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  /** A new recipe gives every field. A stored recipe gives only the fields that the owner changed. */
   (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
+  (e: 'change', fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
   /** The owner approves the stored recipe, a proposal or a new version. */
@@ -110,16 +114,55 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
   }
 }
 
+/** The field of what a recipe does that each field of the form edits. The switches and the session lanes go apart. */
+const CONTENT_OF_FORM = {
+  name: 'name',
+  description: 'description',
+  instructions: 'instructions',
+  keywords: 'keywords',
+  background: 'background',
+  module: 'module',
+  cards: 'cards',
+  question: 'decision',
+  questionType: 'decision',
+  answers: 'decision',
+} as const satisfies Partial<Record<keyof RecipeForm, RecipeContentKey>>
+
+/** The content fields that differ between two forms. */
+function contentKeysBetween(before: RecipeForm, after: RecipeForm): RecipeContentKey[] {
+  const keys = Object.entries(CONTENT_OF_FORM).filter(([field]) => JSON.stringify(before[field as keyof RecipeForm]) !== JSON.stringify(after[field as keyof RecipeForm]))
+  return [...new Set(keys.map(([, key]) => key))]
+}
+
 const draftKey = props.recipe?.id ?? `new:${props.type}`
-const form = reactive<RecipeForm>(drafts.get(draftKey) ?? formOf(props.recipe))
-const baseline = computed(() => JSON.stringify(formOf(props.recipe)))
-const dirty = computed(() => JSON.stringify(form) !== baseline.value)
+const kept = drafts.get(draftKey)
+const form = reactive<RecipeForm>(kept?.form ?? formOf(props.recipe))
+/** The form of the stored recipe when the edits began. A form without edits follows the stored recipe. */
+const start = shallowRef<RecipeForm>(kept?.start ?? formOf(props.recipe))
+/** The fields of what the recipe does that the owner changed here. */
+const edited = computed(() => contentKeysBetween(start.value, form))
+/** Whether the owner changed the switch of a capability. A switch differs from the stored grant only by the owner. */
+const grantsEdited = computed(() => form.permissions.some(permission => permission.allowed !== permission.stored))
+const lanesEdited = computed(() => JSON.stringify(form.keepsSessionMode) !== JSON.stringify(start.value.keepsSessionMode))
+const dirty = computed(() => edited.value.length > 0 || grantsEdited.value || lanesEdited.value)
+/** The fields that the owner changed here and that also changed in storage since the edits began. Save keeps the owner's. */
+const conflicts = computed(() => {
+  const moved = new Set(contentKeysBetween(start.value, formOf(props.recipe)))
+  return edited.value.filter(key => moved.has(key))
+})
+// A form without edits shows the stored recipe as it is now, for example a new version that the owner approved in chat.
+watch(() => JSON.stringify(formOf(props.recipe)), () => {
+  if (dirty.value)
+    return
+  Object.assign(form, formOf(props.recipe))
+  start.value = formOf(props.recipe)
+})
 /** Set when the form is saved as a new recipe, so the page that leaves keeps no draft of it. */
 let added = false
 // A form with edits stays for the next visit. A form without edits has nothing to keep.
 onBeforeUnmount(() => {
   if (dirty.value && !added)
-    drafts.set(draftKey, form)
+    drafts.set(draftKey, { form, start: start.value })
   else
     drafts.delete(draftKey)
 })
@@ -315,9 +358,26 @@ function syncGutter(event: Event) {
     gutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
 }
 
-function fieldsOf(): RecipeFields & Pick<Recipe, 'keepsSessionMode'> {
+function lanesOf(): Pick<Recipe, 'keepsSessionMode'> {
   const lanes = LANES.filter(lane => form.keepsSessionMode[lane])
-  return { ...contentOf(), ...(sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}) }
+  return sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}
+}
+
+/**
+ * The fields that the owner changed on a stored recipe. A switch writes the grant of its capability and purpose into
+ * the capabilities that the recipe declares now, so a newer list of capabilities stays.
+ */
+function changesOf(): Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'> {
+  const content = contentOf()
+  const fields: Partial<RecipeFields> = Object.fromEntries(edited.value.map(key => [key, content[key]]))
+  if (grantsEdited.value) {
+    const switched = new Map(form.permissions.filter(permission => permission.allowed !== permission.stored).map(permission => [`${permission.kind}\n${permission.purpose}`, permission.allowed]))
+    fields.permissions = props.recipe?.permissions?.map((permission) => {
+      const allowed = switched.get(`${permission.kind}\n${permission.purpose}`) ?? permission.allowed
+      return { kind: permission.kind, purpose: permission.purpose, ...(allowed ? { allowed: true } : {}) }
+    })
+  }
+  return { ...fields, ...(lanesEdited.value ? lanesOf() : {}) }
 }
 
 function contentOf(): RecipeFields {
@@ -350,12 +410,22 @@ function save() {
   if (!canSave.value)
     return
   added = !props.recipe
-  emit('save', fieldsOf())
+  if (props.recipe) {
+    emit('change', changesOf())
+    // The saved form is the new start, so the form follows the stored recipe after the store writes it.
+    start.value = cloneDeep(toRaw(form))
+    for (const permission of form.permissions)
+      permission.stored = permission.allowed
+  }
+  else {
+    emit('save', { ...contentOf(), ...lanesOf() })
+  }
   drafts.delete(draftKey)
 }
 
 function discard() {
   Object.assign(form, formOf(props.recipe))
+  start.value = formOf(props.recipe)
   drafts.delete(draftKey)
   emit('discard')
 }
@@ -616,10 +686,13 @@ function discard() {
     <div
       :class="[
         'sticky bottom-0 z-10', '-mx-3 xl:-mx-4', 'px-3 xl:px-4 py-3',
-        'flex justify-end gap-2',
+        'flex items-center justify-end gap-2',
         'bg-white/90 dark:bg-neutral-950/90 backdrop-blur',
       ]"
     >
+      <p v-if="conflicts.length" :class="['mr-auto', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t(`${KEY}.edit_conflict`) }}
+      </p>
       <Button
         size="sm"
         :label="recipe ? t(`${KEY}.discard`) : t(`${KEY}.cancel`)"

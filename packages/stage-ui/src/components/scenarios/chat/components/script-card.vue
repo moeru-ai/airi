@@ -23,6 +23,7 @@ import { placeOf, shownQuestions } from '../../../../libs/bubble-cards/card-ledg
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardTimerScheduler } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
+import { capabilityOf } from '../../../../libs/recipe-content'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -191,17 +192,15 @@ function createPreview() {
         await context.update('state' in change ? change.state : props.part.state, change.text ?? props.part.text)
       return { stopped }
     },
-    capability: (kind) => {
-      const permission = recipe.value?.permissions?.find(entry => entry.kind === kind)
-      if (!permission)
-        return 'missing'
-      return permission.allowed ? 'allowed' : 'ask'
-    },
+    // A new version that waits takes the grants of its recipe as they are now, so a grant taken back there holds here.
+    capability: kind => recipe.value ? capabilityOf(recipe.value, kind, recipes.recipes) : 'missing',
     purpose: kind => purposeOf(kind) ?? '',
-    stored: async () => stored.value,
     // A preview stores nothing: what its card keeps stays in this view.
-    store: async (_script, value) => {
-      previewStored.value = { value }
+    withStored: async (_script, use) => {
+      const step = use(stored.value)
+      if (step.store)
+        previewStored.value = { value: step.store.value }
+      return step.result
     },
     hold: async (held, work, budget) => {
       const purpose = purposeOf(held.use.kind)
@@ -268,11 +267,14 @@ async function decide(choice: 'once' | 'always' | 'deny') {
     await runtimeStore.decide(choice, id)
 }
 
-/** Runs one event of the hand in the runtime of the part. */
-function dispatch(event: CardEvent, base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
+/**
+ * Runs one event of the hand in the runtime of the part. An event that follows a press, for example the event of a saved
+ * file, spends what the press left in `spend`.
+ */
+function dispatch(event: CardEvent, base?: { state: unknown, text: string }, spend?: CardHandEffects['receipt']): Promise<CardDispatchResult> {
   if (preview)
-    return preview.runtime.dispatch(event, 'hand', { base })
-  return runtimeStore.dispatch(place.value!, event, 'hand', { base })
+    return preview.runtime.dispatch(event, 'hand', { base, ...spend })
+  return runtimeStore.dispatch(place.value!, event, 'hand', { base, ...spend })
 }
 
 /** Runs the effects that need the hand of the owner in this view. */
@@ -283,7 +285,7 @@ async function runHandEffects(hand: CardHandEffects | undefined) {
   if (hand.send && place.value && ownerSend)
     await ownerSend({ sessionId: place.value.sessionId, text: hand.send, messageId: nanoid(), sentByCard: { source: cardNoticeSource(recipe.value?.name ?? props.part.kind), recipeId: recipe.value?.id ?? props.part.kind } })
   if (hand.save)
-    await saveFile(hand.save)
+    await saveFile(hand.save, hand.receipt)
   if (hand.open)
     openFile(hand.open)
 }
@@ -292,14 +294,14 @@ async function runHandEffects(hand: CardHandEffects | undefined) {
 const EXTENSIONS: Record<string, string> = { 'text/markdown': 'md', 'application/json': 'json', 'text/csv': 'csv', 'text/html': 'html' }
 
 /** Gives the owner the file to save. With a `name`, the card gets the event once the file is given. */
-async function saveFile(file: NonNullable<CardHandEffects['save']>) {
+async function saveFile(file: NonNullable<CardHandEffects['save']>, receipt: CardHandEffects['receipt']) {
   const type = file.type ?? 'text/plain'
   const fileName = file.fileName ?? `${recipe.value?.name ?? props.card ?? 'card'}.${EXTENSIONS[type] ?? 'txt'}`
   useDownload(new Blob([file.text], { type }), fileName).download()
   // A press that ended the card gives its file last, and an ended card takes no event.
   if (!file.name || locked.value || previewEnded.value)
     return
-  const result = await dispatch({ name: file.name, value: { fileName } })
+  const result = await dispatch({ name: file.name, value: { fileName } }, undefined, receipt)
   if (result.status === 'done')
     await runHandEffects({ send: result.hand?.send })
 }
