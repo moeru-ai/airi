@@ -138,7 +138,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges(), files: [] }
+        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [], providers: [] }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since

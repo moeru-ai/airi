@@ -1,7 +1,7 @@
 import type { DocumentSyncCategory, SyncChangeSet } from '@proj-airi/server-sdk-shared/v2'
 
 import type { DocumentSyncClient, RemoteDocument, RemoteSnapshot } from '../document-sync'
-import type { SyncKind, SyncRunContext } from './engine'
+import type { SyncApplyOrigin, SyncKind, SyncRunContext } from './engine'
 
 import { documentChangeSetKeys } from '@proj-airi/server-sdk-shared/v2'
 
@@ -172,13 +172,14 @@ export function createDocumentSyncKind(options: {
     key: feed.name,
     categories: [feed.category],
 
-    async apply(changes: SyncChangeSet, context) {
+    async apply(changes: SyncChangeSet, context, origin?: SyncApplyOrigin) {
       const ready = await applyToMirror(feed, store, changes, context)
       if (ready === undefined)
         return
       changedSinceLastRun = true
       // A complete mirror can serve the feature now. This covers a pushed event, which ends no run of the engine.
-      if (ready) {
+      // A page waits for the end of the read in `push`, because a later page can hold a deletion of the same document.
+      if (ready && origin === 'event') {
         changedSinceLastRun = false
         options.onChanged()
       }

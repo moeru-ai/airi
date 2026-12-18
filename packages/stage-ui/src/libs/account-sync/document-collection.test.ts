@@ -94,8 +94,8 @@ describe('createDocumentCollectionKind', () => {
     const { collection } = localCollection()
     const kind = createDocumentCollectionKind({ collection, mirror, states: memoryStates(), serverUrl: 'https://example.com', fetch: vi.fn(), onChanged })
 
-    await kind.apply({ chats: [], messages: [], recipes: [documentOf('a', 2, 'new')] }, context)
-    await kind.apply({ chats: [], messages: [], settings: [documentOf('preferences', 2, 'other kind')] }, context)
+    await kind.apply({ chats: [], messages: [], recipes: [documentOf('a', 2, 'new')] }, context, 'page')
+    await kind.apply({ chats: [], messages: [], settings: [documentOf('preferences', 2, 'other kind')] }, context, 'page')
 
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect(mirror.record.documents.a.revision).toBe(2)

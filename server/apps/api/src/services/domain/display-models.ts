@@ -1,20 +1,24 @@
+import type { SyncChangesEvent, SyncDisplayModel } from '@proj-airi/server-sdk-shared'
 import type { InferOutput } from 'valibot'
 
 import type { Database } from '../../libs/db'
 import type { DisplayModelRow } from '../../schemas/display-models'
 import type { UploadSession } from '../../schemas/upload-sessions'
 import type { ObjectStore } from '../adapters/object-store'
+import type { RecordedChanges, Transaction } from './account-changes'
 import type { UploadSessionService } from './upload-sessions'
 
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
 import { isAfter } from 'date-fns'
-import { and, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
+import { accountChanges } from '../../schemas/account-changes'
 import { displayModels } from '../../schemas/display-models'
+import { recordChanges } from './account-changes'
 
 const PURPOSE = 'display-model'
 const DOWNLOAD_EXPIRES_IN_SECONDS = 900
@@ -71,6 +75,28 @@ function publicModel(row: DisplayModelRow) {
   }
 }
 
+/** The shape of the change feed. A pending upload never reaches it. */
+function toSyncModel(row: DisplayModelRow): SyncDisplayModel {
+  return {
+    id: row.id,
+    format: row.format,
+    name: row.name,
+    originalFilename: row.originalFilename,
+    byteSize: row.byteSize,
+    sha256: row.sha256,
+    revision: row.revision,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+  }
+}
+
+/** The event that a committed write sends to the devices of its account. */
+export interface DisplayModelPush {
+  userId: string
+  event: Required<SyncChangesEvent>
+}
+
 function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: UploadSession): asserts model is DisplayModelRow {
   if (!model || model.deletedAt || model.byteSize !== session.expectedSize || model.sha256 !== session.expectedSha256 || FORMATS[model.format].contentType !== session.contentType)
     throw createConflictError('The model no longer matches this upload')
@@ -96,6 +122,39 @@ export function createDisplayModelService(
   uploads: UploadSessionService,
   limits: DisplayModelLimits = DEFAULT_DISPLAY_MODEL_LIMITS,
 ) {
+  const pushListeners = new Set<(push: DisplayModelPush) => void>()
+
+  /** Sends a committed write to the devices of the account. A lost event loses no data: the devices read the feed. */
+  function emitPush(ownerId: string, recorded: RecordedChanges, row: DisplayModelRow) {
+    if (recorded.cursor === recorded.fromCursor)
+      return
+    const push: DisplayModelPush = {
+      userId: ownerId,
+      event: { fromCursor: recorded.fromCursor, cursor: recorded.cursor, changes: { chats: [], messages: [], displayModels: [toSyncModel(row)] } },
+    }
+    for (const listener of pushListeners)
+      listener(push)
+  }
+
+  /** Changes a ready model and records the change, in one transaction. Returns `undefined` when the revision is old. */
+  async function writeReadyModel(ownerId: string, id: string, revision: number, set: Partial<DisplayModelRow>) {
+    const result = await db.transaction(async (tx) => {
+      const [row] = await tx.update(displayModels)
+        .set({ ...set, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
+        .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, id), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), eq(displayModels.revision, revision)))
+        .returning()
+      if (!row)
+        return undefined
+      return { row, recorded: await recordChanges(tx, ownerId, [{ category: 'display-model', entityId: id }]) }
+    })
+    if (!result) {
+      await requireLiveModel(ownerId, id)
+      throw createConflictError('The display model changed on another device')
+    }
+    emitPush(ownerId, result.recorded, result.row)
+    return result.row
+  }
+
   async function findModel(ownerId: string, id: string) {
     const [row] = await db.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, id)))
     return row
@@ -109,6 +168,12 @@ export function createDisplayModelService(
   }
 
   return {
+    /** Calls `listener` after each committed write that the change feed records. */
+    onSyncPush(listener: (push: DisplayModelPush) => void) {
+      pushListeners.add(listener)
+      return () => pushListeners.delete(listener)
+    },
+
     /** Lists ready models and deletion markers. Pending uploads stay hidden from other devices. */
     async list(ownerId: string) {
       const rows = await db.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready')))
@@ -201,13 +266,13 @@ export function createDisplayModelService(
       assertModelMatchesUpload(model, session)
       await uploads.verify(db, session, { signature: FORMATS[model.format].signature })
 
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         await uploads.lockOwner(tx, ownerId)
         const [current] = await tx.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, session.subjectId)))
         assertModelMatchesUpload(current, session)
         const liveSession = await uploads.findOwned(tx, ownerId, session.id)
         if (liveSession?.status === 'completed')
-          return publicModel(current)
+          return { row: current, recorded: undefined }
         if (liveSession?.status !== 'pending')
           throw createConflictError('The upload is no longer valid')
         if (!isAfter(liveSession.expiresAt, new Date()))
@@ -219,8 +284,11 @@ export function createDisplayModelService(
           .set({ status: 'ready', objectKey: session.objectKey, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
           .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, session.subjectId)))
           .returning()
-        return publicModel(published)
+        return { row: published, recorded: await recordChanges(tx, ownerId, [{ category: 'display-model', entityId: published.id }]) }
       })
+      if (result.recorded)
+        emitPush(ownerId, result.recorded, result.row)
+      return publicModel(result.row)
     },
 
     async createDownload(ownerId: string, id: string) {
@@ -234,14 +302,7 @@ export function createDisplayModelService(
     },
 
     async rename(ownerId: string, id: string, name: string, revision: number) {
-      const [row] = await db.update(displayModels)
-        .set({ name, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
-        .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, id), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), eq(displayModels.revision, revision)))
-        .returning()
-      if (row)
-        return publicModel(row)
-      await requireLiveModel(ownerId, id)
-      throw createConflictError('The display model changed on another device')
+      return publicModel(await writeReadyModel(ownerId, id, revision, { name }))
     },
 
     /**
@@ -249,14 +310,34 @@ export function createDisplayModelService(
      * after outstanding signed URLs expire.
      */
     async remove(ownerId: string, id: string, revision: number) {
-      const rows = await db.update(displayModels)
-        .set({ deletedAt: new Date(), revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
-        .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, id), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), eq(displayModels.revision, revision)))
-        .returning({ id: displayModels.id })
-      if (rows.length === 0) {
-        await requireLiveModel(ownerId, id)
-        throw createConflictError('The display model changed on another device')
-      }
+      await writeReadyModel(ownerId, id, revision, { deletedAt: new Date() })
+    },
+
+    /**
+     * The ready models with these ids in the shape of the change feed, deleted models too.
+     * The feed calls it inside its own transaction, so the models match the change rows that it read.
+     */
+    async readSyncModels(tx: Transaction, ownerId: string, ids: string[]): Promise<SyncDisplayModel[]> {
+      if (ids.length === 0)
+        return []
+      const rows = await tx.select()
+        .from(displayModels)
+        .where(and(eq(displayModels.ownerId, ownerId), inArray(displayModels.id, ids), eq(displayModels.status, 'ready')))
+      return rows.map(toSyncModel)
+    },
+
+    /** Gives each ready model from before the change feed its change row. */
+    async backfillChanges(tx: Transaction, ownerId: string) {
+      const rows = await tx.select({ id: displayModels.id })
+        .from(displayModels)
+        .leftJoin(accountChanges, and(
+          eq(accountChanges.ownerId, displayModels.ownerId),
+          eq(accountChanges.category, 'display-model'),
+          eq(accountChanges.entityId, displayModels.id),
+        ))
+        .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready'), isNull(accountChanges.seq)))
+      if (rows.length > 0)
+        await recordChanges(tx, ownerId, rows.map(row => ({ category: 'display-model', entityId: row.id })))
     },
   }
 }

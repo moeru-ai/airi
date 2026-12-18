@@ -10,7 +10,9 @@ import { safeParse } from 'valibot'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
+import { createChatService } from './chats'
 import { createDisplayModelService, ReserveDisplayModelUploadSchema } from './display-models'
+import { createSyncFeedService } from './sync-feed'
 import { createUploadSessionService } from './upload-sessions'
 
 import * as schema from '../../schemas'
@@ -271,6 +273,28 @@ describe('displayModelService', () => {
     expect(marker.deletedAt).not.toBeNull()
     await expect(service.createDownload('owner', model.id)).rejects.toMatchObject({ statusCode: 404 })
     await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'req-9' }))).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('records the publish, a rename, and a deletion on the change feed, and pushes each one', async () => {
+    const service = createService()
+    const feed = createSyncFeedService(db, createChatService(db), [
+      { category: 'display-model', changeSetKey: 'displayModels', readItems: (tx, ownerId, ids) => service.readSyncModels(tx, ownerId, ids), backfillChanges: (tx, ownerId) => service.backfillChanges(tx, ownerId) },
+    ])
+    const pushes: unknown[] = []
+    service.onSyncPush(push => pushes.push(push.event.changes.displayModels?.map(model => [model.name, model.deletedAt !== null])))
+
+    // A pending upload stays off the feed.
+    await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'pending', requestId: 'req-pending' }))
+    const model = await upload(service, 'owner')
+    const first = await feed.readChanges('owner', { since: 0 })
+    expect(first.changes.displayModels?.map(item => [item.id, item.name])).toEqual([[model.id, model.name]])
+
+    const renamed = await service.rename('owner', model.id, 'Renamed', model.revision)
+    await service.remove('owner', model.id, renamed.revision)
+    const second = await feed.readChanges('owner', { since: first.cursor })
+    expect(second.changes.displayModels?.map(item => [item.name, item.deletedAt !== null])).toEqual([['Renamed', true]])
+    expect(pushes).toEqual([[[model.name, false]], [['Renamed', false]], [['Renamed', true]]])
+    expect((await feed.readChanges('other', { since: 0 })).changes.displayModels).toEqual([])
   })
 })
 
