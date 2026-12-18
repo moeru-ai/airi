@@ -29,6 +29,8 @@ const RemoveFieldSchema = v.object({
   key: FieldKeySchema,
   baseRevision: RevisionSchema,
   removed: v.literal(true),
+  /** The client knows that the field is a credential. A sealed field takes a removal only with this mark. */
+  secret: v.optional(v.literal(true)),
 })
 
 const PushRequestSchema = v.object({

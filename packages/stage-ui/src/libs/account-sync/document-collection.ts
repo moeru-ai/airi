@@ -37,13 +37,16 @@ export interface DocumentSyncStateStore {
   saveState: (name: string, userId: string, state: SyncState) => Promise<void>
 }
 
-/** Marks each pushed field that the collection calls secret, so the account seals it. */
+/**
+ * Marks each pushed field that the collection calls secret, so the account seals it. A removal carries the mark too:
+ * the account takes a change of a sealed field only with it.
+ */
 function sealingSecrets(base: DocumentSyncClient, isSecretField: (documentId: string, fieldKey: string) => boolean): DocumentSyncClient {
   return {
     ...base,
-    push: (documentId, fields) => base.push(documentId, fields.map(field => 'removed' in field || !isSecretField(documentId, field.key)
-      ? field
-      : { ...field, secret: true as const })),
+    push: (documentId, fields) => base.push(documentId, fields.map(field => isSecretField(documentId, field.key)
+      ? { ...field, secret: true as const }
+      : field)),
   }
 }
 

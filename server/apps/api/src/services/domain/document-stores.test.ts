@@ -102,6 +102,20 @@ describe('document stores', () => {
     expect(events).toEqual([{ fromCursor: expect.any(Number), cursor: expect.any(Number) }])
   })
 
+  it('keeps a sealed field from a push that does not mark it secret, as from an older client', async () => {
+    const stores = createDocumentStores(db, envelopeCrypto)
+    await stores.setting.push('owner', 'providers', [{ key: '/web-search/api-key', baseRevision: 0, value: 'sk-example', secret: true }])
+
+    const removal = await stores.setting.push('owner', 'providers', [{ key: '/web-search/api-key', baseRevision: 1, removed: true }])
+    const open = await stores.setting.push('owner', 'providers', [{ key: '/web-search/api-key', baseRevision: 1, value: 'sk-open' }])
+    expect(removal.conflicts).toEqual(['/web-search/api-key'])
+    expect(open.conflicts).toEqual(['/web-search/api-key'])
+
+    const marked = await stores.setting.push('owner', 'providers', [{ key: '/web-search/api-key', baseRevision: 1, removed: true, secret: true }])
+    expect(marked.conflicts).toEqual([])
+    expect(marked.document.fields).toEqual([])
+  })
+
   it('refuses a secret field in a kind of document without secrets', async () => {
     const stores = createDocumentStores(db, envelopeCrypto)
 

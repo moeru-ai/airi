@@ -388,7 +388,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     for (const field of pushed) {
       const row = current.get(field.key)
       const isRemoval = 'removed' in field
-      const secret = !isRemoval && Boolean(field.secret)
+      const marked = Boolean(field.secret)
+      const secret = !isRemoval && marked
 
       // A retried push, or two devices that made the same change, need no write. A value that becomes a secret is a change.
       const hasSameContent = isRemoval
@@ -398,6 +399,13 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
         continue
 
       if ((row?.revision ?? 0) !== field.baseRevision) {
+        conflicts.push(field.key)
+        continue
+      }
+
+      // A sealed field changes only through a push that marks it secret. A client that does not know the field is a
+      // credential, for example an older one, can neither remove it nor store it open. It gets a conflict.
+      if (secretKeys.has(field.key) && !marked) {
         conflicts.push(field.key)
         continue
       }

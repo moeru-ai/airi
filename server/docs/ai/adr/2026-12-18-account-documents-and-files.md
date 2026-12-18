@@ -43,6 +43,7 @@ The provider connections and every setting use the `setting` documents. A secret
 
 - The client marks a pushed field `secret: true`, for example an API key or a provider connection. The setting store seals the value with the envelope key of the router, `LLM_ROUTER_MASTER_KEY`. The AAD is `account-setting-fields` and `<owner>:<document>:<key>`, so a sealed value cannot move to another account, document, or key.
 - The field row keeps the sealed text as its JSON value, with `secret = true`. Every field table has the column. A store without secrets refuses a secret field with 400.
+- A sealed field changes only through a push that marks it `secret`, a removal too. A client that does not know that a field is a credential, for example an older one, gets a conflict for it, and the key stays.
 - The list route, the feed, the push answer, and a past revision return the open value. Each of them reads only the documents of the account of the request.
 - A pushed event of a document that holds a secret field carries only the cursors, so a key never travels over the socket. Each device reads the feed for the content.
 - `scripts/rotate-llm-router-master-key` rotates the sealed fields, past revisions included.

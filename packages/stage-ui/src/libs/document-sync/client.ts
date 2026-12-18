@@ -55,7 +55,7 @@ export type DocumentSnapshot = v.InferOutput<typeof DocumentSnapshotSchema>
  */
 export type PushField
   = | { key: string, baseRevision: number, value: unknown, secret?: true }
-    | { key: string, baseRevision: number, removed: true }
+    | { key: string, baseRevision: number, removed: true, secret?: true }
 
 /** The server answered with a status that the client does not accept for the request. */
 export class DocumentSyncRequestError extends Error {

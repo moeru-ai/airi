@@ -190,7 +190,7 @@ export function createProviderService(db: Database, settings: FieldSyncStore) {
         throw createNotFoundError()
       if (existing.value === null)
         return
-      await overwrite(ownerId, id.output, baseRevision => ({ key, baseRevision, removed: true }))
+      await overwrite(ownerId, id.output, baseRevision => ({ key, baseRevision, removed: true, secret: true }))
       logger.withFields({ instanceId: id.output, ownerId }).log('Tombstoned user provider config')
     },
 
