@@ -15,6 +15,13 @@ const keyOf = (recipeId: string, userId: string) => `${recipeId}:${userId}`
  * runtime of the chat changes it with `change`. After a write, the other windows read the record again, so every window
  * draws the new value.
  */
+/** What a step on the storage gives back: its result, and the value to write, or `kept` for a value written elsewhere. */
+interface StorageStep<T> {
+  result: T
+  write?: { value: unknown, version: number }
+  kept?: boolean
+}
+
 export const useRecipeStorageStore = defineStore('recipe-storage', () => {
   /** The records read so far. A key that is missing reads as no record until its first read ends. */
   const records = ref<Record<string, RecipeStorageRecord | undefined>>({})
@@ -58,14 +65,22 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
 
   /**
    * Reads the record of a recipe for an account from the database, runs `use` with it, and writes the value that `use`
-   * gives with its version, after `use` resolves. Every window takes one lock for each record, so an event of another part reads after the
-   * write ends. The cards draw the new value after the database keeps it. A failed write keeps the old value and
-   * rejects.
+   * gives with its version, after `use` resolves. `kept` says that `use` wrote the record itself in another transaction,
+   * for example the change of an event of a card, so the cards read it again. Every window takes one lock for each
+   * record, so an event of another part reads after the write ends. The cards draw the new value after the database
+   * keeps it. A failed write keeps the old value and rejects.
    */
-  async function change<T>(recipeId: string, userId: string, use: (record: RecipeStorageRecord | undefined) => Promise<{ result: T, write?: { value: unknown, version: number } }> | { result: T, write?: { value: unknown, version: number } }): Promise<T> {
+  async function change<T>(recipeId: string, userId: string, use: (record: RecipeStorageRecord | undefined) => Promise<StorageStep<T>> | StorageStep<T>): Promise<T> {
     const key = keyOf(recipeId, userId)
     return navigator.locks.request(`airi:recipe-storage:${key}`, async () => {
-      const { result, write } = await use(await recipeStorageRepo.get(recipeId, userId))
+      const { result, write, kept } = await use(await recipeStorageRepo.get(recipeId, userId))
+      if (kept) {
+        const record = await recipeStorageRepo.get(recipeId, userId)
+        reads.set(key, Promise.resolve(record))
+        records.value = { ...records.value, [key]: record }
+        post([key])
+        return result
+      }
       if (!write)
         return result
       const record: RecipeStorageRecord = { ...write, updatedAt: Date.now() }

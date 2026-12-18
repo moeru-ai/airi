@@ -1,7 +1,9 @@
-import type { CardLedger } from '../../libs/bubble-cards/card-ledger'
+import type { CardLedger, CardStoreWrite } from '../../libs/bubble-cards/card-ledger'
 
 import { getBootProfileId, isIndexedDbAvailable, PROFILE_CHAT_SCOPE_ID, profileDatabase } from '@proj-airi/stage-shared/storage'
 import { normalizeKey } from 'unstorage'
+
+import { recipeStateRow, recipeStorageRepo } from './recipe-storage.repo'
 
 /**
  * The key of the ledger in `sync_meta`, as the `local` mount of the client storage writes it. It is the key of the index
@@ -33,17 +35,24 @@ export class CardLedgerRepo {
 
   /**
    * Runs `change` on the ledger in one transaction and saves the ledger when `change` changed it. `change` runs at once
-   * and awaits nothing, as a transaction of the database needs. It returns what `change` returns.
+   * and awaits nothing, as a transaction of the database needs. It returns what `change` returns. `stores` gives the
+   * storage of a recipe that the change keeps, for the result of `change`, and the same transaction writes it, so both
+   * land or neither does.
    */
-  async transact<T>(change: (ledger: CardLedger) => T): Promise<T> {
+  async transact<T>(change: (ledger: CardLedger) => T, stores?: (result: T) => CardStoreWrite | undefined): Promise<T> {
     if (!isIndexedDbAvailable()) {
       const ledger = structuredClone(memoryLedger)
       const result = change(ledger)
+      // The ledger takes the change after the storage kept its value, so both land or neither does.
+      const store = stores?.(result)
+      if (store)
+        await recipeStorageRepo.set(store.recipeId, store.userId, store.value, store.version, Date.now())
       memoryLedger = ledger
       return result
     }
     const database = profileDatabase(getBootProfileId())
-    return database.transaction('rw', database.sync_meta, async () => {
+    const tables = stores ? [database.sync_meta, database.recipe_state] : [database.sync_meta]
+    return database.transaction('rw', tables, async () => {
       const row = await database.sync_meta.get(LEDGER_KEY)
       const ledger = parsed(row?.value)
       const before = JSON.stringify(ledger)
@@ -51,6 +60,9 @@ export class CardLedgerRepo {
       const after = JSON.stringify(ledger)
       if (after !== before)
         await database.sync_meta.put({ key: LEDGER_KEY, value: after })
+      const store = stores?.(result)
+      if (store)
+        await database.recipe_state.put(recipeStateRow(store.recipeId, store.userId, { value: store.value, version: store.version, updatedAt: Date.now() }))
       return result
     })
   }

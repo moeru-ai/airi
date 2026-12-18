@@ -69,6 +69,11 @@ export interface CardPartChange extends CardTimersChange {
   holds?: CardHeld[]
   /** The calls that run at once. The ledger keeps the work of each in the same write, and the host names the works. */
   calls?: CardCallStart[]
+  /**
+   * The value that the event keeps in the storage of the recipe, with the version that the module declares. It lands
+   * in the same write as the rest of the change, so the end of a part and its result land together.
+   */
+  store?: { value: unknown, version: number }
 }
 
 /** A call that an event starts: an ask of the model or a fetch, whose answer comes back to the card as `event`. */
@@ -140,9 +145,9 @@ export interface CardPartHost {
   /** The purpose that the recipe gives for a capability now. */
   purpose: (kind: CardHeldKind) => string
   /**
-   * Runs `use` with the storage of the recipe as `script` reads it, or `null` for a module that declares none. The value
-   * in `store` is kept with the version that `script` declares, after `use` resolves. The parts of a recipe share its
-   * storage, so no other event of the recipe reads it until then.
+   * Runs `use` with the storage of the recipe as `script` reads it, or `null` for a module that declares none. The parts
+   * of a recipe share its storage, so no other event of the recipe reads it until `use` resolves. The change of the
+   * event carries the new value (see `CardPartChange.store`), and `store` in the step says that the storage changed.
    */
   withStored: <T>(script: CardScript, use: (stored: unknown) => Promise<StoredStep<T>>) => Promise<T>
   /**
@@ -524,6 +529,9 @@ export class CardPartRuntime {
         change.budget = handOn
       if ('state' in change || change.text !== undefined || change.ended)
         change.version = part.rev
+      const declared = loaded.script.storage()
+      if (effects.store && declared)
+        change.store = { value: effects.store.value, version: declared.version }
 
       const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [], works: [] }
       if (!applied)

@@ -1,9 +1,9 @@
-import type { CardCall, CardLedger, CardPartSnapshot, CardPlace, CardQuestion, CardQuestionShows, CardTimerEntry, CardTimerStall } from './card-ledger'
+import type { CardCall, CardLedger, CardPartSnapshot, CardPartWrite, CardPlace, CardQuestion, CardQuestionShows, CardStoreWrite, CardTimerEntry, CardTimerStall } from './card-ledger'
 import type { CardPartChange, CardPartRuntime } from './part-runtime'
 
 import { nanoid } from 'nanoid'
 
-import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
+import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, keepPartWrite, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
 import { CardTimerClock } from './card-timers'
 import { timerEvent } from './part-runtime'
 
@@ -14,7 +14,14 @@ import { timerEvent } from './part-runtime'
  */
 export interface CardLedgerStore {
   read: () => Promise<CardLedger>
-  transact: <T>(run: (ledger: CardLedger) => T) => Promise<{ result: T, ledger: CardLedger } | 'stale'>
+  /** Runs one transaction. `store` is the storage of a recipe that lands in it, while the turn holds. */
+  transact: <T>(run: (ledger: CardLedger) => T, store?: CardStoreWrite) => Promise<{ result: T, ledger: CardLedger } | 'stale'>
+}
+
+/** The writes of an event that land with its change: the write of its part to the chat, and the storage of its recipe. */
+export interface CardEventWrites {
+  part?: CardPartWrite
+  store?: CardStoreWrite
 }
 
 /** How the fire of a timer ended. `handed` leaves the timer for the context that runs the timers now. */
@@ -58,14 +65,17 @@ export interface CardChangeUses {
 
 /**
  * Applies the change of an event of a part to a ledger and keeps `snapshot` on the records of the part: its timers, its
- * questions for the owner, and the work of its calls. They apply only while the work `work` of the event is in the
+ * questions for the owner, the work of its calls, and its write `part`, which waits for the chat. They apply only while the work `work` of the event is in the
  * ledger. A scheduler applies it in its turn, and the chat applies a change of the part alone with it when no scheduler
  * runs, so an end drops the records of the part in both. It returns the members of the chains that a stop removed (see
  * `applyTimers`) and the work of each call, in order, or no work when the work of the event left first.
  */
-export function applyPartChange(ledger: CardLedger, place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses) {
+export function applyPartChange(ledger: CardLedger, place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses, part?: CardPartWrite) {
   const alive = work === undefined || workAlive(ledger, work)
   const stopped = applyTimers(ledger, place, change, snapshot, alive)
+  // The write of the part waits here until the chat stored it, so a start completes a write that a quit cut off.
+  if (part)
+    keepPartWrite(ledger, part)
   if (!alive)
     return { stopped, works: [] }
   for (const held of change.holds ?? []) {
@@ -136,14 +146,14 @@ export class CardTimerScheduler {
    * Runs `run` on the ledger in one transaction, then arms the clock and shows the ledger as it is after it. The
    * budgets that nothing names any more leave in the same transaction.
    */
-  async change<T>(run: (ledger: CardLedger) => T): Promise<{ result: T } | 'stale'> {
+  async change<T>(run: (ledger: CardLedger) => T, store?: CardStoreWrite): Promise<{ result: T } | 'stale'> {
     if (this.stopped)
       return 'stale'
     const ran = await this.ledger.transact((ledger) => {
       const result = run(ledger)
       pruneBudgets(ledger)
       return result
-    })
+    }, store)
     if (ran === 'stale')
       this.host.stale?.()
     if (ran === 'stale' || this.stopped)
@@ -159,15 +169,11 @@ export class CardTimerScheduler {
   }
 
   /**
-   * Applies the change of an event of a part in one transaction of the turn of this scheduler (see `applyPartChange`).
-   * `also` changes the ledger in the same transaction.
+   * Applies the change of an event of a part in one transaction of the turn of this scheduler (see `applyPartChange`),
+   * with the writes of the event.
    */
-  async apply(place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses, also?: (ledger: CardLedger) => void) {
-    const ran = await this.change((ledger) => {
-      const applied = applyPartChange(ledger, place, change, snapshot, work, uses)
-      also?.(ledger)
-      return applied
-    })
+  async apply(place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses, writes: CardEventWrites = {}) {
+    const ran = await this.change(ledger => applyPartChange(ledger, place, change, snapshot, work, uses, writes.part), writes.store)
     return ran === 'stale' ? ran : ran.result
   }
 

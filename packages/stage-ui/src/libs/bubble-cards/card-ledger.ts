@@ -147,6 +147,17 @@ export interface CardWork extends CardPlace {
 }
 
 /**
+ * The storage of a recipe that an event keeps for an account, with the version that its module declares. It lands in
+ * the transaction of the change of the event, so the storage, the timers, and the end of the part land together.
+ */
+export interface CardStoreWrite {
+  recipeId: string
+  userId: string
+  value: unknown
+  version: number
+}
+
+/**
  * A write of a part to its chat that the ledger keeps until the chat stored it. The chat stores the state of a part
  * after the ledger keeps the timers of the same event, so a start completes a write that a quit cut off.
  */

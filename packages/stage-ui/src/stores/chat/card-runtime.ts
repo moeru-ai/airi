@@ -1,5 +1,5 @@
 import type { Emotion } from '../../constants/emotions'
-import type { CardCall, CardLedger, CardPartSnapshot, CardPartWrite, CardPlace, CardQuestion, CardQuestionShows, CardTimerEntry, CardTimerStall } from '../../libs/bubble-cards/card-ledger'
+import type { CardCall, CardLedger, CardPartSnapshot, CardPartWrite, CardPlace, CardQuestion, CardQuestionShows, CardStoreWrite, CardTimerEntry, CardTimerStall } from '../../libs/bubble-cards/card-ledger'
 import type { CardFireOutcome, CardLedgerStore, CardSchedulerHost } from '../../libs/bubble-cards/card-timer-scheduler'
 import type { CardApplied, CardDispatchOptions, CardDispatchResult, CardEventOrigin, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
@@ -16,7 +16,7 @@ import { hasInjectionContext, inject, onScopeDispose, ref, toRaw, watch } from '
 import { CardLedgerRepo } from '../../database/repos/card-ledger.repo'
 import { recipeIdOfCardKind } from '../../libs/bubble-cards'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
-import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrite, keepPartWrite, movePart, placeOf, questionChain, removeChain, removePart, shownQuestions, takeQuestion } from '../../libs/bubble-cards/card-ledger'
+import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrite, movePart, placeOf, questionChain, removeChain, removePart, shownQuestions, takeQuestion } from '../../libs/bubble-cards/card-ledger'
 import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { applyPartChange, CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/part-runtime'
@@ -309,11 +309,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   function ledgerOfTurn(turn: number): CardLedgerStore {
     return {
       read: () => ledgerRepo.read(),
-      transact: run => ledgerRepo.transact((ledger) => {
+      // The storage of an event lands only with a change of this turn, so a context that lost the turn writes nothing.
+      transact: (run, store) => ledgerRepo.transact((ledger) => {
         if (ledger.epoch !== turn)
           return 'stale' as const
         return { result: run(ledger), ledger: structuredClone(ledger) }
-      }),
+      }, store && (result => result === 'stale' ? undefined : store)),
     }
   }
 
@@ -589,9 +590,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         const declared = script.storage()
         if (!found)
           return (await use(null)).result
+        // The value of the event landed with its change (see `applyChange`), so the storage only reads it again.
         return storage.change(found.recipe.id, PROFILE_CHAT_SCOPE_ID, async (record) => {
           const step = await use(storedFor(script, record))
-          return { result: step.result, ...(step.store && declared ? { write: { value: step.store.value, version: declared.version } } : {}) }
+          return { result: step.result, kept: Boolean(step.store && declared) }
         })
       },
       ask: async (prompt, text, signal) => {
@@ -659,6 +661,14 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return { ...placeOf(place), state: snapshot.state, text: snapshot.text ?? '', ...(change.ended ? { ended: true as const } : {}), rev: nanoid(), ...(change.version ? { after: change.version } : {}) }
   }
 
+  /** The storage of the recipe of a part that a change keeps, or undefined when the change keeps none or the recipe is gone. */
+  function storeWriteOf(place: CardPlace, change: CardPartChange): CardStoreWrite | undefined {
+    if (!change.store)
+      return undefined
+    const found = cardOfKind(recipes.usable, place.kind)
+    return found && { recipeId: found.recipe.id, userId: PROFILE_CHAT_SCOPE_ID, ...change.store }
+  }
+
   /** What a question of each kind shows for a part: the purpose that its recipe gives now, and the hash of its code. */
   async function questionShows(place: CardPlace): Promise<CardQuestionShows | undefined> {
     const found = cardOfKind(recipes.usable, place.kind)
@@ -678,12 +688,14 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    */
   async function applyChange(place: CardPlace, change: CardPartChange, work: string | undefined, snapshot: CardPartSnapshot, write: CardPartWrite | undefined): Promise<CardApplied> {
     const shows = change.holds?.length ? await questionShows(place) : undefined
-    if (change.holds?.length && !shows)
+    const store = storeWriteOf(place, change)
+    if ((change.holds?.length && !shows) || (change.store && !store))
       return { problem: 'The recipe of the card is not there now.' }
-    const applied = await withScheduler(current => current.apply(place, change, snapshot, work, { context: contextId, shows }, (ledger) => {
-      if (write)
-        keepPartWrite(ledger, write)
-    }))
+    // A transaction that fails keeps nothing, so the card stays as it was and takes the event again.
+    const applied = await withScheduler(current => current.apply(place, change, snapshot, work, { context: contextId, shows }, { part: write, store }))
+      .catch((error: unknown) => ({ problem: `The card cannot keep this change now, because the database of the cards does not save: ${errorMessageFrom(error) ?? 'The ledger did not save.'}` }))
+    if (applied && 'problem' in applied)
+      return applied
     if (applied && write && await storeWrite(write) === 'stale')
       console.warn('[cards] A newer write of the part landed first, so the chat kept it.')
     return applied
@@ -706,15 +718,15 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       if (change.timers || change.stop || change.holds?.length || change.calls?.length)
         return { problem: `The timers of the cards did not start, so the card cannot set a timer, ask, or fetch now: ${timersProblem.value}` }
       // The change goes to the stored ledger by the rule of a turn, so an end drops the timers of the part.
-      const unkept = await ledgerRepo.transact((ledger) => {
-        applyPartChange(ledger, place, change, snapshot, work, { context: contextId })
-        if (write)
-          keepPartWrite(ledger, write)
-      }).then(() => undefined, (error: unknown) => errorMessageFrom(error) ?? 'The ledger did not save.')
+      const store = storeWriteOf(place, change)
+      if (change.store && !store)
+        return { problem: 'The recipe of the card is not there now.' }
+      const unkept = await ledgerRepo.transact(ledger => applyPartChange(ledger, place, change, snapshot, work, { context: contextId }, write), store && (() => store))
+        .then(() => undefined, (error: unknown) => errorMessageFrom(error) ?? 'The ledger did not save.')
       // A ledger that does not save, for example a full database, still lets the state change, because the version of the
-      // write keeps the order of the writes. An end waits, because its timers stay without the ledger.
-      if (unkept && change.ended)
-        return { problem: `The card cannot end now, because the ledger of its timers does not save: ${unkept}` }
+      // write keeps the order of the writes. An end and a value of the storage wait, because they land only with it.
+      if (unkept && (change.ended || store))
+        return { problem: `The card cannot keep this change now, because the database of the cards does not save: ${unkept}` }
       if (write)
         await storeWrite(write)
       return { stopped: [], works: [] }
