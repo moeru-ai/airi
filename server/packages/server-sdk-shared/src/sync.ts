@@ -169,7 +169,7 @@ export const SyncMessageSchema = v.object({
 export type SyncMessage = v.InferOutput<typeof SyncMessageSchema>
 
 /**
- * A field-sync document in the change feed: a character card, or the memories of one card.
+ * A field-sync document in the change feed, for example a character card or the memories of one card.
  * It has the shape of the full-list routes. A deleted document has `deletedAt` and no fields.
  */
 export const SyncDocumentSchema = v.object({
@@ -185,18 +185,50 @@ export const SyncDocumentSchema = v.object({
 
 export type SyncDocument = v.InferOutput<typeof SyncDocumentSchema>
 
+/**
+ * The field-sync kinds of data, and the key of `SyncChangeSet` that carries the documents of each.
+ * A new kind of document is one entry here, two tables, and one store. The feed and the pushes read this map.
+ */
+export const documentChangeSetKeys = {
+  'character-card': 'characterCards',
+  'character-memory': 'characterMemories',
+  /** One document for each sync group of the device settings, one field for each setting. */
+  'setting': 'settings',
+  /** One document for each recipe. */
+  'recipe': 'recipes',
+  /** One document for each saved tool card. */
+  'tool-card': 'toolCards',
+} as const
+
+export type DocumentSyncCategory = keyof typeof documentChangeSetKeys
+export type DocumentChangeSetKey = typeof documentChangeSetKeys[DocumentSyncCategory]
+export const documentSyncCategories = Object.keys(documentChangeSetKeys) as DocumentSyncCategory[]
+
+/**
+ * The documents of the `setting` kind. Each is one sync group of the client settings, and the user turns each group
+ * on or off for a device. Secret settings, for example API keys, are not in these documents.
+ */
+export const settingDocumentIds = ['preferences', 'characters', 'providers'] as const
+export type SettingDocumentId = typeof settingDocumentIds[number]
+
+/** An empty list for each kind of document, to start a change set. The return type fails to compile when a kind is missing. */
+export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocument[]> {
+  return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [] }
+}
+
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message', 'character-card', 'character-memory'] as const
+export const syncCategories = ['chat', 'message', ...documentSyncCategories] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
-export type SyncCategory = typeof syncCategories[number]
+export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory
+
+const optionalDocuments = v.optional(v.array(SyncDocumentSchema))
 
 /** The changed items of one page of the feed, or of one pushed event. */
 export const SyncChangeSetSchema = v.object({
   chats: v.optional(v.array(SyncChatSchema), []),
   messages: v.optional(v.array(SyncMessageSchema), []),
-  // No default, so a change set of an API from before these categories still parses, and a reader uses `?? []`.
-  characterCards: v.optional(v.array(SyncDocumentSchema)),
-  characterMemories: v.optional(v.array(SyncDocumentSchema)),
+  // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
+  ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>

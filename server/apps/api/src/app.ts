@@ -13,11 +13,10 @@ import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-
 import type { AttachmentService } from './services/domain/attachments'
 import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
-import type { CharacterCardService } from './services/domain/character-cards'
-import type { CharacterMemoryService } from './services/domain/character-memories'
 import type { CharacterService } from './services/domain/characters'
 import type { ChatService } from './services/domain/chats'
 import type { DisplayModelService } from './services/domain/display-models'
+import type { DocumentStores } from './services/domain/document-stores'
 import type { FluxService } from './services/domain/flux'
 import type { FluxTransactionService } from './services/domain/flux-transaction'
 import type { LlmRouterService } from './services/domain/llm-router'
@@ -68,8 +67,6 @@ import { createVerifier as createAppleIapVerifier } from './routes/apple-iap/ver
 import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
-import { createCharacterCardRoutes } from './routes/character-cards'
-import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
 import { publishChatSyncOutcome, publishSyncPush } from './routes/chat-ws/sync-push'
@@ -78,6 +75,7 @@ import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
 import { createDisplayModelRoutes } from './routes/display-models'
+import { createFieldSyncRoutes } from './routes/field-sync'
 import { createFluxRoutes } from './routes/flux'
 import { createLlmRequestRoutes } from './routes/llm-requests'
 import { createV1Routes } from './routes/openai/v1'
@@ -98,11 +96,10 @@ import { createAttachmentService } from './services/domain/attachments'
 import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
-import { createCharacterCardService } from './services/domain/character-cards'
-import { createCharacterMemoryService } from './services/domain/character-memories'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
+import { createDocumentStores, documentKinds } from './services/domain/document-stores'
 import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
@@ -124,8 +121,7 @@ import { getTrustedOrigin } from './utils/origin'
 interface AppDeps {
   db: Database
   attachmentService: AttachmentService
-  characterCardService: CharacterCardService
-  characterMemoryService: CharacterMemoryService
+  documentStores: DocumentStores
   characterService: CharacterService
   chatService: ChatService
   syncFeedService: SyncFeedService
@@ -237,9 +233,9 @@ export async function buildApp(deps: AppDeps) {
   const chatWsRuntime = createChatWsRuntime(deps.redis, instanceId, deps.otel?.engagement ?? null)
   // Each committed chat write, over REST or over the socket, reaches the devices of its users through this runtime.
   deps.chatService.onSyncOutcome(outcome => publishChatSyncOutcome(chatWsRuntime, outcome))
-  // A card or memory write reaches the devices of the account the same way.
-  deps.characterCardService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
-  deps.characterMemoryService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  // A write of a synced document reaches the devices of the account the same way.
+  for (const { store } of documentKinds(deps.documentStores))
+    store.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -387,6 +383,10 @@ export async function buildApp(deps: AppDeps) {
     rateLimitMetrics: deps.otel?.rateLimit,
     voiceUsage,
   })
+  const documentApp = new Hono<HonoEnv>()
+  for (const { path, store, documentName } of documentKinds(deps.documentStores))
+    documentApp.route(`/${path}`, createFieldSyncRoutes(store, documentName))
+
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
   const inferenceBodyLimit = apiBodyLimit(INFERENCE_MAX_REQUEST_BYTES)
 
@@ -467,10 +467,10 @@ export async function buildApp(deps: AppDeps) {
     .route('/api/v1/characters', createCharacterRoutes(deps.characterService))
 
     /**
-     * Character card routes synchronize the cards of a user between devices.
+     * Field-sync routes synchronize the documents of a user between devices: cards, memories, settings, recipes,
+     * and tool cards.
      */
-    .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
-    .route('/api/v1/character-memories', createCharacterMemoryRoutes(deps.characterMemoryService))
+    .route('/api/v1', documentApp)
 
     /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
@@ -724,14 +724,9 @@ export async function createApp() {
     build: ({ dependsOn }) => createCharacterService(dependsOn.db, dependsOn.otel?.engagement),
   })
 
-  const characterCardService = injeca.provide('services:characterCards', {
+  const documentStores = injeca.provide('services:documentStores', {
     dependsOn: { db },
-    build: ({ dependsOn }) => createCharacterCardService(dependsOn.db),
-  })
-
-  const characterMemoryService = injeca.provide('services:characterMemories', {
-    dependsOn: { db },
-    build: ({ dependsOn }) => createCharacterMemoryService(dependsOn.db),
+    build: ({ dependsOn }) => createDocumentStores(dependsOn.db),
   })
 
   // Envelope crypto for at-rest upstream key decryption. Shared by provider
@@ -758,11 +753,8 @@ export async function createApp() {
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {
-    dependsOn: { db, chatService, characterCardService, characterMemoryService },
-    build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
-      { category: 'character-card', changeSetKey: 'characterCards', store: dependsOn.characterCardService },
-      { category: 'character-memory', changeSetKey: 'characterMemories', store: dependsOn.characterMemoryService },
-    ]),
+    dependsOn: { db, chatService, documentStores },
+    build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, documentKinds(dependsOn.documentStores)),
   })
 
   const stripe = injeca.provide('libs:stripe', {
@@ -884,7 +876,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, characterMemoryService, chatService, attachmentService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -893,8 +885,8 @@ export async function createApp() {
       service.register({ name: 'flux', priority: 20, softDelete: ({ userId }) => dependsOn.fluxService.deleteAllForUser(userId) })
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
       service.register({ name: 'characters', priority: 30, softDelete: ({ userId }) => dependsOn.characterService.deleteAllForUser(userId) })
-      service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
-      service.register({ name: 'characterMemories', priority: 30, softDelete: ({ userId }) => dependsOn.characterMemoryService.deleteAllForUser(userId) })
+      for (const { category, store } of documentKinds(dependsOn.documentStores))
+        service.register({ name: `documents:${category}`, priority: 30, softDelete: ({ userId }) => store.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
@@ -944,8 +936,7 @@ export async function createApp() {
     objectStore,
     db,
     attachmentService,
-    characterCardService,
-    characterMemoryService,
+    documentStores,
     characterService,
     chatService,
     syncFeedService,
@@ -986,8 +977,7 @@ export async function createApp() {
   const appDeps = {
     db: resolved.db,
     attachmentService: resolved.attachmentService,
-    characterCardService: resolved.characterCardService,
-    characterMemoryService: resolved.characterMemoryService,
+    documentStores: resolved.documentStores,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     syncFeedService: resolved.syncFeedService,

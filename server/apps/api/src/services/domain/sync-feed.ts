@@ -1,4 +1,4 @@
-import type { SyncCategory, SyncChangeSet, SyncChangesResponse, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
+import type { DocumentSyncCategory, SyncCategory, SyncChangeSet, SyncChangesResponse, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
 import type { ChatService } from './chats'
@@ -7,6 +7,7 @@ import type { createFieldSyncStore } from './field-sync'
 import { Buffer } from 'node:buffer'
 
 import { createConflictError } from '@proj-airi/backend-shared/http'
+import { documentChangeSetKeys, emptyDocumentChanges } from '@proj-airi/server-sdk-shared'
 import { and, eq, inArray } from 'drizzle-orm'
 
 import { accountSyncCursors } from '../../schemas/account-changes'
@@ -36,8 +37,7 @@ export interface ReadFeedOptions {
 
 /** A field-sync feature whose documents the feed returns. */
 export interface FeedDocumentSource {
-  category: SyncCategory
-  changeSetKey: 'characterCards' | 'characterMemories'
+  category: DocumentSyncCategory
   store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges'>
 }
 
@@ -49,7 +49,7 @@ export interface FeedDocumentSource {
  * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
  */
 export function createSyncFeedService(db: Database, chatService: ChatService, documentSources: readonly FeedDocumentSource[] = []) {
-  const sourceByCategory = new Map(documentSources.map(source => [source.category, source]))
+  const sourceByCategory = new Map<SyncCategory, FeedDocumentSource>(documentSources.map(source => [source.category, source]))
 
   return {
     async readChanges(userId: string, options: ReadFeedOptions): Promise<SyncChangesResponse> {
@@ -116,7 +116,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: Required<SyncChangeSet> = { chats: [], messages: [], characterCards: [], characterMemories: [] }
+        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges() }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since
@@ -164,7 +164,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
               }
               bytes += size
               if (source)
-                changes[source.changeSetKey].push(item as SyncDocument)
+                changes[documentChangeSetKeys[source.category]].push(item as SyncDocument)
               else if (row.category === 'chat')
                 changes.chats.push(item as SyncChat)
               else

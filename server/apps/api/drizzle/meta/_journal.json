@@ -288,6 +288,13 @@
       "when": 1797272901312,
       "tag": "0040_account_change_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797594948614,
+      "tag": "0041_account_documents",
+      "breakpoints": true
     }
   ]
 }
