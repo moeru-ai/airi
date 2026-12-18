@@ -1,25 +1,35 @@
 <script setup lang="ts">
 import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
-import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
+import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
-import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
-import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
+import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
+import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
+import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
+import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
-import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
-import { refDebounced } from '@vueuse/core'
+import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
+import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
+import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormatDistance } from 'date-fns'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { cloneDeep, isEqual } from 'es-toolkit'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
+
+/** The fields of what a recipe does that a save changes, with the session lanes. The switches go apart (see `grantsOf`). */
+type RecipeChanges = Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>
 
 const props = defineProps<{
   type: 'instructions' | 'decision'
@@ -27,17 +37,35 @@ const props = defineProps<{
   recipe?: Recipe
   /** Recipes that an answer can point to. */
   targets: readonly Recipe[]
+  /**
+   * Saves the fields that the owner changed on a stored recipe, with the code that the form shows, which the session
+   * lanes hold for, and the switches that the owner changed. The form moves onto the stored version only after this
+   * resolves.
+   */
+  onChange?: (fields: RecipeChanges, shownModule: string | undefined, grants: readonly RecipeGrant[]) => Promise<RecipeEditResult>
 }>()
 
 const emit = defineEmits<{
+  /** A new recipe gives every field. */
   (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
-  /** The owner approves the stored recipe, a proposal or a new version. */
-  (e: 'approve'): void
+  /** The owner approves the version that the form shows, a proposal or a new version. */
+  (e: 'approve', shown: RecipeFields): void
   /** The owner rejects the proposal or the new version, which then goes. */
   (e: 'reject'): void
 }>()
+
+/** The timers of a new recipe, which has none, as one value, so the list sees no new array. */
+const NO_TIMERS: readonly CardTimerView[] = Object.freeze([])
+
+const cardRuntime = useCardRuntimeStore()
+const recipesStore = useRecipesStore()
+/** With reduced motion, the section of the timers comes and goes at once. */
+const reducedMotion = usePreferredReducedMotion()
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
+/** The repeating timers that the cards of this recipe set, in every conversation. */
+const recipeTimers = computed(() => props.recipe ? cardRuntime.timers.filter(timer => timer.recipeId === props.recipe?.id && timerRepeats(timer)) : NO_TIMERS)
 
 const { t, locale } = useI18n()
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
@@ -59,6 +87,7 @@ const PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
   network: 'i-mingcute:world-2-line',
   files: 'i-mingcute:folder-open-line',
   model: 'i-mingcute:ai-line',
+  timers: 'i-mingcute:alarm-2-line',
 }
 
 function emptyRow(): AnswerRow {
@@ -96,23 +125,113 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
     question: decision?.question.instructions ?? '',
     questionType: decision?.question.type ?? 'noul',
     answers: decision ? rowsFrom(decision) : [emptyRow(), emptyRow()],
-    permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false })),
+    permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false, stored: permission.allowed ?? false })),
     keepsSessionMode: { terminal: recipe?.keepsSessionMode?.includes('terminal') ?? false, computer_use: recipe?.keepsSessionMode?.includes('computer_use') ?? false },
   }
 }
 
+/** The field of what a recipe does that each field of the form edits. The switches and the session lanes go apart. */
+const CONTENT_OF_FORM = {
+  name: 'name',
+  description: 'description',
+  instructions: 'instructions',
+  keywords: 'keywords',
+  background: 'background',
+  module: 'module',
+  cards: 'cards',
+  question: 'decision',
+  questionType: 'decision',
+  answers: 'decision',
+} as const satisfies Partial<Record<keyof RecipeForm, RecipeContentKey>>
+
+/** The content fields that differ between two forms. */
+function contentKeysBetween(before: RecipeForm, after: RecipeForm): RecipeContentKey[] {
+  const keys = Object.entries(CONTENT_OF_FORM).filter(([field]) => JSON.stringify(before[field as keyof RecipeForm]) !== JSON.stringify(after[field as keyof RecipeForm]))
+  return [...new Set(keys.map(([, key]) => key))]
+}
+
 const draftKey = props.recipe?.id ?? `new:${props.type}`
-const form = reactive<RecipeForm>(drafts.get(draftKey) ?? formOf(props.recipe))
-const baseline = computed(() => JSON.stringify(formOf(props.recipe)))
-const dirty = computed(() => JSON.stringify(form) !== baseline.value)
+const kept = drafts.get(draftKey)
+const form = reactive<RecipeForm>(kept?.form ?? formOf(props.recipe))
+/**
+ * The stored version that the form stands on. Every field that the owner did not change here shows it, and an approval
+ * holds for it. `rebase` moves the form onto each newer version.
+ */
+const base = shallowRef<Recipe | undefined>(kept ? kept.base : props.recipe && cloneDeep(toRaw(props.recipe)))
+const baseForm = computed(() => formOf(base.value))
+/** The fields that the owner changed here and that also changed in storage since. Save keeps the owner's. */
+const conflicted = ref<RecipeContentKey[]>(kept?.conflicts ?? [])
+/** Set while a save runs, so a second press waits. The form moves onto newer versions after it. */
+const saving = ref(false)
+/** Set when the session lanes that the owner changed did not save, because the code that the page shows changed. */
+const lanesLeft = ref(false)
+/** Set after the page left. A save that ends then keeps its form as a draft. */
+let unmounted = false
+
+/** The fields of what the recipe does that the owner changed here. */
+function editedKeys() {
+  return contentKeysBetween(baseForm.value, form)
+}
+/** Whether the form holds a change of the owner: a field, the switch of a capability, or a session lane. */
+function hasEdits() {
+  return editedKeys().length > 0
+    || form.permissions.some(permission => permission.allowed !== permission.stored)
+    || !isEqual(form.keepsSessionMode, baseForm.value.keepsSessionMode)
+}
+const edited = computed(editedKeys)
+const lanesEdited = computed(() => !isEqual(form.keepsSessionMode, baseForm.value.keepsSessionMode))
+const dirty = computed(hasEdits)
+const conflicts = computed(() => conflicted.value.filter(key => edited.value.includes(key)))
+
+/**
+ * Puts the form on the stored version `next`. A field that the owner did not change since `from` shows `next`. A field
+ * that the owner changed keeps the edit, and a change of it in storage marks a conflict. The switches of the
+ * capabilities work the same way. The session lanes hold for the code that the page shows, so a change of the lanes goes
+ * when that code changes, and the note under the lanes asks the owner to set them again.
+ */
+function rebase(next: Recipe | undefined, from: RecipeForm) {
+  const target = formOf(next)
+  const code = form.module
+  for (const [field, key] of Object.entries(CONTENT_OF_FORM) as Array<[keyof typeof CONTENT_OF_FORM, RecipeContentKey]>) {
+    if (isEqual(form[field], from[field]))
+      Object.assign(form, { [field]: cloneDeep(target[field]) })
+    else if (!isEqual(target[field], from[field]) && !conflicted.value.includes(key))
+      conflicted.value = [...conflicted.value, key]
+  }
+  form.permissions = target.permissions.map((permission) => {
+    const same = (entry: RecipeForm['permissions'][number]) => entry.kind === permission.kind && entry.purpose === permission.purpose
+    const mine = form.permissions.find(same)
+    const before = from.permissions.find(same)
+    return mine && before && mine.allowed !== before.allowed ? { ...permission, allowed: mine.allowed } : permission
+  })
+  const lanesChanged = !isEqual(form.keepsSessionMode, from.keepsSessionMode)
+  if (!lanesChanged || form.module !== code) {
+    form.keepsSessionMode = { ...target.keepsSessionMode }
+    if (lanesChanged)
+      lanesLeft.value = true
+  }
+  base.value = next && cloneDeep(toRaw(next))
+}
+
+// The form stands on the newest stored version, for example a version that the owner approved in chat, and a kept
+// draft catches up when the page opens. A save moves the form itself when it ends.
+watch(() => props.recipe && JSON.stringify(props.recipe), () => {
+  if (!saving.value)
+    rebase(props.recipe, baseForm.value)
+}, { immediate: true })
+
 /** Set when the form is saved as a new recipe, so the page that leaves keeps no draft of it. */
 let added = false
-// A form with edits stays for the next visit. A form without edits has nothing to keep.
-onBeforeUnmount(() => {
-  if (dirty.value && !added)
-    drafts.set(draftKey, form)
+/** A form with edits stays for the next visit. A form without edits has nothing to keep. */
+function keepDraft() {
+  if (hasEdits() && !added)
+    drafts.set(draftKey, { form, base: base.value, conflicts: conflicted.value })
   else
     drafts.delete(draftKey)
+}
+onBeforeUnmount(() => {
+  unmounted = true
+  keepDraft()
 })
 
 /**
@@ -125,13 +244,16 @@ const waiting = computed(() => {
   return props.recipe.replaces ? 'version' : 'proposal'
 })
 
-/** The code and the cards of a recipe. The page shows them when the recipe has them, and the owner can change all of it. */
-const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
+/**
+ * Whether the page shows the code and the cards: the version that the form shows has them, or the owner wrote some. A
+ * version that comes with code shows it at once, so an approval never holds for code that the page hid.
+ */
+const hasCode = computed(() => Boolean(base.value?.module || base.value?.cards?.length || form.module.trim() || form.cards.length))
 /**
  * Only the desktop Host runs terminal commands and Computer Use, and only an approved recipe with cards starts turns,
- * so the lanes show there. Elsewhere the page saves no lanes, and the stored ones stay.
+ * so the lanes show there. Elsewhere the page saves no lanes. The stored ones stay while the code stays.
  */
-const sessionModeShown = isStageTamagotchi() && Boolean(props.recipe?.approved) && hasCode
+const sessionModeShown = computed(() => isStageTamagotchi() && Boolean(props.recipe?.approved) && hasCode.value)
 
 const recipeStorage = useRecipeStorageStore()
 /** The storage that the saved code declares. The cards read the storage with the saved code, so a draft does not change it. */
@@ -287,15 +409,6 @@ const previewSource = computed(() => ({
 }))
 const preview = refDebounced(previewSource, PREVIEW_DEBOUNCE_MS)
 
-// "Always allow" on a card of the preview saves the grant at once, as it does on every card. The switch of that
-// capability turns on too, so Save keeps the grant.
-watch(() => props.recipe?.permissions?.filter(permission => permission.allowed).map(permission => permission.kind).join(','), (kinds) => {
-  for (const permission of form.permissions) {
-    if (kinds?.split(',').includes(permission.kind))
-      permission.allowed = true
-  }
-})
-
 const codeLines = computed(() => Array.from({ length: form.module.split('\n').length }, (_, index) => index + 1).join('\n'))
 const gutter = ref<HTMLElement>()
 
@@ -304,9 +417,25 @@ function syncGutter(event: Event) {
     gutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
 }
 
-function fieldsOf(): RecipeFields & Pick<Recipe, 'keepsSessionMode'> {
+function lanesOf(): Pick<Recipe, 'keepsSessionMode'> {
   const lanes = LANES.filter(lane => form.keepsSessionMode[lane])
-  return { ...contentOf(), ...(sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}) }
+  return sessionModeShown.value ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}
+}
+
+/** The fields of what the recipe does that the owner changed on a stored recipe, with the session lanes. */
+function changesOf(): RecipeChanges {
+  const content = contentOf()
+  const fields: Partial<RecipeFields> = Object.fromEntries(edited.value.map(key => [key, content[key]]))
+  // The lanes go with a change of the code too, so they hold for the code that the page shows.
+  return { ...fields, ...(lanesEdited.value || edited.value.includes('module') ? lanesOf() : {}) }
+}
+
+/**
+ * The switches that the owner changed, each with the capability and the purpose that the page showed. The store sets
+ * them on the capabilities that the recipe declares when it saves, so a switch never moves to another purpose.
+ */
+function grantsOf(): RecipeGrant[] {
+  return form.permissions.filter(permission => permission.allowed !== permission.stored).map(({ kind, purpose, allowed }) => ({ kind, purpose, allowed }))
 }
 
 function contentOf(): RecipeFields {
@@ -314,7 +443,7 @@ function contentOf(): RecipeFields {
     ? form.permissions.map(permission => ({ kind: permission.kind, purpose: permission.purpose, ...(permission.allowed ? { allowed: true } : {}) }))
     : undefined
   // The code and the cards belong to both styles of recipe. A recipe without code keeps none.
-  const code = hasCode
+  const code = hasCode.value
     ? {
         module: form.module.trim() || undefined,
         cards: form.cards.map(card => ({ name: card.name.trim(), example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() } })),
@@ -335,16 +464,54 @@ function contentOf(): RecipeFields {
   }
 }
 
-function save() {
-  if (!canSave.value)
+async function save() {
+  if (!canSave.value || saving.value)
     return
-  added = !props.recipe
-  emit('save', fieldsOf())
-  drafts.delete(draftKey)
+  if (!props.recipe) {
+    added = true
+    emit('save', { ...contentOf(), ...lanesOf() })
+    drafts.delete(draftKey)
+    return
+  }
+  // The form as it saves. An edit that comes while the save runs stays an edit.
+  const submitted = cloneDeep(toRaw(form))
+  const changes = changesOf()
+  saving.value = true
+  lanesLeft.value = false
+  let result: RecipeEditResult | undefined
+  try {
+    result = await props.onChange?.(changes, 'module' in changes ? changes.module : base.value?.module, grantsOf())
+  }
+  catch (error) {
+    console.warn('[recipes] The recipe did not save:', error)
+    toast.error(t(`${KEY}.save_failed`))
+  }
+  finally {
+    saving.value = false
+  }
+  // The store reads the recipes again after each write. Until it has the recipe, the form stays on the version that it showed.
+  const stored = recipesStore.recipes.find(entry => entry.id === draftKey) ?? props.recipe
+  if (result === 'saved' || result === 'lanes-left') {
+    // The fields that the save wrote are the owner's, so they conflict no more. The form moves onto the version that
+    // the save stored, from the form as it saved.
+    conflicted.value = conflicted.value.filter(key => !(key in changes))
+    rebase(stored, submitted)
+    if (result === 'lanes-left')
+      lanesLeft.value = true
+  }
+  else if (result !== 'gone') {
+    // The save did not land, so the form keeps every edit and catches up with what came while it ran.
+    rebase(stored, baseForm.value)
+  }
+  if (unmounted)
+    keepDraft()
 }
 
 function discard() {
   Object.assign(form, formOf(props.recipe))
+  base.value = props.recipe && cloneDeep(toRaw(props.recipe))
+  conflicted.value = []
+  lanesLeft.value = false
   drafts.delete(draftKey)
   emit('discard')
 }
@@ -367,11 +534,16 @@ function discard() {
       </div>
       <div :class="['flex items-center', 'gap-2']">
         <Button size="sm" icon="i-mingcute:close-line" :label="t(`${KEY}.reject`)" @click="emit('reject')" />
-        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty" @click="emit('approve')" />
+        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
       </div>
     </div>
-    <div :class="['grid items-start', 'gap-8', hasCode ? 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]' : 'grid-cols-1 max-w-2xl']">
-      <div :class="['flex flex-col', 'gap-4']">
+    <!--
+      Two columns on a wide page: the fields on the left, and the body of the recipe on the right. The body is the code
+      and the cards of a recipe that has them, else its steps or the answers of its question. A narrow page shows one
+      column in the order of the fields.
+    -->
+    <div :class="['grid items-start', 'gap-x-8 gap-y-4', 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]', hasCode ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]']">
+      <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
         <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />
         <FieldInput v-model="form.description" :label="t(`${KEY}.add.description`)" />
         <template v-if="type === 'instructions'">
@@ -380,12 +552,16 @@ function discard() {
               <span :class="['text-wrap']">{{ t(`${KEY}.add.keywords.description`) }}</span>
             </template>
           </FieldValues>
-          <FieldTextArea v-model="form.instructions" :rows="6" :required="false" :label="t(`${KEY}.add.instructions`)" />
-          <FieldCheckbox v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
         </template>
         <template v-else>
           <FieldInput v-model="form.question" :label="t(`${KEY}.decision.question`)" />
           <FieldSelect :model-value="form.questionType" :label="t(`${KEY}.decision.type.label`)" :options="questionTypeOptions" @update:model-value="value => setQuestionType(value as RecipeForm['questionType'])" />
+        </template>
+      </div>
+
+      <div :class="['flex flex-col', 'gap-4', hasCode ? 'lg:col-start-1' : 'lg:col-start-2 lg:row-start-1 lg:row-span-2']">
+        <FieldTextArea v-if="type === 'instructions'" v-model="form.instructions" :rows="hasCode ? 6 : 16" :required="false" :label="t(`${KEY}.add.instructions`)" textarea-class="!text-wrap" />
+        <template v-else>
           <ol :class="['flex flex-col', 'gap-3']">
             <li
               v-for="(row, index) in form.answers"
@@ -404,6 +580,12 @@ function discard() {
           <div v-if="form.questionType !== 'noul'">
             <Button size="sm" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.decision.add_option`)" @click="form.answers.push(emptyRow())" />
           </div>
+        </template>
+      </div>
+
+      <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
+        <FieldCheckbox v-if="type === 'instructions'" v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
+        <template v-else>
           <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
               <span :class="['text-wrap']">{{ t(`${KEY}.decision.keywords`) }}</span>
@@ -447,6 +629,22 @@ function discard() {
           </div>
         </section>
 
+        <!--
+          The repeating timers that the cards of this recipe set. The page of the timers lists the one-time ones too.
+          The empty holder cancels the gap of the column, and the section spaces itself, so the section and its space
+          come and go on one moving edge when the first timer comes or the last one stops.
+        -->
+        <div :class="['-mt-4']">
+          <TransitionVertical :duration="edgeDuration">
+            <section v-if="recipeTimers.length" :class="['flex flex-col', 'gap-2', 'pt-4']">
+              <h2 :class="['text-sm font-medium']">
+                {{ t(`${KEY}.repeating_timers`) }}
+              </h2>
+              <CardTimerList :timers="recipeTimers" :grouped="false" :show-recipe="false" />
+            </section>
+          </TransitionVertical>
+        </div>
+
         <!-- The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. -->
         <section v-if="sessionModeShown" :class="['flex flex-col', 'gap-2']">
           <div>
@@ -466,10 +664,13 @@ function discard() {
               <Checkbox v-model="form.keepsSessionMode[lane]" :aria-label="t(`${KEY}.session_mode.keep`, { name: t(`${KEY}.session_mode.lanes.${lane}`) })" />
             </div>
           </div>
+          <p v-if="lanesLeft" :class="['text-xs', 'text-amber-600 dark:text-amber-400']">
+            {{ t(`${KEY}.session_mode.code_changed`) }}
+          </p>
         </section>
       </div>
 
-      <div v-if="hasCode" :class="['flex flex-col', 'gap-6']">
+      <div v-if="hasCode" :class="['flex flex-col', 'gap-6', 'lg:col-start-2 lg:row-start-1 lg:row-span-3']">
         <section :class="['flex flex-col', 'gap-2']">
           <div>
             <h2 :class="['text-sm font-medium']">
@@ -574,10 +775,13 @@ function discard() {
     <div
       :class="[
         'sticky bottom-0 z-10', '-mx-3 xl:-mx-4', 'px-3 xl:px-4 py-3',
-        'flex justify-end gap-2',
+        'flex items-center justify-end gap-2',
         'bg-white/90 dark:bg-neutral-950/90 backdrop-blur',
       ]"
     >
+      <p v-if="conflicts.length" :class="['mr-auto', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t(`${KEY}.edit_conflict`) }}
+      </p>
       <Button
         size="sm"
         :label="recipe ? t(`${KEY}.discard`) : t(`${KEY}.cancel`)"
@@ -588,7 +792,8 @@ function discard() {
         size="sm"
         variant="primary"
         :label="recipe ? t(`${KEY}.save`) : t(`${KEY}.add.submit`)"
-        :disabled="!canSave || (recipe ? !dirty : false)"
+        :disabled="!canSave || saving || (recipe ? !dirty : false)"
+        :loading="saving"
         @click="save"
       />
     </div>

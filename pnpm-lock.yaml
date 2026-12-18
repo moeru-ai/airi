@@ -75,6 +75,9 @@ catalogs:
     '@cortex-js/compute-engine':
       specifier: ^0.153.0
       version: 0.153.0
+    '@date-fns/tz':
+      specifier: ^1.5.0
+      version: 1.5.0
     '@date-fns/utc':
       specifier: ^2.1.1
       version: 2.1.1
@@ -5174,6 +5177,9 @@ importers:
 
   packages/stage-ui:
     dependencies:
+      '@date-fns/tz':
+        specifier: 'catalog:'
+        version: 1.5.0
       '@date-fns/utc':
         specifier: 'catalog:'
         version: 2.1.1

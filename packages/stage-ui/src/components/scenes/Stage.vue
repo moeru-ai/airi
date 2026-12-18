@@ -11,7 +11,7 @@ import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
 import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
-import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
+import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
@@ -25,6 +25,7 @@ import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 // import { createTransformers } from '@xsai-transformers/embed'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
+import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
@@ -155,13 +156,7 @@ function onVRMInteract(target: VrmInteractionTarget) {
 const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatStore()
 // This context registers the hooks that speak a reply, so chat actions must run here.
 const releaseSpeechPlayerRole = usePiniaSynced().addRole(syncedRoles.speechPlayer)
-// The runtimes of the recipe cards live where the chat turns run, so this context arms the wakes that parts wait for,
-// at the start and after the owner switches accounts.
 const cardRuntime = useCardRuntimeStore()
-watch(() => useChatSessionStore().index?.userId, (userId) => {
-  if (userId)
-    void cardRuntime.resumeAll()
-}, { immediate: true })
 // A proposal of the character lives as long as its card. One that a restart left without its call goes. The chat runs
 // the sweep where its turns run, because another context sees none of the calls that hold the cards.
 void useChatStore().dropOrphanProposals()
@@ -378,6 +373,21 @@ chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
 }))
 
 // Play special token: plugin CALL, delay, or emotion.
+/** Tells an ACT token, which moves the character, from the other special tokens of a reply. */
+const actToken = tokenAct()
+
+/**
+ * Plays a special token of a reply or a card of the session `sessionId`. An emotion moves only the character that this
+ * stage shows, so it plays only when that character is a member of the session. A chat of another character still
+ * speaks here, and its other tokens still play.
+ */
+function playSpecialOfSession(special: string, sessionId: string, turnId?: string) {
+  const stageCharacter = selectedCharacterId.value
+  if (actToken.match(special) && (!stageCharacter || !chatSession.characterMembersOf(sessionId).includes(stageCharacter)))
+    return
+  void playSpecialToken(special, turnId ? { turnId } : undefined)
+}
+
 async function playSpecialToken(
   special: string,
   options?: {
@@ -450,7 +460,7 @@ watch([() => shownChatSpeech.value?.provider, () => shownChatSpeech.value?.model
 const disconnectVoiceOutput = voice.connectOutput((turn) => {
   const output = {
     playback,
-    onSpecial: (special: string) => void playSpecialToken(special, { turnId: turn.turnId }),
+    onSpecial: (special: string) => playSpecialOfSession(special, turn.sessionId, turn.turnId),
     onPlaybackStart: ({ text }: { text: string }) => {
       playingCount += 1
       nowSpeaking.value = true
@@ -608,6 +618,33 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
   if (!holdsVoice(context))
     return
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
+}))
+
+// A card plays an emotion and a line on the character as a reply does. The line plays as a notice: it waits for the
+// reply that the character says now, and does not stop it. No chat turn holds the line, so its interruption only stops
+// the playback.
+chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
+  const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
+  if (!line || speechMuted.value) {
+    if (token)
+      playSpecialOfSession(token, sessionId)
+    return
+  }
+  void (async () => {
+    const turn = { sessionId, turnId: nanoid() }
+    voice.startResponse(turn, { notice: true, recorded: false })
+    try {
+      setupAnalyser()
+      await setupLipSync()
+      const speech = voice.getSpeech(turn)
+      if (token)
+        speech?.special(token)
+      await speech?.write(line)
+    }
+    finally {
+      await voice.finishResponse(turn)
+    }
+  })().catch(error => console.error('[card] The line of a card did not play:', errorMessageFrom(error)))
 }))
 
 // Resume audio context on first user interaction (browser requirement)

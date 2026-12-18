@@ -34,6 +34,8 @@ import { modelDeclaresImageInput, useChatVision } from '../composables/vision/us
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { storedFor } from '../libs/bubble-cards/card-storage'
+import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
+import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
@@ -51,6 +53,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bu
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { createCardEventTool } from '../tools/card-event'
+import { createTimerTools, LIST_TIMERS_TOOL_NAME, listTimersContent } from '../tools/card-timers'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
@@ -788,27 +791,58 @@ export const useChatStore = defineStore('chat', () => {
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
       ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
     ]
-    /** The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards. */
-    const recipeTools = async (usable: readonly Recipe[]) => [
-      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind)),
+    /**
+     * A part of a card as it draws now, with the storage of its recipe. The tools of the turn keep the recipe of the
+     * turn, so it reads the recipe of now and says so when the code changed since. The storage loads first, so no await
+     * comes between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
+     */
+    const readCard = async (recipe: Recipe, card: string, data: unknown, state: unknown) => {
+      const stored = await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID)
+      const now = recipes.usable.find(entry => entry.id === recipe.id)
+      if (!now || (now.module ?? '') !== (recipe.module ?? ''))
+        return { problems: [`The recipe "${recipe.name}" changed its code or turned off after this reply began. Its cards come with the next message.`], advice: [], actions: [] }
+      const script = await recipeScriptOf(now)
+      return readCardNow(script, card, data, state, storedFor(script, stored))
+    }
+    /**
+     * The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards.
+     * `ownRecipe` limits the timers to the ones of that recipe, for a recipe that runs in its own session.
+     */
+    const recipeTools = async (usable: readonly Recipe[], ownRecipe?: string) => [
+      // A new part has no state yet.
+      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), (recipe, card, data) => readCard(recipe, card, data, null)),
       ...await createCardEventTool({
         recipes: usable,
         sessionId,
         messages: () => chatSession.getSessionMessages(sessionId),
         dispatch: (place, event) => cardRuntime.dispatch(place, event, 'model'),
+        read: (recipe, card, part) => readCard(recipe, card, part.data, part.state),
+        runner: () => cardRuntime.partRunner(),
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
-      ...await createRecipeTools(usable, async (recipe, script) => {
-        const userId = chatSession.index?.userId
-        return userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null
-      }),
+      ...await createRecipeTools(usable, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
+      // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
+      // that runs the timers checks the recipe of a stop again.
+      ...usable.some(recipe => recipe.module && recipe.cards?.length)
+        ? await createTimerTools({
+            timers: () => ownRecipe === undefined ? cardRuntime.timers : cardRuntime.timers.filter(timer => timer.recipeId === ownRecipe),
+            state: () => {
+              if (cardRuntime.timersProblem)
+                return { problem: cardRuntime.timersProblem }
+              return cardRuntime.timersReady ? 'ready' : 'loading'
+            },
+            stop: key => cardRuntime.stopTimer(key, ownRecipe),
+            recipeName: id => recipes.recipes.find(recipe => recipe.id === id)?.name,
+            conversation: id => chatSession.sessionMetas[id]?.title,
+          })
+        : [],
     ]
     // A recipe's own session runs only that recipe, with its tools and its cards. It cannot start recipes, save them, or
     // choose silence.
     if (isTaskSession(sessionId)) {
       const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
-      return async () => [...await sourceTools(), ...await recipeTools(recipes.usable.filter(recipe => recipe.id === recipeId))]
+      return async () => [...await sourceTools(), ...await recipeTools(recipes.usable.filter(recipe => recipe.id === recipeId), recipeId)]
     }
     // Only the owner's private conversations start or save recipes. Each recipe runs in its own space.
     const ownerOnly = isOwnerSession(sessionId)
@@ -1500,7 +1534,16 @@ export const useChatStore = defineStore('chat', () => {
       createMinecraftContext,
     ],
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
-    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent, [SHOW_PART_TOOL_NAME]: showPartContent },
+    toolContents: {
+      [DRAW_CARD_TOOL_NAME]: drawCardContent,
+      [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent,
+      // A part of a recipe records the ledger of this device, which runs it. Another device that sync brings it to shows it.
+      [SHOW_PART_TOOL_NAME]: { ...showPartContent, contentOf: (args, result) => showPartContent.contentOf(args, result).map((part) => {
+        const runner = cardRuntime.partRunner()
+        return part.type === 'part' && runner ? { ...part, runner } : part
+      }) },
+      [LIST_TIMERS_TOOL_NAME]: listTimersContent,
+    },
     createId: nanoid,
     unwrapMessage: message => toRaw(message),
     onStateChange: syncRuntimeState,

@@ -1280,13 +1280,27 @@ pages:
             terminal: 命令
             computer_use: Computer Use
           keep: '{name}沿用聊天审批'
+          code_changed: 代码刚换成新版本，开关的改动没有保存，请重新设置。
         new_version_note: 这是待批准的新版本。批准后将替换当前配方。
         approve_unsaved: 先保存或放弃修改，再批准。
+        approve_stale: 「{name}」刚刚更新了，请重新批准。
+        save_failed: 保存失败，请重试。
+        edit_conflict: 其他窗口或聊天刚改过这些字段，保存会覆盖它们。
         remove_confirm: 再点一次删除
         deleted: '已删除「{name}」。'
         discard: 放弃修改
         edit_title: 编辑配方
         new_title: 新的配方
+        repeating_timers: 重复定时器
+        timers:
+          title: 定时器
+          button: 定时器 | 定时器 {count} | 定时器 {count}
+          description: 应用关闭或设备休眠时，定时器不会触发。晚了一分钟以上的会显示为「已错过」，不会补发。
+          always:
+            title: 重复定时器授权
+            description: 开启后，这个配方的卡片设置重复定时器时不再询问。
+            label: 总是允许「{name}」的重复定时器
+            stale: 「{name}」刚刚更新了，请重新设置。
         missing: 这个配方已经不在了。
         permissions:
           title: 权限
@@ -1299,6 +1313,7 @@ pages:
             network: 联网
             files: 读取文件
             model: 使用 AI
+            timers: 重复定时器
         remove: 删除
         add:
           name: 名称
@@ -1404,11 +1419,7 @@ pages:
         save: 保存
         enabled: '启用{name}'
         keywords_summary: '暗号：{words}'
-        tabs:
-          conversation: 对话中
-          auto_run: 自动运行
-          conversation_description: 聊天时用的配方，你发消息时才会用上。
-          auto_run_description: 契机一到就自己开始，不用你发消息。每次运行都会请求一次模型。
+        description: 对话中，角色根据你的消息使用合适的配方。
         background:
           label: 在后台运行
           description: 用于耗时的任务，例如查资料。完成后，结果发回对话。

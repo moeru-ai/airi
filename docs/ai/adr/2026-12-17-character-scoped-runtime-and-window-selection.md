@@ -45,4 +45,5 @@ Several runtime flows also read `activeCardId` or global module stores instead o
 - Two windows can show conversations of two different characters at the same time while the desktop stage keeps the chosen stage character.
 - Discord and iMessage channels keep their bound character when the user switches characters in chat windows.
 - Image generation, card asks, tool card rendering, terminal review, and Spark notifications use the target conversation's character.
+- A reply or a card of a conversation moves the character on a stage only when that stage shows a character of the conversation. Its voice still plays there.
 - New runtime code that reads `activeCard` or `activeCardId` directly fails `pnpm lint`.

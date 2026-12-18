@@ -18,7 +18,6 @@ const action: Pick<SessionTraceEntry, 'toolName' | 'action' | 'context' | 'polic
     requiresApproval: false,
     reasons: [],
     riskLevel: 'low',
-    estimatedOperationUnits: 1,
   },
 }
 

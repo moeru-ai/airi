@@ -26,13 +26,8 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
   const stateManager = new RunStateManager()
   const session = {
     listPendingActions: vi.fn().mockReturnValue([]),
-    getBudgetState: vi.fn().mockReturnValue({
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
-    }),
     record: vi.fn().mockResolvedValue(undefined),
     createPendingAction: vi.fn(),
-    consumeOperation: vi.fn(),
     getLastScreenshot: vi.fn().mockReturnValue(undefined),
     setLastScreenshot: vi.fn(),
     getTerminalState: vi.fn().mockReturnValue(createTerminalState()),
@@ -278,17 +273,8 @@ describe('createExecuteAction', () => {
     expect(executor.click).not.toHaveBeenCalled()
   })
 
-  it('runs two waits together when each call has budget', async () => {
-    const { runtime, executor, session } = createRuntimeForActionTest({
-      maxOperations: 2,
-      maxOperationUnits: 2,
-    })
-    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
-    session.getBudgetState.mockImplementation(() => ({ ...budget }))
-    session.consumeOperation.mockImplementation((units: number) => {
-      budget.operationsExecuted += 1
-      budget.operationUnitsConsumed += units
-    })
+  it('runs two waits together', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
     let entered = 0
     let release = () => {}
     const hold = new Promise<void>((resolve) => {
@@ -314,49 +300,6 @@ describe('createExecuteAction', () => {
     const results = await Promise.all([first, second])
     expect(results[0]?.isError).not.toBe(true)
     expect(results[1]?.isError).not.toBe(true)
-  })
-
-  // https://github.com/moeru-ai/airi/pull/3579
-  // Both calls read the same initial budget before asynchronous audit work finishes.
-  it('admits one overlapping call after both read the last operation unit', async () => {
-    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
-      maxOperations: 1,
-      maxOperationUnits: 1,
-    })
-    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
-    session.getBudgetState.mockImplementation(() => ({ ...budget }))
-    session.consumeOperation.mockImplementation((units: number) => {
-      budget.operationsExecuted += 1
-      budget.operationUnitsConsumed += units
-    })
-    const bothRequested = Promise.withResolvers<void>()
-    const releaseRequests = Promise.withResolvers<void>()
-    let requested = 0
-    session.record.mockImplementation(async (entry) => {
-      if (entry.event === 'requested') {
-        requested += 1
-        if (requested === 2)
-          bothRequested.resolve()
-        await releaseRequests.promise
-      }
-    })
-    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
-
-    const executeAction = createExecuteAction(runtime)
-    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
-    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
-    await bothRequested.promise
-    releaseRequests.resolve()
-    const results = await Promise.all([first, second])
-
-    expect(results.map(result => result.structuredContent?.status).sort()).toEqual(['denied', 'executed'])
-    expect(executor.wait).toHaveBeenCalledOnce()
-    expect(session.consumeOperation).toHaveBeenCalledExactlyOnceWith(1)
-    expect(stateManager.getState().lastPolicyDecision).toMatchObject({ allowed: false })
-    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
-      event: 'denied',
-      policy: expect.objectContaining({ reasons: expect.arrayContaining(['session operation budget exhausted']) }),
-    }))
   })
 
   it('executes desktop_click_target through the shared policy and audit pipeline', async () => {
@@ -398,7 +341,6 @@ describe('createExecuteAction', () => {
       clickCount: 1,
       pointerTrace: [{ x: 140, y: 215, delayMs: 0 }],
     }), expect.objectContaining({ signal: undefined }))
-    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.setPointerPosition).toHaveBeenCalledWith({ x: 140, y: 215 })
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'executed',
@@ -486,11 +428,10 @@ describe('createExecuteAction', () => {
     })
     expect(desktopSessionController.ensureControlledAppInForeground).not.toHaveBeenCalled()
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('refuses approved desktop_click_target when bound grounding no longer matches', async () => {
-    const { runtime, executor, stateManager, session } = createRuntimeForActionTest()
+    const { runtime, executor, stateManager } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_stale',
       capturedAt: new Date().toISOString(),
@@ -529,7 +470,6 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('clicks a bound target after refreshing a stale snapshot that still matches', async () => {
@@ -709,7 +649,6 @@ describe('createExecuteAction', () => {
         requiresApproval: true,
         reasons: [],
         riskLevel: 'medium' as const,
-        estimatedOperationUnits: 1,
       },
     }
     const pendingActions = new Map<string, typeof pending>([[pending.id, pending]])
@@ -1004,7 +943,7 @@ describe('createExecuteAction', () => {
   })
 
   it('applies denyWindowTitles to a grounded browser target before desktop routing', async () => {
-    const { runtime, stateManager, session } = createRuntimeForActionTest({
+    const { runtime, stateManager } = createRuntimeForActionTest({
       approvalMode: 'never',
       denyWindowTitles: ['account settings'],
     })
@@ -1056,7 +995,6 @@ describe('createExecuteAction', () => {
     expect(result.structuredContent).toMatchObject({ status: 'denied' })
     expect((result.structuredContent as Record<string, any>).policy.reasons).toContain('foreground window denied: Example Account Settings')
     expect(runtime.browserDomBridge.clickSelector).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('rechecks denyWindowTitles after focusing before OS fallback for a browser target', async () => {
@@ -1332,7 +1270,6 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Chrome session unavailable')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -1341,7 +1278,7 @@ describe('createExecuteAction', () => {
     }))
   })
 
-  it('fails desktop_click_target before consuming budget when no observe snapshot exists', async () => {
+  it('fails desktop_click_target before dispatch when no observe snapshot exists', async () => {
     const { runtime, executor, session } = createRuntimeForActionTest()
 
     const executeAction = createExecuteAction(runtime)
@@ -1350,7 +1287,6 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('No computer_observe snapshot available')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -1420,13 +1356,8 @@ describe('createExecuteAction', () => {
 
     const session = {
       listPendingActions: vi.fn().mockReturnValue([]),
-      getBudgetState: vi.fn().mockReturnValue({
-        operationsExecuted: 0,
-        operationUnitsConsumed: 0,
-      }),
       record: vi.fn().mockResolvedValue(undefined),
       createPendingAction: vi.fn(),
-      consumeOperation: vi.fn(),
       getLastScreenshot: vi.fn().mockReturnValue(undefined),
       setLastScreenshot: vi.fn(),
       getTerminalState: vi.fn().mockReturnValue(createTerminalState()),
@@ -1562,13 +1493,8 @@ describe('createExecuteAction', () => {
 
     const session = {
       listPendingActions: vi.fn().mockReturnValue([]),
-      getBudgetState: vi.fn().mockReturnValue({
-        operationsExecuted: 0,
-        operationUnitsConsumed: 0,
-      }),
       record: vi.fn().mockResolvedValue(undefined),
       createPendingAction: vi.fn(),
-      consumeOperation: vi.fn(),
       getLastScreenshot: vi.fn().mockReturnValue(undefined),
       setLastScreenshot: vi.fn(),
       getTerminalState: vi.fn().mockReturnValue(createTerminalState()),
@@ -1838,7 +1764,7 @@ describe('createExecuteAction', () => {
       toolName: 'browser_dom_set_input_value',
       action: { kind: 'browser_dom_set_input_value', input: { selector: '#name', value: 'AIRI' } },
       context: { available: false, platform: 'win32' },
-      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'medium', estimatedOperationUnits: 2 },
+      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'medium' },
     })
 
     const executeAction = createExecuteAction(runtime)

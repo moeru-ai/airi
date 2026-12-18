@@ -1359,13 +1359,27 @@ pages:
             terminal: Command
             computer_use: Computer Use
           keep: '{name} follows the chat approval'
+          code_changed: The code just changed to a new version, so your switch changes did not save. Set them again.
         new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
         approve_unsaved: Save or discard your edits first, then approve.
+        approve_stale: '{name} just changed. Approve it again.'
+        save_failed: The recipe did not save. Try again.
+        edit_conflict: Another window or a chat just changed these fields. Save replaces those changes.
         remove_confirm: Click again to delete
         deleted: 'Deleted {name}.'
         discard: Discard changes
         edit_title: Edit recipe
         new_title: New recipe
+        repeating_timers: Repeating timers
+        timers:
+          title: Timers
+          button: Timers | Timers {count} | Timers {count}
+          description: Timers do not fire while the app is closed or the device sleeps. A timer that is more than a minute late shows as Missed and does not fire later.
+          always:
+            title: Permission for repeating timers
+            description: When on, the cards of the recipe set repeating timers without asking.
+            label: Always allow the repeating timers of {name}
+            stale: '{name} just changed. Set it again.'
         missing: This recipe is gone.
         permissions:
           title: Permissions
@@ -1378,6 +1392,7 @@ pages:
             network: Network
             files: Read files
             model: Use AI
+            timers: Repeating timers
         remove: Remove
         add:
           name: Name
@@ -1483,11 +1498,7 @@ pages:
         save: Save
         enabled: 'Use {name}'
         keywords_summary: 'Code words: {words}'
-        tabs:
-          conversation: In conversation
-          auto_run: Auto-run
-          conversation_description: Recipes for chatting. They act only when you send a message.
-          auto_run_description: Recipes that start on their own when a cue comes. Each run costs a model call.
+        description: In a chat, the character uses the recipes that fit your messages.
         background:
           label: Run in the background
           description: For tasks that take time, such as research. It works in the background and brings the result back.
