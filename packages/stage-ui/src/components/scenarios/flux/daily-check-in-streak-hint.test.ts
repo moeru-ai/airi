@@ -40,7 +40,7 @@ describe('resolveStreakBonusHint', () => {
     expect(resolveStreakBonusHint({ ...base, maxRewardFlux: 0, claimedToday: false })?.key).toBe('streakBonusRule')
   })
 
-  it('falls back to today reward when the server sends no next reward', () => {
-    expect(resolveStreakBonusHint({ ...base, nextRewardFlux: 0 })?.next).toBe(8)
+  it('returns no hint when the server sends no next reward', () => {
+    expect(resolveStreakBonusHint({ ...base, nextRewardFlux: 0 })).toBeUndefined()
   })
 })

@@ -20,15 +20,15 @@ type StreakBonusInput = Pick<DailyCheckInCalendarData, 'claimedToday' | 'rewardF
 /**
  * Picks the streak bonus hint for the check-in board.
  *
- * Returns `undefined` when the server sends no streak bonus, so older servers show no hint.
+ * Returns `undefined` when the server sends no streak bonus or no next reward. The hint never guesses a reward.
  * The maxed state needs today's claimed reward at the cap. A cap reached only tomorrow still shows tomorrow's reward.
  */
 export function resolveStreakBonusHint(calendar: StreakBonusInput | null | undefined): StreakBonusHint | undefined {
-  if (!calendar || calendar.streakBonusFlux <= 0)
+  if (!calendar || calendar.streakBonusFlux <= 0 || calendar.nextRewardFlux <= 0)
     return undefined
 
   const bonus = calendar.streakBonusFlux
-  const next = calendar.nextRewardFlux || calendar.rewardFlux
+  const next = calendar.nextRewardFlux
   const max = calendar.maxRewardFlux
 
   if (max > 0) {
