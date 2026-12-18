@@ -1,28 +1,45 @@
+import type { SettingDocumentId } from '@proj-airi/server-sdk-shared/v2'
 import type {} from 'pinia-plugin-synced'
 
 import type { SyncEngineReport, SyncFailure, SyncRefusedItem } from '../libs/account-sync'
 import type { ChatWsClient } from '../libs/chat-sync'
+import type { SyncCategory as SyncSwitch } from './sync-preferences'
 
 import { errorMessageFrom } from '@moeru/std'
+import { settingDocumentIds } from '@proj-airi/server-sdk-shared/v2'
+import { settingsRuntime } from '@proj-airi/stage-shared/storage'
 import { useIntervalFn } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, effectScope, onScopeDispose, ref } from 'vue'
 
 import { accountSyncRepo, documentMirrorRepo } from '../database/repos/account-sync.repo'
-import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentSyncKind, SyncEngine } from '../libs/account-sync'
+import { documentSyncRepo } from '../database/repos/document-sync.repo'
+import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSyncKind, createSettingsCollection, SyncEngine } from '../libs/account-sync'
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
 import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
 import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
+import { createAccountFilesSyncKind } from './account-files'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
 import { useProfilesStore } from './profiles'
+import { useRecipesStore } from './recipes'
 import { useSyncPreferencesStore } from './sync-preferences'
+
+/**
+ * The sync switch of each setting group. A group without a switch syncs whenever the account sync runs.
+ * See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`.
+ */
+const SETTING_GROUP_SWITCHES: Readonly<Record<SettingDocumentId, SyncSwitch | undefined>> = {
+  preferences: undefined,
+  characters: 'characters',
+  providers: 'providers',
+}
 
 /** Without a socket, a change of another device arrives at most this much later. */
 const POLL_WITHOUT_SOCKET_MS = 60_000
@@ -72,6 +89,13 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
   const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
   /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
   const pending = computed(() => ownerId.value && charactersEnabled.value ? useChatSessionStore(pinia).accountSyncPending : 0)
+  /** The setting groups whose switch is on. */
+  const settingGroups = computed(() => new Set(settingDocumentIds.filter((group) => {
+    const syncSwitch = SETTING_GROUP_SWITCHES[group]
+    return !syncSwitch || syncPreferences.isEnabled(syncSwitch)
+  })))
+  /** Grows with each change of a setting that can sync, so the triggers start a run. */
+  const settingChanges = ref(0)
 
   let engine: SyncEngine | undefined
   let socket: ChatWsClient | undefined
@@ -135,6 +159,25 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           store: documentMirrorRepo,
           onChanged: () => void useMemoryStore(pinia).synchronizeMemories().catch(error => console.warn('[account-sync] The memory sync did not start:', errorMessageFrom(error))),
         }),
+        // Settings and recipes have no run of their own. The engine runs their sync after the feed read.
+        createDocumentCollectionKind({
+          collection: createSettingsCollection({ source: settingsRuntime, groups: () => settingGroups.value, isEnabled: () => true }),
+          mirror: documentMirrorRepo,
+          states: documentSyncRepo,
+          serverUrl: SERVER_URL,
+          fetch: authedFetch,
+          onChanged: () => void runner.request(),
+        }),
+        createDocumentCollectionKind({
+          collection: useRecipesStore(pinia).accountSyncCollection(() => charactersEnabled.value),
+          mirror: documentMirrorRepo,
+          states: documentSyncRepo,
+          serverUrl: SERVER_URL,
+          fetch: authedFetch,
+          onChanged: () => void runner.request(),
+        }),
+        // Last, because its push uploads files of many megabytes.
+        createAccountFilesSyncKind({ isEnabled: () => charactersEnabled.value }),
       ],
       loadCursor: accountSyncRepo.getCursor,
       saveCursor: accountSyncRepo.saveCursor,
@@ -254,9 +297,22 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     triggers = effectScope(true)
     triggers.run(() => {
       const chatSession = useChatSessionStore(pinia)
+      const recipes = useRecipesStore(pinia)
+      // A change of a setting that never syncs starts no run.
+      const stopSettings = settingsRuntime.onProfileChange((keys) => {
+        const groups: ReadonlySet<string> = settingGroups.value
+        const syncs = keys.some((key) => {
+          const record = settingsRuntime.getProfileRecord(key)
+          // A removed setting has no record. Its removal can sync.
+          return !record || (!record.secret && groups.has(record.syncGroup))
+        })
+        if (syncs)
+          settingChanges.value += 1
+      })
+      onScopeDispose(stopSettings)
       watchSyncTriggers(requestRun, {
-        sources: [ownerId, charactersEnabled],
-        changes: () => chatSession.accountSyncPending,
+        sources: [ownerId, charactersEnabled, settingGroups],
+        changes: () => [chatSession.accountSyncPending, settingChanges.value, recipes.recipes],
       })
       // The poll replaces the socket where no socket opens, and covers a lost event where one is open.
       useIntervalFn(() => {

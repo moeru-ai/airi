@@ -1,3 +1,5 @@
+import type { AccountFilesChange } from './account-files'
+
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -8,6 +10,8 @@ import cozyTeaCornerInPastelHuesUrl from '../assets/backgrounds/cozy-tea-corner-
 import cuteStreamingRoomWithPastelDecorUrl from '../assets/backgrounds/cute-streaming-room-with-pastel-decor.avif'
 
 import { listRawItems, storage } from '../database/storage'
+import { ACCOUNT_FILES_CHANNEL, useAccountFilesStore } from './account-files'
+import { BACKGROUND_ID_PREFIX } from './account-files/backgrounds'
 import { useAiriCardStore } from './modules/airi-card'
 
 /** A journal image that an earlier release stored under the `image-journal-` prefix. */
@@ -20,11 +24,14 @@ export interface BackgroundEntry {
   type: 'builtin' | 'scene' | 'journal' | 'selfie'
   characterId: string | null // null for shared
   title: string
-  blob: Blob
+  /** Missing while a background that another device added waits for its download. */
+  blob?: Blob
   url?: string
   prompt?: string // only for journal
   remixId?: string // only for ComfyUI journal entries
   createdAt: number
+  /** The account that the background came from, or that took it. Another account never takes or removes it. */
+  accountOwnerId?: string
 }
 
 const BUILTIN_BACKGROUNDS = [
@@ -50,7 +57,8 @@ const BUILTIN_BACKGROUNDS = [
 // Removal condition: when this store is merged with stage-layouts' store, or
 // the string id collision is enforced at the type level.
 export const useBackgroundStore = defineStore('background-entries', () => {
-  const STORAGE_PREFIX = 'bg-'
+  const STORAGE_PREFIX = BACKGROUND_ID_PREFIX
+  const accountFiles = useAccountFilesStore()
 
   const entries = ref<Map<string, BackgroundEntry>>(new Map())
   const loading = ref(true)
@@ -173,6 +181,13 @@ export const useBackgroundStore = defineStore('background-entries', () => {
 
       entries.value = loadedEntries
 
+      // A background that another device added arrives without its bytes. They download now, and the change message
+      // of the download reads the store again.
+      for (const entry of loadedEntries.values()) {
+        if (!(entry.blob instanceof Blob))
+          void accountFiles.fetchBytes('background', entry.id)
+      }
+
       // Reconciliation: Purge stale URLs from the reactive map and revoke them to prevent leaks
       Object.keys(backgroundUrls).forEach((id) => {
         if (!loadedEntries.has(id)) {
@@ -197,6 +212,13 @@ export const useBackgroundStore = defineStore('background-entries', () => {
 
   watch(syncSignal, () => {
     initializeStore()
+  })
+
+  // The account sync added, renamed, or removed a background, or its bytes arrived.
+  const { data: accountFilesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
+  watch(accountFilesChange, (change) => {
+    if (change?.kind === 'background')
+      initializeStore()
   })
 
   async function sync() {
@@ -320,6 +342,8 @@ export const useBackgroundStore = defineStore('background-entries', () => {
 
   async function removeBackground(id: string) {
     try {
+      // The account deletes its copy on the next sync. A missing background is never taken as a deletion.
+      await accountFiles.recordDeletion('background', id)
       await backgroundFiles.removeItem(id)
 
       const nextEntries = new Map(entries.value)
