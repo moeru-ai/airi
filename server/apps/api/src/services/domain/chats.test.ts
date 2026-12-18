@@ -755,6 +755,25 @@ describe('change records of the socket and chat routes', () => {
     expect(changes.chats[0].members.map(member => member.userId)).toEqual(['owner'])
   })
 
+  it('deletes an account in more shared chats than one write can record, in bounded writes', async () => {
+    // The five chats record five rows for the owner. One write of all of them is over the limit of four.
+    const service = createChatService(db, null, { maxChangeRowsPerWrite: async () => 4 })
+    const feed = createSyncFeedService(db, service)
+    const chatIds = Array.from({ length: 5 }, (_, index) => `shared-${index}`)
+    for (const id of chatIds)
+      await service.createChat('owner', { id, type: 'group', members: [{ type: 'user', userId: 'guest' }] })
+    const { cursor } = await feed.readChanges('owner', { since: 0 })
+
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+    await service.deleteAllForUser('guest')
+
+    expect(outcomes).toHaveLength(5)
+    expect(await db.select().from(schema.chatMembers).where(eq(schema.chatMembers.userId, 'guest'))).toEqual([])
+    const { changes } = await feed.readChanges('owner', { since: cursor })
+    expect(changes.chats.map(chat => chat.id).sort()).toEqual(chatIds)
+  })
+
   it('tells the devices of a removed user to drop the chat, and gives them nothing of it', async () => {
     const service = createChatService(db)
     const feed = createSyncFeedService(db, service)

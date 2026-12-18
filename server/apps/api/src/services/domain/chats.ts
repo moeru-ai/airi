@@ -9,7 +9,7 @@ import { user as authUsers } from '@proj-airi/auth-shared'
 import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError, createPayloadTooLargeError } from '@proj-airi/backend-shared/http'
 import { isAfter, isEqual as isSameTime, min, parseISO } from 'date-fns'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
-import { groupBy, isEqual } from 'es-toolkit'
+import { chunk, groupBy, isEqual } from 'es-toolkit'
 
 import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
 import { attachments } from '../../schemas/attachments'
@@ -1113,28 +1113,36 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
       if (sharedChatIds.length > 0) {
         const sortedSharedChatIds = [...new Set(sharedChatIds)].sort()
-        const sharedPushes = await db.transaction(async (tx) => {
-          // Lock chats in stable id order before updating memberships and recording surviving-member changes.
-          await tx.select({ id: schema.chats.id })
-            .from(schema.chats)
-            .where(inArray(schema.chats.id, sortedSharedChatIds))
-            .orderBy(asc(schema.chats.id))
-            .for('update')
+        // Each shared chat records one change for each surviving member. One transaction holds as many chats
+        // as the change-row limit allows, so an account in many shared chats does not hit the limit and block its deletion.
+        const maxChangeRows = options?.maxChangeRowsPerWrite ? await options.maxChangeRowsPerWrite() : Number.POSITIVE_INFINITY
+        const chatsPerTransaction = Number.isFinite(maxChangeRows)
+          ? Math.max(1, Math.floor(maxChangeRows / MAX_CHAT_MEMBERS))
+          : sortedSharedChatIds.length
+        for (const batchChatIds of chunk(sortedSharedChatIds, chatsPerTransaction)) {
+          const sharedPushes = await db.transaction(async (tx) => {
+            // Lock chats in stable id order before updating memberships and recording surviving-member changes.
+            await tx.select({ id: schema.chats.id })
+              .from(schema.chats)
+              .where(inArray(schema.chats.id, batchChatIds))
+              .orderBy(asc(schema.chats.id))
+              .for('update')
 
-          const dropped = await tx.delete(schema.chatMembers)
-            .where(and(
-              inArray(schema.chatMembers.chatId, sortedSharedChatIds),
-              eq(schema.chatMembers.userId, userId),
-            ))
-            .returning({ id: schema.chatMembers.id, chatId: schema.chatMembers.chatId })
-          droppedMemberships = dropped.length
+            const dropped = await tx.delete(schema.chatMembers)
+              .where(and(
+                inArray(schema.chatMembers.chatId, batchChatIds),
+                eq(schema.chatMembers.userId, userId),
+              ))
+              .returning({ id: schema.chatMembers.id, chatId: schema.chatMembers.chatId })
+            droppedMemberships += dropped.length
 
-          const affectedChatIds = [...new Set(dropped.map(row => row.chatId))]
-          return affectedChatIds.length > 0
-            ? recordChatChanges(tx, affectedChatIds.map(chatId => ({ chatId, chatChanged: true, messageIds: [] })))
-            : []
-        })
-        emitOutcome({ pushes: sharedPushes, newMessages: [] })
+            const affectedChatIds = [...new Set(dropped.map(row => row.chatId))]
+            return affectedChatIds.length > 0
+              ? recordChatChanges(tx, affectedChatIds.map(chatId => ({ chatId, chatChanged: true, messageIds: [] })))
+              : []
+          })
+          emitOutcome({ pushes: sharedPushes, newMessages: [] })
+        }
 
         // Count (do not mutate) the user's messages in shared chats to make
         // the preservation visible in logs. These rows stay live so other
