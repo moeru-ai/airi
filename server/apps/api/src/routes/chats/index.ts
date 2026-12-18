@@ -2,10 +2,12 @@ import type { ChatService } from '../../services/domain/chats'
 import type { HonoEnv } from '../../types/hono'
 
 import { createBadRequestError, created, ok } from '@proj-airi/backend-shared/http'
+import { BatchWriteChatsRequestSchema } from '@proj-airi/server-sdk-shared'
 import { Hono } from 'hono'
 import { safeParse } from 'valibot'
 
 import { authGuard } from '../../middlewares/auth'
+import { rateLimiter } from '../../middlewares/rate-limit'
 import { AddMemberSchema, CreateChatSchema, UpdateChatSchema } from './schema'
 
 export function createChatRoutes(chatService: ChatService) {
@@ -19,6 +21,13 @@ export function createChatRoutes(chatService: ChatService) {
         throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', result.issues)
       const chat = await chatService.createChat(user.id, result.output)
       return created(c, chat)
+    })
+    .post('/batch', async (c) => {
+      const user = c.get('user')!
+      const result = safeParse(BatchWriteChatsRequestSchema, await c.req.json())
+      if (!result.success)
+        throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', result.issues)
+      return ok(c, await chatService.batchWriteChats(user.id, result.output.chats))
     })
     .get('/', async (c) => {
       const user = c.get('user')!
@@ -46,7 +55,7 @@ export function createChatRoutes(chatService: ChatService) {
       // eslint-disable-next-line no-restricted-syntax -- Known deviation in 2026-10-19-http-response-conventions.md: clients read the deleted chat.
       return c.json(deleted)
     })
-    .post('/:id/members', async (c) => {
+    .post('/:id/members', rateLimiter({ max: 30, windowSec: 60, routeLabel: 'chats.members' }), async (c) => {
       const user = c.get('user')!
       const body = await c.req.json()
       const result = safeParse(AddMemberSchema, body)
