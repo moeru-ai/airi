@@ -71,8 +71,21 @@ describe('displayModelPreviewFileAdapter', () => {
     const entries = await displayModelPreviewFileAdapter.list('owner')
 
     expect(entries.map(entry => entry.localId).sort()).toEqual(['display-model-local', 'display-model-remote'])
-    // A preview from the account has nothing to send back.
+    // A preview whose bytes did not download yet has nothing to send.
     expect(await entries.find(entry => entry.localId === 'display-model-remote')!.readBytes()).toBeUndefined()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3880
+  // ROOT CAUSE:
+  // A device kept the preview of a model when it removed the local copy. The preview had not reached the account yet,
+  // and the adapter never sent a stored preview, so other devices never got it.
+  it('sends a kept preview that the account does not have yet', async () => {
+    const file = new Blob(['png'], { type: 'image/png' })
+    await displayModelPreviewsRepo.save({ modelId: 'display-model-kept', name: 'kept', accountOwnerId: 'owner', file })
+
+    const [entry] = await displayModelPreviewFileAdapter.list('owner')
+
+    expect(await entry.readBytes()).toBeInstanceOf(Blob)
   })
 
   it('keeps downloaded bytes when the feed renames the preview, and removes only the previews of its account', async () => {

@@ -17,7 +17,7 @@ import { useDisplayModelsStore } from './display-models'
  * - A model list shows a model that has no local copy on this device.
  *
  * The device that holds a model uploads its preview as an account file. This store reads the stored previews, and
- * downloads a missing one once per account change. A model with a local copy uses the preview of its own record.
+ * downloads a missing one. A model with a local copy uses the preview of its own record.
  */
 export const useDisplayModelPreviewsStore = defineStore('display-model-previews', () => {
   const displayModels = useDisplayModelsStore()
@@ -26,8 +26,6 @@ export const useDisplayModelPreviewsStore = defineStore('display-model-previews'
 
   /** A preview never changes under one model id, so an object URL stays valid until its model leaves the list. */
   const previews = shallowRef<Record<string, string>>({})
-  /** The previews that this window already asked the account for, as `owner\nid`. A new file of the kind clears it. */
-  const requested = new Set<string>()
   let generation = 0
 
   const cloudOnlyIds = computed(() => displayModels.cloudOnlyModels.map(model => model.id))
@@ -38,10 +36,8 @@ export const useDisplayModelPreviewsStore = defineStore('display-model-previews'
       return undefined
     if (stored?.file)
       return stored.file
-    const key = `${ownerId}\n${id}`
-    if (requested.has(key))
-      return undefined
-    requested.add(key)
+    // A file that the directory does not list returns at once, without a request. A failed download tries again on
+    // the next load, for example when a model list opens.
     return await accountFiles.fetchBytes('display-model-preview', id)
   }
 
@@ -83,10 +79,8 @@ export const useDisplayModelPreviewsStore = defineStore('display-model-previews'
   // A preview arrived through the feed or a download of another window.
   const { data: filesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
   watch(filesChange, (change) => {
-    if (change?.kind !== 'display-model-preview')
-      return
-    requested.clear()
-    void load()
+    if (change?.kind === 'display-model-preview')
+      void load()
   })
 
   onScopeDispose(() => {
@@ -95,5 +89,9 @@ export const useDisplayModelPreviewsStore = defineStore('display-model-previews'
       URL.revokeObjectURL(url)
   })
 
-  return { previews }
+  return {
+    previews,
+    /** Reads the previews again and retries the missing ones. A model list calls it when it opens. */
+    refresh: load,
+  }
 })

@@ -25,14 +25,18 @@ export function useListedDisplayModels() {
   const displayModelStore = useDisplayModelsStore()
   const { displayModels, cloudOnlyModels, displayModelsFromIndexedDBLoading } = storeToRefs(displayModelStore)
   // The preview that another device uploaded. The model itself downloads only when it is needed.
-  const { previews: cloudPreviews } = storeToRefs(useDisplayModelPreviewsStore())
+  const previewStore = useDisplayModelPreviewsStore()
+  const { previews: cloudPreviews } = storeToRefs(previewStore)
 
   const listedModels = computed<ListedDisplayModel[]>(() => [
     ...displayModels.value.map(model => ({ id: model.id, name: model.name, format: model.format, previewImage: model.previewImage, cloudOnly: false })),
     ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: cloudPreviews.value[model.id], cloudOnly: true })),
   ])
 
-  onMounted(() => displayModelStore.refreshCloudModels())
+  onMounted(() => {
+    void displayModelStore.refreshCloudModels()
+    void previewStore.refresh()
+  })
 
   return { listedModels, loading: displayModelsFromIndexedDBLoading }
 }

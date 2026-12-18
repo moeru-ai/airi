@@ -57,8 +57,9 @@ export const displayModelPreviewFileAdapter: AccountFileAdapter = {
     for (const preview of await displayModelPreviewsRepo.list()) {
       if (preview.accountOwnerId !== accountId || localIds.has(preview.modelId))
         continue
-      // The preview came from the account. Nothing to send.
-      entries.push({ localId: preview.modelId, name: preview.name, readBytes: async () => undefined })
+      // A preview of the account is already in the directory, so the sync never reads it. A preview that this device
+      // kept when it removed its local copy can still be missing from the account, and then it is sent.
+      entries.push({ localId: preview.modelId, name: preview.name, readBytes: async () => preview.file })
     }
     return entries
   },
