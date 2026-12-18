@@ -185,6 +185,10 @@ export function useLlmmarkerParser(options: {
   onLiteral?: (literal: string) => void | Promise<void>
   onSpecial?: (special: string) => void | Promise<void>
   /**
+   * Called at a flush boundary after preceding literals finish and before later tokens run.
+   */
+  onFlush?: () => void | Promise<void>
+  /**
    * Called when parsing ends with the full accumulated text.
    * Useful for final processing like categorization or filtering.
    */
@@ -201,12 +205,16 @@ export function useLlmmarkerParser(options: {
   const markerStream = createLlmMarkerStream(stream, { minLiteralEmitLength: options.minLiteralEmitLength })
 
   const processing = readStream(markerStream, async (token) => {
-    if (token.type === 'literal')
+    if (token.type === 'literal') {
       await options.onLiteral?.(token.value)
-    else if (token.type === 'special')
+    }
+    else if (token.type === 'special') {
       await options.onSpecial?.(token.value)
-    else
+    }
+    else {
+      await options.onFlush?.()
       token.flush.settle()
+    }
   })
 
   return {
