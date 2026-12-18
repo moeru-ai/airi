@@ -79,6 +79,8 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   const cloud = useDisplayModelCloudStore()
   const cloudModels = computed(() => cloud.models)
   const downloadingIds = ref<string[]>([])
+  /** The percent of each download in progress, by model id. A model without an entry has not received bytes yet. */
+  const downloadProgress = ref<Record<string, number>>({})
   // Keyed by owner and model id. Model ids are unique per owner on the server.
   const pendingDownloads = new Map<string, { promise: Promise<DisplayModelFile>, controller: AbortController }>()
   const downloadErrors = ref<Record<string, string>>({})
@@ -390,7 +392,11 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     downloadingIds.value = [...downloadingIds.value, id]
     try {
       const source = await requestDisplayModelDownload(id, signal)
-      const blob = await downloadVerified(source, signal)
+      const blob = await downloadVerified(source, signal, (received) => {
+        const percent = source.byteSize > 0 ? Math.min(100, Math.floor(received / source.byteSize * 100)) : 0
+        if (downloadProgress.value[id] !== percent)
+          downloadProgress.value = { ...downloadProgress.value, [id]: percent }
+      })
       const file = new File([blob], cloudModel.originalFilename)
       const model: DisplayModelFile = {
         id,
@@ -420,6 +426,8 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     }
     finally {
       downloadingIds.value = downloadingIds.value.filter(item => item !== id)
+      const { [id]: _finished, ...otherProgress } = downloadProgress.value
+      downloadProgress.value = otherProgress
     }
   }
 
@@ -487,6 +495,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     availabilityRevision,
     cloudOnlyModels,
     syncStatuses,
+    downloadProgress,
     syncErrors,
     uploadProgress,
 

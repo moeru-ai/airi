@@ -37,4 +37,15 @@ describe('stage avatar model missing', () => {
 
     await expect.element(screen.getByText('This model is not on this device')).toBeVisible()
   })
+
+  it('shows the download of the model with its progress and no select button', async () => {
+    const screen = render(StageAvatarModelMissing, {
+      props: { reason: 'downloading', name: 'Legacy Free', progress: 42 },
+      global: { plugins: [i18n()] },
+    })
+
+    await expect.element(screen.getByText('Downloading the model of Legacy Free')).toBeVisible()
+    await expect.element(screen.getByText('42%')).toBeVisible()
+    expect(screen.container.querySelector('button')).toBeNull()
+  })
 })

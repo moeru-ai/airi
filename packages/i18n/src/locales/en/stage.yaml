@@ -634,6 +634,8 @@ avatar-model-missing:
   unavailable-title: This model is not on this device
   description: Select a model to show {name} on the Stage.
   select: Select model
+  downloading-title: 'Downloading the model of {name}'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} could not render this model'
   description: The model is selected, but the Stage could not display it.

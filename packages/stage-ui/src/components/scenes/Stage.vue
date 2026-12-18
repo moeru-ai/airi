@@ -46,6 +46,7 @@ import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
 import { useChatStore } from '../../stores/chat'
 import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
+import { useDisplayModelsStore } from '../../stores/display-models'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 import { useSpeechStore } from '../../stores/modules/speech'
@@ -245,9 +246,15 @@ function resetAssistantSpeechSurface(source: string) {
 
 const { activeCardId: selectedCharacterId, activeCard, selectedAvatarModel, ready: cardsReady } = storeToRefs(useAiriCardStore())
 const { stageModelUnavailable } = storeToRefs(useSettingsStageModel())
+const { syncStatuses: displayModelSyncStatuses, downloadProgress: displayModelDownloadProgress } = storeToRefs(useDisplayModelsStore())
+/** The model of the card comes from the account, and its file downloads now. */
+const stageModelDownloading = computed(() => !!stageModelSelected.value && displayModelSyncStatuses.value[stageModelSelected.value] === 'downloading')
 // Before the card store is ready, no card owns the Stage yet, so an empty Stage is not a missing model.
 // `missing`: the card has no model. `unavailable`: this device cannot load the model of the card.
-const avatarModelPrompt = computed<'missing' | 'unavailable' | undefined>(() => {
+const avatarModelPrompt = computed<'missing' | 'unavailable' | 'downloading' | undefined>(() => {
+  // A download shows before the renderer knows the model. The previous model can still render behind it.
+  if (cardsReady.value && activeCard.value && selectedAvatarModel.value && stageModelDownloading.value)
+    return 'downloading'
   if (!cardsReady.value || stageModelRenderer.value !== 'disabled' || stageRenderError.value)
     return undefined
   // A device without characters shows how to create one, not a missing model.
@@ -877,6 +884,7 @@ defineExpose({
         v-if="avatarModelPrompt"
         :reason="avatarModelPrompt"
         :name="activeCard?.name ?? ''"
+        :progress="avatarModelPrompt === 'downloading' ? displayModelDownloadProgress[stageModelSelected] : undefined"
         @select="emit('selectAvatarModel')"
       />
       <StageRenderError
