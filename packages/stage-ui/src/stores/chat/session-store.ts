@@ -2126,6 +2126,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
     const characterIndex = index.value.characters[meta.characterId] ?? { activeSessionId: '', sessions: {} }
     characterIndex.sessions[meta.sessionId] = meta
+    // A character without an opened session opens the received one, as `createSession` does, so opening the
+    // character shows the synced history and creates no second conversation. The window selection stays.
+    const characterHasNoSession = characterIndex.activeSessionId !== meta.sessionId && !sessionMetas.value[characterIndex.activeSessionId]
+    if (characterHasNoSession && opensByDefault(meta) && !meta.bindings?.length && !meta.recipeId)
+      characterIndex.activeSessionId = meta.sessionId
     index.value.characters[meta.characterId] = characterIndex
   }
 

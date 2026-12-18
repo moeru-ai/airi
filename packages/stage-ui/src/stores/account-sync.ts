@@ -103,6 +103,11 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       lastSyncedAt.value = report.lastSyncedAt
   }
 
+  // `runOnce` is a function declaration, so the runner can name it before its text.
+  const runner = new SyncRunner(runOnce, {
+    onError: error => console.error('[account-sync] Run failed:', errorMessageFrom(error)),
+  })
+
   function ensureEngine() {
     engine ??= new SyncEngine({
       client: createAccountSyncClient({ serverUrl: SERVER_URL, fetch: authedFetch }),
@@ -134,10 +139,6 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     return engine
   }
 
-  // `runOnce` is a function declaration, so the runner can name it before its text.
-  const runner = new SyncRunner(runOnce, {
-    onError: error => console.error('[account-sync] Run failed:', errorMessageFrom(error)),
-  })
   function closeSocket() {
     socket?.destroy()
     socket = undefined

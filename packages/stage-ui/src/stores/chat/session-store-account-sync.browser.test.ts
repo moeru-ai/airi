@@ -184,6 +184,24 @@ describe('chat sessions with the account sync', () => {
     expect(await store.accountSyncHost.readSession('remote-1')).toMatchObject({ messages: [{ id: 'm1' }] })
   })
 
+  it('opens the first received chat of a background character, and keeps the window selection', async () => {
+    const store = await signedInStore()
+    const shown = store.activeSessionId
+    const cards = useAiriCardStore(pinia)
+    cards.cards.set('second', { ...cards.cards.get('default')!, name: 'Second character' })
+
+    await store.accountSyncHost.updateSession('remote-2', () => ({
+      meta: { sessionId: 'remote-2', userId: 'owner', characterId: 'second', title: 'Trip', createdAt: 1000, updatedAt: 2000, cloudChatId: 'remote-2' },
+      messages: [{ id: 'm1', role: 'user', content: 'Hello', createdAt: 1000 }],
+    }))
+
+    expect(store.index?.characters.second.activeSessionId).toBe('remote-2')
+    expect(store.activeSessionId).toBe(shown)
+    // Routing to the character reuses the synced chat and creates no second conversation.
+    expect(await store.ensureCharacterSession('second')).toBe('remote-2')
+    expect(Object.values(store.sessionMetas).filter(meta => meta.characterId === 'second')).toHaveLength(1)
+  })
+
   it('keeps the deletion of a chat for the account sync, also before its first push is confirmed, and none for a chat that the account deleted', async () => {
     const store = await signedInStore()
     const never = await store.createSession('default', { setActive: false })
