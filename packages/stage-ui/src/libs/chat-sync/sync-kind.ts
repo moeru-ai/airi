@@ -13,9 +13,9 @@ import { parse, ValiError } from 'valibot'
 
 import { AccountSyncRequestError, readAccountResponse } from '../account-sync'
 import { downloadCloudMessageAttachments, uploadCloudAttachment } from './attachments'
-import { HttpResponseError } from './http-response'
 import { splitBatchRequests } from './batch-requests'
 import { characterIdOfRemoteChat } from './cloud-mapper'
+import { HttpResponseError } from './http-response'
 import { hashOfRemoteChat, hashOfRemoteMessage, importOriginOf, isAccountSyncableMessage, projectChat, projectMessage, remoteMessageToLocal, stableStringify } from './sync-projection'
 
 /** How a change of the account reaches one stored session. It runs in one task with the read and the write of the session. */
