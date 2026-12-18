@@ -10,7 +10,7 @@ import { attachments } from '../../schemas/attachments'
 import { characterCardFields, characterCards } from '../../schemas/character-cards'
 import { createCharacterCardService } from './character-cards'
 import { createChatService } from './chats'
-import { createSyncFeedService, FEED_HYDRATION_BATCH_SIZE } from './sync-feed'
+import { createSyncFeedService, documentFeedSources, FEED_HYDRATION_BATCH_SIZE } from './sync-feed'
 
 import * as schema from '../../schemas/chats'
 
@@ -40,7 +40,7 @@ describe('sync feed', () => {
     expect(first.changes.chats.map(chat => chat.id)).toEqual(['a'])
     expect(first.changes.messages.map(message => [message.id, message.seq, message.content])).toEqual([['a-1', 1, 'Hello'], ['a-2', 2, 'Hello']])
 
-    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], ...emptyDocumentChanges() } })
+    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], ...emptyDocumentChanges(), files: [] } })
 
     await chats.batchWriteChats('owner', [{ id: 'a', messages: [{ id: 'a-1', role: 'user', content: 'Edited' }] }])
     const second = await feed.readChanges('owner', { since: first.cursor })
@@ -151,7 +151,7 @@ describe('sync feed', () => {
   it('returns a card write with its fields, and a card deletion as a deleted document', async () => {
     const chats = createChatService(db)
     const cards = createCharacterCardService(db)
-    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', store: cards }])
+    const feed = createSyncFeedService(db, chats, documentFeedSources([{ category: 'character-card', store: cards }]))
 
     await cards.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'Iru' }])
     const first = await feed.readChanges('owner', { since: 0 })
@@ -174,7 +174,7 @@ describe('sync feed', () => {
     await db.delete(accountChanges)
     await db.delete(accountSyncCursors)
 
-    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', store: cards }])
+    const feed = createSyncFeedService(db, chats, documentFeedSources([{ category: 'character-card', store: cards }]))
     const { changes } = await feed.readChanges('owner', { since: 0 })
     expect((changes.characterCards ?? []).map(card => card.id)).toEqual(['card-a'])
   })
@@ -187,7 +187,7 @@ describe('sync feed', () => {
     // Card B is from before the feed: it has no change row. Card A changed after the deployment.
     await db.delete(accountChanges).where(eq(accountChanges.entityId, 'card-b'))
 
-    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', store: cards }])
+    const feed = createSyncFeedService(db, chats, documentFeedSources([{ category: 'character-card', store: cards }]))
     const { changes, cursor } = await feed.readChanges('owner', { since: 0 })
     expect((changes.characterCards ?? []).map(card => card.id).sort()).toEqual(['card-a', 'card-b'])
 

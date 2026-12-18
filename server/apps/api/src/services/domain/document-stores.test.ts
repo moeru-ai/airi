@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { mockDB } from '../../libs/mock-db'
 import { createChatService } from './chats'
 import { createDocumentStores, documentKinds } from './document-stores'
-import { createSyncFeedService } from './sync-feed'
+import { createSyncFeedService, documentFeedSources } from './sync-feed'
 
 import * as schema from '../../schemas'
 
@@ -20,7 +20,7 @@ describe('document stores', () => {
 
   it('returns the settings, recipes, and tool cards of an account in the feed, each under its own key', async () => {
     const stores = createDocumentStores(db)
-    const feed = createSyncFeedService(db, createChatService(db), documentKinds(stores))
+    const feed = createSyncFeedService(db, createChatService(db), documentFeedSources(documentKinds(stores)))
 
     await stores.setting.push('owner', 'preferences', [
       { key: '/general/language', baseRevision: 0, value: 'zh-Hans' },

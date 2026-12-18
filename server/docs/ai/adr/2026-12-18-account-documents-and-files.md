@@ -45,18 +45,34 @@ The switches of the Discord and Photon bots stay on one device. Two devices that
 
 ### 4. Files
 
-Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` directory with a `kind`, on the upload sessions and the object store of display models. A device downloads a file when it needs it. The directory comes from the feed as the `file` category. This part follows in the same pull request.
+Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` directory with a `kind`. It uses the upload sessions and the object store of display models. Bytes never pass through the API.
+
+| Kind | Formats | Largest file (default) |
+| --- | --- | --- |
+| `background` | PNG, JPEG, WebP, GIF | 20 MiB |
+| `backdrop` | PNG, JPEG, WebP, GIF | 20 MiB |
+| `sticker` | PNG, JPEG, WebP, GIF | 5 MiB |
+| `mmd-motion` | VMD (`application/x-vmd`) | 64 MiB |
+
+- The routes are under `/api/v1/files`: `POST /uploads` reserves quota and signs a write-once upload, `POST /uploads/:uploadId/complete` checks the size, the SHA-256, and the leading bytes of the format, `POST /:id/download` signs a download, `PATCH /:id` renames, and `DELETE /:id?revision=` deletes.
+- A rename and a deletion name the revision that the device read. An older revision gets 409, as display models do.
+- The limits are the runtime config entry `ACCOUNT_FILE_LIMITS`: the largest file of each kind and the total of one account (1 GiB by default). An operator changes them without a deploy.
+- A file reaches the feed only when its upload completes. The publish, a rename, and a deletion each record a `file` change in their transaction, and the push of the write carries the file under `files`. A device downloads the bytes when it needs them.
+- A file has no field history. Two devices that rename one file get a 409 on the later write, and that device reads the feed first.
+- A deleted file keeps its row as a deletion marker. Its object stays until an external cleanup removes it after the signed links expire. The account deletion marks every file deleted.
+- The feed reads documents and files through one source list. Each source names its category, its change set key, and how it reads items by id.
 
 ## Scope
 
 - The registry, the route factory, the table factory, and the three document kinds with one migration.
-- The `account_files` directory and its feed category.
+- The `account_files` directory, its routes, its feed category, and the `ACCOUNT_FILE_LIMITS` config entry.
 
 ## Non-goals
 
 - A change of the conflict rules of field sync.
 - Device settings: the `device` database and the `none` sync group stay on the device.
-- Display models. They keep their table and their routes. Phase 2 puts them on the feed.
+- Display models. They keep their table and their routes. Phase 2 puts them on the feed. They can move into `account_files` as one more kind later.
+- The cleanup of objects of deleted files. It follows the cleanup of display model objects.
 
 ## Module dependency graph
 
@@ -76,6 +92,13 @@ flowchart LR
   Ws -->|sync:changes with the document| Client
   Shared[server-sdk-shared documentChangeSetKeys] --> Feed
   Shared --> Stores
+  Client -->|reserve, complete, download, rename, delete| FileRoutes[routes/account-files]
+  FileRoutes --> Files[services/domain/account-files]
+  Files --> Uploads[upload sessions]
+  Uploads --> S3[(Object store)]
+  Files -->|recordChanges in the write transaction| Changes
+  Files -->|after commit| Push
+  Feed --> Files
 ```
 
 ## Affected files
@@ -86,17 +109,22 @@ server/
   packages/server-sdk-shared/src/sync.ts                  documentChangeSetKeys, settingDocumentIds, emptyDocumentChanges
   apps/api/
     drizzle/0041_account_documents.sql                    new tables
+    drizzle/0042_account_files.sql                        account_files
     src/
       schemas/
         field-sync-tables.ts                              new: defineFieldSyncTables
         account-documents.ts                              new: settings, recipes, tool cards
+        account-files.ts                                  new: the file directory
       services/domain/
         account-documents.ts                              new: the rules of the three kinds
         document-stores.ts                                new: the registry
+        account-files.ts                                  new: uploads, downloads, renames, deletions of files
         field-sync/store.ts                               category from the registry, document id in validate
-        sync-feed.ts                                      change set keys from the registry
+        sync-feed.ts                                      one source list for documents and files
+      services/adapters/config-kv/definitions.ts          ACCOUNT_FILE_LIMITS
       routes/
         field-sync/                                       new: the route factory, moved route test
+        account-files/                                    new: /api/v1/files
         character-cards/, character-memories/             removed, the factory serves them
       app.ts                                              wiring through the registry
 ```
@@ -119,6 +147,28 @@ sequenceDiagram
   Note over B: A new device reads GET /api/v1/sync/changes?since=0 and gets every group that its switches allow
 ```
 
+A file:
+
+```mermaid
+sequenceDiagram
+  participant A as Device A
+  participant API as API
+  participant S3 as Object store
+  participant PG as Postgres
+  participant B as Device B
+  A->>API: POST /api/v1/files/uploads { kind: backdrop, sha256, byteSize }
+  API->>PG: lock owner, check quota from ACCOUNT_FILE_LIMITS, pending row, upload session
+  API-->>A: signed write-once PUT
+  A->>S3: PUT bytes
+  A->>API: POST /api/v1/files/uploads/:id/complete
+  API->>S3: HEAD and leading bytes
+  API->>PG: BEGIN, mark ready, record change seq 2002, COMMIT
+  API-->>A: the file
+  API-->>B: sync:changes { files: [file] }
+  B->>API: POST /api/v1/files/:id/download when the stage needs it
+  API-->>B: signed GET link
+```
+
 ## Test plan
 
 - The feed returns settings, recipes, and tool cards of one account under their keys, and nothing of another account.
@@ -127,3 +177,8 @@ sequenceDiagram
 - A push is refused for an unknown setting group, a bad key, a recipe id with a slash, and a value over the limit.
 - The account deletion removes the content of every kind and leaves the deletion marks.
 - The route factory serves character cards as before (the moved route test).
+- A file reaches the feed and a push only after its bytes verify. A pending upload stays hidden.
+- A rename and a deletion reach the feed. A rename with an old revision gets 409.
+- A kind refuses a format of another kind, a file over its size, and an upload over the account quota.
+- An upload whose bytes are not of its format is aborted.
+- The account deletion marks every file deleted.

@@ -216,10 +216,37 @@ export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocumen
   return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [] }
 }
 
+/**
+ * The kinds of account files. The bytes stay in object storage, and a device downloads a file when it needs it.
+ * `backdrop` is a stage background image, `background` is a chat background.
+ */
+export const accountFileKinds = ['background', 'backdrop', 'sticker', 'mmd-motion'] as const
+export const AccountFileKindSchema = v.picklist(accountFileKinds)
+export type AccountFileKind = typeof accountFileKinds[number]
+
+/**
+ * A file of the account directory in the change feed, without its bytes. A device reads a download link from
+ * `POST /api/v1/files/:id/download`. A deleted file has `deletedAt` and keeps its other fields.
+ */
+export const SyncFileSchema = v.object({
+  id: NonEmptyStringSchema,
+  kind: AccountFileKindSchema,
+  name: v.string(),
+  contentType: NonEmptyStringSchema,
+  byteSize: v.number(),
+  sha256: NonEmptyStringSchema,
+  revision: v.number(),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncFile = v.InferOutput<typeof SyncFileSchema>
+
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message', ...documentSyncCategories] as const
+export const syncCategories = ['chat', 'message', ...documentSyncCategories, 'file'] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
-export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory
+export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory | 'file'
 
 const optionalDocuments = v.optional(v.array(SyncDocumentSchema))
 
@@ -229,6 +256,7 @@ export const SyncChangeSetSchema = v.object({
   messages: v.optional(v.array(SyncMessageSchema), []),
   // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
   ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
+  files: v.optional(v.array(SyncFileSchema)),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>

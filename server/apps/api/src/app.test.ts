@@ -46,6 +46,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     requestLogService: {} as never,
     voicePackService: {} as never,
     displayModelService: {} as never,
+    accountFileService: { onSyncPush: vi.fn() } as never,
     providerCatalogService: {} as never,
     productEventService: {
       track: vi.fn(async () => undefined),

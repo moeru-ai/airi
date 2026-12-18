@@ -1,5 +1,6 @@
 export * from './account-changes'
 export * from './account-documents'
+export * from './account-files'
 export * from './attachments'
 export * from './character-cards'
 export * from './character-memories'
