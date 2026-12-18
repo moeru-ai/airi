@@ -10,7 +10,7 @@ import { createEventHook, useIntervalFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
-import { effectScope, onScopeDispose, ref, watch } from 'vue'
+import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
 
 import * as v from 'valibot'
 
@@ -93,6 +93,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   const localRevision = ref(0)
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
   const completedRuns = ref(0)
+  /**
+   * The models whose upload or rename waits: queued, running, or failed uploads, and failed renames. With the account
+   * sync, each run of the engine starts a run of this store while any wait, so a failure goes again without a poll.
+   */
+  const accountSyncPending = computed(() => new Set([...Object.keys(uploads.value), ...Object.keys(errors.value)]).size)
 
   /** The account sync runs in this window. See {@link attachAccountSync}. */
   let accountSyncAttached = false
@@ -484,6 +489,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     errors,
     localRevision,
     completedRuns,
+    accountSyncPending,
 
     start,
     synchronize,

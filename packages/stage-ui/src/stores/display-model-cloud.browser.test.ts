@@ -10,6 +10,7 @@ import { createApp } from 'vue'
 
 import { storage } from '../database/storage'
 import { useAuthStore } from './auth'
+import { useDisplayModelCloudStore } from './display-model-cloud'
 import { DisplayModelFormat, useDisplayModelsStore } from './display-models'
 import { useSyncPreferencesStore } from './sync-preferences'
 
@@ -109,6 +110,26 @@ describe('display model sync across windows', () => {
     await vi.waitFor(() => expect(leader.syncStatuses[modelId]).toBe('synced'))
     await vi.waitFor(() => expect(follower.syncStatuses[modelId]).toBe('synced'))
     expect(server.reservations).toBe(1)
+  })
+
+  // With the account sync, no poll retries a failed upload. The engine asks for a model run while one waits.
+  it('reports an upload that waits until it ends', async () => {
+    const server = createFakeServer()
+    let release = () => {}
+    server.holdReservation = new Promise((resolve) => {
+      release = resolve
+    })
+    await device.setItemRaw(modelId, { id: modelId, format: DisplayModelFormat.VRM, type: 'file', file: new File(['m'], 'x.vrm'), name: 'x.vrm', importedAt: 1 })
+    await device.setItemRaw(`transfer-task-${modelId}`, { id: modelId, kind: 'upload-display-model', ownerId: 'owner-a', payload: { modelId }, status: 'queued' })
+    await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+    const cloud = useDisplayModelCloudStore(pinias[0])
+
+    await vi.waitFor(() => expect(server.reservations).toBe(1))
+    expect(cloud.accountSyncPending).toBe(1)
+
+    server.directory = [directoryEntry('x.vrm')]
+    release()
+    await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(0))
   })
 
   // `completeSignIn` replaces the token first. `user` still names the previous account until the session request answers.

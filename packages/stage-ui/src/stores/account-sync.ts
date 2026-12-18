@@ -175,6 +175,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           feed: DISPLAY_MODELS_FEED,
           store: itemMirrorRepo,
           isEnabled: () => charactersEnabled.value,
+          // A failed upload or rename waits. Each run of the engine starts the model run, which retries it.
+          pending: () => useDisplayModelCloudStore(pinia).accountSyncPending,
           onChanged: () => void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.warn('[account-sync] The model sync did not start:', errorMessageFrom(error))),
         }),
         createItemMirrorKind({
