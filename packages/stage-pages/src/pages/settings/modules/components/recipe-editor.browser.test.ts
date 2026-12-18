@@ -21,15 +21,18 @@ const RENAMED = 'Owner energy, renamed'
 // The editor reads the card storage of the recipe and the account from their stores.
 let pinia: ReturnType<typeof createPinia>
 
-/** Opens a recipe, renames it, and saves it. Save waits for a change, so the rename is the one change. */
-async function saveRenamed(stored: Recipe) {
+/**
+ * Opens a recipe, changes the field with `label` to `value`, and saves it. Save waits for a change, so that change is
+ * the one change. Resolves to the fields that the editor gives to save.
+ */
+async function saveChanged(stored: Recipe, label = 'Name', value = RENAMED) {
   const screen = await render(RecipeEditor, {
     props: { type: stored.decision ? 'decision' as const : 'instructions' as const, recipe: stored, targets: [stored] },
     global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en } })] },
   })
-  await screen.getByLabelText('Name', { exact: true }).fill(RENAMED)
+  await screen.getByLabelText(label, { exact: true }).fill(value)
   await screen.getByRole('button', { name: 'Save' }).click()
-  return screen.emitted<[RecipeFields]>('save')?.[0]?.[0]
+  return screen.emitted<[Partial<RecipeFields>]>('change')?.[0]?.[0]
 }
 
 describe('recipe editor', () => {
@@ -43,15 +46,15 @@ describe('recipe editor', () => {
     disposePinia(pinia)
   })
 
-  // Opening a recipe and saving it must keep every field that the owner did not change.
-  it('loads instructions with their keywords and saves them back unchanged', async () => {
+  // Save gives only the fields that the owner changed, so every other field keeps what storage has.
+  it('saves only the field that the owner changed', async () => {
     const stored = recipe('Start with the next step.', ['adhd', '专注'])
 
-    expect(await saveRenamed(stored)).toEqual({ name: RENAMED, description: stored.description, instructions: stored.instructions, decision: undefined, keywords: stored.keywords, background: undefined })
+    expect(await saveChanged(stored)).toEqual({ name: RENAMED })
   })
 
-  // Opening a decision and saving it must keep its keywords, every answer, and its action.
-  it('loads a stored choice decision and saves it back unchanged', async () => {
+  // A change of the question saves the decision with its keywords, every answer, and its action.
+  it('loads a stored choice decision and saves it back with the new question', async () => {
     const stored: Recipe = {
       ...recipe('', ['累']),
       decision: {
@@ -60,12 +63,12 @@ describe('recipe editor', () => {
       },
     }
 
-    expect(await saveRenamed(stored)).toEqual({ name: RENAMED, description: stored.description, instructions: '', decision: stored.decision, keywords: stored.keywords, background: undefined })
+    expect(await saveChanged(stored, 'Question', 'How does the owner feel?')).toEqual({ decision: { ...stored.decision, question: { ...stored.decision!.question, instructions: 'How does the owner feel?' } } })
   })
 
   it('keeps a background recipe in the background', async () => {
     const stored = { ...recipe('Compare three options.'), background: true }
 
-    expect(await saveRenamed(stored)).toMatchObject({ background: true })
+    expect(await saveChanged(stored)).toEqual({ name: RENAMED })
   })
 })
