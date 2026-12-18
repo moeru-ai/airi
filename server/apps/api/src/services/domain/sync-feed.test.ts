@@ -56,7 +56,8 @@ describe('sync feed', () => {
     await chats.batchWriteChats('owner', [{ id: 'a', deleted: true, messages: [] }, { id: 'b', messages: [{ id: 'b-1', deleted: true }] }])
 
     const { changes } = await feed.readChanges('owner', { since: cursor })
-    expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true]])
+    // The deleted message of b brings its chat, which stays.
+    expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true], ['b', false]])
     expect(changes.messages.map(message => [message.id, message.content, message.deletedAt !== null])).toEqual([['b-1', '', true]])
   })
 
