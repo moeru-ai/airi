@@ -238,6 +238,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     Object.entries(providers.value).map(([providerId, provider]) => [providerId, provider.status === 'configured']),
   ))
 
+  /** The local changes that wait for the account: configured providers that differ from it, and deletions. */
+  const accountSyncPending = computed(() => {
+    if (!isSyncActive())
+      return 0
+    const uploads = Object.values(providers.value).filter(provider => isUserProvider(provider) && provider.status === 'configured' && isDirty(provider)).length
+    return uploads + Object.keys(pendingDeletes.value).length
+  })
+
   const replicaSyncState = computed(() => {
     if (!isSyncActive())
       return emptyReplicaSyncState
@@ -535,12 +543,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
         return
       try {
+        const mirror = mirrorOf(ownerId, sessionVersion)
+        const known = await mirror?.get(id)
         await service.deleteRemote(client, id)
         if (authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
           return
-        // The server answers a deletion without the row. The mirror marks it deleted, so the next run does not take it back.
-        const deletedAt = new Date().toISOString()
-        await mirrorOf(ownerId, sessionVersion)?.put([{ id, definitionId: lastLiveRemote.value[id]?.definitionId ?? '', config: {}, createdAt: deletedAt, updatedAt: deletedAt, deletedAt }])
+        // The server answers a deletion without the row. The mirror drops the version that this device deleted, so the
+        // next run does not take it back. The feed then delivers the deletion with the time of the server.
+        await mirror?.forget(id, known)
         delete pendingDeletes.value[id]
         const nextRemote = { ...lastLiveRemote.value }
         delete nextRemote[id]
@@ -647,6 +657,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     listedProviders,
     configuredProviders,
     replicaSyncState,
+    accountSyncPending,
 
     getProvider,
     getProviderConfig,

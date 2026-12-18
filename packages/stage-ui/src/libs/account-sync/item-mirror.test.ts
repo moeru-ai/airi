@@ -1,10 +1,10 @@
-import type { SyncDisplayModel } from '@proj-airi/server-sdk-shared/v2'
+import type { SyncDisplayModel, SyncProvider } from '@proj-airi/server-sdk-shared/v2'
 
 import type { ItemMirrorRecord, ItemMirrorStore } from './item-mirror'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { createItemMirror, createItemMirrorKind, DISPLAY_MODELS_FEED } from './item-mirror'
+import { createItemMirror, createItemMirrorKind, DISPLAY_MODELS_FEED, PROVIDERS_FEED } from './item-mirror'
 
 function modelOf(id: string, revision: number, name = id): SyncDisplayModel {
   return { id, format: 'vrm', name, originalFilename: `${id}.vrm`, byteSize: 1, sha256: 'abc', revision, createdAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', deletedAt: null }
@@ -61,4 +61,38 @@ describe('createItemMirrorKind', () => {
 
     expect(await store.get('display-models', 'owner')).toEqual({ ready: false, items: {} })
   })
+
+  it('starts the run of the feature on each push while local changes wait, and reports them', async () => {
+    const onChanged = vi.fn()
+    let pending = 2
+    const kind = createItemMirrorKind({ feed: PROVIDERS_FEED, store: memoryStore(), isEnabled: () => true, onChanged, pending: () => pending })
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(await kind.push(context)).toEqual({ pending: 2, refused: [] })
+    expect(onChanged).toHaveBeenCalledTimes(2)
+
+    pending = 0
+    expect(await kind.push(context)).toEqual({ pending: 0, refused: [] })
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops only the version that the device deleted, and keeps a newer write of the server', async () => {
+    const store = memoryStore()
+    const mirror = createItemMirror({ feed: PROVIDERS_FEED, store, accountId: 'owner', isCurrent: () => true })
+    const read = providerOf('p1', '2026-12-19T01:00:00.000Z')
+    await mirror.put([read])
+    await mirror.forget('p1', read)
+    expect(await mirror.get('p1')).toBeUndefined()
+
+    // Another device wrote the connection after the deletion, and the feed delivered it first.
+    await mirror.put([read])
+    const newer = providerOf('p1', '2026-12-19T02:00:00.000Z')
+    await mirror.put([newer])
+    await mirror.forget('p1', read)
+    expect(await mirror.get('p1')).toEqual(newer)
+  })
 })
+
+function providerOf(id: string, updatedAt: string): SyncProvider {
+  return { id, definitionId: 'openai', config: {}, createdAt: updatedAt, updatedAt, deletedAt: null }
+}

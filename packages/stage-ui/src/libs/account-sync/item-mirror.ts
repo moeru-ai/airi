@@ -84,6 +84,26 @@ export function createItemMirror<Key extends 'displayModels' | 'providers', Item
       if (isCurrent())
         await store.update<Item>(feed.name, accountId, record => ({ ...record, items: mergeMirrorItems(feed, record.items, items) }))
     },
+    /** The stored copy of one item, with the version of the server. */
+    async get(id: string): Promise<Item | undefined> {
+      return (await store.get<Item>(feed.name, accountId)).items[id]
+    },
+    /**
+     * Drops an item that this device deleted, when the server answers a deletion without the item. Only the version
+     * that the device read before the deletion goes: a newer version from the feed, for example a write of another
+     * device after the deletion, stays. No version comes from the clock of this device.
+     */
+    async forget(id: string, known: Item | undefined) {
+      if (!isCurrent())
+        return
+      await store.update<Item>(feed.name, accountId, (record) => {
+        const stored = record.items[id]
+        if (!stored || !known || !feed.isNewer(known, stored))
+          return record
+        const { [id]: _forgotten, ...items } = record.items
+        return { ...record, items }
+      })
+    },
   }
 }
 
@@ -98,8 +118,13 @@ export function createItemMirrorKind<Key extends 'displayModels' | 'providers', 
   store: ItemMirrorStore
   /** The sync switch of the kind. */
   isEnabled: () => boolean
-  /** Starts a run of the feature. The feed delivered a change, or the mirror became complete. */
+  /** Starts a run of the feature. The feed delivered a change, the mirror became complete, or local changes wait. */
   onChanged: () => void
+  /**
+   * The local changes that wait for the account. While any wait, each push starts the run of the feature, so a
+   * failed upload goes again on the next run of the engine.
+   */
+  pending?: () => number
 }): SyncKind {
   const { feed, store } = options
   /** A change of a feed page waits for the end of the read. A pushed event starts the run of the feature at once. */
@@ -132,11 +157,12 @@ export function createItemMirrorKind<Key extends 'displayModels' | 'providers', 
         becameReady = !record.ready
         return record.ready ? record : { ...record, ready: true }
       })
-      if (changedSinceLastRun || becameReady) {
+      const pending = options.pending?.() ?? 0
+      if (changedSinceLastRun || becameReady || pending > 0) {
         changedSinceLastRun = false
         options.onChanged()
       }
-      return { pending: 0, refused: [] }
+      return { pending, refused: [] }
     },
 
     async reset(context: SyncRunContext) {

@@ -181,6 +181,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           feed: PROVIDERS_FEED,
           store: itemMirrorRepo,
           isEnabled: () => providersEnabled.value,
+          // A failed upload or deletion waits. Each run of the engine tries it again.
+          pending: () => useProviderConfigStore(pinia).accountSyncPending,
           onChanged: () => void useProviderConfigStore(pinia).syncProviders().catch(error => console.warn('[account-sync] The provider sync did not start:', errorMessageFrom(error))),
         }),
         // Settings and recipes have no run of their own. The engine runs their sync after the feed read.
