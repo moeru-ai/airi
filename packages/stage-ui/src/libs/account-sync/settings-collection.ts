@@ -6,7 +6,7 @@ import type { DocumentCollection } from './document-collection'
 
 import { settingDocumentIds } from '@proj-airi/server-sdk-shared/v2'
 import { findProfileSettingDefinition } from '@proj-airi/stage-shared/storage'
-import { isEqual } from 'es-toolkit'
+import { isEqual, isPlainObject } from 'es-toolkit'
 
 import { SETTINGS_FEED } from './document-feed'
 
@@ -65,16 +65,12 @@ function syncShapeOf(record: SettingRecord) {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** The account fields of one setting: one field, or one field for each entry that leaves the device. */
 function fieldsOfSetting(fieldKey: string, value: unknown, entries: SettingEntrySync | undefined): DocumentFields {
   if (!entries)
     return { [fieldKey]: value }
   const fields: DocumentFields = {}
-  if (!isRecord(value))
+  if (!isPlainObject(value))
     return fields
   for (const [id, entry] of Object.entries(value)) {
     const accountValue = FIELD_KEY_PART.test(id) ? entries.toAccount(entry, id) : undefined
@@ -121,7 +117,7 @@ export function isSecretSettingField(source: Pick<SettingsSource, 'getProfileRec
 function valueOfSetting(fields: Array<[fieldKey: string, value: unknown, entry: string | undefined]>, current: unknown, entries: SettingEntrySync | undefined): unknown {
   if (!entries)
     return fields.find(([, , entry]) => entry === undefined)?.[1]
-  const local = isRecord(current) ? current : {}
+  const local = isPlainObject(current) ? current : {}
   const next: Record<string, unknown> = {}
   for (const [id, entry] of Object.entries(local)) {
     if (entries.toAccount(entry, id) === undefined)
@@ -219,7 +215,7 @@ export function applySettingDocuments(source: SettingsSource, upserts: Record<st
       const entries = definition ? definition.entries : stored.syncEntries ? KEEP_ENTRIES : undefined
       // A setting that syncs its entries keeps the entries that stay on the device.
       const kept = entries ? valueOfSetting([], stored.value, entries) : undefined
-      if (isRecord(kept) && Object.keys(kept).length > 0) {
+      if (isPlainObject(kept) && Object.keys(kept).length > 0) {
         source.applyRemote({ ...stored, value: kept, dirty: 0, updatedAt: newerThan(source, key, now) })
         written[key] = kept
         continue

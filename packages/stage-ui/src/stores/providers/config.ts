@@ -9,7 +9,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { ProviderConnectionSchema } from '@proj-airi/server-sdk-shared/v2'
 import { defineProfileSetting, settingsRuntime, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
-import { isEqual } from 'es-toolkit'
+import { isEqual, isPlainObject } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
 import { safeParse } from 'valibot'
@@ -106,8 +106,11 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * nothing itself.
    */
   function isSyncActive() {
-    return !accountSyncAttached.value
-      && authStore.isAuthenticated
+    return !accountSyncAttached.value && canReachAccount()
+  }
+  /** The signed-in account of this profile takes the provider changes of this device. */
+  function canReachAccount() {
+    return authStore.isAuthenticated
       && authStore.isSessionVerified
       && profilesStore.canSyncAccount(authStore.userId)
       && syncPreferences.isEnabled('settings')
@@ -554,8 +557,16 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       }
     }
 
+    await sendPendingDeletes(ownerId, sessionVersion)
+  }
+
+  /**
+   * Sends the deletions that this device queued. The provider routes write the same fields as the settings sync, so
+   * a deletion that waited from before the account sync still reaches the account after it.
+   */
+  async function sendPendingDeletes(ownerId: string, sessionVersion: number) {
     for (const id of Object.keys(pendingDeletes.value)) {
-      if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+      if (!canReachAccount() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
         return
       try {
         await service.deleteRemote(client, id)
@@ -600,11 +611,38 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       periodicSync.resume()
   }
 
+  /** The deletions that waited from before the account sync. The action runs in the leader window. */
+  async function sendQueuedDeletions() {
+    if (!accountSyncAttached.value || !canReachAccount())
+      return
+    await sendPendingDeletes(authStore.userId, authStore.sessionVersion)
+  }
+  watch(() => accountSyncAttached.value && canReachAccount() && Object.keys(pendingDeletes.value).length > 0, (waiting) => {
+    if (waiting)
+      void useProviderConfigStore(pinia).sendQueuedDeletions()
+  })
+
+  /** The connections that this window knows, so a connection from the account gets listed as the provider routes did. */
+  let knownProviderIds = new Set(Object.keys(providers.value))
+  watch(() => Object.keys(providers.value), (ids) => {
+    knownProviderIds = new Set(ids)
+  })
+
   // The account sync writes the connections of other devices in the leader window, with the source `account`.
-  // The checks of the provider store then run, as after a sync of the provider routes.
-  const stopAccountChanges = settingsRuntime.subscribe('profile', PROVIDERS_SETTING, (_value, _deleted, source) => {
+  // A new connection gets listed, a removed one leaves the list, and the checks of the provider store run.
+  const stopAccountChanges = settingsRuntime.subscribe('profile', PROVIDERS_SETTING, (value, _deleted, source) => {
     if (!accountSyncAttached.value || source !== 'account')
       return
+    const ids = new Set(Object.keys(isPlainObject(value) ? value : {}))
+    for (const id of ids) {
+      if (!knownProviderIds.has(id))
+        markProviderAdded(id)
+    }
+    for (const id of knownProviderIds) {
+      if (!ids.has(id))
+        unmarkProviderAdded(id)
+    }
+    knownProviderIds = ids
     void (async () => {
       for (const hook of afterSyncHooks)
         await hook()
@@ -693,6 +731,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     setProviderModelIfUnset,
     syncProviders,
     pushProviders,
+    sendQueuedDeletions,
     addProvider,
     removeProvider,
     updateProviderConfig,
@@ -713,6 +752,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       'setProviderModelIfUnset',
       'syncProviders',
       'pushProviders',
+      'sendQueuedDeletions',
       'addProvider',
       'removeProvider',
       'updateProviderConfig',

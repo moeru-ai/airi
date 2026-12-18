@@ -1,5 +1,6 @@
 import type { InferenceServiceProvider } from '../../libs/providers/types'
 
+import { applyRemoteProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, isProxy, nextTick, toRaw } from 'vue'
@@ -167,6 +168,48 @@ describe('provider config store', () => {
     expect(mocks.service.deleteRemote).not.toHaveBeenCalled()
     expect(store.pendingDeletes).toEqual({})
     expect(store.accountSyncPending).toBe(0)
+  })
+
+  it('sends a deletion that waited from before the account sync through the provider routes', async () => {
+    const store = installStore()
+    store.pendingDeletes[localProvider.id] = '2026-12-01T00:00:00.000Z'
+    authState.isAuthenticated = true
+
+    store.attachAccountSync(true)
+
+    await vi.waitFor(() => expect(mocks.service.deleteRemote).toHaveBeenCalledWith(mocks.client, localProvider.id))
+    await vi.waitFor(() => expect(store.pendingDeletes).toEqual({}))
+  })
+
+  it('lists a connection that the account sync brings, and unlists one that it removes', async () => {
+    const store = installStore()
+    store.attachAccountSync(true)
+
+    applyRemoteProfileSetting({
+      key: 'providers.configured',
+      namespace: 'providers',
+      value: { 'from-account': { id: 'from-account', definitionId: localProvider.definitionId, config: {}, status: 'unconfigured', configuredBy: 'user' } },
+      revision: 0,
+      dirty: 0,
+      syncGroup: 'providers',
+      secret: true,
+      updatedAt: Date.now() + 1000,
+      deletedAt: null,
+    })
+    expect(store.addedProviders).toEqual({ 'from-account': true })
+
+    applyRemoteProfileSetting({
+      key: 'providers.configured',
+      namespace: 'providers',
+      value: {},
+      revision: 0,
+      dirty: 0,
+      syncGroup: 'providers',
+      secret: true,
+      updatedAt: Date.now() + 2000,
+      deletedAt: null,
+    })
+    expect(store.addedProviders).toEqual({})
   })
 
   it('syncs the changes of this device when the settings sync turns on again', async () => {
