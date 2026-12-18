@@ -8,7 +8,7 @@ import { useI18n } from 'vue-i18n'
 import CardTimerRows from './card-timer-rows.vue'
 
 import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../composables/use-list-reorder-motion'
-import { timerRepeats } from './card-timers'
+import { timerRepeats } from '../../../stores/chat/card-runtime'
 
 const props = withDefaults(defineProps<{
   timers: readonly CardTimerView[]

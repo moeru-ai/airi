@@ -3,6 +3,7 @@ import type { QuickJSContext, QuickJSHandle, QuickJSRuntime } from 'quickjs-emsc
 import type { Emotion } from '../../constants/emotions'
 
 import { errorMessageFrom } from '@moeru/std'
+import { addMilliseconds } from 'date-fns'
 import { maxTime, millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
@@ -107,6 +108,19 @@ export const WAKE_MIN_MS = millisecondsInSecond
  * decides which days count, and the host only shows these words.
  */
 export type CardWake = ({ after: number } | { at: number }) & { name: string, value?: unknown, every?: string }
+
+/**
+ * When a timer that a card sets comes, for an event at `now`: `after` milliseconds later, or at `at`, and no sooner than
+ * the shortest wake after `now`. The runtime and the check of a recipe both read it, so the check fires a timer when
+ * the runtime does.
+ *
+ * @example
+ * wakeTimeOf({ name: 'tick', at: 0 }, 5_000)
+ * // => 6_000
+ */
+export function wakeTimeOf(wake: CardWake, now: number): number {
+  return 'at' in wake ? Math.max(wake.at, addMilliseconds(now, WAKE_MIN_MS).getTime()) : addMilliseconds(now, wake.after).getTime()
+}
 
 /**
  * The storage of one recipe holds at most this much JSON, so a card that writes in a loop stops before it fills the
@@ -264,7 +278,8 @@ function installDates(context: QuickJSContext) {
   const call = context.newFunction('__dates', (kind, input) => {
     try {
       const request = JSON.parse(context.getString(input))
-      const value = context.getString(kind) === 'parts' ? dateParts(Number(request.at), request) : atWallTime(request.wall, request.timeZone)
+      // A moment that is no number, for example `NaN`, arrives as `null` and fails the check of `dateParts`.
+      const value = context.getString(kind) === 'parts' ? dateParts(request.at, request) : atWallTime(request.wall, request.timeZone)
       return context.newString(JSON.stringify({ value }))
     }
     catch (error) {
@@ -432,13 +447,14 @@ export class CardScript {
   }
 
   /**
-   * Runs `run` with the clock of the script at `at`: `Date.now()` and `new Date()` read `at` plus the time that passes.
-   * The check of a recipe reads the event of a timer at the time that the timer fires, because a card that computes
-   * its next time from `Date.now()` sets it again only then. The clock goes back after `run`.
+   * Runs `run` with the clock of the script at `at`: `Date.now()`, `new Date()`, and `Date()` read `at` plus the time
+   * that passes. The check of a recipe reads the event of a timer at the time that the timer fires, because a card that
+   * computes its next time from `Date.now()` sets it again only then. The clock goes back after `run`.
    */
   atTime<T>(at: number, run: () => T): T {
     const shift = Math.round(at - Date.now())
-    const set = `globalThis.__realDate ??= Date; { const Real = globalThis.__realDate; globalThis.Date = class extends Real { constructor(...args) { if (args.length === 0) super(Real.now() + ${shift}); else super(...args) } static now() { return Real.now() + ${shift} } } }`
+    // A function, not a class, because a script can call `Date()` without `new` for the text of now.
+    const set = `globalThis.__realDate ??= Date; { const Real = globalThis.__realDate; const now = () => Real.now() + ${shift}; function Clock(...args) { if (!new.target) return new Real(now()).toString(); return args.length === 0 ? new Real(now()) : new Real(...args) } Clock.prototype = Real.prototype; Clock.now = now; Clock.parse = Real.parse; Clock.UTC = Real.UTC; globalThis.Date = Clock }`
     this.context.unwrapResult(this.context.evalCode(set, 'clock.js')).dispose()
     try {
       return run()

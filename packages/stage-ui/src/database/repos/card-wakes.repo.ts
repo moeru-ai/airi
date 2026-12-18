@@ -16,9 +16,8 @@ const keyOfUser = (userId: string) => `local:card-wakes/${userId}`
 export type CardTimerStall = 'missed' | 'failed' | 'character'
 
 /**
- * A timer of a card on this device, and the part that it notifies. The data, the state, and the text that the part had
- * last, and the character of its chat, let the owner of the timers show a new part of the card that goes on from them
- * when the chat of the old one is archived or deleted.
+ * A timer of a card on this device, and the part that it notifies. The entry keeps the last data, state, and text of
+ * the part, and the character of its chat. A new part of the card goes on from them when the old chat is gone.
  */
 export interface CardTimerEntry extends CardTimer {
   sessionId: string

@@ -9,10 +9,9 @@ import { useI18n } from 'vue-i18n'
 
 import { useCardTimerLabels } from '../../../composables/use-card-timer-labels'
 import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../composables/use-list-reorder-motion'
-import { useCardRuntimeStore } from '../../../stores/chat/card-runtime'
+import { timerRepeats, useCardRuntimeStore } from '../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../stores/chat/session-store'
 import { useRecipesStore } from '../../../stores/recipes'
-import { timerRepeats } from './card-timers'
 
 const props = defineProps<{
   timers: readonly CardTimerView[]
@@ -66,8 +65,7 @@ const { holdLeavingItem } = useListReorderMotion({
 </script>
 
 <template>
-  <!-- The fill moves its bottom edge with the rows below a row that leaves, on the same curve. On a card, the card is the
-       fill. -->
+  <!-- The fill follows the rows as they move. On a card, the card is the fill. -->
   <AnimatedHeight ref="box" :class="props.onCard ? [] : ['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800/70']">
     <TransitionGroup
       v-bind="LIST_ROW_TRANSITION"

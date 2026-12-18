@@ -8,11 +8,11 @@ import type { AnswerRow, RecipeForm } from './recipe-drafts'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
-import { CardTimerList, ChatRecipeCardsPreview, timerRepeats } from '@proj-airi/stage-ui/components'
+import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
-import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
@@ -105,7 +105,7 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
     question: decision?.question.instructions ?? '',
     questionType: decision?.question.type ?? 'noul',
     answers: decision ? rowsFrom(decision) : [emptyRow(), emptyRow()],
-    permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false })),
+    permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false, stored: permission.allowed ?? false })),
     keepsSessionMode: { terminal: recipe?.keepsSessionMode?.includes('terminal') ?? false, computer_use: recipe?.keepsSessionMode?.includes('computer_use') ?? false },
   }
 }
@@ -296,14 +296,16 @@ const previewSource = computed(() => ({
 }))
 const preview = refDebounced(previewSource, PREVIEW_DEBOUNCE_MS)
 
-// "Always allow" on a card of the preview saves the grant at once, as it does on every card. The switch of that
-// capability turns on too, so Save keeps the grant.
-watch(() => props.recipe?.permissions?.filter(permission => permission.allowed).map(permission => permission.kind).join(','), (kinds) => {
+// A card and the page of the timers change a switch outside this form, and a kept draft can be older than both. A
+// switch that the owner did not change here follows the stored recipe, so Save keeps a grant that was given or taken.
+watch(() => props.recipe?.permissions?.map(permission => `${permission.kind}:${Boolean(permission.allowed)}`).join(','), () => {
   for (const permission of form.permissions) {
-    if (kinds?.split(',').includes(permission.kind))
-      permission.allowed = true
+    const stored = Boolean(props.recipe?.permissions?.find(entry => entry.kind === permission.kind)?.allowed)
+    if (permission.allowed === permission.stored)
+      permission.allowed = stored
+    permission.stored = stored
   }
-})
+}, { immediate: true })
 
 const codeLines = computed(() => Array.from({ length: form.module.split('\n').length }, (_, index) => index + 1).join('\n'))
 const gutter = ref<HTMLElement>()

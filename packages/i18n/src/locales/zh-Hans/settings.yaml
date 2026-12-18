@@ -1283,7 +1283,7 @@ pages:
         timers:
           title: 定时器
           button: 定时器 | 定时器 {count} | 定时器 {count}
-          description: 应用关闭或设备休眠期间到点的定时器记为错过，之后不补发。
+          description: 因应用关闭或设备休眠而晚到一分钟以上的定时器记为错过，之后不补发。
           always:
             title: 重复定时器授权
             description: 开启后，这个配方的卡片设置重复定时器时不再询问。

@@ -10,10 +10,11 @@ import { nanoid } from 'nanoid'
 import { array, description, literal, minLength, object, optional, parseJson, pipe, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
+import { timerRepeats } from '../stores/chat/card-runtime'
 import { CARD_EVENT_TOOL_NAME } from './card-event'
 
 export const LIST_TIMERS_TOOL_NAME = 'builtIn_listTimers'
-export const STOP_TIMER_TOOL_NAME = 'builtIn_stopTimer'
+const STOP_TIMER_TOOL_NAME = 'builtIn_stopTimer'
 
 /** The kind of the official card that lists the timers. It reads the timers as they are now, so its data is empty. */
 export const TIMERS_PART_KIND = 'timers'
@@ -26,6 +27,8 @@ interface ListedTimer {
   recipe?: string
   /** The text of the card that set it. */
   card?: string
+  /** Whether it comes again: the owner allowed it to, or its card gave words for when it comes. */
+  repeats: boolean
   /** The words of the card for when it comes again. */
   every?: string
   /** When it fires next. A stalled timer has no next time. */
@@ -45,10 +48,11 @@ interface ListTimersResult { status: 'shown', part: string, timers: ListedTimer[
 
 /**
  * What the stop tool returns.
- * - `stopped`: the timer is gone, and its card got the event of the timer with `{ stopped: true }`.
+ * - `stopped`: the timer is gone. `cardNotified` says whether its card got the event of the timer with
+ *   `{ stopped: true }`. A card whose chat is archived or deleted did not.
  * - `problems`: no timer has the key. Nothing changed.
  */
-type StopTimerResult = { status: 'stopped' } | { status: 'problems', problems: string[] }
+type StopTimerResult = { status: 'stopped', cardNotified: boolean } | { status: 'problems', problems: string[] }
 
 const listTimersParameters = strictObject({})
 const stopTimerParameters = strictObject({
@@ -77,11 +81,12 @@ export const listTimersContent: ToolContent = { kind: 'part', contentOf: timersP
 /**
  * Creates the tools that list the timers of the cards and stop one. The list shows the card of the timers in the reply,
  * where the owner stops a timer with a press. The stop tool lets the character stop one when the owner asks in words.
- * `timers` reads the timers of the current account now. `stop` stops one in the context that owns the timers.
+ * `timers` reads the timers of the profile now. `stop` stops one in the context that runs the timers and says whether
+ * its card got the stop.
  */
 export async function createTimerTools(options: {
   timers: () => readonly CardTimerView[]
-  stop: (key: string) => Promise<void>
+  stop: (key: string) => Promise<boolean>
   recipeName: (recipeId: string) => string | undefined
   conversation: (sessionId: string) => string | undefined
 }): Promise<Tool[]> {
@@ -98,6 +103,7 @@ export async function createTimerTools(options: {
         const timers = [...options.timers()].sort((a, b) => a.at - b.at).map((timer): ListedTimer => ({
           key: timer.key,
           name: timer.name,
+          repeats: timerRepeats(timer),
           ...(options.recipeName(timer.recipeId) ? { recipe: options.recipeName(timer.recipeId) } : {}),
           ...(timer.text ? { card: timer.text } : {}),
           ...(timer.every ? { every: timer.every } : {}),
@@ -112,7 +118,7 @@ export async function createTimerTools(options: {
   // The tool stays in every request, also without timers, so the tool list of a session stays the same across turns.
   return [...tools, rawTool({
     name: STOP_TIMER_TOOL_NAME,
-    description: `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks. Its card gets the event of the timer with { stopped: true }.`,
+    description: `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks. Its card gets the event of the timer with { stopped: true }, unless its chat is archived or deleted, which cardNotified: false in the result tells.`,
     parameters: await toJsonSchema(stopTimerParameters),
     execute: async (rawInput) => {
       const parsed = safeParse(stopTimerParameters, rawInput)
@@ -120,8 +126,8 @@ export async function createTimerTools(options: {
         return JSON.stringify({ status: 'problems', problems: ['Give the key of a timer.'] } satisfies StopTimerResult)
       if (!options.timers().some(timer => timer.key === parsed.output.key))
         return JSON.stringify({ status: 'problems', problems: [`No timer has the key ${parsed.output.key}. List the timers again.`] } satisfies StopTimerResult)
-      await options.stop(parsed.output.key)
-      return JSON.stringify({ status: 'stopped' } satisfies StopTimerResult)
+      const cardNotified = await options.stop(parsed.output.key)
+      return JSON.stringify({ status: 'stopped', cardNotified } satisfies StopTimerResult)
     },
   })]
 }

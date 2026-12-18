@@ -1362,7 +1362,7 @@ pages:
         timers:
           title: Timers
           button: Timers | Timers {count} | Timers {count}
-          description: A timer that is due while the app is closed or the device sleeps is marked as missed. It does not run later.
+          description: A timer that comes more than a minute late, because the app was closed or the device slept, is marked as missed. It does not run later.
           always:
             title: Permission for repeating timers
             description: When on, the cards of the recipe set repeating timers without asking.

@@ -15,7 +15,11 @@ export interface RecipeForm {
   question: string
   questionType: 'noul' | 'choice'
   answers: AnswerRow[]
-  permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean }[]
+  /**
+   * The switches of the capabilities. `stored` is the switch as the stored recipe had it when the form last read it, so
+   * a switch that differs from it is a change of the owner, and Save keeps only such changes.
+   */
+  permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean, stored: boolean }[]
   /** Whether the turns that the cards of the recipe start keep the mode of the session, by lane of the desktop Host. */
   keepsSessionMode: Record<RecipeHostLane, boolean>
 }

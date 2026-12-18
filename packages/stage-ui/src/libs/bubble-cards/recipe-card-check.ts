@@ -6,6 +6,12 @@ import { errorMessageFrom } from '@moeru/std'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
 import { readCardNode } from './card-node'
+import { wakeTimeOf } from './script'
+
+/** Whether an effect gives a new value: a value that it sets, other than the one before. */
+function changes(next: unknown, before: unknown) {
+  return next !== undefined && JSON.stringify(next) !== JSON.stringify(before)
+}
 
 /** A card whose events wake each other runs at most this many different events in a check. */
 const MAX_CHECKED_EVENTS = 64
@@ -157,19 +163,20 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           [outcome.effects?.ask, 'model', 'asks the character'],
           [outcome.effects?.fetch, 'network', 'fetches from the network'],
           [outcome.effects?.open ?? outcome.effects?.save, 'files', 'opens or saves a file'],
-          [wake && (fromTimer || wake.every), 'timers', 'sets a repeating timer'],
+          [wake && (fromTimer !== undefined || wake.every), 'timers', 'sets a repeating timer'],
         ]
         for (const [effect, capability, use] of needs) {
           if (effect && !capabilities.includes(capability))
             (capability === 'timers' ? proposalOnly : problems).push(`Card "${card.name}": \`on\` ${use} on "${event.name}", so the recipe must declare the capability "${capability}" in permissions, with its purpose.`)
         }
         // A timer that comes again shows its words in the question of the card when it is set, and in the list of timers.
-        if (wake && fromTimer && !wake.every)
+        if (wake && fromTimer !== undefined && !wake.every)
           proposalOnly.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
         if (wake) {
           const running = outcome.effects?.update ? outcome.effects.update.state : state
-          // A timer after a delay counts from the time of the event that sets it, which is the time of a timer that fired.
-          const at = 'at' in wake ? wake.at : (fromTimer ?? Date.now()) + wake.after
+          // A timer counts from the time of the event that sets it, which is the time of a timer that fired, as it does
+          // in the runtime.
+          const at = wakeTimeOf(wake, fromTimer ?? Date.now())
           queue.push({ event: { name: wake.name, value: wake.value }, state: running, fromTimer: at })
           // The owner can stop a timer in the list of timers, and the card gets the event of the timer with
           // `{ stopped: true }`. A card that keeps its state then still shows a timer that is gone.
@@ -178,8 +185,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
             const stop = script.explainOn({ name: wake.name, value: { stopped: true } }, card.data, running, card.name, stored)
             if ('problem' in stop)
               proposalOnly.push(`Card "${card.name}": the stop of the timer "${wake.name}" fails: ${stop.problem}`)
-            else if (!stop.effects?.end && (!stop.effects?.update || JSON.stringify(stop.effects.update.state) === JSON.stringify(running)))
-              proposalOnly.push(`Card "${card.name}": the event "${wake.name}" with the value \`{ stopped: true }\` leaves the state as it is, so the card still shows the timer after the owner stops it in the list of timers. Read \`event.value\` first, and update the state when it holds \`stopped\` or \`refused\`.`)
+            else if (!stop.effects?.end && !changes(stop.effects?.update && stop.effects.update.state, running) && !changes(stop.effects?.store && stop.effects.store.value, stored))
+              proposalOnly.push(`Card "${card.name}": the event "${wake.name}" with the value \`{ stopped: true }\` leaves the state and the storage as they are, so the card still shows the timer after the owner stops it in the list of timers. Read \`event.value\` first, and update the state or the storage when it holds \`stopped\` or \`refused\`.`)
           }
         }
       }
