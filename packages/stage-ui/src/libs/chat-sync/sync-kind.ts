@@ -9,10 +9,11 @@ import type { ChatBatchMessage, ProjectedMessage } from './sync-projection'
 
 import { errorMessageFrom } from '@moeru/std'
 import { BatchWriteChatsResponseSchema } from '@proj-airi/server-sdk-shared/v2'
-import { parse } from 'valibot'
+import { parse, ValiError } from 'valibot'
 
 import { AccountSyncRequestError, readAccountResponse } from '../account-sync'
 import { downloadCloudMessageAttachments, uploadCloudAttachment } from './attachments'
+import { HttpResponseError } from './http-response'
 import { splitBatchRequests } from './batch-requests'
 import { characterIdOfRemoteChat } from './cloud-mapper'
 import { hashOfRemoteChat, hashOfRemoteMessage, importOriginOf, isAccountSyncableMessage, projectChat, projectMessage, remoteMessageToLocal, stableStringify } from './sync-projection'
@@ -106,8 +107,11 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
   const { host, states } = options
   /** The sessions that the account refused, by the revision that it refused. A new local change tries again. */
   const refusedRevisions = new Map<string, { revision: number | undefined, reason: SyncRefusalReason }>()
-  /** The sessions with a message that is larger than one request. The rest of such a session is in the account. */
-  const oversizedSessions = new Set<string>()
+  /**
+   * The sessions with a message that stays on the device, with the reason: a message larger than one request, or an
+   * image that the account refused. The rest of such a session is in the account.
+   */
+  const heldSessions = new Map<string, SyncRefusalReason>()
   /** A push of this run found messages that the device lost. */
   let lostMessagesFound = false
 
@@ -140,6 +144,17 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     sentDeletions: string[]
     /** The account holds messages that the device lost. */
     lostMessages: boolean
+    /** Why a message of the session stays on the device, when the account refused one of its images. */
+    heldReason?: SyncRefusalReason
+  }
+
+  /** The reason when the account refuses an image for good, for example over the size limit. A retry cannot fix it. */
+  function attachmentRefusalOf(error: unknown): SyncRefusalReason | undefined {
+    if (error instanceof ValiError)
+      return 'invalid'
+    if (error instanceof HttpResponseError)
+      return refusalReasonOf(error.status)
+    return undefined
   }
 
   async function prepareSession(meta: ChatSessionMeta, context: SyncRunContext): Promise<PreparedSession | undefined> {
@@ -151,6 +166,7 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     const nextState: ChatSyncState = { chat: hash, messages: {} }
     const messages: ChatBatchMessage[] = []
     const attachmentOptions = { apiFetch: fetchOf(context), serverUrl: options.serverUrl }
+    let heldReason: SyncRefusalReason | undefined
 
     for (const message of record.messages) {
       if (!isAccountSyncableMessage(message))
@@ -170,8 +186,18 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       }
 
       // The images upload first. The message then travels with its neighbors and keeps its place.
-      for (const [index, ref] of projected.imageRefs.entries())
-        await uploadCloudAttachment(projected.batch.mediaIds![index], ref, attachmentOptions)
+      try {
+        for (const [index, ref] of projected.imageRefs.entries())
+          await uploadCloudAttachment(projected.batch.mediaIds![index], ref, attachmentOptions)
+      }
+      catch (error) {
+        const reason = attachmentRefusalOf(error)
+        if (!reason)
+          throw error
+        // A refused image keeps its message on the device. The other messages and chats still go.
+        heldReason ??= reason
+        continue
+      }
       messages.push(projected.batch)
       nextState.messages[message.id] = projected.hash
     }
@@ -194,7 +220,7 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         messages.push({ id: messageId, deleted: true })
     }
 
-    return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState, sentDeletions: [...deletedIds], lostMessages }
+    return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState, sentDeletions: [...deletedIds], lostMessages, ...(heldReason ? { heldReason } : {}) }
   }
 
   /** Sends prepared sessions. A refused request with several chats is sent again chat by chat, to find the refused one. */
@@ -236,13 +262,15 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         refused.push({ id: item.sessionId, reason })
         continue
       }
-      // A message that is larger than one request stays on the device. The status reports its session until a push
-      // of the session sends each message.
-      oversizedSessions.delete(item.sessionId)
+      // A message that is larger than one request, or with a refused image, stays on the device. The status reports
+      // its session until a push of the session sends each message.
+      heldSessions.delete(item.sessionId)
+      if (item.heldReason)
+        heldSessions.set(item.sessionId, item.heldReason)
       for (const messageId of skipped) {
         if (messageId in item.nextState.messages) {
           delete item.nextState.messages[messageId]
-          oversizedSessions.add(item.sessionId)
+          heldSessions.set(item.sessionId, 'too-large')
         }
       }
       await states.saveChatState(context.userId, item.sessionId, item.nextState)
@@ -308,11 +336,11 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     }
 
     const sessionIds = new Set(candidates().map(meta => meta.sessionId))
-    for (const sessionId of oversizedSessions) {
+    for (const [sessionId, reason] of heldSessions) {
       if (!sessionIds.has(sessionId))
-        oversizedSessions.delete(sessionId)
+        heldSessions.delete(sessionId)
       else if (!refused.some(item => item.id === sessionId))
-        refused.push({ id: sessionId, reason: 'too-large' })
+        refused.push({ id: sessionId, reason })
     }
     return {
       pending: candidates().filter(meta => needsPush(meta) && !refusedRevisions.has(meta.sessionId)).length,
@@ -521,7 +549,7 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       // The account lost its change rows. The device keeps each chat and sends it again, so nothing of the user is lost.
       await states.clearChatStates(context.userId)
       refusedRevisions.clear()
-      oversizedSessions.clear()
+      heldSessions.clear()
       for (const meta of host.sessionMetas(context.userId)) {
         if (!host.staysLocal(meta))
           await host.markChanged(meta.sessionId)

@@ -7,7 +7,14 @@ import type { ChatSyncHost } from './sync-kind'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { uploadCloudAttachment } from './attachments'
+import { HttpResponseError } from './http-response'
 import { createChatSyncKind } from './sync-kind'
+
+vi.mock('./attachments', async importOriginal => ({
+  ...await importOriginal<typeof import('./attachments')>(),
+  uploadCloudAttachment: vi.fn(async (attachmentId: string) => attachmentId),
+}))
 
 const context = { userId: 'owner', isCurrent: () => true }
 
@@ -189,6 +196,21 @@ describe('chat sync push', () => {
     // The read from the start gives the messages back.
     await kind.apply({ chats: [], messages: [remoteMessage('m1', 'One', 1000), remoteMessage('m2', 'Two', 1100)] }, context)
     expect(sessions.get('c1')!.messages.map(message => message.id)).toEqual(['m1', 'm2'])
+  })
+
+  it('keeps a message with a refused image on the device, and sends the other messages and chats', async () => {
+    const image: ChatHistoryItem = { id: 'img', role: 'user', content: [{ type: 'image_url', image_url: { url: `airi-asset:${'a'.repeat(64)}` } }], createdAt: 1100 }
+    const { kind, requests } = setup([
+      { meta: metaOf('c1'), messages: [userMessage('m1', 'One', 1000), image] },
+      { meta: metaOf('c2'), messages: [userMessage('m2', 'Two', 1000)] },
+    ])
+    vi.mocked(uploadCloudAttachment).mockRejectedValueOnce(new HttpResponseError(413, 'HTTP 413: Too large'))
+
+    const result = await kind.push(context)
+
+    const sent = requests.flatMap(request => request.chats.flatMap(chat => (chat.messages ?? []).map(message => message.id)))
+    expect(sent.sort()).toEqual(['m1', 'm2'])
+    expect(result.refused).toEqual([{ id: 'c1', reason: 'too-large' }])
   })
 
   it('keeps the mark of a session that changed during its push', async () => {
