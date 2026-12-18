@@ -2570,7 +2570,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const characterId = parentMeta.characterId
     const parentMessages = getSessionMessages(options.fromSessionId)
     const forkIndex = options.atIndex ?? parentMessages.length
-    const nextMessages = parentMessages.slice(0, forkIndex)
+    // A message id belongs to one chat of the account, so the copies of a branch get their own ids and reply links.
+    const copiedIds = new Map(parentMessages.slice(0, forkIndex).flatMap(message => message.id ? [[message.id, nanoid()] as const] : []))
+    const nextMessages = parentMessages.slice(0, forkIndex).map(message => ({
+      ...message,
+      ...(message.id ? { id: copiedIds.get(message.id) } : {}),
+      ...(message.replyToMessageId ? { replyToMessageId: copiedIds.get(message.replyToMessageId) ?? message.replyToMessageId } : {}),
+    }))
     // A branch keeps its parent's scene. Recovery never treats it as the scene's root session.
     return await createSession(characterId, {
       setActive: false,
