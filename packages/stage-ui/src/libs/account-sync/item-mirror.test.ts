@@ -32,7 +32,7 @@ describe('createItemMirrorKind', () => {
     const kind = createItemMirrorKind({ feed: DISPLAY_MODELS_FEED, store, isEnabled: () => true, onChanged })
     const mirror = createItemMirror({ feed: DISPLAY_MODELS_FEED, store, accountId: 'owner', isCurrent: () => true })
 
-    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('a', 1)] }, context)
+    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('a', 1)] }, context, 'page')
     expect(onChanged).not.toHaveBeenCalled()
     expect(await mirror.read()).toBeUndefined()
 
@@ -40,8 +40,26 @@ describe('createItemMirrorKind', () => {
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect((await mirror.read())?.map(model => model.id)).toEqual(['a'])
 
-    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('a', 2, 'renamed')] }, context)
+    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('a', 2, 'renamed')] }, context, 'event')
     expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for the end of a multi-page read before it starts the feature, so a deletion on a later page counts', async () => {
+    const store = memoryStore()
+    const onChanged = vi.fn()
+    const kind = createItemMirrorKind({ feed: PROVIDERS_FEED, store, isEnabled: () => true, onChanged })
+    const mirror = createItemMirror({ feed: PROVIDERS_FEED, store, accountId: 'owner', isCurrent: () => true })
+    await kind.push(context)
+    onChanged.mockClear()
+
+    await kind.apply({ chats: [], messages: [], providers: [providerOf('p1', '2026-12-19T01:00:00.000Z')] }, context, 'page')
+    expect(onChanged).not.toHaveBeenCalled()
+    await kind.apply({ chats: [], messages: [], providers: [{ ...providerOf('p1', '2026-12-19T02:00:00.000Z'), deletedAt: '2026-12-19T02:00:00.000Z' }] }, context, 'page')
+    expect(onChanged).not.toHaveBeenCalled()
+
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect((await mirror.get('p1'))?.deletedAt).not.toBeNull()
   })
 
   it('keeps the newer copy when a write answer and a feed page arrive in either order', async () => {

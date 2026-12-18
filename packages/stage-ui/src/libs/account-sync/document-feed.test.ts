@@ -99,7 +99,7 @@ describe('createDocumentSyncKind', () => {
     const onChanged = vi.fn()
     const kind = createDocumentSyncKind({ feed: CHARACTER_CARDS_FEED, store, onChanged })
 
-    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('a', 1)], characterMemories: [] }, context)
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('a', 1)], characterMemories: [] }, context, 'page')
     expect(onChanged).not.toHaveBeenCalled()
 
     await kind.push(context)
@@ -111,15 +111,21 @@ describe('createDocumentSyncKind', () => {
     expect(onChanged).toHaveBeenCalledTimes(1)
 
     // A pushed event for a complete mirror starts the run of the feature at once.
-    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('b', 1)] }, context)
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('b', 1)] }, context, 'event')
     expect(onChanged).toHaveBeenCalledTimes(2)
+
+    // A page of a later read waits for the end of the read, because a later page can delete the same card.
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('c', 1)] }, context, 'page')
+    expect(onChanged).toHaveBeenCalledTimes(2)
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(3)
   })
 
   it('takes a deleted document from the feed as a deleted document, not as an absent one', async () => {
     const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
     const kind = createDocumentSyncKind({ feed: CHARACTER_CARDS_FEED, store, onChanged: () => {} })
 
-    await kind.apply({ chats: [], messages: [], characterCards: [{ id: 'a', revision: 2, deletedAt: '2026-12-18T00:00:00.000Z', fields: [] }], characterMemories: [] }, context)
+    await kind.apply({ chats: [], messages: [], characterCards: [{ id: 'a', revision: 2, deletedAt: '2026-12-18T00:00:00.000Z', fields: [] }], characterMemories: [] }, context, 'page')
     expect(store.record.documents.a.deletedAt).not.toBeNull()
   })
 

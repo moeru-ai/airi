@@ -25,6 +25,12 @@ export interface SyncPushResult {
   rereadFromStart?: boolean
 }
 
+/**
+ * Where applied changes come from. A `page` is one page of a feed read, and later pages can change the same items.
+ * An `event` is a pushed event that follows the cursor, so the device is up to date after it.
+ */
+export type SyncApplyOrigin = 'page' | 'event'
+
 /** Tells a run when to stop. A run checks it before each request and before each write. */
 export interface SyncRunContext {
   /** The account of the run. */
@@ -54,8 +60,11 @@ export interface SyncKind {
    * The engine calls it only after a read to the end of the feed, so the device knows every account change first.
    */
   push: (context: SyncRunContext) => Promise<SyncPushResult>
-  /** Writes account changes to the device. */
-  apply: (changes: SyncChangeSet, context: SyncRunContext) => Promise<void>
+  /**
+   * Writes account changes to the device. A kind that starts its own run waits for `push` after a `page`, because a
+   * later page can hold a deletion of the same item.
+   */
+  apply: (changes: SyncChangeSet, context: SyncRunContext, origin?: SyncApplyOrigin) => Promise<void>
   /** Drops what the device knows about the account state of this kind. The next run then reads everything again. */
   reset: (context: SyncRunContext) => Promise<void>
 }
@@ -138,7 +147,7 @@ export class SyncEngine {
       if (event.fromCursor > cursor || !event.changes)
         return false
 
-      await this.applyChanges(event.changes, context)
+      await this.applyChanges(event.changes, context, 'event')
       if (!context.isCurrent())
         return true
       await this.options.saveCursor(context.userId, event.cursor)
@@ -175,11 +184,11 @@ export class SyncEngine {
     await this.options.saveKinds(context.userId, keys)
   }
 
-  private async applyChanges(changes: SyncChangeSet, context: SyncRunContext) {
+  private async applyChanges(changes: SyncChangeSet, context: SyncRunContext, origin: SyncApplyOrigin) {
     for (const kind of this.enabledKinds()) {
       if (!context.isCurrent())
         return
-      await kind.apply(changes, context)
+      await kind.apply(changes, context, origin)
     }
   }
 
@@ -206,7 +215,7 @@ export class SyncEngine {
       if (!context.isCurrent())
         return false
 
-      await this.applyChanges(response.changes, context)
+      await this.applyChanges(response.changes, context, 'page')
       if (!context.isCurrent())
         return false
       await this.options.saveCursor(context.userId, response.cursor)

@@ -427,13 +427,16 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     // Another device can have renamed the model. A stale revision is refused.
     await runner.request()
     const cloud = models.value.find(model => model.id === id)
-    if (!cloud)
+    // The account of the request. An account change during the request must not write this deletion into the mirror
+    // of the next account, and the mirror writes only while this account is current.
+    const owner = ownerId.value
+    if (!cloud || !owner)
       return
 
+    const mirror = mirrorOf(owner)
     await deleteCloudDisplayModel(id, cloud.revision)
     // The server answers a deletion without the model. Its deletion takes the next revision.
-    if (ownerId.value)
-      await mirrorOf(ownerId.value)?.put([{ ...cloud, revision: cloud.revision + 1, deletedAt: new Date().toISOString() }])
+    await mirror?.put([{ ...cloud, revision: cloud.revision + 1, deletedAt: new Date().toISOString() }])
     await transferQueue.cancel(id)
     await displayModelsRepo.remove(id)
     localRevision.value++

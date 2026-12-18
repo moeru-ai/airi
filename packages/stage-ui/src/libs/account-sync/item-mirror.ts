@@ -1,6 +1,6 @@
 import type { SyncChangeSet, SyncDisplayModel, SyncProvider } from '@proj-airi/server-sdk-shared/v2'
 
-import type { SyncKind, SyncRunContext } from './engine'
+import type { SyncApplyOrigin, SyncKind, SyncRunContext } from './engine'
 
 /** A kind of account items that the feed delivers whole, one item for each id, for example display models. */
 export interface ItemFeed<Key extends 'displayModels' | 'providers', Item extends { id: string }> {
@@ -135,7 +135,7 @@ export function createItemMirrorKind<Key extends 'displayModels' | 'providers', 
     categories: [feed.category],
     isEnabled: options.isEnabled,
 
-    async apply(changes: SyncChangeSet, context: SyncRunContext) {
+    async apply(changes: SyncChangeSet, context: SyncRunContext, origin?: SyncApplyOrigin) {
       const items = (changes[feed.changeSetKey] ?? []) as unknown as Item[]
       if (items.length === 0 || !context.isCurrent())
         return
@@ -145,7 +145,9 @@ export function createItemMirrorKind<Key extends 'displayModels' | 'providers', 
         return { ...record, items: mergeMirrorItems(feed, record.items, items) }
       })
       changedSinceLastRun = true
-      if (ready) {
+      // A pushed event ends no run of the engine, so the feature runs now. A page waits for the end of the read in
+      // `push`: a later page can hold a deletion, and a run before it would send the deleted item again.
+      if (ready && origin === 'event') {
         changedSinceLastRun = false
         options.onChanged()
       }
