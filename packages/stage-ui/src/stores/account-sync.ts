@@ -10,7 +10,7 @@ import { settingDocumentIds } from '@proj-airi/server-sdk-shared/v2'
 import { settingsRuntime } from '@proj-airi/stage-shared/storage'
 import { useIntervalFn } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, effectScope, onScopeDispose, ref } from 'vue'
+import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
 
 import { accountSyncRepo, documentMirrorRepo, itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
@@ -324,6 +324,11 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       return
     triggers = effectScope(true)
     triggers.run(() => {
+      // Models and providers read the mirror of the feed, and stop their own timers, while the account sync is on.
+      watch(available, (attached) => {
+        useDisplayModelCloudStore(pinia).attachAccountSync(attached)
+        useProviderConfigStore(pinia).attachAccountSync(attached)
+      }, { immediate: true })
       const chatSession = useChatSessionStore(pinia)
       const recipes = useRecipesStore(pinia)
       // A change of a setting that never syncs starts no run.

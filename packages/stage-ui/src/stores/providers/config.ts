@@ -15,11 +15,9 @@ import { computed, shallowRef, toRaw, watch } from 'vue'
 import { client } from '../../composables/api'
 import { itemMirrorRepo } from '../../database/repos/account-sync.repo'
 import { createItemMirror, PROVIDERS_FEED } from '../../libs/account-sync/item-mirror'
-import { ACCOUNT_SYNC_FLAG } from '../../libs/feature-flags'
 import { getDefinedProvider } from '../../libs/providers'
 import { inferenceServiceProvidersService as service } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
-import { useFeatureFlagsStore } from '../feature-flags'
 import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { mergeProviderSync } from './merge'
@@ -81,6 +79,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   const pendingDeletes = useProfileSetting<Record<string, string | null>>('providers.pending-deletes', () => ({}), providerStorageOptions)
   const legacyConfigs = useProfileSetting<Record<string, Record<string, unknown>>>('providers.legacy-credentials', () => ({}), providerStorageOptions)
 
+  /** The account sync runs in this window. See {@link attachAccountSync}. */
+  let accountSyncAttached = false
   const lastLiveRemote = shallowRef<Record<string, ProviderReplicaRow>>({})
   let replicaMerged = false
   let syncInFlight: Promise<void> | undefined
@@ -92,7 +92,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * starts each run then, and this store keeps no timer.
    */
   function mirrorOf(ownerId: string, sessionVersion: number) {
-    if (!useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key))
+    if (!accountSyncAttached)
       return undefined
     return createItemMirror({
       feed: PROVIDERS_FEED,
@@ -564,15 +564,21 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   authStore.onAuthenticated(() => {
     void syncProviders()
     // With the account sync, the change feed starts each run, so the timer stays off.
-    if (!useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key))
+    if (!accountSyncAttached)
       periodicSync.resume()
   })
-  watch(() => useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key), (accountSync) => {
-    if (accountSync)
+
+  /**
+   * The account sync of this window calls it when the feature turns on or off. While on, the change feed fills the
+   * mirror and starts each run, and the timer stays off. Each window calls it for itself, so it is no synced action.
+   */
+  function attachAccountSync(attached: boolean) {
+    accountSyncAttached = attached
+    if (attached)
       periodicSync.pause()
     else if (authStore.isAuthenticated)
       periodicSync.resume()
-  })
+  }
 
   authStore.onLogout(() => {
     periodicSync.pause()
@@ -659,6 +665,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     resetProviders,
     onAfterSync,
     onRemoteWorking,
+    attachAccountSync,
   }
 }, {
   synced: {

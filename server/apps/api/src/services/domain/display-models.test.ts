@@ -10,9 +10,9 @@ import { safeParse } from 'valibot'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
+import { createChatService } from './chats'
 import { createDisplayModelService, ReserveDisplayModelUploadSchema } from './display-models'
 import { createSyncFeedService } from './sync-feed'
-import { createChatService } from './chats'
 import { createUploadSessionService } from './upload-sessions'
 
 import * as schema from '../../schemas'
@@ -287,12 +287,12 @@ describe('displayModelService', () => {
     await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'pending', requestId: 'req-pending' }))
     const model = await upload(service, 'owner')
     const first = await feed.readChanges('owner', { since: 0 })
-    expect(first.changes.displayModels.map(item => [item.id, item.name])).toEqual([[model.id, model.name]])
+    expect(first.changes.displayModels?.map(item => [item.id, item.name])).toEqual([[model.id, model.name]])
 
     const renamed = await service.rename('owner', model.id, 'Renamed', model.revision)
     await service.remove('owner', model.id, renamed.revision)
     const second = await feed.readChanges('owner', { since: first.cursor })
-    expect(second.changes.displayModels.map(item => [item.name, item.deletedAt !== null])).toEqual([['Renamed', true]])
+    expect(second.changes.displayModels?.map(item => [item.name, item.deletedAt !== null])).toEqual([['Renamed', true]])
     expect(pushes).toEqual([[[model.name, false]], [['Renamed', false]], [['Renamed', true]]])
     expect((await feed.readChanges('other', { since: 0 })).changes.displayModels).toEqual([])
   })

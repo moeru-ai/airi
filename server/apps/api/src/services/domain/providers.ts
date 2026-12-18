@@ -152,21 +152,21 @@ export function createProviderService(db: Database, envelopeCrypto: EnvelopeCryp
       const ciphertext = encryptConfig(input.ownerId, input.instanceId, input.config)
       const { row, recorded } = await db.transaction(async (tx) => {
         const [row] = await tx.insert(schema.userProviderConfigs).values({
-        ownerId: input.ownerId,
-        instanceId: input.instanceId,
-        definitionId: input.definitionId,
-        config: ciphertext,
-        createdAt: now,
-        updatedAt: now,
-      }).onConflictDoUpdate({
-        target: [schema.userProviderConfigs.ownerId, schema.userProviderConfigs.instanceId],
-        set: {
+          ownerId: input.ownerId,
+          instanceId: input.instanceId,
           definitionId: input.definitionId,
           config: ciphertext,
+          createdAt: now,
           updatedAt: now,
-          deletedAt: null,
-        },
-      }).returning()
+        }).onConflictDoUpdate({
+          target: [schema.userProviderConfigs.ownerId, schema.userProviderConfigs.instanceId],
+          set: {
+            definitionId: input.definitionId,
+            config: ciphertext,
+            updatedAt: now,
+            deletedAt: null,
+          },
+        }).returning()
         return { row, recorded: await recordChanges(tx, input.ownerId, [{ category: 'provider', entityId: input.instanceId }]) }
       })
       emitPush(input.ownerId, recorded)

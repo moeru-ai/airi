@@ -17,7 +17,6 @@ import * as v from 'valibot'
 import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { createItemMirror, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
-import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
 import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
 import { TransferQueue } from '../libs/file-transfer/transfer-queue'
@@ -30,7 +29,6 @@ import {
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
-import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
@@ -95,6 +93,9 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   const localRevision = ref(0)
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
   const completedRuns = ref(0)
+
+  /** The account sync runs in this window. See {@link attachAccountSync}. */
+  let accountSyncAttached = false
 
   // Reports IDs that the account deleted. It fires only in the leader.
   const modelsDeleted = createEventHook<[deletedIds: string[]]>()
@@ -200,7 +201,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
    * reads the full list.
    */
   function mirrorOf(owner: string) {
-    if (!useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key))
+    if (!accountSyncAttached)
       return undefined
     return createItemMirror({ feed: DISPLAY_MODELS_FEED, store: itemMirrorRepo, accountId: owner, isCurrent: () => resolveCloudOwnerId(pinia) === owner })
   }
@@ -435,6 +436,14 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     await runner.request()
   }
 
+  /**
+   * The account sync of this window calls it when the feature turns on or off. While on, the change feed fills the
+   * mirror and starts each run, and the poll does nothing. Each window calls it for itself, so it is no synced action.
+   */
+  function attachAccountSync(attached: boolean) {
+    accountSyncAttached = attached
+  }
+
   async function announceLocalChange() {
     localRevision.value++
   }
@@ -460,7 +469,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
         sources: [() => resolveCloudOwnerId(pinia)],
       })
       useIntervalFn(() => {
-        if (!useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key))
+        if (!accountSyncAttached)
           void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.error('[display-models] Failed to request synchronization:', errorMessageFrom(error)))
       }, POLL_INTERVAL_MS)
     })
@@ -482,6 +491,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     cancelUpload,
     deleteModel,
     announceLocalChange,
+    attachAccountSync,
     onModelsDeleted: modelsDeleted.on,
   }
 }, {

@@ -205,7 +205,7 @@ describe('providerService', () => {
     ])
 
     const first = await feed.readChanges(owner, { since: 0 })
-    expect(first.changes.providers.map(provider => provider.id)).toEqual(['old-1'])
+    expect(first.changes.providers?.map(provider => provider.id)).toEqual(['old-1'])
     expect((await feed.readChanges(owner, { since: first.cursor })).changes.providers).toEqual([])
   })
 })
