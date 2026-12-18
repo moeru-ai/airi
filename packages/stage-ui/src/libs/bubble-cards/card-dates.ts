@@ -102,21 +102,30 @@ export function atWallTime(wall: CardWallTime, timeZone?: string): number {
 }
 
 // NOTICE:
-// QuickJS turns local date fields into a moment one hour wrong near a change of summer time: `setHours(8)` on
-// 2026-03-08 in America/Los_Angeles gives 09:00. Card scripts build local dates here, in V8.
+// QuickJS is one hour wrong for local date fields near a change of summer time: `setHours(8)` on 2026-03-08 in
+// America/Los_Angeles gives 09:00. Card scripts run local `Date` operations here, in V8.
 // Source: quickjs-emscripten 0.32.0 compared with V8 under `TZ=America/Los_Angeles`.
 // Removal condition: QuickJS converts local fields as V8 does.
+const LOCAL_SETTERS = ['setFullYear', 'setMonth', 'setDate', 'setHours', 'setMinutes', 'setSeconds', 'setMilliseconds'] as const
+
 /**
- * The moment of local date fields in the time zone of the device, as `new Date(year, month, day, ...)` reads them. It
- * returns `NaN` for a field that is no number, as `Date` does.
+ * Runs a local `Date` operation of a card script in V8, with the arguments that the script gave: `new Date(...args)`
+ * without `at`, or the setter `method` on the moment `at`. The numbers come as text, so `NaN` and a missing argument
+ * read as `Date` reads them. It returns `NaN` for an invalid moment.
  *
  * @example
- * atLocalFields([2026, 2, 8, 8])
+ * localDate({ args: ['2026', '2', '8', '8'] })
  * // => the moment of 2026-03-08 08:00 on this device
+ * localDate({ at: '1797548400000', method: 'setHours', args: [] })
+ * // => NaN
  */
-export function atLocalFields(fields: readonly number[]): number {
-  if (!fields.every(Number.isFinite))
-    return Number.NaN
-  const [year, month, day = 1, hour = 0, minute = 0, second = 0, millisecond = 0] = fields
-  return new Date(year, month, day, hour, minute, second, millisecond).getTime()
+export function localDate(request: { at?: string, method?: string, args: string[] }): number {
+  const args = request.args.map(Number)
+  if (request.at === undefined)
+    return Reflect.construct(Date, args).getTime()
+  const method = LOCAL_SETTERS.find(setter => setter === request.method)
+  if (!method)
+    throw new RangeError(`Date has no local setter "${request.method}".`)
+  const date = new Date(Number(request.at))
+  return Reflect.apply(date[method], date, args) as number
 }

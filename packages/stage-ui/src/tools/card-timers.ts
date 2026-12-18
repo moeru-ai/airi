@@ -1,7 +1,7 @@
 import type { ChatSlicesPart, ToolContent } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 
-import type { CardTimerStall } from '../database/repos/card-wakes.repo'
+import type { CardTimerStall } from '../libs/bubble-cards/card-ledger'
 import type { CardTimerStop, CardTimerView } from '../stores/chat/card-runtime'
 
 import { rawTool } from '@xsai/tool'
@@ -39,6 +39,8 @@ interface ListedTimer {
   stalled?: CardTimerStall
   /** The timer fired, and the next time that its card asked for waits for the owner to allow it on the card. */
   waiting?: { name: string, at: string, every?: string }
+  /** The other timers of its chain, which a stop of it stops too. */
+  stopsWith?: string[]
   conversation?: string
 }
 
@@ -121,6 +123,7 @@ export async function createTimerTools(options: {
       ...(timer.every ? { every: timer.every } : {}),
       ...when,
       ...(timer.missed !== undefined ? { missed: formatISO(timer.missed) } : {}),
+      ...(timer.stopsWith ? { stopsWith: timer.stopsWith } : {}),
       ...(conversation ? { conversation } : {}),
     }
   }
@@ -143,7 +146,7 @@ export async function createTimerTools(options: {
       name: STOP_TIMER_TOOL_NAME,
       description: [
         `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks.`,
-        'The other timers of its chain, the timers that its events and their answers set, stop with it, and `alsoStopped` names them.',
+        'The other timers of its chain, the timers that its events and their answers set, stop with it. The list names them in `stopsWith`, and `alsoStopped` names them after the stop.',
         'Its card gets the event of each timer with { stopped: true }.',
         '`card` says what the card did: `notified` when it shows the stop, also later in an archived chat, `gone` when its chat is deleted, and `failed` when its script failed on the stop.',
       ].join(' '),

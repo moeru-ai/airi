@@ -8,7 +8,7 @@ import { maxTime, millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
 import { EMOTION_VALUES } from '../../constants/emotions'
-import { atLocalFields, atWallTime, dateParts } from './card-dates'
+import { atWallTime, dateParts, localDate } from './card-dates'
 
 /** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
 export interface CardEvent {
@@ -252,7 +252,7 @@ const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
  * The helpers that every card script has. `h(tag, props, ...children)` makes one element for `view`. `dates` reads the
  * date of a moment in a time zone or a calendar, and the moment of a time in a time zone, which QuickJS cannot without
  * `Intl`: `dates.parts(at, { timeZone, calendar })` and `dates.at({ year, month, day, hour, minute }, timeZone)`. A
- * `Date` built from local fields, and each local setter, also asks the host (see `atLocalFields`). All of them only
+ * `Date` built from local fields, and each local setter, also asks the host (see `localDate`). All of them only
  * compute, so they give the script no reach outside. The host function of `dates` leaves the global scope.
  */
 const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
@@ -274,33 +274,23 @@ const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
     at: (wall, timeZone) => run('at', { wall, timeZone }),
   })
   const Real = Date
-  const local = (...fields) => {
-    const value = run('local', fields.map(Number))
+  const local = (request) => {
+    const value = run('local', request)
     return value === null ? Number.NaN : value
   }
+  const numbers = values => values.map(value => String(Number(value)))
   function LocalDate(...args) {
     if (!new.target)
       return Real()
-    return args.length >= 2 ? new Real(local(...args)) : new Real(...args)
+    return args.length >= 2 ? new Real(local({ args: numbers(args) })) : new Real(...args)
   }
   LocalDate.prototype = Real.prototype
   LocalDate.now = Real.now
   LocalDate.parse = Real.parse
   LocalDate.UTC = Real.UTC
-  const fieldsOf = date => [date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()]
-  for (const [name, start, count] of [['setFullYear', 0, 3], ['setMonth', 1, 2], ['setDate', 2, 1], ['setHours', 3, 4], ['setMinutes', 4, 3], ['setSeconds', 5, 2], ['setMilliseconds', 6, 1]]) {
+  for (const name of ['setFullYear', 'setMonth', 'setDate', 'setHours', 'setMinutes', 'setSeconds', 'setMilliseconds']) {
     Real.prototype[name] = function (...values) {
-      let fields = fieldsOf(this)
-      // An invalid date stays invalid, except for setFullYear, which starts from the moment 0.
-      if (fields.some(Number.isNaN)) {
-        if (name !== 'setFullYear')
-          return Number.NaN
-        fields = fieldsOf(new Real(0))
-      }
-      values.slice(0, count).forEach((value, offset) => {
-        fields[start + offset] = value
-      })
-      return this.setTime(local(...fields))
+      return this.setTime(local({ at: String(this.getTime()), method: name, args: numbers(values) }))
     }
   }
   globalThis.Date = LocalDate
@@ -319,7 +309,7 @@ function installDates(context: QuickJSContext) {
       else if (name === 'at')
         value = atWallTime(request.wall, request.timeZone)
       else
-        value = atLocalFields(request)
+        value = localDate(request)
       // JSON has no `NaN`, so an invalid moment goes back as `null`, which the prelude reads as `NaN`.
       return context.newString(JSON.stringify({ value }))
     }

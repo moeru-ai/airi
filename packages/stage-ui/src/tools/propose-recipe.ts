@@ -511,6 +511,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           return approvalProblems([`Recipe not saved: ${cards}`])
         const module = input.module?.trim() || undefined
         const permissions = input.permissions?.map(permission => ({ kind: permission.kind, purpose: permission.purpose.trim() })) ?? []
+        // The owner reads the purpose in each question, and a grant holds only for the purpose that the owner read.
+        const unexplained = permissions.filter(permission => !permission.purpose).map(permission => permission.kind)
+        if (unexplained.length)
+          return approvalProblems([`Recipe not saved: permissions gives no purpose for ${unexplained.join(', ')}. Give one sentence for each.`])
         const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind))
         const toolProblems = await problemsOfRecipeTools(module)
         // The rules of the card language come with the problems of cards, so the model can fix a card without guessing.
