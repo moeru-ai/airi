@@ -153,6 +153,14 @@ onMounted(() => {
     showCheckoutReturnMessage('error', t('settings.pages.flux.checkout.canceled'))
     router.replace({ query: {} })
   }
+  else if (route.query.membership === 'success') {
+    showCheckoutReturnMessage('success', t('settings.pages.capacitor.checkout.success'))
+    router.replace({ query: {} })
+  }
+  else if (route.query.membership === 'canceled') {
+    showCheckoutReturnMessage('error', t('settings.pages.capacitor.checkout.canceled'))
+    router.replace({ query: {} })
+  }
 
   if (!fluxPurchaseDisabled) {
     trackPricingViewed('settings_flux', 'one_time', {

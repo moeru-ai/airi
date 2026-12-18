@@ -2059,7 +2059,7 @@ pages:
     packages:
       title: Flux top-up packs
       buy: Charge
-      description: One-time purchase. It does not expire.
+      description: One-time purchase. It does not expire. Every 100 Flux covers about 10k characters of official voice.
     checkIn:
       title: Daily check-in
       streakBadge: '{streak}d'
@@ -2128,11 +2128,21 @@ pages:
       week: '{quota} Flux / week'
       month: '{quota} Flux / month'
     perMonth: / month
+    perDays: '/ {days} days'
+    billingMode:
+      subscription: Auto-renew
+      pass: Prepaid pass
+    passHint: One-time payment · Extends expiry when bought again
+    voiceEstimate: '~{chars} chars of official voice'
+    recommended: Recommended
+    buyPass: Buy pass
+    extendPass: Extend +{days}d
     currentPackage: In use
     install: Subscribe
     upgrade: Upgrade to {name}
     downgrade: Downgrade to {name}
     manageSubscription: Manage subscription
+    portalError: Failed to open billing management. Please try again later.
     fallbackToFlux: Use your Flux balance when the Capacitor is empty
     fallbackToFluxHint: When off, chat and speech stop until the Capacitor refills.
     checkout:

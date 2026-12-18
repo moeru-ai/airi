@@ -1958,7 +1958,7 @@ pages:
     packages:
       title: 电量补充包
       buy: 充值
-      description: 单次购买，不会过期。
+      description: 单次购买，永久有效。每 100 Flux 约可播报 1 万字官方语音。
     checkIn:
       title: 每日签到
       streakBadge: '{streak} 天'
@@ -2027,11 +2027,21 @@ pages:
       week: '{quota} Flux / 周'
       month: '{quota} Flux / 月'
     perMonth: / 月
+    perDays: '/ {days} 天'
+    billingMode:
+      subscription: 自动续费
+      pass: 周期卡（微信 / 支付宝）
+    passHint: 单次购买，不自动扣费，重复购买自动顺延时长
+    voiceEstimate: 约可播报 {chars} 字官方语音
+    recommended: 推荐
+    buyPass: 购买周期卡
+    extendPass: 续期 +{days} 天
     currentPackage: 使用中
     install: 订阅这个
     upgrade: 换成 {name}
     downgrade: 换成 {name}
     manageSubscription: 管理订阅
+    portalError: 暂时无法打开账单管理页面，请稍后再试。
     fallbackToFlux: Capacitor 用完后，改用 Flux 余额
     fallbackToFluxHint: 关闭后，对话和语音会暂停，直到 Capacitor 再次充满。
     checkout:

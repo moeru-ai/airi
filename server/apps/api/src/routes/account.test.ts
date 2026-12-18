@@ -54,9 +54,11 @@ describe('account deletion orchestration route', () => {
   function buildTestApp(options: {
     authenticated?: boolean
     hasRenewingSubscription?: boolean
+    hasRenewingStripeSubscription?: boolean
     authFetch?: ReturnType<typeof vi.fn<typeof fetch>>
   } = {}) {
     const hasRenewingSubscription = vi.fn(async () => options.hasRenewingSubscription ?? false)
+    const hasRenewingStripeSubscription = vi.fn(async () => options.hasRenewingStripeSubscription ?? false)
     const authFetch = options.authFetch ?? vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
       success: true,
       message: 'User deleted',
@@ -82,10 +84,11 @@ describe('account deletion orchestration route', () => {
       })
       .route('/api/v1/account', createAccountRoutes({
         revenuecatSubscriber: { hasRenewingSubscription },
+        membershipService: { hasRenewingStripeSubscription },
         authInternalClient,
       }))
 
-    return { app, hasRenewingSubscription, authFetch }
+    return { app, hasRenewingSubscription, hasRenewingStripeSubscription, authFetch }
   }
 
   it('requires authentication on POST /api/v1/account/delete', async () => {
@@ -128,6 +131,20 @@ describe('account deletion orchestration route', () => {
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ error: 'SUBSCRIPTION_ACTIVE' })
     expect(hasRenewingSubscription).toHaveBeenCalledWith('user-1')
+    expect(authFetch).not.toHaveBeenCalled()
+  })
+
+  it('returns 409 SUBSCRIPTION_ACTIVE before contacting Auth when a Stripe subscription can still renew', async () => {
+    const { app, hasRenewingStripeSubscription, authFetch } = buildTestApp({ hasRenewingStripeSubscription: true })
+    const response = await app.request('/api/v1/account/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    })
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: 'SUBSCRIPTION_ACTIVE' })
+    expect(hasRenewingStripeSubscription).toHaveBeenCalledWith('user-1')
     expect(authFetch).not.toHaveBeenCalled()
   })
 

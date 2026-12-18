@@ -227,4 +227,98 @@ describe('capacitor quota display and purchase actions', () => {
     resolveCustomer(customer('monthly'))
     await expect.element(screen.getByRole('button', { name: 'Upgrade to Plus', exact: true })).toBeVisible()
   })
+
+  it('renders native Stripe subscriptions and prepaid passes when configured and opens Billing Portal for active Stripe subscriptions', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input)
+      if (pathname.endsWith('/stripe/memberships')) {
+        return Response.json({
+          plans: [
+            {
+              stripePriceId: 'price_go_monthly',
+              tier: 'go',
+              billingKind: 'subscription',
+              quota: 1200,
+              durationDays: null,
+              recommended: false,
+              displayOrder: 1,
+              defaultCurrency: 'usd',
+              currencies: { usd: '$4.99', cny: '¥35.00' },
+              unitAmounts: { usd: 499, cny: 3500 },
+              recurringInterval: 'month',
+              copy: { en: { name: 'Capacitor Go' } },
+              fallbackName: 'Capacitor Go',
+            },
+            {
+              stripePriceId: 'price_plus_monthly',
+              tier: 'plus',
+              billingKind: 'subscription',
+              quota: 3500,
+              durationDays: null,
+              recommended: true,
+              displayOrder: 2,
+              defaultCurrency: 'usd',
+              currencies: { usd: '$13.99', cny: '¥98.00' },
+              unitAmounts: { usd: 1399, cny: 9800 },
+              recurringInterval: 'month',
+              copy: { en: { name: 'Capacitor Plus' } },
+              fallbackName: 'Capacitor Plus',
+            },
+            {
+              stripePriceId: 'price_go_90d_pass',
+              tier: 'go',
+              billingKind: 'pass',
+              quota: 1200,
+              durationDays: 90,
+              recommended: true,
+              displayOrder: 3,
+              defaultCurrency: 'cny',
+              currencies: { cny: '¥88.00', usd: '$12.99' },
+              unitAmounts: { cny: 8800, usd: 1299 },
+              recurringInterval: null,
+              copy: { en: { name: 'Go 90-Day Pass' } },
+              fallbackName: 'Go 90-Day Pass',
+            },
+          ],
+          current: {
+            id: 'mem_1',
+            source: 'stripe_subscription',
+            sourceRef: 'sub_1',
+            tier: 'go',
+            status: 'active',
+            quota: 1200,
+            periodStart: '2026-12-01T00:00:00.000Z',
+            expiresAt: '2027-01-01T00:00:00.000Z',
+            willRenew: true,
+            cancelAtPeriodEnd: false,
+            stripePriceId: 'price_go_monthly',
+            stripeCustomerId: 'cus_1',
+          },
+          resetInterval: null,
+          hasBillingPortal: true,
+        })
+      }
+      if (pathname.endsWith('/stripe/portal') && init?.method === 'POST')
+        return Response.json({ url: 'https://billing.stripe.test/portal' })
+      if (pathname.endsWith('/capacitor/usage'))
+        return Response.json({ startedAt: null, endsAt: null, records: [] })
+      return Response.json({ flux: 150, capacitorRechargesAt: null, capacitorPercent: 80, fallbackToFlux: false })
+    })
+
+    const screen = await openPage()
+
+    await expect.element(screen.getByText('1,200 Flux / month')).toBeVisible()
+    await expect.element(screen.getByText('~120K chars of official voice')).toBeVisible()
+    await expect.element(screen.getByRole('button', { name: 'Manage subscription' })).toBeVisible()
+
+    // Clicking Upgrade opens Stripe Billing Portal cleanly.
+    await screen.getByRole('button', { name: 'Upgrade to Capacitor Plus' }).click()
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith('https://billing.stripe.test/portal', '_blank', 'noopener'))
+
+    // Switching to Prepaid pass tab shows the 90-day pass card.
+    await screen.getByRole('radio', { name: 'Prepaid pass' }).click()
+    await expect.element(screen.getByText('/ 90 days')).toBeVisible()
+    await expect.element(screen.getByRole('button', { name: 'Buy pass' })).toBeVisible()
+  })
 })
