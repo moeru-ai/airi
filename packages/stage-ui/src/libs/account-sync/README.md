@@ -32,7 +32,7 @@ Exchanges the changes of each kind of data with the account of the user. It deci
 - Data that the bytes and the name cannot hold goes in the `metadata` of the file, at most 4 KiB of JSON. A sticker keeps its entry and emotions there, and a journal or selfie image keeps its character and prompt.
 - A local change of the name or the metadata wins over the account, and the push sends both with the revision that the device read.
 - An adapter validates the metadata in `applyRemote`, because it comes from the network.
-- One sticker file is one image version. A new image gets a new file, and the old file gets a deletion record.
+- One sticker file is one image version. The old version leaves the account only after the account holds the new one. A removal from the account drops the sticker entry, and a later version adds it again.
 
 ## How to add a kind
 

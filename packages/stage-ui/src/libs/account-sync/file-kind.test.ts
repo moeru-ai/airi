@@ -233,6 +233,18 @@ describe('createAccountFileSyncKind', () => {
     expect(deletions()).toEqual([])
   })
 
+  it('sends in the same push a deletion that an upload records, for example of the version that it replaced', async () => {
+    const { kind, client, adapter, local, addDeletion } = setup()
+    await kind.apply({ chats: [], messages: [], files: [fileOf('background-old')] }, context, 'page')
+    local.clear()
+    local.set('background-1', { name: 'Sky', bytes: new Blob(['abc']) })
+    adapter.markUploaded.mockImplementationOnce(async () => addDeletion('background-old'))
+
+    await kind.push(context)
+
+    expect(client.remove).toHaveBeenCalledWith(encodeAccountFileId('background-old'), 1)
+  })
+
   it('keeps a deletion record that conflicts with a change of another device for the next run', async () => {
     const { kind, client, addDeletion, deletions } = setup()
     await kind.apply({ chats: [], messages: [], files: [fileOf('background-1')] }, context, 'page')

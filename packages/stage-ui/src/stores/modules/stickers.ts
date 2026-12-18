@@ -111,9 +111,12 @@ export const useStickersStore = defineStore('stickers', () => {
         throw new StickerValidationError('image')
       if (file) {
         await stickersRepo.saveImage(assetId, file)
-        // The account drops the replaced image on the next sync. The device keeps it for the replies that showed it.
-        if (stored && id.startsWith(CUSTOM_STICKER_PREFIX))
-          await recordAccountFileDeletion({ kind: 'sticker', localId: stored.assetId })
+        // The account drops the replaced image after it holds the new one, see `stickerFileAdapter.markUploaded`.
+        // The device keeps the old image for the replies that showed it.
+        if (stored && id.startsWith(CUSTOM_STICKER_PREFIX)) {
+          await stickersRepo.setRetired(assetId, [stored.assetId, ...await stickersRepo.getRetired(stored.assetId)])
+          await stickersRepo.setRetired(stored.assetId, [])
+        }
       }
       const saved = { id, assetId, ...metadata, deleted: false }
       await stickersRepo.save(saved)
@@ -134,9 +137,13 @@ export const useStickersStore = defineStore('stickers', () => {
       const entry = await stickersRepo.get(id) ?? entries.value.find(item => item.id === id)
       if (!entry)
         throw new StickerValidationError('missing')
-      // The account deletes its copy on the next sync. A missing sticker is never taken as a deletion.
-      if (id.startsWith(CUSTOM_STICKER_PREFIX))
-        await recordAccountFileDeletion({ kind: 'sticker', localId: entry.assetId })
+      // The account deletes its copies on the next sync: the shown image and the versions that it replaced.
+      // A missing sticker is never taken as a deletion.
+      if (id.startsWith(CUSTOM_STICKER_PREFIX)) {
+        for (const assetId of [entry.assetId, ...await stickersRepo.getRetired(entry.assetId)])
+          await recordAccountFileDeletion({ kind: 'sticker', localId: assetId })
+        await stickersRepo.setRetired(entry.assetId, [])
+      }
       // Removing eligibility retains all image versions for history and already prepared requests.
       await stickersRepo.save({ ...entry, deleted: true })
     })

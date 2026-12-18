@@ -110,7 +110,10 @@ export interface AccountFileAdapter {
   applyRemote: (file: SyncFile, localId: string, accountId: string) => Promise<void>
   /** Another device deleted the file. Removes the entry where it belongs to `accountId`, and keeps bytes that another profile uses. */
   removeRemote: (localId: string, accountId: string) => Promise<void>
-  /** The account now holds the file. A device-wide store marks it, so another account never takes it. */
+  /**
+   * The account now holds the file. A device-wide store marks it, so another account never takes it. A store can
+   * record deletions here, for example of the versions that the file replaced. The same push sends them.
+   */
   markUploaded: (localId: string, accountId: string) => Promise<void>
   /** Stores downloaded bytes of the entry. */
   storeBytes: (localId: string, bytes: Blob, record: AccountFileRecord) => Promise<void>
@@ -373,7 +376,8 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
         }
       }
 
-      for (const deletion of deletions) {
+      // Read the records again: an upload of this run can retire the files that it replaced, see `markUploaded`.
+      for (const deletion of await store.listDeletions()) {
         if (!context.isCurrent())
           return { pending, refused }
         const fileId = encodeAccountFileId(deletion.localId)
