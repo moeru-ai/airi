@@ -10,6 +10,7 @@
  * - ConfigKV `LLM_ROUTER_CONFIG` (LLM, TTS, and ASR upstream keys).
  * - ConfigKV `UNSPEECH_UPSTREAM` (streaming TTS keys).
  * - `user_provider_configs.config`, soft-deleted rows included.
+ * - The sealed fields of `account_settings_fields` (secret settings and provider connections), past revisions included.
  *
  * Modes:
  * - Without `--apply`, it only reads and counts.
@@ -31,13 +32,17 @@ import { argv, env, exit } from 'node:process'
 import Redis from 'ioredis'
 
 import { errorMessageFrom } from '@moeru/std'
-import { and, asc, eq, gt } from 'drizzle-orm'
+import { and, asc, eq, gt, or } from 'drizzle-orm'
+
+import * as v from 'valibot'
 
 import { createDrizzle } from '../../libs/db'
 import { parseEnv } from '../../libs/env'
+import { accountSettingFields } from '../../schemas/account-documents'
 import { configKV } from '../../schemas/config-kv'
 import { userProviderConfigs } from '../../schemas/providers'
 import { CONFIG_KV_INVALIDATION_CHANNEL, configKVCacheKey } from '../../services/adapters/config-kv/contracts'
+import { settingFieldAad } from '../../services/domain/account-documents'
 import { providerConfigAad } from '../../services/domain/providers'
 import { createEnvelopeCrypto } from '../../utils/envelope-crypto'
 import { addCount, createEnvelopeRotation, emptyCounts, rotateRouterConfig, rotateUnspeechUpstream } from './rotation'
@@ -123,6 +128,70 @@ async function rotateProviderConfigs(db: Database, rotation: EnvelopeRotation, a
   }
 }
 
+const SealedValueSchema = v.string()
+
+/**
+ * Rotates the sealed setting fields page by page, in the order of their primary key. Each update matches the old
+ * ciphertext. The store never updates a field row, so a conflict means that the account removed the row meanwhile.
+ */
+async function rotateSettingFields(db: Database, rotation: EnvelopeRotation, apply: boolean): Promise<SourceReport> {
+  const report: SourceReport = { source: 'account_settings_fields', counts: emptyCounts(), rewritten: 0, conflicts: 0, problems: [] }
+  const table = accountSettingFields
+  let last: { ownerId: string, documentId: string, key: string, revision: number } | undefined
+
+  while (true) {
+    const after = last
+      ? or(
+          gt(table.ownerId, last.ownerId),
+          and(eq(table.ownerId, last.ownerId), gt(table.documentId, last.documentId)),
+          and(eq(table.ownerId, last.ownerId), eq(table.documentId, last.documentId), gt(table.key, last.key)),
+          and(eq(table.ownerId, last.ownerId), eq(table.documentId, last.documentId), eq(table.key, last.key), gt(table.revision, last.revision)),
+        )
+      : undefined
+    const rows = await db
+      .select({ ownerId: table.ownerId, documentId: table.documentId, key: table.key, revision: table.revision, value: table.value })
+      .from(table)
+      .where(and(eq(table.secret, true), after))
+      .orderBy(asc(table.ownerId), asc(table.documentId), asc(table.key), asc(table.revision))
+      .limit(PROVIDER_PAGE_SIZE)
+    if (rows.length === 0)
+      return report
+
+    for (const row of rows) {
+      const location = `account_settings_fields[${row.ownerId}:${row.documentId}:${row.key}@${row.revision}]`
+      const sealed = v.safeParse(SealedValueSchema, row.value)
+      if (!sealed.success) {
+        addCount(report.counts, 'not-envelope')
+        report.problems.push({ location, state: 'not-envelope' })
+        continue
+      }
+      const rotated = rotation.rotate(sealed.output, settingFieldAad(row.ownerId, row.documentId, row.key))
+      addCount(report.counts, rotated.state)
+      if (rotated.state === 'unreadable' || rotated.state === 'not-envelope')
+        report.problems.push({ location, state: rotated.state })
+      if (!apply || rotated.state !== 'previous')
+        continue
+
+      const updated = await db.update(table)
+        .set({ value: rotated.ciphertext })
+        .where(and(
+          eq(table.ownerId, row.ownerId),
+          eq(table.documentId, row.documentId),
+          eq(table.key, row.key),
+          eq(table.revision, row.revision),
+          eq(table.value, sealed.output),
+        ))
+        .returning({ key: table.key })
+      if (updated.length === 1)
+        report.rewritten += 1
+      else
+        report.conflicts += 1
+    }
+    const end = rows[rows.length - 1]
+    last = { ownerId: end.ownerId, documentId: end.documentId, key: end.key, revision: end.revision }
+  }
+}
+
 async function invalidateConfigCaches(redis: Redis, keys: RotatedConfigKey[]): Promise<void> {
   for (const key of keys) {
     await redis.del(configKVCacheKey(key))
@@ -136,6 +205,7 @@ async function runPass(db: Database, rotation: EnvelopeRotation, apply: boolean)
   for (const key of ROTATED_CONFIG_KEYS)
     reports.push(await rotateConfigEntry(db, rotation, key, apply))
   reports.push(await rotateProviderConfigs(db, rotation, apply))
+  reports.push(await rotateSettingFields(db, rotation, apply))
   return reports
 }
 

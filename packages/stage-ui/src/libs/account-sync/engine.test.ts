@@ -166,7 +166,7 @@ describe('account sync engine', () => {
     const reads: Array<[number, string[]]> = []
     const providerPush = vi.fn<SyncKind['push']>(async () => ({ pending: 0, refused: [] }))
     const chatKind: SyncKind = { key: 'chats', categories: ['chat'], push: async () => ({ pending: 0, refused: [] }), apply: async () => {}, reset: async () => {} }
-    const providerKind: SyncKind = { key: 'providers', categories: ['provider'], isEnabled: () => providersOn, push: providerPush, apply: async () => {}, reset: async () => {} }
+    const providerKind: SyncKind = { key: 'providers', categories: ['display-model'], isEnabled: () => providersOn, push: providerPush, apply: async () => {}, reset: async () => {} }
     const engine = new SyncEngine({
       client: {
         readChanges: async (since, categories) => {
@@ -194,11 +194,11 @@ describe('account sync engine', () => {
 
     providersOn = true
     await engine.run(context)
-    expect(reads.at(-1)).toEqual([0, ['chat', 'provider']])
+    expect(reads.at(-1)).toEqual([0, ['chat', 'display-model']])
     expect(providerPush).toHaveBeenCalledTimes(1)
     expect(stored).toEqual(['chats', 'providers'])
 
     await engine.run(context)
-    expect(reads.at(-1)).toEqual([9, ['chat', 'provider']])
+    expect(reads.at(-1)).toEqual([9, ['chat', 'display-model']])
   })
 })

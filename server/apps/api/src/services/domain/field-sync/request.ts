@@ -21,6 +21,8 @@ const SetFieldSchema = v.object({
   /** The field revision that the client last received. Zero means that the client never received the field. */
   baseRevision: RevisionSchema,
   value: FieldValueSchema,
+  /** The value is a credential, for example an API key. A store that takes secrets seals it before it stores it. */
+  secret: v.optional(v.literal(true)),
 })
 
 const RemoveFieldSchema = v.object({

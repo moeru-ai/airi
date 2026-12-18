@@ -17,9 +17,19 @@ Exchanges the changes of each kind of data with the account of the user. It deci
 
 - The API has no change feed for the data.
 - Character cards and memory keep their merge rules in `libs/document-sync`. `document-feed.ts` gives them a kind: the feed fills a mirror of the account documents, and their run reads the mirror instead of the full list.
-- Display models and providers keep their merge rules in their stores. `item-mirror.ts` gives them a kind: the feed fills a mirror of whole items, and their run reads it instead of the full list.
+- Display models keep their merge rules in their store. `item-mirror.ts` gives them a kind: the feed fills a mirror of whole items, and their run reads it instead of the full list.
 - Settings and recipes have no run of their own. `document-collection.ts` gives them a kind: the feed fills the mirror, and the push step of the engine runs `synchronize` of `libs/document-sync` against it.
+- Provider connections are settings. See "Settings" below.
 - The data is a file outside the account file directory. Use `libs/file-transfer`, and let a kind start or retry the transfers.
+
+## Settings
+
+`settings-collection.ts` syncs the settings of the profile: one account document for each sync group, one field for each setting.
+
+- `characters` follows the `characters` switch. `preferences` and `providers` follow the `settings` switch. Settings of `none` stay on the device.
+- A setting that declares `entries` syncs each entry of its record as one field, `/<feature>/<name>/<id>`. `providers.configured` does: each provider connection is one field, and its validation status stays on the device.
+- A secret setting, and each entry of a secret setting, goes as a sealed field: the push marks it `secret`, the server encrypts it, and a pushed event of its document carries no content.
+- `stores/providers/config.ts` sends nothing itself while the account sync runs. Without the account sync, it keeps its own provider sync.
 
 ## Files
 

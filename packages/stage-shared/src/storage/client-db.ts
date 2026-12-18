@@ -65,6 +65,11 @@ export interface SettingRecord<T = unknown> {
   dirty: 0 | 1
   syncGroup: SettingsSyncGroup
   secret: boolean
+  /**
+   * The account keeps one field for each entry of the value. The declaration says so, and the stored row keeps it for
+   * a setting of a newer client that this client did not declare.
+   */
+  syncEntries?: boolean
   /** The `localStorage` key that mirrors the value for the first frame, when the setting has one. */
   mirror?: AntiFoucMirrorKey
   /** When this version was written. The newest version of a key wins in every window. */

@@ -51,15 +51,18 @@ export interface FeedSource<K extends FeedSourceKey = FeedSourceKey> {
   readItems: (tx: Transaction, ownerId: string, ids: string[]) => Promise<FeedSourceItem<K>[]>
   /** Gives each item without a change row one. A kind whose every write records a row leaves it out. */
   backfillChanges?: (tx: Transaction, ownerId: string) => Promise<void>
+  /** Runs before the transaction of the feed read, for example to move older data of the account into the kind. */
+  prepare?: (ownerId: string) => Promise<void>
 }
 
 /** The feed source of each field-sync kind of documents. */
-export function documentFeedSources(kinds: readonly { category: DocumentSyncCategory, store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges'> }[]): FeedSource[] {
+export function documentFeedSources(kinds: readonly { category: DocumentSyncCategory, store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges' | 'prepare'> }[]): FeedSource[] {
   return kinds.map(({ category, store }) => ({
     category,
     changeSetKey: documentChangeSetKeys[category],
     readItems: (tx, ownerId, ids) => store.readSyncDocuments(tx, ownerId, ids),
     backfillChanges: (tx, ownerId) => store.backfillChanges(tx, ownerId),
+    prepare: ownerId => store.prepare(ownerId),
   }))
 }
 
@@ -76,6 +79,12 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
   return {
     async readChanges(userId: string, options: ReadFeedOptions): Promise<SyncChangesResponse> {
       const limit = Math.min(options.limit ?? FEED_DEFAULT_LIMIT, FEED_MAX_LIMIT)
+
+      // Outside the feed transaction: a source that moves data takes the locks of its own writes first.
+      for (const source of sources) {
+        if (!options.categories || options.categories.includes(source.category))
+          await source.prepare?.(userId)
+      }
 
       return db.transaction(async (tx) => {
         let [account] = await tx
@@ -138,7 +147,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [], providers: [] }
+        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [] }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since

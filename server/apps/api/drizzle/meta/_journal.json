@@ -302,6 +302,13 @@
       "when": 1797598983976,
       "tag": "0042_account_files",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797626047616,
+      "tag": "0043_account_setting_secrets",
+      "breakpoints": true
     }
   ]
 }

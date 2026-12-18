@@ -2,6 +2,8 @@
 
 Status: accepted. The owner approved the design on 2026-12-07. Phase 1 is implemented with this document. Phases 2 to 4 are planned.
 
+Update 2026-12-19: provider connections and secrets moved into the `setting` documents as sealed fields. The feed has no `provider` category any more. See `2026-12-18-account-documents-and-files.md`, sections 3 and 5.
+
 The client side of this design is `docs/ai/adr/2026-12-06-account-sync.md`.
 
 ## Context

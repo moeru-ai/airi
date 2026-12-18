@@ -15,7 +15,7 @@ import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
 import { accountSyncRepo, documentMirrorRepo, itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSyncKind, createSettingsCollection, SyncEngine } from '../libs/account-sync'
-import { createItemMirrorKind, DISPLAY_MODELS_FEED, PROVIDERS_FEED } from '../libs/account-sync/item-mirror'
+import { createItemMirrorKind, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
 import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
@@ -35,13 +35,14 @@ import { useRecipesStore } from './recipes'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 /**
- * The sync switch of each setting group. A group without a switch syncs whenever the account sync runs.
+ * The sync switch of each setting group. The settings of a character follow the character, and the rest of the
+ * settings, with the provider connections and their keys, follow `settings`.
  * See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`.
  */
-const SETTING_GROUP_SWITCHES: Readonly<Record<SettingDocumentId, SyncSwitch | undefined>> = {
-  preferences: undefined,
+const SETTING_GROUP_SWITCHES: Readonly<Record<SettingDocumentId, SyncSwitch>> = {
+  preferences: 'settings',
   characters: 'characters',
-  providers: 'providers',
+  providers: 'settings',
 }
 
 /** Without a socket, a change of another device arrives at most this much later. */
@@ -90,16 +91,13 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
    */
   const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && profilesStore.canSyncAccount(auth.userId) ? auth.userId : undefined)
   const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
-  const providersEnabled = computed(() => syncPreferences.isEnabled('providers'))
-  /** The engine runs while any switch is on. Each kind follows its own switch, and preferences follow the account. */
-  const anyEnabled = computed(() => charactersEnabled.value || providersEnabled.value)
+  const settingsEnabled = computed(() => syncPreferences.isEnabled('settings'))
+  /** The engine runs while any switch is on. Each kind follows its own switch. */
+  const anyEnabled = computed(() => charactersEnabled.value || settingsEnabled.value)
   /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
   const pending = computed(() => ownerId.value && charactersEnabled.value ? useChatSessionStore(pinia).accountSyncPending : 0)
   /** The setting groups whose switch is on. */
-  const settingGroups = computed(() => new Set(settingDocumentIds.filter((group) => {
-    const syncSwitch = SETTING_GROUP_SWITCHES[group]
-    return !syncSwitch || syncPreferences.isEnabled(syncSwitch)
-  })))
+  const settingGroups = computed(() => new Set(settingDocumentIds.filter(group => syncPreferences.isEnabled(SETTING_GROUP_SWITCHES[group]))))
   /** Grows with each change of a setting that can sync, so the triggers start a run. */
   const settingChanges = ref(0)
 
@@ -148,6 +146,11 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     return { ...kind, isEnabled: () => charactersEnabled.value }
   }
 
+  /** See {@link followingCharacters}. */
+  function followingSettings(kind: SyncKind): SyncKind {
+    return { ...kind, isEnabled: () => settingsEnabled.value }
+  }
+
   function ensureEngine() {
     engine ??= new SyncEngine({
       client: createAccountSyncClient({ serverUrl: SERVER_URL, fetch: authedFetch }),
@@ -170,7 +173,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           store: documentMirrorRepo,
           onChanged: () => void useMemoryStore(pinia).synchronizeMemories().catch(error => console.warn('[account-sync] The memory sync did not start:', errorMessageFrom(error))),
         })),
-        // Display models and providers keep their own runs and merge rules, as cards do.
+        // Display models keep their own runs and merge rules, as cards do.
         createItemMirrorKind({
           feed: DISPLAY_MODELS_FEED,
           store: itemMirrorRepo,
@@ -179,15 +182,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           pending: () => useDisplayModelCloudStore(pinia).accountSyncPending,
           onChanged: () => void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.warn('[account-sync] The model sync did not start:', errorMessageFrom(error))),
         }),
-        createItemMirrorKind({
-          feed: PROVIDERS_FEED,
-          store: itemMirrorRepo,
-          isEnabled: () => providersEnabled.value,
-          // A failed upload or deletion waits. Each run of the engine tries it again.
-          pending: () => useProviderConfigStore(pinia).accountSyncPending,
-          onChanged: () => void useProviderConfigStore(pinia).syncProviders().catch(error => console.warn('[account-sync] The provider sync did not start:', errorMessageFrom(error))),
-        }),
-        // Settings and recipes have no run of their own. The engine runs their sync after the feed read.
+        // Settings and recipes have no run of their own. The engine runs their sync after the feed read. The provider
+        // connections and the keys are settings: sealed fields of the `providers` group.
         createDocumentCollectionKind({
           collection: createSettingsCollection({ source: settingsRuntime, groups: () => settingGroups.value, isEnabled: () => true }),
           mirror: documentMirrorRepo,
@@ -196,8 +192,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           fetch: authedFetch,
           onChanged: () => void runner.request(),
         }),
-        followingCharacters(createDocumentCollectionKind({
-          collection: useRecipesStore(pinia).accountSyncCollection(() => charactersEnabled.value),
+        followingSettings(createDocumentCollectionKind({
+          collection: useRecipesStore(pinia).accountSyncCollection(() => settingsEnabled.value),
           mirror: documentMirrorRepo,
           states: documentSyncRepo,
           serverUrl: SERVER_URL,
@@ -328,7 +324,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       return
     triggers = effectScope(true)
     triggers.run(() => {
-      // Models and providers read the mirror of the feed, and stop their own timers, while the account sync is on.
+      // Models read the mirror of the feed, and stop their own timers, while the account sync is on. Providers leave
+      // their sync to the settings then.
       watch(available, (attached) => {
         useDisplayModelCloudStore(pinia).attachAccountSync(attached)
         useProviderConfigStore(pinia).attachAccountSync(attached)
@@ -340,15 +337,15 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
         const groups: ReadonlySet<string> = settingGroups.value
         const syncs = keys.some((key) => {
           const record = settingsRuntime.getProfileRecord(key)
-          // A removed setting has no record. Its removal can sync.
-          return !record || (!record.secret && groups.has(record.syncGroup))
+          // A removed setting has no record. Its removal can sync. A secret syncs sealed.
+          return !record || groups.has(record.syncGroup)
         })
         if (syncs)
           settingChanges.value += 1
       })
       onScopeDispose(stopSettings)
       watchSyncTriggers(requestRun, {
-        sources: [ownerId, charactersEnabled, providersEnabled, settingGroups],
+        sources: [ownerId, charactersEnabled, settingsEnabled, settingGroups],
         changes: () => [chatSession.accountSyncPending, settingChanges.value, recipes.recipes],
       })
       // The poll replaces the socket where no socket opens, and covers a lost event where one is open.

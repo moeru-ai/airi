@@ -49,9 +49,12 @@ export type DocumentHistoryEntry = v.InferOutput<typeof HistoryEntrySchema>
 /** The content of a document at a past revision. */
 export type DocumentSnapshot = v.InferOutput<typeof DocumentSnapshotSchema>
 
-/** One changed part of a document. `baseRevision` is the revision that this device last merged, or zero. */
+/**
+ * One changed part of a document. `baseRevision` is the revision that this device last merged, or zero.
+ * `secret` asks the account to seal the value. Only a kind of document that takes secrets accepts it.
+ */
 export type PushField
-  = | { key: string, baseRevision: number, value: unknown }
+  = | { key: string, baseRevision: number, value: unknown, secret?: true }
     | { key: string, baseRevision: number, removed: true }
 
 /** The server answered with a status that the client does not accept for the request. */

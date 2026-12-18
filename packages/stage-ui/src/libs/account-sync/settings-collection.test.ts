@@ -4,7 +4,7 @@ import { defineProfileSetting, defineProfileSettingFamily, SettingsRuntime } fro
 import { describe, expect, it, vi } from 'vitest'
 
 import { reconcile } from '../document-sync'
-import { applySettingDocuments, createSettingsCollection, readSettingDocuments, settingFieldKey, settingKeyOfField } from './settings-collection'
+import { applySettingDocuments, createSettingsCollection, isSecretSettingField, readSettingDocuments, settingFieldKey, settingKeyOfField } from './settings-collection'
 
 const LANGUAGE = defineProfileSetting('sync-test', 'language', { syncGroup: 'preferences' })
 const SEND_MODE = defineProfileSetting('sync-test', 'send-mode', { syncGroup: 'preferences' })
@@ -12,6 +12,18 @@ const API_KEY = defineProfileSetting('sync-test', 'api-key', { syncGroup: 'provi
 const PROVIDER = defineProfileSetting('sync-test', 'provider', { syncGroup: 'providers' })
 const SWITCHES = defineProfileSetting('sync-test', 'switches', { syncGroup: 'none' })
 const modelSetting = defineProfileSettingFamily('sync-test-model', { syncGroup: 'characters' })
+/** Each entry syncs as its own field. The `status` stays on the device, and an entry marked `local` never leaves. */
+const CONNECTIONS = defineProfileSetting('sync-test', 'connections', {
+  syncGroup: 'providers',
+  secret: true,
+  entries: {
+    toAccount: (entry) => {
+      const { status: _status, local, ...rest } = entry as { status?: string, local?: boolean, key: string }
+      return local ? undefined : rest
+    },
+    fromAccount: (value, _id, current) => ({ ...(value as object), status: (current as { status?: string } | undefined)?.status ?? 'new' }),
+  },
+})
 
 const ALL_GROUPS = new Set(['preferences', 'characters', 'providers'] as const)
 
@@ -38,12 +50,13 @@ describe('setting field keys', () => {
   it('keeps a key that the API refuses on the device', () => {
     expect(settingFieldKey('sync-test', 'sync-test.a b')).toBeUndefined()
     expect(settingFieldKey('sync-test', 'other.name')).toBeUndefined()
-    expect(settingKeyOfField('/a/b/c')).toBeUndefined()
+    expect(settingKeyOfField('/a/b/c/d')).toBeUndefined()
+    expect(settingKeyOfField('/sync-test/connections/c1')).toEqual({ feature: 'sync-test', key: 'sync-test.connections', entry: 'c1' })
   })
 })
 
 describe('readSettingDocuments', () => {
-  it('groups the settings and leaves out secrets, device settings, and groups whose switch is off', () => {
+  it('groups the settings with the secrets, and leaves out device settings and groups whose switch is off', () => {
     const runtime = new SettingsRuntime()
     runtime.setProfileValue(LANGUAGE, 'zh-Hans')
     runtime.setProfileValue(API_KEY, 'secret-value')
@@ -53,9 +66,11 @@ describe('readSettingDocuments', () => {
 
     expect(readSettingDocuments(runtime, ALL_GROUPS)).toEqual({
       preferences: { '/sync-test/language': 'zh-Hans' },
-      providers: { '/sync-test/provider': 'openai' },
+      providers: { '/sync-test/provider': 'openai', '/sync-test/api-key': 'secret-value' },
       characters: { '/sync-test-model/model-1.scale': 1.5 },
     })
+    expect(isSecretSettingField(runtime, '/sync-test/api-key')).toBe(true)
+    expect(isSecretSettingField(runtime, '/sync-test/provider')).toBe(false)
     expect(readSettingDocuments(runtime, new Set(['preferences']))).toEqual({
       preferences: { '/sync-test/language': 'zh-Hans' },
     })
@@ -86,12 +101,54 @@ describe('applySettingDocuments', () => {
     expect(runtime.getProfileRecord(LANGUAGE)?.dirty).toBe(0)
   })
 
-  it('never writes a secret or a setting of another group from the account', () => {
+  it('writes a secret from the account, and never a setting of another group', () => {
     const runtime = new SettingsRuntime()
     applySettingDocuments(runtime, { providers: { '/sync-test/api-key': 'from-account' }, preferences: { '/sync-test/provider': 'x' } })
 
-    expect(runtime.getProfileRecord(API_KEY)).toBeUndefined()
+    expect(runtime.getProfileValue(API_KEY)).toBe('from-account')
+    expect(runtime.getProfileRecord(API_KEY)?.secret).toBe(true)
     expect(runtime.getProfileRecord(PROVIDER)).toBeUndefined()
+  })
+
+  it('syncs each entry of a setting as one field, and keeps the device-only parts', () => {
+    const runtime = new SettingsRuntime()
+    runtime.setProfileValue(CONNECTIONS, {
+      c1: { key: 'k1', status: 'ok' },
+      c2: { key: 'k2', status: 'ok' },
+      device: { key: 'kd', local: true },
+    })
+
+    expect(readSettingDocuments(runtime, new Set(['providers'])).providers).toEqual({
+      '/sync-test/connections/c1': { key: 'k1' },
+      '/sync-test/connections/c2': { key: 'k2' },
+    })
+    expect(isSecretSettingField(runtime, '/sync-test/connections/c1')).toBe(true)
+
+    // The account changed c1, removed c2, and added c3.
+    applySettingDocuments(runtime, { providers: { '/sync-test/connections/c1': { key: 'k1-new' }, '/sync-test/connections/c3': { key: 'k3' } } })
+
+    expect(runtime.getProfileValue(CONNECTIONS)).toEqual({
+      c1: { key: 'k1-new', status: 'ok' },
+      c3: { key: 'k3', status: 'new' },
+      device: { key: 'kd', local: true },
+    })
+  })
+
+  it('keeps the device-only entries when the account has no entry of the setting', () => {
+    const runtime = new SettingsRuntime()
+    runtime.setProfileValue(CONNECTIONS, { c1: { key: 'k1' }, device: { key: 'kd', local: true } })
+
+    applySettingDocuments(runtime, { providers: {} })
+
+    expect(runtime.getProfileValue(CONNECTIONS)).toEqual({ device: { key: 'kd', local: true } })
+  })
+
+  it('keeps the entries of a setting of a newer client as the account has them', () => {
+    const runtime = new SettingsRuntime()
+    applySettingDocuments(runtime, { preferences: { '/newer-feature/items/a': 1, '/newer-feature/items/b': 2 } })
+
+    expect(runtime.getProfileValue('newer-feature.items')).toEqual({ a: 1, b: 2 })
+    expect(readSettingDocuments(runtime, ALL_GROUPS).preferences).toEqual({ '/newer-feature/items/a': 1, '/newer-feature/items/b': 2 })
   })
 
   it('keeps a setting of a newer client as a stored row, so it syncs back unchanged', () => {
@@ -120,6 +177,20 @@ describe('createSettingsCollection with the field merge', () => {
 
     expect(plan.upserts.preferences).toEqual({ '/sync-test/language': 'zh-Hans', '/sync-test/send-mode': 'enter' })
     expect(plan.pushes).toEqual([{ documentId: 'preferences', fields: [{ key: '/sync-test/send-mode', baseRevision: 0, value: 'enter' }] }])
+  })
+
+  it('keeps both changes when two devices changed two entries of one setting', () => {
+    const runtime = new SettingsRuntime()
+    const synced = documentOf('providers', { '/sync-test/connections/c1': { key: 'k1' }, '/sync-test/connections/c2': { key: 'k2' } })
+    runtime.setProfileValue(CONNECTIONS, { c1: { key: 'k1' }, c2: { key: 'k2-here' } })
+    const collection = createSettingsCollection({ source: runtime, groups: () => ALL_GROUPS, isEnabled: () => true })
+
+    const remote = documentOf('providers', { '/sync-test/connections/c1': { key: 'k1-there' }, '/sync-test/connections/c2': { key: 'k2' } }, 2)
+    remote.fields[1].revision = 1
+    const plan = reconcile({ local: collection.readLocal(), deleted: new Set(), state: syncedState([synced]), remote: { documents: [remote] } })
+
+    expect(plan.upserts.providers).toEqual({ '/sync-test/connections/c1': { key: 'k1-there' }, '/sync-test/connections/c2': { key: 'k2-here' } })
+    expect(plan.pushes[0].fields).toEqual([{ key: '/sync-test/connections/c2', baseRevision: 1, value: { key: 'k2-here' } }])
   })
 
   it('keeps both changes when two devices changed two settings', () => {

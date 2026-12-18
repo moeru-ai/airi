@@ -138,9 +138,9 @@ describe('provider config store', () => {
     vi.useRealTimers()
   })
 
-  it('sends no request while the provider sync is off on this device', async () => {
+  it('sends no request while the settings sync is off on this device', async () => {
     const store = installStore()
-    useSyncPreferencesStore().setEnabled('providers', false)
+    useSyncPreferencesStore().setEnabled('settings', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
 
@@ -152,15 +152,32 @@ describe('provider config store', () => {
     expect(store.replicaSyncState).toEqual({})
   })
 
-  it('syncs the changes of this device when the provider sync turns on again', async () => {
+  it('sends no request and queues no deletion while the account sync carries the providers as settings', async () => {
+    const store = installStore()
+    store.attachAccountSync(true)
+    store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
+    authState.isAuthenticated = true
+
+    await store.syncProviders()
+    await store.pushProviders()
+    await store.removeProvider(localProvider.id)
+
+    expect(mocks.service.listRemote).not.toHaveBeenCalled()
+    expect(mocks.service.upsertRemote).not.toHaveBeenCalled()
+    expect(mocks.service.deleteRemote).not.toHaveBeenCalled()
+    expect(store.pendingDeletes).toEqual({})
+    expect(store.accountSyncPending).toBe(0)
+  })
+
+  it('syncs the changes of this device when the settings sync turns on again', async () => {
     const store = installStore()
     const syncPreferences = useSyncPreferencesStore()
-    syncPreferences.setEnabled('providers', false)
+    syncPreferences.setEnabled('settings', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
     await nextTick()
 
-    syncPreferences.setEnabled('providers', true)
+    syncPreferences.setEnabled('settings', true)
 
     await vi.waitFor(() => expect(mocks.service.upsertRemote).toHaveBeenCalledTimes(1))
     expect(mocks.service.listRemote).toHaveBeenCalledTimes(1)

@@ -1,6 +1,6 @@
 # Settings, recipes, tool cards, and files on the account change feed
 
-Status: accepted. The owner approved phase 3 on 2026-12-18, with the keys of web search, Discord, Photon, and image generation synced as provider keys are.
+Status: accepted. The owner approved phase 3 on 2026-12-18, with the keys of web search, Discord, Photon, and image generation synced as provider keys are. On 2026-12-19 the owner approved one kind of setting data for the provider connections and every setting: section 3 and section 5 replace the encrypted provider rows on the feed.
 
 This document is phase 3 of `2026-12-06-account-change-feed.md`, section 8. The client side is `docs/ai/adr/2026-12-06-account-sync.md`.
 
@@ -37,11 +37,27 @@ A new kind of document is one entry in the map, one call of `defineFieldSyncTabl
 - A device sends only the groups that its sync switches allow. `characters` holds the settings of each display model.
 - The store keeps each value as opaque JSON. The client owns the meaning of keys and values. The server checks the document id, the key shape, and the value size.
 
-### 3. Secrets do not use these documents
+### 3. A secret is a sealed field of a setting document
 
-A setting with `secret: true` never goes into a `setting` document. The keys of web search, Discord, Photon, and image generation sync as provider connections: the encrypted provider rows with envelope encryption, on the feed as `provider`, under the `providers` switch. The feed returns a key only to its own account, and a push over the socket carries no key. Phase 2 puts provider connections on the feed. These keys follow it.
+The provider connections and every setting use the `setting` documents. A secret differs only in how the server stores it.
+
+- The client marks a pushed field `secret: true`, for example an API key or a provider connection. The setting store seals the value with the envelope key of the router, `LLM_ROUTER_MASTER_KEY`. The AAD is `account-setting-fields` and `<owner>:<document>:<key>`, so a sealed value cannot move to another account, document, or key.
+- The field row keeps the sealed text as its JSON value, with `secret = true`. Every field table has the column. A store without secrets refuses a secret field with 400.
+- The list route, the feed, the push answer, and a past revision return the open value. Each of them reads only the documents of the account of the request.
+- A pushed event of a document that holds a secret field carries only the cursors, so a key never travels over the socket. Each device reads the feed for the content.
+- `scripts/rotate-llm-router-master-key` rotates the sealed fields, past revisions included.
 
 The switches of the Discord and Photon bots stay on one device. Two devices that run the same bot reply twice to one message.
+
+### 5. Provider connections are settings
+
+- Each connection is one sealed field of the `providers` document: `/providers/configured/<connection id>`, with `{ id, definitionId, config }` (`ProviderConnectionSchema` in `@proj-airi/server-sdk-shared`). Two devices that change two connections both keep their change.
+- The feed has no `provider` category. The migration removes its change rows.
+- `user_provider_configs` keeps its rows. Before the first request of an account to the settings routes, the feed, or the provider routes, the setting store moves the live rows of the account into the `providers` document in one transaction and marks each row with `migrated_at`. A connection that the document already has keeps its value. A marked row never moves again, so a later deletion stays.
+- The routes of older clients, `GET, PUT, DELETE /api/v1/providers`, read and write the same fields. The last write wins, as before. A removed field is a row with `deletedAt` for them.
+- A row that neither master key opens stays in the table and gets the mark. The account keeps working, and the log names the row.
+
+Rollback: a deploy of the earlier API reads `user_provider_configs` again. It has each connection as it was at the move. A device keeps its connections locally, and the provider routes upload the local changes again.
 
 ### 4. Files
 
@@ -66,6 +82,7 @@ Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` 
 
 - The registry, the route factory, the table factory, and the three document kinds with one migration.
 - The `account_files` directory, its routes, its feed category, and the `ACCOUNT_FILE_LIMITS` config entry.
+- Sealed fields, the move of `user_provider_configs` into the `providers` document, and the provider routes over it (2026-12-19).
 
 ## Non-goals
 
@@ -73,6 +90,8 @@ Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` 
 - Device settings: the `device` database and the `none` sync group stay on the device.
 - Display models. They keep their table and their routes. Phase 2 puts them on the feed. They can move into `account_files` as one more kind later.
 - The cleanup of objects of deleted files. It follows the cleanup of display model objects.
+- The internal admin console. It reads `user_provider_configs`, which stops changing at the move. A change in the private backend reads the `providers` document instead.
+- The removal of `user_provider_configs` and of the provider routes. It follows the removal of the `account-sync` flag.
 
 ## Module dependency graph
 
@@ -85,6 +104,10 @@ flowchart LR
   SyncRoute --> Feed[services/domain/sync-feed]
   Feed --> Registry
   Stores -->|recordChanges in the write transaction| Changes[services/domain/account-changes]
+  Stores -->|seal and open secret fields| Crypto[utils/envelope-crypto]
+  Stores -->|prepare: move old rows| Providers[services/domain/providers]
+  OldClient[older client] -->|GET, PUT, DELETE /api/v1/providers| Providers
+  Providers -->|push and read fields of providers| Stores
   Stores --> PG[(Postgres)]
   Stores -->|after commit| Push[sync push]
   Push --> Redis[(Redis Pub/Sub)]
@@ -110,6 +133,7 @@ server/
   apps/api/
     drizzle/0041_account_documents.sql                    new tables
     drizzle/0042_account_files.sql                        account_files
+    drizzle/0043_account_setting_secrets.sql              secret column, migrated_at, no provider change rows
     src/
       schemas/
         field-sync-tables.ts                              new: defineFieldSyncTables
@@ -119,7 +143,8 @@ server/
         account-documents.ts                              new: the rules of the three kinds
         document-stores.ts                                new: the registry
         account-files.ts                                  new: uploads, downloads, renames, deletions of files
-        field-sync/store.ts                               category from the registry, document id in validate
+        field-sync/store.ts                               category from the registry, document id in validate, sealed fields, prepare
+        providers.ts                                      the move of old rows, the provider routes over the settings
         sync-feed.ts                                      one source list for documents and files
       services/adapters/config-kv/definitions.ts          ACCOUNT_FILE_LIMITS
       routes/
@@ -127,6 +152,7 @@ server/
         account-files/                                    new: /api/v1/files
         character-cards/, character-memories/             removed, the factory serves them
       app.ts                                              wiring through the registry
+      scripts/rotate-llm-router-master-key/               rotates sealed setting fields
 ```
 
 ## Sequence
@@ -169,6 +195,23 @@ sequenceDiagram
   API-->>B: signed GET link
 ```
 
+A provider connection of an account from before the move:
+
+```mermaid
+sequenceDiagram
+  participant A as Device A
+  participant API as API
+  participant PG as Postgres
+  participant B as Device B
+  A->>API: GET /api/v1/sync/changes?since=0
+  API->>PG: BEGIN, lock the rows of user_provider_configs without migrated_at
+  API->>PG: lock the providers document, append sealed fields with base revision 0, record a change, set migrated_at, COMMIT
+  API-->>B: sync:changes { fromCursor, cursor } without content
+  API->>PG: the feed read
+  API-->>A: settings: [providers] with the open connections
+  B->>API: GET /api/v1/sync/changes?since=<cursor>
+```
+
 ## Test plan
 
 - The feed returns settings, recipes, and tool cards of one account under their keys, and nothing of another account.
@@ -182,3 +225,7 @@ sequenceDiagram
 - A kind refuses a format of another kind, a file over its size, and an upload over the account quota.
 - An upload whose bytes are not of its format is aborted.
 - The account deletion marks every file deleted.
+- A secret setting is stored sealed, comes back open from the list, the feed, and a past revision, and its push event carries no content.
+- A kind without secrets refuses a secret field.
+- The first request of an account moves its live provider rows once, keeps a connection that the document already has, and keeps a later deletion.
+- The provider routes write over a change of another device, list a removal as a deletion, and refuse an id that is not a key part.

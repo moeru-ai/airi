@@ -25,6 +25,8 @@ export interface DocumentCollection {
   /** Runs before each sync of the feature, for example to read the local documents into memory. */
   prepare?: () => Promise<void>
   readLocal: () => Record<string, DocumentFields>
+  /** Marks a field that holds a credential. The account seals it, and never sends it over the socket. */
+  isSecretField?: (documentId: string, fieldKey: string) => boolean
   readDeleted: (state: SyncState) => ReadonlySet<string>
   applyLocal: (changes: LocalDocumentChanges) => Promise<AppliedLocalChanges>
 }
@@ -33,6 +35,16 @@ export interface DocumentCollection {
 export interface DocumentSyncStateStore {
   getState: (name: string, userId: string) => Promise<SyncState | null | undefined>
   saveState: (name: string, userId: string, state: SyncState) => Promise<void>
+}
+
+/** Marks each pushed field that the collection calls secret, so the account seals it. */
+function sealingSecrets(base: DocumentSyncClient, isSecretField: (documentId: string, fieldKey: string) => boolean): DocumentSyncClient {
+  return {
+    ...base,
+    push: (documentId, fields) => base.push(documentId, fields.map(field => 'removed' in field || !isSecretField(documentId, field.key)
+      ? field
+      : { ...field, secret: true as const })),
+  }
 }
 
 /** Keeps only the documents that the device syncs now. The other documents stay in the mirror for a later switch. */
@@ -68,7 +80,8 @@ export function createDocumentCollectionKind(options: {
 }): SyncKind {
   const { collection, mirror, states } = options
   const { feed } = collection
-  const base = createDocumentSyncClient({ serverUrl: options.serverUrl, path: collection.path, fetch: options.fetch })
+  const requests = createDocumentSyncClient({ serverUrl: options.serverUrl, path: collection.path, fetch: options.fetch })
+  const base = collection.isSecretField ? sealingSecrets(requests, collection.isSecretField) : requests
 
   async function synchronizeCollection(context: SyncRunContext): Promise<SyncPushResult> {
     await collection.prepare?.()
