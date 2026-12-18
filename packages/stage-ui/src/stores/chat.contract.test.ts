@@ -181,6 +181,8 @@ vi.mock('./chat/session-store', () => ({
       sessionMessages[sessionId] = messages
       await persistSessionMessagesMock(sessionId)
     },
+    // The real store records the deletions of a retry cut here. The contract tests read no deletion records.
+    settleProvisionalDeletions: async () => {},
     commitUserMessage: (async (sessionId, message) => {
       sessionMessages[sessionId] ??= []
       const existing = sessionMessages[sessionId].some(item => item.id === message.id)
