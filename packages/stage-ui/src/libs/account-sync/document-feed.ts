@@ -57,23 +57,33 @@ export function mergeMirrorDocuments(current: Record<string, RemoteDocument>, in
  *
  * Expects:
  * - One run of the feature at a time, as `libs/sync-runner` gives.
+ * - `isCurrent` returns `false` after a sign-out or an account change. A request then sends the credentials of
+ *   another account, so its answer must not reach the mirror of `accountId`.
  */
 export function createMirroredDocumentClient(options: {
   base: DocumentSyncClient
   feed: DocumentFeed
   accountId: string
   store: DocumentMirrorStore
+  isCurrent: () => boolean
   now?: () => number
 }): DocumentSyncClient {
-  const { base, feed, accountId, store } = options
+  const { base, feed, accountId, store, isCurrent } = options
 
-  const update = (change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) => store.update(feed, accountId, change)
+  // Each await can end with another account signed in, so check right before the mirror write.
+  const update = async (change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) => {
+    if (isCurrent())
+      await store.update(feed, accountId, change)
+  }
 
   return {
     async list(): Promise<RemoteSnapshot> {
       const record = await store.get(feed, accountId)
       if (record.ready)
         return { documents: Object.values(record.documents) }
+      // The caller drops the answer of an old account, and the list would send the credentials of the new one.
+      if (!isCurrent())
+        return { documents: [] }
       const snapshot = await base.list()
       await update(current => ({ ...current, documents: mergeMirrorDocuments(current.documents, snapshot.documents) }))
       return snapshot

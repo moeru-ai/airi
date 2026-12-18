@@ -239,16 +239,18 @@ export const useMemoryStore = defineStore('memory', () => {
       // `synchronize` reads the device in the same task as it applies a change, so keep what the device holds here.
       let snapshot: MemorySyncSnapshot = await memoryRepo.readForSync()
 
+      // The new account starts its own run. A request after the change sends its credentials.
+      const isCurrent = () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId)
       // With the account sync, the change feed keeps a mirror of the account documents, and a run reads it
       // instead of the full list.
       const client = featureFlags.isEnabled(ACCOUNT_SYNC_FLAG.key)
-        ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_MEMORIES_FEED, accountId: ownerId, store: documentMirrorRepo })
+        ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_MEMORIES_FEED, accountId: ownerId, store: documentMirrorRepo, isCurrent })
         : syncClient
 
       const { refused } = await synchronize({
         client,
         state: await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId) ?? { documents: {} },
-        isCurrent: () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId),
+        isCurrent,
         saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
         readLocal: () => splitMemories(snapshot.entries),
         readDeleted: state => deletedMemoryDocuments(state, splitMemories(snapshot.entries), new Set(snapshot.versions.keys())),

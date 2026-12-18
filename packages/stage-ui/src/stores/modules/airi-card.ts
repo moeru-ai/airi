@@ -1204,10 +1204,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       refusedCardIds.value = []
     }
 
+    // The new account starts its own run. A request after the change sends its credentials.
+    const isCurrent = () => userId.value === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId)
     // With the account sync, the change feed keeps a mirror of the account cards, and a run reads it instead of the
     // full list.
     const client = useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key)
-      ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_CARDS_FEED, accountId: ownerId, store: documentMirrorRepo })
+      ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_CARDS_FEED, accountId: ownerId, store: documentMirrorRepo, isCurrent })
       : syncClient
 
     const storedState = await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId)
@@ -1223,7 +1225,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       client,
       state: storedState ?? { documents: {} },
       // The new account starts its own run from the `userId` watcher.
-      isCurrent: () => userId.value === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId),
+      isCurrent,
       saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
       // A starter card that the account replaces does not leave this device.
       readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),

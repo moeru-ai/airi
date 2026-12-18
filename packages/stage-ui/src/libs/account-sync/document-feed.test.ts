@@ -47,7 +47,7 @@ describe('createMirroredDocumentClient', () => {
   it('reads the full list until the feed filled the mirror, and the mirror after it', async () => {
     const store = memoryStore()
     const base = baseClient({ list: vi.fn(async () => ({ documents: [documentOf('a', 1)] })) })
-    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store })
+    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store, isCurrent: () => true })
 
     expect((await client.list()).documents.map(document => document.id)).toEqual(['a'])
     expect(base.list).toHaveBeenCalledTimes(1)
@@ -60,13 +60,36 @@ describe('createMirroredDocumentClient', () => {
   it('stores the answer of a push and a deletion in the mirror', async () => {
     const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
     const base = baseClient({ push: vi.fn(async () => ({ document: documentOf('b', 1), conflicts: [] })) })
-    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store, now: () => 0 })
+    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store, isCurrent: () => true, now: () => 0 })
 
     await client.push('b', [{ key: '/name', baseRevision: 0, value: 'b' }])
     await client.remove('a', 1)
 
     expect(store.record.documents.b.revision).toBe(1)
     expect(store.record.documents.a).toEqual({ id: 'a', revision: 2, deletedAt: '1970-01-01T00:00:00.000Z', fields: [] })
+  })
+  it('writes nothing to the mirror of an account that is no longer signed in', async () => {
+    const store = memoryStore()
+    let current = true
+    const base = baseClient({
+      list: vi.fn(async () => {
+        // Another account signs in while the list is on the way.
+        current = false
+        return { documents: [documentOf('other', 1)] }
+      }),
+      push: vi.fn(async () => ({ document: documentOf('b', 1), conflicts: [] })),
+    })
+    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store, isCurrent: () => current })
+
+    await client.list()
+    expect(store.record.documents).toEqual({})
+
+    // A list that starts after the change sends no request with the credentials of the new account.
+    await client.list()
+    expect(base.list).toHaveBeenCalledTimes(1)
+
+    await client.push('b', [{ key: '/name', baseRevision: 0, value: 'b' }])
+    expect(store.record.documents).toEqual({})
   })
 })
 
