@@ -2,7 +2,7 @@ import type { SyncedPiniaCoordination } from 'pinia-plugin-synced'
 
 import type { Emotion } from '../../constants/emotions'
 import type { CardTimerEntry, CardTimerStall } from '../../database/repos/card-wakes.repo'
-import type { CardDispatchOptions, CardDispatchResult, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
+import type { CardDispatchOptions, CardDispatchResult, CardEventOrigin, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { ChatSlicesPart } from '../../types/chat'
 import type { Recipe } from '../recipes'
@@ -181,6 +181,18 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   let ownerTurn = 0
   /** Gives up the role `card-timers`, which this context holds while it runs the timers. */
   let releaseTimerRole: (() => void) | undefined
+  /** Whether a context held `card-timers` in the coordination that this context read last. */
+  let cardsRun = false
+  /** The events that released runtimes hand on, until a context holds `card-timers`. */
+  const waitingForCards: Array<() => void> = []
+
+  /**
+   * Resolves when a context runs the cards. The role moves between two contexts in two steps, and none holds it while a
+   * leader is elected, so an event that a released runtime hands on waits for the next holder.
+   */
+  function whenCardsRun() {
+    return owning || cardsRun ? Promise.resolve() : new Promise<void>(resolve => waitingForCards.push(resolve))
+  }
 
   // A recipe that the owner turns off or deletes frees its module and loses its timers. Its parts take no events until
   // it is back. The list is empty before the first read, so only a recipe that was in it can leave.
@@ -243,6 +255,19 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       },
       read: stored,
       // A part that is gone keeps its timers: the next one shows a new part of the card.
+      forward: async (event, origin, options) => {
+        for (;;) {
+          await whenCardsRun()
+          try {
+            return await useCardRuntimeStore(pinia).dispatch(place, event, origin, options)
+          }
+          catch (error) {
+            // The holder left before the event reached it. The next coordination names the next one.
+            if (cardsRun)
+              throw error
+          }
+        }
+      },
       forget: () => {
         runtimes.delete(key)
       },
@@ -334,8 +359,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * Runs an event in the runtime of a part. An event of the hand returns the effects that need the hand in the view: a
    * message of the owner, a file to open, and a file to save. A drag passes the state that it draws now as `base`. An
    * event of the model works as a press of the owner, and its result gives the model the ask and the report of the card.
+   * An answer comes here from a runtime that went to another context, with the options of its call.
    */
-  async function dispatch(place: CardPlace, event: CardEvent, origin: 'hand' | 'model', options: Pick<CardDispatchOptions, 'base' | 'afterReply'> = {}): Promise<CardDispatchResult> {
+  async function dispatch(place: CardPlace, event: CardEvent, origin: Exclude<CardEventOrigin, 'wake'>, options: CardDispatchOptions = {}): Promise<CardDispatchResult> {
     const result = await runtimeOf(place).runtime.dispatch(event, origin, options)
     settle(place)
     return result
@@ -855,6 +881,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const synced = hasInjectionContext() ? inject(injectKeyPiniaSynced, undefined) : undefined
   if (synced) {
     onScopeDispose(synced.onCoordinationChange((coordination) => {
+      cardsRun = coordination.participants.some(participant => participant.roles.includes(syncedRoles.cardTimers))
+      if (cardsRun)
+        waitingForCards.splice(0).forEach(resolve => resolve())
       const owns = ownsTimers(coordination, synced.participantId)
       if (owns === owning)
         return

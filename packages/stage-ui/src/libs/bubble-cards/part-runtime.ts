@@ -122,6 +122,11 @@ export interface CardPartHost {
   report: (text: string) => void
   /** Shows an emotion on the character beside the chat, and says the line of an answer with its voice. */
   act: (act: { emotion?: Emotion, line?: string }) => void
+  /**
+   * Runs an event of the part in the context that runs the cards now. A released runtime hands on each event that has
+   * not started, for example the answer of an ask that was on its way. Only the chat gives it.
+   */
+  forward?: (event: CardEvent, origin: Exclude<CardEventOrigin, 'wake'>, options: CardDispatchOptions) => Promise<CardDispatchResult>
 }
 
 /** The effects that the view of the part runs, because they need the hand of the owner in that view. */
@@ -210,6 +215,9 @@ function lineOf(answer: unknown) {
   return typeof line === 'string' && line.trim() ? line : undefined
 }
 
+/** What an event of a timer returns in a runtime that went to another context. That context fires the timer again. */
+const HANDED_OVER: CardDispatchResult = { status: 'problem', problem: 'The card went to another context, which runs this time of its timer.' }
+
 /** Each press of the owner allows one of each call in the events that follow from it. */
 const PRESS_ALLOWS: readonly CardCall[] = ['ask', 'fetch', 'report']
 
@@ -270,9 +278,7 @@ export class CardPartRuntime {
   /** The chain of each timer of the part, by its name, while the runtime lives, so a stop on the card stops its chain. */
   private chains = new Map<string, string>()
   private calls = new AbortController()
-  /** The asks and the fetches on their way, with the event that each answer comes back as. */
-  private calling = new Set<{ event: string, fromTimer: CardDispatchOptions['fromTimer'] }>()
-  /** The part went to another context. No answer reaches this runtime there, so it holds no use. */
+  /** The part went to another context, which runs its events and answers its questions from then on. */
   private released = false
   /** Events run one at a time, so each one reads the state that the one before it wrote. */
   private queue: Promise<unknown> = Promise.resolve()
@@ -343,26 +349,25 @@ export class CardPartRuntime {
   }
 
   /**
-   * The part goes to another context, which runs its events from now on. The card hears `replaced` for each call on its
-   * way and each use that waits, so it does not wait for an answer that cannot come. Such a refusal of a timer removes
-   * no timer, because the owner did not refuse it. A next time that the event of a timer asks for goes without a
-   * refusal: the next context fires its timer again and asks again.
+   * The part goes to another context, which runs its events from now on. A call on its way goes on, and its answer runs
+   * there, so a paid answer is not lost. A use that waits for the owner comes back to the card as `replaced`, because
+   * an answer of the owner reaches only that context. Such a refusal of a timer removes no timer, because the owner did
+   * not refuse it. A next time that the event of a timer asks for goes without a refusal: the next context fires its
+   * timer again and asks again.
    */
   release() {
-    const waiting = [
-      ...[...this.calling].map(call => ({ ...call, timers: false })),
-      ...this.held.filter(use => !use.keptTimer).map(use => ({ event: use.event, fromTimer: use.fromTimer, timers: use.kind === 'timers' })),
-    ]
-    this.dispose()
+    const waiting = this.held.filter(use => !use.keptTimer)
+    if (this.held.length)
+      this.host.hold(undefined)
+    this.held = []
     this.released = true
-    for (const { event, fromTimer, timers } of waiting)
-      void this.refuse(event, 'replaced', fromTimer, timers ? true : undefined)
+    for (const use of waiting)
+      void this.refuse(use.event, 'replaced', use.fromTimer, use.kind === 'timers' ? true : undefined)
   }
 
   dispose() {
     this.calls.abort()
     this.calls = new AbortController()
-    this.calling.clear()
     if (this.held.length)
       this.host.hold(undefined)
     this.held = []
@@ -376,10 +381,13 @@ export class CardPartRuntime {
       this.chains.set(fromTimer.name, fromTimer.chain)
     const quiet = options.quiet ?? false
     const afterReply = options.afterReply ?? false
-    // The next context fires again a timer whose event did not finish here, so an event of a timer that the release
-    // meets writes nothing more and makes no call, no report, and no emotion here.
-    const releasedBefore = this.released
-    const handedOver = () => origin === 'wake' && !releasedBefore && this.released
+    // After the release, an event that starts runs in the next context. That context fires again a timer whose event did
+    // not finish here, so an event of a timer writes nothing more here, and makes no call, report, or emotion.
+    const handedOver = () => origin === 'wake' && this.released
+    if (handedOver())
+      return HANDED_OVER
+    if (this.released && origin !== 'wake' && this.host.forward)
+      return this.host.forward(event, origin, { ...options, allows })
     await this.host.load?.()
     const part = this.host.read()
     if (!part) {
@@ -393,7 +401,7 @@ export class CardPartRuntime {
     const state = base ? base.state : part.state
     const stored = await this.host.stored(loaded.script)
     if (handedOver())
-      return { status: 'problem', problem: 'The card went to another context, which runs this time of its timer.' }
+      return HANDED_OVER
     const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored)
     if ('problem' in outcome)
       return { status: 'problem', problem: outcome.problem }
@@ -583,11 +591,6 @@ export class CardPartRuntime {
 
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
   private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, fromTimer: CardDispatchOptions['fromTimer'], timer?: CardHeldUse['timer'], keptTimer = false) {
-    // Only a refusal runs after the release, and a refusal makes no call. Its next time of a timer gets a refusal too.
-    if (this.released) {
-      void this.refuse(event, 'replaced', fromTimer, kind === 'timers' ? true : undefined)
-      return
-    }
     const refuse = async (reason: CardRefusal) => {
       // A refused next time leaves no timer behind. The timer that fired waits for this answer in the list of timers.
       if (kind === 'timers') {
@@ -613,6 +616,13 @@ export class CardPartRuntime {
       void run()
       return
     }
+    // An event that started before the release can still make a use. The answer of the owner reaches only the next
+    // context, so the use goes back to the card.
+    if (this.released) {
+      this.setHeld(others)
+      void this.refuse(event, 'replaced', fromTimer, kind === 'timers' ? true : undefined)
+      return
+    }
     const purpose = this.host.purpose(kind)
     const question: CardHeldUse = { id: nanoid(), kind, purpose, ...(timer ? { timer } : {}) }
     const use: HeldUse = { kind, event, ...(fromTimer ? { fromTimer } : {}), ...(keptTimer ? { keptTimer: true as const } : {}), purpose, script, run, refuse, question }
@@ -621,9 +631,7 @@ export class CardPartRuntime {
 
   private async ask(prompt: string, name: string, text: string, allows: CardCall[], fromTimer: CardDispatchOptions['fromTimer']) {
     const signal = this.calls.signal
-    const call = { event: name, fromTimer }
-    this.calling.add(call)
-    const answer = await this.host.ask(prompt, text, signal).finally(() => this.calling.delete(call))
+    const answer = await this.host.ask(prompt, text, signal)
     if (signal.aborted)
       return
     if ('error' in answer) {
@@ -635,9 +643,7 @@ export class CardPartRuntime {
 
   private async fetch(request: CardFetchRequest, allows: CardCall[], fromTimer: CardDispatchOptions['fromTimer']) {
     const signal = this.calls.signal
-    const call = { event: request.name, fromTimer }
-    this.calling.add(call)
-    const response = await this.host.fetch(request, signal).finally(() => this.calling.delete(call))
+    const response = await this.host.fetch(request, signal)
     if (signal.aborted)
       return
     await this.dispatch({ name: request.name, value: 'value' in response ? response.value : { error: response.error } }, 'answer', { allows, fromTimer })
