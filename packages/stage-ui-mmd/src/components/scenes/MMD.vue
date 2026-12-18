@@ -588,6 +588,11 @@ watch(availableMotions, () => {
   void syncMotions()
 }, { deep: true })
 
+// The account sync brought motion files that were missing.
+watch(() => mmdStore.motionFilesRevision, () => {
+  void syncMotions()
+})
+
 // Idle-motion selection from the settings panel.
 watch(idleMotionName, (name) => {
   if (name && registeredMotions.has(name))

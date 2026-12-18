@@ -1,14 +1,16 @@
 import type { AccountFileKind } from '@proj-airi/server-sdk-shared/v2'
 
 import type { SyncKind } from '../libs/account-sync/engine'
+import type { AccountFilesChange } from '../libs/account-sync/file-changes'
 
 import { errorMessageFrom } from '@moeru/std'
-import { mmdMotionFiles, provideMMDMotionFileSync } from '@proj-airi/stage-ui-mmd/stores/mmd'
+import { mmdMotionFiles, provideMMDMotionFileSync, useMMD } from '@proj-airi/stage-ui-mmd/stores/mmd'
+import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { computed, onScopeDispose } from 'vue'
+import { computed, onScopeDispose, watch } from 'vue'
 
 import { accountFilesRepo, recordAccountFileDeletion } from '../database/repos/account-files.repo'
-import { notifyAccountFilesChanged } from '../libs/account-sync/file-changes'
+import { ACCOUNT_FILES_CHANNEL, notifyAccountFilesChanged } from '../libs/account-sync/file-changes'
 import { createAccountFileClient } from '../libs/account-sync/file-client'
 import { createAccountFileDownloader, createAccountFileSyncKind } from '../libs/account-sync/file-kind'
 import { authedFetch } from '../libs/auth-fetch'
@@ -104,6 +106,13 @@ export const useAccountFilesStore = defineStore('account-files', () => {
     recordRemoval: id => recordDeletion('mmd-motion', id),
   })
   onScopeDispose(() => provideMMDMotionFileSync(undefined))
+
+  // The stage loads a motion again when its file arrives, for example after its list arrived with the settings.
+  const { data: filesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
+  watch(filesChange, (change) => {
+    if (change?.kind === 'mmd-motion')
+      useMMD().motionFilesChanged()
+  })
 
   return {
     fetchBytes,

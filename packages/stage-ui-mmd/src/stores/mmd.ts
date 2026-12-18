@@ -222,6 +222,15 @@ export const useMMD = defineStore('mmd', () => {
     return { id, name }
   }
 
+  /**
+   * Grows when the account sync changed the motion files. A motion whose file was missing loads again then, for
+   * example when its list arrived with the settings before its file.
+   */
+  const motionFilesRevision = ref(0)
+  function motionFilesChanged() {
+    motionFilesRevision.value += 1
+  }
+
   /** Loads a persisted VMD file by id so a window can build its own object URL. */
   async function getMotionFile(id: string): Promise<File | undefined> {
     const persisted = await mmdMotionFiles.get(id)
@@ -361,6 +370,8 @@ export const useMMD = defineStore('mmd', () => {
     availableMotions,
     addMotion,
     getMotionFile,
+    motionFilesRevision,
+    motionFilesChanged,
     clearMotions,
     removeMotion,
     emotionActionMap,
