@@ -78,12 +78,17 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
   let socketOwnerId: string | undefined
   let lastRunAt = 0
   let disposed = false
+  /** Grows when this window stops leading, so the contexts of its runs stop. Only the leader writes the sync state. */
+  let leadership = 0
+  /** This window stopped leading. A queued run then does nothing until `synchronize` reaches this window again. */
+  let released = false
 
   function contextOf(userId: string) {
     const sessionVersion = auth.sessionVersion
+    const epoch = leadership
     return {
       userId,
-      isCurrent: () => !disposed && ownerId.value === userId && auth.sessionVersion === sessionVersion && charactersEnabled.value,
+      isCurrent: () => !disposed && leadership === epoch && ownerId.value === userId && auth.sessionVersion === sessionVersion && charactersEnabled.value,
     }
   }
 
@@ -162,6 +167,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     socket = client
 
     client.onSyncChanges((event) => {
+      if (socket !== client)
+        return
       // An event with a gap, or without content, leaves the feed to read.
       void ensureEngine().handleEvent(event, contextOf(userId)).then(upToDate => upToDate ? undefined : runner.request()).catch(error => console.warn('[account-sync] A pushed change was not applied:', errorMessageFrom(error)))
     })
@@ -181,6 +188,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
   }
 
   async function runOnce() {
+    if (released)
+      return
     const userId = ownerId.value
     if (!userId || !charactersEnabled.value) {
       closeSocket()
@@ -208,8 +217,20 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     closeSocket()
   })
 
+  /**
+   * Stops the runs and the socket of this window when another window becomes the leader. A later `synchronize` reaches
+   * the new leader. This window opens its socket again only when it leads again and runs.
+   */
+  function releaseLeadership() {
+    leadership += 1
+    released = true
+    closeSocket()
+  }
+
   /** Starts a run, or queues one after the run in progress. The plugin routes it to the leader window. */
   async function synchronize() {
+    // The plugin calls the action only in the leader, so this window leads again.
+    released = false
     await runner.request()
   }
 
@@ -258,6 +279,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     available,
 
     start,
+    releaseLeadership,
     synchronize,
   }
 }, {

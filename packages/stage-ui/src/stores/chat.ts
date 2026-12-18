@@ -409,6 +409,8 @@ export const useChatStore = defineStore('chat', () => {
     stopLeadershipListener ??= syncedPinia.onLeadershipChange((isLeader) => {
       if (!isLeader) {
         chatSession.dispose()
+        // Only the leader writes the account sync state. The new leader takes the socket and the runs.
+        useAccountSyncStore().releaseLeadership()
         for (const compact of conversationCompacts.values())
           compact.reset()
         conversationCompacts.clear()
