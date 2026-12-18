@@ -65,13 +65,14 @@ export interface CardTimer {
   /** The words of the card for how the timer comes again. The question and the lists of timers show them. */
   every?: string
   /**
-   * The owner allowed the timer to come again, in a question or by always allowing `timers`. The timers that its events
-   * set come again without a question.
+   * The owner allowed the timer to come again, in a question or by always allowing `timers`, for the purpose `purpose`.
+   * The timers that its events set come again without a question while the recipe gives that purpose.
    */
   repeats?: true
+  purpose?: string
   /**
    * The chain of the timer. The timers that its events set keep it, and a timer that another event sets starts a new
-   * one. A stop names the chain, so a late answer of a stopped chain sets nothing, also after a new timer of its name.
+   * one. A stop from outside the chain stops all of its timers, and a late answer of the chain sets nothing.
    */
   chain?: string
   /** The calls that the press before it still allows. */
@@ -87,13 +88,23 @@ export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed'
 
 /**
  * A change of the part. `timers` sets the timers of the part by name, or removes one with null. A part that ended keeps
- * no timers.
+ * no timers. `stop` marks a removal as the stop of the card, from the chain `from` of the event that stops.
  */
 export interface CardPartChange {
   state?: unknown
   text?: string
   ended?: true
   timers?: Record<string, CardTimer | null>
+  stop?: { from?: string }
+}
+
+/**
+ * What the host did beyond a change: a stop from outside the chain of the stopped timer stopped the chains `chains`,
+ * and removed their other timers `stopped`, whose card hears their stop.
+ */
+export interface CardChainStop {
+  chains: string[]
+  stopped: string[]
 }
 
 /** What the runtime of a part reaches outside it. The chat and a preview each give their own. */
@@ -106,7 +117,7 @@ export interface CardPartHost {
   read: () => CardPartView | undefined
   /** The part takes no more events, for example after its chat was archived. The owner of the runtime drops it. */
   forget?: () => void
-  write: (change: CardPartChange) => Promise<void>
+  write: (change: CardPartChange) => Promise<CardChainStop | void>
   capability: (kind: CardHeldKind | 'files') => CardCapability
   /** The purpose that the recipe gives for a capability now. */
   purpose: (kind: CardHeldKind) => string
@@ -116,6 +127,11 @@ export interface CardPartHost {
   store: (script: CardScript, value: unknown) => Promise<void>
   /** Shows that a use waits for the owner, or hides it with undefined. */
   hold: (use: CardHeldUse | undefined) => void
+  /**
+   * The question about a next time that the event of the timer `fired` asked for left: the owner answered it, or the
+   * card or a stop took it away. The fired timer that kept the question for a restart leaves.
+   */
+  closeKept?: (fired: { name: string, chain?: string }) => void
   allowAlways: (kind: CardHeldKind) => Promise<void>
   ask: (prompt: string, text: string, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
   fetch: (request: CardFetchRequest, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
@@ -168,7 +184,7 @@ export interface CardDispatchOptions {
   endsTimer?: true
   line?: string
   afterReply?: true
-  fromTimer?: { name: string, repeats: boolean, chain?: string }
+  fromTimer?: { name: string, repeats: boolean, chain?: string, purpose?: string }
 }
 
 /**
@@ -180,7 +196,7 @@ export function timerEvent(name: string, timer: CardTimer, missed: boolean): { e
     event: { name, value: timer.value, ...(missed ? { missed: timer.at } : {}) },
     options: {
       allows: missed ? [] : [...(timer.allows ?? [])],
-      fromTimer: { name, repeats: Boolean(timer.repeats), ...(timer.chain ? { chain: timer.chain } : {}) },
+      fromTimer: { name, repeats: Boolean(timer.repeats), ...(timer.chain ? { chain: timer.chain } : {}), ...(timer.purpose !== undefined ? { purpose: timer.purpose } : {}) },
     },
   }
 }
@@ -236,10 +252,11 @@ interface HeldUse {
   /** The timer that the event of the use follows from, with its chain. */
   fromTimer?: CardDispatchOptions['fromTimer']
   /**
-   * The use is the next time that the event of a timer asks for. The fired timer stays in the index while the use
-   * waits, so the context that runs the timers next fires it again, and the card asks again.
+   * The use is the next time `next` that the event of a timer asks for. The fired timer keeps it in the index while the
+   * use waits, so the context that runs the timers next asks again, without the event.
    */
   keptTimer?: true
+  next?: { name: string, timer: CardTimer }
   /** The purpose and the script of the recipe when the card asked. A use runs only while both stay. */
   purpose: string
   script: CardScript
@@ -273,10 +290,8 @@ export class CardPartRuntime {
    * restart reads the copy that it stored.
    */
   private wakeAllows = new Map<string, CardCall[]>()
-  /** The chains of the timers that the owner stopped while the runtime lives. What they set after the stop drops. */
+  /** The chains that a stop ended while the runtime lives. An answer of them that comes later sets nothing. */
   private stopped = new Set<string>()
-  /** The chain of each timer of the part, by its name, while the runtime lives, so a stop on the card stops its chain. */
-  private chains = new Map<string, string>()
   private calls = new AbortController()
   /** The part went to another context, which runs its events and answers its questions from then on. */
   private released = false
@@ -302,46 +317,52 @@ export class CardPartRuntime {
 
   /**
    * The answer of the owner to the question `id`. Only the first use that waits takes it, so a second answer to the
-   * same question, for example from another window, decides nothing. The next use shows its question then. It returns
-   * the use that it decided, with the chain of a use that follows from a timer.
+   * same question, for example from another window, decides nothing. The next use shows its question then.
    */
-  async decide(choice: 'once' | 'always' | 'deny', id: string): Promise<{ chain?: string } | undefined> {
+  async decide(choice: 'once' | 'always' | 'deny', id: string) {
     const held = this.held[0]
     if (held?.question.id !== id)
-      return undefined
-    this.held.shift()
-    this.host.hold(this.held[0]?.question)
-    const chain = held.fromTimer?.chain
-    const decided = chain ? { chain } : {}
+      return
+    this.setHeld(this.held.slice(1))
     if (choice === 'deny') {
       await held.refuse('owner')
-      return decided
+      return
     }
     // The owner allowed what the question showed. A recipe that changed its code or its purpose meanwhile asks again,
     // so an approval never runs a use or grants a capability that the owner did not see.
     const current = await this.host.script()
     if (current?.script !== held.script || this.host.purpose(held.kind) !== held.purpose) {
       await held.refuse('replaced')
-      return decided
+      return
     }
     if (choice === 'always')
       await this.host.allowAlways(held.kind)
     await held.run()
-    return decided
+  }
+
+  /** The next time that the event of the fired timer `name` of the chain `chain` asks the owner for, while it waits. */
+  askingFor(name: string, chain: string | undefined) {
+    return this.held.find(use => use.keptTimer && use.fromTimer?.name === name && use.fromTimer.chain === chain)?.next
   }
 
   /**
-   * Whether a use of `kind` waits for the owner with the event `event`, or from the chain `chain`, for example the next
-   * time of a timer, or a timer of another name that the event of a timer sets.
+   * Asks the owner again for the next time `next` that the fired timer `fromTimer` asked for before a restart or a
+   * hand-over. Its event ran already, so only its question comes back.
    */
-  waits(kind: CardHeldKind, event: string, chain?: string) {
-    return this.held.some(use => use.kind === kind && (use.event === event || (chain !== undefined && use.fromTimer?.chain === chain)))
+  restoreNext(fromTimer: NonNullable<CardDispatchOptions['fromTimer']>, next: { name: string, timer: CardTimer }) {
+    const restore = this.queue.then(async () => {
+      const loaded = await this.host.script()
+      if (loaded)
+        this.askNextTime(next.name, next.timer, [...(next.timer.allows ?? [])], fromTimer, loaded.script, true)
+    })
+    this.queue = restore.catch(() => {})
+    return restore
   }
 
   /**
-   * A timer of the chain `chain` stopped from outside the chain, in the list of timers or by another event of the card,
-   * so an answer of the chain that comes later sets no timer. A question of the chain that waits goes without a refusal,
-   * because a refusal of a timer removes the timer of its name, which can be a new timer of a new chain.
+   * The chain `chain` stopped: a stop from outside the chain, in the list of timers or by another event of the card,
+   * removed its timers. An answer of the chain that comes later sets no timer. A question of the chain that waits goes
+   * without a refusal, because a refusal of a timer removes the timer of its name, which can be a new timer.
    */
   stop(chain: string) {
     this.stopped.add(chain)
@@ -372,13 +393,10 @@ export class CardPartRuntime {
       this.host.hold(undefined)
     this.held = []
     this.wakeAllows.clear()
-    this.chains.clear()
   }
 
   private async run(event: CardEvent, origin: CardEventOrigin, allows: CardCall[], options: CardDispatchOptions): Promise<CardDispatchResult> {
     const { base, line, fromTimer } = options
-    if (fromTimer?.chain)
-      this.chains.set(fromTimer.name, fromTimer.chain)
     const quiet = options.quiet ?? false
     const afterReply = options.afterReply ?? false
     // After the release, an event that starts runs in the next context. That context fires again a timer whose event did
@@ -440,13 +458,10 @@ export class CardPartRuntime {
     else if (effects.wake && 'stop' in effects.wake) {
       change.timers = { [effects.wake.name]: null }
       this.wakeAllows.delete(effects.wake.name)
-      // A question about the next time of the timer goes too. A stop from another chain stops this chain, so its answers
-      // on their way set nothing. A stop from the chain itself leaves it on, for example an alarm that sets a snooze.
+      // A question about the next time of the timer goes too. The host knows the chain of the timer: a stop from another
+      // chain stops that chain, and a stop from the chain itself leaves it on, for example an alarm that sets a snooze.
+      change.stop = fromTimer?.chain ? { from: fromTimer.chain } : {}
       this.drop('timers', effects.wake.name)
-      const chain = this.chains.get(effects.wake.name)
-      if (chain && chain !== fromTimer?.chain)
-        this.stop(chain)
-      this.chains.delete(effects.wake.name)
     }
     else if (effects.wake && !options.endsTimer && (!fromTimer?.chain || !this.stopped.has(fromTimer.chain))) {
       // A timer comes no sooner than the shortest wake after now.
@@ -454,16 +469,17 @@ export class CardPartRuntime {
       const at = wakeTimeOf(effects.wake, Date.now())
       // The events of a timer keep its chain, and every other event starts a new one.
       const chain = fromTimer?.chain ?? nanoid()
-      const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(fromTimer?.repeats ? { repeats: true as const } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
+      // The owner allowed the chain for a purpose. A recipe that gives `timers` another purpose now asks again.
+      const allowed = fromTimer?.repeats === true && fromTimer.purpose === this.host.purpose('timers')
+      const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(allowed ? { repeats: true as const, purpose: fromTimer.purpose } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
       // A timer that an event of a timer sets comes again, and so does a timer with `every`. It runs while the owner is
       // away, so it waits for `timers`, as an ask waits for `model`. The events of an allowed timer ask no more.
-      if ((fromTimer || every) && !fromTimer?.repeats) {
+      if ((fromTimer || every) && !allowed) {
         repeating = { name, timer }
       }
       else {
         change.timers = { [name]: timer }
         this.wakeAllows.set(name, allows)
-        this.chains.set(name, chain)
         // A timer that runs now takes the place of a question about a timer of its name.
         this.drop('timers', name)
       }
@@ -471,8 +487,12 @@ export class CardPartRuntime {
     // The storage is local data like the state, so every origin keeps it, an event of the model included.
     if (effects.store)
       await this.host.store(loaded.script, effects.store.value)
-    if (Object.keys(change).length)
-      await this.host.write(change)
+    const chainStop = Object.keys(change).length ? await this.host.write(change) : undefined
+    // A stop that ended a chain also removed its other timers, and the card hears their stop after this event.
+    for (const chain of chainStop?.chains ?? [])
+      this.stop(chain)
+    for (const name of chainStop?.stopped ?? [])
+      void this.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true })
     if (handedOver())
       return { status: 'done', changed: Boolean(update) || Boolean(change.ended), text }
 
@@ -517,18 +537,8 @@ export class CardPartRuntime {
       return done
     }
 
-    if (repeating) {
-      const { name, timer } = repeating
-      const run = async () => {
-        // A stop of the chain while the owner decided wins over the approval.
-        if (this.stopped.has(timer.chain!))
-          return
-        this.wakeAllows.set(name, allows)
-        this.chains.set(name, timer.chain!)
-        await this.host.write({ timers: { [name]: { ...timer, repeats: true } } })
-      }
-      this.use('timers', run, name, loaded.script, fromTimer, { at: timer.at, ...(timer.every ? { every: timer.every } : {}) }, origin === 'wake')
-    }
+    if (repeating)
+      this.askNextTime(repeating.name, repeating.timer, allows, fromTimer, loaded.script, origin === 'wake')
     // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
     if (missed && !quiet) {
       if (effects.ask)
@@ -581,16 +591,39 @@ export class CardPartRuntime {
     this.setHeld(this.held.filter(use => use.kind !== kind || use.event !== event))
   }
 
-  /** Keeps the uses that wait, and shows the question of the first one when it is another use now. */
+  /**
+   * Keeps the uses that wait, and shows the question of the first one when it is another use now. Every use leaves
+   * through here, so a next time that a fired timer kept for a restart frees that timer however it leaves.
+   */
   private setHeld(next: HeldUse[]) {
     const head = this.held[0]
+    const left = this.held.filter(use => !next.includes(use))
     this.held = next
     if (next[0] !== head)
       this.host.hold(next[0]?.question)
+    for (const use of left) {
+      if (use.keptTimer && use.fromTimer)
+        this.host.closeKept?.(use.fromTimer)
+    }
+  }
+
+  /**
+   * Asks the owner for the next time `name` of a timer that comes again, as the event of a timer or `every` sets it. An
+   * approval writes it with `repeats` and the purpose that the owner saw.
+   */
+  private askNextTime(name: string, timer: CardTimer, allows: CardCall[], fromTimer: CardDispatchOptions['fromTimer'], script: CardScript, keptTimer: boolean) {
+    const run = async () => {
+      // A stop of the chain while the owner decided wins over the approval.
+      if (this.stopped.has(timer.chain!))
+        return
+      this.wakeAllows.set(name, allows)
+      await this.host.write({ timers: { [name]: { ...timer, repeats: true, purpose: this.host.purpose('timers') } } })
+    }
+    this.use('timers', run, name, script, fromTimer, { at: timer.at, ...(timer.every ? { every: timer.every } : {}) }, keptTimer ? { name, timer } : undefined)
   }
 
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
-  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, fromTimer: CardDispatchOptions['fromTimer'], timer?: CardHeldUse['timer'], keptTimer = false) {
+  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, fromTimer: CardDispatchOptions['fromTimer'], timer?: CardHeldUse['timer'], kept?: HeldUse['next']) {
     const refuse = async (reason: CardRefusal) => {
       // A refused next time leaves no timer behind. The timer that fired waits for this answer in the list of timers.
       if (kind === 'timers') {
@@ -606,13 +639,20 @@ export class CardPartRuntime {
     // cannot undo it.
     const others = this.held.filter(held => held.kind !== kind || held.event !== event)
     const capability = this.host.capability(kind)
+    // A next time that a fired timer kept and that runs or goes at once frees that timer, as an answer does.
+    const closeKept = () => {
+      if (kept && fromTimer)
+        this.host.closeKept?.(fromTimer)
+    }
     if (capability === 'missing') {
       this.setHeld(others)
+      closeKept()
       void refuse('missing')
       return
     }
     if (capability === 'allowed') {
       this.setHeld(others)
+      closeKept()
       void run()
       return
     }
@@ -625,7 +665,7 @@ export class CardPartRuntime {
     }
     const purpose = this.host.purpose(kind)
     const question: CardHeldUse = { id: nanoid(), kind, purpose, ...(timer ? { timer } : {}) }
-    const use: HeldUse = { kind, event, ...(fromTimer ? { fromTimer } : {}), ...(keptTimer ? { keptTimer: true as const } : {}), purpose, script, run, refuse, question }
+    const use: HeldUse = { kind, event, ...(fromTimer ? { fromTimer } : {}), ...(kept ? { keptTimer: true as const, next: kept } : {}), purpose, script, run, refuse, question }
     this.setHeld([...others, use])
   }
 

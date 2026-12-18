@@ -4,7 +4,7 @@ import { TZDate } from '@date-fns/tz'
  * The date and the time of a moment, as a card script reads them from `dates.parts`. `month` counts from 1, and
  * `weekday` from 0 for Sunday. `leap` marks a leap month of a lunisolar calendar, for example the lunar calendar.
  */
-export interface CardDateParts {
+interface CardDateParts {
   year: number
   month: number
   day: number
@@ -16,7 +16,7 @@ export interface CardDateParts {
 }
 
 /** A time of day on a Gregorian date, as a card script gives it to `dates.at`. */
-export interface CardWallTime {
+interface CardWallTime {
   year: number
   month: number
   day: number

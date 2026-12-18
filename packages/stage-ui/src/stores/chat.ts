@@ -785,8 +785,11 @@ export const useChatStore = defineStore('chat', () => {
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
       ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
     ]
-    /** The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards. */
-    const recipeTools = async (usable: readonly Recipe[]) => [
+    /**
+     * The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards.
+     * `ownRecipe` limits the timers to the ones of that recipe, for a recipe that runs in its own session.
+     */
+    const recipeTools = async (usable: readonly Recipe[], ownRecipe?: string) => [
       ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), async (recipe, card, data) => {
         // A new part has no state yet. Its actions can read the storage of the recipe. The storage loads first, so no
         // await comes between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
@@ -808,11 +811,12 @@ export const useChatStore = defineStore('chat', () => {
         const userId = chatSession.index?.userId
         return userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null
       }),
-      // Only cards set timers, so the timers of every conversation come with the cards of usable recipes.
+      // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
+      // that runs the timers checks the recipe of a stop again.
       ...usable.some(recipe => recipe.module && recipe.cards?.length)
         ? await createTimerTools({
-            timers: () => cardRuntime.timers,
-            stop: key => cardRuntime.stopTimer(key),
+            timers: () => ownRecipe === undefined ? cardRuntime.timers : cardRuntime.timers.filter(timer => timer.recipeId === ownRecipe),
+            stop: key => cardRuntime.stopTimer(key, ownRecipe),
             recipeName: id => recipes.recipes.find(recipe => recipe.id === id)?.name,
             conversation: id => chatSession.sessionMetas[id]?.title,
           })
@@ -822,7 +826,7 @@ export const useChatStore = defineStore('chat', () => {
     // choose silence.
     if (isTaskSession(sessionId)) {
       const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
-      return async () => [...await sourceTools(), ...await recipeTools(recipes.usable.filter(recipe => recipe.id === recipeId))]
+      return async () => [...await sourceTools(), ...await recipeTools(recipes.usable.filter(recipe => recipe.id === recipeId), recipeId)]
     }
     // Only the owner's private conversations start or save recipes. Each recipe runs in its own space.
     const ownerOnly = isOwnerSession(sessionId)

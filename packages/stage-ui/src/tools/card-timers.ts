@@ -94,7 +94,7 @@ export async function createTimerTools(options: {
     rawTool({
       name: LIST_TIMERS_TOOL_NAME,
       description: [
-        'Lists the timers that the cards of recipes set, and shows them to the owner as a card in your reply, where each one can be stopped. Use it when the owner asks about reminders or timers.',
+        'Lists the timers that the cards of recipes set. The owner sees them as a card in your reply and can stop each one there. Use it when the owner asks about reminders or timers.',
         'A timer belongs to its card, and the card sets its next time. To change when a timer comes, send its card an event with',
         `${CARD_EVENT_TOOL_NAME} when this conversation shows the card. Otherwise tell the owner to change it on the card.`,
       ].join(' '),

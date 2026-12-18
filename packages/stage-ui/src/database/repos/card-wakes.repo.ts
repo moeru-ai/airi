@@ -41,6 +41,11 @@ export interface CardTimerEntry extends CardTimer {
   state?: unknown
   text?: string
   characterId?: string
+  /**
+   * The event of this timer ran, and asked the owner for the next time `asking`. The timer stays only for that question,
+   * fires no more, and leaves when the question leaves. A restart or another context asks again without the event.
+   */
+  asking?: { name: string, timer: CardTimer }
 }
 
 interface CardWakesRecord {
