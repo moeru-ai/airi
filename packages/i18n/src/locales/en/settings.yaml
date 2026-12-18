@@ -532,10 +532,7 @@ pages:
       description: Two characters use the same pronunciation. No character answers it until you choose one.
       action: Choose who answers
     sync:
-      notice: Characters sync to your account.
       state:
-        synced: Synced to your account
-        pending: Waiting to upload
         refused: Not uploaded. Your account has no room for more characters, so this character stays on this device.
       conflict_copy_name: '{name} (conflict copy)'
       conflict_notice: Another device changed the same character. AIRI kept the version from this device as a copy.
@@ -2277,8 +2274,6 @@ pages:
     labels:
       recommended: Recommended
     sync:
-      synced: Synced
-      pending: Waiting to upload
       not-uploaded: Not uploaded. Complete this provider on this device.
     filters:
       pricing: Pricing
