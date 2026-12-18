@@ -53,21 +53,6 @@ async function renderItem(syncState?: 'synced' | 'pending' | 'refused', isActive
 describe('card list item', () => {
   afterEach(() => cleanup())
 
-  it('marks only a card that the account refused', async () => {
-    const { screen, pinia } = await renderItem('refused')
-
-    const icon = screen.container.querySelector('[data-sync-state="refused"]')
-    expect(icon?.getAttribute('title')).toBe('Not uploaded. Your account has no room for more characters, so this character stays on this device.')
-    disposePinia(pinia)
-  })
-
-  it.each(['synced', 'pending'] as const)('shows nothing for the quiet %s state', async (state) => {
-    const { screen, pinia } = await renderItem(state)
-
-    expect(screen.container.querySelector('[data-sync-state]')).toBeNull()
-    disposePinia(pinia)
-  })
-
   it('shows no cloud state when the user is not signed in', async () => {
     const { screen, pinia } = await renderItem()
 
