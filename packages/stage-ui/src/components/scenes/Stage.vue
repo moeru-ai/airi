@@ -11,7 +11,7 @@ import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
 import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
-import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
+import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
@@ -373,6 +373,21 @@ chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
 }))
 
 // Play special token: plugin CALL, delay, or emotion.
+/** Tells an ACT token, which moves the character, from the other special tokens of a reply. */
+const actToken = tokenAct()
+
+/**
+ * Plays a special token of a reply or a card of the session `sessionId`. An emotion moves only the character that this
+ * stage shows, so it plays only when that character is a member of the session. A chat of another character still
+ * speaks here, and its other tokens still play.
+ */
+function playSpecialOfSession(special: string, sessionId: string, turnId?: string) {
+  const stageCharacter = selectedCharacterId.value
+  if (actToken.match(special) && (!stageCharacter || !chatSession.characterMembersOf(sessionId).includes(stageCharacter)))
+    return
+  void playSpecialToken(special, turnId ? { turnId } : undefined)
+}
+
 async function playSpecialToken(
   special: string,
   options?: {
@@ -445,7 +460,7 @@ watch([() => shownChatSpeech.value?.provider, () => shownChatSpeech.value?.model
 const disconnectVoiceOutput = voice.connectOutput((turn) => {
   const output = {
     playback,
-    onSpecial: (special: string) => void playSpecialToken(special, { turnId: turn.turnId }),
+    onSpecial: (special: string) => playSpecialOfSession(special, turn.sessionId, turn.turnId),
     onPlaybackStart: ({ text }: { text: string }) => {
       playingCount += 1
       nowSpeaking.value = true
@@ -609,12 +624,10 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
 // reply that the character says now, and does not stop it. No chat turn holds the line, so its interruption only stops
 // the playback.
 chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
-  // The emotion shows only when this stage shows the character of the card.
-  const ofStage = Boolean(selectedCharacterId.value) && chatSession.characterMembersOf(sessionId).includes(selectedCharacterId.value)
-  const token = emotion && ofStage ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
+  const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
   if (!line || speechMuted.value) {
     if (token)
-      void playSpecialToken(token)
+      playSpecialOfSession(token, sessionId)
     return
   }
   void (async () => {
