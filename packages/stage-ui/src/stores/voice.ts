@@ -178,32 +178,40 @@ export const useVoiceStore = defineStore('voice', () => {
 
   /** Halts automatic voice loops on HTTP 402 without disabling manual Push to Talk or duplicating notices. */
   function pauseForPaymentRequired(failedTurn?: TurnRef) {
+    const failedKey = failedTurn ? turnKey(failedTurn) : undefined
+    const isAutomaticControlInput = (attempt: SpeechInputAttempt) => {
+      if (attempt.cause !== 'control' || composerInputs.has(attempt.id))
+        return false
+      if (callActive.value || callInputs.has(attempt.id))
+        return true
+      return hearing.autoSendEnabled && attempt.state.phase !== 'settled'
+        && turnKey({ sessionId: attempt.sessionId, turnId: attempt.id }) !== failedKey
+    }
     const continuousListeningActive = Boolean(listening) || devices.heldOpen
     const hasAutomaticActivity = continuousListeningActive
       || callActive.value
       || pendingAutoTurns.size > 0
-      || [...inFlightInputs].some(attempt => attempt.cause !== 'control')
+      || [...inFlightInputs].some(attempt => attempt.cause !== 'control' || isAutomaticControlInput(attempt))
 
     if (!paymentPaused.value && !hasAutomaticActivity)
       return false
 
     const alreadyPaused = paymentPaused.value
     paymentPaused.value = true
-    callInputs.clear()
 
-    const failedKey = failedTurn ? turnKey(failedTurn) : undefined
     const turnsToCancel = new Map<string, TurnRef>(pendingAutoTurns)
     for (const discarded of discardAutomaticDrafts())
       turnsToCancel.set(turnKey(discarded), discarded)
     pendingAutoTurns.clear()
 
-    // Cancel in-flight attempts first, including control-originated auto-sends queued for cancellation,
-    // so silent chat-queue rejections never settle those attempts as failed and overwrite the pause notice.
+    // Cancel in-flight attempts first, including pre-submission and queued control-originated auto-sends,
+    // so silent rejections never overwrite the pause notice and old inputs never submit after resume.
     for (const attempt of inFlightInputs) {
       const attemptKey = turnKey({ sessionId: attempt.sessionId, turnId: attempt.id })
-      if (callActive.value || attempt.cause !== 'control' || (attemptKey !== failedKey && turnsToCancel.has(attemptKey)))
+      if (attempt.cause !== 'control' || isAutomaticControlInput(attempt) || (attemptKey !== failedKey && turnsToCancel.has(attemptKey)))
         attempt.cancel('Voice input paused after payment failure')
     }
+    callInputs.clear()
 
     for (const [key, turn] of turnsToCancel) {
       if (key !== failedKey)
