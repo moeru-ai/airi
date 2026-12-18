@@ -450,14 +450,18 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     async readSyncDocuments(tx: Transaction, ownerId: string, documentIds: string[]): Promise<SyncDocument[]> {
       if (documentIds.length === 0)
         return []
-      const documentRows = await tx.select().from(documents).where(and(eq(documents.ownerId, ownerId), inArray(documents.documentId, documentIds)))
-      const fieldRows = (await tx.selectDistinctOn([fields.documentId, fields.key])
-        .from(fields)
-        .where(and(eq(fields.ownerId, ownerId), inArray(fields.documentId, documentIds)))
-        .orderBy(fields.documentId, fields.key, desc(fields.revision)))
-        .filter(row => row.value !== null)
-      const rowsByDocument = Map.groupBy(fieldRows, row => row.documentId)
-      return documentRows.map(document => toWireDocument(document, document.deletedAt ? [] : rowsByDocument.get(document.documentId) ?? []))
+      // One statement reads one snapshot. The feed transaction is READ COMMITTED, so two queries can mix the revision
+      // of a document from before a write with its fields from after it.
+      const rows = await tx.selectDistinctOn([documents.documentId, fields.key], { document: documents, field: { key: fields.key, revision: fields.revision, value: fields.value } })
+        .from(documents)
+        .leftJoin(fields, and(eq(fields.ownerId, documents.ownerId), eq(fields.documentId, documents.documentId)))
+        .where(and(eq(documents.ownerId, ownerId), inArray(documents.documentId, documentIds)))
+        .orderBy(documents.documentId, fields.key, desc(fields.revision))
+      return [...Map.groupBy(rows, row => row.document.documentId).values()].map((group) => {
+        const document = group[0].document
+        const fieldRows = group.flatMap(row => row.field && row.field.value !== null ? [row.field] : [])
+        return toWireDocument(document, document.deletedAt ? [] : fieldRows)
+      })
     },
 
     /**

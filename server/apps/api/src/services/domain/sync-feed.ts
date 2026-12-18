@@ -60,6 +60,10 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
           .select({ cursor: accountSyncCursors.cursor, backfilledAt: accountSyncCursors.backfilledAt })
           .from(accountSyncCursors)
           .where(eq(accountSyncCursors.ownerId, userId))
+        const wantsMessages = !options.categories || options.categories.includes('message')
+        // Before any cursor lock: the backfills below lock the cursor and then update member rows.
+        if (!account?.backfilledAt || wantsMessages)
+          await chatService.lockFeedMemberships(tx, userId, { onlyPending: Boolean(account?.backfilledAt) })
         if (!account?.backfilledAt) {
           await chatService.backfillAccountChanges(tx, userId)
           ;[account] = await tx
@@ -88,7 +92,6 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
         if (options.since > account.cursor)
           throw createConflictError('The cursor is not from this account. Read the changes from 0.', { code: 'SYNC_RESET_REQUIRED' })
 
-        const wantsMessages = !options.categories || options.categories.includes('message')
         let hasPendingBackfill = false
         if (wantsMessages) {
           hasPendingBackfill = await chatService.backfillJoinedChatMessages(tx, userId, limit)

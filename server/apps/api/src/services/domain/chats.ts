@@ -295,15 +295,26 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
    * Gives a change row to each chat and message of the account from before the change feed.
    * The first feed read of an account calls it. It runs one time for each account.
    */
-  async function backfillAccountChanges(tx: Transaction, userId: string) {
-    // Writes of a chat lock its member rows before the account cursors, for example `removeMember`. The backfill
-    // updates member rows of this account, so it locks them first as well. The other order can deadlock.
+  /**
+   * Locks the member rows of the account that a feed read can update. Writes of a chat, for example `removeMember`,
+   * lock member rows before account cursors. A feed read calls this before its first cursor lock, so it cannot deadlock.
+   * With `onlyPending`, it locks only the memberships that wait for a lazy backfill.
+   */
+  async function lockFeedMemberships(tx: Transaction, userId: string, options: { onlyPending: boolean }) {
     await tx
       .select({ id: schema.chatMembers.id })
       .from(schema.chatMembers)
-      .where(and(eq(schema.chatMembers.memberType, 'user'), eq(schema.chatMembers.userId, userId)))
+      .where(and(
+        eq(schema.chatMembers.memberType, 'user'),
+        eq(schema.chatMembers.userId, userId),
+        options.onlyPending ? isNotNull(schema.chatMembers.backfillUpToSeq) : undefined,
+      ))
       .orderBy(asc(schema.chatMembers.id))
       .for('update')
+  }
+
+  /** Records the chats and messages from before the feed. Call `lockFeedMemberships` first. */
+  async function backfillAccountChanges(tx: Transaction, userId: string) {
     const { backfilledAt } = await lockAccountCursor(tx, userId)
     if (backfilledAt)
       return
@@ -502,6 +513,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
     readSyncChats,
     readSyncMessages,
+    lockFeedMemberships,
     backfillAccountChanges,
     backfillJoinedChatMessages,
 
