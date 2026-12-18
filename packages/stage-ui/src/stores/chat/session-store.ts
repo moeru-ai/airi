@@ -15,6 +15,7 @@ import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 
+import { accountSyncRepo } from '../../database/repos/account-sync.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { chatAssetIdsOf, inlineChatAssets } from '../../libs/chat-assets'
@@ -2253,8 +2254,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return
     const outbox = await chatSessionsRepo.getOutbox(accountId)
     const sessionIds = new Set(outbox.map(entry => entry.sessionId))
+    // The sync from before skipped some messages, for example notices and interrupted replies, so the account can
+    // lack them although the session has no mark. The first run of the account sync compares each such session once.
+    // A push sends only the items whose hash differs, so a session that matches sends nothing.
+    const firstAdoption = !await accountSyncRepo.hasAdoptedSessions(accountId)
     for (const meta of Object.values(sessionMetas.value)) {
-      if (meta.cloudTitlePending !== undefined)
+      if (meta.cloudTitlePending !== undefined || (firstAdoption && meta.cloudChatId && marksForAccountSync(meta)))
         sessionIds.add(meta.sessionId)
     }
     for (const sessionId of sessionIds) {
@@ -2262,6 +2267,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
     if (outbox.length > 0)
       await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(accountId, outbox.map(entry => entry.messageId)))
+    if (firstAdoption)
+      await accountSyncRepo.saveAdoptedSessions(accountId)
     await refreshOutboxPendingCount()
     await refreshTombstonePendingCount()
   }

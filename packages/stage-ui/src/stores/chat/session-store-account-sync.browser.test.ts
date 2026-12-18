@@ -287,6 +287,25 @@ describe('chat sessions with the account sync', () => {
     expect(repo.outbox).toEqual([])
   })
 
+  it('compares each session of the sync from before once, at the first run of the account sync', async () => {
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+    const accountId = 'owner'
+    await accountSyncRepo.clearChatStates(accountId)
+    // The sync from before uploaded the session, and the account sync has no mark for it.
+    await store.accountSyncHost.markPushed(sessionId, store.sessionMetas[sessionId].syncDirty, [])
+    expect(store.sessionMetas[sessionId].syncDirty).toBeUndefined()
+
+    await store.adoptUnsentChanges()
+    expect(store.sessionMetas[sessionId].syncDirty).toBe(1)
+    expect(await accountSyncRepo.hasAdoptedSessions(accountId)).toBe(true)
+
+    // A later run marks nothing new.
+    await store.accountSyncHost.markPushed(sessionId, 1, [])
+    await store.adoptUnsentChanges()
+    expect(store.sessionMetas[sessionId].syncDirty).toBeUndefined()
+  })
+
   it('keeps the sync from before while the feature is off', async () => {
     flags.accountSync = false
     const store = await signedInStore()

@@ -9,6 +9,7 @@ const records = prefixStorage(storage, 'account-sync')
 const cursorKey = (userId: string) => `cursor:${userId}`
 const chatStatePrefix = (userId: string) => `chats:${userId}:`
 const documentMirrorKey = (feed: DocumentFeed, userId: string) => `documents:${feed.name}:${userId}`
+const adoptedSessionsKey = (userId: string) => `adopted-sessions:${userId}`
 
 /**
  * What the account holds of one chat, as this device last saw it. Each value is a hash of the compared content.
@@ -32,6 +33,15 @@ export const accountSyncRepo = {
     await records.setItemRaw(cursorKey(userId), cursor)
   },
 
+  /** Whether the account sync already compared each session of the sync from before with the account. */
+  async hasAdoptedSessions(userId: string) {
+    return await records.getItemRaw<boolean>(adoptedSessionsKey(userId)) ?? false
+  },
+
+  async saveAdoptedSessions(userId: string) {
+    await records.setItemRaw(adoptedSessionsKey(userId), true)
+  },
+
   async getChatState(userId: string, chatId: string): Promise<ChatSyncState> {
     return await records.getItemRaw<ChatSyncState>(`${chatStatePrefix(userId)}${chatId}`) ?? { messages: {} }
   },
@@ -49,6 +59,8 @@ export const accountSyncRepo = {
     const prefix = chatStatePrefix(userId)
     const keys = (await records.getKeys()).filter(key => key.startsWith(prefix))
     await Promise.all(keys.map(key => records.removeItem(key)))
+    // Without chat states, each session needs a comparison with the account again.
+    await records.removeItem(adoptedSessionsKey(userId))
   },
 }
 
