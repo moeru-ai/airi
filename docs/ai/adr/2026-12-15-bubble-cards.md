@@ -54,11 +54,11 @@ interface ChatSlicesPart {
 
 A place names one part: the session, the message, and the id of the part.
 
-### Text is public, and data and state stay on the device
+### The model reads only the text
 
-`text` goes everywhere that needs words: copy, cloud sync, search, session summaries, notifications, the fallback of the bubble, and the model. `data` and `state` stay on the device, and the model never reads them. A secret lives in `data` or `state` and never in `text`. Examples are the answer of a guessing game and a gift that waits for a date.
+`text` goes everywhere that needs words: copy, search, session summaries, notifications, the fallback of the bubble, and the model. The model never reads `data` and `state`. A secret that the model must not read lives in `data` or `state` and never in `text`. Examples are the answer of a guessing game and a gift that waits for a date.
 
-Cloud sync carries the `text` that a part had when its reply was stored. A later change of the part stays on this device: another device keeps showing the text of the stored reply.
+With account sync on, a reply carries all of its slices to the account and to the other devices of the owner, `data` and `state` included. Each later change of a part uploads its message again. So `data` and `state` keep a secret from the model, not from the account.
 
 So the `text` of each update carries what matters in the state now: the position or the last moves of a game and whose turn it is, the items of a list and their marks, the numbers of a count. A text such as "Your turn" leaves the character blind to what the owner did. The proposal tool tells the model this where it describes `update`.
 
@@ -440,7 +440,7 @@ A part lives in its session, not in a view:
 The state of a part belongs to that part. Some cards need data across parts and chats, for example a history of results, a best score, or a streak. A recipe keeps one value for this, its storage, in each account.
 
 - The module asks for it with `export const storage = { version: 1 }`. Without the export, `stored` is `null` and `store` drops with a note in the check. A card that needs no storage costs nothing.
-- `view`, `on`, and the `run` of a tool get the value as `stored`. `store` replaces it. Every origin of an event applies `store`, because the value stays on the device like the state.
+- `view`, `on`, and the `run` of a tool get the value as `stored`. `store` replaces it. Every origin of an event applies `store`, an event of the model included. The value stays on the device, and account sync does not carry it.
 - The value lives in its own IndexedDB database, `airi-recipe-storage`, with one record for each recipe and account. Each record keeps the value, the version that wrote it, and the time. The value holds at most 256 KB of JSON.
 - A change of the code keeps the value while the version stays. A new version reads an older value through `storage.migrate(value, fromVersion)`. Without `migrate`, the cards read `null`, and the approval card of the change shows a red warning before the owner decides.
 - A preview reads the storage of its recipe and stores only in its view.

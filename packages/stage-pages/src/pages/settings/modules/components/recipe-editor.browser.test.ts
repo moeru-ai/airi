@@ -3,7 +3,7 @@ import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 import en from '@proj-airi/i18n/locales/en'
 
 import { createPinia, disposePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from 'vitest-browser-vue'
 import { createI18n } from 'vue-i18n'
 
@@ -26,13 +26,15 @@ let pinia: ReturnType<typeof createPinia>
  * the one change. Resolves to the fields that the editor gives to save.
  */
 async function saveChanged(stored: Recipe, label = 'Name', value = RENAMED) {
+  const onChange = vi.fn(async (_fields: Partial<RecipeFields>, _module: string | undefined) => 'saved' as const)
   const screen = await render(RecipeEditor, {
-    props: { type: stored.decision ? 'decision' as const : 'instructions' as const, recipe: stored, targets: [stored] },
+    props: { type: stored.decision ? 'decision' as const : 'instructions' as const, recipe: stored, targets: [stored], onChange },
     global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en } })] },
   })
   await screen.getByLabelText(label, { exact: true }).fill(value)
   await screen.getByRole('button', { name: 'Save' }).click()
-  return screen.emitted<[Partial<RecipeFields>]>('change')?.[0]?.[0]
+  await expect.poll(() => onChange.mock.calls.length).toBe(1)
+  return onChange.mock.calls[0]?.[0]
 }
 
 describe('recipe editor', () => {

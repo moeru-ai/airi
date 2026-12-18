@@ -1362,10 +1362,12 @@ pages:
             terminal: Command
             computer_use: Computer Use
           keep: '{name} follows the chat approval'
+          code_changed: The code just changed to a new version, so your switch changes did not save. Set them again.
         new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
         approve_unsaved: Save or discard your edits first, then approve.
-        approve_stale: '{name} changed before the approval saved. Read the new version, then approve it.'
-        edit_conflict: Some fields that you changed also changed elsewhere while you edited. Save keeps your version of them.
+        approve_stale: '{name} just changed. Approve it again.'
+        save_failed: The recipe did not save. Try again.
+        edit_conflict: Another window or a chat just changed these fields. Save replaces those changes.
         remove_confirm: Click again to delete
         deleted: 'Deleted {name}.'
         discard: Discard changes
@@ -1375,7 +1377,7 @@ pages:
         timers:
           title: Timers
           button: Timers | Timers {count} | Timers {count}
-          description: Timers fire only while the app is open and the device is awake. If the app is closed or the device sleeps at that time, the timer shows as Missed and does not fire later.
+          description: Timers do not fire while the app is closed or the device sleeps. A timer that is more than a minute late shows as Missed and does not fire later.
           always:
             title: Permission for repeating timers
             description: When on, the cards of the recipe set repeating timers without asking.

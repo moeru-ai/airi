@@ -28,6 +28,9 @@ type StoredRecipe = RecipeRecord | RecipeTombstone
 /** What an approval did: it moved the recipe, the recipe is gone, or another write changed the record after its card showed. */
 export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale'
 
+/** What a save of the edit page did: it saved every field, it saved all but the session lanes, or the recipe is gone. */
+export type RecipeEditResult = 'saved' | 'lanes-left' | 'gone'
+
 /** What a recipe does, as a new version starts from it. The version keeps the capabilities, and the grants stay on the recipe. */
 function contentOf(recipe: Recipe): RecipeContent {
   const content = recipeContentOf(recipe)
@@ -86,6 +89,23 @@ export const recipesRepo = {
         return false
       await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...stored.recipe, ...fields }, updatedAt }))
       return true
+    })
+  },
+  /**
+   * Stores the fields that the owner changed on the edit page, in one write. The lanes that keep the mode of a session
+   * hold for the code that the page showed, `module`. When the stored code differs, every other field saves, the lanes
+   * stay as they are, and the result says `lanes-left`, so the owner confirms them on the new code. A removed recipe
+   * stays removed, and the result says `gone`.
+   */
+  async edit(id: string, fields: Partial<Recipe>, module: string | undefined, updatedAt: number): Promise<RecipeEditResult> {
+    return write(async () => {
+      const stored = await records.getItemRaw<StoredRecipe>(id)
+      if (!stored || 'deleted' in stored)
+        return 'gone'
+      const { keepsSessionMode: _lanes, ...rest } = fields
+      const lanesHold = !('keepsSessionMode' in fields) || (stored.recipe.module ?? '') === (module ?? '')
+      await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...stored.recipe, ...(lanesHold ? fields : rest) }, updatedAt }))
+      return lanesHold ? 'saved' : 'lanes-left'
     })
   },
   /**

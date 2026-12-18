@@ -98,8 +98,8 @@ export class VoiceController<TNode = never> {
    * The set holds one short key per turn and clears when the controller closes.
    */
   private readonly usedTurns = new Set<string>()
-  /** The turns of responses that no chat turn holds, whose interruption only stops the playback. */
-  private readonly unrecordedTurns = new Set<string>()
+  /** The responses that no chat turn holds, whose interruption only stops the playback. A closed response leaves with them. */
+  private readonly unrecordedResponses = new WeakSet<VoiceResponse>()
   private readonly interruptions = new Map<string, TurnInterruption>()
 
   /** Every attempt receives the same narrow view of this controller. */
@@ -280,7 +280,7 @@ export class VoiceController<TNode = never> {
     const response = new VoiceResponse(turn, this.options.speech(turn), () => this.responses.delete(key), Promise.all(earlier))
     this.usedTurns.add(key)
     if (options.recorded === false)
-      this.unrecordedTurns.add(key)
+      this.unrecordedResponses.add(response)
     this.responses.set(key, response)
     this.plugins.output(response)
     return response
@@ -296,7 +296,7 @@ export class VoiceController<TNode = never> {
       const response = this.responses.get(key)
       let record = this.interruptions.get(key)
       if (!record && response && !response.closed) {
-        record = { eventId: nanoid(), turn, cause: options.cause, silence: response.interrupt(options.cause, fadeMs), recorded: !this.unrecordedTurns.has(key) }
+        record = { eventId: nanoid(), turn, cause: options.cause, silence: response.interrupt(options.cause, fadeMs), recorded: !this.unrecordedResponses.has(response) }
         this.interruptions.set(key, record)
       }
 
@@ -405,7 +405,6 @@ export class VoiceController<TNode = never> {
       this.responses.clear()
       this.interruptions.clear()
       this.usedTurns.clear()
-      this.unrecordedTurns.clear()
     })
     return this.closing
   }

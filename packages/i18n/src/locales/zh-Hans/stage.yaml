@@ -72,11 +72,11 @@ chat:
     stop: 停止
     remove: 移除
     waiting: 等待允许
-    stops-with: 停止时会一并停止另外 {count} 个定时器
+    stops-with: 「停止」或「移除」会同时停止另外 {count} 个定时器
     failed: 定时器没有启动
     retry: 重试
-    stop-failed: 定时器已停止，卡片没能更新
-    stop-not-running: 定时器暂时不可用，请稍后再试
+    stop-failed: 定时器已停止，但卡片出错，没有显示停止。
+    stop-not-running: 暂时无法停止，请稍后再试。
     when:
       yesterday: 昨天 {time}
       today: 今天 {time}

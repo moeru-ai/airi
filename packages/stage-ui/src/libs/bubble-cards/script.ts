@@ -399,7 +399,7 @@ function at<T>(context: QuickJSContext, exports: QuickJSHandle, path: readonly s
  * module again in a new context, so a variable at the top of the module starts again on every call.
  *
  * The runtime reaches nothing outside it. Its one host function computes dates for `dates` and reads no data. A host
- * function that reached outside would be a permission that the owner grants.
+ * function that reaches outside is a permission, which the owner grants.
  *
  * The runtime lives until `dispose`. The table withdraws the card first, so no part draws with a disposed script.
  */

@@ -67,7 +67,7 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
  * it draws, with the storage of its recipe (see `readCardNow`): what keeps it from drawing, and the actions that the
  * model can send before its first event.
  */
-export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void, read: (recipe: Recipe, card: string, data: unknown) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>): Promise<Tool[]> {
+export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => Promise<void>, read: (recipe: Recipe, card: string, data: unknown) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>): Promise<Tool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
@@ -106,7 +106,12 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         const { actions } = now
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()
-        onShown(part, entry.kind)
+        try {
+          await onShown(part, entry.kind)
+        }
+        catch (error) {
+          return JSON.stringify({ status: 'problems', problems: [`The card does not show now: ${errorMessageFrom(error) ?? 'unknown error'}. Try again later.`] } satisfies ShowPartResult)
+        }
         return JSON.stringify({ status: 'shown', part, ...(actions.length ? { actions } : {}), ...(advice.length ? { advice } : {}) } satisfies ShowPartResult)
       },
     }),

@@ -2,9 +2,7 @@
 import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
-import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
-import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -37,12 +35,12 @@ onMounted(async () => {
  * Approves the stored version. A new version moves into its recipe and leaves no record of its own, so the page goes
  * on with that recipe.
  */
-async function approve() {
+async function approve(shown: RecipeFields) {
   const current = recipe.value
   if (!current)
     return
-  // The button works only while the form shows the stored record, so the record at the click is what the owner saw.
-  const result = await recipesStore.accept(current.id, cloneDeep(recipeContentOf(current)))
+  // The editor gives the version that its form shows, and the store saves nothing when the record differs from it.
+  const result = await recipesStore.accept(current.id, shown)
   if (result === 'stale') {
     toast.error(t(`${KEY}.approve_stale`, { name: current.name }))
     return
@@ -63,10 +61,14 @@ async function reject() {
   void router.replace(current.replaces ? `/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}` : '/settings/modules/memory-long-term-recipes')
 }
 
-/** Saves the fields that the owner changed. The page stays, so the owner can go on with the recipe. */
-async function save(fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>) {
-  await recipesStore.update(recipeId.value, fields)
+/**
+ * Saves the fields that the owner changed, with the code that the form shows. The page stays, so the owner can go on
+ * with the recipe. The editor reads the result.
+ */
+async function save(fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, module: string | undefined) {
+  const result = await recipesStore.update(recipeId.value, fields, module)
   trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
+  return result
 }
 </script>
 

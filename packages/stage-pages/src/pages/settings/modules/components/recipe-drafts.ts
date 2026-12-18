@@ -1,5 +1,5 @@
 import type { RecipeHostLane } from '@proj-airi/core-agent'
-import type { DecisionAction, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { DecisionAction, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 /** The fields of the edit page as the owner edits them. Text that must parse, for example example data, stays text. */
 export interface RecipeForm {
@@ -34,11 +34,13 @@ export interface AnswerRow {
 
 /**
  * An unsaved form and the form of the stored recipe when the edits began. Save writes only the fields that differ from
- * `start`, so a field that changed in storage meanwhile keeps that change.
+ * `start`, so a field that changed in storage meanwhile keeps that change. `source` is the stored version that `start`
+ * came from, which an approval holds for.
  */
-export interface RecipeDraft {
+interface RecipeDraft {
   form: RecipeForm
   start: RecipeForm
+  source: RecipeFields | undefined
 }
 
 /**

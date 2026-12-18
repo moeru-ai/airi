@@ -300,20 +300,23 @@ export class CardPartRuntime {
   /**
    * Runs a use that the owner allowed: the next time of a timer, an ask whose answer comes back as `event`, or a fetch.
    * A next time comes with `repeats` and the purpose that the owner saw. `work` is the work of the event that made the
-   * use, for a use that runs at once.
+   * use, for a use that runs at once. `budget` is what the press left, for a use that runs without a question. A use
+   * that waited for the owner names its budget, which the ledger kept with the question.
    */
-  async perform(use: CardUse, event: string, from: CardSource | undefined, work?: string) {
+  async perform(use: CardUse, event: string, from: CardSource | undefined, work?: string, budget?: CardBudget) {
     if (use.kind === 'timers') {
       const { name, timer } = use.next
       await this.host.apply({ timers: { [name]: { ...timer, repeats: true, purpose: this.host.purpose('timers') } } }, work)
+      return
     }
-    else if (use.kind === 'model') {
+    const spends = budget ?? (use.budget ? { id: use.budget, allows: [] } : undefined)
+    if (use.kind === 'model') {
       const { prompt, text } = use
-      await this.call('ask', event, from, work, use.budget, signal => this.host.ask(prompt, text, signal))
+      await this.call('ask', event, from, work, spends, signal => this.host.ask(prompt, text, signal))
     }
     else {
       const { request } = use
-      await this.call('fetch', event, from, work, use.budget, signal => this.host.fetch(request, signal))
+      await this.call('fetch', event, from, work, spends, signal => this.host.fetch(request, signal))
     }
   }
 
@@ -390,7 +393,7 @@ export class CardPartRuntime {
       const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
       if (origin === 'model' && press.length)
         return { result: { press } }
-      // The storage is local data like the state, so every origin keeps it, an event of the model included.
+      // Every origin keeps the storage, an event of the model included.
       return { result: { effects, stored }, store: effects.store }
     })
     if ('handedOver' in step)
@@ -581,7 +584,7 @@ export class CardPartRuntime {
       if (use.kind === 'timers')
         await this.host.apply({ timers: { [use.next.name]: { ...use.next.timer, repeats: true, purpose: this.host.purpose('timers') } }, budget }, work)
       else
-        await this.perform(use, event, from, work)
+        await this.perform(use, event, from, work, budget)
       return
     }
     await this.host.hold({ event, ...(from ? { from } : {}), use }, work, budget)
@@ -589,12 +592,13 @@ export class CardPartRuntime {
 
   /**
    * Starts an ask or a fetch as work in the ledger, after the work `parent` that makes it, with the budget that its
-   * answer spends. The call runs on after this returns, and its answer comes to the card as the event `event`.
+   * answer spends. The ledger keeps the calls of `budget` the first time that a work names it. The call runs on after
+   * this returns, and its answer comes to the card as the event `event`.
    */
-  private async call(operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, parent: string | undefined, budget: string | undefined, request: (signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>) {
-    const work = await this.host.begin(operation, event, from, parent, budget ? { id: budget, allows: [] } : undefined)
+  private async call(operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, parent: string | undefined, budget: CardBudget | undefined, request: (signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>) {
+    const work = await this.host.begin(operation, event, from, parent, budget)
     if (work)
-      void this.answer(work, operation, event, from, budget, request)
+      void this.answer(work, operation, event, from, budget?.id, request)
   }
 
   /**

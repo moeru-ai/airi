@@ -142,6 +142,11 @@ function moduleHashOf(recipe: Recipe) {
  */
 const inTimerOwner = { roles: [syncedRoles.cardTimers], fallback: 'reject' as const }
 
+/** The characters while they do not read, as one value, so a watcher of them sees no new array. */
+const NO_CHARACTERS: readonly string[] = Object.freeze([])
+/** The capabilities of a recipe that declares none, as one value for the watcher of the purposes. */
+const NO_PURPOSES: readonly [string, string][] = Object.freeze([])
+
 /**
  * The runtime of the recipe cards in the chat. It owns every part that takes events: it runs their events through the
  * card scripts and runs their asks and fetches, also while no window shows the part. A view only draws a part and
@@ -186,10 +191,38 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const actListeners = new Set<(act: CardAct) => void>()
 
   const ledgerRepo = new CardLedgerRepo()
+
+  /**
+   * The id of the ledger as this context read it. Only the context of the timers writes `runnerId`, which every context
+   * reads, so a context whose timers did not start knows its device here. The store does not return it, so the windows
+   * do not sync it.
+   */
+  const readRunner = ref<string>()
+
+  /**
+   * The id of the ledger of this device, which a new part records. It does not wait for the timers, so a new part has
+   * its device also when the timers did not start. It rejects when the ledger does not read, and the next call tries
+   * again.
+   */
+  async function ensureRunner() {
+    const known = partRunner()
+    if (known)
+      return known
+    readRunner.value = await ledgerRepo.transact(ledger => ledger.runner ??= nanoid())
+    return readRunner.value
+  }
+  void ensureRunner().catch(error => console.warn('[cards] The id of the ledger did not read:', error))
+
+  /** The id of the ledger of this device, for a new part and for the test whether a part runs here. */
+  function partRunner() {
+    return runnerId.value ?? readRunner.value
+  }
   /** The scheduler of the turn that this context took, while it runs the timers. */
   let scheduler: CardTimerScheduler | undefined
   /** The start of the timers in this context, while it runs. A change of the ledger waits for it. */
-  let starting: Promise<void> | undefined
+  let starting: Promise<boolean> | undefined
+  /** The number of starts so far, so a start that a newer start replaced sets up nothing. */
+  let starts = 0
   /** The turn of each scheduler. */
   const turnOf = new WeakMap<CardTimerScheduler, number>()
 
@@ -237,10 +270,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /**
    * Runs `operation` on the scheduler of this context, after the start of the timers. A scheduler whose turn is old
-   * gives `stale`. While this context still runs the timers and no other context holds `card-timers`, it starts the
-   * timers again on the next turn and runs the operation there once. Another context can take a newer turn and give the
-   * timers back, for example a window that claimed them for a moment after a sleep. While another context holds the
-   * role, the contexts do not agree yet, and a new turn here would only take the timers back and forth.
+   * gives `stale`. Another context can take a newer turn and give the timers back, for example a window that claimed
+   * them for a moment after a sleep. While this context runs the timers and another context holds `card-timers`, the
+   * operation waits for the next coordination and runs again, so its write lands in the turn after it. A new turn here
+   * then only takes the timers back and forth. While no other context holds the role, this context starts the
+   * timers again on the next turn and runs the operation there once. A context that no longer runs the timers gives
+   * `undefined`, and the next holder runs the work again.
    */
   async function withScheduler<T>(operation: (current: CardTimerScheduler) => Promise<T | 'stale'>): Promise<T | undefined> {
     for (let restarted = false; ;) {
@@ -252,7 +287,13 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       const result = await operation(current)
       if (result !== 'stale')
         return result
-      if (restarted || !owner?.owning || owner.othersRun)
+      if (!owner?.owning)
+        return undefined
+      if (owner.othersRun) {
+        await owner.nextChange()
+        continue
+      }
+      if (restarted)
         return undefined
       restarted = true
       await (starting ?? startTimers())
@@ -283,7 +324,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     firable: (timer) => {
       if (!ofRecipeNow(timer))
         return 'drop'
-      // A deleted character has no persona for an ask, and its emotion would show on another character. Its timer
+      // A deleted character has no persona for an ask, and its emotion shows on another character. So its timer
       // stalls and comes back as a missed time with the character. The characters must be read first.
       const characterId = characterOfTimer(timer)
       return characterId && characters.ready && !characters.cards.has(characterId) ? 'character' : 'fire'
@@ -390,24 +431,34 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       void scheduler.recover(timer => timer.stalled === 'failed' && changed.has(recipeIdOfCardKind(timer.kind)))
   })
 
-  // A question shows on its part. The owner cannot see an archived chat, a deleted one, or the hidden session of a
-  // background task. There the question comes back at once on a new part of the card, in the chat of the character.
-  watch(() => Object.keys(held.value).filter((key) => {
-    const meta = sessions.sessionMetas[key.split('/')[0]]
-    return meta ? meta.archivedAt !== undefined || meta.hidden === true : sessions.isReady
-  }).join('\n'), (keys) => {
-    const current = scheduler
-    if (!current || !keys)
-      return
-    for (const key of keys.split('\n'))
+  /**
+   * The parts whose question the owner cannot see: in an archived chat, a deleted one, or the hidden session of a
+   * background task. There the question comes back on a new part of the card, in the chat of the character.
+   */
+  function hiddenQuestionKeys() {
+    return Object.keys(held.value).filter((key) => {
+      const meta = sessions.sessionMetas[key.split('/')[0]]
+      return meta ? meta.archivedAt !== undefined || meta.hidden === true : sessions.isReady
+    })
+  }
+
+  /** Moves each question that the owner cannot see. A question moves once, because its part moves with it. */
+  function moveHiddenQuestions(current: CardTimerScheduler) {
+    for (const key of hiddenQuestionKeys())
       void moveQuestionsOf(current, key)
+  }
+
+  // A question that a chat hides now moves at once. The start of the timers moves the ones that it finds.
+  watch(() => hiddenQuestionKeys().join('\n'), () => {
+    if (scheduler)
+      moveHiddenQuestions(scheduler)
   })
 
   // A question shows the purpose and runs the code of its recipe from the moment the card asked. A change of either
   // ends it at once, so the owner never answers a question about a purpose or code that is gone.
-  watch(() => recipes.usable.map(recipe => JSON.stringify([recipe.id, recipe.module ?? '', recipe.permissions?.map(permission => [permission.kind, permission.purpose]) ?? []])).join('\n'), () => {
+  watch(() => recipes.usable.map(recipe => JSON.stringify([recipe.id, recipe.module ?? '', recipe.permissions?.map(permission => [permission.kind, permission.purpose]) ?? NO_PURPOSES])).join('\n'), () => {
     if (scheduler)
-      void endStaleQuestions(scheduler).catch(error => console.warn('[cards] A question of an old recipe did not end:', error))
+      void endStaleQuestions(scheduler).then(runAll).catch(error => console.warn('[cards] A question of an old recipe did not end:', error))
   })
 
   /** The character of a timer: the one of its chat, or the one that it kept when its chat was gone. */
@@ -416,7 +467,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   // A character that comes back from the bin brings back the timers that stalled because it was deleted.
-  watch(() => characters.ready ? [...characters.cards.keys()] : [], (ids) => {
+  watch(() => characters.ready ? [...characters.cards.keys()] : NO_CHARACTERS, (ids) => {
     if (scheduler && ids.length)
       void scheduler.recover(timer => timer.stalled === 'character' && ids.includes(characterOfTimer(timer) ?? ''))
   })
@@ -425,7 +476,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   function livePart(place: CardPlace) {
     if (!sessions.index || sessions.sessionMetas[place.sessionId]?.archivedAt !== undefined)
       return undefined
-    return livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId, runnerId.value)
+    return livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId, partRunner())
   }
 
   /**
@@ -589,10 +640,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }))
     if (!stopped)
       return undefined
-    if (writes) {
-      await storePart(place, snapshot, change.ended)
+    // A session that did not read keeps the write in the ledger, and the next start stores it.
+    if (writes && await storePart(place, snapshot, change.ended) !== 'unloaded')
       await inLedger(ledger => donePartWrite(ledger, place, rev))
-    }
     return { stopped }
   }
 
@@ -671,13 +721,20 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       return 'gone'
     if (!sessions.getSessionMessagesIfLoaded(place.sessionId) && !await sessions.loadSession(place.sessionId))
       return sessions.index && !sessions.sessionMetas[place.sessionId] ? 'gone' : 'unknown'
+    // A write of the part that a quit cut off lands first, so the timer reads the state that its event left.
+    const current = scheduler
+    for (const write of current ? ((await current.read()).parts ?? []).filter(record => cardPlaceKey(record) === cardPlaceKey(place)) : []) {
+      if (await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended) === 'unloaded')
+        return 'unknown'
+      await current!.change(ledger => donePartWrite(ledger, write, write.rev))
+    }
     const messages = sessions.getSessionMessagesIfLoaded(place.sessionId) ?? []
     // A part that its card ended is no part that is gone: its activity is over, so no new part takes its timers.
     const message = messages.find(entry => entry.id === place.messageId)
     const slice = message?.role === 'assistant' ? message.slices?.find(entry => entry.type === 'part' && entry.id === place.partId) : undefined
     if (slice?.type === 'part' && slice.ended)
       return 'ended'
-    const part = livePartOf(messages, place.messageId, place.partId, runnerId.value)
+    const part = livePartOf(messages, place.messageId, place.partId, partRunner())
     return part ? { part } : 'gone'
   }
 
@@ -716,7 +773,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       id: fresh.messageId,
       role: 'assistant',
       content: '',
-      slices: [{ type: 'part', id: fresh.partId, kind: place.kind, data: record.data, text: record.text ?? '', ...(record.state !== undefined ? { state: record.state } : {}), ...(runnerId.value ? { runner: runnerId.value } : {}) }],
+      slices: [{ type: 'part', id: fresh.partId, kind: place.kind, data: record.data, text: record.text ?? '', ...(record.state !== undefined ? { state: record.state } : {}), ...(partRunner() ? { runner: partRunner() } : {}) }],
       tool_results: [],
       createdAt: Date.now(),
     })
@@ -767,55 +824,86 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     })
   }
 
+  /** The ids of the questions and the work whose refusal runs in this context now, so a second look skips them. */
+  const refusing = new Set<string>()
+
   /**
-   * Ends the questions whose recipe no longer declares their capability with the purpose and the code that they show.
-   * Each one comes back to its card as `replaced`.
+   * Runs a refusal that the ledger keeps a record for, then drops the record, so a quit before the card took the
+   * refusal leaves the record for the next start. A refusal that runs already runs once.
    */
-  async function endStaleQuestions(current: CardTimerScheduler) {
-    const stale: string[] = []
-    for (const question of (await current.read()).questions ?? []) {
-      const found = cardOfKind(recipes.usable, question.kind)
-      // A recipe that is not usable removed its questions already.
-      if (found && (purposeOf(found.recipe, question.use.kind) !== question.purpose || await moduleHashOf(found.recipe) !== question.module))
-        stale.push(question.id)
-    }
-    if (!stale.length)
-      return
-    const ran = await current.change(ledger => stale.flatMap((id) => {
-      const question = takeQuestion(ledger, id)
-      return question ? [question] : []
-    }))
-    for (const question of ran === 'stale' ? [] : ran.result) {
-      const place = placeOf(question)
-      await runtimeOf(place).runtime.refuse(question.event, 'replaced', question.from, question.use.kind === 'timers')
-      settle(place)
+  function refuseThenDrop(id: string, place: CardPlace, refuse: () => Promise<unknown>, drop: (ledger: CardLedger) => void) {
+    return async () => {
+      if (refusing.has(id))
+        return
+      refusing.add(id)
+      try {
+        await refuse()
+        await inLedger(drop)
+        settle(place)
+      }
+      finally {
+        refusing.delete(id)
+      }
     }
   }
 
+  /** Runs the refusals that a look at the ledger found, in order. */
+  async function runAll(refusals: Array<() => Promise<void>>) {
+    for (const refusal of refusals)
+      await refusal().catch(error => console.warn('[cards] A refusal did not reach its card:', error))
+  }
+
   /**
-   * The work of contexts that left the coordination gets no answer. Its calls go back to their cards as `replaced`, so a
-   * card does not wait for them, and the fire of a timer that a context left fires again.
+   * Finds the questions whose recipe no longer declares their capability with the purpose and the code that they show.
+   * Each one comes back to its card as `replaced`. It returns the refusals, and the caller runs them.
+   */
+  async function endStaleQuestions(current: CardTimerScheduler) {
+    const refusals: Array<() => Promise<void>> = []
+    for (const question of (await current.read()).questions ?? []) {
+      const found = cardOfKind(recipes.usable, question.kind)
+      // A recipe that is not usable removed its questions already.
+      if (!found || (purposeOf(found.recipe, question.use.kind) === question.purpose && await moduleHashOf(found.recipe) === question.module))
+        continue
+      const place = placeOf(question)
+      refusals.push(refuseThenDrop(question.id, place, () => runtimeOf(place).runtime.refuse(question.event, 'replaced', question.from, question.use.kind === 'timers'), (ledger) => {
+        takeQuestion(ledger, question.id)
+      }))
+    }
+    return refusals
+  }
+
+  /**
+   * The work of contexts that left the coordination gets no answer. The fire of a timer that a context left leaves the
+   * ledger now and fires again. A call goes back to its card as `replaced`, so a card does not wait for it. It returns
+   * the refusals, and the caller runs them.
    */
   async function dropLeftWork(current: CardTimerScheduler) {
     const participants = owner?.participants ?? new Set<string>()
     const ran = await current.change((ledger) => {
-      const left = (ledger.work ?? []).filter(record => record.context !== contextId && !participants.has(record.context))
-      ledger.work = (ledger.work ?? []).filter(record => !left.includes(record))
-      return left
+      const left = (ledger.work ?? []).filter(record => record.context !== contextId && !participants.has(record.context) && !refusing.has(record.id))
+      const calls = left.filter(record => (record.operation === 'ask' || record.operation === 'fetch') && record.event)
+      ledger.work = (ledger.work ?? []).filter(record => !left.includes(record) || calls.includes(record))
+      return calls
     })
-    // The fire of a timer fires again, and a use that the owner allowed started its call as work of its own.
-    for (const work of ran === 'stale' ? [] : ran.result) {
-      if ((work.operation === 'ask' || work.operation === 'fetch') && work.event)
-        await runtimeOf(placeOf(work)).runtime.refuse(work.event, 'replaced', work.from)
-    }
+    return (ran === 'stale' ? [] : ran.result).map((work) => {
+      const place = placeOf(work)
+      return refuseThenDrop(work.id, place, () => runtimeOf(place).runtime.refuse(work.event!, 'replaced', work.from), (ledger) => {
+        ledger.work = (ledger.work ?? []).filter(record => record.id !== work.id)
+      })
+    })
   }
 
-  /** Stores the writes of parts that the ledger kept and a quit cut off, before any event of the parts runs. */
+  /**
+   * Stores the writes of parts that the ledger kept and a quit cut off, before any event of the parts runs. A write
+   * leaves the ledger when the chat stored it or its part is gone. A session that does not read keeps it, and the timers
+   * of its part wait for it (see `partOfTimer`).
+   */
   async function completePartWrites(current: CardTimerScheduler) {
     for (const write of (await current.read()).parts ?? []) {
       if (sessions.sessionMetas[write.sessionId] && !sessions.getSessionMessagesIfLoaded(write.sessionId))
         await sessions.loadSession(write.sessionId)
-      await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended)
+      if (await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended) === 'unloaded')
+        continue
       await current.change(ledger => donePartWrite(ledger, write, write.rev))
     }
   }
@@ -825,7 +913,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     const current = scheduler
     if (!current)
       return
-    await dropLeftWork(current)
+    await runAll(await dropLeftWork(current))
     // Another context gave the timers back with a newer turn. This context takes the next one while no other context
     // holds the role.
     const { epoch: newest } = await current.read()
@@ -840,24 +928,32 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * fails keeps its reason in `timersProblem`, and `retryTimers` starts again.
    */
   function startTimers() {
+    const attempt = ++starts
+    /** The scheduler of this start, so a failure stops it and a retry finds no scheduler. */
+    let created: CardTimerScheduler | undefined
+    /** The refusals that this start found. They run after it, because their writes wait for the end of the start. */
+    const refusals: Array<() => Promise<void>> = []
     const start = (async () => {
       scheduler?.stop()
       scheduler = undefined
       // The index of the sessions loads while the app starts. The recipes load too, because a timer whose recipe is not
-      // read yet finds no card.
+      // in the list leaves. A list that did not read is no list, so the timers wait for a read that worked.
       await until(() => sessions.isReady && Boolean(sessions.index)).toBe(true)
       await recipes.ready()
-      if (!owner?.owning)
-        return
+      if (!recipes.loaded)
+        await recipes.load()
+      if (!owner?.owning || attempt !== starts)
+        return false
       const { turn, runner } = await ledgerRepo.transact((ledger) => {
         ledger.epoch = (ledger.epoch ?? 0) + 1
         ledger.runner ??= nanoid()
         return { turn: ledger.epoch, runner: ledger.runner }
       })
-      if (!owner.owning)
-        return
+      if (!owner.owning || attempt !== starts)
+        return false
       runnerId.value = runner
       const next = new CardTimerScheduler(ledgerOfTurn(turn), schedulerHost)
+      created = next
       turnOf.set(next, turn)
       await completePartWrites(next)
       for (const timer of (await next.read()).entries) {
@@ -866,22 +962,39 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         else if (timer.name === undefined)
           await nameOldTimer(next, timer)
       }
-      await dropLeftWork(next)
-      await endStaleQuestions(next)
+      refusals.push(...await dropLeftWork(next), ...await endStaleQuestions(next))
+      if (attempt !== starts) {
+        next.stop()
+        return false
+      }
       scheduler = next
       timersProblem.value = undefined
       await next.start()
       // A character that came back while no context ran the timers brings its timers back now.
       if (characters.ready)
         void next.recover(timer => timer.stalled === 'character' && characters.cards.has(characterOfTimer(timer) ?? ''))
+      return true
     })().catch((error) => {
+      created?.stop()
+      if (created && scheduler === created)
+        scheduler = undefined
       timersProblem.value = errorMessageFrom(error) ?? 'The timers did not start.'
       console.warn('[cards] The timers did not start:', error)
+      return false
     }).finally(() => {
       if (starting === start)
         starting = undefined
     })
     starting = start
+    // After the start, the cards get their refusals in order, and the questions that the owner cannot see move.
+    void start.then(async (started) => {
+      const mine = created
+      if (!started || !mine || scheduler !== mine)
+        return
+      await runAll(refusals)
+      if (scheduler === mine)
+        moveHiddenQuestions(mine)
+    })
     return start
   }
 
@@ -994,7 +1107,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       return undefined
     if (!sessions.getSessionMessagesIfLoaded(place.sessionId) && !await sessions.loadSession(place.sessionId))
       return undefined
-    return livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId, runnerId.value)
+    return livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId, partRunner())
   }
 
   /**
@@ -1004,8 +1117,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    */
   const replies = new Map<string, Array<{ partId: string, kind: string, events: CardEvent[] }>>()
 
-  /** Notes a part that the reply of a turn shows. */
-  function showInReply(turnId: string, partId: string, kind: string) {
+  /**
+   * Notes a part that the reply of a turn shows, after this context knows the id of its ledger, so the stored part
+   * records the device that runs it. It rejects when the ledger does not read.
+   */
+  async function showInReply(turnId: string, partId: string, kind: string) {
+    await ensureRunner()
     replies.set(turnId, [...(replies.get(turnId) ?? []), { partId, kind, events: [] }])
   }
 
@@ -1055,7 +1172,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, timers, timersReady, timersProblem, runnerId, dispatch, decide, stopTimer, retryTimers, applyPart, holdUse, beginWork, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopTimer, retryTimers, applyPart, holdUse, beginWork, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their calls, the ledger, and the clock live in the one context that holds `card-timers`, so each

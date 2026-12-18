@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeEditResult, RecipeRecord } from '../database/repos/recipes.repo'
 
 import { errorMessageFrom } from '@moeru/std'
 import { usableRecipes } from '@proj-airi/core-agent'
@@ -12,10 +12,12 @@ import { computed, ref, watch } from 'vue'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
+export type { RecipeEditResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
+
+export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
 
 /**
  * Recipes the owner keeps: the owner's own and model proposals.
@@ -29,6 +31,8 @@ export type RecipeFields = RecipeContent
  */
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
+  /** Whether a read of the recipes worked since the start, so an empty list means that the owner has no recipes. */
+  const loaded = ref(false)
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
   let pendingLoad: Promise<void> = Promise.resolve()
 
@@ -44,6 +48,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
       records.value = await recipesRepo.list()
+      loaded.value = true
     })
     return pendingLoad
   }
@@ -105,10 +110,14 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /**
    * Changes what a recipe does with the fields that the owner changed. A field that `fields` leaves out keeps its stored
-   * value. The source, the switch, and the approval stay.
+   * value. The source, the switch, and the approval stay. `module` is the code that the page showed, which the session
+   * lanes hold for. See `recipesRepo.edit`.
    */
-  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>) {
-    await change(id, fields)
+  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, module: string | undefined): Promise<RecipeEditResult> {
+    const result = await recipesRepo.edit(id, fields, module, Date.now())
+    if (result !== 'gone')
+      await publish([id])
+    return result
   }
 
   /**
@@ -197,7 +206,9 @@ export const useRecipesStore = defineStore('recipes', () => {
     recipes,
     usable,
     decisionTargets,
+    loaded,
     ready,
+    load,
     setEnabled,
     approve,
     add,

@@ -29,7 +29,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /**
  * The calendars that read as numbers. Intl gives other calendars a month name, as the Hebrew one, or a year of an era,
- * as the Japanese one, so a card would read wrong dates from them.
+ * as the Japanese one, and a card reads wrong dates from them.
  */
 const CALENDARS = ['gregory', 'chinese', 'dangi']
 
@@ -94,7 +94,7 @@ export function dateParts(at: number, options: { timeZone?: string, calendar?: s
  * // => 1797548400000
  */
 export function atWallTime(wall: CardWallTime, timeZone?: string): number {
-  // A field that is no number makes an invalid date, which the check of the time zone would name wrong.
+  // A field that is no number makes an invalid date here. The check of the time zone names such a date wrong.
   if (![wall?.year, wall?.month, wall?.day, wall?.hour ?? 0, wall?.minute ?? 0, wall?.second ?? 0].every(Number.isFinite))
     throw new RangeError('dates.at takes { year, month, day } as numbers, with hour, minute, and second as numbers if you need them.')
   const fields = [wall.year, wall.month - 1, wall.day, wall.hour ?? 0, wall.minute ?? 0, wall.second ?? 0] as const

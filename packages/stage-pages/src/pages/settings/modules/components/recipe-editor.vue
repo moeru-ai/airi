@@ -2,7 +2,8 @@
 import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
-import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
@@ -13,6 +14,7 @@ import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/compo
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
+import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
@@ -21,6 +23,7 @@ import { intlFormatDistance } from 'date-fns'
 import { cloneDeep } from 'es-toolkit'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
 
@@ -30,26 +33,33 @@ const props = defineProps<{
   recipe?: Recipe
   /** Recipes that an answer can point to. */
   targets: readonly Recipe[]
+  /**
+   * Saves the fields that the owner changed on a stored recipe, with the code that the form shows, which the session
+   * lanes hold for. The form takes the save as its new start only after this resolves.
+   */
+  onChange?: (fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, module: string | undefined) => Promise<RecipeEditResult>
 }>()
 
 const emit = defineEmits<{
-  /** A new recipe gives every field. A stored recipe gives only the fields that the owner changed. */
+  /** A new recipe gives every field. */
   (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
-  (e: 'change', fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
-  /** The owner approves the stored recipe, a proposal or a new version. */
-  (e: 'approve'): void
+  /** The owner approves the version that the form shows, a proposal or a new version. */
+  (e: 'approve', shown: RecipeFields): void
   /** The owner rejects the proposal or the new version, which then goes. */
   (e: 'reject'): void
 }>()
+
+/** The timers of a new recipe, which has none, as one value, so the list sees no new array. */
+const NO_TIMERS: readonly CardTimerView[] = Object.freeze([])
 
 const cardRuntime = useCardRuntimeStore()
 /** With reduced motion, the section of the timers comes and goes at once. */
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 /** The repeating timers that the cards of this recipe set, in every conversation. */
-const recipeTimers = computed(() => props.recipe ? cardRuntime.timers.filter(timer => timer.recipeId === props.recipe?.id && timerRepeats(timer)) : [])
+const recipeTimers = computed(() => props.recipe ? cardRuntime.timers.filter(timer => timer.recipeId === props.recipe?.id && timerRepeats(timer)) : NO_TIMERS)
 
 const { t, locale } = useI18n()
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
@@ -139,6 +149,12 @@ const kept = drafts.get(draftKey)
 const form = reactive<RecipeForm>(kept?.form ?? formOf(props.recipe))
 /** The form of the stored recipe when the edits began. A form without edits follows the stored recipe. */
 const start = shallowRef<RecipeForm>(kept?.start ?? formOf(props.recipe))
+/** The stored version that `start` came from. An approval holds for it, and the session lanes hold for its code. */
+const source = shallowRef<RecipeFields | undefined>(kept?.source ?? (props.recipe && cloneDeep(recipeContentOf(props.recipe))))
+/** Set while a save runs, so a second press waits. */
+const saving = ref(false)
+/** Set when a save kept every field but the session lanes, because the code had changed. */
+const lanesLeft = ref(false)
 /** The fields of what the recipe does that the owner changed here. */
 const edited = computed(() => contentKeysBetween(start.value, form))
 /** Whether the owner changed the switch of a capability. A switch differs from the stored grant only by the owner. */
@@ -150,19 +166,29 @@ const conflicts = computed(() => {
   const moved = new Set(contentKeysBetween(start.value, formOf(props.recipe)))
   return edited.value.filter(key => moved.has(key))
 })
-// A form without edits shows the stored recipe as it is now, for example a new version that the owner approved in chat.
-watch(() => JSON.stringify(formOf(props.recipe)), () => {
-  if (dirty.value)
-    return
+/** Shows the stored recipe as it is now, and starts the edits from it. */
+function followStored() {
   Object.assign(form, formOf(props.recipe))
   start.value = formOf(props.recipe)
+  source.value = props.recipe && cloneDeep(recipeContentOf(props.recipe))
+}
+
+// A form without edits shows the stored recipe as it is now, for example a new version that the owner approved in chat.
+// A form whose edits the owner took back by hand catches up too.
+watch(() => JSON.stringify(formOf(props.recipe)), () => {
+  if (!dirty.value && !saving.value)
+    followStored()
+})
+watch(dirty, (now) => {
+  if (!now && !saving.value && JSON.stringify(formOf(props.recipe)) !== JSON.stringify(start.value))
+    followStored()
 })
 /** Set when the form is saved as a new recipe, so the page that leaves keeps no draft of it. */
 let added = false
 // A form with edits stays for the next visit. A form without edits has nothing to keep.
 onBeforeUnmount(() => {
   if (dirty.value && !added)
-    drafts.set(draftKey, { form, start: start.value })
+    drafts.set(draftKey, { form, start: start.value, source: source.value })
   else
     drafts.delete(draftKey)
 })
@@ -406,26 +432,47 @@ function contentOf(): RecipeFields {
   }
 }
 
-function save() {
-  if (!canSave.value)
+async function save() {
+  if (!canSave.value || saving.value)
     return
-  added = !props.recipe
-  if (props.recipe) {
-    emit('change', changesOf())
-    // The saved form is the new start, so the form follows the stored recipe after the store writes it.
-    start.value = cloneDeep(toRaw(form))
-    for (const permission of form.permissions)
-      permission.stored = permission.allowed
-  }
-  else {
+  if (!props.recipe) {
+    added = true
     emit('save', { ...contentOf(), ...lanesOf() })
+    drafts.delete(draftKey)
+    return
   }
-  drafts.delete(draftKey)
+  // The form as it saves. An edit that comes while the save runs stays an edit.
+  const submitted = cloneDeep(toRaw(form))
+  saving.value = true
+  lanesLeft.value = false
+  try {
+    const result = await props.onChange?.(changesOf(), source.value?.module)
+    if (result === 'lanes-left') {
+      // The code changed meanwhile. The form shows the new code and the lanes as they are stored, and the note under
+      // the lanes asks the owner to set them again for the new code.
+      followStored()
+      drafts.delete(draftKey)
+      lanesLeft.value = true
+      return
+    }
+    start.value = { ...submitted, permissions: submitted.permissions.map(permission => ({ ...permission, stored: permission.allowed })) }
+    drafts.delete(draftKey)
+  }
+  catch (error) {
+    console.warn('[recipes] The recipe did not save:', error)
+    toast.error(t(`${KEY}.save_failed`))
+  }
+  finally {
+    saving.value = false
+  }
+  // The store wrote the recipe while the save ran. A form without further edits shows it now.
+  if (!dirty.value)
+    followStored()
 }
 
 function discard() {
-  Object.assign(form, formOf(props.recipe))
-  start.value = formOf(props.recipe)
+  followStored()
+  lanesLeft.value = false
   drafts.delete(draftKey)
   emit('discard')
 }
@@ -448,7 +495,7 @@ function discard() {
       </div>
       <div :class="['flex items-center', 'gap-2']">
         <Button size="sm" icon="i-mingcute:close-line" :label="t(`${KEY}.reject`)" @click="emit('reject')" />
-        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty" @click="emit('approve')" />
+        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty || saving" @click="source && emit('approve', cloneDeep(source))" />
       </div>
     </div>
     <!--
@@ -578,6 +625,9 @@ function discard() {
               <Checkbox v-model="form.keepsSessionMode[lane]" :aria-label="t(`${KEY}.session_mode.keep`, { name: t(`${KEY}.session_mode.lanes.${lane}`) })" />
             </div>
           </div>
+          <p v-if="lanesLeft" :class="['text-xs', 'text-amber-600 dark:text-amber-400']">
+            {{ t(`${KEY}.session_mode.code_changed`) }}
+          </p>
         </section>
       </div>
 
@@ -703,7 +753,8 @@ function discard() {
         size="sm"
         variant="primary"
         :label="recipe ? t(`${KEY}.save`) : t(`${KEY}.add.submit`)"
-        :disabled="!canSave || (recipe ? !dirty : false)"
+        :disabled="!canSave || saving || (recipe ? !dirty : false)"
+        :loading="saving"
         @click="save"
       />
     </div>

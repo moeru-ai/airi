@@ -28,7 +28,8 @@ function plain<T>(value: T): T {
 
 /**
  * What the cards of a recipe keep beyond one part, for example a history, a streak, or settings, one record for each
- * recipe and account. It stays on the device, like the state of a part. The part runtime of the chat is its one writer.
+ * recipe and account. It stays on the device, and account sync does not carry it. The part runtime of the chat is its one
+ * writer.
  */
 export const recipeStorageRepo = {
   /** The stored record, or `undefined` before the first write. */

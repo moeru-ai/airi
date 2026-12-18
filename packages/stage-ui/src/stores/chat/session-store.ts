@@ -485,16 +485,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   /**
    * Stores what a card wrote back to one part of a stored reply. `partId` names the part as the bubble reads it: the id
    * of a part slice, or `slice:<index>` for a stored shape of today. The questions of today keep the state as their
-   * answers. It ignores a reply that the session no longer has, and a part that holds no state.
+   * answers. `ended` marks the part as ended.
    *
-   * `ended` marks the part as ended.
+   * Resolves to `stored` after durable storage, to `gone` when the session, the reply, or the part is not there, and to
+   * `unloaded` when the messages of a known session are not read yet, so the caller can try again.
    */
-  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, ended?: true) {
+  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, ended?: true): Promise<'stored' | 'gone' | 'unloaded'> {
+    if (!sessionMetas.value[sessionId])
+      return 'gone'
     const messages = sessionMessages.value[sessionId]
-    const index = messages?.findIndex(message => message.id === messageId) ?? -1
-    const message = messages?.[index]
-    if (!messages || message?.role !== 'assistant' || !message.slices)
-      return
+    if (!messages)
+      return 'unloaded'
+    const index = messages.findIndex(message => message.id === messageId)
+    const message = messages[index]
+    if (message?.role !== 'assistant' || !message.slices)
+      return 'gone'
     const position = partId.startsWith('slice:') ? Number(partId.slice('slice:'.length)) : -1
     let changed = false
     const slices = toRaw(message.slices).map((slice, sliceIndex) => {
@@ -509,10 +514,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return slice
     })
     if (!changed)
-      return
+      return 'gone'
     // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
     replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
     await persistSession(sessionId)
+    return 'stored'
   }
 
   /**

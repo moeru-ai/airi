@@ -68,7 +68,8 @@ function detailsOf(timer: CardTimerView) {
     timer.text,
     timerRepeats(timer) && timer.every && !timer.stalled && !timer.asking ? t(`${KEY}.next`, { when: whenOf(timer.at, now.value.getTime()) }) : undefined,
     timer.missed !== undefined && timer.stalled !== 'missed' ? t(`${KEY}.missed`, { when: whenOf(timer.missed, now.value.getTime()) }) : undefined,
-    others && !timer.stalled ? t(`${KEY}.stops-with`, { count: others }, others) : undefined,
+    // A stop and a removal both end the chain, so every row names the other timers that go with it.
+    others ? t(`${KEY}.stops-with`, { count: others }, others) : undefined,
     title ? t(`${KEY}.in`, { title }) : undefined,
   ].filter(Boolean).join(' · ')
 }
@@ -78,7 +79,7 @@ const stopping = ref<string[]>([])
 
 /**
  * Stops a timer and says what went wrong. The row leaves the list when the stop lands, so a problem shows as a
- * notification: no window runs the timers, or the card of the timer did not show the stop.
+ * notification: no window runs the timers, or the card of the timer failed on the stop and still shows the old state.
  */
 async function stop(key: string) {
   if (stopping.value.includes(key))

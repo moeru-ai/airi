@@ -89,7 +89,7 @@ const locked = computed(() => {
   const current = place.value
   if (!current || sessions.sessionMetas[current.sessionId]?.archivedAt !== undefined)
     return true
-  return !livePartOf(sessions.getSessionMessagesIfLoaded(current.sessionId) ?? [], current.messageId, current.partId, runtimeStore.runnerId)
+  return !livePartOf(sessions.getSessionMessagesIfLoaded(current.sessionId) ?? [], current.messageId, current.partId, runtimeStore.partRunner())
 })
 
 /**

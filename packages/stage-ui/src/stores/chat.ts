@@ -792,14 +792,17 @@ export const useChatStore = defineStore('chat', () => {
       ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
     ]
     /**
-     * A part of a card as it draws now, with the storage of its recipe. The storage loads first, so no await comes
-     * between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
+     * A part of a card as it draws now, with the storage of its recipe. The tools of the turn keep the recipe of the
+     * turn, so it reads the recipe of now and says so when the code changed since. The storage loads first, so no await
+     * comes between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
      */
     const readCard = async (recipe: Recipe, card: string, data: unknown, state: unknown) => {
-      const userId = chatSession.index?.userId
-      const stored = userId ? await recipeStorage.load(recipe.id, userId) : undefined
-      const script = await recipeScriptOf(recipe)
-      return readCardNow(script, card, data, state, userId ? storedFor(script, stored) : null)
+      const stored = await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID)
+      const now = recipes.usable.find(entry => entry.id === recipe.id)
+      if (!now || (now.module ?? '') !== (recipe.module ?? ''))
+        return { problems: [`The recipe "${recipe.name}" changed its code or turned off after this reply began. Its cards come with the next message.`], advice: [], actions: [] }
+      const script = await recipeScriptOf(now)
+      return readCardNow(script, card, data, state, storedFor(script, stored))
     }
     /**
      * The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards.
@@ -1534,7 +1537,10 @@ export const useChatStore = defineStore('chat', () => {
       [DRAW_CARD_TOOL_NAME]: drawCardContent,
       [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent,
       // A part of a recipe records the ledger of this device, which runs it. Another device that sync brings it to shows it.
-      [SHOW_PART_TOOL_NAME]: { ...showPartContent, contentOf: (args, result) => showPartContent.contentOf(args, result).map(part => part.type === 'part' && cardRuntime.runnerId ? { ...part, runner: cardRuntime.runnerId } : part) },
+      [SHOW_PART_TOOL_NAME]: { ...showPartContent, contentOf: (args, result) => showPartContent.contentOf(args, result).map((part) => {
+        const runner = cardRuntime.partRunner()
+        return part.type === 'part' && runner ? { ...part, runner } : part
+      }) },
       [LIST_TIMERS_TOOL_NAME]: listTimersContent,
     },
     createId: nanoid,

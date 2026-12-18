@@ -35,6 +35,8 @@ export class CardTimerOwner {
   participants = new Set<string>()
   /** The actions that wait until a context holds `card-timers`. */
   private readonly waiting: Array<() => void> = []
+  /** The actions that wait for the next coordination, or for the end of this owner. */
+  private readonly waitingChange: Array<() => void> = []
   private releaseTimerRole: (() => void) | undefined
   private releaseLeaderRole: (() => void) | undefined
   private readonly stops: Array<() => void> = []
@@ -45,11 +47,6 @@ export class CardTimerOwner {
     this.stops.push(synced.onCoordinationChange(coordination => this.follow(coordination)))
   }
 
-  /** The id of this context in the coordination. */
-  get id() {
-    return this.synced.participantId
-  }
-
   /**
    * Resolves when a context runs the cards. The role moves between two contexts in two steps, and none holds it while a
    * leader is elected, so an action of the cards waits for the next holder.
@@ -58,7 +55,13 @@ export class CardTimerOwner {
     return this.owning || this.cardsRun ? Promise.resolve() : new Promise<void>(resolve => this.waiting.push(resolve))
   }
 
+  /** Resolves at the next coordination that this context reads, or when the owner ends. */
+  nextChange() {
+    return new Promise<void>(resolve => this.waitingChange.push(resolve))
+  }
+
   dispose() {
+    this.waitingChange.splice(0).forEach(resolve => resolve())
     this.stops.splice(0).forEach(stop => stop())
     this.releaseTimerRole?.()
     this.releaseLeaderRole?.()
@@ -81,6 +84,9 @@ export class CardTimerOwner {
     if (this.cardsRun)
       this.waiting.splice(0).forEach(resolve => resolve())
     const owns = ownsTimers(coordination, self)
+    // The waiters read the new state of this owner, so they run after the events of this coordination.
+    const changed = this.waitingChange.splice(0)
+    queueMicrotask(() => changed.forEach(resolve => resolve()))
     if (owns === this.owning) {
       if (owns)
         this.events.change()
