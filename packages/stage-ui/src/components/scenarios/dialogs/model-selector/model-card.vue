@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
 })
 
 const displayModelStore = useDisplayModelsStore()
-const { syncStatuses, syncErrors, uploadProgress } = storeToRefs(displayModelStore)
+const { syncStatuses, syncErrors, uploadProgress, downloadProgress } = storeToRefs(displayModelStore)
 const { t } = useI18n()
 
 // The card store removes the references to a deleted model. A model that the account
@@ -196,6 +196,9 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           <div v-if="syncStatuses[model.id] === 'uploading' && uploadProgress[model.id] !== undefined">
             {{ t('settings.model-select.select-model.sync.upload-progress', { percent: uploadProgress[model.id] }) }}
           </div>
+          <div v-else-if="syncStatuses[model.id] === 'downloading' && downloadProgress[model.id] !== undefined">
+            {{ t('settings.model-select.select-model.sync.download-progress', { percent: downloadProgress[model.id] }) }}
+          </div>
           <div v-else>
             {{ t(`settings.model-select.select-model.sync.status.${syncStatuses[model.id]}`) }}
           </div>
@@ -208,6 +211,16 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           aria-valuemax="100"
           :aria-valuenow="uploadProgress[model.id]"
           :aria-label="t('settings.model-select.select-model.sync.status.uploading')"
+          class="mt-1"
+        />
+        <Progress
+          v-if="syncStatuses[model.id] === 'downloading' && downloadProgress[model.id] !== undefined"
+          :progress="downloadProgress[model.id]"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="downloadProgress[model.id]"
+          :aria-label="t('settings.model-select.select-model.sync.status.downloading')"
           class="mt-1"
         />
         <div v-if="syncErrors[model.id]" text="xs red-500" class="line-clamp-2">

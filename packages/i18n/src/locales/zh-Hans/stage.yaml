@@ -638,6 +638,8 @@ avatar-model-missing:
   unavailable-title: 这台设备上没有这个模型
   description: 选择一个模型，让 {name} 出现在舞台上。
   select: 选择模型
+  downloading-title: '正在下载 {name} 的模型'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} 无法渲染这个模型'
   description: 模型已经选中，但舞台无法显示它。

@@ -30,6 +30,7 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import NoCharacterState from '../scenarios/characters/no-character-state.vue'
+import StageAvatarModelDownload from './stage-avatar-model-download.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
@@ -46,6 +47,7 @@ import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
 import { useChatStore } from '../../stores/chat'
 import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
+import { useDisplayModelsStore } from '../../stores/display-models'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 import { useSpeechStore } from '../../stores/modules/speech'
@@ -245,9 +247,16 @@ function resetAssistantSpeechSurface(source: string) {
 
 const { activeCardId: selectedCharacterId, activeCard, selectedAvatarModel, ready: cardsReady } = storeToRefs(useAiriCardStore())
 const { stageModelUnavailable } = storeToRefs(useSettingsStageModel())
+const { syncStatuses: displayModelSyncStatuses, downloadProgress: displayModelDownloadProgress } = storeToRefs(useDisplayModelsStore())
+/** The model of the card comes from the account, and its file downloads now. */
+const stageModelDownloading = computed(() => !!stageModelSelected.value && displayModelSyncStatuses.value[stageModelSelected.value] === 'downloading')
 // Before the card store is ready, no card owns the Stage yet, so an empty Stage is not a missing model.
 // `missing`: the card has no model. `unavailable`: this device cannot load the model of the card.
+/** The model of the active card downloads from the account. It shows before the renderer knows the model. */
+const showStageModelDownload = computed(() => cardsReady.value && !!activeCard.value && !!selectedAvatarModel.value && stageModelDownloading.value)
 const avatarModelPrompt = computed<'missing' | 'unavailable' | undefined>(() => {
+  if (showStageModelDownload.value)
+    return undefined
   if (!cardsReady.value || stageModelRenderer.value !== 'disabled' || stageRenderError.value)
     return undefined
   // A device without characters shows how to create one, not a missing model.
@@ -873,6 +882,19 @@ defineExpose({
           @manage="emit('manageCharacters')"
         />
       </div>
+      <!-- A temporary part: it fades in over the Stage and fades out as the model loads under it. -->
+      <Transition
+        enter-active-class="transition-[opacity,transform] duration-250 ease-out motion-reduce:transition-none"
+        enter-from-class="opacity-0 scale-96"
+        leave-active-class="transition-opacity duration-250 ease-linear motion-reduce:transition-none"
+        leave-to-class="opacity-0"
+      >
+        <StageAvatarModelDownload
+          v-if="showStageModelDownload"
+          :name="activeCard?.name ?? ''"
+          :progress="displayModelDownloadProgress[stageModelSelected]"
+        />
+      </Transition>
       <StageAvatarModelMissing
         v-if="avatarModelPrompt"
         :reason="avatarModelPrompt"
