@@ -451,10 +451,18 @@ describe('chat session synchronization', () => {
     await store.initialize()
 
     const root = await store.ensureBoundSession('discord:channel:a')
+    store.appendSessionMessage(root, { id: 'question', role: 'user', content: 'hello' })
+    store.appendSessionMessage(root, { id: 'answer', role: 'user', content: 'and you?', replyToMessageId: 'question' })
     const fork = await store.forkSession({ fromSessionId: root, hidden: true })
 
     expect(store.sessionMetas[fork]?.bindings).toEqual(['discord:channel:a'])
     expect(await store.ensureBoundSession('discord:channel:a')).toBe(root)
+    // The account sync stores a message id in one chat, so a branch copies the messages with new ids.
+    const rootIds = store.getSessionMessages(root).map(message => message.id)
+    const forkIds = store.getSessionMessages(fork).map(message => message.id)
+    expect(forkIds).toHaveLength(2)
+    expect(forkIds.filter(id => rootIds.includes(id))).toEqual([])
+    expect(store.getSessionMessages(fork)[1]?.replyToMessageId).toBe(forkIds[0])
     // The persisted meta must be a plain copy. IndexedDB refuses to clone a Vue proxy, and the repository mock never clones.
     const persisted = vi.mocked(chatSessionsRepo.saveSession).mock.lastCall?.[1]
     expect(() => structuredClone(persisted)).not.toThrow()

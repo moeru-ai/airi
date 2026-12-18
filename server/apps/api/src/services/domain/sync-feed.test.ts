@@ -57,7 +57,8 @@ describe('sync feed', () => {
     await chats.batchWriteChats('owner', [{ id: 'a', deleted: true, messages: [] }, { id: 'b', messages: [{ id: 'b-1', deleted: true }] }])
 
     const { changes } = await feed.readChanges('owner', { since: cursor })
-    expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true]])
+    // The deleted message of b brings its chat, which stays.
+    expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true], ['b', false]])
     expect(changes.messages.map(message => [message.id, message.content, message.deletedAt !== null])).toEqual([['b-1', '', true]])
   })
 
@@ -76,6 +77,27 @@ describe('sync feed', () => {
     expect(onlyChats.changes.messages).toEqual([])
     expect(onlyChats.changes.chats).toHaveLength(1)
     expect(onlyChats).toMatchObject({ cursor: 6, hasMore: false })
+  })
+
+  it('returns the chat of each message on the page of the message, also when a rename moved the chat row later', async () => {
+    const chats = createChatService(db)
+    const feed = createSyncFeedService(db, chats)
+    await chats.batchWriteChats('owner', [chatOf('a', 5)])
+    // The rename gives the chat row the highest number, after its five messages.
+    await chats.batchWriteChats('owner', [{ id: 'a', title: 'Renamed', messages: [] }])
+
+    // A new device reads from zero in small pages.
+    const first = await feed.readChanges('owner', { since: 0, limit: 2 })
+    expect(first.changes.messages.map(message => message.id)).toEqual(['a-1', 'a-2'])
+    expect(first.changes.chats.map(chat => [chat.id, chat.title])).toEqual([['a', 'Renamed']])
+
+    const pages = [first]
+    while (pages.at(-1)!.hasMore)
+      pages.push(await feed.readChanges('owner', { since: pages.at(-1)!.cursor, limit: 2 }))
+    expect(pages.flatMap(page => page.changes.messages.map(message => message.id))).toEqual(['a-1', 'a-2', 'a-3', 'a-4', 'a-5'])
+    // Each page holds the chat once.
+    for (const page of pages)
+      expect(page.changes.chats.length).toBeLessThanOrEqual(1)
   })
 
   it('stops a page near the size limit and continues on the next page', async () => {
