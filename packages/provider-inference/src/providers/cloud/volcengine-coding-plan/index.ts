@@ -1,14 +1,17 @@
+import { listModelCatalog } from '../../../model-catalog'
 import { createArkChatProviderDefinition } from '../ark-shared'
 
-export const providerVolcengineCodingPlan = createArkChatProviderDefinition({
+const modelPrefix = 'volcengine-coding-plan/'
+const defaultBaseUrl = 'https://ark.cn-beijing.volces.com/api/coding/v3'
+const codingPlan = createArkChatProviderDefinition({
   id: 'volcengine-coding-plan',
   order: 7,
   name: 'Volcengine Coding Plan',
   nameKey: 'settings.pages.providers.provider.volcengine-coding-plan.title',
   description: 'Volcengine Coding Plan',
   descriptionKey: 'settings.pages.providers.provider.volcengine-coding-plan.description',
-  modelPrefix: 'volcengine-coding-plan/',
-  defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3',
+  modelPrefix,
+  defaultBaseUrl,
   icon: 'i-lobe-icons:volcengine',
   iconColor: 'i-lobe-icons:volcengine',
   models: [
@@ -37,3 +40,37 @@ export const providerVolcengineCodingPlan = createArkChatProviderDefinition({
     },
   ],
 })
+
+// Validation uses the built-in list. Only the model picker needs a live catalog.
+export const providerVolcengineCodingPlan: typeof codingPlan = {
+  ...codingPlan,
+  extraMethods: {
+    ...codingPlan.extraMethods,
+    async listModelCatalog(config, provider, context) {
+      const models = await codingPlan.extraMethods!.listModels!(config, provider, context)
+      const apiKey = config.apiKey?.trim()
+      if (!apiKey)
+        return { models }
+
+      const remote = await listModelCatalog(
+        { apiKey, baseURL: config.baseUrl || defaultBaseUrl, abortSignal: AbortSignal.timeout(5000) },
+        { models: [], providerId: codingPlan.id, baseURL: defaultBaseUrl },
+      ).catch(() => undefined)
+      if (!remote)
+        return { models }
+
+      // Keep curated descriptions, context lengths and deprecation flags for known IDs.
+      const known = new Set(models.map(model => model.id))
+      for (const model of remote.models) {
+        const raw = model.id.trim()
+        const name = raw.startsWith(modelPrefix) ? raw.slice(modelPrefix.length).trim() : raw
+        const id = modelPrefix + name
+        if (!name || known.has(id))
+          continue
+        known.add(id)
+        models.push({ ...model, id, name: model.name === model.id ? name : model.name })
+      }
+      return { models }
+    },
+  },
+}
