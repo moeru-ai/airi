@@ -102,10 +102,14 @@ describe('providerService', () => {
     await db.insert(schema.accountSettingFields).values({ ownerId: owner, documentId: 'providers', key: providerConnectionFieldKey('old-written'), value: { id: 'old-written', definitionId: 'openai', config: { apiKey: 'sk-new' } }, revision: 1 })
 
     const first = await service.listAll(owner)
-    expect(first.map(row => [row.instanceId, row.config])).toEqual([
-      ['old-live', { apiKey: 'sk-live' }],
-      ['old-written', { apiKey: 'sk-new' }],
+    expect(first.map(row => [row.instanceId, row.config, row.deletedAt !== null])).toEqual([
+      // The deletion moves without its key, so older clients still read it as a deletion.
+      ['old-deleted', {}, true],
+      ['old-live', { apiKey: 'sk-live' }, false],
+      ['old-written', { apiKey: 'sk-new' }, false],
     ])
+    const stored = await db.select().from(schema.accountSettingFields).where(eq(schema.accountSettingFields.ownerId, owner))
+    expect(JSON.stringify(stored)).not.toContain('sk-gone')
 
     const marked = await db.select().from(schema.userProviderConfigs).where(eq(schema.userProviderConfigs.ownerId, owner))
     expect(marked.every(row => row.migratedAt !== null)).toBe(true)

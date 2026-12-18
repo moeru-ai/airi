@@ -1,5 +1,6 @@
 import type { Database } from '../../libs/db'
 import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
+import type { Transaction } from './account-changes'
 import type { FieldSyncStore, PushedField } from './field-sync'
 
 import { useLogger } from '@guiiai/logg'
@@ -60,6 +61,35 @@ function openConfig(envelopeCrypto: EnvelopeCrypto, ownerId: string, row: schema
   }
 }
 
+/**
+ * Records the deletion of a connection that the document does not have: a field without config, removed in the same
+ * transaction. The document keeps the removal row and no key. A connection that a device wrote meanwhile stays.
+ *
+ * @returns The publish of the writes, or `undefined` when nothing changed.
+ */
+async function moveDeletion(tx: Transaction, settings: FieldSyncStore, ownerId: string, id: string, definitionId: string) {
+  const placeholder = v.safeParse(ProviderConnectionSchema, { id, definitionId, config: {} })
+  if (!placeholder.success)
+    return undefined
+  try {
+    return await tx.transaction(async (inner) => {
+      const written = await settings.pushInTransaction(inner, ownerId, providerConnectionsSetting.documentId, [connectionField(placeholder.output, 0)])
+      if (written.conflicts.length > 0)
+        return undefined
+      const revision = written.document.fields.find(field => field.key === providerConnectionFieldKey(id))?.revision ?? 0
+      const removed = await settings.pushInTransaction(inner, ownerId, providerConnectionsSetting.documentId, [{ key: providerConnectionFieldKey(id), baseRevision: revision, removed: true, secret: true }])
+      return () => {
+        written.publish()
+        removed.publish()
+      }
+    })
+  }
+  catch (error) {
+    logger.withFields({ ownerId, id, error: errorMessageFrom(error) }).warn('A provider deletion did not move into the settings')
+    return undefined
+  }
+}
+
 /** The secret field of one connection. */
 function connectionField(connection: v.InferOutput<typeof ProviderConnectionSchema>, baseRevision: number): PushedField {
   return { key: providerConnectionFieldKey(connection.id), baseRevision, value: connection, secret: true }
@@ -69,8 +99,8 @@ function connectionField(connection: v.InferOutput<typeof ProviderConnectionSche
  * Moves the provider connections of an account from `user_provider_configs` into the `providers` setting document.
  *
  * Each row moves once: the move marks it with `migrated_at` in the same transaction. A connection that the document
- * already has stays as it is, because a device wrote it after the row. A deleted row moves nothing. The rows stay
- * unchanged otherwise, so a rollback to the old routes still finds them.
+ * already has stays as it is, because a device wrote it after the row. A deleted row moves as a removal, without its
+ * key. The rows stay unchanged otherwise, so a rollback to the old routes still finds them.
  *
  * The settings store calls it before each request of the account, so it must cost one indexed read when nothing waits.
  */
@@ -96,11 +126,16 @@ export async function migrateProviderConfigs(db: Database, envelopeCrypto: Envel
     let moved = 0
     let kept = 0
     for (const row of rows) {
-      if (row.deletedAt)
-        continue
       const id = v.safeParse(SettingFieldKeyPartSchema, row.instanceId)
       if (!id.success) {
         unreadable.push(row.id)
+        continue
+      }
+      if (row.deletedAt) {
+        // A deletion moves as a removal row, so the provider routes keep listing it for older clients.
+        const removed = await moveDeletion(tx, settings, ownerId, id.output, row.definitionId)
+        if (removed)
+          publishes.push(removed)
         continue
       }
       const config = openConfig(envelopeCrypto, ownerId, row)
