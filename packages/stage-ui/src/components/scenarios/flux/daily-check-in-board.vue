@@ -25,6 +25,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { currentUtcMonth } from '../../../utils/checkin-calendar'
+import { resolveStreakBonusHint } from './daily-check-in-streak-hint'
 
 export interface DailyCheckInFeedback {
   tone: 'success' | 'warning' | 'danger'
@@ -115,25 +116,14 @@ const summaryMeta = computed(() => {
 })
 
 const streakBonusHint = computed(() => {
-  const cal = props.calendar
-  if (!cal || cal.streakBonusFlux <= 0)
+  const hint = resolveStreakBonusHint(props.calendar)
+  if (!hint)
     return ''
-  const bonus = numberFormat.value.format(cal.streakBonusFlux)
-  const next = numberFormat.value.format(cal.nextRewardFlux || cal.rewardFlux)
-  if (cal.maxRewardFlux > 0) {
-    const max = numberFormat.value.format(cal.maxRewardFlux)
-    if (cal.claimedToday && cal.rewardFlux >= cal.maxRewardFlux) {
-      return t('settings.pages.flux.checkIn.streakBonusMaxed', { max })
-    }
-    if (cal.claimedToday) {
-      return t('settings.pages.flux.checkIn.streakBonusTomorrowCapped', { next, bonus, max })
-    }
-    return t('settings.pages.flux.checkIn.streakBonusRuleCapped', { bonus, max, next })
-  }
-  if (cal.claimedToday) {
-    return t('settings.pages.flux.checkIn.streakBonusTomorrow', { next, bonus })
-  }
-  return t('settings.pages.flux.checkIn.streakBonusRule', { bonus, next })
+  return t(`settings.pages.flux.checkIn.${hint.key}`, {
+    bonus: numberFormat.value.format(hint.bonus),
+    next: numberFormat.value.format(hint.next),
+    max: numberFormat.value.format(hint.max),
+  })
 })
 
 function formatPlaceholderMonth(value: DateValue): string {
