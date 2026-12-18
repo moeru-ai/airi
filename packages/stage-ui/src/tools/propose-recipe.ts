@@ -44,7 +44,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '## The manual',
   '',
   '`instructions` is the manual of the recipe. The owner reads it on the recipes page, and you read it when you use the recipe, in a chat that never saw this one. You never read the module then. The host adds what it reads from the code of the cards: their example data, their actions, the tools of the module, and whether the cards keep a storage. So the manual says what things mean and what you do, in plain sentences that the owner understands at a glance.',
-  '- Write it in the language of the owner. Group it by when each part applies, for example how it starts, what you do, what you avoid, and how it ends. Use short lines and lists, not one long paragraph.',
+  '- Write it as plain text, in the language of the owner. The recipes page and the chat show it as it is. Group it by when each part applies, for example how it starts, what you do, what you avoid, and how it ends. Start each group with a short line that ends with a colon, for example "How it starts:". Under it, write short lines, or a list with `-` or numbers. Do not use `#`, `**`, or tables.',
   '- Put in every choice of the owner from this chat: names, levels, amounts, the time zone, the tone.',
   '- Each rule, condition, number, example, exception, and check that changes what you do goes in. Leave out what any model knows, such as the common rules of chess, and what the card shows the owner.',
   '- A mode says how it starts, how it ends, and that it holds in every reply until then.',
@@ -139,8 +139,9 @@ const PROPOSE_RECIPE_DESCRIPTION = [
 ].join('\n')
 
 /**
- * The part of the system prompt that says when to propose a recipe with cards. The description of a tool is read only
- * when the model already plans to call it, so without this part the model keeps a game or a score in text.
+ * The part of the system prompt that says when to propose a recipe. The description of a tool is read only when the
+ * model already plans to call it. Without this part, the model keeps a game or a score in text, and it installs an
+ * ability that the owner gives, such as a prompt for another app, with files and commands.
  * Only a run that offers the propose tool gets it.
  */
 export function composeRecipeProposalPrompt() {
@@ -148,6 +149,8 @@ export function composeRecipeProposalPrompt() {
     '',
     '',
     `When the owner wants something to play or work with now whose state changes while it is used, such as a game, a score, a timer, or a shape to drag and try, and no recipe of yours fits, propose a recipe with cards through ${PROPOSE_RECIPE_TOOL_NAME}. Its card shows in the chat at once. Do not keep that state in text, and do not build a page or run a command for it.`,
+    '',
+    `If the owner wants you to keep an ability or a way of working for later, propose a recipe through ${PROPOSE_RECIPE_TOOL_NAME}. The owner can ask in any words, such as add, install, or learn. The request can be a few words or a long text. A prompt written for another assistant or app is for you too. Only a request that names that app as the target is for that app. Recipes are the only place where you keep abilities. Do not save them as files or install them with commands.`,
   ].join('\n')
 }
 
@@ -181,7 +184,7 @@ const proposeRecipeParameters = strictObject({
   description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it. You read it every turn to decide whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
   instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision.'))),
-  keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: commands that start the recipe. The owner types one at the start of a message, and the composer completes it. Each one is `/` and a short word in the language of the owner, with letters, numbers, `-`, or `_`, for example `/gomoku`. Give one for each different purpose of the recipe, for example `/workout` and `/lose-weight` for one fitness card. Never add another one for the same purpose, such as `/play-gomoku` next to `/gomoku`, a synonym, or a translation. Null when none.'))),
+  keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: the words that the owner types after `/` at the start of a message to start the recipe. The composer completes them, and the host adds the `/`. Each one is short and in the language of the owner, with letters or numbers, and `-` or `_` between its parts, for example `gomoku`. Give one for each different purpose of the recipe, for example `workout` and `lose-weight` for one fitness card. Never add another one for the same purpose, such as `play-gomoku` next to `gomoku`, a synonym, or a translation. When the owner names a code word, use it as it is. Null when none.'))),
   question: nullable(pipe(string(), maxLength(400), description('For decision: the question about the latest message. Null for instructions.'))),
   answerType: nullable(pipe(picklist(['noul', 'choice']), description('For decision: noul is yes or no with exactly two answers, yes first. choice picks one answer. Null for instructions.'))),
   answers: nullable(pipe(array(answerSchema), description('For decision: the possible answers and their actions. Null for instructions.'))),
