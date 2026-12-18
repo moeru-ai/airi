@@ -5,6 +5,7 @@ import type { TraceSpan } from '@proj-airi/trace-kit'
 import type { Message } from '@xsai/shared-chat'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
+import type { RecipeManual } from '../tools/recipe-reference'
 import type { ChatHistoryItem, ChatToolReference } from '../types/chat'
 import type { ChatSessionTaskStatus, StoredVoiceInterruption } from '../types/chat-session'
 import type { DeleteChatMessagePayload } from './chat/session-store'
@@ -14,7 +15,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipesOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -59,7 +60,7 @@ import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { composeRecipeProposalPrompt, createProposeRecipeTool, dropUnheldProposals, releaseProposals } from '../tools/propose-recipe'
-import { recipeReferenceOf } from '../tools/recipe-reference'
+import { recipeManualOf } from '../tools/recipe-reference'
 import { createRecipeTools } from '../tools/recipe-tools'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
@@ -142,6 +143,11 @@ export interface ChatSendPayload {
   topP?: number
   /** The text comes from a card that the owner pressed, not from the owner. See `sentByCard` of a stored message. */
   sentByCard?: { source: string, recipeId: string }
+  /**
+   * The recipe that the owner picked in the `/` menu for the code word at the start of `text`. The host starts it while
+   * that code word is still one of its own (see `commandRecipesOf`).
+   */
+  recipeId?: string
 }
 
 /** What starts a background recipe: the conversation that gets its result, its task, and the card that started it, if one did. */
@@ -604,8 +610,11 @@ export const useChatStore = defineStore('chat', () => {
     return card ? `The card ${card.source} sent this when the owner pressed it: ${text}` : `The owner said: ${text}`
   }
 
-  /** Runs one task: its own send without voice, then its status and a notice to the parent conversation. */
-  async function runBackgroundTask(recipe: Recipe, sessionId: string, request: BackgroundTaskRequest & { tools: ChatToolReference[] }) {
+  /**
+   * Runs one task: its own send without voice, then its status and a notice to the parent conversation. The task message
+   * carries the manual of the recipe, so the manual stays in the context of the task only.
+   */
+  async function runBackgroundTask(recipe: Recipe, sessionId: string, request: BackgroundTaskRequest & { tools: ChatToolReference[], manual: RecipeManual }) {
     // A task that a card started reports with that card, so the turn of its result keeps the approval of a card turn.
     const notify = (ok: boolean, text: string) => notifyConversation(request.parentSessionId, {
       source: backgroundTaskSource(recipe.name),
@@ -617,7 +626,7 @@ export const useChatStore = defineStore('chat', () => {
       // A stop can land while the status write settles. The send registers in the same step as this check, so any later stop aborts it.
       if (chatSession.sessionMetas[sessionId]?.task?.status !== 'running')
         return
-      await startSend({ sessionId, text: request.task, tools: request.tools }, false, { background: true }).done
+      await startSend({ sessionId, text: request.task, tools: request.tools }, false, { background: true, invoked: [{ kind: 'steps', recipeId: recipe.id, name: recipe.name, ...request.manual }] }).done
       const reply = chatSession.getSessionMessagesIfLoaded(sessionId)?.findLast(message => message.role === 'assistant')
       const text = reply ? extractMessageText(reply).trim() : ''
       // A run with nothing to say, for example because its steps told it to stop, ends without a notice.
@@ -642,6 +651,8 @@ export const useChatStore = defineStore('chat', () => {
     if (!request.task.trim())
       return { status: 'refused', reason: 'A background recipe needs a task.' }
     const tools = recipeRunTools()
+    // The session of the task registers the tools of its own recipe only (see `withRunTools`).
+    const manual = await manualOf(recipe, [recipe])
     let sessionId: string
     try {
       sessionId = await chatSession.createSession(personaOf(request.parentSessionId), {
@@ -656,12 +667,12 @@ export const useChatStore = defineStore('chat', () => {
     catch (error) {
       return { status: 'refused', reason: errorMessageFrom(error) ?? 'The recipe space could not open' }
     }
-    runInBackground(recipe, sessionId, { ...request, tools })
+    runInBackground(recipe, sessionId, { ...request, tools, manual })
     return { status: 'started' }
   }
 
   /** Each task runs in its own session, so tasks run at the same time and never wait for each other. */
-  function runInBackground(recipe: Recipe, sessionId: string, request: BackgroundTaskRequest & { tools: ChatToolReference[] }) {
+  function runInBackground(recipe: Recipe, sessionId: string, request: BackgroundTaskRequest & { tools: ChatToolReference[], manual: RecipeManual }) {
     void runBackgroundTask(recipe, sessionId, request).catch((error: unknown) => {
       console.warn('[chat] Background task failed:', errorMessageFrom(error))
     })
@@ -730,29 +741,56 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * The recipe whose code word the owner's message starts with, after `/`. Only the owner's own conversation starts one,
-   * and a notice never does.
+   * Whether the owner can start a recipe with a code word in a session: the owner's own conversation, outside a task
+   * working set, which takes only its explicit input. The `/` menu of the composer and the send read this one rule.
    */
-  function commandRecipesFor(payload: ChatSendPayload, extra: HostSendOptions): Recipe[] {
-    if (!isOwnerSend(payload, extra))
-      return []
-    const recipe = commandRecipeOf(recipes.usable.filter(recipe => recipe.instructions.trim() || recipe.decision), payload.text)
-    return recipe ? [recipe] : []
+  function startsRecipesByCommand(sessionId: string) {
+    return isOwnerSession(sessionId) && !isTaskSession(sessionId) && !taskContext.isEnabled(sessionId)
   }
 
   /**
-   * The decision recipes that a send can judge: every usable one. The owner starts one with a code word, the character
-   * loads one with the recipe tool, and an answer can lead to another.
-   * A notice or a task never answers the owner, so it never judges anything.
+   * The recipe that the owner's message starts with a code word, after `/`. A notice never starts one. When the owner
+   * picked a recipe in the `/` menu, `recipeId` names it, and it starts while the code word is still one of its own.
+   * Without a pick, a code word that several recipes share starts none, so list order never picks for the owner.
    */
-  function decisionsFor(payload: ChatSendPayload, extra: HostSendOptions) {
-    return isOwnerSend(payload, extra) ? recipes.usable.filter(recipe => recipe.decision) : []
+  function commandRecipesFor(payload: ChatSendPayload, extra: HostSendOptions): Recipe[] {
+    if (extra.notice || !startsRecipesByCommand(payload.sessionId))
+      return []
+    const matched = commandRecipesOf(recipes.startable, payload.text)
+    const picked = payload.recipeId ? matched.find(recipe => recipe.id === payload.recipeId) : undefined
+    if (picked)
+      return [picked]
+    return matched.length === 1 ? matched : []
+  }
+
+  /**
+   * The recipes that a turn can start and judge, read when a tool lists or calls them. Only the owner's own conversation
+   * starts recipes, and a task's own session runs its recipe only. A notice answers no message of the owner, so it
+   * judges no question and starts only recipes with steps. The recipe list of the turn, its recipe tool, and its
+   * judgment tool read this one scope.
+   */
+  function recipeScopeFor(payload: ChatSendPayload, extra: HostSendOptions) {
+    if (!isOwnerSession(payload.sessionId) || isTaskSession(payload.sessionId))
+      return undefined
+    const judges = isOwnerSend(payload, extra)
+    return {
+      startable: () => judges ? recipes.startable : recipes.startable.filter(recipe => !recipe.decision),
+      decisions: () => judges ? recipes.startable.filter(recipe => recipe.decision) : [],
+    }
+  }
+
+  /**
+   * The manual of a recipe for a run whose recipe tools come from `registered` (see `recipeManualOf`). The owner's own
+   * conversation registers the tools of every usable recipe, and a task's own session those of its recipe.
+   */
+  function manualOf(recipe: Recipe, registered: readonly Recipe[]) {
+    return recipeManualOf(recipe, registered, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))
   }
 
   /**
    * What each invoked recipe gives the owner's message. It is stored with the message, so later replies keep it.
-   * A recipe gives its manual and what the host reads from the code of its cards (see `recipeReferenceOf`).
-   * A background recipe keeps its steps in its own space, so the message only says that it runs.
+   * A recipe gives its manual (see `recipeManualOf`).
+   * A background recipe keeps its manual in its own space, so the message only says that it runs.
    * A decision gives only its question and answers. The judgment tool feeds what follows the answer.
    */
   async function invocationsFor(invoked: readonly Recipe[]): Promise<ChatInvokedRecipe[] | undefined> {
@@ -761,11 +799,10 @@ export const useChatStore = defineStore('chat', () => {
     return Promise.all(invoked.map(async (recipe): Promise<ChatInvokedRecipe> => {
       if (recipe.decision)
         // The stored message keeps its own copy of the question. A reactive recipe would also fail `structuredClone`.
-        return { kind: 'decision', name: recipe.name, instructions: judgmentSkillText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
+        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: judgmentSkillText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
       if (isBackgroundRecipe(recipe))
-        return { kind: 'background', name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
-      const reference = await recipeReferenceOf(recipe, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))
-      return { kind: 'steps', name: recipe.name, instructions: recipe.instructions.trim(), ...(reference ? { reference } : {}) }
+        return { kind: 'background', recipeId: recipe.id, name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
+      return { kind: 'steps', recipeId: recipe.id, name: recipe.name, ...await manualOf(recipe, recipes.usable) }
     }))
   }
 
@@ -836,7 +873,7 @@ export const useChatStore = defineStore('chat', () => {
       const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
       return async () => [...await sourceTools(), ...await recipeTools(recipes.usable.filter(recipe => recipe.id === recipeId), recipeId)]
     }
-    // Only the owner's private conversations start or save recipes. Each recipe runs in its own space.
+    // Only the owner's private conversations save recipes. The tools of each turn start them (see `recipeScopeFor`).
     const ownerOnly = isOwnerSession(sessionId)
     return async () => [
       ...await sourceTools(),
@@ -844,14 +881,6 @@ export const useChatStore = defineStore('chat', () => {
       // settings do not turn it off.
       ...(ownerOnly && memory.enabled
         ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
-        : []),
-      ...(ownerOnly
-        ? await createUseRecipeTool({
-            recipes: () => recipes.recipes,
-            start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task, sentByCard: cardOfTurn(sessionId, turnId) }),
-            reference: recipe => recipeReferenceOf(recipe, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID)),
-            startedByMessage: recipe => commandStarts.get(JSON.stringify([sessionId, turnId]))?.get(recipe.id) ?? false,
-          })
         : []),
       // Every proposal waits for the owner's approval.
       ...(ownerOnly
@@ -1957,7 +1986,7 @@ export const useChatStore = defineStore('chat', () => {
       assertTaskInputSupported({ input: payload.input, ...extra })
       await assertTaskMediaInput(payload.attachments, { sessionId: payload.sessionId, audioTranscriptPending: payload.audioTranscriptPending, signal })
     }
-    const decisions = scoped ? [] : decisionsFor(payload, extra)
+    const recipeScope = scoped ? undefined : recipeScopeFor(payload, extra)
 
     signal.throwIfAborted()
 
@@ -2072,18 +2101,27 @@ export const useChatStore = defineStore('chat', () => {
       stickers,
       tools: async () => {
         const references = scoped ? payload.tools ?? [] : collectToolReferences(payload.sessionId, payload.tools)
+        const decisions = recipeScope?.decisions() ?? []
+        // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
+        const card = () => cardOfTurn(payload.sessionId, payload.messageId)
         return [
           ...llmToolsStore.getToolsByNames(...references.map(tool => tool.name)),
           ...scoped ? [] : [await createWakeWordTool({ characterId, setWords: wakeWords.setWords })],
+          ...(recipeScope
+            ? await createUseRecipeTool({
+                startable: recipeScope.startable,
+                recipes: () => recipes.recipes,
+                start: (recipe, task) => startRecipe(recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }),
+                load: recipe => manualOf(recipe, recipes.usable),
+                startedByMessage: recipe => commandStarts.get(JSON.stringify([payload.sessionId, payload.messageId]))?.get(recipe.id) ?? false,
+              })
+            : []),
           ...(decisions.length
             ? await createJudgeRecipeTool({
                 decisions,
                 recipes: recipes.usable,
-                start: (recipe) => {
-                  // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
-                  const card = cardOfTurn(payload.sessionId, payload.messageId)
-                  return startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
-                },
+                start: recipe => startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }),
+                load: recipe => manualOf(recipe, recipes.usable),
               })
             : []),
         ]
@@ -2245,10 +2283,13 @@ export const useChatStore = defineStore('chat', () => {
       if (generation !== chatSession.getSessionGeneration(sessionId))
         throw new DOMException('Chat session changed during retry', 'AbortError')
       // A retried notice stays a notice, and a message that a card wrote keeps its card, so neither becomes owner speech.
+      // A retry starts the recipe that the message invoked, also when its code word belongs to more recipes now.
+      const invokedId = sourceMessage?.role === 'user' ? invocationsOf(sourceMessage).find(entry => entry.recipeId)?.recipeId : undefined
       request = startSend({
         sessionId,
         messageId,
         ...retryContent,
+        ...(invokedId ? { recipeId: invokedId } : {}),
         replyToMessageId: sourceMessage?.replyToMessageId,
         tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
       }, false, {
@@ -2507,6 +2548,7 @@ export const useChatStore = defineStore('chat', () => {
     retry,
     send,
     startRecipe,
+    startsRecipesByCommand,
     stopBackgroundTask,
     dismissBackgroundTask,
     notifyConversation,

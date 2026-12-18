@@ -171,6 +171,31 @@ export function usableRecipes(recipes: readonly Recipe[]) {
   return recipes.filter(recipe => recipe.enabled && recipe.approved)
 }
 
+/**
+ * Whether a conversation can start a recipe: it has a manual with steps, or a question. The composer menu, the code
+ * words of a message, and the recipe tool read this one rule.
+ */
+export function isStartableRecipe(recipe: Pick<Recipe, 'instructions' | 'decision'>) {
+  return recipe.instructions.trim().length > 0 || Boolean(recipe.decision)
+}
+
+/**
+ * The recipe that a tool call names: the one with that id, or else the only one with that name. Names ignore letter case
+ * and outer spaces. A name that two recipes share names none, so a call never reaches a recipe by list order.
+ *
+ * @example
+ * calledRecipeOf([{ id: 'user:a', name: 'Check' }, { id: 'user:b', name: 'check' }], 'Check')
+ * // => undefined
+ */
+export function calledRecipeOf<T extends Pick<Recipe, 'id' | 'name'>>(recipes: readonly T[], key: string): T | undefined {
+  const wanted = key.trim()
+  const byId = recipes.find(recipe => recipe.id === wanted)
+  if (byId)
+    return byId
+  const named = recipes.filter(recipe => recipe.name.trim().toLowerCase() === wanted.toLowerCase())
+  return named.length === 1 ? named[0] : undefined
+}
+
 /** Whether a recipe runs in its own session. */
 export function isBackgroundRecipe(recipe: Recipe) {
   return recipe.background === true
@@ -190,7 +215,10 @@ export function invocationsOf(message: { invoked?: readonly ChatInvokedRecipe[],
 }
 
 /** A character that a code word holds after its slash: a letter or a number of any script, its mark, `-`, or `_`. */
-const CODE_WORD_CHAR = /[\p{L}\p{N}\p{M}_-]/u
+const CODE_WORD_CLASS = String.raw`[\p{L}\p{N}\p{M}_-]`
+const CODE_WORD_CHAR = new RegExp(CODE_WORD_CLASS, 'u')
+/** A `/` at the start of a text and the code word characters after it. The `u` flag reads each code point whole. */
+const LEADING_COMMAND = new RegExp(String.raw`^\/(${CODE_WORD_CLASS}*)`, 'u')
 
 /**
  * A code word in its standard form: `/` and letters, numbers, `-`, or `_`. A word without a slash gets one. Spaces
@@ -210,33 +238,34 @@ export function commandWordOf(word: string): string {
 }
 
 /**
- * The recipe whose code word a message of the owner starts with. A code word later in the message, for example in a
- * pasted text, starts nothing. The code word ends the message, or a character that no code word holds follows it, such
- * as a space or a comma. The longest code word wins, so `/gomoku-pro` reaches its recipe before `/gomoku`. Matching
- * ignores letter case.
+ * The command at the start of a text: the code word characters that follow its `/`, as typed, and the text after them.
+ * The code word ends at the first character that no code word holds, such as a space or a comma, so `/player` holds
+ * `player` and never `play`. The composer menu and the host read this one boundary. A text without a leading `/` gives
+ * `undefined`, and a lone `/` gives an empty word.
  *
  * @example
- * commandRecipeOf([{ keywords: ['五子棋'] }], '/五子棋，来一局')
- * // => { keywords: ['五子棋'] }
+ * commandOf('/五子棋，来一局')
+ * // => { word: '五子棋', rest: '，来一局' }
  */
-export function commandRecipeOf<T extends Pick<Recipe, 'keywords'>>(recipes: readonly T[], text: string): T | undefined {
-  const head = text.trimStart().toLowerCase()
-  if (!head.startsWith('/'))
-    return undefined
-  let found: { recipe: T, length: number } | undefined
-  for (const recipe of recipes) {
-    for (const word of recipe.keywords.map(commandWordOf)) {
-      const command = word.toLowerCase()
-      if (!command || !head.startsWith(command))
-        continue
-      const next = head.slice(command.length)[0]
-      if (next !== undefined && CODE_WORD_CHAR.test(next))
-        continue
-      if (!found || command.length > found.length)
-        found = { recipe, length: command.length }
-    }
-  }
-  return found?.recipe
+export function commandOf(text: string): { word: string, rest: string } | undefined {
+  const match = LEADING_COMMAND.exec(text)
+  return match ? { word: match[1]!, rest: text.slice(match[0].length) } : undefined
+}
+
+/**
+ * The recipes whose code word a message of the owner starts with. A code word later in the message, for example in a
+ * pasted text, starts nothing. Matching ignores letter case. Recipes can share a code word, so the result can hold more
+ * than one, and the caller picks: the composer menu binds one recipe, and the host never picks one by list order.
+ *
+ * @example
+ * commandRecipesOf([{ keywords: ['五子棋'] }], '/五子棋，来一局')
+ * // => [{ keywords: ['五子棋'] }]
+ */
+export function commandRecipesOf<T extends Pick<Recipe, 'keywords'>>(recipes: readonly T[], text: string): T[] {
+  const typed = commandOf(text.trimStart())?.word.toLowerCase()
+  if (!typed)
+    return []
+  return recipes.filter(recipe => recipe.keywords.some(word => commandWordOf(word).toLowerCase() === `/${typed}`))
 }
 
 /** One answer that the character can give: the id that it answers with, the action key, and what the answer means. */

@@ -8,6 +8,7 @@ import ToolCallJudgmentWidget from './tool-call-judgment-widget.vue'
 import ToolCallRecipeWidget from './tool-call-recipe-widget.vue'
 import ToolCallWebSearchWidget from './tool-call-web-search-widget.vue'
 
+import { useRecipesStore } from '../../../../stores/recipes'
 import { HOME_ASSISTANT_TOOL_NAMES } from '../../../../tools/home-assistant'
 import { JUDGE_RECIPE_TOOL_NAME, parseJson as parseRecordedJson, readJudgment } from '../../../../tools/judge-recipe'
 import { readRecipeUse, USE_RECIPE_TOOL_NAME } from '../../../../tools/use-recipe'
@@ -21,6 +22,14 @@ const HomeAssistantEntitySchema = looseObject({ entityId: string(), state: strin
 const HomeAssistantListSchema = pipe(string(), parseJson(), looseObject({ count: number(), total: number(), entities: array(HomeAssistantEntitySchema) }))
 const HomeAssistantStateSchema = pipe(string(), parseJson(), looseObject({ ...HomeAssistantEntitySchema.entries, attributes: record(string(), unknown()) }))
 const HomeAssistantChangedSchema = pipe(string(), parseJson(), looseObject({ changed: array(HomeAssistantEntitySchema) }))
+
+/**
+ * The name of the recipe that a recipe call names. A call names its recipe by id, and its result gives the name. While
+ * the call runs, the recipe list gives the name of that id. A call that gave a name shows it.
+ */
+function recipeNameOf(call: { recipe: string, name: string }) {
+  return call.name || useRecipesStore().recipes.find(recipe => recipe.id === call.recipe)?.name || call.recipe
+}
 
 /** The fields of one device that a device row shows. */
 const ENTITY_SHOWN: ToolResultCoverage = { entityId: true, state: true, name: true }
@@ -74,7 +83,7 @@ export const builtinToolCallWidgets: ChatToolCallWidgetRegistry = {
     // A call without a result still runs. A result that is no outcome is the error text of a call that did not start.
     title: (result, args) => {
       const use = readRecipeUse(args, result)
-      return { key: `stage.chat.recipe.${use.outcome?.status ?? (result === undefined ? 'using' : 'failed')}`, params: { name: use.name } }
+      return { key: `stage.chat.recipe.${use.outcome?.status ?? (result === undefined ? 'using' : 'failed')}`, params: { name: recipeNameOf(use) } }
     },
   }),
   [JUDGE_RECIPE_TOOL_NAME]: defineToolCallWidget(ToolCallJudgmentWidget, (result, args) => {
@@ -86,7 +95,7 @@ export const builtinToolCallWidgets: ChatToolCallWidgetRegistry = {
     // A result that is no outcome is an error text. The row marks it as failed, so the title only names the judgment.
     title: (result, args) => {
       const judgment = readJudgment(args, result)
-      return { key: `stage.chat.judgment.${judgment.outcome?.status ?? (result === undefined ? 'running' : 'judged')}`, params: { name: judgment.name } }
+      return { key: `stage.chat.judgment.${judgment.outcome?.status ?? (result === undefined ? 'running' : 'judged')}`, params: { name: recipeNameOf(judgment) } }
     },
   }),
 }

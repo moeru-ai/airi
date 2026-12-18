@@ -4,6 +4,7 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { errorMessageFrom } from '@moeru/std'
+import { commandOf } from '@proj-airi/core-agent'
 import { nanoid } from 'nanoid'
 import { shallowReadonly, shallowRef, watch } from 'vue'
 
@@ -18,6 +19,15 @@ export interface ChatComposerSubmission<TAttachment> {
   replyToMessageId?: string
   /** User text without reply presentation text. */
   text: string
+  /** The recipe that the owner picked in the `/` menu for the code word at the start of `text`, for `ChatSendPayload.recipeId`. */
+  recipeId?: string
+}
+
+/** A recipe that the owner picked in the `/` menu, and the code word of the draft that it holds. */
+export interface ChatComposerCommand {
+  recipeId: string
+  /** The code word without its slash, as the menu wrote it into the draft. */
+  word: string
 }
 
 /**
@@ -55,6 +65,11 @@ export interface UseChatComposerOptions<TAttachment> {
 export interface ChatComposerController<TAttachment> {
   attachments: ShallowRef<TAttachment[]>
   draft: ShallowRef<string>
+  /**
+   * The recipe that the owner picked in the `/` menu. Several recipes can share a code word, so the pick, not the text,
+   * names the recipe. An edit of the code word at the start of the draft clears it.
+   */
+  command: ShallowRef<ChatComposerCommand | undefined>
   /** A submit while it is true is ignored, so the Enter that ends a composition sends nothing. */
   isComposing: ShallowRef<boolean>
   replyTarget: Readonly<Ref<ChatHistoryReplyPayload | undefined>>
@@ -90,6 +105,7 @@ function isCancelledSessionSend(error: unknown): boolean {
 export function useChatComposer<TAttachment = never>(options: UseChatComposerOptions<TAttachment>): ChatComposerController<TAttachment> {
   const attachments = shallowRef<TAttachment[]>([])
   const draft = shallowRef('')
+  const command = shallowRef<ChatComposerCommand>()
   const isComposing = shallowRef(false)
   const replyTarget = shallowRef<ChatHistoryReplyPayload>()
   const sendError = shallowRef('')
@@ -134,14 +150,17 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
       sessionId: options.activeSessionId.value,
       replyToMessageId: replyTarget.value?.message.id,
       text: draft.value,
+      ...(command.value ? { recipeId: command.value.recipeId } : {}),
     }
     const submittedDraft = draft.value
     const submittedReply = replyTarget.value
+    const submittedCommand = command.value
 
     options.onSubmit?.(submission)
     sendError.value = ''
     attachments.value = []
     draft.value = ''
+    command.value = undefined
     replyTarget.value = undefined
 
     try {
@@ -162,6 +181,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
 
       attachments.value = [...submission.attachments, ...attachments.value]
       draft.value = draft.value ? `${submittedDraft}\n${draft.value}` : submittedDraft
+      command.value ??= submittedCommand
       if (!replyTarget.value)
         replyTarget.value = submittedReply
       if (!options.isErrorHandled?.(error))
@@ -175,9 +195,16 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
     sendError.value = ''
   })
 
+  // The pick holds while the draft starts with its code word (see `commandOf`).
+  watch(draft, (text) => {
+    if (command.value && commandOf(text)?.word.toLowerCase() !== command.value.word.toLowerCase())
+      command.value = undefined
+  })
+
   return {
     attachments,
     draft,
+    command,
     isComposing,
     replyTarget: shallowReadonly(replyTarget),
     sendError: shallowReadonly(sendError),

@@ -228,6 +228,7 @@ const composer = useChatComposer<ChatImageAttachment>({
     messageId: submission.messageId,
     sessionId: submission.sessionId,
     text: submission.text,
+    recipeId: submission.recipeId,
     replyToMessageId: submission.replyToMessageId,
     attachments: submission.attachments.map(attachment => ({
       type: attachment.type,
@@ -249,7 +250,7 @@ const {
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(messageInput)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(composer)
 
 /** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
 function pickCommand(index: number) {

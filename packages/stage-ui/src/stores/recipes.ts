@@ -4,7 +4,7 @@ import type { RecipeAcceptResult, RecipeEditResult, RecipeGrant, RecipeGrantResu
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
-import { usableRecipes } from '@proj-airi/core-agent'
+import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
 import { useBroadcastChannel } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
@@ -44,10 +44,15 @@ export const useRecipesStore = defineStore('recipes', () => {
   const recipes = computed(() => records.value.map(record => record.recipe))
   const usable = computed(() => usableRecipes(recipes.value))
   /**
+   * The usable recipes that a conversation can start (see `isStartableRecipe`). The `/` menu, the code words of a
+   * message, and the recipe tool read this list, and the host narrows it for each turn.
+   */
+  const startable = computed(() => usable.value.filter(isStartableRecipe))
+  /**
    * The recipes that an answer of a decision can lead to: each one with steps or a decision. A change that waits is no
    * target, because an approval moves it into its recipe and its id goes.
    */
-  const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && (recipe.instructions.trim() || recipe.decision)))
+  const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && isStartableRecipe(recipe)))
 
   /** Reads the recipes again, after the reads that started before. */
   function load() {
@@ -267,6 +272,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   return {
     recipes,
     usable,
+    startable,
     decisionTargets,
     ready,
     load,

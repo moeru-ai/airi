@@ -256,15 +256,15 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
 
 /**
  * One recipe that the owner invoked with a message, with one of its code words. The model reads `instructions`, and the
- * chat shows the recipe on the message.
+ * chat shows the recipe on the message. `recipeId` names the recipe, so a retry of the message starts the same one.
  * - `steps`: the recipe gave its manual to the conversation. `reference` is what the host read from the code of its cards.
  * - `background`: the recipe runs the message as a task in its own session.
  * - `decision`: the recipe asks the model a question, and the answer picks what follows.
  */
 export type ChatInvokedRecipe
-  = | { kind: 'steps', name: string, instructions: string, reference?: string }
-    | { kind: 'background', name: string, instructions: string }
-    | { kind: 'decision', name: string, instructions: string, question: DecisionQuestion }
+  = | { kind: 'steps', recipeId?: string, name: string, instructions: string, reference?: string }
+    | { kind: 'background', recipeId?: string, name: string, instructions: string }
+    | { kind: 'decision', recipeId?: string, name: string, instructions: string, question: DecisionQuestion }
 
 export interface ChatStreamEventContext {
   /** Session ownership travels with the event across concurrent turns and renderer transports. */

@@ -29,6 +29,7 @@ export const useStageChatComposerStore = defineStore('stage-chat-composer', () =
       send: submission => send({
         sessionId: submission.sessionId,
         text: submission.text,
+        recipeId: submission.recipeId,
         attachments: submission.attachments.map(({ type, data, mimeType }) => ({ type, data, mimeType })),
         replyToMessageId: submission.replyToMessageId,
       }),

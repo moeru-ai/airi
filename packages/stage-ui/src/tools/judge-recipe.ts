@@ -1,9 +1,11 @@
 import type { DecisionAction, Recipe } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 
-import { decisionOptions, judgeDecision } from '@proj-airi/core-agent'
+import type { RecipeManual } from './recipe-reference'
+
+import { calledRecipeOf, decisionOptions, judgeDecision } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
-import { description, literal, maxLength, minLength, object, picklist, pipe, safeParse, strictObject, string, summarize, union } from 'valibot'
+import { description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, summarize, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
 export const JUDGE_RECIPE_TOOL_NAME = 'builtIn_judge'
@@ -34,7 +36,7 @@ export type JudgeResult
     | { status: 'invalid', reason: string }
 
 const judgeParameters = strictObject({
-  name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe whose question you judge.')),
+  recipe: pipe(string(), minLength(1), maxLength(80), description('The id of the recipe whose question you judge, as its question gives it.')),
   answer: pipe(string(), minLength(1), maxLength(20), description('The id of the answer that fits, as the question lists it. Always pick one.')),
 })
 
@@ -61,7 +63,7 @@ export function judgmentSkillText(recipe: Recipe) {
     `Before you reply, judge this from the whole conversation: ${question.instructions.trim()}`,
     'Answers:',
     ...decisionOptions(question).map(option => `- ${option.id}: ${option.meaning.trim()}`),
-    `Call ${JUDGE_RECIPE_TOOL_NAME} with name "${recipe.name}" and the answer that fits. Pick one answer even when the conversation leaves doubt, because there is no unsure answer. Its result tells you what to do next. Do not mention the judgment.`,
+    `Call ${JUDGE_RECIPE_TOOL_NAME} with recipe "${recipe.id}" and the answer that fits. Pick one answer even when the conversation leaves doubt, because there is no unsure answer. Its result tells you what to do next. Do not mention the judgment.`,
   ].join('\n')
 }
 
@@ -78,26 +80,35 @@ export function parseJson(value: unknown): unknown {
 }
 
 // A recorded call also holds the summary that every call carries (see `stores/ai/chat-llm/tool-call-summary`), so it is
-// read for the fields of the judgment only.
-const recordedInputSchema = object(judgeParameters.entries)
+// read for the fields of the judgment only. A call recorded before recipe ids names its recipe in `name`.
+const recordedInputSchema = object({ recipe: optional(string()), name: optional(string()) })
 
-/** Reads a recorded call for the chat: the recipe name from the arguments, and the outcome from the result. A running call has no outcome. */
-export function readJudgment(args: string, result: unknown): { name: string, outcome?: JudgeResult } {
+/**
+ * Reads a recorded call for the chat: the recipe that the arguments name, an id or a name, and the outcome from the
+ * result. `name` is the name of the recipe when the call says it. A running call has no outcome.
+ */
+export function readJudgment(args: string, result: unknown): { recipe: string, name: string, outcome?: JudgeResult } {
   const input = safeParse(recordedInputSchema, parseJson(args))
   const outcome = safeParse(judgeResultSchema, parseJson(result))
   return {
-    name: outcome.success && outcome.output.status === 'judged' ? outcome.output.name : input.success ? input.output.name : '',
+    recipe: input.success ? input.output.recipe ?? input.output.name ?? '' : '',
+    name: outcome.success && outcome.output.status === 'judged' ? outcome.output.name : input.success ? input.output.name ?? '' : '',
     outcome: outcome.success ? outcome.output : undefined,
   }
 }
 
 /** Options for the judgment tool. */
 interface CreateJudgeRecipeToolOptions {
-  /** The usable decision recipes. The owner starts one with a code word, and the character loads one with the recipe tool. */
+  /**
+   * The decision recipes that this turn can judge. The host picks them for the turn, and the recipe tool of the turn
+   * loads only these. The owner starts one with a code word, and the character loads one with the recipe tool.
+   */
   decisions: readonly Recipe[]
   /** Usable recipes that an answer can lead to. */
   recipes: readonly Recipe[]
   start: StartJudgedRecipe
+  /** Loads the manual of a recipe that an answer leads to (see `recipeManualOf`). */
+  load: (recipe: Recipe) => Promise<RecipeManual>
 }
 
 /**
@@ -128,7 +139,8 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
             ? { next: `"${target.name}" runs in the background, and its result reaches you later. Reply briefly, and do not do its task yourself.`, follow: { kind: 'recipe', name: target.name, mode: 'background' } }
             : REPLY_AS_USUAL
         }
-        return { next: `Follow the steps of "${target.name}":\n${target.instructions.trim()}`, follow: { kind: 'recipe', name: target.name, mode: 'steps' } }
+        const manual = await options.load(target)
+        return { next: [`Follow the steps of "${target.name}":\n${manual.instructions}`, manual.reference].filter(Boolean).join('\n\n'), follow: { kind: 'recipe', name: target.name, mode: 'steps' } }
       }
       default:
         return REPLY_AS_USUAL
@@ -141,17 +153,16 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
       description: [
         'Answer the question of a decision recipe that the owner started or that you loaded. Judge only from the conversation.',
         'Give the id of the answer that fits. Always pick one answer: there is no unsure answer.',
-        `The result tells you what to do next. Decision recipes: ${options.decisions.map(recipe => recipe.name).join(', ')}.`,
+        `The result tells you what to do next. Decision recipes: ${options.decisions.map(recipe => `${recipe.name} (id ${recipe.id})`).join(', ')}.`,
       ].join('\n'),
       parameters,
       execute: async (rawInput) => {
         const parsed = safeParse(judgeParameters, rawInput)
         if (!parsed.success)
           return JSON.stringify({ status: 'invalid', reason: `The input does not match the schema.\n${summarize(parsed.issues)}` } satisfies JudgeResult)
-        const wanted = parsed.output.name.trim().toLowerCase()
-        const recipe = options.decisions.find(entry => entry.name.trim().toLowerCase() === wanted)
+        const recipe = calledRecipeOf(options.decisions, parsed.output.recipe)
         if (!recipe?.decision)
-          return JSON.stringify({ status: 'invalid', reason: `No decision recipe has that name. Decision recipes: ${options.decisions.map(entry => entry.name).join(', ')}.` } satisfies JudgeResult)
+          return JSON.stringify({ status: 'invalid', reason: `No decision recipe has that id. Decision recipes: ${options.decisions.map(entry => `${entry.name} (id ${entry.id})`).join(', ')}.` } satisfies JudgeResult)
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')
           return JSON.stringify({ status: 'invalid', reason: judged } satisfies JudgeResult)

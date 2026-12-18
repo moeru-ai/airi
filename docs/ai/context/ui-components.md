@@ -1062,6 +1062,7 @@ Dynamic string list with add/remove.
 | `description` | `string?` | — | Helper text |
 | `name` | `string?` | — | Input name |
 | `valuePlaceholder` | `string?` | — | Value placeholder |
+| `valuePrefix` | `string?` | — | Text before each field, outside it, for example `/`. It only shows. The `v-model` values hold no prefix. |
 | `required` | `boolean?` | — | Required |
 | `inputClass` | `string?` | — | Custom input class |
 

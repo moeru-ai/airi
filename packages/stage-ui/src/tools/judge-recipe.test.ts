@@ -37,7 +37,7 @@ const later = recipe({
 
 async function judge(input: Record<string, unknown>) {
   const start = vi.fn(async () => ({ status: 'started' as const }))
-  const [tool] = await createJudgeRecipeTool({ decisions: [annoyed, mood, later], recipes: [remind, research, mood, annoyed, later], start })
+  const [tool] = await createJudgeRecipeTool({ decisions: [annoyed, mood, later], recipes: [remind, research, mood, annoyed, later], start, load: async entry => ({ instructions: entry.instructions.trim() }) })
   const result = JSON.parse(String(await tool!.execute(input, { messages: [], toolCallId: 'call' })))
   return { result, start }
 }
@@ -56,31 +56,31 @@ describe('judgment tool', () => {
 
   // A judgment always commits to one answer, so the next step always follows the answer that the character picked.
   it('feeds the next step of the answer that the character picked', async () => {
-    expect((await judge({ name: 'Annoyed', answer: 'yes' })).result).toEqual({ status: 'judged', name: 'Annoyed', answer: 'Annoyed', next: 'Reply, and keep this in mind: Keep it short.', follow: { kind: 'hint', text: 'Keep it short.' } })
-    const later = (await judge({ name: 'Later', answer: 'yes' })).result
+    expect((await judge({ recipe: 'user:annoyed', answer: 'yes' })).result).toEqual({ status: 'judged', name: 'Annoyed', answer: 'Annoyed', next: 'Reply, and keep this in mind: Keep it short.', follow: { kind: 'hint', text: 'Keep it short.' } })
+    const later = (await judge({ recipe: 'user:later', answer: 'yes' })).result
     expect(later.next).toBe('Follow the steps of "Remind me":\nRemind the owner.')
     expect(later.follow).toEqual({ kind: 'recipe', name: 'Remind me', mode: 'steps' })
-    expect((await judge({ name: 'Later', answer: 'no' })).result).toMatchObject({ next: 'Reply as usual.', follow: { kind: 'reply' } })
+    expect((await judge({ recipe: 'user:later', answer: 'no' })).result).toMatchObject({ next: 'Reply as usual.', follow: { kind: 'reply' } })
   })
 
   // An answer can lead to another judgment, so decisions chain. A background recipe starts from code.
   it('chains into the next judgment, and starts a background recipe', async () => {
-    const chainedResult = (await judge({ name: 'Annoyed', answer: 'no' })).result
+    const chainedResult = (await judge({ recipe: 'user:annoyed', answer: 'no' })).result
     const chained = chainedResult.next as string
     expect(chainedResult.follow).toEqual({ kind: 'recipe', name: 'Mood', mode: 'decision' })
     expect(chained).toContain('What is the owner doing?')
     expect(chained).toContain('- 2: Coding')
 
-    const { result, start } = await judge({ name: 'Mood', answer: '2' })
+    const { result, start } = await judge({ recipe: 'user:mood', answer: '2' })
     expect(start).toHaveBeenCalledWith(research)
     expect(result.next).toContain('"Research" runs in the background')
     expect(result.follow).toEqual({ kind: 'recipe', name: 'Research', mode: 'background' })
-    expect((await judge({ name: 'Mood', answer: '1' })).result).toMatchObject({ next: 'Do not reply to this message. End this turn with no text.', follow: { kind: 'stay-quiet' } })
+    expect((await judge({ recipe: 'user:mood', answer: '1' })).result).toMatchObject({ next: 'Do not reply to this message. End this turn with no text.', follow: { kind: 'stay-quiet' } })
   })
 
   it('names what a call got wrong, so the character can fix it', async () => {
-    expect((await judge({ name: 'Annoyed', answer: 'maybe' })).result).toEqual({ status: 'invalid', reason: 'The answer must be one of: yes, no.' })
-    expect((await judge({ name: 'Unknown', answer: 'yes' })).result.reason).toContain('No decision recipe has that name.')
-    expect((await judge({ name: 'Annoyed' })).result.reason).toContain('→ at answer')
+    expect((await judge({ recipe: 'user:annoyed', answer: 'maybe' })).result).toEqual({ status: 'invalid', reason: 'The answer must be one of: yes, no.' })
+    expect((await judge({ recipe: 'user:unknown', answer: 'yes' })).result.reason).toContain('No decision recipe has that id.')
+    expect((await judge({ recipe: 'user:annoyed' })).result.reason).toContain('→ at answer')
   })
 })

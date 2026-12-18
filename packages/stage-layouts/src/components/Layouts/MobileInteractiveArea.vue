@@ -99,7 +99,7 @@ const authStore = useAuthStore()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(messageInput)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(composer)
 const messageInputField = useTemplateRef<{ $el?: HTMLElement }>('message-input')
 
 /** A tap on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
@@ -315,6 +315,19 @@ async function handleCancelReply() {
 async function handleSubmit() {
   if (!isMobileDevice()) {
     await handleSend()
+  }
+}
+
+/**
+ * The keys of the message field. The open `/` menu takes its keys first, so one key never picks a row and sends. An
+ * Enter that the menu leaves submits as the field does on its own: without Shift, and `handleSubmit` sends on a desktop only.
+ */
+function handleMessageKeydown(event: KeyboardEvent) {
+  if (commandMenuKeydown(event))
+    return
+  if (event.code === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    void handleSubmit()
   }
 }
 
@@ -616,7 +629,7 @@ onUnmounted(() => {
                 <BasicTextarea
                   ref="message-input"
                   v-model="messageInput"
-                  :submit-on-enter="!commandMenuOpen"
+                  :submit-on-enter="false"
                   autocomplete="off"
                   autocapitalize="off"
                   autocorrect="off"
@@ -635,8 +648,7 @@ onUnmounted(() => {
                     voiceCovering && 'invisible',
                   ]"
                   default-height="1lh"
-                  @keydown="commandMenuKeydown"
-                  @submit="handleSubmit"
+                  @keydown="handleMessageKeydown"
                   @paste-file="addFiles"
                   @compositionstart="isComposing = true"
                   @compositionend="isComposing = false"

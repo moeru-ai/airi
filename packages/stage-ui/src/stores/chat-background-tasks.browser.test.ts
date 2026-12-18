@@ -338,7 +338,7 @@ function replyWithRecipeCall(name: () => string) {
       if (result === undefined && prompt.includes('It runs in the background for this message')) {
         const tools = typeof options?.tools === 'function' ? await options.tools() : options?.tools
         const useRecipe = tools?.find(tool => tool.function.name === USE_RECIPE_TOOL_NAME)
-        result = String(await useRecipe!.execute({ name: name(), task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
+        result = String(await useRecipe!.execute({ recipe: name(), task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
       }
       return 'done'
     },

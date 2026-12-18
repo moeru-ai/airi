@@ -8,7 +8,26 @@ import { recipeCardKind } from '../libs/bubble-cards'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
 import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
-import { recipeToolName, recipeToolPrefix } from './recipe-tools'
+import { recipeToolNamesOf } from './recipe-tools'
+
+/** The manual of a recipe as the character reads it when it uses the recipe: its steps, and what the host read from its code. */
+export interface RecipeManual {
+  instructions: string
+  /** What the host read from the code of the cards (see `recipeReferenceOf`). A recipe without cards has none. */
+  reference?: string
+}
+
+/**
+ * Loads the manual of a recipe for a run. Every way to start a recipe reads it: a code word of the owner, the recipe
+ * tool, an answer of a decision, and a background task. `registered` holds the recipes whose tools the run registers,
+ * in their order, so the manual names the tools that the run has (see `recipeToolNamesOf`). `load` reads the storage of
+ * the recipe.
+ */
+export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe[], load: () => Promise<StoredRecipeValue | undefined>): Promise<RecipeManual> {
+  const toolNames = (await recipeToolNamesOf(registered)).get(recipe.id)
+  const reference = await recipeReferenceOf(recipe, load, toolNames)
+  return { instructions: recipe.instructions.trim(), ...(reference ? { reference } : {}) }
+}
 
 /**
  * The part of a recipe that the host writes from its module, for the character that uses the recipe: each card with
@@ -17,9 +36,10 @@ import { recipeToolName, recipeToolPrefix } from './recipe-tools'
  * it, and the character never guesses a field, an event, or a tool. A recipe without cards gives an empty text.
  *
  * `load` reads the storage of the recipe for the actions. It runs before the module loads, so no await comes between
- * taking the script and reading it.
+ * taking the script and reading it. `toolNames` holds the names that the run gives the tools of the module, by their
+ * names in `tools`.
  */
-export async function recipeReferenceOf(recipe: Recipe, load: () => Promise<StoredRecipeValue | undefined>): Promise<string> {
+async function recipeReferenceOf(recipe: Recipe, load: () => Promise<StoredRecipeValue | undefined>, toolNames: ReadonlyMap<string, string> | undefined): Promise<string> {
   if (!recipe.module || !recipe.cards?.length)
     return ''
   let record: StoredRecipeValue | undefined
@@ -51,12 +71,11 @@ export async function recipeReferenceOf(recipe: Recipe, load: () => Promise<Stor
   // A card lists its actions from its state, for example a move only on the turn of the owner, so the actions of a
   // shown part decide what the character can send.
   lines.push('- A shown part lists the actions that it takes now. Send only those, with builtIn_cardEvent. When no action does what the owner asks, the owner does it on the card. Say so, and never say that you changed the card.')
-  const tools = script.keys(['tools'])
-  if (tools.length) {
+  if (toolNames?.size) {
     lines.push('- Tools of the recipe:')
-    for (const name of tools) {
+    for (const [name, toolName] of toolNames) {
       const description = script.read(['tools', name, 'description'])
-      lines.push(`  - ${recipeToolName(recipeToolPrefix(recipe.id), name)}: ${typeof description === 'string' ? description : name}`)
+      lines.push(`  - ${toolName}: ${typeof description === 'string' ? description : name}`)
     }
   }
   lines.push(script.storage() ? '- The cards keep a storage that every chat reads.' : '- The cards keep no storage beyond one part.')

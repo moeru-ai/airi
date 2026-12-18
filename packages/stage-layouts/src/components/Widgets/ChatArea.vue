@@ -43,7 +43,7 @@ const { attachments, removeAttachment, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(messageInput)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(props.composer)
 const messageInputField = useTemplateRef<{ $el?: HTMLElement }>('message-input')
 
 /** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */

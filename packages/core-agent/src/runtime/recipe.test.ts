@@ -2,7 +2,7 @@ import type { Recipe, RecipeDecision } from './recipe'
 
 import { describe, expect, it } from 'vitest'
 
-import { commandRecipeOf, decisionOptions, isBackgroundRecipe, judgeDecision, usableRecipes } from './recipe'
+import { commandRecipesOf, decisionOptions, isBackgroundRecipe, judgeDecision, usableRecipes } from './recipe'
 
 function recipe(overrides: Partial<Recipe>): Recipe {
   return {
@@ -33,12 +33,13 @@ describe('recipes', () => {
       recipe({ id: 'user:game-night', keywords: ['想玩粥了', '/Play-Night'] }),
     ]
 
-    expect(commandRecipeOf(recipes, '/play a game')?.id).toBe('user:play')
-    expect(commandRecipeOf(recipes, '/play-night with friends')?.id).toBe('user:game-night')
-    expect(commandRecipeOf(recipes, '/想玩粥了，来一局')?.id).toBe('user:game-night')
-    expect(commandRecipeOf(recipes, '/player')).toBeUndefined()
-    expect(commandRecipeOf(recipes, '想玩粥了')).toBeUndefined()
-    expect(commandRecipeOf(recipes, 'save this: /play')).toBeUndefined()
+    const ids = (text: string) => commandRecipesOf(recipes, text).map(entry => entry.id)
+    expect(ids('/play a game')).toEqual(['user:play'])
+    expect(ids('/play-night with friends')).toEqual(['user:game-night'])
+    expect(ids('/想玩粥了，来一局')).toEqual(['user:game-night'])
+    expect(ids('/player')).toEqual([])
+    expect(ids('想玩粥了')).toEqual([])
+    expect(ids('save this: /play')).toEqual([])
   })
 
   // A recipe joins the conversation unless it runs a task with a result.
