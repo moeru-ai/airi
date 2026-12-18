@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeEditResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -17,7 +17,7 @@ import { RECIPES_FEED } from '../libs/account-sync/document-feed'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeEditResult } from '../database/repos/recipes.repo'
+export type { RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -119,10 +119,10 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Changes what a recipe does with the fields that the owner changed. A field that `fields` leaves out keeps its stored
    * value. The source, the switch, and the approval stay. `shownModule` is the code that the page showed with the session
-   * lanes in `fields`. See `recipesRepo.edit`.
+   * lanes in `fields`, and `grants` are the switches of capabilities that it showed. See `recipesRepo.edit`.
    */
-  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined): Promise<RecipeEditResult> {
-    const result = await recipesRepo.edit(id, fields, shownModule, Date.now())
+  async function update(id: string, fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined, grants: readonly RecipeGrant[] = []): Promise<RecipeEditResult> {
+    const result = await recipesRepo.edit(id, fields, shownModule, grants, Date.now())
     if (result !== 'gone')
       await publish([id])
     return result
@@ -179,14 +179,18 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /**
-   * Turns the asking of one capability off or on, from the card that asked. The owner answered "always allow" there,
-   * so this changes no other field of the recipe.
+   * Turns the asking of one capability off or on, from the answer "always allow" to a question or from the page of the
+   * timers. The switch holds for the purpose that the owner saw, and the result says `stale` when the recipe declares
+   * another purpose now. See `recipesRepo.grant`.
    */
-  async function setPermissionAllowed(id: string, kind: RecipePermission['kind'], allowed: boolean) {
-    const recipe = recipes.value.find(entry => entry.id === id)
-    if (!recipe?.permissions?.some(permission => permission.kind === kind))
-      return
-    await change(id, { permissions: recipe.permissions.map(permission => permission.kind === kind ? { kind, purpose: permission.purpose, ...(allowed ? { allowed: true } : {}) } : permission) })
+  async function setPermissionAllowed(id: string, kind: RecipePermission['kind'], purpose: string, allowed: boolean): Promise<RecipeGrantResult> {
+    const result = await recipesRepo.grant(id, [{ kind, purpose, allowed }], Date.now())
+    // A switch for a purpose of before reads the recipe again, so the page shows the purpose of now.
+    if (result === 'granted')
+      await publish([id])
+    else if (result === 'stale')
+      await load()
+    return result
   }
 
   /** Removes a recipe, with what its cards stored for every account. */

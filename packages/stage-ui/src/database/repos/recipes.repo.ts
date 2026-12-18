@@ -1,4 +1,4 @@
-import type { Recipe, RecipeContent } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
@@ -52,6 +52,30 @@ function sameCode(one: string | undefined, other: string | undefined) {
  */
 function lanesFor(stored: Recipe, module: string | undefined): Recipe['keepsSessionMode'] {
   return sameCode(stored.module, module) ? stored.keepsSessionMode : undefined
+}
+
+/** A switch of a capability as the owner saw it: its kind, the purpose that the page showed, and the choice. */
+export interface RecipeGrant {
+  kind: RecipePermission['kind']
+  purpose: string
+  allowed: boolean
+}
+
+/** What a change of switches did: it set every switch, the recipe declares another purpose now, or the recipe is gone. */
+export type RecipeGrantResult = 'granted' | 'stale' | 'gone'
+
+/**
+ * Sets the switches `grants` on the capabilities that `recipe` declares, in the write that holds the record. A switch
+ * holds only for the purpose that the owner saw, so a switch whose kind and purpose the recipe no longer declares
+ * changes nothing. It returns whether every switch found its capability.
+ */
+function withGrants(recipe: Recipe, grants: readonly RecipeGrant[]) {
+  const sameAs = (grant: RecipeGrant) => (permission: RecipePermission) => permission.kind === grant.kind && permission.purpose === grant.purpose
+  recipe.permissions = recipe.permissions?.map((permission) => {
+    const grant = grants.find(entry => sameAs(entry)(permission))
+    return grant ? { kind: permission.kind, purpose: permission.purpose, ...(grant.allowed ? { allowed: true } : {}) } : permission
+  })
+  return grants.every(grant => recipe.permissions?.some(sameAs(grant)))
 }
 
 /** Sets the session lanes of `recipe`. A recipe without lanes keeps no field for them. */
@@ -163,20 +187,38 @@ export const recipesRepo = {
    * Stores the fields that the owner changed on the edit page, in one write. The lanes in `fields` are what the page
    * showed with the code `shownModule`, so they hold only when the recipe keeps that code. Otherwise every other field
    * saves, the lanes follow `lanesFor`, and the result says `lanes-left`, so the owner sets them on the code that the
-   * recipe has. A removed recipe stays removed, and the result says `gone`.
+   * recipe has. The switches in `grants` set the capabilities that the page showed (see `withGrants`). A removed recipe
+   * stays removed, and the result says `gone`.
    */
-  async edit(id: string, fields: Partial<Recipe>, shownModule: string | undefined, updatedAt: number): Promise<RecipeEditResult> {
+  async edit(id: string, fields: Partial<Omit<Recipe, 'permissions'>>, shownModule: string | undefined, grants: readonly RecipeGrant[], updatedAt: number): Promise<RecipeEditResult> {
     return write(async () => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored)
         return 'gone'
       const { keepsSessionMode, ...rest } = fields
       const next: Recipe = { ...stored.recipe, ...rest }
+      withGrants(next, grants)
       const sets = 'keepsSessionMode' in fields
       const holds = sets && sameCode(shownModule, next.module)
       withLanes(next, holds ? keepsSessionMode : lanesFor(stored.recipe, next.module))
       await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: next, updatedAt }))
       return sets && !holds ? 'lanes-left' : 'saved'
+    })
+  },
+  /**
+   * Sets switches of capabilities as the owner saw them, in one write. When a switch finds no capability with its kind
+   * and purpose, nothing changes, and the result says `stale`, so the page shows the purpose of now.
+   */
+  async grant(id: string, grants: readonly RecipeGrant[], updatedAt: number): Promise<RecipeGrantResult> {
+    return write(async () => {
+      const stored = await records.getItemRaw<StoredRecipe>(id)
+      if (!stored || 'deleted' in stored)
+        return 'gone'
+      const next: Recipe = { ...stored.recipe }
+      if (!withGrants(next, grants))
+        return 'stale'
+      await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: next, updatedAt }))
+      return 'granted'
     })
   },
   /**

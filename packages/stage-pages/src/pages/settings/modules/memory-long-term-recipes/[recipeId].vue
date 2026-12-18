@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
+import type { Recipe, RecipeFields, RecipeGrant } from '@proj-airi/stage-ui/stores/recipes'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
@@ -65,8 +65,8 @@ async function reject() {
  * Saves the fields that the owner changed, with the code that the form shows. The page stays, so the owner can go on
  * with the recipe. The editor reads the result.
  */
-async function save(fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined) {
-  const result = await recipesStore.update(recipeId.value, fields, shownModule)
+async function save(fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined, grants: readonly RecipeGrant[]) {
+  const result = await recipesStore.update(recipeId.value, fields, shownModule, grants)
   trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
   return result
 }

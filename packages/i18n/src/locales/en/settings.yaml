@@ -1382,6 +1382,7 @@ pages:
             title: Permission for repeating timers
             description: When on, the cards of the recipe set repeating timers without asking.
             label: Always allow the repeating timers of {name}
+            stale: '{name} just changed. Set it again.'
         missing: This recipe is gone.
         permissions:
           title: Permissions

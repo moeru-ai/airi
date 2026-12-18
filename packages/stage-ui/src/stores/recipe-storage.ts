@@ -58,14 +58,14 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
 
   /**
    * Reads the record of a recipe for an account from the database, runs `use` with it, and writes the value that `use`
-   * gives with its version. Every window takes one lock for each record, so an event of another part reads after the
+   * gives with its version, after `use` resolves. Every window takes one lock for each record, so an event of another part reads after the
    * write ends. The cards draw the new value after the database keeps it. A failed write keeps the old value and
    * rejects.
    */
-  async function change<T>(recipeId: string, userId: string, use: (record: RecipeStorageRecord | undefined) => { result: T, write?: { value: unknown, version: number } }): Promise<T> {
+  async function change<T>(recipeId: string, userId: string, use: (record: RecipeStorageRecord | undefined) => Promise<{ result: T, write?: { value: unknown, version: number } }> | { result: T, write?: { value: unknown, version: number } }): Promise<T> {
     const key = keyOf(recipeId, userId)
     return navigator.locks.request(`airi:recipe-storage:${key}`, async () => {
-      const { result, write } = use(await recipeStorageRepo.get(recipeId, userId))
+      const { result, write } = await use(await recipeStorageRepo.get(recipeId, userId))
       if (!write)
         return result
       const record: RecipeStorageRecord = { ...write, updatedAt: Date.now() }

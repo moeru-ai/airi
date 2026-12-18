@@ -817,6 +817,7 @@ export const useChatStore = defineStore('chat', () => {
         messages: () => chatSession.getSessionMessages(sessionId),
         dispatch: (place, event) => cardRuntime.dispatch(place, event, 'model'),
         read: (recipe, card, part) => readCard(recipe, card, part.data, part.state),
+        runner: () => cardRuntime.partRunner(),
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),

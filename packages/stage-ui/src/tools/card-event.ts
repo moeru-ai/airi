@@ -10,6 +10,7 @@ import { description, minLength, nullable, pipe, safeParse, strictObject, string
 import { toJsonSchema } from 'xsschema'
 
 import { recipeCardKind } from '../libs/bubble-cards'
+import { partTakesEvents } from '../libs/bubble-cards/part-runtime'
 
 export const CARD_EVENT_TOOL_NAME = 'builtIn_cardEvent'
 
@@ -25,8 +26,9 @@ const cardEventParameters = strictObject({
  * - `updated`: the card took the event and shows `text` now.
  * - `unchanged`: the card took the event and changed nothing.
  * - `waits`: the card shows in the reply that the model writes now. It takes the event when the reply ends.
- * - `read`: the card as it is now, for an event without a name. `ended` marks a card that takes no more events, and
- *   `advice` names an action list that fails.
+ * - `read`: the card as it is now, for an event without a name. `ended` marks a card that takes no more events,
+ *   `elsewhere` marks a card that another device of the owner runs, which takes no events here, and `advice` names an
+ *   action list that fails.
  * - `problems`: the event did not reach a card. Nothing changed.
  *
  * `updated` and `unchanged` carry what the card gives back to the model (see `CardModelEffects`) and the actions that
@@ -34,7 +36,7 @@ const cardEventParameters = strictObject({
  */
 type CardEventResult
   = | ({ status: 'updated' | 'unchanged', text: string, actions?: CardAction[] } & CardModelEffects)
-    | { status: 'read', text: string, actions?: CardAction[], ended?: true, advice?: string[] }
+    | { status: 'read', text: string, actions?: CardAction[], ended?: true, elsewhere?: true, advice?: string[] }
     | { status: 'waits' }
     | { status: 'problems', problems: string[] }
 
@@ -72,6 +74,8 @@ export async function createCardEventTool(options: {
   dispatch: (place: CardPlace, event: CardEvent) => Promise<CardDispatchResult>
   /** Reads a part as it draws now, with the storage of its recipe (see `readCardNow`). */
   read: (recipe: Recipe, card: string, part: ChatSlicesPart) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>
+  /** The ledger of the cards on this device, which runs the parts that record it (see `partTakesEvents`). */
+  runner: () => string | undefined
   /** The parts that the reply of this turn shows, in order. */
   partsInReply: () => readonly { partId: string, kind: string }[]
   dispatchAfterReply: (partId: string, event: CardEvent) => void
@@ -123,14 +127,20 @@ export async function createCardEventTool(options: {
             : `This conversation shows no card of the kind "${entry.kind}" with the part "${parsed.output.part}". Give the part that builtIn_showPart returned, or null for the latest card.`
           return JSON.stringify({ status: 'problems', problems: [problem] } satisfies CardEventResult)
         }
+        // A card of another device shows its text here and takes no events, so it lists no actions either.
+        const elsewhere = !found.part.ended && !partTakesEvents(found.part, options.runner())
         if (name === null) {
           if (found.part.ended)
             return JSON.stringify({ status: 'read', text: found.part.text, ended: true } satisfies CardEventResult)
+          if (elsewhere)
+            return JSON.stringify({ status: 'read', text: found.part.text, elsewhere: true } satisfies CardEventResult)
           const now = await options.read(entry.recipe, entry.card.name, found.part)
           if (now.problems.length)
             return JSON.stringify({ status: 'problems', problems: now.problems } satisfies CardEventResult)
           return JSON.stringify({ status: 'read', text: found.part.text, ...(now.actions.length ? { actions: now.actions } : {}), ...(now.advice.length ? { advice: now.advice } : {}) } satisfies CardEventResult)
         }
+        if (elsewhere)
+          return JSON.stringify({ status: 'problems', problems: ['The card runs on another device of the owner, so it takes no events here.'] } satisfies CardEventResult)
         const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, { name, value })
         if (result.status === 'problem')
           return JSON.stringify({ status: 'problems', problems: [result.problem] } satisfies CardEventResult)

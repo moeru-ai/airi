@@ -3,7 +3,7 @@ import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
 import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
@@ -28,6 +28,9 @@ import { toast } from 'vue-sonner'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
 
+/** The fields of what a recipe does that a save changes, with the session lanes. The switches go apart (see `grantsOf`). */
+type RecipeChanges = Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>
+
 const props = defineProps<{
   type: 'instructions' | 'decision'
   /** The recipe to edit. Without it, the form starts empty and adds a new recipe. */
@@ -36,9 +39,10 @@ const props = defineProps<{
   targets: readonly Recipe[]
   /**
    * Saves the fields that the owner changed on a stored recipe, with the code that the form shows, which the session
-   * lanes hold for. The form moves onto the stored version only after this resolves.
+   * lanes hold for, and the switches that the owner changed. The form moves onto the stored version only after this
+   * resolves.
    */
-  onChange?: (fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined) => Promise<RecipeEditResult>
+  onChange?: (fields: RecipeChanges, shownModule: string | undefined, grants: readonly RecipeGrant[]) => Promise<RecipeEditResult>
 }>()
 
 const emit = defineEmits<{
@@ -175,7 +179,6 @@ function hasEdits() {
     || !isEqual(form.keepsSessionMode, baseForm.value.keepsSessionMode)
 }
 const edited = computed(editedKeys)
-const grantsEdited = computed(() => form.permissions.some(permission => permission.allowed !== permission.stored))
 const lanesEdited = computed(() => !isEqual(form.keepsSessionMode, baseForm.value.keepsSessionMode))
 const dirty = computed(hasEdits)
 const conflicts = computed(() => conflicted.value.filter(key => edited.value.includes(key)))
@@ -419,22 +422,20 @@ function lanesOf(): Pick<Recipe, 'keepsSessionMode'> {
   return sessionModeShown.value ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}
 }
 
-/**
- * The fields that the owner changed on a stored recipe. A switch writes the grant of its capability and purpose into
- * the capabilities that the recipe declares now, so a newer list of capabilities stays.
- */
-function changesOf(): Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'> {
+/** The fields of what the recipe does that the owner changed on a stored recipe, with the session lanes. */
+function changesOf(): RecipeChanges {
   const content = contentOf()
   const fields: Partial<RecipeFields> = Object.fromEntries(edited.value.map(key => [key, content[key]]))
-  if (grantsEdited.value) {
-    const switched = new Map(form.permissions.filter(permission => permission.allowed !== permission.stored).map(permission => [`${permission.kind}\n${permission.purpose}`, permission.allowed]))
-    fields.permissions = props.recipe?.permissions?.map((permission) => {
-      const allowed = switched.get(`${permission.kind}\n${permission.purpose}`) ?? permission.allowed
-      return { kind: permission.kind, purpose: permission.purpose, ...(allowed ? { allowed: true } : {}) }
-    })
-  }
   // The lanes go with a change of the code too, so they hold for the code that the page shows.
   return { ...fields, ...(lanesEdited.value || edited.value.includes('module') ? lanesOf() : {}) }
+}
+
+/**
+ * The switches that the owner changed, each with the capability and the purpose that the page showed. The store sets
+ * them on the capabilities that the recipe declares when it saves, so a switch never moves to another purpose.
+ */
+function grantsOf(): RecipeGrant[] {
+  return form.permissions.filter(permission => permission.allowed !== permission.stored).map(({ kind, purpose, allowed }) => ({ kind, purpose, allowed }))
 }
 
 function contentOf(): RecipeFields {
@@ -479,7 +480,7 @@ async function save() {
   lanesLeft.value = false
   let result: RecipeEditResult | undefined
   try {
-    result = await props.onChange?.(changes, 'module' in changes ? changes.module : base.value?.module)
+    result = await props.onChange?.(changes, 'module' in changes ? changes.module : base.value?.module, grantsOf())
   }
   catch (error) {
     console.warn('[recipes] The recipe did not save:', error)

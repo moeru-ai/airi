@@ -490,7 +490,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * A write of the card runtime names its version `chain.rev` and the version `chain.after` that its event read. The part
    * takes it only on that version, so an older write never lands after a newer one.
    *
-   * Resolves to `stored` after durable storage or when the write landed before, to `stale` when the part is on another
+   * Resolves to `stored` after durable storage, also of a write that landed in memory before, to `stale` when the part is on another
    * version, to `gone` when the session, the reply, or the part is not there, and to `unloaded` when the messages of a
    * known session are not read yet, so the caller can try again.
    */
@@ -507,8 +507,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const position = partId.startsWith('slice:') ? Number(partId.slice('slice:'.length)) : -1
     const part = message.slices.find(slice => slice.type === 'part' && slice.id === partId)
     if (chain && part?.type === 'part') {
-      if (part.rev === chain.rev)
+      // The write is in memory already, and its save can have failed, so it saves again before it counts as stored.
+      if (part.rev === chain.rev) {
+        await persistSession(sessionId)
         return 'stored'
+      }
       if (part.rev !== chain.after)
         return 'stale'
     }

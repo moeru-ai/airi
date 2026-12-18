@@ -1303,6 +1303,7 @@ pages:
             title: 重复定时器授权
             description: 开启后，这个配方的卡片设置重复定时器时不再询问。
             label: 总是允许「{name}」的重复定时器
+            stale: 「{name}」刚刚更新了，请重新设置。
         missing: 这个配方已经不在了。
         permissions:
           title: 权限

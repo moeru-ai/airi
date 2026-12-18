@@ -84,6 +84,8 @@ export interface CardTimerEntry extends CardTimer, CardPlace, CardPartSnapshot {
   /** The time that it missed last, until a time comes on time. */
   missed?: number
   stalled?: CardTimerStall
+  /** The SHA-256 of the module that its event failed on. Code with another hash runs it once more. */
+  failedOn?: string
 }
 
 /** The timer that an event follows from: the event of the timer, and its answers and refusals. */
@@ -276,7 +278,7 @@ export interface CardTimersChange {
 }
 
 /** Keeps a budget under its id, unless the ledger keeps it already. */
-export function keepBudget(ledger: CardLedger, budget: CardBudget | undefined) {
+function keepBudget(ledger: CardLedger, budget: CardBudget | undefined) {
   if (budget)
     (ledger.budgets ??= {})[budget.id] ??= [...budget.allows]
 }

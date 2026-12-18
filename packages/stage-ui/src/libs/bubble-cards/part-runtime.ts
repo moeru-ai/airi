@@ -101,7 +101,22 @@ export interface StoredStep<T> {
 }
 
 /** How the storage step of an event ended: the event runs on with its effects, or it ends here. */
-type RunStep = { effects: CardEffects, stored: unknown } | { handedOver: true } | { problem: string } | { press: ('send' | 'open' | 'save')[] }
+type RunStep = CommittedEvent | { handedOver: true } | { problem: string } | { press: ('send' | 'open' | 'save')[] }
+
+/** An event whose change the host applied, with what runs after the storage step: its calls, refusals, and effects. */
+interface CommittedEvent {
+  effects: CardEffects
+  applied: { stopped: string[], works: string[] }
+  change: CardPartChange
+  requests: CallRequest[]
+  refusals: Array<() => Promise<unknown>>
+  update: CardEffects['update']
+  text: string
+  report: string | undefined
+  listed: ReturnType<CardScript['explainActions']> | undefined
+  missed: boolean
+  toModel: boolean
+}
 
 /** What the runtime of a part reaches outside it. The chat and a preview each give their own. */
 export interface CardPartHost {
@@ -126,12 +141,15 @@ export interface CardPartHost {
   purpose: (kind: CardHeldKind) => string
   /**
    * Runs `use` with the storage of the recipe as `script` reads it, or `null` for a module that declares none. The value
-   * in `store` is kept with the version that `script` declares. The parts of a recipe share its storage, so no other
-   * event of the recipe reads it between the read and the write.
+   * in `store` is kept with the version that `script` declares, after `use` resolves. The parts of a recipe share its
+   * storage, so no other event of the recipe reads it until then.
    */
-  withStored: <T>(script: CardScript, use: (stored: unknown) => StoredStep<T>) => Promise<T>
-  /** The owner allows the capability always, in the answer to a question. */
-  allowAlways: (kind: CardHeldKind) => Promise<void>
+  withStored: <T>(script: CardScript, use: (stored: unknown) => Promise<StoredStep<T>>) => Promise<T>
+  /**
+   * The owner allows the capability always, in the answer to a question that showed `purpose`. False when the recipe
+   * declares another purpose now, which the owner did not see.
+   */
+  allowAlways: (kind: CardHeldKind, purpose: string) => Promise<boolean>
   /** Ends the work of a call after its answer ran. */
   end: (work: string) => Promise<void>
   /** Takes one call from a budget in the ledger. False when the budget does not allow it any more. */
@@ -219,24 +237,30 @@ export type CardDispatchResult
     | { status: 'problem', problem: string }
 
 /**
- * The part that `partId` names in a stored reply, while it takes events: its card did not end it, and the ledger
- * `runner` of this device runs it. Two parts of one kind live side by side, for example two reminders, so each event
- * names its part. A part that sync brought from another device takes no events here.
+ * Whether a stored part takes events on this device: its card did not end it, and the ledger `runner` of this device
+ * runs it. A part that sync brought from another device takes no events here. The view of the part, the card event
+ * tool, and the runtime read it, so the three agree.
+ */
+export function partTakesEvents(part: ChatSlicesPart, runner: string | undefined) {
+  if (part.ended)
+    return false
+  // NOTICE:
+  // A part from before `runner` counts as a part of this device, where it was made.
+  // Root cause: parts named no runner before sync carried their slices (`libs/chat-sync/sync-projection.ts`).
+  // Removal condition: one release after parts record `runner`. Then a part without it takes no events.
+  return part.runner === undefined || part.runner === runner
+}
+
+/**
+ * The part that `partId` names in a stored reply, while it takes events (see `partTakesEvents`). Two parts of one kind
+ * live side by side, for example two reminders, so each event names its part.
  */
 export function livePartOf(messages: readonly ChatHistoryItem[], messageId: string, partId: string, runner: string | undefined): ChatSlicesPart | undefined {
   const message = messages.find(entry => entry.id === messageId)
   if (message?.role !== 'assistant' || !message.slices)
     return undefined
   const part = message.slices.find(slice => slice.type === 'part' && slice.id === partId)
-  if (part?.type !== 'part' || part.ended)
-    return undefined
-  // NOTICE:
-  // A part from before `runner` counts as a part of this device, where it was made.
-  // Root cause: parts named no runner before sync carried their slices (`libs/chat-sync/sync-projection.ts`).
-  // Removal condition: one release after parts record `runner`. Then a part without it takes no events.
-  if (part.runner !== undefined && part.runner !== runner)
-    return undefined
-  return part
+  return part?.type === 'part' && partTakesEvents(part, runner) ? part : undefined
 }
 
 /**
@@ -313,18 +337,16 @@ export class CardPartRuntime {
   }
 
   /**
-   * Runs a use that the owner allowed: the next time of a timer, an ask whose answer comes back as `event`, or a fetch.
-   * A next time comes with `repeats` and the purpose that the owner saw. `work` is the work of the event that made the
-   * use, for a use that runs at once. `budget` is what the press left, for a use that runs without a question. A use
-   * that waited for the owner names its budget, which the ledger kept with the question.
+   * Runs a use that the owner allowed in the answer to a question: the next time of a timer, an ask whose answer comes
+   * back as `event`, or a fetch. A next time comes with `repeats` and the purpose that the owner saw. `work` is the work
+   * of the answer. A call spends the budget that the question named, which the ledger kept with it.
    */
-  async perform(use: CardUse, event: string, from: CardSource | undefined, work?: string, budget?: CardBudget) {
+  private async perform(use: CardUse, event: string, from: CardSource | undefined, work?: string) {
     const change: CardPartChange = {}
     const requests: CallRequest[] = []
     this.addAllowed(change, requests, use, event, from)
-    const spends = use.kind === 'timers' ? undefined : budget ?? (use.budget ? { id: use.budget, allows: [] } : undefined)
-    if (spends)
-      change.budget = spends
+    if (use.kind !== 'timers' && use.budget)
+      change.budget = { id: use.budget, allows: [] }
     const applied = await this.host.apply(change, work)
     if (applied && 'works' in applied)
       this.startCalls(change, applied.works, requests)
@@ -346,8 +368,10 @@ export class CardPartRuntime {
       await this.refuse(question.event, 'replaced', question.from, timers, work)
       return
     }
-    if (choice === 'always')
-      await this.host.allowAlways(question.use.kind)
+    if (choice === 'always' && !await this.host.allowAlways(question.use.kind, question.purpose)) {
+      await this.refuse(question.event, 'replaced', question.from, timers, work)
+      return
+    }
     await this.perform(question.use, question.event, question.from, work)
   }
 
@@ -393,7 +417,9 @@ export class CardPartRuntime {
     if (!loaded)
       return { status: 'problem', problem: 'The card of the part is not there now.' }
     const state = base ? base.state : part.state
-    const step = await this.host.withStored(loaded.script, (stored): StoredStep<RunStep> => {
+    // The storage of the recipe stays locked from the read of the script to the change of the ledger, and it keeps the
+    // value of the event only after the host applied the change, so an event that fails stores nothing.
+    const step = await this.host.withStored(loaded.script, async (stored): Promise<StoredStep<RunStep>> => {
       if (handedOver())
         return { result: { handedOver: true } }
       const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored)
@@ -405,8 +431,107 @@ export class CardPartRuntime {
       const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
       if (origin === 'model' && press.length)
         return { result: { press } }
+      // The state under the hand is stored at the end of a drag, also when the end itself changes nothing.
+      const update = effects.update ?? (base && { state: base.state, text: base.text })
+      const text = update?.text ?? part.text
+
+      const change: CardPartChange = {}
+      let repeating: { name: string, timer: CardTimer } | undefined
+      if (update) {
+        change.state = update.state
+        change.text = text
+      }
+      // A refusal calls nothing. A missed time is not made up, so it calls nothing and plays no emotion. While the reply of
+      // the model runs, its ask and its report go back to it. The calls take their share before a timer keeps what is left.
+      const missed = event.missed !== undefined
+      const toModel = origin === 'model' && !afterReply
+      const calls = !toModel && !quiet && !missed
+      const report = calls && effects.report && await this.take(spend, 'report') ? effects.report : undefined
+      // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
+      const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: await this.take(spend, 'ask') } : undefined
+      const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: await this.take(spend, 'fetch') } : undefined
+      // What the press still allows goes on to the timer and the calls of the event, and the ledger keeps it for them.
+      let handOn: CardBudget | undefined
+      if ('id' in spend)
+        handOn = { id: spend.id, allows: [] }
+      else if (spend.local.length)
+        handOn = { id: nanoid(), allows: [...spend.local] }
+      // The model reads the actions of the part as the event leaves it, where it acts next. They are read before the
+      // writes, because a recipe that turns off meanwhile frees its module.
+      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
+
+      if (effects.end) {
+        change.ended = true
+      }
+      else if (effects.wake && 'stop' in effects.wake) {
+        // The ledger knows the chain of the timer: a stop from another chain stops that chain, and a stop from the chain
+        // itself leaves it on.
+        change.timers = { [effects.wake.name]: null }
+        change.stop = fromTimer?.chain ? { from: fromTimer.chain } : {}
+      }
+      else if (effects.wake && !options.endsTimer) {
+        // A timer comes no sooner than the shortest wake after now.
+        const { name, value, every } = effects.wake
+        const at = wakeTimeOf(effects.wake, Date.now())
+        // The events of a timer keep its chain, and every other event starts a new one.
+        const chain = fromTimer?.chain ?? nanoid()
+        // A timer that an event of a timer sets comes again, and so does a timer with `every`. It runs while the owner is
+        // away, so it waits for `timers`, as an ask waits for `model`.
+        const capability = this.host.capability('timers')
+        const purpose = this.host.purpose('timers')
+        // A repeat asks no more when the owner allows `timers` always, or allowed its chain for the purpose of now. It then
+        // goes with the change of this event, so a repeat that cannot be set fails the event.
+        const repeat = Boolean(fromTimer || every)
+        const allowed = repeat && (capability === 'allowed' || (fromTimer?.repeats === true && capability !== 'missing' && fromTimer.purpose === purpose))
+        const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(allowed ? { repeats: true as const, purpose } : {}), ...(handOn ? { budget: handOn.id } : {}) }
+        if (repeat && !allowed) {
+          repeating = { name, timer }
+        }
+        else {
+          change.timers = { [name]: timer }
+          change.budget = handOn
+        }
+      }
+      // The uses of the event go in its change, so the ledger keeps its timer, its questions, and the work of its calls
+      // with its state, or none of them. The calls start after the change applied, and the refusals run after the event.
+      const requests: CallRequest[] = []
+      const refusals: Array<() => Promise<unknown>> = []
+      if (repeating)
+        this.addUse(change, requests, refusals, 'timers', repeating.name, fromTimer, { kind: 'timers', next: repeating }, work)
+      // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
+      if (missed && !quiet && !effects.end) {
+        const { ask, fetch } = effects
+        if (ask)
+          refusals.push(() => this.refuse(ask.name ?? 'answer', 'missed', fromTimer, false, work))
+        if (fetch)
+          refusals.push(() => this.refuse(fetch.name, 'missed', fromTimer, false, work))
+      }
+      if (askCall) {
+        const { prompt, name = 'answer', taken } = askCall
+        if (taken)
+          this.addUse(change, requests, refusals, 'model', name, fromTimer, { kind: 'model', prompt, text, ...(handOn ? { budget: handOn.id } : {}) }, work)
+        else
+          refusals.push(() => this.refuse(name, 'limit', fromTimer, false, work))
+      }
+      if (fetchCall) {
+        const { request, taken } = fetchCall
+        if (taken)
+          this.addUse(change, requests, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
+        else
+          refusals.push(() => this.refuse(request.name, 'limit', fromTimer, false, work))
+      }
+      if (handOn && (change.holds?.length || change.calls?.length))
+        change.budget = handOn
+      if ('state' in change || change.text !== undefined || change.ended)
+        change.version = part.rev
+
+      const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [], works: [] }
+      if (!applied)
+        return { result: { handedOver: true } }
+      if ('problem' in applied)
+        return { result: { problem: applied.problem } }
       // Every origin keeps the storage, an event of the model included.
-      return { result: { effects, stored }, store: effects.store }
+      return { result: { effects, applied, change, requests, refusals, update, text, report, listed, missed, toModel }, store: effects.store }
     })
     if ('handedOver' in step)
       return HANDED_OVER
@@ -414,106 +539,7 @@ export class CardPartRuntime {
       return { status: 'problem', problem: step.problem }
     if ('press' in step)
       return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press: step.press } }) }
-    const { effects, stored } = step
-    // The state under the hand is stored at the end of a drag, also when the end itself changes nothing.
-    const update = effects.update ?? (base && { state: base.state, text: base.text })
-    const text = update?.text ?? part.text
-
-    const change: CardPartChange = {}
-    let repeating: { name: string, timer: CardTimer } | undefined
-    if (update) {
-      change.state = update.state
-      change.text = text
-    }
-    // A refusal calls nothing. A missed time is not made up, so it calls nothing and plays no emotion. While the reply of
-    // the model runs, its ask and its report go back to it. The calls take their share before a timer keeps what is left.
-    const missed = event.missed !== undefined
-    const toModel = origin === 'model' && !afterReply
-    const calls = !toModel && !quiet && !missed
-    const report = calls && effects.report && await this.take(spend, 'report') ? effects.report : undefined
-    // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
-    const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: await this.take(spend, 'ask') } : undefined
-    const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: await this.take(spend, 'fetch') } : undefined
-    // What the press still allows goes on to the timer and the calls of the event, and the ledger keeps it for them.
-    let handOn: CardBudget | undefined
-    if ('id' in spend)
-      handOn = { id: spend.id, allows: [] }
-    else if (spend.local.length)
-      handOn = { id: nanoid(), allows: [...spend.local] }
-    // The model reads the actions of the part as the event leaves it, where it acts next. They are read before the
-    // writes, because a recipe that turns off meanwhile frees its module.
-    const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
-
-    if (effects.end) {
-      change.ended = true
-    }
-    else if (effects.wake && 'stop' in effects.wake) {
-      // The ledger knows the chain of the timer: a stop from another chain stops that chain, and a stop from the chain
-      // itself leaves it on.
-      change.timers = { [effects.wake.name]: null }
-      change.stop = fromTimer?.chain ? { from: fromTimer.chain } : {}
-    }
-    else if (effects.wake && !options.endsTimer) {
-      // A timer comes no sooner than the shortest wake after now.
-      const { name, value, every } = effects.wake
-      const at = wakeTimeOf(effects.wake, Date.now())
-      // The events of a timer keep its chain, and every other event starts a new one.
-      const chain = fromTimer?.chain ?? nanoid()
-      // A timer that an event of a timer sets comes again, and so does a timer with `every`. It runs while the owner is
-      // away, so it waits for `timers`, as an ask waits for `model`.
-      const capability = this.host.capability('timers')
-      const purpose = this.host.purpose('timers')
-      // A repeat asks no more when the owner allows `timers` always, or allowed its chain for the purpose of now. It then
-      // goes with the change of this event, so a repeat that cannot be set fails the event.
-      const repeat = Boolean(fromTimer || every)
-      const allowed = repeat && (capability === 'allowed' || (fromTimer?.repeats === true && capability !== 'missing' && fromTimer.purpose === purpose))
-      const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(allowed ? { repeats: true as const, purpose } : {}), ...(handOn ? { budget: handOn.id } : {}) }
-      if (repeat && !allowed) {
-        repeating = { name, timer }
-      }
-      else {
-        change.timers = { [name]: timer }
-        change.budget = handOn
-      }
-    }
-    // The uses of the event go in its change, so the ledger keeps its timer, its questions, and the work of its calls
-    // with its state, or none of them. The calls start after the change applied, and the refusals run after the event.
-    const requests: CallRequest[] = []
-    const refusals: Array<() => Promise<unknown>> = []
-    if (repeating)
-      this.addUse(change, requests, refusals, 'timers', repeating.name, fromTimer, { kind: 'timers', next: repeating }, work)
-    // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
-    if (missed && !quiet && !effects.end) {
-      const { ask, fetch } = effects
-      if (ask)
-        refusals.push(() => this.refuse(ask.name ?? 'answer', 'missed', fromTimer, false, work))
-      if (fetch)
-        refusals.push(() => this.refuse(fetch.name, 'missed', fromTimer, false, work))
-    }
-    if (askCall) {
-      const { prompt, name = 'answer', taken } = askCall
-      if (taken)
-        this.addUse(change, requests, refusals, 'model', name, fromTimer, { kind: 'model', prompt, text, ...(handOn ? { budget: handOn.id } : {}) }, work)
-      else
-        refusals.push(() => this.refuse(name, 'limit', fromTimer, false, work))
-    }
-    if (fetchCall) {
-      const { request, taken } = fetchCall
-      if (taken)
-        this.addUse(change, requests, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
-      else
-        refusals.push(() => this.refuse(request.name, 'limit', fromTimer, false, work))
-    }
-    if (handOn && (change.holds?.length || change.calls?.length))
-      change.budget = handOn
-    if ('state' in change || change.text !== undefined || change.ended)
-      change.version = part.rev
-
-    const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [], works: [] }
-    if (!applied)
-      return HANDED_OVER
-    if ('problem' in applied)
-      return { status: 'problem', problem: applied.problem }
+    const { effects, applied, change, requests, refusals, update, text, report, listed, missed, toModel } = step
     // A stop that ended a chain also removed its other members, and the card hears their stop after this event.
     for (const name of applied.stopped)
       later.push(this.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true }))

@@ -18,7 +18,7 @@ import { recipeIdOfCardKind } from '../../libs/bubble-cards'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
 import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrite, keepPartWrite, movePart, placeOf, questionChain, removeChain, removePart, shownQuestions, takeQuestion } from '../../libs/bubble-cards/card-ledger'
 import { storedFor } from '../../libs/bubble-cards/card-storage'
-import { CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
+import { applyPartChange, CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
@@ -429,7 +429,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }
     // A change of the code brings back the timers whose event failed, because the new code can run it.
     if (changed.size)
-      void scheduler.recover(timer => timer.stalled === 'failed' && changed.has(recipeIdOfCardKind(timer.kind)))
+      void recoverChangedCode(scheduler)
   })
 
   /**
@@ -492,39 +492,47 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /**
    * Stores a write of a part that the ledger keeps, then drops it from the ledger. The chat takes it only on the version
-   * that its event read, so a write that a newer one passed drops without a change. A chat that does not read keeps the
-   * write in the ledger for later. The writes of parts are no work of the timers, so they go to the stored ledger the
-   * same way while the timers run, start, or did not start.
+   * that its event read, so a write that a newer one passed drops without a change. A chat that does not read or does
+   * not save keeps the write in the ledger, and the next event of the part or the next start stores it. The writes of
+   * parts are no work of the timers, so they go to the stored ledger the same way while the timers run, start, or did not
+   * start.
    */
   async function storeWrite(write: CardPartWrite) {
-    const stored = await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended, { rev: write.rev, ...(write.after ? { after: write.after } : {}) })
+    const stored = await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended, { rev: write.rev, ...(write.after ? { after: write.after } : {}) }).catch((error: unknown) => {
+      console.warn('[cards] The chat did not save a write of a part, so the ledger keeps it:', error)
+      return 'unsaved' as const
+    })
     // A write that stays in a ledger that does not save stores again later, and the chat then says that it landed.
-    if (stored !== 'unloaded')
+    if (stored !== 'unloaded' && stored !== 'unsaved')
       await ledgerRepo.transact(ledger => donePartWrite(ledger, write, write.rev)).catch(error => console.warn('[cards] A stored write of a part stays in the ledger:', error))
     return stored
   }
 
   /**
    * Stores the writes of parts that the ledger keeps, for example after a quit cut them off. An event of a part runs
-   * after the writes of its part, so it reads the state that the last event left. `place` limits them to one part. False
-   * when a chat of them does not read.
+   * after the writes of its part, so it reads the state that the last event left. `place` limits them to one part. It
+   * gives the reason when a write waits, because the ledger does not read, or the chat of a write does not read or save.
    */
-  async function completeWrites(place?: CardPlace) {
-    let complete = true
-    // A ledger that does not read keeps its writes for a later read. The versions keep them from landing over newer ones.
+  async function completeWrites(place?: CardPlace): Promise<string | undefined> {
     const writes = await ledgerRepo.read().then(ledger => ledger.parts ?? [], (error) => {
       console.warn('[cards] The writes of parts in the ledger did not read:', error)
-      return []
+      return undefined
     })
+    if (!writes)
+      return 'The saved changes of the card did not read, so the card waits. Try again later.'
+    let waits: string | undefined
     for (const write of writes) {
       if (place && cardPlaceKey(write) !== cardPlaceKey(place))
         continue
       if (sessions.sessionMetas[write.sessionId] && !sessions.getSessionMessagesIfLoaded(write.sessionId))
         await sessions.loadSession(write.sessionId)
-      if (await storeWrite(write) === 'unloaded')
-        complete = false
+      const stored = await storeWrite(write)
+      if (stored === 'unloaded')
+        waits = 'The chat of the card did not read, so the card waits. Try again later.'
+      else if (stored === 'unsaved')
+        waits = 'The chat of the card did not save, so the card waits. Try again later.'
     }
-    return complete
+    return waits
   }
 
   /** The snapshot of a part for its records in the ledger, after a change. */
@@ -551,8 +559,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       load: async () => {
         if (sessions.index && !sessions.getSessionMessagesIfLoaded(place.sessionId) && sessions.sessionMetas[place.sessionId])
           await sessions.loadSession(place.sessionId)
-        if (!await completeWrites(place))
-          return 'The chat of the card did not read, so the card waits. Try again later.'
+        return completeWrites(place)
       },
       script: async () => {
         const found = owner()
@@ -567,10 +574,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       apply: (change, work) => toCards(() => store().applyPart(place, change, work)),
       end: work => toCards(() => store().endWork(work)),
       take: (budget, call) => toCards(() => store().takeCall(budget, call)),
-      allowAlways: async (kind) => {
+      allowAlways: async (kind, purpose) => {
         const found = owner()
-        if (found)
-          await recipes.setPermissionAllowed(found.recipe.id, kind, true)
+        return found !== undefined && await recipes.setPermissionAllowed(found.recipe.id, kind, purpose, true) === 'granted'
       },
       capability: (kind) => {
         const found = owner()
@@ -582,9 +588,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         const found = owner()
         const declared = script.storage()
         if (!found)
-          return use(null).result
-        return storage.change(found.recipe.id, PROFILE_CHAT_SCOPE_ID, (record) => {
-          const step = use(storedFor(script, record))
+          return (await use(null)).result
+        return storage.change(found.recipe.id, PROFILE_CHAT_SCOPE_ID, async (record) => {
+          const step = await use(storedFor(script, record))
           return { result: step.result, ...(step.store && declared ? { write: { value: step.store.value, version: declared.version } } : {}) }
         })
       },
@@ -699,12 +705,18 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     if (!scheduler && timersProblem.value && owner?.owning) {
       if (change.timers || change.stop || change.holds?.length || change.calls?.length)
         return { problem: `The timers of the cards did not start, so the card cannot set a timer, ask, or fetch now: ${timersProblem.value}` }
-      // The ledger keeps the write for a quit while it saves. A ledger that does not save, for example a full database,
-      // still lets the part change, because the version of the write keeps the order of the writes.
-      if (write) {
-        await ledgerRepo.transact(ledger => keepPartWrite(ledger, write)).catch(error => console.warn('[cards] The ledger did not keep a write of a part:', error))
+      // The change goes to the stored ledger by the rule of a turn, so an end drops the timers of the part.
+      const unkept = await ledgerRepo.transact((ledger) => {
+        applyPartChange(ledger, place, change, snapshot, work, { context: contextId })
+        if (write)
+          keepPartWrite(ledger, write)
+      }).then(() => undefined, (error: unknown) => errorMessageFrom(error) ?? 'The ledger did not save.')
+      // A ledger that does not save, for example a full database, still lets the state change, because the version of the
+      // write keeps the order of the writes. An end waits, because its timers stay without the ledger.
+      if (unkept && change.ended)
+        return { problem: `The card cannot end now, because the ledger of its timers does not save: ${unkept}` }
+      if (write)
         await storeWrite(write)
-      }
       return { stopped: [], works: [] }
     }
     return applyChange(place, change, work, snapshot, write)
@@ -722,7 +734,24 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** Ends the fire of a timer. See `CardTimerScheduler.endFire`. */
   async function endFire(fire: string, outcome: CardFireOutcome) {
-    await withScheduler(current => current.endFire(fire, outcome))
+    await withScheduler(async (current) => {
+      const work = outcome === 'failed' ? (await current.read()).work?.find(record => record.id === fire) : undefined
+      const found = work && cardOfKind(recipes.usable, work.kind)
+      return current.endFire(fire, outcome, found ? await moduleHashOf(found.recipe) : undefined)
+    })
+  }
+
+  /**
+   * Brings back once each timer whose event failed on other code than its recipe has now, as a missed time. A script
+   * fails the same way on the same code. The start and each change of the code run it, so a fix that came while no
+   * context ran the timers counts too.
+   */
+  async function recoverChangedCode(current: CardTimerScheduler) {
+    const hashes = new Map(await Promise.all(recipes.usable.map(async recipe => [recipe.id, await moduleHashOf(recipe)] as const)))
+    await current.recover((timer) => {
+      const hash = hashes.get(recipeIdOfCardKind(timer.kind))
+      return timer.stalled === 'failed' && hash !== undefined && timer.failedOn !== hash
+    })
   }
 
   /**
@@ -768,7 +797,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     if (!sessions.getSessionMessagesIfLoaded(place.sessionId) && !await sessions.loadSession(place.sessionId))
       return sessions.index && !sessions.sessionMetas[place.sessionId] ? 'gone' : 'unknown'
     // A write of the part that a quit cut off lands first, so the timer reads the state that its event left.
-    if (!await completeWrites(place))
+    if (await completeWrites(place))
       return 'unknown'
     const messages = sessions.getSessionMessagesIfLoaded(place.sessionId) ?? []
     // A part that its card ended is no part that is gone: its activity is over, so no new part takes its timers.
@@ -1000,9 +1029,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       scheduler = next
       timersProblem.value = undefined
       await next.start()
-      // A character that came back while no context ran the timers brings its timers back now.
+      // A character that came back while no context ran the timers brings its timers back now, and so does new code.
       if (characters.ready)
         void next.recover(timer => timer.stalled === 'character' && characters.cards.has(characterOfTimer(timer) ?? ''))
+      void recoverChangedCode(next)
       return true
     })().catch((error) => {
       created?.stop()

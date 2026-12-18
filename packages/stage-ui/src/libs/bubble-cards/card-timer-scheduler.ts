@@ -50,6 +50,39 @@ function armable(timer: CardTimerEntry): timer is CardNamedTimer {
   return timer.name !== undefined && timer.stalled === undefined
 }
 
+/** What the uses of a change need from its context: what each question shows, and the context that runs the calls. */
+export interface CardChangeUses {
+  context: string
+  shows?: CardQuestionShows
+}
+
+/**
+ * Applies the change of an event of a part to a ledger and keeps `snapshot` on the records of the part: its timers, its
+ * questions for the owner, and the work of its calls. They apply only while the work `work` of the event is in the
+ * ledger. A scheduler applies it in its turn, and the chat applies a change of the part alone with it when no scheduler
+ * runs, so an end drops the records of the part in both. It returns the members of the chains that a stop removed (see
+ * `applyTimers`) and the work of each call, in order, or no work when the work of the event left first.
+ */
+export function applyPartChange(ledger: CardLedger, place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses) {
+  const alive = work === undefined || workAlive(ledger, work)
+  const stopped = applyTimers(ledger, place, change, snapshot, alive)
+  if (!alive)
+    return { stopped, works: [] }
+  for (const held of change.holds ?? []) {
+    const shows = uses.shows?.[held.use.kind]
+    if (shows)
+      addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
+  }
+  const works = (change.calls ?? []).map((call) => {
+    // The call runs at once, so a question of the same kind and event that waits for the owner goes.
+    dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
+    const id = nanoid()
+    ledger.work = [...(ledger.work ?? []), newWork(place, call.operation, { id, event: call.event, ...(call.from ? { from: call.from } : {}), ...(change.budget ? { budget: change.budget.id } : {}), context: uses.context })]
+    return id
+  })
+  return { stopped, works }
+}
+
 /**
  * Runs the timers of a ledger: it arms a clock from the ledger after each change, fires each timer as work, ends the
  * fire, keeps the questions and the work of the calls, and runs the answers of the owner. The chat and a preview run
@@ -81,10 +114,6 @@ export class CardTimerScheduler {
   private live = false
 
   constructor(private readonly ledger: CardLedgerStore, private readonly host: CardSchedulerHost) {}
-
-  get running() {
-    return !this.stopped
-  }
 
   read() {
     return this.ledger.read()
@@ -130,32 +159,14 @@ export class CardTimerScheduler {
   }
 
   /**
-   * Applies the change of an event of a part in one transaction and keeps `snapshot` on its records: its timers, its
-   * questions for the owner, and the work of its calls, which run in the context `context`. They apply only while the
-   * work `work` of the event is in the ledger. `shows` gives the purpose and the code that a question of each kind shows.
-   * `also` changes the ledger in the same transaction. It returns the members of the chains that a stop removed (see
-   * `applyTimers`) and the work of each call, in order, or no work when the work of the event left first.
+   * Applies the change of an event of a part in one transaction of the turn of this scheduler (see `applyPartChange`).
+   * `also` changes the ledger in the same transaction.
    */
-  async apply(place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: { context: string, shows?: CardQuestionShows }, also?: (ledger: CardLedger) => void) {
+  async apply(place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses, also?: (ledger: CardLedger) => void) {
     const ran = await this.change((ledger) => {
-      const alive = work === undefined || workAlive(ledger, work)
-      const stopped = applyTimers(ledger, place, change, snapshot, alive)
+      const applied = applyPartChange(ledger, place, change, snapshot, work, uses)
       also?.(ledger)
-      if (!alive)
-        return { stopped, works: [] }
-      for (const held of change.holds ?? []) {
-        const shows = uses.shows?.[held.use.kind]
-        if (shows)
-          addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
-      }
-      const works = (change.calls ?? []).map((call) => {
-        // The call runs at once, so a question of the same kind and event that waits for the owner goes.
-        dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
-        const id = nanoid()
-        ledger.work = [...(ledger.work ?? []), newWork(place, call.operation, { id, event: call.event, ...(call.from ? { from: call.from } : {}), ...(change.budget ? { budget: change.budget.id } : {}), context: uses.context })]
-        return id
-      })
-      return { stopped, works }
+      return applied
     })
     return ran === 'stale' ? ran : ran.result
   }
@@ -235,9 +246,10 @@ export class CardTimerScheduler {
    * with the time that fired leaves or stalls, because the card can write a new time under its name while the fire
    * ends. A next time that waits for the owner stands for the timer, so the timer leaves then. A stop of the chain
    * removed the work and the timer, and the end changes nothing then. A fire that went to another context leaves its
-   * timer, and the scheduler that runs the timers now fires it again.
+   * timer, and the scheduler that runs the timers now fires it again. A failed timer keeps `failedOn`, the hash of the
+   * code that it failed on.
    */
-  async endFire(fire: string, outcome: CardFireOutcome) {
+  async endFire(fire: string, outcome: CardFireOutcome, failedOn?: string) {
     const ran = await this.change((ledger) => {
       const work = (ledger.work ?? []).find(record => record.id === fire)
       ledger.work = (ledger.work ?? []).filter(record => record !== work)
@@ -251,7 +263,7 @@ export class CardTimerScheduler {
       const asking = (ledger.questions ?? []).some(question => ofPart(question) && question.use.kind === 'timers' && (question.event === name || (question.from?.name === name && question.from.chain === chain)))
       ledger.entries = outcome === 'done' || asking
         ? ledger.entries.filter(record => record !== fired)
-        : ledger.entries.map(record => record === fired ? { ...record, stalled: outcome } : record)
+        : ledger.entries.map(record => record === fired ? { ...record, stalled: outcome, ...(outcome === 'failed' && failedOn ? { failedOn } : {}) } : record)
     })
     return ran === 'stale' ? ran : undefined
   }

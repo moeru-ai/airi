@@ -202,7 +202,7 @@ function createPreview() {
     purpose: kind => purposeOf(kind) ?? '',
     // A preview stores nothing: what its card keeps stays in this view.
     withStored: async (_script, use) => {
-      const step = use(stored.value)
+      const step = await use(stored.value)
       if (step.store)
         previewStored.value = { value: step.store.value }
       return step.result
@@ -211,9 +211,8 @@ function createPreview() {
       await schedulerOf().end(work)
     },
     take: async (budget, call) => unless(await schedulerOf().take(budget, call)) ?? false,
-    allowAlways: async (kind) => {
-      if (recipe.value)
-        await recipes.setPermissionAllowed(recipe.value.id, kind, true)
+    allowAlways: async (kind, purpose) => {
+      return recipe.value !== undefined && await recipes.setPermissionAllowed(recipe.value.id, kind, purpose, true) === 'granted'
     },
     ask: async (prompt, text, signal) => {
       if (!recipe.value)

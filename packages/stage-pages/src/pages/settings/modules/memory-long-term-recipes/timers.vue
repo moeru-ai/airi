@@ -6,6 +6,7 @@ import { Checkbox } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 const KEY = 'settings.pages.modules.memory-long-term.recipes.timers'
 
@@ -21,9 +22,14 @@ const timerRecipes = computed(() => recipes.value.flatMap((recipe) => {
   return permission ? [{ id: recipe.id, name: recipe.name, purpose: permission.purpose, allowed: Boolean(permission.allowed) }] : []
 }))
 
-/** The switch acts at once here, because this page has no Save. The edit page of the recipe shows the same switch. */
-function setAllowed(recipeId: string, allowed: boolean) {
-  void recipesStore.setPermissionAllowed(recipeId, 'timers', allowed)
+/**
+ * The switch acts at once here, because this page has no Save. The edit page of the recipe shows the same switch. It
+ * holds for the purpose that the row shows, so a recipe that changed its purpose meanwhile keeps its switch, and the
+ * row shows the purpose of now.
+ */
+async function setAllowed(recipe: { id: string, name: string, purpose: string }, allowed: boolean) {
+  if (await recipesStore.setPermissionAllowed(recipe.id, 'timers', recipe.purpose, allowed) === 'stale')
+    toast.error(t(`${KEY}.always.stale`, { name: recipe.name }))
 }
 </script>
 
@@ -58,7 +64,7 @@ function setAllowed(recipeId: string, allowed: boolean) {
           <Checkbox
             :model-value="recipe.allowed"
             :aria-label="t(`${KEY}.always.label`, { name: recipe.name })"
-            @update:model-value="setAllowed(recipe.id, $event)"
+            @update:model-value="setAllowed(recipe, $event)"
           />
         </div>
       </div>
