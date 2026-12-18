@@ -1427,7 +1427,7 @@ pages:
           'no': 'No'
         entry:
           title: Recipes
-          description: The character's skills, the cards that they draw, the cues that start them, and the proposals that wait for you.
+          description: The character's recipes, the cards that they draw, the cues that start them, and the proposals that wait for you.
         add_button: Add recipe
         import_button: Import recipe
         export: Export

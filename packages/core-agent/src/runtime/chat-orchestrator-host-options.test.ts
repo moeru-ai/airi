@@ -94,7 +94,7 @@ describe('chat orchestrator host options', () => {
 
     expect(harness.messages['session-1']?.[0]).toMatchObject({ role: 'user', content: '/focus plan my day', skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
     expect(harness.prompt(0)).toContain('Give one next step.')
-    expect(harness.prompt(1)).toContain('[The owner used the skill \\"Focus\\".')
+    expect(harness.prompt(1)).toContain('[The owner used the recipe \\"Focus\\".')
   })
 
   it('stores no reply for an empty answer, but keeps a notice reply that only called a tool', async () => {

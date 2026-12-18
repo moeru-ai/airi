@@ -1,19 +1,19 @@
-# Skills, automations, and long-term memory
+# Recipes, automations, and long-term memory
 
 Status: Accepted
 
 ## Context
 
-The chat has one conversation per character. It has no reusable skills, no memory across sessions, and no way to act without an owner message.
+The chat has one conversation per character. It has no reusable steps, no memory across sessions, and no way to act without an owner message.
 External modules, such as a Discord bot, send input into the owner's conversation and read the owner's context.
 
 ## Decision
 
-AIRI keeps one main conversation agent per persona. Skills and memory extend that agent. Background tasks work beside it.
+AIRI keeps one main conversation agent per persona. Recipes and memory extend that agent. Background tasks work beside it.
 
-### Skills
+### Recipes
 
-A recipe is a skill, like a skill in a coding agent.
+A recipe holds steps that the character can use again.
 
 - The `builtIn_useRecipe` tool description lists the usable recipes by name and purpose. Steps never appear in the list.
 - When a recipe fits, the model calls the tool. The tool returns the steps, and the model follows them in the same turn and in later turns.

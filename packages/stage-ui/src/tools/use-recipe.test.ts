@@ -29,7 +29,7 @@ async function call(recipes: Recipe[], input: unknown, start: StartRecipe = asyn
 }
 
 describe('recipe tool', () => {
-  // Like a skill in an agent, a recipe gives its steps to the conversation, which follows them itself.
+  // A recipe gives its steps to the conversation, which follows them itself.
   it('loads the steps of a usable recipe, matched by name without letter case', async () => {
     const { result, start, tool } = await call([recipe({})], { name: 'research ', task: '' })
 

@@ -32,7 +32,7 @@ const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISS
 
 /** How to propose a recipe. The tool's description carries it, with the elements of card scripts at the end. */
 const PROPOSE_RECIPE_DESCRIPTION = [
-  'Save a recipe: a reusable skill of yours. It holds steps, and it can bring cards that show things in the chat and take presses.',
+  'Save a recipe that you can use again. It holds steps, and it can bring cards that show things in the chat and take presses.',
   'Propose a recipe when the owner asks for one, and also when the owner wants an ability that you do not have yet. The owner does not have to say "recipe". A single answer that needs no new ability needs no recipe.',
   'A rule for later, such as "when I say X, do Y", is a recipe with keywords. Propose it instead of saving it to memory, which holds facts about the owner.',
   'The call shows the recipe on an approval card, where the owner approves it, asks for changes, or says no. So propose instead of asking whether to make one. Ask first only when the goal is unclear.',

@@ -707,7 +707,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       if (message.role === 'user' && message.skills?.length) {
         const userTurn = turns.find(turn => turn.type === 'user')
         if (userTurn?.type === 'user')
-          userTurn.content.push(...message.skills.map(skill => ({ type: 'text' as const, text: `\n\n[The owner used the skill "${skill.name}". Follow its steps in this reply and in later replies while they fit.]\n${skill.instructions}` })))
+          userTurn.content.push(...message.skills.map(skill => ({ type: 'text' as const, text: `\n\n[The owner used the recipe "${skill.name}". Follow its steps in this reply and in later replies while they fit.]\n${skill.instructions}` })))
       }
       return turns
     })

@@ -1348,7 +1348,7 @@ pages:
           'no': 否
         entry:
           title: 配方
-          description: 角色的技能、它们画的卡片、启动它们的契机，和等你批准的提议。
+          description: 角色的配方、它们画的卡片、启动它们的契机，和等你批准的提议。
         add_button: 添加配方
         import_button: 导入配方
         export: 导出

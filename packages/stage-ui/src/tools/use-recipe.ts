@@ -74,7 +74,7 @@ export function describeRecipesForRun(recipes: readonly Recipe[]) {
   const decisions = usable.filter(recipe => recipe.decision)
   const pending = recipes.filter(recipe => !recipe.approved)
   const lines = [
-    `Recipes are your skills. When one fits, call ${USE_RECIPE_TOOL_NAME} with its name. The call returns its steps. Follow them in this reply and in later replies while they fit.`,
+    `When one of your recipes fits, call ${USE_RECIPE_TOOL_NAME} with its name. The call returns its steps. Follow them in this reply and in later replies while they fit.`,
     'A background recipe runs a task in its own space instead. Give it a short task, reply briefly, and never do its task yourself. Its result reaches you when it finishes.',
     'Never say that you used a recipe without the call. This list is the current state. It overrides earlier messages about approval.',
   ]
@@ -120,7 +120,7 @@ interface CreateUseRecipeToolOptions {
   startedByMessage?: (recipe: Recipe) => Promise<boolean> | boolean
 }
 
-/** Creates the tool that uses a recipe, like a skill in an agent. The call shows in the chat. */
+/** Creates the tool that uses a recipe. The call shows in the chat. */
 export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): Promise<Tool[]> {
   const parameters = await toJsonSchema(useRecipeParameters)
 

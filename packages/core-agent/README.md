@@ -117,7 +117,7 @@ Realtime transport is not implemented. A future session adapter can project the 
 - `scene` marks a reply to an external scene, for example a Discord channel. It never speaks.
 - `background` marks work beside the conversation, for example a recipe task. It never speaks.
 - `notice` sends text that is not owner speech, for example a finished task. History stores it with `notice`, and requests mark it with its source. The reply carries `proactive`.
-- `skills` stores invoked skill steps with the owner's message. Later requests project them after that message.
+- `skills` stores the steps of invoked recipes with the owner's message. Later requests project them after that message.
 
 The stream context carries `speaks`. Only a send that is neither `background` nor `scene` speaks.
 
@@ -127,7 +127,7 @@ With `getSystemPrompt`, each run reads the identity of its own session when it s
 
 ## Recipes
 
-A recipe is a skill with `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
+A recipe has `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
 `matchKeywordRecipes` finds recipes whose keyword appears in a message. `isBackgroundRecipe` tells whether a recipe runs in its own session.
 A decision recipe has a `decision` instead of steps. `decisionOptions` numbers its answers, and `judgeDecision` returns the action of the answer that the model picked.
 `MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
