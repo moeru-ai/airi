@@ -18,6 +18,7 @@ import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
 import { SERVER_URL } from '../libs/server'
 import { backdropFileAdapter } from './account-files/backdrops'
 import { backgroundFileAdapter } from './account-files/backgrounds'
+import { displayModelPreviewFileAdapter } from './account-files/display-model-previews'
 import { mmdMotionFileAdapter } from './account-files/mmd-motions'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -33,7 +34,7 @@ export type { AccountFilesChange } from '../libs/account-sync/file-changes'
  * Stickers and journal or selfie backgrounds are not here. Each one needs data that the account file cannot hold: the
  * emotions of a sticker, and the character and prompt of a journal image.
  */
-const adapters = [backgroundFileAdapter, backdropFileAdapter, mmdMotionFileAdapter]
+const adapters = [backgroundFileAdapter, backdropFileAdapter, mmdMotionFileAdapter, displayModelPreviewFileAdapter]
 
 const client = createAccountFileClient({ serverUrl: SERVER_URL, fetch: authedFetch })
 

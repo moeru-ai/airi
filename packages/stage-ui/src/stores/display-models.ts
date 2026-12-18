@@ -7,6 +7,8 @@ import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, getCurrentScope, ref, watch } from 'vue'
 
+import { recordAccountFileDeletion } from '../database/repos/account-files.repo'
+import { displayModelPreviewsRepo } from '../database/repos/display-model-previews.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { downloadVerified } from '../libs/file-transfer/transfer'
 import { requestDisplayModelDownload } from '../services/display-model-sync'
@@ -264,10 +266,31 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
       await refreshCloudModels()
   }
 
+  /**
+   * Keeps the preview of a model that the account holds, so the list still shows it after its local copy goes.
+   * A failure only logs: the preview of the account downloads again.
+   */
+  async function keepAccountPreview(model: DisplayModelFile) {
+    const previewImage = model.previewImage
+    const accountOwnerId = model.cloudOwnerId
+    if (!accountOwnerId || !previewImage?.startsWith('data:'))
+      return
+    try {
+      const file = await (await fetch(previewImage)).blob()
+      await displayModelPreviewsRepo.save({ modelId: model.id, name: model.name, accountOwnerId, file })
+    }
+    catch (err) {
+      console.error('[display-models] failed to keep the preview of a removed model:', err)
+    }
+  }
+
   async function removeLocalCopy(id: string) {
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     if (cloud.uploads[id])
       await cloud.cancelUpload(id)
+    const record = await displayModelsRepo.get(id)
+    if (record)
+      await keepAccountPreview(record)
     await displayModelsRepo.remove(id)
     displayModels.value = displayModels.value.filter(model => model.id !== id)
     await announceLocalChange()
@@ -431,9 +454,20 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     }
   }
 
-  /** Deletes the model from the account. Other devices drop their cached copy on their next sync. */
+  /** Deletes the model and its preview from the account. Other devices drop their cached copy on their next sync. */
   async function deleteCloudDisplayModelById(id: string) {
     await cloud.deleteModel(id)
+    // The account file sync sends the deletion of the preview on its next run.
+    await recordAccountFileDeletion({ kind: 'display-model-preview', localId: id })
+    await displayModelPreviewsRepo.remove(id)
+  }
+
+  /**
+   * Downloads a model that only the account holds, when the user asks for it.
+   * A failure stays visible in `syncErrors`, so this only logs it.
+   */
+  async function downloadDisplayModel(id: string) {
+    await ensureDisplayModelAvailable(id).catch(err => console.error('[display-models] manual download failed:', err))
   }
 
   function abortDownloads() {
@@ -503,6 +537,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     loadDisplayModelsFromIndexedDB,
     getDisplayModel,
     ensureDisplayModelAvailable,
+    downloadDisplayModel,
     refreshCloudModels,
     uploadDisplayModel,
     deleteCloudDisplayModel: deleteCloudDisplayModelById,

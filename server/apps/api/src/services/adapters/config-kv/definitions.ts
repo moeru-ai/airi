@@ -273,10 +273,12 @@ export const configEntrySchemas = {
       'backdrop': pipe(number(), safeInteger(), minValue(1)),
       'sticker': pipe(number(), safeInteger(), minValue(1)),
       'mmd-motion': pipe(number(), safeInteger(), minValue(1)),
+      // A stored value from before this kind has no entry. The default keeps that value valid.
+      'display-model-preview': optional(pipe(number(), safeInteger(), minValue(1)), 2 * 1024 * 1024),
     }),
   }), {
     quotaBytes: 1024 * 1024 * 1024,
-    maxFileBytes: { 'background': 20 * 1024 * 1024, 'backdrop': 20 * 1024 * 1024, 'sticker': 5 * 1024 * 1024, 'mmd-motion': 64 * 1024 * 1024 },
+    maxFileBytes: { 'background': 20 * 1024 * 1024, 'backdrop': 20 * 1024 * 1024, 'sticker': 5 * 1024 * 1024, 'mmd-motion': 64 * 1024 * 1024, 'display-model-preview': 2 * 1024 * 1024 },
   }),
   FLUX_PER_1K_CHARS_TTS: number(),
   // Metric model label → upstream USD price. Feeds the estimated TTS and ASR cost series only.

@@ -218,9 +218,10 @@ export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocumen
 
 /**
  * The kinds of account files. The bytes stay in object storage, and a device downloads a file when it needs it.
- * `backdrop` is a stage background image, `background` is a chat background.
+ * `backdrop` is a stage background image, `background` is a chat background. `display-model-preview` is the preview
+ * image of the imported display model with the same local id, so a device shows it before the model downloads.
  */
-export const accountFileKinds = ['background', 'backdrop', 'sticker', 'mmd-motion'] as const
+export const accountFileKinds = ['background', 'backdrop', 'sticker', 'mmd-motion', 'display-model-preview'] as const
 export const AccountFileKindSchema = v.picklist(accountFileKinds)
 export type AccountFileKind = typeof accountFileKinds[number]
 
@@ -242,6 +243,16 @@ export const SyncFileSchema = v.object({
 })
 
 export type SyncFile = v.InferOutput<typeof SyncFileSchema>
+
+/**
+ * The files of a change set. A file of a kind that this release does not know stays out, so a later kind does not stop
+ * the feed of an earlier client. A file of a known kind is still checked in full.
+ */
+const SyncFilesSchema = v.pipe(
+  v.array(v.looseObject({ kind: v.string() })),
+  v.filterItems(file => v.is(AccountFileKindSchema, file.kind)),
+  v.array(SyncFileSchema),
+)
 
 /**
  * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
@@ -290,7 +301,7 @@ export const SyncChangeSetSchema = v.object({
   messages: v.optional(v.array(SyncMessageSchema), []),
   // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
   ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
-  files: v.optional(v.array(SyncFileSchema)),
+  files: v.optional(SyncFilesSchema),
   displayModels: v.optional(v.array(SyncDisplayModelSchema)),
   providers: v.optional(v.array(SyncProviderSchema)),
 })

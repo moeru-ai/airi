@@ -3,6 +3,7 @@ import type { DisplayModelFormat } from '../../../../stores/display-models'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted } from 'vue'
 
+import { useDisplayModelPreviewsStore } from '../../../../stores/display-model-previews'
 import { useDisplayModelsStore } from '../../../../stores/display-models'
 
 /** One display model in a list: a model on this device, or a model that only the account holds. */
@@ -11,7 +12,7 @@ export interface ListedDisplayModel {
   name: string
   format: DisplayModelFormat
   previewImage?: string
-  /** The account holds the model, and this device has no copy. The model downloads when a character needs it. */
+  /** The account holds the model, and this device has no copy. The model downloads when the user asks or a character needs it. */
   cloudOnly: boolean
 }
 
@@ -23,10 +24,12 @@ export interface ListedDisplayModel {
 export function useListedDisplayModels() {
   const displayModelStore = useDisplayModelsStore()
   const { displayModels, cloudOnlyModels, displayModelsFromIndexedDBLoading } = storeToRefs(displayModelStore)
+  // The preview that another device uploaded. The model itself downloads only when it is needed.
+  const { previews: cloudPreviews } = storeToRefs(useDisplayModelPreviewsStore())
 
   const listedModels = computed<ListedDisplayModel[]>(() => [
     ...displayModels.value.map(model => ({ id: model.id, name: model.name, format: model.format, previewImage: model.previewImage, cloudOnly: false })),
-    ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: undefined, cloudOnly: true })),
+    ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: cloudPreviews.value[model.id], cloudOnly: true })),
   ])
 
   onMounted(() => displayModelStore.refreshCloudModels())

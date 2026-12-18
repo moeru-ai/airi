@@ -23,11 +23,12 @@ Exchanges the changes of each kind of data with the account of the user. It deci
 
 ## Files
 
-`file-kind.ts` syncs the account file directory: backgrounds, stage backdrops, and MMD motions. `stores/account-files.ts` holds one adapter for each kind.
+`file-kind.ts` syncs the account file directory: backgrounds, stage backdrops, MMD motions, and display model previews. `stores/account-files.ts` holds one adapter for each kind.
 
 - The account file id is the local id in base64url, so every device names a file the same way.
 - The kind keeps the directory of each account in the profile. A deletion needs a record from `recordDeletion`. A missing file is never a deletion.
 - Bytes download when a store needs them, through `useAccountFilesStore().fetchBytes`. The stores listen on `airi:account-files` and read again.
+- A display model preview has the id of its model. The device that holds the model sends the preview that it generated. A device without the model stores the preview of the account, so the model list shows it before the model downloads.
 - Backgrounds and backdrops live in the device storage that every profile reads. `accountOwnerId` keeps a file of one account away from another account.
 - Stickers and journal or selfie backgrounds stay on the device. The account file has no field for their emotions, character, or prompt.
 
