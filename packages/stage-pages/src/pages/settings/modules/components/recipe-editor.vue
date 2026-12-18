@@ -381,8 +381,13 @@ function discard() {
         <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty" @click="emit('approve')" />
       </div>
     </div>
-    <div :class="['grid items-start', 'gap-8', hasCode ? 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]' : 'grid-cols-1 max-w-2xl']">
-      <div :class="['flex flex-col', 'gap-4']">
+    <!--
+      Two columns on a wide page: the fields on the left, and the body of the recipe on the right. The body is the code
+      and the cards of a recipe that has them, else its steps or the answers of its question. A narrow page shows one
+      column in the order of the fields.
+    -->
+    <div :class="['grid items-start', 'gap-x-8 gap-y-4', 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]', hasCode ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]']">
+      <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
         <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />
         <FieldInput v-model="form.description" :label="t(`${KEY}.add.description`)" />
         <template v-if="type === 'instructions'">
@@ -391,12 +396,16 @@ function discard() {
               <span :class="['text-wrap']">{{ t(`${KEY}.add.keywords.description`) }}</span>
             </template>
           </FieldValues>
-          <FieldTextArea v-model="form.instructions" :rows="6" :required="false" :label="t(`${KEY}.add.instructions`)" />
-          <FieldCheckbox v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
         </template>
         <template v-else>
           <FieldInput v-model="form.question" :label="t(`${KEY}.decision.question`)" />
           <FieldSelect :model-value="form.questionType" :label="t(`${KEY}.decision.type.label`)" :options="questionTypeOptions" @update:model-value="value => setQuestionType(value as RecipeForm['questionType'])" />
+        </template>
+      </div>
+
+      <div :class="['flex flex-col', 'gap-4', hasCode ? 'lg:col-start-1' : 'lg:col-start-2 lg:row-start-1 lg:row-span-2']">
+        <FieldTextArea v-if="type === 'instructions'" v-model="form.instructions" :rows="hasCode ? 6 : 16" :required="false" :label="t(`${KEY}.add.instructions`)" textarea-class="!text-wrap" />
+        <template v-else>
           <ol :class="['flex flex-col', 'gap-3']">
             <li
               v-for="(row, index) in form.answers"
@@ -415,6 +424,12 @@ function discard() {
           <div v-if="form.questionType !== 'noul'">
             <Button size="sm" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.decision.add_option`)" @click="form.answers.push(emptyRow())" />
           </div>
+        </template>
+      </div>
+
+      <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
+        <FieldCheckbox v-if="type === 'instructions'" v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
+        <template v-else>
           <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
               <span :class="['text-wrap']">{{ t(`${KEY}.decision.keywords`) }}</span>
@@ -496,7 +511,7 @@ function discard() {
         </section>
       </div>
 
-      <div v-if="hasCode" :class="['flex flex-col', 'gap-6']">
+      <div v-if="hasCode" :class="['flex flex-col', 'gap-6', 'lg:col-start-2 lg:row-start-1 lg:row-span-3']">
         <section :class="['flex flex-col', 'gap-2']">
           <div>
             <h2 :class="['text-sm font-medium']">
