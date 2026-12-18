@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TransitionPresets, useTransition } from '@vueuse/core'
+import { TransitionPresets, usePreferredReducedMotion, useTransition } from '@vueuse/core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -18,8 +18,10 @@ const RING_RADIUS = 26
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 const started = computed(() => props.progress !== undefined)
+const reducedMotion = usePreferredReducedMotion()
 const shownProgress = useTransition(() => props.progress ?? 0, {
-  duration: PROGRESS_EASE_MS,
+  // With reduced motion, the ring and the number take each new value at once.
+  duration: computed(() => reducedMotion.value === 'reduce' ? 0 : PROGRESS_EASE_MS),
   transition: TransitionPresets.easeOutCubic,
 })
 // The ring and the number read the same value in the same frame.
