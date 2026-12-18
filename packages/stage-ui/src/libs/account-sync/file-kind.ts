@@ -194,10 +194,11 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
       return
 
     const deletedHere = deleted.has(`${file.kind}\n${localId}`)
+    let changed = false
     if (file.deletedAt) {
       if (!deletedHere) {
         await adapter.removeRemote(localId, context.userId)
-        options.onChanged?.(file.kind)
+        changed = true
       }
       else {
         await store.removeDeletion({ kind: file.kind, localId })
@@ -209,12 +210,15 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
       const renamedHere = local && known && local.name !== known.name
       if (!renamedHere) {
         await adapter.applyRemote(file, localId, context.userId)
-        options.onChanged?.(file.kind)
+        changed = true
       }
     }
     if (!context.isCurrent())
       return
     await store.updateDirectory(context.userId, current => withFile(current, file, localId))
+    // A store that reads again downloads the bytes, and the download reads the directory. So tell it after the write.
+    if (changed)
+      options.onChanged?.(file.kind)
   }
 
   async function upload(adapter: AccountFileAdapter, entry: AccountFileLocalEntry, fileId: string, context: SyncRunContext): Promise<SyncFile | undefined> {

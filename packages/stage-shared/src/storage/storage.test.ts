@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  applyRemoteProfileSetting,
   ConflictingSettingError,
   defineDeviceSetting,
   defineProfileSetting,
@@ -22,10 +23,31 @@ import {
 
 defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
 defineDeviceSetting('live2d', 'max-fps')
+const SYNCED_STORE_SETTING = defineProfileSetting('synced-store', 'model', { syncGroup: 'preferences' })
 
 describe('stage-shared client storage (unit)', () => {
   beforeEach(async () => {
     await resetClientStorageForTesting()
+  })
+
+  it('gives a ref without change listening the value that the account sync applies', () => {
+    const model = useProfileSetting(SYNCED_STORE_SETTING, 'local-model', { listenToChanges: false })
+    model.value = 'edited-here'
+
+    applyRemoteProfileSetting({
+      key: SYNCED_STORE_SETTING,
+      namespace: 'synced-store',
+      value: 'from-account',
+      revision: 0,
+      dirty: 0,
+      syncGroup: 'preferences',
+      secret: false,
+      updatedAt: Date.now() + 1000,
+      deletedAt: null,
+    })
+
+    expect(model.value).toBe('from-account')
+    expect(getProfileSettingValue(SYNCED_STORE_SETTING)).toBe('from-account')
   })
 
   it('generates 12-character lowercase alphanumeric profile IDs', () => {
