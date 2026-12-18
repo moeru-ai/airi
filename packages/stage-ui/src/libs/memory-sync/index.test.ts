@@ -2,7 +2,7 @@ import type { MemoryEntry } from '../../types/memory'
 
 import { describe, expect, it } from 'vitest'
 
-import { GENERAL_MEMORY_DOCUMENT_ID, joinMemories, memoryChangesOf, splitMemories } from '.'
+import { deletedMemoryDocuments, GENERAL_MEMORY_DOCUMENT_ID, joinMemories, memoryChangesOf, splitMemories } from '.'
 
 const tea: MemoryEntry = { id: 'tea', description: 'Favorite drink', body: 'Likes oolong tea.', persona: 'card', updatedAt: 1 }
 const rust: MemoryEntry = { id: 'rust', description: 'Work', body: 'Writes Rust.', date: '2026-03-01', updatedAt: 2 }
@@ -55,5 +55,27 @@ describe('memoryChangesOf', () => {
       entries: [tea],
       added: [{ description: 'Morning drink', body: 'Drinks coffee at 8.', persona: 'card', updatedAt: 3 }],
     }])
+  })
+})
+
+describe('deletedMemoryDocuments', () => {
+  const synced = {
+    documents: {
+      luna: { revision: 2, fields: { '/m1': { revision: 1, value: {} }, '/m2': { revision: 2, value: {} } } },
+      [GENERAL_MEMORY_DOCUMENT_ID]: { revision: 1, fields: { '/g1': { revision: 1, value: {} } } },
+    },
+  }
+
+  it('reports a document whose memories this device removed', () => {
+    expect(deletedMemoryDocuments(synced, { [GENERAL_MEMORY_DOCUMENT_ID]: {} }, new Set(['m1', 'm2', 'g1']))).toEqual(new Set(['luna']))
+  })
+
+  // The memories were lost on this device, or never downloaded. The run takes them from the server.
+  it('reports no document when this device holds no record of its memories', () => {
+    expect(deletedMemoryDocuments(synced, {}, new Set())).toEqual(new Set())
+  })
+
+  it('reports no document that this device still holds', () => {
+    expect(deletedMemoryDocuments(synced, { luna: {}, [GENERAL_MEMORY_DOCUMENT_ID]: {} }, new Set(['m1', 'g1']))).toEqual(new Set())
   })
 })

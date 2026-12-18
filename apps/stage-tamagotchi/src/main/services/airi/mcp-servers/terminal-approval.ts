@@ -271,6 +271,7 @@ export async function bindTerminalApproval(params: {
       decision,
       signal: auto.signal,
       sessionId: attribution.sessionId,
+      turnId: attribution.turnId,
       cacheScope: `${attribution.turnId ?? ''}\0${snapshot.preparedId}`,
       timeoutMs: options.reviewTimeoutMs,
       cacheGet: key => options.actions.cachedReview('terminal', attribution.sessionId, attribution.senderWebContentsId, key),

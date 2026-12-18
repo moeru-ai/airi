@@ -17,27 +17,6 @@ export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
 
-const LEGACY_RECIPES_STORAGE_KEY = 'recipes/custom'
-
-// NOTICE:
-// Up to v0.13.1 the recipes were in localStorage under `recipes/custom`, as one list.
-// localStorage holds a few megabytes, and each change wrote the whole list. IndexedDB keeps one record for each recipe now.
-// Move them once with their ids, in their order. The list had no times, so the move time is their creation time.
-// The lock keeps two windows that start together from moving them twice.
-// Removal condition: two releases after the release that moves them.
-async function moveLegacyRecipes() {
-  if (!globalThis.localStorage?.getItem(LEGACY_RECIPES_STORAGE_KEY))
-    return
-  await navigator.locks.request('airi:recipes-move', async () => {
-    const stored = localStorage.getItem(LEGACY_RECIPES_STORAGE_KEY)
-    if (!stored)
-      return
-    const legacy: Recipe[] = JSON.parse(stored)
-    await recipesRepo.add(legacy, Date.now())
-    localStorage.removeItem(LEGACY_RECIPES_STORAGE_KEY)
-  })
-}
-
 /**
  * Recipes the owner keeps: the owner's own and model proposals.
  * IndexedDB keeps the recipes. After each change, the other windows read them again.
@@ -51,8 +30,7 @@ async function moveLegacyRecipes() {
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
-  let pendingLoad = moveLegacyRecipes()
-    .catch(error => console.warn('[recipes] Failed to move the recipes from localStorage:', errorMessageFrom(error)))
+  let pendingLoad: Promise<void> = Promise.resolve()
 
   const recipes = computed(() => records.value.map(record => record.recipe))
   const usable = computed(() => usableRecipes(recipes.value))

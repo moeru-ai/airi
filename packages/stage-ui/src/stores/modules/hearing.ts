@@ -12,7 +12,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { toMediaStream } from '@proj-airi/audio/browser'
 import { encodeWav, Pcm16Encoder } from '@proj-airi/audio/encoding'
 import { streamWebSpeechAPITranscription } from '@proj-airi/provider-inference'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateTranscription } from '@xsai/generate-transcription'
 import { defineStore, storeToRefs } from 'pinia'
@@ -20,6 +20,7 @@ import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { useAnalytics } from '../../composables/use-analytics'
 import { createHearingTranscriber } from '../../libs/audio/hearing-transcriber'
+import { TranscriptionProviderHolder } from '../../libs/audio/transcription-provider-holder'
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers'
 import { APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID, executeAppleSpeechStream } from '../../libs/providers/providers/apple-speech'
 import { executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/sherpaw'
@@ -27,6 +28,21 @@ import { streamTranscription } from '../../libs/providers/stream-transcription'
 import { useAudioContext } from '../audio'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
+
+// The settings that this module reads and writes.
+defineProfileSetting('hearing', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'active-provider', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'active-model', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'active-custom-model', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'input-mode', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'auto-send-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'auto-send-delay', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'confidence-threshold', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'end-judge-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'rephrase-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'rephrase-provider', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'rephrase-model', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'speaker-recognition-enabled', { syncGroup: 'preferences' })
 
 type TranscriptionAnalyticsErrorCode = 'permission_denied' | 'device_unavailable' | 'input_unavailable' | 'provider_error' | 'unknown'
 
@@ -321,37 +337,47 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   // Pinia synchronization owns live cross-window state. localStorage only
   // loads and saves durable values for this synchronized store.
-  const persistenceOptions = { listenToStorageChanges: false }
-  const enabled = useLocalStorageManualReset('settings/hearing/enabled', true, persistenceOptions)
+  const persistenceOptions = { listenToChanges: false }
+  const enabled = useProfileSetting('hearing.enabled', true, persistenceOptions)
 
   // Each enabled period owns its requests. Disabling also invalidates transcribers captured by pending recordings.
   let recognition = new AbortController()
+  type TranscriptionProviderDefinition = ReturnType<typeof providersStore.getProviderDefinition>
+  type TranscriptionProviderInstance = Awaited<ReturnType<TranscriptionProviderDefinition['createProvider']>>
+  // A held provider instance outlives one request. The watch below ends it when Hearing is disabled.
+  const providerHolder = new TranscriptionProviderHolder<TranscriptionProviderInstance>()
   watch(enabled, (value) => {
-    if (value)
+    if (value) {
       recognition = new AbortController()
-    else
+    }
+    else {
       recognition.abort(new DOMException('Hearing is disabled', 'AbortError'))
+      providerHolder.retire()
+    }
   }, { immediate: true, flush: 'sync' })
-  onScopeDispose(() => recognition.abort())
+  onScopeDispose(() => {
+    recognition.abort()
+    providerHolder.retire()
+  })
 
   // State
-  const activeTranscriptionProvider = useLocalStorageManualReset('settings/hearing/active-provider', '', persistenceOptions)
-  const activeTranscriptionModel = useLocalStorageManualReset('settings/hearing/active-model', '', persistenceOptions)
-  const activeCustomModelName = useLocalStorageManualReset('settings/hearing/active-custom-model', '', persistenceOptions)
+  const activeTranscriptionProvider = useProfileSetting('hearing.active-provider', '', persistenceOptions)
+  const activeTranscriptionModel = useProfileSetting('hearing.active-model', '', persistenceOptions)
+  const activeCustomModelName = useProfileSetting('hearing.active-custom-model', '', persistenceOptions)
   const transcriptionModelSearchQuery = refManualReset<string>('')
-  const inputMode = useLocalStorageManualReset<HearingInputMode>('settings/hearing/input-mode', 'always-on', persistenceOptions)
-  const autoSendEnabled = useLocalStorageManualReset<boolean>('settings/hearing/auto-send-enabled', false, persistenceOptions)
-  const autoSendDelay = useLocalStorageManualReset<number>('settings/hearing/auto-send-delay', 2000, persistenceOptions) // Default 2 seconds
-  const confidenceThreshold = useLocalStorageManualReset<number>('settings/hearing/confidence-threshold', CONFIDENCE_THRESHOLD_DISABLED, persistenceOptions)
+  const inputMode = useProfileSetting<HearingInputMode>('hearing.input-mode', 'always-on', persistenceOptions)
+  const autoSendEnabled = useProfileSetting<boolean>('hearing.auto-send-enabled', false, persistenceOptions)
+  const autoSendDelay = useProfileSetting<number>('hearing.auto-send-delay', 2000, persistenceOptions) // Default 2 seconds
+  const confidenceThreshold = useProfileSetting<number>('hearing.confidence-threshold', CONFIDENCE_THRESHOLD_DISABLED, persistenceOptions)
   // Rephrasing sends transcripts to a chat model. Voice input already sends them to that model, so it is on by default.
-  const rephraseEnabled = useLocalStorageManualReset<boolean>('settings/hearing/rephrase-enabled', true, persistenceOptions)
+  const rephraseEnabled = useProfileSetting<boolean>('hearing.rephrase-enabled', true, persistenceOptions)
   // A chat model reads paused transcripts and ends finished messages before the silence limit.
-  const endJudgeEnabled = useLocalStorageManualReset<boolean>('settings/hearing/end-judge-enabled', true, persistenceOptions)
+  const endJudgeEnabled = useProfileSetting<boolean>('hearing.end-judge-enabled', true, persistenceOptions)
   // Speaker recognition compares each voice input with the saved voiceprint and traces the score. It changes no input.
-  const speakerRecognitionEnabled = useLocalStorageManualReset<boolean>('settings/hearing/speaker-recognition-enabled', false, persistenceOptions)
+  const speakerRecognitionEnabled = useProfileSetting<boolean>('hearing.speaker-recognition-enabled', false, persistenceOptions)
   // An empty provider uses the chat model of the consciousness module.
-  const rephraseProvider = useLocalStorageManualReset('settings/hearing/rephrase-provider', '', persistenceOptions)
-  const rephraseModel = useLocalStorageManualReset('settings/hearing/rephrase-model', '', persistenceOptions)
+  const rephraseProvider = useProfileSetting('hearing.rephrase-provider', '', persistenceOptions)
+  const rephraseModel = useProfileSetting('hearing.rephrase-model', '', persistenceOptions)
   const verboseJsonNotSupported = ref(false)
 
   watch(activeTranscriptionProvider, () => {
@@ -573,11 +599,51 @@ export const useHearingStore = defineStore('hearing-store', () => {
     }
   }
 
+  function snapshotProviderConfig(providerId: string) {
+    return structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
+  }
+
+  /** Gives a provider instance to one request. During a hold, requests with the same settings share it. */
+  function acquireProvider(providerId: string, config: Record<string, unknown>, definition: TranscriptionProviderDefinition) {
+    return providerHolder.acquire(JSON.stringify([providerId, config]), () => definition.createProvider(config))
+  }
+
+  async function preloadHeldProvider() {
+    const providerId = activeTranscriptionProvider.value
+    // Web Speech recognizes live tracks without a provider instance.
+    if (!enabled.value || resolveActiveTranscriptionProviderError(providerId) || providerId === 'browser-web-speech-api')
+      return
+    const definition = providersStore.findProviderDefinition(providerId)
+    if (!definition)
+      return
+    // The preload counts as a request, so a hold that ends during the load disposes the instance after it.
+    const lease = await acquireProvider(providerId, snapshotProviderConfig(providerId), definition)
+    try {
+      if (!lease.retired && 'preload' in lease.provider && typeof lease.provider.preload === 'function')
+        await lease.provider.preload()
+    }
+    finally {
+      await lease.release()
+    }
+  }
+
+  /**
+   * Keeps one provider instance for the Hearing settings until the returned function runs.
+   *
+   * Inputs in that time share the instance. So a provider that loads a local model, for example Sherpaw,
+   * loads it once and not for each input. The load starts now, so the first input does not wait for it.
+   */
+  function holdTranscriptionProvider(): () => void {
+    const release = providerHolder.hold()
+    void preloadHeldProvider().catch(error => console.warn('Failed to preload transcription provider', error))
+    return release
+  }
+
   /** Freezes Hearing settings for one request. The controller supplies media and owns cancellation. */
   function createTranscriber(providerId = activeTranscriptionProvider.value, trace: HearingTranscriberTraceOptions = {}): StreamingTranscriber {
     const recognitionSignal = recognition.signal
     recognitionSignal.throwIfAborted()
-    const config = structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
+    const config = snapshotProviderConfig(providerId)
     const model = resolveActiveTranscriptionModel(activeTranscriptionModel.value, config)
     const threshold = confidenceThreshold.value
     const providerOptions = resolveTranscriptionProviderOptions(config)
@@ -601,13 +667,12 @@ export const useHearingStore = defineStore('hearing-store', () => {
         void media.done.then(() => result.recognition?.stop(), () => {})
         return { mode: 'stream', ...result }
       }
-      const provider = await definition.createProvider(config)
+      const { provider, release } = await acquireProvider(providerId, config, definition)
       let disposal: Promise<void> | undefined
       const dispose = () => {
         disposal ??= Promise.resolve().then(async () => {
           signal.removeEventListener('abort', abort)
-          if ('dispose' in provider && typeof provider.dispose === 'function')
-            await provider.dispose()
+          await release()
         })
         return disposal
       }
@@ -675,6 +740,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
     transcription,
     createTranscriber,
+    holdTranscriptionProvider,
     loadModelsForProvider,
     getModelsForProvider,
     clearUnavailableProviderSelection,

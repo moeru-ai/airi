@@ -640,7 +640,12 @@ describe('main Terminal approval controller', () => {
     expect(h.oracle.dispatches).toBe(1)
   })
 
-  it('reviews the same Auto card again on a later turn', async () => {
+  // https://github.com/moeru-ai/airi/pull/3853#discussion_r4959023399
+  // ROOT CAUSE:
+  //
+  // A session alone cannot tell the renderer which turn owns the requested Auto review.
+  // Main now passes the originating turn ID with each review.
+  it('reviews the same Auto card again on a later turn (Issue #3853)', async () => {
     const review = vi.fn(async () => modelAllow)
     const actions = new PendingActionManager()
     const workspace = autoWorkspaceDir()
@@ -681,6 +686,8 @@ describe('main Terminal approval controller', () => {
     second.ready.release()
     await secondResult
     expect(review).toHaveBeenCalledTimes(2)
+    expect(review).toHaveBeenNthCalledWith(1, expect.objectContaining({ turnId: first.attribution.turnId }), expect.any(AbortSignal))
+    expect(review).toHaveBeenNthCalledWith(2, expect.objectContaining({ turnId: second.attribution.turnId }), expect.any(AbortSignal))
   })
 
   it('does not review an Auto command whose card is too long', async () => {

@@ -43,13 +43,11 @@
     "@xsai/tool": "catalog:",
     "culori": "catalog:",
     "es-toolkit": "catalog:",
-    "idb-keyval": "catalog:",
     "jszip": "catalog:",
     "nanoid": "catalog:",
     "pinia": "catalog:",
     "three": "catalog:",
     "three-stdlib": "catalog:",
-    "unstorage": "catalog:",
     "vue": "catalog:"
   },
   "devDependencies": {

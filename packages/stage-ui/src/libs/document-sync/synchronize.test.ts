@@ -46,6 +46,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async (state) => { saved.push(state) },
       readLocal: () => ({ luna: { '/name': 'Luna' } }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
@@ -90,6 +91,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async () => {},
       readLocal: () => ({ '~general': localDoc }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
@@ -139,6 +141,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async () => {},
       readLocal: () => ({ '~general': localDoc }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
@@ -156,6 +159,7 @@ describe('synchronize', () => {
       state: emptyState,
       isCurrent: () => true,
       saveState: async () => {},
+      readDeleted: () => new Set(),
       readLocal: () => {
         // A microtask runs at the first await after this call. It sees an unset `applied` if the run awaits before `applyLocal`.
         queueMicrotask(() => {
@@ -173,9 +177,8 @@ describe('synchronize', () => {
     expect(resumedBetween).toBe(false)
   })
 
-  // A card that this device cannot read stays out of the local cards. Without
-  // the rejected list, the state records it as merged. The next run then reads
-  // the missing local card as a deletion and deletes the server copy.
+  // A card that this device cannot read stays out of the local cards. The run
+  // must not delete the server copy of it.
   it('keeps the server copy of a document that the caller rejected', async () => {
     const { client, remove } = createClient(lunaRemote)
     let state = emptyState
@@ -185,6 +188,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async (saved) => { state = saved },
       readLocal: () => ({}),
+      readDeleted: () => new Set(),
       applyLocal: async () => ({ rejected: ['luna'] }),
     })
 
@@ -193,6 +197,45 @@ describe('synchronize', () => {
 
     expect(state.documents.luna).toBeUndefined()
     expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('downloads the cards again when the device lost them and kept the sync state', async () => {
+    const { client, remove } = createClient(lunaRemote)
+    const merged: SyncState = { documents: { luna: { revision: 1, fields: { '/name': { revision: 1, value: 'Luna' } } } } }
+    let applied: LocalDocumentChanges | undefined
+
+    await synchronize({
+      client,
+      state: merged,
+      isCurrent: () => true,
+      saveState: async () => {},
+      readLocal: () => ({}),
+      readDeleted: () => new Set(),
+      applyLocal: async (changes) => {
+        applied = changes
+        return { rejected: [] }
+      },
+    })
+
+    expect(remove).not.toHaveBeenCalled()
+    expect(applied?.upserts).toEqual({ luna: { '/name': 'Luna' } })
+  })
+
+  it('sends the deletion of a card that has a deletion record', async () => {
+    const { client, remove } = createClient(lunaRemote)
+    const merged: SyncState = { documents: { luna: { revision: 1, fields: { '/name': { revision: 1, value: 'Luna' } } } } }
+
+    await synchronize({
+      client,
+      state: merged,
+      isCurrent: () => true,
+      saveState: async () => {},
+      readLocal: () => ({}),
+      readDeleted: () => new Set(['luna']),
+      applyLocal: async () => ({ rejected: [] }),
+    })
+
+    expect(remove).toHaveBeenCalledWith('luna', 1)
   })
 
   it('keeps the earlier state of a rejected document that this device already merged', async () => {
@@ -206,6 +249,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async (saved) => { state = saved },
       readLocal: () => ({ luna: { '/name': 'Luna' } }),
+      readDeleted: () => new Set(),
       applyLocal: async () => ({ rejected: ['luna'] }),
     })
 
@@ -226,6 +270,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async () => {},
       readLocal: () => ({ luna: { '/name': 'Mine' } }),
+      readDeleted: () => new Set(),
       applyLocal: async (changes) => {
         applied = changes
         return { rejected: ['luna'] }
@@ -247,6 +292,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async () => {},
       readLocal: () => ({ luna: { '/name': 'Luna' } }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
@@ -271,6 +317,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async (saved) => { state = saved },
       readLocal: () => ({ big: { '/name': 'Big' }, luna: { '/name': 'Luna' } }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
@@ -295,6 +342,7 @@ describe('synchronize', () => {
       isCurrent: () => true,
       saveState: async () => {},
       readLocal: () => ({ luna: { '/name': 'Luna' } }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })).rejects.toBe(error)
   })
@@ -312,6 +360,7 @@ describe('synchronize', () => {
       isCurrent: () => current,
       saveState: async () => { current = false },
       readLocal: () => ({ luna: { '/name': 'Luna' } }),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
@@ -327,6 +376,7 @@ describe('synchronize', () => {
       isCurrent: () => false,
       saveState: async () => {},
       readLocal: () => ({}),
+      readDeleted: () => new Set(),
       applyLocal: async () => appliedNothing,
     })
 
