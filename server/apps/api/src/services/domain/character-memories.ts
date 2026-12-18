@@ -52,6 +52,7 @@ const MEMORY_HISTORY_MAX_BYTES = 32 * 1024 * 1024
 export function createCharacterMemoryService(db: Database) {
   return createFieldSyncStore(db, { documents: characterMemories, fields: characterMemoryFields }, {
     validate: assertMemoryFields,
+    sync: { category: 'character-memory', changeSetKey: 'characterMemories' },
     limits: MEMORY_LIMITS,
     history: {
       revisionsPerKey: MEMORY_HISTORY_REVISIONS_PER_KEY,

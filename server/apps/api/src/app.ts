@@ -26,6 +26,7 @@ import type { ProductEventService } from './services/domain/product-events'
 import type { ProviderCatalogService } from './services/domain/provider-catalog'
 import type { ProviderService } from './services/domain/providers'
 import type { RequestLogService } from './services/domain/request-log'
+import type { SyncFeedService } from './services/domain/sync-feed'
 import type { UserDeletionService } from './services/domain/user-deletion'
 import type { VoicePackService } from './services/domain/voice-packs'
 import type { HonoEnv } from './types/hono'
@@ -71,6 +72,7 @@ import { createCharacterCardRoutes } from './routes/character-cards'
 import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
+import { publishChatSyncOutcome, publishSyncPush } from './routes/chat-ws/sync-push'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
 import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
@@ -83,6 +85,7 @@ import { createPaymentRoutes } from './routes/payments'
 import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
 import { createStripeRoutes } from './routes/stripe'
+import { createSyncRoutes } from './routes/sync'
 import { createVoicePackRoutes } from './routes/voice-packs'
 import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
@@ -109,6 +112,7 @@ import { createProductEventService } from './services/domain/product-events'
 import { createProviderCatalogService } from './services/domain/provider-catalog'
 import { createProviderService } from './services/domain/providers'
 import { createRequestLogService } from './services/domain/request-log'
+import { createSyncFeedService } from './services/domain/sync-feed'
 import { createUploadSessionService } from './services/domain/upload-sessions'
 import { createUserDeletionService } from './services/domain/user-deletion'
 import { createVoicePackService } from './services/domain/voice-packs'
@@ -124,6 +128,7 @@ interface AppDeps {
   characterMemoryService: CharacterMemoryService
   characterService: CharacterService
   chatService: ChatService
+  syncFeedService: SyncFeedService
   providerService: ProviderService
   fluxService: FluxService
   fluxTransactionService: FluxTransactionService
@@ -230,6 +235,11 @@ export async function buildApp(deps: AppDeps) {
   // simultaneously-running api instances, not across restarts.
   const instanceId = process.env.SERVER_INSTANCE_ID || nanoid()
   const chatWsRuntime = createChatWsRuntime(deps.redis, instanceId, deps.otel?.engagement ?? null)
+  // Each committed chat write, over REST or over the socket, reaches the devices of its users through this runtime.
+  deps.chatService.onSyncOutcome(outcome => publishChatSyncOutcome(chatWsRuntime, outcome))
+  // A card or memory write reaches the devices of the account the same way.
+  deps.characterCardService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  deps.characterMemoryService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -481,6 +491,7 @@ export async function buildApp(deps: AppDeps) {
      * Chat routes are handled by the chat service.
      */
     .route('/api/v1/chats', createChatRoutes(deps.chatService))
+    .route('/api/v1/sync', createSyncRoutes(deps.syncFeedService))
 
     .route('/api/v1/attachments', createAttachmentRoutes(deps.attachmentService))
 
@@ -740,8 +751,18 @@ export async function createApp() {
   })
 
   const chatService = injeca.provide('services:chats', {
-    dependsOn: { db, otel },
-    build: ({ dependsOn }) => createChatService(dependsOn.db, dependsOn.otel?.engagement),
+    dependsOn: { db, otel, configKV },
+    build: ({ dependsOn }) => createChatService(dependsOn.db, dependsOn.otel?.engagement, {
+      maxChangeRowsPerWrite: () => dependsOn.configKV.getOrThrow('SYNC_MAX_CHANGE_ROWS_PER_WRITE'),
+    }),
+  })
+
+  const syncFeedService = injeca.provide('services:syncFeed', {
+    dependsOn: { db, chatService, characterCardService, characterMemoryService },
+    build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
+      { category: 'character-card', changeSetKey: 'characterCards', store: dependsOn.characterCardService },
+      { category: 'character-memory', changeSetKey: 'characterMemories', store: dependsOn.characterMemoryService },
+    ]),
   })
 
   const stripe = injeca.provide('libs:stripe', {
@@ -927,6 +948,7 @@ export async function createApp() {
     characterMemoryService,
     characterService,
     chatService,
+    syncFeedService,
     providerService,
     fluxService,
     fluxTransactionService,
@@ -968,6 +990,7 @@ export async function createApp() {
     characterMemoryService: resolved.characterMemoryService,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
+    syncFeedService: resolved.syncFeedService,
     providerService: resolved.providerService,
     fluxService: resolved.fluxService,
     fluxTransactionService: resolved.fluxTransactionService,
