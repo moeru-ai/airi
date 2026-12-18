@@ -64,6 +64,7 @@ import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
 import { createUseRecipeTool } from '../tools/use-recipe'
 import { createWakeWordTool } from '../tools/wake-words'
+import { useAccountSyncStore } from './account-sync'
 import { useLLM } from './ai/chat-llm/llm'
 import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
@@ -411,6 +412,8 @@ export const useChatStore = defineStore('chat', () => {
     stopLeadershipListener ??= syncedPinia.onLeadershipChange((isLeader) => {
       if (!isLeader) {
         chatSession.dispose()
+        // Only the leader writes the account sync state. The new leader takes the socket and the runs.
+        useAccountSyncStore().releaseLeadership()
         for (const compact of conversationCompacts.values())
           compact.reset()
         conversationCompacts.clear()
@@ -431,6 +434,8 @@ export const useChatStore = defineStore('chat', () => {
     })
 
     await chatSession.initialize()
+    // The account sync reads the sessions, so its triggers start after they load. Without the feature it does nothing.
+    useAccountSyncStore().start()
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
     if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
@@ -2227,7 +2232,9 @@ export const useChatStore = defineStore('chat', () => {
     retryHistoryWrites.set(sessionId, { key: JSON.stringify([sessionId, messageId]), released: release.promise, abort })
     let request: ReturnType<typeof runtime.submit>
     try {
-      await chatSession.replaceSessionHistory(sessionId, retryHistory)
+      // The cut stays provisional until the account takes the new turn. A rollback below restores the old turn, and the
+      // account sync must not delete it in between.
+      await chatSession.replaceSessionHistory(sessionId, retryHistory, { provisional: true })
       abort.signal.throwIfAborted()
       if (generation !== chatSession.getSessionGeneration(sessionId))
         throw new DOMException('Chat session changed during retry', 'AbortError')
@@ -2252,6 +2259,8 @@ export const useChatStore = defineStore('chat', () => {
       throw appendSendError(sessionId, error)
     }
     finally {
+      // An accepted retry makes the cut a deletion. A rollback restored the messages, so they are no deletion.
+      await chatSession.settleProvisionalDeletions(sessionId)
       retryHistoryWrites.delete(sessionId)
       release.resolve()
     }

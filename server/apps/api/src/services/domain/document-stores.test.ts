@@ -1,0 +1,89 @@
+import type { SyncChangesEvent } from '@proj-airi/server-sdk-shared'
+
+import type { Database } from '../../libs/db'
+
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { mockDB } from '../../libs/mock-db'
+import { createChatService } from './chats'
+import { createDocumentStores, documentKinds } from './document-stores'
+import { createSyncFeedService, documentFeedSources } from './sync-feed'
+
+import * as schema from '../../schemas'
+
+describe('document stores', () => {
+  let db: Database
+
+  beforeEach(async () => {
+    db = await mockDB(schema)
+  })
+
+  it('returns the settings, recipes, and tool cards of an account in the feed, each under its own key', async () => {
+    const stores = createDocumentStores(db)
+    const feed = createSyncFeedService(db, createChatService(db), documentFeedSources(documentKinds(stores)))
+
+    await stores.setting.push('owner', 'preferences', [
+      { key: '/general/language', baseRevision: 0, value: 'zh-Hans' },
+      { key: '/general/theme-hue', baseRevision: 0, value: 220 },
+    ])
+    await stores.recipe.push('owner', 'morning-news', [{ key: '/recipe', baseRevision: 0, value: { title: 'Morning news' } }])
+    await stores['tool-card'].push('owner', 'weather', [{ key: '/card', baseRevision: 0, value: { layout: [] } }])
+    // Another account sees nothing of it.
+    await stores.setting.push('guest', 'preferences', [{ key: '/general/language', baseRevision: 0, value: 'en' }])
+
+    const { changes } = await feed.readChanges('owner', { since: 0 })
+    expect(changes.settings?.map(document => document.id)).toEqual(['preferences'])
+    expect(changes.settings?.[0].fields.map(field => [field.key, field.value])).toEqual([['/general/language', 'zh-Hans'], ['/general/theme-hue', 220]])
+    expect(changes.recipes?.map(document => document.id)).toEqual(['morning-news'])
+    expect(changes.toolCards?.map(document => document.id)).toEqual(['weather'])
+    expect(changes.characterCards).toEqual([])
+  })
+
+  it('keeps the changes of two devices to two settings of one group', async () => {
+    const { setting } = createDocumentStores(db)
+    await setting.push('owner', 'preferences', [{ key: '/general/language', baseRevision: 0, value: 'en' }])
+
+    // Both devices start from revision 1 and change different settings.
+    await setting.push('owner', 'preferences', [{ key: '/general/language', baseRevision: 1, value: 'ja' }])
+    const second = await setting.push('owner', 'preferences', [{ key: '/chat/send-mode', baseRevision: 0, value: 'enter' }])
+
+    expect(second.conflicts).toEqual([])
+    expect(second.document.fields.map(field => [field.key, field.value]).sort()).toEqual([['/chat/send-mode', 'enter'], ['/general/language', 'ja']])
+  })
+
+  it('pushes a stored setting to the devices of the account under `settings`', async () => {
+    const { setting } = createDocumentStores(db)
+    const events: SyncChangesEvent[] = []
+    setting.onSyncPush(push => events.push(push.event))
+
+    await setting.push('owner', 'characters', [{ key: '/model-settings/hiyori/scale', baseRevision: 0, value: 1.2 }])
+
+    expect(events[0]?.changes?.settings?.[0]?.id).toBe('characters')
+  })
+
+  it.each([
+    ['an unknown setting group', 'setting', 'device', '/general/language', 'en'],
+    ['a key without a slash', 'setting', 'preferences', 'language', 'en'],
+    ['a key deeper than four parts', 'setting', 'preferences', '/a/b/c/d/e', 'en'],
+    ['a recipe id with a slash', 'recipe', 'a/b', '/recipe', {}],
+    ['a setting over 64 KiB', 'setting', 'preferences', '/general/notes', 'x'.repeat(64 * 1024)],
+  ] as const)('rejects %s', async (_name, category, documentId, key, value) => {
+    const stores = createDocumentStores(db)
+
+    await expect(stores[category].push('owner', documentId, [{ key, baseRevision: 0, value }])).rejects.toMatchObject({ statusCode: 400 })
+    expect(await stores[category].list('owner')).toEqual({ documents: [] })
+  })
+
+  it('removes the documents of an account at the account deletion', async () => {
+    const stores = createDocumentStores(db)
+    await stores.setting.push('owner', 'preferences', [{ key: '/general/language', baseRevision: 0, value: 'en' }])
+    await stores.recipe.push('owner', 'morning-news', [{ key: '/recipe', baseRevision: 0, value: { title: 'Morning news' } }])
+
+    for (const { store } of documentKinds(stores))
+      await store.deleteAllForUser('owner')
+
+    // The document rows stay as deletion marks, so other devices drop the documents. The content is gone.
+    expect((await stores.setting.list('owner')).documents.map(document => [document.id, document.fields, document.deletedAt !== null])).toEqual([['preferences', [], true]])
+    expect(await db.select().from(schema.accountRecipeFields)).toEqual([])
+  })
+})

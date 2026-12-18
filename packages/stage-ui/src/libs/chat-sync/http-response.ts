@@ -5,6 +5,13 @@ const ErrorBodySchema = v.object({
   message: v.optional(v.string()),
 })
 
+/** A response with an error status. `status` tells a refusal of the request from a failure that a retry can fix. */
+export class HttpResponseError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
 export async function readJsonOrThrow<T>(res: Response, schema: v.BaseSchema<unknown, T, v.BaseIssue<unknown>>): Promise<T> {
   await throwOnError(res)
   // External boundary: validate the success shape too. A server schema drift
@@ -20,5 +27,5 @@ export async function throwOnError(res: Response): Promise<void> {
   // Non-JSON body — keep statusText.
   const body = v.safeParse(ErrorBodySchema, await res.json().catch(() => null))
   const detail = body.success ? body.output.message ?? body.output.error : undefined
-  throw new Error(`HTTP ${res.status}: ${detail ?? res.statusText}`)
+  throw new HttpResponseError(res.status, `HTTP ${res.status}: ${detail ?? res.statusText}`)
 }
