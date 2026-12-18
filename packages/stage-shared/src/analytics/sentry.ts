@@ -88,7 +88,7 @@ function structuralSignatureOf(event: unknown): string | null {
     return null
 
   const location = topFrame
-    ? `${topFrame.filename ?? ''}:${topFrame.lineno ?? ''}:${topFrame.function ?? ''}`
+    ? `${topFrame.filename ?? ''}:${topFrame.lineno ?? ''}:${topFrame.colno ?? ''}:${topFrame.function ?? ''}`
     : ''
   return `${type}@${location}`
 }

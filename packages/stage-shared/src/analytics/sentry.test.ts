@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import { createSentryBeforeSend, isAbortError, SENTRY_PROJECTS, sharedSentryOptions } from './sentry'
 
-function makeExceptionEvent(type: string, filename: string, lineno: number) {
+function makeExceptionEvent(type: string, filename: string, lineno: number, colno = 1) {
   return {
     exception: {
       values: [{
         type,
         stacktrace: {
-          frames: [{ filename, lineno, function: 'tick' }],
+          frames: [{ filename, lineno, colno, function: 'tick' }],
         },
       }],
     },
@@ -78,6 +78,9 @@ describe('shared Sentry budget guard', () => {
     clock += 100
     expect(beforeSend(duplicate)).toBeNull()
     expect(beforeSend(differentLine)).toBe(differentLine)
+    // A minified bundle puts many sites on one line. The column keeps them apart.
+    const differentColumn = makeExceptionEvent('TypeError', 'animator.ts', 45, 80)
+    expect(beforeSend(differentColumn)).toBe(differentColumn)
 
     clock += 60_000
     expect(beforeSend(duplicate)).toBe(duplicate)
