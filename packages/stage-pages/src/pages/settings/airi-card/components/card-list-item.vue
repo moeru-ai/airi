@@ -19,13 +19,8 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
-const syncIcons = {
-  synced: 'i-solar:cloud-check-outline',
-  pending: 'i-solar:cloud-upload-outline',
-  refused: 'i-solar:cloud-cross-outline',
-} as const
-
-const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : undefined)
+/** A quiet state shows nothing. Only a card that the account refused, and that stays on this device, gets a mark. */
+const refused = computed(() => props.syncState === 'refused')
 </script>
 
 <template>
@@ -67,16 +62,13 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
           v{{ version }}
         </span>
         <span
-          v-if="syncState && syncIcon"
-          :class="[
-            'flex items-center text-sm',
-            syncState === 'refused' ? 'text-amber-500' : 'text-neutral-500 dark:text-neutral-400',
-          ]"
-          :title="t(`settings.pages.card.sync.state.${syncState}`)"
-          :aria-label="t(`settings.pages.card.sync.state.${syncState}`)"
-          :data-sync-state="syncState"
+          v-if="refused"
+          :class="['flex items-center text-sm text-amber-500']"
+          :title="t('settings.pages.card.sync.state.refused')"
+          :aria-label="t('settings.pages.card.sync.state.refused')"
+          data-sync-state="refused"
         >
-          <span :class="syncIcon" aria-hidden="true" />
+          <span :class="['i-solar:cloud-cross-outline']" aria-hidden="true" />
         </span>
       </div>
     </div>

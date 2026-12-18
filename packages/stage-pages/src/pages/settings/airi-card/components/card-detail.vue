@@ -53,12 +53,6 @@ const displayModelId = computed(() => selectedCard.value
   : '')
 const displayModel = computed(() => displayModelsStore.displayModels.find(model => model.id === displayModelId.value))
 
-const syncIcons = {
-  synced: 'i-solar:cloud-check-outline',
-  pending: 'i-solar:cloud-upload-outline',
-  refused: 'i-solar:cloud-cross-outline',
-} as const
-
 const isActivating = shallowRef(false)
 const isExportingCard = shallowRef(false)
 const showDeleteConfirm = shallowRef(false)
@@ -381,17 +375,15 @@ const proseClasses = [
             <span v-if="selectedCard.creator">
               {{ t('settings.pages.card.created_by') }} {{ selectedCard.creator }}
             </span>
+            <!-- A quiet state shows nothing. Only a card that the account refused gets a mark. -->
             <span
-              v-if="syncState"
-              :class="[
-                'flex items-center text-base',
-                syncState === 'refused' ? 'text-amber-600 dark:text-amber-400' : '',
-              ]"
-              :title="t(`settings.pages.card.sync.state.${syncState}`)"
-              :aria-label="t(`settings.pages.card.sync.state.${syncState}`)"
-              :data-sync-state="syncState"
+              v-if="syncState === 'refused'"
+              :class="['flex items-center text-base text-amber-600 dark:text-amber-400']"
+              :title="t('settings.pages.card.sync.state.refused')"
+              :aria-label="t('settings.pages.card.sync.state.refused')"
+              data-sync-state="refused"
             >
-              <span :class="syncIcons[syncState]" aria-hidden="true" />
+              <span :class="['i-solar:cloud-cross-outline']" aria-hidden="true" />
             </span>
           </div>
           <p v-if="selectedCard.description" :class="['line-clamp-2 max-w-[46ch] text-[15px] text-primary-800 dark:text-primary-300']">
