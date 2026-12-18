@@ -3,9 +3,10 @@ import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
 import type { FieldSyncStore, PushedField } from './field-sync'
 
 import { useLogger } from '@guiiai/logg'
+import { errorMessageFrom } from '@moeru/std'
 import { createBadRequestError, createConflictError, createNotFoundError } from '@proj-airi/backend-shared/http'
 import { providerConnectionFieldKey, ProviderConnectionSchema, providerConnectionsSetting, SettingFieldKeyPartSchema } from '@proj-airi/server-sdk-shared'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
@@ -90,8 +91,10 @@ export async function migrateProviderConfigs(db: Database, envelopeCrypto: Envel
     if (rows.length === 0)
       return undefined
 
-    const fields: PushedField[] = []
+    const publishes: Array<() => void> = []
     const unreadable: string[] = []
+    let moved = 0
+    let kept = 0
     for (const row of rows) {
       if (row.deletedAt)
         continue
@@ -107,21 +110,38 @@ export async function migrateProviderConfigs(db: Database, envelopeCrypto: Envel
         continue
       }
       // Base revision zero: a connection that a device already wrote to the document is a conflict, and it wins.
-      fields.push(connectionField({ id: id.output, definitionId: row.definitionId, config }, 0))
+      // Each row has its own savepoint, so a row over a limit of the settings stays behind alone.
+      const connection = v.safeParse(ProviderConnectionSchema, { id: id.output, definitionId: row.definitionId, config })
+      if (!connection.success) {
+        unreadable.push(row.id)
+        continue
+      }
+      const field = connectionField(connection.output, 0)
+      try {
+        const pushed = await tx.transaction(inner => settings.pushInTransaction(inner, ownerId, providerConnectionsSetting.documentId, [field]))
+        publishes.push(pushed.publish)
+        if (pushed.conflicts.length > 0)
+          kept += 1
+        else
+          moved += 1
+      }
+      catch (error) {
+        logger.withFields({ ownerId, row: row.id, error: errorMessageFrom(error) }).warn('A provider config did not move into the settings')
+        unreadable.push(row.id)
+      }
     }
 
-    const pushed = fields.length > 0
-      ? await settings.pushInTransaction(tx, ownerId, providerConnectionsSetting.documentId, fields)
-      : undefined
+    // Only the locked rows. A row that an older API instance wrote meanwhile moves at the next request.
     await tx.update(schema.userProviderConfigs)
       .set({ migratedAt: new Date() })
-      .where(and(eq(schema.userProviderConfigs.ownerId, ownerId), isNull(schema.userProviderConfigs.migratedAt)))
-    return { pushed, moved: fields.length, kept: pushed?.conflicts.length ?? 0, unreadable }
+      .where(inArray(schema.userProviderConfigs.id, rows.map(row => row.id)))
+    return { publishes, moved, kept, unreadable }
   })
   if (!outcome)
     return
 
-  outcome.pushed?.publish()
+  for (const publish of outcome.publishes)
+    publish()
   logger.withFields({ ownerId, moved: outcome.moved, kept: outcome.kept, unreadable: outcome.unreadable }).log('Moved provider configs into the settings')
 }
 
@@ -173,11 +193,13 @@ export function createProviderService(db: Database, settings: FieldSyncStore) {
       if (!parsed.success)
         throw createBadRequestError('Invalid provider id', 'INVALID_REQUEST', parsed.issues)
       const id = parsed.output
-      const connection = { id, definitionId: input.definitionId, config: input.config }
-      await overwrite(input.ownerId, id, baseRevision => connectionField(connection, baseRevision))
+      const connection = v.safeParse(ProviderConnectionSchema, { id, definitionId: input.definitionId, config: input.config })
+      if (!connection.success)
+        throw createBadRequestError('Invalid provider config', 'INVALID_REQUEST', connection.issues)
+      await overwrite(input.ownerId, id, baseRevision => connectionField(connection.output, baseRevision))
       const stored = (await readConnections(input.ownerId)).find(row => row.key === providerConnectionFieldKey(id))
       logger.withFields({ instanceId: id, ownerId: input.ownerId, definitionId: input.definitionId }).log('Upserted user provider config')
-      return toDto(input.ownerId, stored ?? { key: providerConnectionFieldKey(id), value: connection, updatedAt: new Date() })!
+      return toDto(input.ownerId, stored ?? { key: providerConnectionFieldKey(id), value: connection.output, updatedAt: new Date() })!
     },
 
     async tombstone(instanceId: string, ownerId: string): Promise<void> {

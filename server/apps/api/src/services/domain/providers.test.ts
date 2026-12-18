@@ -118,6 +118,27 @@ describe('providerService', () => {
     expect((await service.listAll(owner)).find(row => row.instanceId === 'old-live')?.deletedAt).toEqual(expect.any(String))
   })
 
+  it('keeps listing a deletion for older clients after many later writes', async () => {
+    const owner = 'compact-owner'
+    await service.upsert({ instanceId: 'gone', ownerId: owner, definitionId: 'openai', config: { apiKey: 'sk-a' } })
+    await service.tombstone('gone', owner)
+    // The history keeps five revisions of each key. Later writes of another connection compact older rows.
+    for (let i = 0; i < 8; i++)
+      await service.upsert({ instanceId: 'other', ownerId: owner, definitionId: 'openai', config: { apiKey: `sk-${i}` } })
+
+    expect((await service.listAll(owner)).find(row => row.instanceId === 'gone')?.deletedAt).toEqual(expect.any(String))
+  })
+
+  it('leaves a row that the settings refuse behind, and moves the others', async () => {
+    const owner = 'large-owner'
+    await insertOldRow(db, { ownerId: owner, instanceId: 'large', config: { apiKey: 'x'.repeat(70 * 1024) } })
+    await insertOldRow(db, { ownerId: owner, instanceId: 'small', config: { apiKey: 'sk-small' } })
+
+    expect((await service.listAll(owner)).map(row => row.instanceId)).toEqual(['small'])
+    const rows = await db.select().from(schema.userProviderConfigs).where(eq(schema.userProviderConfigs.ownerId, owner))
+    expect(rows.every(row => row.migratedAt !== null)).toBe(true)
+  })
+
   it('returns the open connection on the feed of its owner, and pushes only the cursors', async () => {
     const owner = 'feed-owner'
     await insertOldRow(db, { ownerId: owner, instanceId: 'feed-old', config: { apiKey: 'sk-old' } })

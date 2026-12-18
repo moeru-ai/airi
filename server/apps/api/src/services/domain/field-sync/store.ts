@@ -268,23 +268,21 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
 
   /**
    * Collapses the rows of a document that a revision cutoff makes old. Each
-   * key keeps only its latest row at or below the cutoff, and only when that
-   * row has a value. A key whose latest row at or below the cutoff is a
-   * removal keeps nothing there, because the key did not exist going forward
-   * from that point.
+   * key keeps only its latest row at or below the cutoff. A removal row stays
+   * too: it is the only record that the key went, and a reader that lists the
+   * removals, for example the provider routes of older clients, needs it.
    */
   async function compactFieldHistory(tx: Transaction, ownerId: string, documentId: string, cutoff: number) {
     if (cutoff <= 0)
       return
 
-    // Pick the latest row of each key first, then drop the removals. A filter
-    // on the value before `DISTINCT ON` picks an older value instead of the
-    // removal, and the removed key becomes current again.
-    const baseline = await tx.selectDistinctOn([fields.key], { key: fields.key, revision: fields.revision, removed: sql<boolean>`${fields.value} is null` })
+    // Pick the latest row of each key, a removal too. Without the removal row, the key would look like it never
+    // existed, and an older value below it could become current again.
+    const baseline = await tx.selectDistinctOn([fields.key], { key: fields.key, revision: fields.revision })
       .from(fields)
       .where(and(fieldsFilter(ownerId, documentId), lte(fields.revision, cutoff)))
       .orderBy(fields.key, desc(fields.revision))
-    const keptRevisionByKey = new Map(baseline.filter(row => !row.removed).map(row => [row.key, row.revision]))
+    const keptRevisionByKey = new Map(baseline.map(row => [row.key, row.revision]))
 
     const old = await tx.select({ key: fields.key, revision: fields.revision })
       .from(fields)

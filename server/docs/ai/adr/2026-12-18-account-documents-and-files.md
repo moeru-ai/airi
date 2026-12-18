@@ -56,7 +56,8 @@ The switches of the Discord and Photon bots stay on one device. Two devices that
 - The feed has no `provider` category. The migration removes its change rows.
 - `user_provider_configs` keeps its rows. Before the first request of an account to the settings routes, the feed, or the provider routes, the setting store moves the live rows of the account into the `providers` document in one transaction and marks each row with `migrated_at`. A connection that the document already has keeps its value. A marked row never moves again, so a later deletion stays.
 - The routes of older clients, `GET, PUT, DELETE /api/v1/providers`, read and write the same fields. The last write wins, as before. A removed field is a row with `deletedAt` for them.
-- A row that neither master key opens stays in the table and gets the mark. The account keeps working, and the log names the row.
+- A row that neither master key opens, or that the limits of the settings refuse, stays in the table and gets the mark. Each row moves in its own savepoint, so the other rows of the account still move. The log names the row.
+- The history of a field document keeps the latest removal row of each key, so the provider routes still list a deleted connection after later writes compact the history.
 
 Rollback: a deploy of the earlier API reads `user_provider_configs` again. It has each connection as it was at the move. A device keeps its connections locally, and the provider routes upload the local changes again.
 
