@@ -1,0 +1,64 @@
+import type { SyncDisplayModel } from '@proj-airi/server-sdk-shared/v2'
+
+import type { ItemMirrorRecord, ItemMirrorStore } from './item-mirror'
+
+import { describe, expect, it, vi } from 'vitest'
+
+import { createItemMirror, createItemMirrorKind, DISPLAY_MODELS_FEED } from './item-mirror'
+
+function modelOf(id: string, revision: number, name = id): SyncDisplayModel {
+  return { id, format: 'vrm', name, originalFilename: `${id}.vrm`, byteSize: 1, sha256: 'abc', revision, createdAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', deletedAt: null }
+}
+
+function memoryStore() {
+  const records = new Map<string, ItemMirrorRecord<unknown>>()
+  const store: ItemMirrorStore = {
+    async get<Item>(name: string, accountId: string) {
+      return (records.get(`${name}/${accountId}`) ?? { ready: false, items: {} }) as ItemMirrorRecord<Item>
+    },
+    async update<Item>(name: string, accountId: string, change: (record: ItemMirrorRecord<Item>) => ItemMirrorRecord<Item>) {
+      records.set(`${name}/${accountId}`, change(await store.get<Item>(name, accountId)))
+    },
+  }
+  return store
+}
+
+const context = { userId: 'owner', isCurrent: () => true }
+
+describe('createItemMirrorKind', () => {
+  it('fills the mirror from the feed, and starts the run of the feature after the read and for a later event', async () => {
+    const store = memoryStore()
+    const onChanged = vi.fn()
+    const kind = createItemMirrorKind({ feed: DISPLAY_MODELS_FEED, store, isEnabled: () => true, onChanged })
+    const mirror = createItemMirror({ feed: DISPLAY_MODELS_FEED, store, accountId: 'owner', isCurrent: () => true })
+
+    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('a', 1)] }, context)
+    expect(onChanged).not.toHaveBeenCalled()
+    expect(await mirror.read()).toBeUndefined()
+
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect((await mirror.read())?.map(model => model.id)).toEqual(['a'])
+
+    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('a', 2, 'renamed')] }, context)
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the newer copy when a write answer and a feed page arrive in either order', async () => {
+    const store = memoryStore()
+    const mirror = createItemMirror({ feed: DISPLAY_MODELS_FEED, store, accountId: 'owner', isCurrent: () => true })
+    await mirror.put([modelOf('a', 3, 'new')])
+    await mirror.put([modelOf('a', 2, 'old')])
+    await store.update('display-models', 'owner', record => ({ ...record, ready: true }))
+
+    expect((await mirror.read())?.[0].name).toBe('new')
+  })
+
+  it('writes nothing after an account change', async () => {
+    const store = memoryStore()
+    const mirror = createItemMirror({ feed: DISPLAY_MODELS_FEED, store, accountId: 'owner', isCurrent: () => false })
+    await mirror.put([modelOf('a', 1)])
+
+    expect(await store.get('display-models', 'owner')).toEqual({ ready: false, items: {} })
+  })
+})
