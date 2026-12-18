@@ -54,6 +54,76 @@ chat:
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+
+  task-contexts:
+    title: 任务工作集 · 实验功能
+    on: ' · 已开启'
+    description: 新对话轮次只归入你选中的任务。原始聊天仍可见，旧消息不会自动归类。
+    limits: '使用私有、无状态的 Chat Completions 或 Responses 供应商。图片需要支持视觉的模型，语音需要已完成的转写。'
+    enable: 在此聊天开启
+    active: 当前任务
+    empty: 还没有任务。创建任务后再发送消息。
+    choose: 选择任务
+    unsettled: '{title}（尚未结算）'
+    name: 新任务名称
+    create: 创建任务
+    turn-off: 关闭
+    turn-off-prompt: 关闭……
+    turn-off-warning: 回到普通聊天后，模型可以再次使用完整会话历史。
+    cancel: 取消
+    busy: 请等当前对话请求和工具执行完毕后再试。
+    update-failed: 无法保存本次更改。请重试。
+    unreadable: 无法读取任务工作集，不会发送任务消息。
+    exact-title: 任务精确引用
+    exact-help: 有细节不能在摘要里丢掉时，可以保留一条短回复的原文。需要更新时，用同一个名称选择更晚的回复。引用不代表事实已核验，也不授予权限。
+    exact-empty: 当前任务中没有可保留的短文本回复。
+    exact-key: 引用名称
+    exact-source: 选择一条原始回复
+    exact-pin: 保留回复原文
+    exact-revoke: 撤销
+    exact-revoked: 已撤销
+    errors:
+      provider-url: 任务工作集需要使用不含内嵌凭据或查询参数的无状态供应商地址。
+      provider-private: 任务工作集需要使用私有且无状态的供应商。
+      provider-tools: 任务范围内的 Responses 无法继续使用由供应商管理的工具。
+      route-changed: 本次发送期间供应商路由已更改，请在开始新轮次前重新选择。
+      no-task-selected: 发送前请先选择任务工作集。
+      task-changed: 本次发送完成前所选任务已更改，请重新发送。
+      history-reordered: 任务历史顺序已更改，或包含重复的身份标识。
+      history-edited: 任务历史不可用或已被编辑，请检查原始聊天。
+      history-changed: 发送期间任务历史已更改，请检查原始聊天后重试。
+      state-unavailable: 已保存的任务工作集不可用或已更改，未发送任务消息。
+      state-lost: 已开启的任务工作集丢失了本地状态。
+      storage-unavailable: 本地任务存储不可用。
+      storage-unverifiable: 无法在此设备上验证已开启的任务工作集。
+      session-unavailable: 任务工作集需要已打开的私有本地聊天会话。
+      session-changed: 当前任务的会话已更改。
+      locking-unavailable: 任务工作集需要在此设备上启用单写入者锁定。
+      already-sending: 另一个窗口正在向此任务会话发送消息。
+      mode-changed: 准备发送时任务工作集已更改，请重新发送。
+      invalid-index: 任务工作集索引无效。
+      notice-or-recipe: 任务工作集不能使用已保存的通知或预设配方。
+      owner-input-only: 任务工作集只支持所有者直接输入，不支持场景、通知或预设配方。
+      unsettled-turn: 上一个任务轮次缺少完整的执行凭据。
+      turn-unsettled: 此任务有一个轮次缺少已结算的执行凭据。请选择其他任务或关闭该实验功能。
+      nonportable-receipt: 此任务包含无法移植的工具执行凭据。
+      unsettled-tool-receipt: 任务工作集无法发送未结算或非文本的工具执行凭据。
+      ambiguous-message: 任务消息的身份标识不明确。
+      request-settled: 本次任务请求已结束。
+      state-changed: 保存时任务工作集状态已更改。
+      journal-changed: 验证交接时任务日志已更改。
+      retry-unsupported: 实验性任务工作集不支持重试。
+      voice-transcript: 任务语音输入需要已完成的转写。
+      media-unsupported: 任务消息无法使用此附件。
+      media-too-large: 任务媒体超出聊天附件大小限制。
+      media-missing: 任务媒体缺失，或不属于当前聊天。
+      media-mismatch: 任务媒体与当前任务中的原始消息不匹配。
+      vision-unsupported: 所选模型必须明确支持任务图片输入。
+      evidence-limit: 任务精确引用已达到上限，请撤销一条或使用新的工作集。
+      evidence-key: 任务精确引用的名称无效。
+      evidence-source-missing: 要撤销的任务精确引用没有当前来源。
+      evidence-mismatch: 任务精确引用与当前任务中的原始回复不匹配。
+      evidence-budget: 任务精确引用超出字节上限，请先撤销一条再添加。
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:
