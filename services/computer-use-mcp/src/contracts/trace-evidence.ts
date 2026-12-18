@@ -7,7 +7,10 @@ interface AttemptProjection {
   result: 'not_run' | 'unknown'
 }
 
-function projectAttempt({ authorization: { status: authorization }, execution, businessVerification }: AgentExecutionContracts): AttemptProjection {
+export function projectAttempt(contracts?: AgentExecutionContracts): AttemptProjection {
+  if (!contracts)
+    return { authorization: 'unknown', dispatch: 'unknown', result: 'unknown' }
+  const { authorization: { status: authorization }, execution, businessVerification } = contracts
   if (execution.status === 'not_started' && execution.dispatch === 'not_started' && execution.doNotReplay === false
     && businessVerification.status === 'not_run') {
     return { authorization, dispatch: 'not_dispatched', result: 'not_run' }

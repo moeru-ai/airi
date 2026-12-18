@@ -1,5 +1,6 @@
 import type { Pinia } from 'pinia'
 
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useHomeAssistantStore } from '@proj-airi/stage-ui/stores/modules/home-assistant'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -49,7 +50,7 @@ const testingStatus = 'settings.pages.modules.home-assistant.status.testing'
 const failedPolicyMove = 'settings.pages.modules.home-assistant.status.failed-policy-move'
 const failedStatus = 'settings.pages.modules.home-assistant.status.failed'
 const failedPolicyRollback = 'settings.pages.modules.home-assistant.status.failed-policy-rollback'
-const exposureModeKey = 'settings/home-assistant/exposure-mode'
+const exposureModeKey = 'home-assistant.exposure-mode'
 
 /**
  * Clicks one mode the way a user does.
@@ -88,7 +89,7 @@ async function renderPage() {
 /**
  * Puts the radio back on `all`.
  *
- * The mode is one shared value in local storage, so a test that runs after
+ * The mode is one shared value in device settings, so a test that runs after
  * another starts from the mode that test left. This writes the mode alone. A
  * write to either list is what turns that list into a plain array, and the
  * clone test below needs the state a freshly opened window reads.
@@ -172,9 +173,9 @@ describe('homeAssistantSettings', () => {
     // We now wait for a mode that shows the grid.
     invokeMocks.getConfig.mockResolvedValue(storedConfig)
     invokeMocks.request.mockResolvedValue([])
-    // The mode is one shared value in local storage, so this test states the one it
+    // The mode is one shared value in device settings, so this test states the one it
     // needs before the page reads it.
-    localStorage.setItem(exposureModeKey, 'all')
+    seedDeviceSetting(exposureModeKey, 'all')
 
     await renderPage()
     // The token placeholder proves the mount read landed.
@@ -326,7 +327,7 @@ describe('homeAssistantSettings', () => {
     invokeMocks.getConfig.mockResolvedValue(storedConfig)
     invokeMocks.request.mockResolvedValue([])
     invokeMocks.setConfig.mockRejectedValue(new Error('the main process refused the change'))
-    localStorage.setItem(exposureModeKey, 'all')
+    seedDeviceSetting(exposureModeKey, 'all')
 
     const pinia = (await renderPage()).pinia
     vi.spyOn(useTamagotchiHomeAssistantStore(pinia), 'setPolicy').mockResolvedValue(undefined)

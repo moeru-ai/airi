@@ -1,3 +1,4 @@
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, shallowRef } from 'vue'
@@ -67,7 +68,7 @@ function mountListening(
 
 describe('useVoiceListening', () => {
   it('keeps a small screen silent outside a call, even with the microphone on', async () => {
-    localStorage.setItem('settings/audio/input/enabled', 'true')
+    seedDeviceSetting('audio.input-enabled', true)
     const { voice } = mountListening(() => false)
     await nextTick()
 
@@ -75,7 +76,7 @@ describe('useVoiceListening', () => {
   })
 
   it('does not listen during a call while the microphone switch is off', async () => {
-    localStorage.setItem('settings/audio/input/off', 'true')
+    seedDeviceSetting('audio.input-off', true)
     const { voice } = mountListening(() => false)
 
     voice.startCall()
@@ -113,7 +114,7 @@ describe('useVoiceListening', () => {
   // A small screen has no control for the listening preference. A preference from a wide window or an older release
   // still held the microphone open there, with the system indicator on while nothing listened.
   it('does not hold the microphone open on a small screen, even with the listening preference on', async () => {
-    localStorage.setItem('settings/audio/input/enabled', 'true')
+    seedDeviceSetting('audio.input-enabled', true)
     const { devices } = mountListening(() => false)
     await nextTick()
 
@@ -122,7 +123,7 @@ describe('useVoiceListening', () => {
   })
 
   it('keeps continuous listening running when a call ends on a large screen', async () => {
-    localStorage.setItem('settings/audio/input/enabled', 'true')
+    seedDeviceSetting('audio.input-enabled', true)
     const continuous = shallowRef(true)
     const { voice, devices } = mountListening(() => continuous.value)
     await nextTick()

@@ -9,10 +9,11 @@ import type { ChatDraftHandover } from '../../shared/eventa'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -23,7 +24,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
+import { until, useAsyncState, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -252,7 +253,7 @@ const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
-const sendMode = useLocalStorage<SendMode>('ui/chat/settings/send-mode', 'enter')
+const sendMode = useProfileSetting<SendMode>(defineProfileSetting('chat', 'send-mode', { syncGroup: 'preferences' }), 'enter')
 const toolCallWidgets = {
   [IMAGE_JOURNAL_TOOL_NAME]: imageJournalToolCallWidget,
   [WEATHER_TOOL_NAME]: weatherToolCallWidget,
@@ -674,6 +675,17 @@ defineExpose({
         </p>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
           <div :class="['px-1 pb-1 empty:hidden']">
+            <ChatTaskContextPanel
+              :key="activeSessionId"
+              :session-id="activeSessionId"
+              :state="chatStore.taskContexts"
+              :enable="chatStore.enableTaskContexts"
+              :disable="chatStore.disableTaskContexts"
+              :create="chatStore.createTaskContext"
+              :select="chatStore.selectTaskContext"
+              :pin="chatStore.pinTaskEvidence"
+              :revoke="chatStore.revokeTaskEvidence"
+            />
             <ChatComposerNotices />
           </div>
           <ChatReplyPreview

@@ -17,7 +17,7 @@ import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
 import { APICallError } from '@xsai/shared'
 import { createPinia, defineStore, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, createApp, nextTick, reactive, ref, toRaw } from 'vue'
 
 import { configureTraceTransport } from '../composables/use-trace'
@@ -129,6 +129,9 @@ vi.mock('./chat/context-store', () => ({
 
 // IndexedDB is a browser boundary. Browser tests exercise the real sticker and recipe repositories.
 vi.mock('../database/repos/chat-assets.repo')
+vi.mock('../database/repos/chat-sessions.repo', () => ({
+  chatSessionsRepo: { getTaskScope: vi.fn(async () => null) },
+}))
 vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')
 
@@ -369,11 +372,14 @@ describe('chat store contract', () => {
     expect(llmStreamMock).toHaveBeenCalledOnce()
   })
 
+  let activePinia: ReturnType<typeof createPinia> | undefined
+
   beforeEach(async () => {
     await memoryRepo.clear()
     await recipesRepo.clear()
     cardPrompt.value = 'system prompt'
-    setActivePinia(createPinia())
+    activePinia = createPinia()
+    setActivePinia(activePinia)
     vi.spyOn(getAnalytics(), 'emit').mockImplementation((event, properties) => {
       switch (event.name) {
         case 'message_round':
@@ -455,6 +461,13 @@ describe('chat store contract', () => {
       sessionMetas[sessionId] = { sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 }
 
     sessionMessages['session-1'] = [{ role: 'system', content: 'system prompt', createdAt: 1, id: 'system' }]
+  })
+
+  afterEach(() => {
+    if (activePinia) {
+      disposePinia(activePinia)
+      activePinia = undefined
+    }
   })
 
   it('starts an existing background Compact only after the foreground tool receipt and history settle', async () => {

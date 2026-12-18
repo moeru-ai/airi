@@ -27,6 +27,7 @@ import {
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
+import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 const uploadTaskKind = 'upload-display-model'
@@ -47,7 +48,13 @@ const POLL_INTERVAL_MS = 10 * 60 * 1000
  */
 export function resolveCloudOwnerId(pinia?: Pinia) {
   const auth = useAuthStore(pinia)
-  return auth.isAuthenticated && auth.isSessionVerified && useSyncPreferencesStore(pinia).isEnabled('characters') ? auth.userId : undefined
+  const profiles = useProfilesStore(pinia)
+  return auth.isAuthenticated
+    && auth.isSessionVerified
+    && profiles.canSyncAccount(auth.userId)
+    && useSyncPreferencesStore(pinia).isEnabled('characters')
+    ? auth.userId
+    : undefined
 }
 
 /**
@@ -188,6 +195,10 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       await switchOwner(owner)
     if (!owner)
       return
+    if (!await useProfilesStore(pinia).ensureAccountProfile(owner))
+      return
+    if (disposed || resolveCloudOwnerId(pinia) !== owner)
+      return
 
     const listed = await listCloudDisplayModels(AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
     // The account changed during the request. The trigger of that change queues a run for the new account.
@@ -305,7 +316,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       throw error
     })
 
-    let syncedName = reservation.name
+    // A completed replay returns no model. Use the same name that the server saved.
+    let syncedName = reservation.name.trim()
     if (upload) {
       setUploadProgress(modelId, 0, record.file.size)
       try {
