@@ -34,6 +34,7 @@ import { modelDeclaresImageInput, useChatVision } from '../composables/vision/us
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { storedFor } from '../libs/bubble-cards/card-storage'
+import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
 import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
@@ -786,24 +787,28 @@ export const useChatStore = defineStore('chat', () => {
       ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
     ]
     /**
+     * A part of a card as it draws now, with the storage of its recipe. The storage loads first, so no await comes
+     * between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
+     */
+    const readCard = async (recipe: Recipe, card: string, data: unknown, state: unknown) => {
+      const userId = chatSession.index?.userId
+      const stored = userId ? await recipeStorage.load(recipe.id, userId) : undefined
+      const script = await recipeScriptOf(recipe)
+      return readCardNow(script, card, data, state, userId ? storedFor(script, stored) : null)
+    }
+    /**
      * The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards.
      * `ownRecipe` limits the timers to the ones of that recipe, for a recipe that runs in its own session.
      */
     const recipeTools = async (usable: readonly Recipe[], ownRecipe?: string) => [
-      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), async (recipe, card, data) => {
-        // A new part has no state yet. Its actions can read the storage of the recipe. The storage loads first, so no
-        // await comes between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
-        const userId = chatSession.index?.userId
-        const stored = userId ? await recipeStorage.load(recipe.id, userId) : undefined
-        const script = await recipeScriptOf(recipe)
-        const listed = script.explainActions(data, undefined, card, userId ? storedFor(script, stored) : null)
-        return 'actions' in listed ? listed.actions : []
-      }),
+      // A new part has no state yet.
+      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), (recipe, card, data) => readCard(recipe, card, data, null)),
       ...await createCardEventTool({
         recipes: usable,
         sessionId,
         messages: () => chatSession.getSessionMessages(sessionId),
         dispatch: (place, event) => cardRuntime.dispatch(place, event, 'model'),
+        read: (recipe, card, part) => readCard(recipe, card, part.data, part.state),
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
@@ -2159,21 +2164,10 @@ export const useChatStore = defineStore('chat', () => {
     runtime.cancelTurn(turn)
   }
 
-  /**
-   * The elected agent receiver acknowledges a control event after its session inbox persists it. No response is created.
-   * The model reads the records with the history, so only a turn of the chat gets one: a turn that runs now, or one whose
-   * message of the owner the history keeps. A voice reply without such a turn, for example the line of a card, gets none.
-   */
+  /** The elected agent receiver acknowledges a control event after its session inbox persists it. No response is created. */
   async function receiveInterruption(event: StoredVoiceInterruption) {
-    const { sessionId, turnId } = event.turn
     await cancelTurn(event.turn)
-    const running = requests.has(JSON.stringify([sessionId, turnId]))
-    // A session that does not load cannot tell whether it holds the turn, so the voice keeps the interruption and tries
-    // again.
-    if (!running && !await chatSession.loadSession(sessionId))
-      throw new Error('Cannot read the session of the interruption')
-    if (running || chatSession.getSessionMessages(sessionId).some(message => message.id === turnId))
-      await chatSession.recordInterruption(event)
+    await chatSession.recordInterruption(event)
     return { status: 'acknowledged' as const }
   }
 

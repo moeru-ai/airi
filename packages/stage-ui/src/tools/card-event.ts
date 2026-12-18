@@ -1,4 +1,4 @@
-import type { ChatHistoryItem, Recipe } from '@proj-airi/core-agent'
+import type { ChatHistoryItem, ChatSlicesPart, Recipe } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 
 import type { CardDispatchResult, CardModelEffects } from '../libs/bubble-cards/part-runtime'
@@ -15,7 +15,7 @@ export const CARD_EVENT_TOOL_NAME = 'builtIn_cardEvent'
 
 const cardEventParameters = strictObject({
   kind: pipe(string(), minLength(1), description('The kind of the card, one of the kinds that the description lists.')),
-  name: pipe(string(), minLength(1), description('The name of the event, as the card script reads it in `on`.')),
+  name: nullable(pipe(string(), minLength(1), description('The name of the event, as the card script reads it in `on`. Null to read the card as it is now, with its actions, and send no event.'))),
   value: nullable(pipe(string(), description('The value of the event, as JSON text. Null for none.'))),
   part: nullable(pipe(string(), description('The part that builtIn_showPart returned, when the conversation shows more than one card of the kind. Null for the latest card of the kind.'))),
 })
@@ -25,6 +25,8 @@ const cardEventParameters = strictObject({
  * - `updated`: the card took the event and shows `text` now.
  * - `unchanged`: the card took the event and changed nothing.
  * - `waits`: the card shows in the reply that the model writes now. It takes the event when the reply ends.
+ * - `read`: the card as it is now, for an event without a name. `ended` marks a card that takes no more events, and
+ *   `advice` names an action list that fails.
  * - `problems`: the event did not reach a card. Nothing changed.
  *
  * `updated` and `unchanged` carry what the card gives back to the model (see `CardModelEffects`) and the actions that
@@ -32,6 +34,7 @@ const cardEventParameters = strictObject({
  */
 type CardEventResult
   = | ({ status: 'updated' | 'unchanged', text: string, actions?: CardAction[] } & CardModelEffects)
+    | { status: 'read', text: string, actions?: CardAction[], ended?: true, advice?: string[] }
     | { status: 'waits' }
     | { status: 'problems', problems: string[] }
 
@@ -67,6 +70,8 @@ export async function createCardEventTool(options: {
   sessionId: string
   messages: () => readonly ChatHistoryItem[]
   dispatch: (place: CardPlace, event: CardEvent) => Promise<CardDispatchResult>
+  /** Reads a part as it draws now, with the storage of its recipe (see `readCardNow`). */
+  read: (recipe: Recipe, card: string, part: ChatSlicesPart) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>
   /** The parts that the reply of this turn shows, in order. */
   partsInReply: () => readonly { partId: string, kind: string }[]
   dispatchAfterReply: (partId: string, event: CardEvent) => void
@@ -81,7 +86,9 @@ export async function createCardEventTool(options: {
         'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
         'Use it when the owner asks you to do something on a card, when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed.',
         'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. For a card without actions, its recipe names its events.',
+        'To read what a card shows and takes now without an event, for example after the owner used it in another chat, send the name null.',
         'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, and what it reports. A fetch of the event uses the call that the card makes without a press, at most once a minute.',
+        'Nothing says the `line` of an answer that you send here, because your reply speaks. Say those words in your reply.',
         'An event that sends a message, opens a file, or saves a file changes nothing. `press` in the result names it, so ask the owner to press it on the card.',
         'A card that you show in this reply takes the event when the reply ends, so the result is only `waits`. Its ask and its report then go out as they do after a press of the owner. An event that sends, opens, or saves changes nothing there, so ask the owner in this reply to press it on the card.',
         `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
@@ -101,10 +108,12 @@ export async function createCardEventTool(options: {
         catch {
           return JSON.stringify({ status: 'problems', problems: ['The value is not JSON text.'] } satisfies CardEventResult)
         }
-        const event = { name: parsed.output.name, value }
+        const name = parsed.output.name
         const inReply = options.partsInReply().findLast(part => part.kind === entry.kind && (parsed.output.part === null || part.partId === parsed.output.part))
         if (inReply) {
-          options.dispatchAfterReply(inReply.partId, event)
+          if (name === null)
+            return JSON.stringify({ status: 'problems', problems: ['The card shows in the reply that you write now, so it is not stored yet. Its actions came with builtIn_showPart.'] } satisfies CardEventResult)
+          options.dispatchAfterReply(inReply.partId, { name, value })
           return JSON.stringify({ status: 'waits' } satisfies CardEventResult)
         }
         const found = partOf(options.messages(), entry.kind, parsed.output.part)
@@ -114,7 +123,15 @@ export async function createCardEventTool(options: {
             : `This conversation shows no card of the kind "${entry.kind}" with the part "${parsed.output.part}". Give the part that builtIn_showPart returned, or null for the latest card.`
           return JSON.stringify({ status: 'problems', problems: [problem] } satisfies CardEventResult)
         }
-        const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, event)
+        if (name === null) {
+          if (found.part.ended)
+            return JSON.stringify({ status: 'read', text: found.part.text, ended: true } satisfies CardEventResult)
+          const now = await options.read(entry.recipe, entry.card.name, found.part)
+          if (now.problems.length)
+            return JSON.stringify({ status: 'problems', problems: now.problems } satisfies CardEventResult)
+          return JSON.stringify({ status: 'read', text: found.part.text, ...(now.actions.length ? { actions: now.actions } : {}), ...(now.advice.length ? { advice: now.advice } : {}) } satisfies CardEventResult)
+        }
+        const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, { name, value })
         if (result.status === 'problem')
           return JSON.stringify({ status: 'problems', problems: [result.problem] } satisfies CardEventResult)
         return JSON.stringify({ status: result.changed ? 'updated' : 'unchanged', text: result.text, ...result.model, ...(result.actions ? { actions: result.actions } : {}) } satisfies CardEventResult)

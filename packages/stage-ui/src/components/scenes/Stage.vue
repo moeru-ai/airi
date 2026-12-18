@@ -605,10 +605,13 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
 }))
 
-// A card plays an emotion and a line on the character as a reply does. The line does not answer a message of the
-// owner, so it plays as a notice: it waits for the reply that the character says now, and does not stop it.
+// A card plays an emotion and a line on the character as a reply does. The line plays as a notice: it waits for the
+// reply that the character says now, and does not stop it. No chat turn holds the line, so its interruption only stops
+// the playback.
 chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
-  const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
+  // The emotion shows only when this stage shows the character of the card.
+  const ofStage = Boolean(selectedCharacterId.value) && chatSession.characterMembersOf(sessionId).includes(selectedCharacterId.value)
+  const token = emotion && ofStage ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
   if (!line || speechMuted.value) {
     if (token)
       void playSpecialToken(token)
@@ -616,7 +619,7 @@ chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
   }
   void (async () => {
     const turn = { sessionId, turnId: nanoid() }
-    voice.startResponse(turn, { notice: true })
+    voice.startResponse(turn, { notice: true, recorded: false })
     try {
       setupAnalyser()
       await setupLipSync()

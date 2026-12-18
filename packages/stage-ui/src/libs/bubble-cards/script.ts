@@ -76,6 +76,18 @@ export interface CardAction {
   example?: unknown
 }
 
+/**
+ * The event of an action as the model sends it. An action without parameters sends no value. The check of a recipe
+ * sends each action in this shape.
+ *
+ * @example
+ * actionEvent({ name: 'add' }, 1)
+ * // => { name: 'add' }
+ */
+export function actionEvent(action: Pick<CardAction, 'name' | 'parameters'>, value: unknown): CardEvent {
+  return { name: action.name, ...(action.parameters && value !== undefined ? { value } : {}) }
+}
+
 /** What a module declares about the storage of its recipe. A module without it keeps nothing beyond its parts. */
 export interface CardStorageDeclaration {
   /** The shape of the stored value. A module raises it when the shape changes. */

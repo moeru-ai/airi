@@ -3,6 +3,7 @@ import type { Tool } from '@xsai/shared-chat'
 
 import type { CardAction } from '../libs/bubble-cards/script'
 
+import { errorMessageFrom } from '@moeru/std'
 import { rawTool } from '@xsai/tool'
 import { nanoid } from 'nanoid'
 import { array, description, literal, minLength, object, parseJson, pipe, safeParse, strictObject, string, union } from 'valibot'
@@ -62,10 +63,11 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
 /**
  * Creates the tool that shows a part in the reply, drawn by a card of a usable recipe. The steps of a recipe tell the
  * model when to show its parts, and the example of each card shows the model the shape of its data. `onShown` gets each
- * part that the reply shows, so the model can send it events before the reply is stored. `actionsOf` lists what the
- * model can do on the new part, so the model knows it before its first event.
+ * part that the reply shows, so the model can send it events before the reply is stored. `read` reads the new part as
+ * it draws, with the storage of its recipe (see `readCardNow`): what keeps it from drawing, and the actions that the
+ * model can send before its first event.
  */
-export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void, actionsOf: (recipe: Recipe, card: string, data: unknown) => Promise<CardAction[]>): Promise<Tool[]> {
+export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void, read: (recipe: Recipe, card: string, data: unknown) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>): Promise<Tool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
@@ -94,15 +96,14 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         catch {
           return JSON.stringify({ status: 'problems', problems: ['The data is not JSON text.'] } satisfies ShowPartResult)
         }
-        const advice: string[] = []
-        const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }], entry.recipe.permissions?.map(permission => permission.kind), { advice })
-        if (problems.length > 0)
-          return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
-        // The actions only tell the model what the card takes. A card whose actions do not list still shows.
-        const actions = await actionsOf(entry.recipe, entry.card.name, data).catch((error) => {
-          console.warn('[cards] The actions of a card did not list:', error)
-          return []
-        })
+        const now = await read(entry.recipe, entry.card.name, data).catch(error => ({ problems: [`The card does not load: ${errorMessageFrom(error) ?? 'unknown error'}`], advice: [], actions: [] }))
+        if (now.problems.length > 0)
+          return JSON.stringify({ status: 'problems', problems: now.problems } satisfies ShowPartResult)
+        // The code runs on the example of the card, as at the approval of the recipe. A finding there needs a change of
+        // the code, so the card shows, and the model reads the finding as advice.
+        const advice = [...now.advice]
+        advice.push(...await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data: entry.card.example.data }], entry.recipe.permissions?.map(permission => permission.kind), { advice }))
+        const { actions } = now
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()
         onShown(part, entry.kind)
