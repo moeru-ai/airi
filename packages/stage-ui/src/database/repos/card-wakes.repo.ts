@@ -10,7 +10,8 @@ const keyOfUser = (userId: string) => `local:card-wakes/${userId}`
 
 /**
  * Why a timer has no next time and waits for the owner to remove it: its time was missed or its event failed, and the
- * card did not set it again, or its character was deleted.
+ * card did not set it again, or its character was deleted. A change of the code of the recipe brings back a failed one,
+ * and the return of the character brings back its own, each as a missed time.
  */
 export type CardTimerStall = 'missed' | 'failed' | 'character'
 

@@ -14,8 +14,8 @@ import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-che
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
-import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
-import { refDebounced } from '@vueuse/core'
+import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
+import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormatDistance } from 'date-fns'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -41,6 +41,9 @@ const emit = defineEmits<{
 }>()
 
 const cardRuntime = useCardRuntimeStore()
+/** With reduced motion, the section of the timers comes and goes at once. */
+const reducedMotion = usePreferredReducedMotion()
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 /** The repeating timers that the cards of this recipe set, in every conversation. */
 const recipeTimers = computed(() => props.recipe ? cardRuntime.timers.filter(timer => timer.recipeId === props.recipe?.id && timerRepeats(timer)) : [])
 
@@ -453,13 +456,21 @@ function discard() {
           </div>
         </section>
 
-        <!-- The repeating timers that the cards of this recipe set. The page of the timers lists the one-time ones too. -->
-        <section v-if="recipeTimers.length" :class="['flex flex-col', 'gap-2']">
-          <h2 :class="['text-sm font-medium']">
-            {{ t(`${KEY}.repeating_timers`) }}
-          </h2>
-          <CardTimerList :timers="recipeTimers" :grouped="false" :show-recipe="false" />
-        </section>
+        <!--
+          The repeating timers that the cards of this recipe set. The page of the timers lists the one-time ones too.
+          The empty holder cancels the gap of the column, and the section spaces itself, so the section and its space
+          come and go on one moving edge when the first timer comes or the last one stops.
+        -->
+        <div :class="['-mt-4']">
+          <TransitionVertical :duration="edgeDuration">
+            <section v-if="recipeTimers.length" :class="['flex flex-col', 'gap-2', 'pt-4']">
+              <h2 :class="['text-sm font-medium']">
+                {{ t(`${KEY}.repeating_timers`) }}
+              </h2>
+              <CardTimerList :timers="recipeTimers" :grouped="false" :show-recipe="false" />
+            </section>
+          </TransitionVertical>
+        </div>
 
         <!-- The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. -->
         <section v-if="sessionModeShown" :class="['flex flex-col', 'gap-2']">

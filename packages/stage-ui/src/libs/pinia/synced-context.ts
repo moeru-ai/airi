@@ -10,6 +10,11 @@ import { inject } from 'vue'
 export const syncedRoles = {
   /** The context mounts a Stage, so it plays chat replies and registers the chat hooks that speak them. */
   speechPlayer: 'speech-player',
+  /**
+   * The context runs the timers of the recipe cards. Only one context holds it at a time, so the writes and the stops of
+   * the timers reach the one index that arms them.
+   */
+  cardTimers: 'card-timers',
 } as const
 
 /** Shares the installed runtime without importing its transport and election implementation. */

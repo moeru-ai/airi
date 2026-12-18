@@ -77,9 +77,9 @@ export interface CardTimer {
 }
 
 /**
- * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, a
- * newer use of the card or a new version of its recipe took the place of one that waited for the owner, or the event
- * came for a missed time, which makes no call.
+ * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, the
+ * code or the purpose of its recipe changed while it waited for the owner, or the event came for a missed time, which
+ * makes no call.
  */
 export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed'
 
@@ -530,21 +530,25 @@ export class CardPartRuntime {
         await this.refuse(event, reason, fromTimer)
       }
     }
+    // The uses wait in a row, for example a fetch and a timer of "push every morning". A newer use of the same kind and
+    // event replaces the older one without a refusal, also when it runs at once, so an answer to the older question
+    // cannot undo it.
+    const others = this.held.filter(held => held.kind !== kind || held.event !== event)
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
+      this.setHeld(others)
       void refuse('missing')
       return
     }
     if (capability === 'allowed') {
+      this.setHeld(others)
       void run()
       return
     }
-    // The uses wait in a row, for example a fetch and a timer of "push every morning". A newer use of the same kind and
-    // event takes the place of an older one without a refusal, because the answer of the newer use reaches that event.
     const purpose = this.host.purpose(kind)
     const question: CardHeldUse = { id: ++this.questions, kind, purpose, ...(timer ? { timer } : {}) }
     const use: HeldUse = { kind, event, ...(fromTimer?.chain ? { chain: fromTimer.chain } : {}), purpose, script, run, refuse, question }
-    this.setHeld([...this.held.filter(held => held.kind !== kind || held.event !== event), use])
+    this.setHeld([...others, use])
   }
 
   private async ask(prompt: string, name: string, text: string, allows: CardCall[], fromTimer: CardDispatchOptions['fromTimer']) {

@@ -57,7 +57,7 @@ chat:
     deny: 不允许
   timers:
     title: 定时器
-    count: 共 {count} 个
+    count: 共 {count} 个 | 共 {count} 个
     empty: 暂无定时器
     groups:
       repeating: 重复
@@ -75,7 +75,7 @@ chat:
       yesterday: 昨天 {time}
       today: 今天 {time}
       tomorrow: 明天 {time}
-      in-two-days: 后天 {time}
+      in-two-days: 后天（{day}）{time}
       day: '{day} {time}'
 
   task-contexts:
