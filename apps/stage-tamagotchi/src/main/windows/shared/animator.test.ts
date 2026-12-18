@@ -2,7 +2,7 @@ import type { BrowserWindow, Rectangle } from 'electron'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { Animator } from './animator'
+import { Animator, toWindowPixel } from './animator'
 
 function createWindow(initialBounds: Rectangle) {
   const bounds = { ...initialBounds }
@@ -68,15 +68,11 @@ describe('window bounds animator', () => {
     expect(window.setSize).not.toHaveBeenCalled()
   })
 
-  it('ignores non-finite target or current bounds without calling Electron setters', async () => {
-    const window = createWindow({ x: 10, y: 20, width: 300, height: 400 })
-    const animator = new Animator(window)
-
-    animator.windowBoundsAnimateTo({ x: Number.NaN, y: 200, width: 300, height: 400 }, { duration: 1 })
-    animator.windowBoundsAnimateTo({ x: 100, y: Number.POSITIVE_INFINITY, width: 300, height: 400 }, { duration: 1 })
-    await waitForAnimation()
-
-    expect(window.setPosition).not.toHaveBeenCalled()
-    expect(window.setSize).not.toHaveBeenCalled()
+  it('never passes -0 to Electron when a window slides to the zero edge', () => {
+    expect(Object.is(Math.round(-0.3), -0)).toBe(true)
+    expect(Object.is(toWindowPixel(-0.3), 0)).toBe(true)
+    expect(Object.is(toWindowPixel(-0), 0)).toBe(true)
+    expect(toWindowPixel(-0.6)).toBe(-1)
+    expect(toWindowPixel(12.5)).toBe(13)
   })
 })

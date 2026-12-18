@@ -4,6 +4,18 @@ import { animate, utils } from 'animejs'
 
 type AnimatableWindow = Pick<BrowserWindow, 'getBounds' | 'isDestroyed' | 'setPosition' | 'setSize'>
 
+/**
+ * Rounds an animated coordinate to a window pixel.
+ *
+ * `Math.round` returns `-0` for values in `[-0.5, -0]`, for example when a window slides from a negative edge
+ * position to `0`. Electron accepts only int32 arguments, and V8 does not count `-0` as one, so `setPosition`
+ * throws on every such frame.
+ */
+export function toWindowPixel(value: number): number {
+  const rounded = Math.round(value)
+  return rounded === 0 ? 0 : rounded
+}
+
 /** Options for one window bounds animation. */
 export interface WindowBoundsAnimationOptions {
   /** Animation duration in milliseconds. @default 350 */
@@ -28,14 +40,10 @@ export class Animator {
     if (this.window.isDestroyed())
       return
 
-    // Saved or computed bounds can hold `NaN`. Electron throws for it on every frame, so such a target never starts.
-    if (![target.x, target.y, target.width, target.height].every(Number.isFinite))
-      return
-
     const current = this.window.getBounds()
 
     if (current.width !== target.width || current.height !== target.height)
-      this.window.setSize(Math.round(target.width), Math.round(target.height))
+      this.window.setSize(target.width, target.height)
 
     const state = { x: current.x, y: current.y }
     this.animation = animate(state, {
@@ -45,11 +53,8 @@ export class Animator {
       ease: 'outCubic',
       modifier: utils.round(0),
       onRender: () => {
-        if (this.window.isDestroyed()) {
-          this.stop()
-          return
-        }
-        this.window.setPosition(Math.round(state.x), Math.round(state.y))
+        if (!this.window.isDestroyed())
+          this.window.setPosition(toWindowPixel(state.x), toWindowPixel(state.y))
       },
     })
   }

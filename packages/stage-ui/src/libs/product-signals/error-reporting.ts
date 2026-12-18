@@ -5,6 +5,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { ChatSetupError } from '@proj-airi/core-agent'
 import { getAppDeployment, isUnhostedWebPage } from '@proj-airi/stage-shared'
 import { createSentryBeforeSend, isAbortError } from '@proj-airi/stage-shared/analytics/sentry'
+import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
 
 const cachedConsentStorageKey = 'airi:telemetry:error-reporting-enabled'
 
@@ -13,22 +14,16 @@ const cachedConsentStorageKey = 'airi:telemetry:error-reporting-enabled'
  * Without a saved value, reports stay off, so a user who turned analytics off is never reported before storage opens.
  */
 export function readCachedErrorReportingEnabled(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(cachedConsentStorageKey) === 'true'
-  }
-  catch {
-    // A page without storage access has no saved switch.
-    return false
-  }
+  return rawLocalStorage()?.getItem(cachedConsentStorageKey) === 'true'
 }
 
 /** Mirrors the analytics switch to synchronous storage so early boot errors follow the user's last choice. */
 export function writeCachedErrorReportingEnabled(enabled: boolean): void {
   try {
-    globalThis.localStorage?.setItem(cachedConsentStorageKey, String(enabled))
+    rawLocalStorage()?.setItem(cachedConsentStorageKey, String(enabled))
   }
   catch {
-    // Ignore storage quota or private-mode write failures.
+    // A full or private-mode storage keeps the previous value. The next start reads that one.
   }
 }
 

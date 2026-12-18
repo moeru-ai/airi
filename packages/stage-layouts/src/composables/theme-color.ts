@@ -3,7 +3,6 @@ import type { Ref } from 'vue'
 import type { BackgroundProvider } from '../components/Backgrounds'
 import type { BackgroundItem } from '../stores/background'
 
-import { withRetry } from '@moeru/std'
 import { colorFromElement, patchThemeSamplingHtml2CanvasClone } from '@proj-airi/stage-ui/libs'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useTheme } from '@proj-airi/ui'
@@ -16,25 +15,6 @@ import { BackgroundKind } from '../stores/background'
 
 /** Maps a color into sRGB with the CSS Color 4 gamut mapping, so a wide-gamut color keeps its hue. */
 const toSrgb = toGamut('rgb', 'oklch')
-
-/**
- * Reads a CSS property of the first element that matches `colorFromClass`, waiting up to ten seconds for it to mount.
- * Returns `undefined` when the page never mounts the element, for example a layout without the top widgets.
- */
-export function themeColorFromPropertyOf(colorFromClass: string, property: string): () => Promise<string | undefined> {
-  return async () => {
-    const fetchUntilWidgetMounted = withRetry(() => {
-      const widgets = document.querySelector(colorFromClass) as HTMLDivElement | undefined
-      if (!widgets)
-        throw new Error('Widgets element not found')
-
-      return widgets
-    }, { retry: 10, retryDelay: 1000 })
-
-    const widgets = await fetchUntilWidgetMounted().catch(() => undefined)
-    return widgets ? window.getComputedStyle(widgets).getPropertyValue(property) : undefined
-  }
-}
 
 export function themeColorFromValue(value: string | { light: string, dark: string }): () => Promise<string> {
   return async () => {
@@ -85,7 +65,15 @@ export function useBackgroundThemeColor({
   let samplingToken = 0
 
   const { isDark } = useTheme()
-  const waveThemeColor = themeColorFromPropertyOf('.widgets.top-widgets .colored-area', 'background-color')
+
+  /**
+   * Reads the wave color from this page's own background. Before the background mounts there is no color, and the
+   * `surfaceEl` watcher below runs the update again once it mounts.
+   */
+  function waveThemeColor(): string | undefined {
+    const wave = backgroundSurface.value?.surfaceEl?.querySelector('.colored-area')
+    return wave ? window.getComputedStyle(wave).getPropertyValue('background-color') : undefined
+  }
 
   const { updateThemeColor } = useThemeColor(() => {
     if (selectedOption.value?.kind === BackgroundKind.Wave) {

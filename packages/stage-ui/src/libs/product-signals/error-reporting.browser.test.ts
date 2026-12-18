@@ -23,7 +23,6 @@ describe('error reporting', () => {
     expect(readCachedErrorReportingEnabled()).toBe(false)
   })
 
-
   it('queues Vue and bootstrap errors until the adapter loads, then applies them and filters expected errors', async () => {
     // Only an official release build sends error reports. An installed app on the official server is one.
     vi.stubEnv('DEV', false)

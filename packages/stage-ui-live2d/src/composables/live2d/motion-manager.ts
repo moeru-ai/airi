@@ -296,37 +296,6 @@ export function useMotionUpdatePluginsBeatSync(beatSync: BeatSyncController, isL
   return { pre, layer }
 }
 
-/** The protected members of a `pixi-live2d-display` motion manager that read `queueManager`. */
-interface DestroyableMotionManager {
-  destroyed: boolean
-  _startMotion: (motion: unknown, onFinish?: (motion: unknown) => void) => number
-  _stopAllMotions: () => void
-}
-
-/**
- * Makes a motion manager ignore motion starts and stops after `destroy()`, when its motion queue is gone.
- */
-export function guardDestroyedMotionManager(motionManager: InternalModel['motionManager']): void {
-  // NOTICE:
-  // `MotionManager.startMotion()` awaits the motion file and the audio, then calls `this._startMotion(motion)`
-  // without a `this.destroyed` check. When a model is switched or unmounted during that wait,
-  // `Cubism4MotionManager.destroy()` has already set `queueManager` to `undefined`, and the call throws
-  // `Cannot read properties of undefined (reading 'stopAllMotions')` as an unhandled rejection.
-  // Source: `pixi-live2d-display/dist/cubism4.es.js` (`MotionManager.startMotion`, `Cubism4MotionManager.destroy`).
-  // Removal condition: upstream `startMotion()` checks `this.destroyed` after its awaits.
-  const manager = motionManager as unknown as DestroyableMotionManager
-  const startMotion = manager._startMotion
-  const stopAllMotions = manager._stopAllMotions
-
-  manager._startMotion = function (motion, onFinish) {
-    return this.destroyed ? -1 : startMotion.call(this, motion, onFinish)
-  }
-  manager._stopAllMotions = function () {
-    if (!this.destroyed)
-      stopAllMotions.call(this)
-  }
-}
-
 export function useMotionUpdatePluginIdleDisable(idleEyeFocus = useLive2DIdleEyeFocus()): MotionManagerPlugin {
   return (ctx) => {
     if (ctx.handled)
