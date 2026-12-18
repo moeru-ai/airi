@@ -110,4 +110,3 @@ describe('createItemMirrorKind', () => {
     expect(await mirror.get('p1')).toEqual(newer)
   })
 })
-

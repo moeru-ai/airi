@@ -83,17 +83,17 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
     if (choice !== undefined)
       return choice
     // NOTICE:
-    // Before 2026-12, chats, character cards, and models had one switch each. `characters` replaced them.
-    // A device that turned one of them off keeps the whole character sync off, so no data that the user kept back leaves the device.
-    // Source: docs/ai/adr/2026-11-03-device-sync-switches.md, section "One switch for a character".
-    // Removal condition: two stable releases after the release that ships the `characters` switch.
+    // `characters` replaced the switches of chats, cards, and models. One of them off keeps `characters` off.
+    // So no data that the user kept back leaves the device.
+    // Source: docs/ai/adr/2026-11-03-device-sync-switches.md, "One switch for a character".
+    // Removal condition: two stable releases after the `characters` switch ships.
     if (category === 'characters' && replacedCharacterKeys.some(key => preferences.value[key] === false))
       return false
     // NOTICE:
-    // Before 2026-12-19, the provider connections had their own `providers` switch. `settings` replaced it.
-    // A device that turned it off keeps the settings sync off, so no key that the user kept back leaves the device.
-    // Source: docs/ai/adr/2026-12-06-account-sync.md, section "Two switches".
-    // Removal condition: two stable releases after the release that ships the `settings` switch.
+    // `settings` replaced the `providers` switch. A device that turned it off keeps `settings` off.
+    // So no key that the user kept back leaves the device.
+    // Source: docs/ai/adr/2026-12-06-account-sync.md, "Two switches".
+    // Removal condition: two stable releases after the `settings` switch ships.
     if (category === 'settings' && preferences.value[replacedProvidersKey] === false)
       return false
     return true

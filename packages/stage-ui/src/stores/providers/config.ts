@@ -1,6 +1,5 @@
-import type {} from 'pinia-plugin-synced'
-
 import type { SettingEntrySync } from '@proj-airi/stage-shared/storage'
+import type {} from 'pinia-plugin-synced'
 
 import type { InferenceServiceProvider, ProviderValidationStatus } from '../../libs/providers/types'
 import type { ProviderReplicaRow } from '../../services/inference-service-providers'
@@ -125,10 +124,10 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   let remoteWorkingCheck: ((row: ProviderReplicaRow) => Promise<boolean>) | undefined
 
   // NOTICE:
-  // `syncProviders` and `pushProviders` keep the provider routes of the API for clients without the account sync.
-  // With the account sync, the connections are sealed fields of the `providers` setting group, see `providerEntries`.
-  // Source: docs/ai/adr/2026-12-06-account-sync.md, section "Provider connections are settings".
-  // Removal condition: the `account-sync` flag is removed, and every client syncs settings through the account sync.
+  // `syncProviders` and `pushProviders` serve clients without the account sync, over the provider routes.
+  // With it, the connections are sealed setting fields, see `providerEntries`.
+  // Source: docs/ai/adr/2026-12-06-account-sync.md, "Provider connections are settings".
+  // Removal condition: the `account-sync` flag is removed.
 
   function onAfterSync(hook: () => void | Promise<void>) {
     afterSyncHooks.push(hook)
