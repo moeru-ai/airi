@@ -266,7 +266,7 @@ export const SyncDisplayModelSchema = v.object({
   sha256: NonEmptyStringSchema,
   // A small preview image as a data URL, or null until a device that has the model sends one. An API from before the
   // field sends none.
-  previewImage: v.optional(v.nullable(v.string()), null),
+  previewImage: v.nullish(v.string()),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,

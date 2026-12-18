@@ -47,7 +47,6 @@ const cloudModel: CloudDisplayModel = {
   originalFilename: 'cloud.zip',
   byteSize: 5,
   sha256: 'checksum',
-  previewImage: null,
   revision: 1,
   createdAt: '2026-10-14T00:00:00.000Z',
   updatedAt: '2026-10-14T00:00:00.000Z',

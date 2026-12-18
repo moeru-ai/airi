@@ -16,7 +16,7 @@ const CloudDisplayModelSchema = v.object({
   byteSize: v.number(),
   sha256: v.string(),
   /** A small preview image as a data URL, or null until a device that has the model sends one. */
-  previewImage: v.optional(v.nullable(v.string()), null),
+  previewImage: v.nullish(v.string()),
   revision: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
