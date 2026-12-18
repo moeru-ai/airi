@@ -41,10 +41,25 @@ export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale'
 /** What a save of the edit page did: it saved every field, it saved all but the session lanes, or the recipe is gone. */
 export type RecipeEditResult = 'saved' | 'lanes-left' | 'gone'
 
-/** The code and the session lanes that the edit page showed when its edits began. */
-export interface RecipeShown {
-  module: string | undefined
-  lanes: Recipe['keepsSessionMode']
+function sameCode(one: string | undefined, other: string | undefined) {
+  return (one ?? '') === (other ?? '')
+}
+
+/**
+ * The session lanes that a recipe keeps when a write leaves it with the code `module`. The owner set the lanes for the
+ * code that the page showed, so they hold while the code stays, and new code starts without them. The edit page and
+ * an approval both write through it.
+ */
+function lanesFor(stored: Recipe, module: string | undefined): Recipe['keepsSessionMode'] {
+  return sameCode(stored.module, module) ? stored.keepsSessionMode : undefined
+}
+
+/** Sets the session lanes of `recipe`. A recipe without lanes keeps no field for them. */
+function withLanes(recipe: Recipe, lanes: Recipe['keepsSessionMode']) {
+  if (lanes?.length)
+    recipe.keepsSessionMode = lanes
+  else
+    delete recipe.keepsSessionMode
 }
 
 /** What a recipe does, as a new version starts from it. The version keeps the capabilities, and the grants stay on the recipe. */
@@ -145,31 +160,23 @@ export const recipesRepo = {
     })
   },
   /**
-   * Stores the fields that the owner changed on the edit page, in one write. The lanes that keep the mode of a session
-   * hold for the code that they were set on. A save that sets the lanes while the stored code differs from the code
-   * that the page showed saves every other field, keeps the lanes as they are, and says `lanes-left`, so the owner sets
-   * them on the new code. A save that changes the code keeps the stored lanes only when the page showed them, because
-   * lanes that another window set meanwhile were for the old code. A removed recipe stays removed, and the result says
-   * `gone`.
+   * Stores the fields that the owner changed on the edit page, in one write. The lanes in `fields` are what the page
+   * showed with the code `shownModule`, so they hold only when the recipe keeps that code. Otherwise every other field
+   * saves, the lanes follow `lanesFor`, and the result says `lanes-left`, so the owner sets them on the code that the
+   * recipe has. A removed recipe stays removed, and the result says `gone`.
    */
-  async edit(id: string, fields: Partial<Recipe>, shown: RecipeShown, updatedAt: number): Promise<RecipeEditResult> {
+  async edit(id: string, fields: Partial<Recipe>, shownModule: string | undefined, updatedAt: number): Promise<RecipeEditResult> {
     return write(async () => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored)
         return 'gone'
-      const storedCode = stored.recipe.module ?? ''
-      const { keepsSessionMode: _lanes, ...rest } = fields
-      if ('keepsSessionMode' in fields && storedCode !== (shown.module ?? '')) {
-        await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...stored.recipe, ...rest }, updatedAt }))
-        return 'lanes-left'
-      }
-      const next: Recipe = { ...stored.recipe, ...fields }
-      const codeChanges = 'module' in fields && (fields.module ?? '') !== storedCode
-      const lanesMoved = !isEqual([...stored.recipe.keepsSessionMode ?? []].sort(), [...shown.lanes ?? []].sort())
-      if (codeChanges && !('keepsSessionMode' in fields) && lanesMoved)
-        delete next.keepsSessionMode
+      const { keepsSessionMode, ...rest } = fields
+      const next: Recipe = { ...stored.recipe, ...rest }
+      const sets = 'keepsSessionMode' in fields
+      const holds = sets && sameCode(shownModule, next.module)
+      withLanes(next, holds ? keepsSessionMode : lanesFor(stored.recipe, next.module))
       await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: next, updatedAt }))
-      return 'saved'
+      return sets && !holds ? 'lanes-left' : 'saved'
     })
   },
   /**
@@ -223,9 +230,7 @@ export const recipesRepo = {
       }
       const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
       const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, stored.recipe[key]])) }
-      // The owner let the cards of this code keep the mode of a session. New code has to earn that again.
-      if (moved.includes('module'))
-        delete next.keepsSessionMode
+      withLanes(next, lanesFor(target.recipe, next.module))
       if (moved.includes('permissions')) {
         const granted = new Set(target.recipe.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))
         next.permissions = stored.recipe.permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))

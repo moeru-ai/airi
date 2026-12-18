@@ -48,6 +48,8 @@ export interface CardPartView {
   /** Undefined before the first event. */
   state?: unknown
   text: string
+  /** The version of the state and the text. See `ChatSlicesPart.rev`. */
+  rev?: string
 }
 
 /**
@@ -61,14 +63,28 @@ export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed'
 export interface CardPartChange extends CardTimersChange {
   state?: unknown
   text?: string
+  /** The version of the part that the event read. The chat takes the state and the text only on that version. */
+  version?: string
+  /** The uses that wait for the owner. The ledger keeps each as a question in the same write as the change. */
+  holds?: CardHeld[]
+  /** The calls that run at once. The ledger keeps the work of each in the same write, and the host names the works. */
+  calls?: CardCallStart[]
+}
+
+/** A call that an event starts: an ask of the model or a fetch, whose answer comes back to the card as `event`. */
+export interface CardCallStart {
+  operation: 'ask' | 'fetch'
+  event: string
+  from?: CardSource
 }
 
 /**
  * What the host did with a change. `stopped` names the other members of the chains that a stop removed, whose card hears
- * their stop. `problem` says why the change did not apply, for example a ledger that does not save. Undefined means that
- * the part is gone or that another context runs the cards now.
+ * their stop. `works` names the work of each call of the change, in order, and is empty when the work of the event left
+ * the ledger first. `problem` says why the change did not apply, for example timers that did not start. Undefined means
+ * that the part is gone or that another context runs the cards now.
  */
-export type CardApplied = { stopped: string[] } | { problem: string } | undefined
+export type CardApplied = { stopped: string[], works: string[] } | { problem: string } | undefined
 
 /** A use that waits for the owner, as the runtime gives it to its host. The host keeps it with what the question shows. */
 export interface CardHeld {
@@ -114,16 +130,8 @@ export interface CardPartHost {
    * event of the recipe reads it between the read and the write.
    */
   withStored: <T>(script: CardScript, use: (stored: unknown) => StoredStep<T>) => Promise<T>
-  /** Keeps a use that waits for the owner, with the budget that it names. An event of work that left the ledger keeps none. */
-  hold: (held: CardHeld, work: string | undefined, budget: CardBudget | undefined) => Promise<void>
   /** The owner allows the capability always, in the answer to a question. */
   allowAlways: (kind: CardHeldKind) => Promise<void>
-  /**
-   * Starts the work of a call, after the work `parent` of the event that makes it, with the budget that its answer
-   * spends. It returns the id of the work, or undefined when the parent left the ledger, because a stop of its chain
-   * came first.
-   */
-  begin: (operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, parent: string | undefined, budget: CardBudget | undefined) => Promise<string | undefined>
   /** Ends the work of a call after its answer ran. */
   end: (work: string) => Promise<void>
   /** Takes one call from a budget in the ledger. False when the budget does not allow it any more. */
@@ -260,13 +268,17 @@ const FREE_CALL_INTERVAL_MS = millisecondsInMinute
 /** The budget that an event spends: one in the ledger, or the calls of a press that no ledger keeps yet. */
 type Spend = { id: string } | { local: CardCall[] }
 
+/** The request of a call, which runs once the ledger keeps its work. */
+type CallRequest = (signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
+
 /**
  * Runs the events of one part through its card script and applies their effects. One runtime lives for each part that
  * takes events, in the place that owns the part: the chat for a part in the chat, and the preview for a part in
  * Settings. A view only draws the part and sends the events of the hand.
  *
- * The runtime keeps no timer, no question, and no budget. It gives the change of each event to its host, which keeps
- * them in its ledger (see `card-ledger.ts`) with the work of the part, and it runs what the owner allows.
+ * The runtime keeps no timer, no question, and no budget. It gives the change of each event to its host as one write:
+ * the state, the timers, the questions for the owner, and the work of the calls. The host keeps them in its ledger (see
+ * `card-ledger.ts`) with the work of the part, or keeps none of them, and the runtime runs what the owner allows.
  *
  * A press of the owner allows one ask, one fetch, and one report in the events that follow from it, its answers and
  * its wakes. The events of one press share one budget: each event takes its calls before its timer and its answers
@@ -307,20 +319,15 @@ export class CardPartRuntime {
    * that waited for the owner names its budget, which the ledger kept with the question.
    */
   async perform(use: CardUse, event: string, from: CardSource | undefined, work?: string, budget?: CardBudget) {
-    if (use.kind === 'timers') {
-      const { name, timer } = use.next
-      await this.host.apply({ timers: { [name]: { ...timer, repeats: true, purpose: this.host.purpose('timers') } } }, work)
-      return
-    }
-    const spends = budget ?? (use.budget ? { id: use.budget, allows: [] } : undefined)
-    if (use.kind === 'model') {
-      const { prompt, text } = use
-      await this.call('ask', event, from, work, spends, signal => this.host.ask(prompt, text, signal))
-    }
-    else {
-      const { request } = use
-      await this.call('fetch', event, from, work, spends, signal => this.host.fetch(request, signal))
-    }
+    const change: CardPartChange = {}
+    const requests: CallRequest[] = []
+    this.addAllowed(change, requests, use, event, from)
+    const spends = use.kind === 'timers' ? undefined : budget ?? (use.budget ? { id: use.budget, allows: [] } : undefined)
+    if (spends)
+      change.budget = spends
+    const applied = await this.host.apply(change, work)
+    if (applied && 'works' in applied)
+      this.startCalls(change, applied.works, requests)
   }
 
   /**
@@ -469,7 +476,40 @@ export class CardPartRuntime {
         change.budget = handOn
       }
     }
-    const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [] }
+    // The uses of the event go in its change, so the ledger keeps its timer, its questions, and the work of its calls
+    // with its state, or none of them. The calls start after the change applied, and the refusals run after the event.
+    const requests: CallRequest[] = []
+    const refusals: Array<() => Promise<unknown>> = []
+    if (repeating)
+      this.addUse(change, requests, refusals, 'timers', repeating.name, fromTimer, { kind: 'timers', next: repeating }, work)
+    // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
+    if (missed && !quiet && !effects.end) {
+      const { ask, fetch } = effects
+      if (ask)
+        refusals.push(() => this.refuse(ask.name ?? 'answer', 'missed', fromTimer, false, work))
+      if (fetch)
+        refusals.push(() => this.refuse(fetch.name, 'missed', fromTimer, false, work))
+    }
+    if (askCall) {
+      const { prompt, name = 'answer', taken } = askCall
+      if (taken)
+        this.addUse(change, requests, refusals, 'model', name, fromTimer, { kind: 'model', prompt, text, ...(handOn ? { budget: handOn.id } : {}) }, work)
+      else
+        refusals.push(() => this.refuse(name, 'limit', fromTimer, false, work))
+    }
+    if (fetchCall) {
+      const { request, taken } = fetchCall
+      if (taken)
+        this.addUse(change, requests, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
+      else
+        refusals.push(() => this.refuse(request.name, 'limit', fromTimer, false, work))
+    }
+    if (handOn && (change.holds?.length || change.calls?.length))
+      change.budget = handOn
+    if ('state' in change || change.text !== undefined || change.ended)
+      change.version = part.rev
+
+    const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [], works: [] }
     if (!applied)
       return HANDED_OVER
     if ('problem' in applied)
@@ -477,8 +517,10 @@ export class CardPartRuntime {
     // A stop that ended a chain also removed its other members, and the card hears their stop after this event.
     for (const name of applied.stopped)
       later.push(this.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true }))
+    this.startCalls(change, applied.works, requests)
     if (handedOver())
       return { status: 'done', changed: Boolean(update) || Boolean(change.ended), text }
+    later.push(...refusals.map(refuse => refuse()))
 
     // The end of an activity is the moment that a card reports most, so the report goes out before the part closes. A
     // report has no answer, so one over the limit drops.
@@ -508,7 +550,7 @@ export class CardPartRuntime {
           hand.save = effects.save
       }
       // The budget that a timer or a call of this event took goes to the ledger, and the event of the file shares it.
-      const ledgerBudget = handOn && (change.budget || repeating || askCall?.taken || fetchCall?.taken) ? handOn.id : undefined
+      const ledgerBudget = change.budget?.id
       if (hand.save?.name) {
         if ('id' in spend)
           hand.receipt = { budget: spend.id }
@@ -524,35 +566,8 @@ export class CardPartRuntime {
       model: Object.keys(model).length ? model : undefined,
       actions: listed && 'actions' in listed && listed.actions.length ? listed.actions : undefined,
     }
-    if (effects.end) {
+    if (effects.end)
       this.dispose()
-      return done
-    }
-
-    // A next time that runs at once runs before the event ends, so it writes while the fire of its timer is in the ledger.
-    if (repeating)
-      await this.use('timers', repeating.name, fromTimer, { kind: 'timers', next: repeating }, work, handOn, later)
-    // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
-    if (missed && !quiet) {
-      if (effects.ask)
-        later.push(this.refuse(effects.ask.name ?? 'answer', 'missed', fromTimer, false, work))
-      if (effects.fetch)
-        later.push(this.refuse(effects.fetch.name, 'missed', fromTimer, false, work))
-    }
-    if (askCall) {
-      const { prompt, name = 'answer', taken } = askCall
-      if (taken)
-        await this.use('model', name, fromTimer, { kind: 'model', prompt, text, ...(handOn ? { budget: handOn.id } : {}) }, work, handOn, later)
-      else
-        later.push(this.refuse(name, 'limit', fromTimer, false, work))
-    }
-    if (fetchCall) {
-      const { request, taken } = fetchCall
-      if (taken)
-        await this.use('network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work, handOn, later)
-      else
-        later.push(this.refuse(request.name, 'limit', fromTimer, false, work))
-    }
     return done
   }
 
@@ -578,42 +593,54 @@ export class CardPartRuntime {
   }
 
   /**
-   * Runs a use of a capability, or keeps it for the owner with the budget that it names. A recipe without the
-   * capability gets a refusal. A newer use of the same kind and event takes the place of an older one in the ledger.
-   * The use starts before the event ends, so its work follows the work of the event.
+   * Puts a use of a capability into the change of its event. A use that the recipe allows runs at once, and a use that
+   * waits for the owner becomes a question, which takes the place of an older question of the same kind and event. A
+   * recipe without the capability gets a refusal after the event.
    */
-  private async use(kind: CardHeldKind, event: string, from: CardSource | undefined, use: CardUse, work: string | undefined, budget: CardBudget | undefined, later: Promise<unknown>[]) {
+  private addUse(change: CardPartChange, requests: CallRequest[], refusals: Array<() => Promise<unknown>>, kind: CardHeldKind, event: string, from: CardSource | undefined, use: CardUse, work: string | undefined) {
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
-      later.push(this.refuse(event, 'missing', from, kind === 'timers', work))
+      refusals.push(() => this.refuse(event, 'missing', from, kind === 'timers', work))
       return
     }
-    if (capability === 'allowed') {
-      if (use.kind === 'timers')
-        await this.host.apply({ timers: { [use.next.name]: { ...use.next.timer, repeats: true, purpose: this.host.purpose('timers') } }, budget }, work)
-      else
-        await this.perform(use, event, from, work, budget)
-      return
-    }
-    await this.host.hold({ event, ...(from ? { from } : {}), use }, work, budget)
+    if (capability === 'allowed')
+      this.addAllowed(change, requests, use, event, from)
+    else
+      change.holds = [...change.holds ?? [], { event, ...(from ? { from } : {}), use }]
   }
 
   /**
-   * Starts an ask or a fetch as work in the ledger, after the work `parent` that makes it, with the budget that its
-   * answer spends. The ledger keeps the calls of `budget` the first time that a work names it. The call runs on after
-   * this returns, and its answer comes to the card as the event `event`.
+   * Puts a use that runs at once into a change: the next time of a timer, with `repeats` and the purpose of now, or a
+   * call, whose request `requests` keeps in the order of `change.calls`.
    */
-  private async call(operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, parent: string | undefined, budget: CardBudget | undefined, request: (signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>) {
-    const work = await this.host.begin(operation, event, from, parent, budget)
-    if (work)
-      void this.answer(work, operation, event, from, budget?.id, request)
+  private addAllowed(change: CardPartChange, requests: CallRequest[], use: CardUse, event: string, from: CardSource | undefined) {
+    if (use.kind === 'timers') {
+      const { name, timer } = use.next
+      change.timers = { ...change.timers, [name]: { ...timer, repeats: true, purpose: this.host.purpose('timers') } }
+      return
+    }
+    change.calls = [...change.calls ?? [], { operation: use.kind === 'model' ? 'ask' : 'fetch', event, ...(from ? { from } : {}) }]
+    requests.push(use.kind === 'model' ? signal => this.host.ask(use.prompt, use.text, signal) : signal => this.host.fetch(use.request, signal))
+  }
+
+  /**
+   * Starts the calls of a change that applied, each on the work that the ledger keeps for it. The call runs on after this
+   * returns, and its answer comes to the card as its event and spends the budget of the change.
+   */
+  private startCalls(change: CardPartChange, works: string[], requests: CallRequest[]) {
+    works.forEach((work, index) => {
+      const call = change.calls?.[index]
+      const request = requests[index]
+      if (call && request)
+        void this.answer(work, call.operation, call.event, call.from, change.budget?.id, request)
+    })
   }
 
   /**
    * Waits for the answer of a call and runs it. The answer ends the work after it ran and after its refusals ran, so a
    * stop of the chain while the call is on its way drops what the answer and its refusals set.
    */
-  private async answer(work: string, operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, budget: string | undefined, request: (signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>) {
+  private async answer(work: string, operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, budget: string | undefined, request: CallRequest) {
     const signal = this.calls.signal
     try {
       const answer = await request(signal)

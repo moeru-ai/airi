@@ -487,10 +487,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * of a part slice, or `slice:<index>` for a stored shape of today. The questions of today keep the state as their
    * answers. `ended` marks the part as ended.
    *
-   * Resolves to `stored` after durable storage, to `gone` when the session, the reply, or the part is not there, and to
-   * `unloaded` when the messages of a known session are not read yet, so the caller can try again.
+   * A write of the card runtime names its version `chain.rev` and the version `chain.after` that its event read. The part
+   * takes it only on that version, so an older write never lands after a newer one.
+   *
+   * Resolves to `stored` after durable storage or when the write landed before, to `stale` when the part is on another
+   * version, to `gone` when the session, the reply, or the part is not there, and to `unloaded` when the messages of a
+   * known session are not read yet, so the caller can try again.
    */
-  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, ended?: true): Promise<'stored' | 'gone' | 'unloaded'> {
+  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, ended?: true, chain?: { rev: string, after?: string }): Promise<'stored' | 'stale' | 'gone' | 'unloaded'> {
     if (!sessionMetas.value[sessionId])
       return 'gone'
     const messages = sessionMessages.value[sessionId]
@@ -501,11 +505,18 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     if (message?.role !== 'assistant' || !message.slices)
       return 'gone'
     const position = partId.startsWith('slice:') ? Number(partId.slice('slice:'.length)) : -1
+    const part = message.slices.find(slice => slice.type === 'part' && slice.id === partId)
+    if (chain && part?.type === 'part') {
+      if (part.rev === chain.rev)
+        return 'stored'
+      if (part.rev !== chain.after)
+        return 'stale'
+    }
     let changed = false
     const slices = toRaw(message.slices).map((slice, sliceIndex) => {
       if (slice.type === 'part' && slice.id === partId) {
         changed = true
-        return { ...toRaw(slice), state, text, ...(ended ? { ended: true as const } : {}) }
+        return { ...toRaw(slice), state, text, ...(ended ? { ended: true as const } : {}), ...(chain ? { rev: chain.rev } : {}) }
       }
       if (slice.type === 'choices' && sliceIndex === position && Array.isArray(state) && state.every(answer => typeof answer === 'string')) {
         changed = true

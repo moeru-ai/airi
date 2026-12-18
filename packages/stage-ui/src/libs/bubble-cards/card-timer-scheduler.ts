@@ -1,9 +1,9 @@
-import type { CardBudget, CardCall, CardLedger, CardPartSnapshot, CardPlace, CardQuestion, CardSource, CardTimerEntry, CardTimerStall } from './card-ledger'
-import type { CardHeld, CardPartChange, CardPartRuntime } from './part-runtime'
+import type { CardCall, CardLedger, CardPartSnapshot, CardPlace, CardQuestion, CardQuestionShows, CardTimerEntry, CardTimerStall } from './card-ledger'
+import type { CardPartChange, CardPartRuntime } from './part-runtime'
 
 import { nanoid } from 'nanoid'
 
-import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, keepBudget, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
+import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
 import { CardTimerClock } from './card-timers'
 import { timerEvent } from './part-runtime'
 
@@ -130,43 +130,32 @@ export class CardTimerScheduler {
   }
 
   /**
-   * Applies the change of an event of a part and keeps `snapshot` on its records. `also` changes the ledger in the same
-   * transaction. It returns the members of the chains that a stop removed (see `applyTimers`).
+   * Applies the change of an event of a part in one transaction and keeps `snapshot` on its records: its timers, its
+   * questions for the owner, and the work of its calls, which run in the context `context`. They apply only while the
+   * work `work` of the event is in the ledger. `shows` gives the purpose and the code that a question of each kind shows.
+   * `also` changes the ledger in the same transaction. It returns the members of the chains that a stop removed (see
+   * `applyTimers`) and the work of each call, in order, or no work when the work of the event left first.
    */
-  async apply(place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, also?: (ledger: CardLedger) => void) {
+  async apply(place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: { context: string, shows?: CardQuestionShows }, also?: (ledger: CardLedger) => void) {
     const ran = await this.change((ledger) => {
-      const stopped = applyTimers(ledger, place, change, snapshot, work === undefined || workAlive(ledger, work))
+      const alive = work === undefined || workAlive(ledger, work)
+      const stopped = applyTimers(ledger, place, change, snapshot, alive)
       also?.(ledger)
-      return stopped
-    })
-    return ran === 'stale' ? ran : ran.result
-  }
-
-  /** Keeps a use that waits for the owner, with the purpose and the code that its question shows. */
-  async hold(place: CardPlace, held: CardHeld, work: string | undefined, budget: CardBudget | undefined, shows: { purpose: string, module: string, snapshot: CardPartSnapshot }) {
-    const ran = await this.change((ledger) => {
-      if (work !== undefined && !workAlive(ledger, work))
-        return
-      keepBudget(ledger, budget)
-      addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...shows.snapshot, event: held.event, purpose: shows.purpose, module: shows.module, ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
-    })
-    return ran === 'stale' ? ran : undefined
-  }
-
-  /**
-   * Starts the work of a call of a part in the context `context` that runs the call, after the work `parent` of its
-   * event. It returns undefined when the parent left the ledger.
-   */
-  async begin(place: CardPlace, operation: 'ask' | 'fetch', event: string, from: CardSource | undefined, parent: string | undefined, context: string, budget: CardBudget | undefined) {
-    const ran = await this.change((ledger) => {
-      if (parent !== undefined && !workAlive(ledger, parent))
-        return undefined
-      keepBudget(ledger, budget)
-      // The call runs at once, so a question of the same kind and event that waits for the owner goes.
-      dropQuestionsOf(ledger, place, operation === 'ask' ? 'model' : 'network', event)
-      const id = nanoid()
-      ledger.work = [...(ledger.work ?? []), newWork(place, operation, { id, event, ...(from ? { from } : {}), ...(budget ? { budget: budget.id } : {}), context })]
-      return id
+      if (!alive)
+        return { stopped, works: [] }
+      for (const held of change.holds ?? []) {
+        const shows = uses.shows?.[held.use.kind]
+        if (shows)
+          addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
+      }
+      const works = (change.calls ?? []).map((call) => {
+        // The call runs at once, so a question of the same kind and event that waits for the owner goes.
+        dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
+        const id = nanoid()
+        ledger.work = [...(ledger.work ?? []), newWork(place, call.operation, { id, event: call.event, ...(call.from ? { from: call.from } : {}), ...(change.budget ? { budget: change.budget.id } : {}), context: uses.context })]
+        return id
+      })
+      return { stopped, works }
     })
     return ran === 'stale' ? ran : ran.result
   }

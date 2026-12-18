@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeEditResult, RecipeRecord, RecipeShown } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeEditResult, RecipeRecord } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -17,7 +17,7 @@ import { RECIPES_FEED } from '../libs/account-sync/document-feed'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeEditResult, RecipeShown } from '../database/repos/recipes.repo'
+export type { RecipeEditResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -36,8 +36,6 @@ export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj
  */
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
-  /** Whether a read of the recipes worked since the start, so an empty list means that the owner has no recipes. */
-  const loaded = ref(false)
   /** The removed recipes and the time of each removal. Only the account sync reads them. */
   let removed = new Map<string, number>()
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
@@ -59,7 +57,6 @@ export const useRecipesStore = defineStore('recipes', () => {
       if (!isEqual(live, records.value))
         records.value = live
       removed = removals
-      loaded.value = true
     })
     return pendingLoad
   }
@@ -121,11 +118,11 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /**
    * Changes what a recipe does with the fields that the owner changed. A field that `fields` leaves out keeps its stored
-   * value. The source, the switch, and the approval stay. `shown` is the code and the session lanes that the page showed,
-   * which the lanes hold for. See `recipesRepo.edit`.
+   * value. The source, the switch, and the approval stay. `shownModule` is the code that the page showed with the session
+   * lanes in `fields`. See `recipesRepo.edit`.
    */
-  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shown: RecipeShown): Promise<RecipeEditResult> {
-    const result = await recipesRepo.edit(id, fields, shown, Date.now())
+  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined): Promise<RecipeEditResult> {
+    const result = await recipesRepo.edit(id, fields, shownModule, Date.now())
     if (result !== 'gone')
       await publish([id])
     return result
@@ -267,7 +264,6 @@ export const useRecipesStore = defineStore('recipes', () => {
     recipes,
     usable,
     decisionTargets,
-    loaded,
     ready,
     load,
     setEnabled,

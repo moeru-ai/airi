@@ -120,6 +120,9 @@ export interface CardQuestion extends CardPlace, CardPartSnapshot {
   askedAt: number
 }
 
+/** What a question of each kind shows: the purpose that the recipe gives the capability, and the SHA-256 of its module. */
+export type CardQuestionShows = Partial<Record<CardHeldKind, Pick<CardQuestion, 'purpose' | 'module'>>>
+
 /** What a piece of work does: the event of a timer that fired, a call that waits for its answer, or an allowed use. */
 export type CardOperation = 'fire' | 'ask' | 'fetch' | 'answer'
 
@@ -149,8 +152,10 @@ export interface CardPartWrite extends CardPlace {
   state: unknown
   text: string
   ended?: true
-  /** Which write it is, so the end of an older write leaves a newer one. */
+  /** Which write it is, so the end of an older write leaves a newer one. It becomes the version of the part. */
   rev: string
+  /** The version of the part that the event of the write read. See `ChatSlicesPart.rev`. */
+  after?: string
 }
 
 export interface CardLedger {

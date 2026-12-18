@@ -19,7 +19,7 @@ import { useDownload } from '../../../../composables/download'
 import { useCardTimerLabels } from '../../../../composables/use-card-timer-labels'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
-import { placeOf, shownQuestions } from '../../../../libs/bubble-cards/card-ledger'
+import { CARD_HELD_KINDS, placeOf, shownQuestions } from '../../../../libs/bubble-cards/card-ledger'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardTimerScheduler } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
@@ -182,15 +182,20 @@ function createPreview() {
   const host: CardPartHost = {
     script: async () => ({ script: props.script, card: props.card }),
     read: () => previewEnded.value ? undefined : { data: props.part.data, state: state.value, text: props.part.text },
+    // A question of the preview shows the purpose that the recipe gives now. The preview has no stored code to hash.
     apply: async (change, work) => {
-      const stopped = unless(await schedulerOf().apply(previewPlace.value, change, {}, work))
-      if (!stopped)
+      const shows = Object.fromEntries(CARD_HELD_KINDS.flatMap((kind) => {
+        const purpose = purposeOf(kind)
+        return purpose === undefined ? [] : [[kind, { purpose, module: '' }]]
+      }))
+      const applied = unless(await schedulerOf().apply(previewPlace.value, change, {}, work, { context: PREVIEW_ID, shows }))
+      if (!applied)
         return undefined
       if (change.ended)
         previewEnded.value = true
       if ('state' in change || change.text !== undefined)
         await context.update('state' in change ? change.state : props.part.state, change.text ?? props.part.text)
-      return { stopped }
+      return applied
     },
     // A new version that waits takes the grants of its recipe as they are now, so a grant taken back there holds here.
     capability: kind => recipe.value ? capabilityOf(recipe.value, kind, recipes.recipes) : 'missing',
@@ -202,12 +207,6 @@ function createPreview() {
         previewStored.value = { value: step.store.value }
       return step.result
     },
-    hold: async (held, work, budget) => {
-      const purpose = purposeOf(held.use.kind)
-      if (purpose !== undefined)
-        await schedulerOf().hold(previewPlace.value, held, work, budget, { purpose, module: '', snapshot: {} })
-    },
-    begin: async (operation, event, from, parent, budget) => unless(await schedulerOf().begin(previewPlace.value, operation, event, from, parent, PREVIEW_ID, budget)),
     end: async (work) => {
       await schedulerOf().end(work)
     },
