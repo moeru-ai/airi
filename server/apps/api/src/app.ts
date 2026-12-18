@@ -81,6 +81,7 @@ import { createFieldSyncRoutes } from './routes/field-sync'
 import { createFluxRoutes } from './routes/flux'
 import { createLlmRequestRoutes } from './routes/llm-requests'
 import { createV1Routes } from './routes/openai/v1'
+import { AIRI_CHAT_APP_SURFACE_HEADER } from './routes/openai/v1/analytics'
 import { createPaymentRoutes } from './routes/payments'
 import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
@@ -113,6 +114,7 @@ import { createProviderCatalogService } from './services/domain/provider-catalog
 import { createProviderService } from './services/domain/providers'
 import { createRequestLogService } from './services/domain/request-log'
 import { createSyncFeedService, documentFeedSources } from './services/domain/sync-feed'
+import { recordSyncRequests, syncEndpoints } from './services/domain/sync-observability'
 import { createUploadSessionService } from './services/domain/upload-sessions'
 import { createUserDeletionService } from './services/domain/user-deletion'
 import { createVoicePackService } from './services/domain/voice-packs'
@@ -213,6 +215,11 @@ export async function buildApp(deps: AppDeps) {
         return next()
       return otelMw(c, next)
     })
+
+    // Each route of the account sync once, with its kind and direction. See `services/domain/sync-observability.ts`.
+    const syncMetrics = deps.otel.sync
+    for (const endpoint of syncEndpoints(documentKinds(deps.documentStores)))
+      app.on(endpoint.method, endpoint.path, recordSyncRequests(syncMetrics, endpoint, AIRI_CHAT_APP_SURFACE_HEADER))
   }
 
   // WebSocket setup — must be registered BEFORE bodyLimit middleware
@@ -773,11 +780,11 @@ export async function createApp() {
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {
-    dependsOn: { db, chatService, documentStores, accountFileService },
+    dependsOn: { db, chatService, documentStores, accountFileService, otel },
     build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
       ...documentFeedSources(documentKinds(dependsOn.documentStores)),
       { category: 'file', changeSetKey: 'files', readItems: (tx, ownerId, ids) => dependsOn.accountFileService.readSyncFiles(tx, ownerId, ids) },
-    ]),
+    ], dependsOn.otel?.sync),
   })
 
   const stripe = injeca.provide('libs:stripe', {

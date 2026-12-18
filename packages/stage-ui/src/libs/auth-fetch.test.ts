@@ -36,6 +36,8 @@ describe('authedFetch', () => {
     expect((headers as Headers).get('Authorization')).toBe('Bearer access-token')
     expect((headers as Headers).get('x-posthog-distinct-id')).toBe('distinct-1')
     expect((headers as Headers).get('x-posthog-session-id')).toBe('session-1')
+    // The sync metrics group requests by app surface. It names a kind of app, not a person.
+    expect((headers as Headers).get('x-airi-app-surface')).toMatch(/^(?:web|desktop|mobile)$/)
   })
 
   it('omits analytics identity headers when analytics has no active identity', async () => {
@@ -63,6 +65,7 @@ describe('authedFetch', () => {
     expect((headers as Headers).get('Authorization')).toBe('Bearer access-token')
     expect((headers as Headers).get('x-posthog-distinct-id')).toBeNull()
     expect((headers as Headers).get('x-posthog-session-id')).toBeNull()
+    expect((headers as Headers).get('x-airi-app-surface')).toBeNull()
   })
 
   it('returns a 401 without a refresh when the caller turns the refresh off', async () => {

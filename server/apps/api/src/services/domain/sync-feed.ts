@@ -1,9 +1,11 @@
 import type { DocumentSyncCategory, SyncCategory, SyncChangeSet, SyncChangesResponse, SyncChat, SyncMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
+import type { SyncMetrics } from '../../otel'
 import type { Transaction } from './account-changes'
 import type { ChatService } from './chats'
 import type { createFieldSyncStore } from './field-sync'
+import type { SyncSurface } from './sync-observability'
 
 import { Buffer } from 'node:buffer'
 
@@ -34,6 +36,23 @@ export interface ReadFeedOptions {
   limit?: number
   /** Leaves out the other kinds of data. */
   categories?: readonly SyncCategory[]
+  /** The app that reads, for the metrics only. */
+  surface?: SyncSurface
+}
+
+/**
+ * Records how far the device was behind at the read, and what the page returned. A device that sends a cursor of the
+ * account is behind by the changes after it. Labels hold no account, chat, or item id.
+ */
+function recordFeedRead(metrics: SyncMetrics | undefined, read: { since: number, upTo: number, surface: SyncSurface, changes: Required<SyncChangeSet> }) {
+  if (!metrics)
+    return
+  const surface = { 'airi.app.surface': read.surface }
+  metrics.feedLag.record(Math.max(0, read.upTo - read.since), { ...surface, 'airi.sync.read.start': read.since === 0 ? 'initial' : 'incremental' })
+  for (const [key, items] of Object.entries(read.changes)) {
+    if (items.length > 0)
+      metrics.feedItems.add(items.length, { ...surface, 'airi.sync.change_set': key })
+  }
 }
 
 /** The keys of `SyncChangeSet` that a source fills. Chats and messages have their own reads. */
@@ -70,7 +89,7 @@ export function documentFeedSources(kinds: readonly { category: DocumentSyncCate
  * time of the request, and the feed never disagrees with the domain routes.
  * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
  */
-export function createSyncFeedService(db: Database, chatService: ChatService, sources: readonly FeedSource[] = []) {
+export function createSyncFeedService(db: Database, chatService: ChatService, sources: readonly FeedSource[] = [], metrics?: SyncMetrics) {
   const sourceByCategory = new Map<SyncCategory, FeedSource>(sources.map(source => [source.category, source]))
 
   return {
@@ -213,6 +232,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
         }
 
         const hasMore = cut || rows.length > limit || hasPendingBackfill
+        recordFeedRead(metrics, { since: options.since, upTo, surface: options.surface ?? 'unknown', changes })
         return { cursor: hasMore ? lastSeq : upTo, hasMore, changes }
       })
     },
