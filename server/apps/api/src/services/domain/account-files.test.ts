@@ -9,7 +9,7 @@ import { safeParse } from 'valibot'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
-import { createAccountFileService, ReserveAccountFileUploadSchema } from './account-files'
+import { createAccountFileService, ReserveAccountFileUploadSchema, UpdateAccountFileSchema } from './account-files'
 import { createChatService } from './chats'
 import { createSyncFeedService } from './sync-feed'
 import { createUploadSessionService } from './upload-sessions'
@@ -57,7 +57,7 @@ const LIMITS: AccountFileLimits = {
 }
 
 function reserveInput(bytes = pngBytes, overrides = {}) {
-  return { id: 'file-a', requestId: 'req-1', kind: 'backdrop' as const, name: 'Sunset', contentType: 'image/png' as const, byteSize: bytes.length, sha256: sha256(bytes), ...overrides }
+  return { id: 'file-a', requestId: 'req-1', kind: 'backdrop' as const, name: 'Sunset', contentType: 'image/png' as const, byteSize: bytes.length, sha256: sha256(bytes), metadata: null, ...overrides }
 }
 
 describe('accountFileService', () => {
@@ -116,15 +116,44 @@ describe('accountFileService', () => {
     await upload(service, 'owner')
     const { cursor } = await feed.readChanges('owner', { since: 0 })
 
-    const renamed = await service.rename('owner', 'file-a', 'Night', 1)
+    const renamed = await service.update('owner', 'file-a', { name: 'Night', revision: 1 })
     expect(renamed).toMatchObject({ name: 'Night', revision: 2 })
-    await expect(service.rename('owner', 'file-a', 'Late', 1)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(service.update('owner', 'file-a', { name: 'Late', revision: 1 })).rejects.toMatchObject({ statusCode: 409 })
 
     await service.remove('owner', 'file-a', 2)
     const page = await feed.readChanges('owner', { since: cursor })
     expect(page.changes.files).toHaveLength(1)
     expect(page.changes.files?.[0]).toMatchObject({ id: 'file-a', name: 'Night', revision: 3, deletedAt: expect.any(String) })
     await expect(service.createDownload('owner', 'file-a')).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('stores the client metadata of a file, returns it in the feed, and changes it only when an update sends it', async () => {
+    const service = createService()
+    const feed = createFeed(service)
+    const metadata = { stickerId: 'custom-1', emotions: ['happy'] }
+    const published = await upload(service, 'owner', pngBytes, { kind: 'sticker', metadata })
+    expect(published.metadata).toEqual(metadata)
+    expect((await feed.readChanges('owner', { since: 0 })).changes.files?.[0].metadata).toEqual(metadata)
+
+    // A rename without metadata keeps it.
+    expect((await service.update('owner', 'file-a', { name: 'Smile', revision: 1 })).metadata).toEqual(metadata)
+    const changed = await service.update('owner', 'file-a', { name: 'Smile', metadata: { stickerId: 'custom-1', emotions: ['sad'] }, revision: 2 })
+    expect(changed).toMatchObject({ revision: 3, metadata: { stickerId: 'custom-1', emotions: ['sad'] } })
+    expect((await service.update('owner', 'file-a', { name: 'Smile', metadata: null, revision: 3 })).metadata).toBeNull()
+
+    // A file without metadata reads as `null`.
+    expect((await upload(service, 'owner', vmdBytes, { id: 'file-b', requestId: 'req-2', kind: 'mmd-motion', contentType: 'application/x-vmd' })).metadata).toBeNull()
+  })
+
+  it('refuses metadata over its size limit', () => {
+    const large = { text: 'x'.repeat(4 * 1024) }
+    expect(safeParse(ReserveAccountFileUploadSchema, reserveInput(pngBytes, { metadata: large })).success).toBe(false)
+    expect(safeParse(UpdateAccountFileSchema, { name: 'Sunset', metadata: large, revision: 1 }).success).toBe(false)
+    expect(safeParse(UpdateAccountFileSchema, { name: 'Sunset', metadata: { emotions: ['happy'] }, revision: 1 }).success).toBe(true)
+    // A request without metadata stores none.
+    const { metadata: _metadata, ...withoutMetadata } = reserveInput()
+    const parsed = safeParse(ReserveAccountFileUploadSchema, withoutMetadata)
+    expect(parsed.success && parsed.output.metadata).toBeNull()
   })
 
   it('takes each kind only in its formats and within its size', async () => {

@@ -6,7 +6,8 @@ import { createStorage, prefixStorage } from 'unstorage'
 
 import { listRawItems, storage } from '../storage'
 
-const WRITE_LOCK = 'airi:sticker-library-write'
+/** The Web Lock of every write of the sticker library, across windows. */
+export const STICKER_WRITE_LOCK = 'airi:sticker-library-write'
 
 const entries = prefixStorage(storage, 'stickers:entries')
 const images = prefixStorage(storage, 'stickers:images')
@@ -58,7 +59,7 @@ function migrateFromPreviousDatabase() {
 /** Device-local library. Immutable image versions remain available to saved and queued replies. */
 export const stickersRepo = {
   async read() {
-    return navigator.locks.request(WRITE_LOCK, async () => {
+    return navigator.locks.request(STICKER_WRITE_LOCK, async () => {
       await migrateFromPreviousDatabase()
       const [records, artwork] = await Promise.all([
         listRawItems<StickerEntry>(entries, ''),
@@ -69,6 +70,19 @@ export const stickersRepo = {
         images: artwork.map(([id, blob]) => ({ id, blob })),
       }
     })
+  },
+  /** The entries without their images. Takes no lock, so a caller inside the write lock can read. */
+  async listEntries() {
+    await migrateFromPreviousDatabase()
+    return (await listRawItems<StickerEntry>(entries, '')).map(([, entry]) => entry)
+  },
+  async getImage(id: string) {
+    await migrateFromPreviousDatabase()
+    return images.getItemRaw<Blob>(id)
+  },
+  async hasImage(id: string) {
+    await migrateFromPreviousDatabase()
+    return images.hasItem(id)
   },
   async get(id: string) {
     await migrateFromPreviousDatabase()

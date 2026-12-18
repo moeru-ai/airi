@@ -11,7 +11,7 @@ import type { UploadSessionService } from './upload-sessions'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
-import { AccountFileKindSchema } from '@proj-airi/server-sdk-shared'
+import { AccountFileKindSchema, AccountFileMetadataSchema } from '@proj-airi/server-sdk-shared'
 import { isAfter } from 'date-fns'
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 
@@ -59,14 +59,21 @@ export const ReserveAccountFileUploadSchema = v.pipe(
     byteSize: v.pipe(v.number(), v.integer(), v.minValue(1)),
     // The stored and computed digests are lowercase, so an uppercase digest is lowered before the comparison.
     sha256: v.pipe(v.string(), v.toLowerCase(), v.hash(['sha256'])),
+    metadata: v.optional(v.nullable(AccountFileMetadataSchema), null),
   }),
   v.check(input => KIND_FORMATS[input.kind].includes(input.contentType), 'The kind of file does not take this format'),
 )
 
-export const RenameAccountFileSchema = v.object({ name: NameSchema, revision: RevisionSchema })
+/** Changes the name, and the metadata when the body has it. `null` removes the metadata. */
+export const UpdateAccountFileSchema = v.object({
+  name: NameSchema,
+  metadata: v.optional(v.nullable(AccountFileMetadataSchema)),
+  revision: RevisionSchema,
+})
 export const DeleteAccountFileQuerySchema = v.object({ revision: v.pipe(v.string(), v.digits(), v.transform(Number), RevisionSchema) })
 
 export type ReserveAccountFileUploadInput = InferOutput<typeof ReserveAccountFileUploadSchema>
+export type UpdateAccountFileInput = InferOutput<typeof UpdateAccountFileSchema>
 
 export interface AccountFileLimits {
   /** The total of ready files and open uploads of one account. */
@@ -90,6 +97,7 @@ function toSyncFile(row: AccountFileRow): SyncFile {
     contentType: row.contentType,
     byteSize: row.byteSize,
     sha256: row.sha256,
+    metadata: row.metadata ?? null,
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -227,9 +235,10 @@ export function createAccountFileService(
           contentType: input.contentType,
           byteSize: input.byteSize,
           sha256: input.sha256,
+          metadata: input.metadata,
         }).onConflictDoUpdate({
           target: [accountFiles.ownerId, accountFiles.id],
-          set: { kind: input.kind, name: input.name, contentType: input.contentType, byteSize: input.byteSize, sha256: input.sha256, updatedAt: new Date() },
+          set: { kind: input.kind, name: input.name, contentType: input.contentType, byteSize: input.byteSize, sha256: input.sha256, metadata: input.metadata, updatedAt: new Date() },
         })
 
         return uploads.reserve(tx, {
@@ -301,8 +310,12 @@ export function createAccountFileService(
       }
     },
 
-    async rename(ownerId: string, id: string, name: string, revision: number): Promise<SyncFile> {
-      return toSyncFile(await writeReadyFile(ownerId, id, revision, { name }))
+    /** Renames a file, and replaces its metadata when `input.metadata` is not `undefined`. */
+    async update(ownerId: string, id: string, input: UpdateAccountFileInput): Promise<SyncFile> {
+      const set: Partial<AccountFileRow> = { name: input.name }
+      if (input.metadata !== undefined)
+        set.metadata = input.metadata
+      return toSyncFile(await writeReadyFile(ownerId, id, input.revision, set))
     },
 
     /**

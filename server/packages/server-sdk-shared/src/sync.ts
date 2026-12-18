@@ -9,6 +9,8 @@ export const SyncCursorSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0
 
 /** The highest length of the client metadata of one chat, as JSON text. */
 export const CHAT_METADATA_MAX_LENGTH = 4 * 1024
+/** The highest length of the client metadata of one account file, as JSON text. */
+export const ACCOUNT_FILE_METADATA_MAX_LENGTH = 4 * 1024
 /** The highest length of the `extra` content of one message, as JSON text. */
 export const MESSAGE_EXTRA_MAX_LENGTH = 64 * 1024
 /** A batch write holds at most this many chats. */
@@ -34,6 +36,12 @@ export const ChatMetadataSchema = jsonObjectOfAtMost(CHAT_METADATA_MAX_LENGTH, '
  * The server stores it and returns it, and does not read it.
  */
 export const MessageExtraSchema = jsonObjectOfAtMost(MESSAGE_EXTRA_MAX_LENGTH, 'extra')
+
+/**
+ * Data of an account file that only the client reads, for example the emotions of a sticker or the character of a
+ * journal image. The server stores it and returns it. No server rule reads a key of it.
+ */
+export const AccountFileMetadataSchema = jsonObjectOfAtMost(ACCOUNT_FILE_METADATA_MAX_LENGTH, 'metadata')
 
 /** A batch write takes at most this many images for one message. */
 export const BATCH_WRITE_MAX_MEDIA = 16
@@ -235,6 +243,8 @@ export const SyncFileSchema = v.object({
   contentType: NonEmptyStringSchema,
   byteSize: v.number(),
   sha256: NonEmptyStringSchema,
+  // An API from before the field omits it, so a missing value reads as no metadata.
+  metadata: v.optional(v.nullable(v.record(v.string(), v.unknown())), null),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,

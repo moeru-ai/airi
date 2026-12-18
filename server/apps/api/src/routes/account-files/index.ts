@@ -5,7 +5,7 @@ import { noContent, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
-import { AccountFileIdSchema, DeleteAccountFileQuerySchema, RenameAccountFileSchema, ReserveAccountFileUploadSchema } from '../../services/domain/account-files'
+import { AccountFileIdSchema, DeleteAccountFileQuerySchema, ReserveAccountFileUploadSchema, UpdateAccountFileSchema } from '../../services/domain/account-files'
 import { parseDisplayModelInput as parseInput } from '../../services/domain/display-models'
 import { readJsonBody } from '../../services/domain/field-sync'
 
@@ -33,8 +33,8 @@ export function createAccountFileRoutes(service: AccountFileService) {
 
     .patch('/:id', async (c) => {
       const id = parseInput(AccountFileIdSchema, c.req.param('id'))
-      const input = parseInput(RenameAccountFileSchema, await readJsonBody(c.req))
-      return ok(c, await service.rename(c.get('user')!.id, id, input.name, input.revision))
+      const input = parseInput(UpdateAccountFileSchema, await readJsonBody(c.req))
+      return ok(c, await service.update(c.get('user')!.id, id, input))
     })
 
     .delete('/:id', async (c) => {
