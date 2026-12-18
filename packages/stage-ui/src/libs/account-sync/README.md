@@ -17,6 +17,7 @@ Exchanges the changes of each kind of data with the account of the user. It deci
 
 - The API has no change feed for the data. Display models and providers still use their own sync until the feed has their categories.
 - Character cards and memory keep their merge rules in `libs/document-sync`. `document-feed.ts` gives them a kind: the feed fills a mirror of the account documents, and their run reads the mirror instead of the full list.
+- Settings and recipes have no run of their own. `document-collection.ts` gives them a kind: the feed fills the mirror, and the push step of the engine runs `synchronize` of `libs/document-sync` against it.
 - The data is a file. Use `libs/file-transfer`, and let a kind start or retry the transfers.
 
 ## How to add a kind
@@ -27,6 +28,8 @@ Exchanges the changes of each kind of data with the account of the user. It deci
    - `apply` writes account changes to the device. An item can arrive in an event and in a page, so a second arrival must change nothing.
    - `reset` forgets what the device knows about the account state of the kind.
 3. Add the kind to the engine in `stores/account-sync.ts`.
+
+A field-sync feature without a run of its own needs no `SyncKind`. Write a `DocumentCollection` with the rules of `synchronize`, and pass it to `createDocumentCollectionKind`. `settings-collection.ts` is the example: one document for each sync group, one field for each setting.
 
 `libs/chat-sync/sync-kind.ts` is the reference use.
 

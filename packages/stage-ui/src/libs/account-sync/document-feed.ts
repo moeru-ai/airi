@@ -1,18 +1,28 @@
-import type { SyncCategory, SyncChangeSet } from '@proj-airi/server-sdk-shared/v2'
+import type { DocumentSyncCategory, SyncChangeSet } from '@proj-airi/server-sdk-shared/v2'
 
 import type { DocumentSyncClient, RemoteDocument, RemoteSnapshot } from '../document-sync'
-import type { SyncKind } from './engine'
+import type { SyncKind, SyncRunContext } from './engine'
 
-/** A field-sync feature that the change feed delivers: character cards or the memories of each card. */
-export interface DocumentFeed {
-  /** The name of the mirror of the feature. */
-  name: 'character-cards' | 'character-memories'
-  category: Extract<SyncCategory, 'character-card' | 'character-memory'>
-  changeSetKey: 'characterCards' | 'characterMemories'
+import { documentChangeSetKeys } from '@proj-airi/server-sdk-shared/v2'
+
+/** A field-sync feature that the change feed delivers, for example character cards, settings, or recipes. */
+export interface DocumentFeed<Category extends DocumentSyncCategory = DocumentSyncCategory> {
+  /** The name of the mirror and of the sync state of the feature. */
+  name: string
+  category: Category
+  changeSetKey: typeof documentChangeSetKeys[Category]
 }
 
-export const CHARACTER_CARDS_FEED: DocumentFeed = { name: 'character-cards', category: 'character-card', changeSetKey: 'characterCards' }
-export const CHARACTER_MEMORIES_FEED: DocumentFeed = { name: 'character-memories', category: 'character-memory', changeSetKey: 'characterMemories' }
+function documentFeed<Category extends DocumentSyncCategory>(name: string, category: Category): DocumentFeed<Category> {
+  return { name, category, changeSetKey: documentChangeSetKeys[category] }
+}
+
+export const CHARACTER_CARDS_FEED = documentFeed('character-cards', 'character-card')
+export const CHARACTER_MEMORIES_FEED = documentFeed('character-memories', 'character-memory')
+/** One document for each sync group of the settings, one field for each setting. */
+export const SETTINGS_FEED = documentFeed('settings', 'setting')
+/** One document for each recipe. */
+export const RECIPES_FEED = documentFeed('recipes', 'recipe')
 
 /**
  * What the account holds of each document of one feature, as the feed delivered it.
@@ -114,6 +124,34 @@ export function createMirroredDocumentClient(options: {
 }
 
 /**
+ * Merges the documents of a feed page or a pushed event into the mirror of the feature.
+ *
+ * @returns Whether the mirror was complete before the change, so the feature can read it now. `undefined` when the
+ * change set has no document of the feature, or the run stopped.
+ */
+export async function applyToMirror(feed: DocumentFeed, store: DocumentMirrorStore, changes: SyncChangeSet, context: SyncRunContext) {
+  const documents = changes[feed.changeSetKey] ?? []
+  if (documents.length === 0 || !context.isCurrent())
+    return undefined
+  let ready = false
+  await store.update(feed, context.userId, (record) => {
+    ready = record.ready
+    return { ...record, documents: mergeMirrorDocuments(record.documents, documents) }
+  })
+  return ready
+}
+
+/** Marks the mirror complete. The engine reads the feed to its end first. Returns whether it was not complete before. */
+export async function markMirrorReady(feed: DocumentFeed, store: DocumentMirrorStore, context: SyncRunContext) {
+  let becameReady = false
+  await store.update(feed, context.userId, (record) => {
+    becameReady = !record.ready
+    return record.ready ? record : { ...record, ready: true }
+  })
+  return becameReady
+}
+
+/**
  * The part of the account sync for one field-sync feature.
  *
  * The feed fills the mirror of the feature, and the feature merges the mirror with its local documents in its own
@@ -135,14 +173,9 @@ export function createDocumentSyncKind(options: {
     categories: [feed.category],
 
     async apply(changes: SyncChangeSet, context) {
-      const documents = changes[feed.changeSetKey] ?? []
-      if (documents.length === 0 || !context.isCurrent())
+      const ready = await applyToMirror(feed, store, changes, context)
+      if (ready === undefined)
         return
-      let ready = false
-      await store.update(feed, context.userId, (record) => {
-        ready = record.ready
-        return { ...record, documents: mergeMirrorDocuments(record.documents, documents) }
-      })
       changedSinceLastRun = true
       // A complete mirror can serve the feature now. This covers a pushed event, which ends no run of the engine.
       if (ready) {
@@ -154,12 +187,7 @@ export function createDocumentSyncKind(options: {
     // The engine calls it after a read to the end of the feed, so the mirror holds each document of the account now.
     // The feature sends its own changes in its run.
     async push(context) {
-      let becameReady = false
-      await store.update(feed, context.userId, (record) => {
-        becameReady = !record.ready
-        return record.ready ? record : { ...record, ready: true }
-      })
-      changedSinceLastRun ||= becameReady
+      changedSinceLastRun ||= await markMirrorReady(feed, store, context)
       if (changedSinceLastRun) {
         changedSinceLastRun = false
         options.onChanged()

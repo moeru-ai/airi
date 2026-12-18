@@ -1,6 +1,7 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
 import type { RecipeAcceptResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
 import { usableRecipes } from '@proj-airi/core-agent'
@@ -9,7 +10,10 @@ import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
+import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
+import { RECIPES_FEED } from '../libs/account-sync/document-feed'
+import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
 export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
@@ -29,6 +33,8 @@ export type RecipeFields = RecipeContent
  */
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
+  /** The removed recipes and the time of each removal. Only the account sync reads them. */
+  let removed = new Map<string, number>()
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
   let pendingLoad: Promise<void> = Promise.resolve()
 
@@ -43,7 +49,9 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
-      records.value = await recipesRepo.list()
+      const [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
+      records.value = live
+      removed = removals
     })
     return pendingLoad
   }
@@ -179,9 +187,57 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   async function resetState() {
     await recipesRepo.clear()
+    // Without a sync state, the next run reads the account as a new device does. The copies in the account stay.
+    await documentSyncRepo.removeStates(RECIPES_FEED.name)
     await useRecipeStorageStore().clearAll()
     await load()
     post([])
+  }
+
+  /**
+   * The recipes as a field-sync feature of the account sync: one document for each recipe. See `libs/recipe-sync`.
+   * The store reads the recipes before each sync, so the sync reads and compares them in one task.
+   */
+  function accountSyncCollection(isEnabled: () => boolean): DocumentCollection {
+    /** The `updatedAt` of each record, live or removed, as the last `readLocal` saw it. */
+    let seen = new Map<string, number>()
+    return {
+      feed: RECIPES_FEED,
+      path: '/api/v1/recipes',
+      isEnabled,
+      prepare: load,
+      readLocal() {
+        seen = new Map([...removed, ...records.value.map(record => [record.id, record.updatedAt] as const)])
+        return Object.fromEntries(records.value.map(record => [recipeDocumentId(record.id), splitRecipe(record)]))
+      },
+      readDeleted: () => new Set([...removed.keys()].map(recipeDocumentId)),
+      async applyLocal(changes) {
+        const now = Date.now()
+        const rejected: string[] = []
+        const upserts: RecipeRecord[] = []
+        for (const [documentId, fields] of Object.entries(changes.upserts)) {
+          const recipeId = recipeIdOfDocument(documentId)
+          const record = recipeId ? joinRecipe(recipeId, fields, now) : undefined
+          if (record)
+            upserts.push(record)
+          else
+            rejected.push(documentId)
+        }
+        const removals = changes.removals.flatMap(documentId => recipeIdOfDocument(documentId) ?? [])
+        const order = Math.max(0, ...records.value.map(record => record.order))
+        const copies = changes.conflictCopies.flatMap(({ documentId, fields }, index) => {
+          const of = recipeIdOfDocument(documentId)
+          const record = of ? recipeConflictCopy(fields, order + 1 + index, now) : undefined
+          return of && record ? [{ of, record }] : []
+        })
+
+        const stale = await recipesRepo.applySynced({ upserts, removals, copies }, seen, now)
+        // Another device removed these recipes. What their cards stored on this device goes with them.
+        await Promise.all(removals.filter(id => !stale.includes(id)).map(id => useRecipeStorageStore().removeRecipe(id)))
+        await publish([...upserts.map(record => record.id), ...removals, ...copies.map(copy => copy.record.id)])
+        return { rejected: [...rejected, ...stale.map(recipeDocumentId)] }
+      },
+    }
   }
 
   function reload() {
@@ -206,5 +262,6 @@ export const useRecipesStore = defineStore('recipes', () => {
     setPermissionAllowed,
     remove,
     resetState,
+    accountSyncCollection,
   }
 })
