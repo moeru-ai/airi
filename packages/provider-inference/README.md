@@ -80,6 +80,13 @@ OpenAI reasoning controls use the exact model entry and effort levels from the p
 Unsupported effort values are omitted. In particular, models without a `none` effort keep their server default when reasoning is disabled.
 Generation validation uses the configured model before consulting the endpoint model list.
 
+## Volcengine Coding Plan
+
+Enter your Coding Plan API key and base URL in the provider settings.
+Refresh the model list to include new models from the configured endpoint's `/models` route.
+The picker keeps built-in models first and adds each new ID once.
+If the request fails or takes more than five seconds, the built-in list stays available.
+
 ## OpenRouter speech
 
 The speech provider discovers dedicated speech and supported chat-audio models with one request to `models?output_modalities=speech,audio`.
