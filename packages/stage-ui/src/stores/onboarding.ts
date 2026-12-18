@@ -3,6 +3,7 @@ import type {} from 'pinia-plugin-synced'
 import type { DeviceSetupFeature } from '../libs/onboarding/device-setup-pages'
 
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
+import { defineProfileSetting, getProfileSettingValue, setProfileSettingValue, softDeleteProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { number, object, picklist, record, safeParse, string } from 'valibot'
 import { computed, ref, watch } from 'vue'
@@ -13,6 +14,10 @@ import { useAuthStore } from './auth'
 import { useDevicePermissionsStore } from './device-permissions'
 import { useProviderConfigStore } from './providers/config'
 import { useVoiceprintStore } from './voiceprint'
+
+// The settings that this module reads and writes.
+defineProfileSetting('onboarding', 'legacy-completed', { syncGroup: 'none' })
+defineProfileSetting('onboarding', 'legacy-skipped', { syncGroup: 'none' })
 
 const essentialProviderIds = ['openai', 'azure-openai', 'anthropic', 'google-generative-ai', 'openrouter-ai', 'ollama', 'deepseek', 'openai-compatible', 'official-provider'] as const
 const credentialBasedEssentialProviderIds = ['openai', 'azure-openai', 'anthropic', 'google-generative-ai', 'openrouter-ai', 'deepseek'] as const
@@ -60,7 +65,7 @@ export const sharedOnboardingSteps: readonly SharedOnboardingStep[] = Object.fre
   { id: 'permissions', version: 1, scope: 'device' },
 ])
 
-const stepRecordsKey = 'onboarding/steps'
+const stepRecordsKey = defineProfileSetting('onboarding', 'steps', { syncGroup: 'preferences' })
 const stepRecordsSchema = record(string(), object({
   version: number(),
   outcome: picklist(['done', 'later']),
@@ -79,12 +84,12 @@ function hasNonEmptyText(value: unknown): boolean {
 
 function readStepRecords(): Record<string, OnboardingStepRecord> {
   // NOTICE:
-  // Older versions stored only `onboarding/completed` and `onboarding/skipped`.
+  // Older versions stored only `onboarding/completed` and `onboarding/skipped` (migrated to legacy setting keys).
   // Give each step of that time a record at version 1, so an upgrade does not reopen onboarding.
-  // Seeds in testing-audio and scenarios-stage-tamagotchi-electron still write the old keys.
-  // Removal condition: two stable releases after step records ship, and after the seeds move.
-  const legacyCompleted = localStorage.getItem('onboarding/completed') === 'true'
-  const legacySkipped = localStorage.getItem('onboarding/skipped') === 'true'
+  const legacyCompleted = getProfileSettingValue('onboarding.legacy-completed') === true
+    || getProfileSettingValue('onboarding.legacy-completed') === 'true'
+  const legacySkipped = getProfileSettingValue('onboarding.legacy-skipped') === true
+    || getProfileSettingValue('onboarding.legacy-skipped') === 'true'
   if (legacyCompleted || legacySkipped) {
     const at = Date.now()
     const outcome: OnboardingStepOutcome = legacyCompleted ? 'done' : 'later'
@@ -92,9 +97,9 @@ function readStepRecords(): Record<string, OnboardingStepRecord> {
     // `permissions`, must stay pending. `analytics-notice` and `step-permissions` were host steps.
     const legacyStepIds = ['welcome', 'provider-selection', 'provider-configuration', 'model-selection', 'analytics-notice', 'step-permissions']
     const migrated = Object.fromEntries(legacyStepIds.map(id => [id, { version: 1, outcome, at }]))
-    localStorage.setItem(stepRecordsKey, JSON.stringify({ ...migrated, ...parseStepRecords() }))
-    localStorage.removeItem('onboarding/completed')
-    localStorage.removeItem('onboarding/skipped')
+    setProfileSettingValue(stepRecordsKey, { ...migrated, ...parseStepRecords() })
+    softDeleteProfileSetting('onboarding.legacy-completed')
+    softDeleteProfileSetting('onboarding.legacy-skipped')
   }
 
   return parseStepRecords()
@@ -103,7 +108,9 @@ function readStepRecords(): Record<string, OnboardingStepRecord> {
 /** A missing or unreadable value has no records, so every applicable step shows. */
 function parseStepRecords(): Record<string, OnboardingStepRecord> {
   try {
-    const parsed = safeParse(stepRecordsSchema, JSON.parse(localStorage.getItem(stepRecordsKey) ?? '{}'))
+    const stored = getProfileSettingValue(stepRecordsKey)
+    const raw = typeof stored === 'string' ? JSON.parse(stored) : (stored ?? {})
+    const parsed = safeParse(stepRecordsSchema, raw)
     return parsed.success ? parsed.output : {}
   }
   catch {
@@ -125,7 +132,7 @@ const useOnboardingStateStore = defineStore('onboarding-state', () => {
       ...stepRecords.value,
       ...Object.fromEntries(steps.map(step => [step.id, { version: step.version, outcome, at }])),
     }
-    localStorage.setItem(stepRecordsKey, JSON.stringify(stepRecords.value))
+    setProfileSettingValue(stepRecordsKey, stepRecords.value)
   }
 
   /**
@@ -139,7 +146,7 @@ const useOnboardingStateStore = defineStore('onboarding-state', () => {
 
   async function resetSetupState() {
     stepRecords.value = {}
-    localStorage.removeItem(stepRecordsKey)
+    softDeleteProfileSetting(stepRecordsKey)
   }
 
   return {

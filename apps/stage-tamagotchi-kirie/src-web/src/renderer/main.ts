@@ -6,6 +6,7 @@ import Tres from '@tresjs/core'
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { PiniaColada } from '@pinia/colada'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
+import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
@@ -79,10 +80,6 @@ if (import.meta.env.DEV) {
 
 const pinia = createPinia()
 const windowContext = resolveRendererWindowContext()
-const synced = setupSynced({
-  leadership: windowContext.leadership,
-})
-pinia.use(synced.pinia)
 if (import.meta.env.DEV && windowContext.leadership === 'leader-only')
   pinia.use(piniaPluginTracing)
 
@@ -100,17 +97,26 @@ if (import.meta.hot) {
   })
 }
 
-createApp(App)
-  .use(synced.vue)
-  .use(MotionPlugin)
-  // TODO: Fix autoAnimatePlugin type error
-  .use(autoAnimatePlugin as unknown as Plugin)
-  .use(router)
-  .use(pinia)
-  .use(PiniaColada)
-  .use(i18n)
-  .use(Tres)
-  .use(trackButtonPlugin)
-  // The stage window registers a global hold shortcut. Every window shares this app, so the settings window offers the mode too.
-  .provide(pushToTalkTriggerKey, true)
-  .mount('#app')
+async function bootstrap() {
+  registerProfileReloadHandler(() => window.location.reload())
+  const { profile } = await bootstrapClientStorage()
+  const synced = setupSynced({ leadership: windowContext.leadership, profileId: profile.id })
+  pinia.use(synced.pinia)
+
+  createApp(App)
+    .use(synced.vue)
+    .use(MotionPlugin)
+    // TODO: Fix autoAnimatePlugin type error
+    .use(autoAnimatePlugin as unknown as Plugin)
+    .use(router)
+    .use(pinia)
+    .use(PiniaColada)
+    .use(i18n)
+    .use(Tres)
+    .use(trackButtonPlugin)
+    // The stage window registers a global hold shortcut. Every window shares this app, so the settings window offers the mode too.
+    .provide(pushToTalkTriggerKey, true)
+    .mount('#app')
+}
+
+void bootstrap()

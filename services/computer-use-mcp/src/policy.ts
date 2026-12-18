@@ -10,6 +10,10 @@ function includesPattern(value: string | undefined, patterns: string[]) {
   return patterns.some(pattern => normalizedValue.includes(pattern.toLowerCase()))
 }
 
+export function isDeniedWindowTitle(windowTitle: string | undefined, denyWindowTitles: string[]) {
+  return includesPattern(windowTitle, denyWindowTitles)
+}
+
 /** Some reads still need approval even though they do not mutate the desktop. */
 export function isMutatingAction(action: ActionInvocation) {
   return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
@@ -97,7 +101,7 @@ export function evaluateActionPolicy(params: {
       allowed = false
     }
 
-    if (includesPattern(params.context.windowTitle, params.config.denyWindowTitles)) {
+    if (isDeniedWindowTitle(params.context.windowTitle, params.config.denyWindowTitles)) {
       reasons.push(`foreground window denied: ${params.context.windowTitle}`)
       allowed = false
     }

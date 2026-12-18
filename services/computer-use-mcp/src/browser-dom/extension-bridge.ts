@@ -242,8 +242,8 @@ export class BrowserDomExtensionBridge {
     return SUPPORTED_ACTIONS.has(action)
   }
 
-  async getActiveTab() {
-    return await this.callAction<Record<string, unknown> | null>('getActiveTab')
+  async getActiveTab(tabId?: number) {
+    return await this.callAction<Record<string, unknown> | null>('getActiveTab', { tabId })
   }
 
   async getAllFrames(params: { tabId?: number } = {}) {

@@ -181,3 +181,28 @@ export function resolveFeatureFlag(feature: FeatureFlag, preference: boolean | u
 
   return { enabled: preference ?? false, source: preference === undefined ? policy.source : 'local', selectable: true }
 }
+
+const knownClientFlagKeys = new Set(featureFlags.map(feature => feature.key))
+
+/**
+ * Collects the sorted, deduplicated keys of currently effective feature flags for analytics super properties.
+ * Includes every offered client flag whose resolved decision is enabled, plus cloud-controlled policies
+ * outside the client catalog (for example server-scoped Cloud flags such as `daily-checkin`).
+ * Desktop-only client flags remain excluded on non-desktop platforms.
+ */
+export function collectActiveFeatureFlagKeys(
+  offered: readonly FeatureFlag[],
+  policies: readonly InferOutput<typeof featureFlagPolicySchema>[],
+  isOfferedEnabled: (feature: FeatureFlag) => boolean,
+): string[] {
+  const active = new Set<string>()
+  for (const feature of offered) {
+    if (isOfferedEnabled(feature))
+      active.add(feature.key)
+  }
+  for (const policy of policies) {
+    if (policy.mode === 'cloud-controlled' && !knownClientFlagKeys.has(policy.key))
+      active.add(policy.key)
+  }
+  return [...active].sort()
+}

@@ -207,8 +207,8 @@ describe('useTamagotchiMcpToolsStore', () => {
   // The settings page restarted the servers without updating the leader's tool definitions.
   // The page now calls the existing leader action after restart.
   it('refreshes the Chat leader tools after Terminal changes in the settings window', async () => {
-    const leader = setupSynced({ leadership: 'leader-only' })
-    const follower = setupSynced({ leadership: 'follower-only' })
+    const leader = setupSynced({ leadership: 'leader-only', profileId: 'test-profile' })
+    const follower = setupSynced({ leadership: 'follower-only', profileId: 'test-profile' })
     const leaderPinia = createPinia().use(leader.pinia)
     const followerPinia = createPinia().use(follower.pinia)
     let leaderRuntime!: ReturnType<typeof usePiniaSynced>

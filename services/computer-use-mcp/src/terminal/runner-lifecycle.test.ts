@@ -8,6 +8,10 @@ import { createLocalShellRunner } from './runner'
 
 const io = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: io.spawn }))
+vi.mock('node:process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:process')>()
+  return { ...actual, platform: 'linux' }
+})
 
 function fixture() {
   const child = Object.assign(new EventEmitter(), {
@@ -42,7 +46,38 @@ describe('direct Shell lifecycle', () => {
       expect(lifecycle).toHaveBeenCalledExactlyOnceWith('unknown')
       expect(child.stdout.destroyed).toBe(true)
       expect(child.stderr.destroyed).toBe(true)
-      await runner.close!()
+      let closeSettled = false
+      const closing = runner.close!().then(() => {
+        closeSettled = true
+      })
+      await vi.advanceTimersByTimeAsync(3_999)
+      expect(closeSettled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await closing
+      expect(closeSettled).toBe(true)
+      expect(child.kill).toHaveBeenLastCalledWith('SIGKILL')
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps POSIX process-group escalation after a forced output drain', async () => {
+    vi.useFakeTimers()
+    try {
+      const { child, runner, input } = fixture()
+      const execution = runner.startPrepared!({ ...input, timeoutMs: 100 })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await execution.result).toMatchObject({ timedOut: true, exitCode: 124 })
+
+      child.emit('exit', 1)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await expect(execution.lifecycle).resolves.toBe('unknown')
+      expect(child.stdout.destroyed).toBe(true)
+      expect(child.stderr.destroyed).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(child.kill).toHaveBeenLastCalledWith('SIGKILL')
     }
     finally {
       vi.useRealTimers()
@@ -68,7 +103,10 @@ describe('direct Shell lifecycle', () => {
 
       expect(lifecycle).toHaveBeenCalledExactlyOnceWith('unknown')
       expect(child.kill).toHaveBeenCalledWith('SIGTERM')
-      await runner.close!()
+      const closing = runner.close!()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(child.kill).toHaveBeenLastCalledWith('SIGKILL')
+      await closing
     }
     finally {
       vi.useRealTimers()

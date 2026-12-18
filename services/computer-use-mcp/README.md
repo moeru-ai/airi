@@ -29,6 +29,78 @@ They do not replace `actions`, `all`, and `never` in this service.
   - retained as a legacy experimental backend
   - not the current primary backend
 
+## Read-only WebStorm navigation
+
+This optional stdio entry point exposes two tools. It does not start Terminal, the desktop executor or the browser bridge.
+The default Computer Use server and Stage Chat do not register these tools.
+
+1. Open the project in WebStorm. Enable its local Streamable HTTP MCP server.
+2. In the AIRI repository, run `pnpm -F @proj-airi/computer-use-mcp build`.
+3. Configure a trusted MCP client to launch this command from `services/computer-use-mcp`:
+
+   ```sh
+   node dist/bin/webstorm.mjs --webstorm-project /home/user/project --webstorm-scope src --webstorm-port 12345
+   ```
+
+Replace the example values with the canonical project directory, its source subdirectory and the IDE port.
+The connector uses the IPv4 loopback address, the path `/stream` and the `IJ_MCP_SERVER_PROJECT_PATH` header.
+The port must be between 1024 and 65535. The IDE name and tool catalog do not authenticate the local process.
+Use only an IDE and local files you trust. The client receives paths, identifiers, positions and hashes. It can forward them to a model.
+
+In the AIRI desktop MCP settings, add an enabled stdio draft. Set the command to `node`.
+Use the absolute path to `dist/bin/webstorm.mjs` as the first argument. Enter each flag and value as separate arguments.
+Run the connection test, then discard the draft. The test lists both tools without saving the draft or querying the IDE.
+If you apply the server configuration, recipes and chat history can also receive tool results.
+
+### Search and navigation
+
+- `coding_search_symbol` takes `{ "symbol": "formatEntry" }`. It asks WebStorm for up to eight candidates inside the source directory.
+  It compares the requested name with a declaration header on disk. It skips unsupported locations.
+- `coding_resolve_reference` asks WebStorm about one use of a known name. The client must already have permission to read the reference file.
+  Derive the hash from the saved bytes that supplied the position. Do not guess the hash or substitute the declaration hash.
+  This example builds the arguments from the first occurrence in a file with one known use:
+
+  ```js
+  import { createHash } from 'node:crypto'
+  import { readFile } from 'node:fs/promises'
+
+  const bytes = await readFile('/home/user/project/src/use.ts')
+  const symbol = 'formatEntry'
+  const lines = new TextDecoder().decode(bytes).split(/\r\n?|\n/)
+  const index = lines.findIndex(line => line.includes(symbol))
+  if (index < 0)
+    throw new Error('Missing reference.')
+  const args = {
+    filePath: 'use.ts',
+    line: index + 1,
+    column: lines[index].indexOf(symbol) + 1,
+    symbol,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  }
+  ```
+
+The reference tool checks the file version and identifier before the request. It checks the file again after the response.
+It only returns a candidate if the saved target line contains a matching declaration name.
+Paths use forward slashes relative to the source directory. Lines and UTF-16 columns start at one.
+
+### Evidence limits
+
+The adapter reads and returns locations only inside the source directory. WebStorm can resolve a reference outside it internally.
+The search requires a local ASCII project path. Source paths use ASCII letters, digits, underscores, hyphens, dots and `@`.
+Hidden paths, links and `node_modules` are excluded. Files must be UTF-8 and at most 1 MiB.
+Supported extensions are `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`.
+
+The text check covers common named declarations with ASCII identifiers. It does not parse the program or prove the semantic relationship.
+Methods, aliases, re-exports and multiline headers can lack a candidate.
+The project header selects a project. The response does not prove the project identity or revision.
+An unsaved buffer or an outdated index can disagree with the saved text.
+A SHA-256 value identifies one saved file at read time. Before an edit, recheck the actual files.
+
+- `candidates`: the IDE supplied locations that passed the local text checks.
+- `no_candidate`: no usable match. The symbol can still exist.
+- `unavailable`: the lookup or reference check failed.
+- `coverage` is `partial` for incomplete or filtered results. Otherwise it is `unknown`.
+
 ## Tool Surface
 
 The support matrix describes the tools that each backend exposes to a direct MCP client.
@@ -61,6 +133,10 @@ The service approval rules apply separately.
 - `computer_observe`
 - `computer_act`
 - `computer_verify`
+
+`computer_observe` can add one `Hint:` line based on the screenshot and the first 40 listed targets.
+It flags missing evidence, stale targets, or separate controls with the same label and role.
+The hint does not trigger another observation. Neither the hint nor its absence grants permission to act.
 
 On Wayland, observation returns grounding text and a display screenshot when capture succeeds. It does not enumerate native windows.
 When capture fails and Chrome data is unavailable, observation returns the capture error.
@@ -138,6 +214,18 @@ PTY sessions require `node-pty`. The tools stay in the catalog if it fails to lo
 - `browser_dom_get_computed_styles`
 - `browser_dom_trigger_event`
 
+For a DOM action that changes a page, the service asks the extension to identify the target tab.
+It checks that tab and sends the action to the same tab ID.
+If the extension cannot identify the tab, the service refuses the action.
+
+Before a click on an observed browser element, the service checks the tab again for DOM dispatch.
+If the tab closes or its URL differs from the observed URL, run `computer_observe` again.
+A page can change after the last check.
+
+With `COMPUTER_USE_DENY_WINDOW_TITLES` set, the service rejects a missing or denied target title.
+Without an extension connection, a CDP observation uses native input instead of an extension tab.
+Before native input, the service checks the foreground window title again.
+
 ### Chrome interaction via CDP (Chrome DevTools Protocol)
 
 - `browser_cdp_connect`
@@ -170,6 +258,10 @@ The tool result and its audit record share the same execution outcome.
 Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
 Restart only restores audit status.
 
+`desktop_get_session_trace` adds `atEvent` to each entry from the current process.
+Its `authorization`, `dispatch`, and `result` fields describe only that event.
+For example, `not_dispatched` at the time of a request does not rule out a later dispatch.
+The entry does not prove task completion or authorize a retry.
 
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
@@ -254,6 +346,49 @@ An unavailable foreground observation returns an error.
 On `linux-x11`, this check leaves runner taint in place.
 Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
 
+### Run the recovery demo
+
+From the repository root, start the loopback preview:
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp demo:task-recovery --preview
+```
+
+The preview uses the first language in the browser preferences.
+For Simplified Chinese, select `zh-CN` or `zh-Hans`. Other languages use English.
+After a language change, reload the page. This does not repeat the export.
+
+1. Open the address printed in the terminal. Two of three drawings show verified.
+2. Reconnect. The demo reads C once and leaves the export count at three.
+3. Edit the C source. Its verification becomes stale.
+4. End the session. No current proof remains. Press Ctrl+C to stop the preview server.
+
+Run the command without `--preview` for the JSON trace. Compare it with [the acceptance fixture](fixtures/drawing-export-recovery.json).
+Run `pnpm -F @proj-airi/computer-use-mcp check:task-recovery-preview` with Playwright Chromium installed to check the browser flow.
+The browser check also drops a reconnect reply. A state refresh then shows the result without sending the action again.
+If you edit C before reconnecting, the old readback becomes unavailable. A and B stay verified.
+
+The preview uses simulated delivery receipts and private temporary SVG files. It does not control the desktop or read user documents.
+Its counts and SHA-256 digests describe past reads. They do not grant permission to retry or recover a task after restart.
+
+For a separate cross-process check with generated PDF fixtures, run:
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp exec tsx src/bin/demo-pdf-recovery.ts
+```
+
+This check restarts the verifier and reads the fixed PDF slots again.
+
+For an isolated publisher restart test, run:
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp exec tsx src/bin/demo-cold-drawing-recovery.ts
+```
+
+The fixture publisher exits before a fresh process reads the exports. The reader receives only read-only handles.
+The check covers source changes, damaged exports, and invalid checkpoint versions. It never exports again.
+These commands do not exercise an AIRI or Electron restart.
+
 ## Execution lifecycle
 
 Shell execution is not a sandbox.
@@ -262,6 +397,9 @@ It does not freeze referenced scripts or their dependencies.
 A Terminal command is not a persistent interactive shell.
 The Terminal runner and the desktop executor are independent.
 Command exit and output drain are separate lifecycle events.
+If output pipes stay open after a command exits, the runner limits the wait and reports the lifecycle as `unknown`.
+On POSIX, `close()` waits for the pending attempt to stop the process group.
+It does not prove that every child process exited.
 Cancellation does not undo side effects.
 Cancellation also does not prove that dispatch never happened.
 On Windows, termination covers the direct shell process.

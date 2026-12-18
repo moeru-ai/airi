@@ -15,6 +15,7 @@ import { DecisionStepLimitReached } from './decision-budget'
 import { createGeneration } from './generation'
 import { createContinuationScope, mergeRequestHeaders, replaceProviderConfig, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
+import { createTaskDispatch, trackLocalToolExecutors } from './task-dispatch'
 import { toAiriStreamEvent } from './xsai-events'
 
 /** Projects one context snapshot and returns only the newly generated turn. */
@@ -28,7 +29,9 @@ export function streamChatCompletions(input: {
   initialStep?: ResolvedStep
   onEvent: (event: StreamEvent) => Promise<void>
 }) {
-  const messages = conversationToChatMessages(input.conversation, input.supportsContentArray, input.scope)
+  const messages = input.options?.contextDispatch && input.options.prepareConversation
+    ? []
+    : conversationToChatMessages(input.conversation, input.supportsContentArray, input.scope)
   const scopes: string[] = []
   const generation = createGeneration({
     turnId: input.options?.requestCorrelation?.turnId ?? input.options?.generationTurnId,
@@ -43,8 +46,10 @@ export function streamChatCompletions(input: {
   const callerToolChoice = (steps: readonly CompletionStep[]) =>
     steps.length === 0 && !input.options?.generationRoundOffset ? input.options?.toolChoice : undefined
   let providerConfigKeys = Object.keys(input.config)
+  const dispatch = createTaskDispatch(input.options, 'chat-completions')
   const requestOptions: Parameters<typeof streamText>[0] = {
     ...input.config,
+    ...(dispatch ? { fetch: dispatch.fetch(input.config.fetch) } : {}),
     prepareStep: async ({ input: current, steps }: { input: Message[], steps: CompletionStep[] }) => {
       const sdkInput = current
       const completed = generation.snapshot(current, steps)
@@ -67,6 +72,8 @@ export function streamChatCompletions(input: {
           : next.chatProvider.generation(next.model)
         const nextScope = createContinuationScope(nextRequest.config, { ...input.options, providerId: next.providerId })
         if (nextRequest.protocol !== 'chat-completions' || nextScope !== input.scope) {
+          if (dispatch)
+            throw new Error('Task working sets cannot change provider or model mid-turn')
           const partialTurn = await generation.complete(Promise.resolve(current), Promise.resolve(steps))
           throw new RequestSwitch(next, partialTurn)
         }
@@ -81,12 +88,12 @@ export function streamChatCompletions(input: {
         providerConfigKeys = replaceProviderConfig(requestOptions, providerConfigKeys, nextRequest.config)
         Object.assign(requestOptions, {
           apiKey: nextRequest.config.apiKey,
-          fetch: nextRequest.config.fetch,
+          fetch: dispatch ? dispatch.fetch(nextRequest.config.fetch) : nextRequest.config.fetch,
           temperature: next.temperature,
           topP: next.topP,
           maxTokens: next.maxTokens ?? input.options?.maxTokens,
           headers: mergeRequestHeaders(nextRequest.config.headers, next.headers),
-          tools: toolsSupported && next.tools?.length ? next.tools : undefined,
+          tools: toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined,
           toolChoice: undefined,
         })
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
@@ -128,11 +135,13 @@ export function streamChatCompletions(input: {
           measureContextBytes: source => new TextEncoder().encode(JSON.stringify(projectedRequest(source))).byteLength,
           measureContextBudget: source => measureContextBudget(projectedRequest(source)),
           readProjectedRequest: projectedRequest,
-          supportsVisionInput: next ? next.supportsVisionInput === true : input.options?.supportsVisionInput === true,
+          supportsVisionInput: (!dispatch || contentArraySupported)
+            && (next ? next.supportsVisionInput === true : input.options?.supportsVisionInput === true),
         }) ?? conversation
         input.options?.abortSignal?.throwIfAborted()
         current = project(conversation)
       }
+      dispatch?.expectPayload(current, requestOptions.tools)
       // xsAI appends output to its original array, not the projected request array.
       scopes.push(input.scope)
       generation.prepareStep({ input: sdkInput, model: next?.model })
@@ -148,7 +157,7 @@ export function streamChatCompletions(input: {
     streamOptions: { includeUsage: true },
     // A configured budget stops only after the current model step settles all tool calls.
     stopWhen: not(hasToolCall()),
-    tools: input.tools,
+    tools: trackLocalToolExecutors(input.tools, input.options),
     onEvent: async (event) => {
       const mapped = toAiriStreamEvent(event)
       if (mapped)
