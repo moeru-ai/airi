@@ -40,7 +40,7 @@ describe('sync feed', () => {
     expect(first.changes.chats.map(chat => chat.id)).toEqual(['a'])
     expect(first.changes.messages.map(message => [message.id, message.seq, message.content])).toEqual([['a-1', 1, 'Hello'], ['a-2', 2, 'Hello']])
 
-    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], ...emptyDocumentChanges(), files: [] } })
+    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [], providers: [] } })
 
     await chats.batchWriteChats('owner', [{ id: 'a', messages: [{ id: 'a-1', role: 'user', content: 'Edited' }] }])
     const second = await feed.readChanges('owner', { since: first.cursor })

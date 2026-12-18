@@ -1,7 +1,7 @@
 import type { SettingDocumentId } from '@proj-airi/server-sdk-shared/v2'
 import type {} from 'pinia-plugin-synced'
 
-import type { SyncEngineReport, SyncFailure, SyncRefusedItem } from '../libs/account-sync'
+import type { SyncEngineReport, SyncFailure, SyncKind, SyncRefusedItem } from '../libs/account-sync'
 import type { ChatWsClient } from '../libs/chat-sync'
 import type { SyncCategory as SyncSwitch } from './sync-preferences'
 
@@ -12,9 +12,10 @@ import { useIntervalFn } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, effectScope, onScopeDispose, ref } from 'vue'
 
-import { accountSyncRepo, documentMirrorRepo } from '../database/repos/account-sync.repo'
+import { accountSyncRepo, documentMirrorRepo, itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSyncKind, createSettingsCollection, SyncEngine } from '../libs/account-sync'
+import { createItemMirrorKind, DISPLAY_MODELS_FEED, PROVIDERS_FEED } from '../libs/account-sync/item-mirror'
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
 import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
@@ -24,10 +25,12 @@ import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { createAccountFilesSyncKind } from './account-files'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
+import { useDisplayModelCloudStore } from './display-model-cloud'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
 import { useProfilesStore } from './profiles'
+import { useProviderConfigStore } from './providers/config'
 import { useRecipesStore } from './recipes'
 import { useSyncPreferencesStore } from './sync-preferences'
 
@@ -87,6 +90,9 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
    */
   const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && profilesStore.canSyncAccount(auth.userId) ? auth.userId : undefined)
   const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
+  const providersEnabled = computed(() => syncPreferences.isEnabled('providers'))
+  /** The engine runs while any switch is on. Each kind follows its own switch, and preferences follow the account. */
+  const anyEnabled = computed(() => charactersEnabled.value || providersEnabled.value)
   /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
   const pending = computed(() => ownerId.value && charactersEnabled.value ? useChatSessionStore(pinia).accountSyncPending : 0)
   /** The setting groups whose switch is on. */
@@ -112,7 +118,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     const epoch = leadership
     return {
       userId,
-      isCurrent: () => !disposed && leadership === epoch && ownerId.value === userId && auth.sessionVersion === sessionVersion && charactersEnabled.value,
+      isCurrent: () => !disposed && leadership === epoch && ownerId.value === userId && auth.sessionVersion === sessionVersion && anyEnabled.value,
     }
   }
 
@@ -137,27 +143,45 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     onError: error => console.error('[account-sync] Run failed:', errorMessageFrom(error)),
   })
 
+  /** The kind with the switch that it follows. The engine leaves it out while the switch is off. */
+  function followingCharacters(kind: SyncKind): SyncKind {
+    return { ...kind, isEnabled: () => charactersEnabled.value }
+  }
+
   function ensureEngine() {
     engine ??= new SyncEngine({
       client: createAccountSyncClient({ serverUrl: SERVER_URL, fetch: authedFetch }),
       kinds: [
-        createChatSyncKind({
+        followingCharacters(createChatSyncKind({
           host: useChatSessionStore(pinia).accountSyncHost,
           states: accountSyncRepo,
           serverUrl: SERVER_URL,
           fetch: authedFetch,
           isEnabled: () => charactersEnabled.value,
-        }),
+        })),
         // Cards and memories keep their own runs and merge rules. The feed fills their mirrors and starts their runs.
-        createDocumentSyncKind({
+        followingCharacters(createDocumentSyncKind({
           feed: CHARACTER_CARDS_FEED,
           store: documentMirrorRepo,
           onChanged: () => void useAiriCardStore(pinia).synchronizeCards().catch(error => console.warn('[account-sync] The card sync did not start:', errorMessageFrom(error))),
-        }),
-        createDocumentSyncKind({
+        })),
+        followingCharacters(createDocumentSyncKind({
           feed: CHARACTER_MEMORIES_FEED,
           store: documentMirrorRepo,
           onChanged: () => void useMemoryStore(pinia).synchronizeMemories().catch(error => console.warn('[account-sync] The memory sync did not start:', errorMessageFrom(error))),
+        })),
+        // Display models and providers keep their own runs and merge rules, as cards do.
+        createItemMirrorKind({
+          feed: DISPLAY_MODELS_FEED,
+          store: itemMirrorRepo,
+          isEnabled: () => charactersEnabled.value,
+          onChanged: () => void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.warn('[account-sync] The model sync did not start:', errorMessageFrom(error))),
+        }),
+        createItemMirrorKind({
+          feed: PROVIDERS_FEED,
+          store: itemMirrorRepo,
+          isEnabled: () => providersEnabled.value,
+          onChanged: () => void useProviderConfigStore(pinia).syncProviders().catch(error => console.warn('[account-sync] The provider sync did not start:', errorMessageFrom(error))),
         }),
         // Settings and recipes have no run of their own. The engine runs their sync after the feed read.
         createDocumentCollectionKind({
@@ -168,19 +192,21 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           fetch: authedFetch,
           onChanged: () => void runner.request(),
         }),
-        createDocumentCollectionKind({
+        followingCharacters(createDocumentCollectionKind({
           collection: useRecipesStore(pinia).accountSyncCollection(() => charactersEnabled.value),
           mirror: documentMirrorRepo,
           states: documentSyncRepo,
           serverUrl: SERVER_URL,
           fetch: authedFetch,
           onChanged: () => void runner.request(),
-        }),
+        })),
         // Last, because its push uploads files of many megabytes.
-        createAccountFilesSyncKind({ isEnabled: () => charactersEnabled.value }),
+        followingCharacters(createAccountFilesSyncKind({ isEnabled: () => charactersEnabled.value })),
       ],
       loadCursor: accountSyncRepo.getCursor,
       saveCursor: accountSyncRepo.saveCursor,
+      loadKinds: accountSyncRepo.getKinds,
+      saveKinds: accountSyncRepo.saveKinds,
       report: applyReport,
       onIncomplete: () => void runner.request(),
     })
@@ -234,7 +260,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     if (released)
       return
     const userId = ownerId.value
-    if (!userId || !charactersEnabled.value) {
+    if (!userId || !anyEnabled.value) {
       closeSocket()
       applyReport({ state: 'idle' })
       state.value = 'off'
@@ -248,9 +274,11 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
     lastRunAt = Date.now()
     ensureSocket(userId)
     // A settings window can ask for a run before a chat window loaded the sessions.
-    const chatSession = useChatSessionStore(pinia)
-    await chatSession.initialize()
-    await chatSession.adoptUnsentChanges()
+    if (charactersEnabled.value) {
+      const chatSession = useChatSessionStore(pinia)
+      await chatSession.initialize()
+      await chatSession.adoptUnsentChanges()
+    }
     await ensureEngine().run(contextOf(userId))
   }
 
@@ -311,12 +339,12 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       })
       onScopeDispose(stopSettings)
       watchSyncTriggers(requestRun, {
-        sources: [ownerId, charactersEnabled, settingGroups],
+        sources: [ownerId, charactersEnabled, providersEnabled, settingGroups],
         changes: () => [chatSession.accountSyncPending, settingChanges.value, recipes.recipes],
       })
       // The poll replaces the socket where no socket opens, and covers a lost event where one is open.
       useIntervalFn(() => {
-        if (!ownerId.value || !charactersEnabled.value)
+        if (!ownerId.value || !anyEnabled.value)
           return
         if (Date.now() - lastRunAt >= (socketOpen.value ? POLL_WITH_SOCKET_MS : POLL_WITHOUT_SOCKET_MS))
           void requestRun()

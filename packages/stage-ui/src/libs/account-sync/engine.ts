@@ -44,6 +44,12 @@ export interface SyncKind {
   /** The feed categories that this kind reads. */
   categories: readonly SyncCategory[]
   /**
+   * The sync switch of the kind. The engine leaves a kind that is off out of the read, the apply, and the push. When
+   * it turns on again, the engine reads the feed from the start, so the kind gets each change it missed.
+   * @default always on
+   */
+  isEnabled?: () => boolean
+  /**
    * Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later.
    * The engine calls it only after a read to the end of the feed, so the device knows every account change first.
    */
@@ -73,6 +79,9 @@ export interface SyncEngineOptions {
   /** Reads the stored cursor of an account. Zero means that the device has read nothing. */
   loadCursor: (userId: string) => Promise<number>
   saveCursor: (userId: string, cursor: number) => Promise<void>
+  /** The keys of the kinds that the last run of the account read. `undefined` before the first run. */
+  loadKinds: (userId: string) => Promise<readonly string[] | undefined>
+  saveKinds: (userId: string, kinds: readonly string[]) => Promise<void>
   report: (report: SyncEngineReport) => void
   /** A run stopped at its page limit before the end of the feed. The caller starts another run. */
   onIncomplete?: () => void
@@ -143,8 +152,31 @@ export class SyncEngine {
     return next
   }
 
+  /** The kinds whose switch is on. */
+  private enabledKinds() {
+    return this.options.kinds.filter(kind => kind.isEnabled?.() ?? true)
+  }
+
+  /**
+   * Reads the feed from the start when a kind is new to this account: its switch turned on, or this client added it.
+   * The feed reads after the stored cursor only the categories of the kinds that were on, so a new kind missed changes.
+   * A kind applies an item twice without a change, so a read from the start loses nothing.
+   */
+  private async catchUpNewKinds(context: SyncRunContext) {
+    const keys = this.enabledKinds().map(kind => kind.key)
+    const stored = await this.options.loadKinds(context.userId)
+    if (!context.isCurrent())
+      return
+    if (stored && stored.length === keys.length && keys.every(key => stored.includes(key)))
+      return
+    // A kind that turned off is left out of the list, so it counts as new when it turns on again.
+    if (!stored || keys.some(key => !stored.includes(key)))
+      await this.options.saveCursor(context.userId, 0)
+    await this.options.saveKinds(context.userId, keys)
+  }
+
   private async applyChanges(changes: SyncChangeSet, context: SyncRunContext) {
-    for (const kind of this.options.kinds) {
+    for (const kind of this.enabledKinds()) {
       if (!context.isCurrent())
         return
       await kind.apply(changes, context)
@@ -153,7 +185,7 @@ export class SyncEngine {
 
   /** Reads the feed after the stored cursor. Returns `true` when the read reached the end of the feed. */
   private async pull(context: SyncRunContext): Promise<boolean> {
-    const categories = [...new Set(this.options.kinds.flatMap(kind => kind.categories))]
+    const categories = [...new Set(this.enabledKinds().flatMap(kind => kind.categories))]
     for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
       if (!context.isCurrent())
         return false
@@ -190,6 +222,9 @@ export class SyncEngine {
       return
     report({ state: 'syncing' })
     try {
+      await this.catchUpNewKinds(context)
+      if (!context.isCurrent())
+        return
       // The feed comes first, to its end. The device then knows each change of another device, for example a deletion
       // or a rename, before it sends its own changes. A push after a partial read can replace a change on an unread page.
       if (!await this.pull(context)) {
@@ -202,7 +237,7 @@ export class SyncEngine {
       }
 
       const kinds: Record<string, SyncPushResult> = {}
-      for (const kind of this.options.kinds) {
+      for (const kind of this.enabledKinds()) {
         if (!context.isCurrent())
           return
         kinds[kind.key] = await kind.push(context)

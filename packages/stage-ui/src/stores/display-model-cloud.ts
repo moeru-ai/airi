@@ -6,7 +6,7 @@ import type { CloudDisplayModel } from '../services/display-model-sync'
 import type { DisplayModelFile } from './display-models'
 
 import { errorMessageFrom } from '@moeru/std'
-import { createEventHook } from '@vueuse/core'
+import { createEventHook, useIntervalFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
@@ -14,7 +14,10 @@ import { effectScope, onScopeDispose, ref, watch } from 'vue'
 
 import * as v from 'valibot'
 
+import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
+import { createItemMirror, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
+import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
 import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
 import { TransferQueue } from '../libs/file-transfer/transfer-queue'
@@ -27,6 +30,7 @@ import {
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
+import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
@@ -38,7 +42,10 @@ const UploadPayloadSchema = v.object({
 
 /** A request without a response must not block all later runs. */
 const METADATA_REQUEST_TIMEOUT_MS = 10_000
-/** Another device can add a model while this window has focus and stays visible. */
+/**
+ * Another device can add a model while this window has focus and stays visible. With the account sync, the change feed
+ * delivers each change, and this poll does not run.
+ */
 const POLL_INTERVAL_MS = 10 * 60 * 1000
 
 /**
@@ -188,6 +195,27 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     }
   }
 
+  /**
+   * The mirror of the account directory that the change feed fills, while the account sync runs. Without it, each run
+   * reads the full list.
+   */
+  function mirrorOf(owner: string) {
+    if (!useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key))
+      return undefined
+    return createItemMirror({ feed: DISPLAY_MODELS_FEED, store: itemMirrorRepo, accountId: owner, isCurrent: () => resolveCloudOwnerId(pinia) === owner })
+  }
+
+  /** Reads the directory from the mirror, or the full list before the mirror is complete. */
+  async function readDirectory(owner: string) {
+    const mirror = mirrorOf(owner)
+    const mirrored = await mirror?.read()
+    if (mirrored)
+      return mirrored
+    const listed = await listCloudDisplayModels(AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+    await mirror?.put(listed)
+    return listed
+  }
+
   async function reconcile() {
     const owner = resolveCloudOwnerId(pinia)
     // Compare both. The guard clears only the queue owner, and the replicated directory of the previous account must go too.
@@ -200,7 +228,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     if (disposed || resolveCloudOwnerId(pinia) !== owner)
       return
 
-    const listed = await listCloudDisplayModels(AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+    const listed = await readDirectory(owner)
     // The account changed during the request. The trigger of that change queues a run for the new account.
     if (disposed || resolveCloudOwnerId(pinia) !== owner)
       return
@@ -265,6 +293,9 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
     try {
       const renamed = await renameCloudDisplayModel(record.id, record.name, cloud.revision, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      // The next run reads the mirror, so it must hold the new name before the feed delivers it.
+      if (ownerId.value)
+        await mirrorOf(ownerId.value)?.put([renamed])
       models.value = models.value.map(model => model.id === renamed.id ? renamed : model)
       clearError(record.id)
       // The user can rename again during the request. Only the server can change the sent name, for example by trimming it.
@@ -340,6 +371,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
         throw error
       })
       syncedName = model.name
+      await mirrorOf(task.ownerId)?.put([model])
     }
 
     if (signal.aborted)
@@ -393,6 +425,9 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       return
 
     await deleteCloudDisplayModel(id, cloud.revision)
+    // The server answers a deletion without the model. Its deletion takes the next revision.
+    if (ownerId.value)
+      await mirrorOf(ownerId.value)?.put([{ ...cloud, revision: cloud.revision + 1, deletedAt: new Date().toISOString() }])
     await transferQueue.cancel(id)
     await displayModelsRepo.remove(id)
     localRevision.value++
@@ -423,8 +458,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
         }
       }, {
         sources: [() => resolveCloudOwnerId(pinia)],
-        pollIntervalMs: POLL_INTERVAL_MS,
       })
+      useIntervalFn(() => {
+        if (!useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key))
+          void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.error('[display-models] Failed to request synchronization:', errorMessageFrom(error)))
+      }, POLL_INTERVAL_MS)
     })
   }
 

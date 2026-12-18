@@ -51,6 +51,8 @@ function setup(pages: Array<SyncChangesResponse | Error>) {
     saveCursor: async (_userId, next) => {
       cursor = next
     },
+    loadKinds: async () => ['chats'],
+    saveKinds: async () => {},
     report: report => reports.push(report),
     onIncomplete,
     now: () => 1000,
@@ -155,5 +157,48 @@ describe('account sync engine', () => {
 
     expect(cursor()).toBe(0)
     expect(kind.push).not.toHaveBeenCalled()
+  })
+
+  it('leaves a kind whose switch is off out, and reads the feed from the start when it turns on', async () => {
+    let cursor = 7
+    let stored: readonly string[] | undefined = ['chats', 'providers']
+    let providersOn = false
+    const reads: Array<[number, string[]]> = []
+    const providerPush = vi.fn<SyncKind['push']>(async () => ({ pending: 0, refused: [] }))
+    const chatKind: SyncKind = { key: 'chats', categories: ['chat'], push: async () => ({ pending: 0, refused: [] }), apply: async () => {}, reset: async () => {} }
+    const providerKind: SyncKind = { key: 'providers', categories: ['provider'], isEnabled: () => providersOn, push: providerPush, apply: async () => {}, reset: async () => {} }
+    const engine = new SyncEngine({
+      client: {
+        readChanges: async (since, categories) => {
+          reads.push([since, [...categories]])
+          return { cursor: 9, hasMore: false, changes: changesOf() }
+        },
+      },
+      kinds: [chatKind, providerKind],
+      loadCursor: async () => cursor,
+      saveCursor: async (_userId, next) => {
+        cursor = next
+      },
+      loadKinds: async () => stored,
+      saveKinds: async (_userId, kinds) => {
+        stored = kinds
+      },
+      report: () => {},
+    })
+    const context = { userId: 'owner', isCurrent: () => true }
+
+    await engine.run(context)
+    expect(reads).toEqual([[7, ['chat']]])
+    expect(providerPush).not.toHaveBeenCalled()
+    expect(stored).toEqual(['chats'])
+
+    providersOn = true
+    await engine.run(context)
+    expect(reads.at(-1)).toEqual([0, ['chat', 'provider']])
+    expect(providerPush).toHaveBeenCalledTimes(1)
+    expect(stored).toEqual(['chats', 'providers'])
+
+    await engine.run(context)
+    expect(reads.at(-1)).toEqual([9, ['chat', 'provider']])
   })
 })
