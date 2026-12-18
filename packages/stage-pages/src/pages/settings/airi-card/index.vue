@@ -7,7 +7,6 @@ import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { TRASH_RETENTION_DAYS, trashDaysLeft } from '@proj-airi/stage-ui/libs/trash-retention'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
-import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
@@ -29,8 +28,7 @@ const { t, locale } = useI18n()
 const cardStore = useAiriCardStore()
 const displayModelsStore = useDisplayModelsStore()
 const { addCard } = cardStore
-const { cards, activeCardId, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
-const { isAuthenticated } = storeToRefs(useAuthStore())
+const { cards, activeCardId, cardSyncStates } = storeToRefs(cardStore)
 
 const route = useRoute()
 const router = useRouter()
@@ -226,19 +224,6 @@ async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
 <template>
   <div :class="['flex flex-col gap-6 rounded-xl p-4 sm:p-6']">
     <WakeWordConflictAlert />
-
-    <p
-      v-if="isAuthenticated && cloudSyncEnabled"
-      :class="[
-        'flex items-center gap-2 rounded-xl px-4 py-3 text-sm',
-        'border border-primary-200/60 dark:border-primary-800/40',
-        'bg-primary-50/50 dark:bg-primary-950/30',
-        'text-neutral-600 dark:text-neutral-300',
-      ]"
-    >
-      <span :class="['i-solar:cloud-check-outline shrink-0', 'text-primary-500 dark:text-primary-400']" />
-      {{ t('settings.pages.card.sync.notice') }}
-    </p>
 
     <div :class="['flex flex-wrap items-center gap-3']">
       <SettingsSearchField
