@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeEditResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeEditResult, RecipeRecord, RecipeShown } from '../database/repos/recipes.repo'
 
 import { errorMessageFrom } from '@moeru/std'
 import { usableRecipes } from '@proj-airi/core-agent'
@@ -12,7 +12,7 @@ import { computed, ref, watch } from 'vue'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeEditResult } from '../database/repos/recipes.repo'
+export type { RecipeEditResult, RecipeShown } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -110,11 +110,11 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /**
    * Changes what a recipe does with the fields that the owner changed. A field that `fields` leaves out keeps its stored
-   * value. The source, the switch, and the approval stay. `module` is the code that the page showed, which the session
-   * lanes hold for. See `recipesRepo.edit`.
+   * value. The source, the switch, and the approval stay. `shown` is the code and the session lanes that the page showed,
+   * which the lanes hold for. See `recipesRepo.edit`.
    */
-  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, module: string | undefined): Promise<RecipeEditResult> {
-    const result = await recipesRepo.edit(id, fields, module, Date.now())
+  async function update(id: string, fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shown: RecipeShown): Promise<RecipeEditResult> {
+    const result = await recipesRepo.edit(id, fields, shown, Date.now())
     if (result !== 'gone')
       await publish([id])
     return result

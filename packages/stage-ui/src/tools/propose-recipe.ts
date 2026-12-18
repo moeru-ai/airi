@@ -518,7 +518,8 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const repeated = repeatedPermissionKinds(permissions)
         if (repeated.length)
           return approvalProblems([`Recipe not saved: permissions lists ${repeated.join(', ')} more than once. Give each capability once, with one purpose.`])
-        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind))
+        const checkNotes: string[] = []
+        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes })
         const toolProblems = await problemsOfRecipeTools(module)
         // The rules of the card language come with the problems of cards, so the model can fix a card without guessing.
         if (cardProblems.length > 0 || toolProblems.length > 0)
@@ -587,7 +588,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           decision,
           decidedElsewhere
             ? `The owner approved the recipe "${proposal.name}" in Settings.`
-            : proposal.replaces ? `The recipe "${proposal.name}" runs with the change now.` : `The recipe "${proposal.name}" is saved and on.`,
+            : [proposal.replaces ? `The recipe "${proposal.name}" runs with the change now.` : `The recipe "${proposal.name}" is saved and on.`, ...checkNotes].join(' '),
           replaced
             ? `Another conversation changed the recipe "${proposal.name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe "${subject}" again before you change it.`
             : `The run stopped before the owner decided, so the ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${proposal.name}" is gone.`,

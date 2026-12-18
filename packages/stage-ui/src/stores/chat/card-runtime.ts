@@ -489,6 +489,23 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return livePart(place)
   }
 
+  /**
+   * Stores the writes of a part that the ledger keeps, for example after a quit cut them off and its chat did not read at
+   * the start. Every event of the part waits for them, so it runs on the state that the last event left. False while
+   * the chat of the part does not read.
+   */
+  async function completeWritesOf(place: CardPlace) {
+    const current = scheduler
+    if (!current)
+      return true
+    for (const write of ((await current.read()).parts ?? []).filter(record => cardPlaceKey(record) === cardPlaceKey(place))) {
+      if (await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended) === 'unloaded')
+        return false
+      await current.change(ledger => donePartWrite(ledger, write, write.rev))
+    }
+    return true
+  }
+
   /** The snapshot of a part for its records in the ledger, after a change. */
   function snapshotOf(place: CardPlace, part: CardPartView, change: CardPartChange): CardPartSnapshot {
     return {
@@ -513,6 +530,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       load: async () => {
         if (sessions.index && !sessions.getSessionMessagesIfLoaded(place.sessionId) && sessions.sessionMetas[place.sessionId])
           await sessions.loadSession(place.sessionId)
+        if (!await completeWritesOf(place))
+          return 'The chat of the card did not read, so the card waits. Try again later.'
       },
       script: async () => {
         const found = owner()
@@ -722,12 +741,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     if (!sessions.getSessionMessagesIfLoaded(place.sessionId) && !await sessions.loadSession(place.sessionId))
       return sessions.index && !sessions.sessionMetas[place.sessionId] ? 'gone' : 'unknown'
     // A write of the part that a quit cut off lands first, so the timer reads the state that its event left.
-    const current = scheduler
-    for (const write of current ? ((await current.read()).parts ?? []).filter(record => cardPlaceKey(record) === cardPlaceKey(place)) : []) {
-      if (await sessions.storePartState(write.sessionId, write.messageId, write.partId, write.state, write.text, write.ended) === 'unloaded')
-        return 'unknown'
-      await current!.change(ledger => donePartWrite(ledger, write, write.rev))
-    }
+    if (!await completeWritesOf(place))
+      return 'unknown'
     const messages = sessions.getSessionMessagesIfLoaded(place.sessionId) ?? []
     // A part that its card ended is no part that is gone: its activity is over, so no new part takes its timers.
     const message = messages.find(entry => entry.id === place.messageId)
@@ -936,12 +951,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     const start = (async () => {
       scheduler?.stop()
       scheduler = undefined
-      // The index of the sessions loads while the app starts. The recipes load too, because a timer whose recipe is not
-      // in the list leaves. A list that did not read is no list, so the timers wait for a read that worked.
+      // The index of the sessions loads while the app starts. The recipes read again, because a timer whose recipe is not
+      // in the list leaves, and a list from an earlier read can be old. A read that fails keeps the ledger as it is.
       await until(() => sessions.isReady && Boolean(sessions.index)).toBe(true)
       await recipes.ready()
-      if (!recipes.loaded)
-        await recipes.load()
+      await recipes.load()
       if (!owner?.owning || attempt !== starts)
         return false
       const { turn, runner } = await ledgerRepo.transact((ledger) => {

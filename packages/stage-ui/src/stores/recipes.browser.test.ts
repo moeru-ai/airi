@@ -53,7 +53,7 @@ describe('recipes store', () => {
     const recipes = createStore()
     const proposal = await recipes.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model')
 
-    await recipes.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, undefined)
+    await recipes.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, { module: undefined, lanes: undefined })
 
     expect(recipes.recipes.find(recipe => recipe.id === proposal.id)).toEqual({
       id: proposal.id,
@@ -74,7 +74,7 @@ describe('recipes store', () => {
     const proposal = await chat.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model')
 
     await Promise.all([
-      settings.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, undefined),
+      settings.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, { module: undefined, lanes: undefined }),
       chat.approve(proposal.id),
       chat.setEnabled(proposal.id, true),
     ])

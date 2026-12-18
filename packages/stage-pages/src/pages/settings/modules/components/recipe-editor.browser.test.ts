@@ -1,4 +1,4 @@
-import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
+import type { Recipe, RecipeFields, RecipeShown } from '@proj-airi/stage-ui/stores/recipes'
 
 import en from '@proj-airi/i18n/locales/en'
 
@@ -26,7 +26,7 @@ let pinia: ReturnType<typeof createPinia>
  * the one change. Resolves to the fields that the editor gives to save.
  */
 async function saveChanged(stored: Recipe, label = 'Name', value = RENAMED) {
-  const onChange = vi.fn(async (_fields: Partial<RecipeFields>, _module: string | undefined) => 'saved' as const)
+  const onChange = vi.fn(async (_fields: Partial<RecipeFields>, _shown: RecipeShown) => 'saved' as const)
   const screen = await render(RecipeEditor, {
     props: { type: stored.decision ? 'decision' as const : 'instructions' as const, recipe: stored, targets: [stored], onChange },
     global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en } })] },

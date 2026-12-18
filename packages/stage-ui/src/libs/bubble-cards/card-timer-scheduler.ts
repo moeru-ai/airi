@@ -3,7 +3,7 @@ import type { CardHeld, CardPartChange, CardPartRuntime } from './part-runtime'
 
 import { nanoid } from 'nanoid'
 
-import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, keepBudget, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
+import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, keepBudget, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
 import { CardTimerClock } from './card-timers'
 import { timerEvent } from './part-runtime'
 
@@ -74,6 +74,11 @@ export class CardTimerScheduler {
    */
   private fires: Promise<void> = Promise.resolve()
   private stopped = false
+  /**
+   * Set by `start`. Before it, a change only writes the ledger: the clock arms nothing and the lists show nothing, so
+   * the work of a start, for example the writes of parts that a quit cut off, runs no card.
+   */
+  private live = false
 
   constructor(private readonly ledger: CardLedgerStore, private readonly host: CardSchedulerHost) {}
 
@@ -87,6 +92,7 @@ export class CardTimerScheduler {
 
   /** Arms the clock and shows the ledger as it is now. */
   async start() {
+    this.live = true
     return this.change(() => {})
   }
 
@@ -156,6 +162,8 @@ export class CardTimerScheduler {
       if (parent !== undefined && !workAlive(ledger, parent))
         return undefined
       keepBudget(ledger, budget)
+      // The call runs at once, so a question of the same kind and event that waits for the owner goes.
+      dropQuestionsOf(ledger, place, operation === 'ask' ? 'model' : 'network', event)
       const id = nanoid()
       ledger.work = [...(ledger.work ?? []), newWork(place, operation, { id, event, ...(from ? { from } : {}), ...(budget ? { budget: budget.id } : {}), context })]
       return id
@@ -261,6 +269,8 @@ export class CardTimerScheduler {
 
   /** Arms the clock as the ledger is now, and shows the ledger. A timer whose fire runs has work and waits for its end. */
   private follow(ledger: CardLedger) {
+    if (!this.live)
+      return
     const firing = new Set((ledger.work ?? []).flatMap(work => work.operation === 'fire' && work.from ? [cardTimerKey({ ...work, name: work.from.name })] : []))
     const due = new Map(ledger.entries.filter(entry => armable(entry) && !firing.has(cardTimerKey(entry)) && this.waitingStart.get(cardTimerKey(entry)) !== entry.at).map(entry => [cardTimerKey(entry), entry.at] as const))
     for (const [key, at] of due) {
@@ -325,7 +335,12 @@ export class CardTimerScheduler {
     })
     if (started === 'stale' || !started.result)
       return
-    const place = await this.host.placeOf(entry)
+    // A part that cannot move now, for example when its new chat does not save, leaves the timer for the next start, as
+    // an unknown part does, and the fire ends, so the timer is no work that runs.
+    const place = await this.host.placeOf(entry).catch((error) => {
+      console.warn('[cards] A timer found no part for its event:', error)
+      return 'unknown' as const
+    })
     if (this.stopped || place === 'unknown' || place === 'ended') {
       // The timer of a part that is not known now waits for the next scheduler. A part that ended dropped its timers.
       if (place === 'unknown')

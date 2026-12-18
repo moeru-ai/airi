@@ -371,6 +371,15 @@ export function addQuestion(ledger: CardLedger, question: CardQuestion) {
   ]
 }
 
+/**
+ * Drops the questions of a part about a use of `kind` that answers as `event`. A use of the same kind and event that
+ * runs at once takes their place, as a newer question does in `addQuestion`.
+ */
+export function dropQuestionsOf(ledger: CardLedger, place: CardPlace, kind: CardQuestion['use']['kind'], event: string) {
+  const ofPart = inPart(place)
+  ledger.questions = (ledger.questions ?? []).filter(record => !ofPart(record) || record.use.kind !== kind || record.event !== event)
+}
+
 /** Takes the question `id` out of the ledger. Undefined when an answer or a stop took it already. */
 export function takeQuestion(ledger: CardLedger, id: string) {
   const question = (ledger.questions ?? []).find(record => record.id === id)

@@ -105,8 +105,11 @@ export interface RecipeCardCheck {
  * its code go to `advice` instead of the problems, because an approved recipe still draws and needs a change, not a
  * stop: a key that is no effect, an action whose example changes nothing, a repeating timer without `timers` or `every`,
  * and a timer whose stop leaves the state as it is.
+ *
+ * `notes` takes the note that the check left events unchecked, which never keeps a recipe from saving. Without it, the
+ * note goes to `advice`.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], stored?: unknown } = {}): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], notes?: string[], stored?: unknown } = {}): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
@@ -226,8 +229,10 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           }
         }
       }
+      // The limit ends chains of events that set each other off. Events that it leaves are no problem of the card, so the
+      // note goes back without keeping the recipe from saving.
       if (unchecked)
-        proposalOnly.push(`Card "${card.name}": the check ran ${MAX_CHECKED_EVENTS} events of the elements and the timers and left the rest unchecked. The actions all ran.`)
+        (options.notes ?? options.advice ?? []).push(`Card "${card.name}": the check ran ${MAX_CHECKED_EVENTS} events of the elements and the timers and left the rest unchecked. The actions all ran.`)
     }
     return problems
   }, problem => [problem])

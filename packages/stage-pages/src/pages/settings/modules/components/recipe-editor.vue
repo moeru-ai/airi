@@ -3,7 +3,7 @@ import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
 import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipePermission, RecipeShown } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
@@ -17,6 +17,7 @@ import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
 import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
+import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormatDistance } from 'date-fns'
@@ -37,7 +38,7 @@ const props = defineProps<{
    * Saves the fields that the owner changed on a stored recipe, with the code that the form shows, which the session
    * lanes hold for. The form takes the save as its new start only after this resolves.
    */
-  onChange?: (fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, module: string | undefined) => Promise<RecipeEditResult>
+  onChange?: (fields: Partial<RecipeFields> & Pick<Recipe, 'keepsSessionMode'>, shown: RecipeShown) => Promise<RecipeEditResult>
 }>()
 
 const emit = defineEmits<{
@@ -55,6 +56,7 @@ const emit = defineEmits<{
 const NO_TIMERS: readonly CardTimerView[] = Object.freeze([])
 
 const cardRuntime = useCardRuntimeStore()
+const recipesStore = useRecipesStore()
 /** With reduced motion, the section of the timers comes and goes at once. */
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
@@ -203,13 +205,16 @@ const waiting = computed(() => {
   return props.recipe.replaces ? 'version' : 'proposal'
 })
 
-/** The code and the cards of a recipe. The page shows them when the recipe has them, and the owner can change all of it. */
-const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
+/**
+ * Whether the page shows the code and the cards: the version that the form shows has them, or the owner wrote some. A
+ * version that comes with code shows it at once, so an approval never holds for code that the page hid.
+ */
+const hasCode = computed(() => Boolean(source.value?.module || source.value?.cards?.length || form.module.trim() || form.cards.length))
 /**
  * Only the desktop Host runs terminal commands and Computer Use, and only an approved recipe with cards starts turns,
  * so the lanes show there. Elsewhere the page saves no lanes, and the stored ones stay.
  */
-const sessionModeShown = isStageTamagotchi() && Boolean(props.recipe?.approved) && hasCode
+const sessionModeShown = computed(() => isStageTamagotchi() && Boolean(props.recipe?.approved) && hasCode.value)
 
 const recipeStorage = useRecipeStorageStore()
 /** The storage that the saved code declares. The cards read the storage with the saved code, so a draft does not change it. */
@@ -386,7 +391,7 @@ function syncGutter(event: Event) {
 
 function lanesOf(): Pick<Recipe, 'keepsSessionMode'> {
   const lanes = LANES.filter(lane => form.keepsSessionMode[lane])
-  return sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}
+  return sessionModeShown.value ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}
 }
 
 /**
@@ -411,7 +416,7 @@ function contentOf(): RecipeFields {
     ? form.permissions.map(permission => ({ kind: permission.kind, purpose: permission.purpose, ...(permission.allowed ? { allowed: true } : {}) }))
     : undefined
   // The code and the cards belong to both styles of recipe. A recipe without code keeps none.
-  const code = hasCode
+  const code = hasCode.value
     ? {
         module: form.module.trim() || undefined,
         cards: form.cards.map(card => ({ name: card.name.trim(), example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() } })),
@@ -446,7 +451,7 @@ async function save() {
   saving.value = true
   lanesLeft.value = false
   try {
-    const result = await props.onChange?.(changesOf(), source.value?.module)
+    const result = await props.onChange?.(changesOf(), { module: source.value?.module, lanes: LANES.filter(lane => start.value.keepsSessionMode[lane]) })
     if (result === 'lanes-left') {
       // The code changed meanwhile. The form shows the new code and the lanes as they are stored, and the note under
       // the lanes asks the owner to set them again for the new code.
@@ -455,8 +460,22 @@ async function save() {
       lanesLeft.value = true
       return
     }
-    start.value = { ...submitted, permissions: submitted.permissions.map(permission => ({ ...permission, stored: permission.allowed })) }
-    drafts.delete(draftKey)
+    // The save is the new start, and the version that it stored is what an approval holds for. An edit that came while
+    // the save ran stays an edit.
+    const saved = { ...submitted, permissions: submitted.permissions.map(permission => ({ ...permission, stored: permission.allowed })) }
+    const stored = recipesStore.recipes.find(entry => entry.id === props.recipe?.id)
+    const storedContent = stored && cloneDeep(recipeContentOf(stored))
+    start.value = saved
+    source.value = storedContent
+    // A page that left while the save ran kept its form as a draft. A draft with newer edits stays, on this save.
+    const kept = drafts.get(draftKey)
+    if (kept && JSON.stringify(toRaw(kept.form)) !== JSON.stringify(submitted)) {
+      kept.start = saved
+      kept.source = storedContent
+    }
+    else {
+      drafts.delete(draftKey)
+    }
   }
   catch (error) {
     console.warn('[recipes] The recipe did not save:', error)

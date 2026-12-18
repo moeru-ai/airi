@@ -91,8 +91,11 @@ type RunStep = { effects: CardEffects, stored: unknown } | { handedOver: true } 
 export interface CardPartHost {
   /** The script of the part. Undefined when its card is gone, for example after the recipe was turned off. */
   script: () => Promise<{ script: CardScript, card?: string } | undefined>
-  /** Loads what `read` needs, for example the messages of a session that no window opened since the start. */
-  load?: () => Promise<void>
+  /**
+   * Loads what `read` needs, for example the messages of a session that no window opened since the start, and the state
+   * that the ledger keeps for the part. It gives the reason when the part cannot run its event now.
+   */
+  load?: () => Promise<string | void>
   /** The part now. Undefined when the part takes no more events: it ended, its chat is archived, or it is gone. */
   read: () => CardPartView | undefined
   /** The part takes no more events, for example after its chat was archived. The owner of the runtime drops it. */
@@ -370,7 +373,9 @@ export class CardPartRuntime {
       return HANDED_OVER
     if (this.released && origin !== 'wake' && this.host.forward)
       return this.host.forward(event, origin, 'local' in spend ? { ...options, allows: spend.local } : options)
-    await this.host.load?.()
+    const unready = await this.host.load?.()
+    if (unready)
+      return { status: 'problem', problem: unready }
     const part = this.host.read()
     if (!part) {
       this.dispose()
@@ -447,13 +452,16 @@ export class CardPartRuntime {
       const at = wakeTimeOf(effects.wake, Date.now())
       // The events of a timer keep its chain, and every other event starts a new one.
       const chain = fromTimer?.chain ?? nanoid()
-      // The owner allowed the chain for a purpose of `timers`. A recipe that gives another purpose now, or no `timers`,
-      // asks again or refuses.
-      const allowed = fromTimer?.repeats === true && this.host.capability('timers') !== 'missing' && fromTimer.purpose === this.host.purpose('timers')
-      const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(allowed ? { repeats: true as const, purpose: fromTimer.purpose } : {}), ...(handOn ? { budget: handOn.id } : {}) }
       // A timer that an event of a timer sets comes again, and so does a timer with `every`. It runs while the owner is
-      // away, so it waits for `timers`, as an ask waits for `model`. The events of an allowed timer ask no more.
-      if ((fromTimer || every) && !allowed) {
+      // away, so it waits for `timers`, as an ask waits for `model`.
+      const capability = this.host.capability('timers')
+      const purpose = this.host.purpose('timers')
+      // A repeat asks no more when the owner allows `timers` always, or allowed its chain for the purpose of now. It then
+      // goes with the change of this event, so a repeat that cannot be set fails the event.
+      const repeat = Boolean(fromTimer || every)
+      const allowed = repeat && (capability === 'allowed' || (fromTimer?.repeats === true && capability !== 'missing' && fromTimer.purpose === purpose))
+      const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(allowed ? { repeats: true as const, purpose } : {}), ...(handOn ? { budget: handOn.id } : {}) }
+      if (repeat && !allowed) {
         repeating = { name, timer }
       }
       else {
