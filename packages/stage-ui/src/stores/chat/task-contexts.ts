@@ -3,7 +3,7 @@ import type { GenerationRequest } from '@proj-airi/provider-inference'
 
 import type { ChatTaskScopeMarker } from '../../database/repos/chat-sessions.repo'
 
-import { assertTaskRoundProvenance, TaskScopedCompact } from '@proj-airi/core-agent'
+import { assertTaskRoundProvenance, invocationsOf, TaskScopedCompact } from '@proj-airi/core-agent'
 import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
@@ -106,7 +106,7 @@ function stableJson(value: unknown) {
 function evidence(message: Stored) {
   if (message.role === 'assistant')
     return stableJson([message.generationTranscript, message.interrupted, message.completedAt])
-  return stableJson([message.content, message.createdAt, message.replyToMessageId, message.notice, message.skills, message.tools, ...(message.audioTranscripts?.length ? [message.audioTranscripts] : [])])
+  return stableJson([message.content, message.createdAt, message.replyToMessageId, message.notice, message.skills, message.tools, ...(message.audioTranscripts?.length ? [message.audioTranscripts] : []), ...(message.invoked?.length ? [message.invoked] : [])])
 }
 
 function decode(raw: string | null) {
@@ -141,7 +141,7 @@ function view(state: State, taskId: string, messages: ChatHistoryItem[]) {
 function validateInputs(records: Stored[], bound: Binding, state: State, task: Task) {
   for (const message of records) {
     if (message.role === 'user') {
-      if (message.notice || message.skills?.length)
+      if (message.notice || invocationsOf(message).length)
         throw new TaskContextError('notice-or-recipe', 'A task working set cannot use a stored notice or recipe')
       assertTaskUserMedia(message)
       continue

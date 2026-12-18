@@ -1152,8 +1152,8 @@ describe('chat store contract', () => {
     ])
   })
 
-  // Like a slash command, a keyword gives a skill's steps to the owner's message. They stay with it for later turns.
-  it('stores the steps of a keyword-invoked skill with the owner message', async () => {
+  // A code word gives the steps of its recipe to the owner's message. They stay with it for later turns.
+  it('stores the steps of a recipe that a code word starts with the owner message', async () => {
     const prompts: string[] = []
     llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: StreamOptions) => {
       prompts.push(JSON.stringify(context))
@@ -1172,7 +1172,7 @@ describe('chat store contract', () => {
     await store.send({ sessionId: 'session-1', text: 'what next?' })
 
     expect(createSessionMock).not.toHaveBeenCalled()
-    expect(sessionMessages['session-1']?.find(message => message.role === 'user')).toMatchObject({ content: '/i-have-adhd help me plan', skills: [{ name: 'i-have-adhd', instructions: 'Start with the next step.' }] })
+    expect(sessionMessages['session-1']?.find(message => message.role === 'user')).toMatchObject({ content: '/i-have-adhd help me plan', invoked: [{ name: 'i-have-adhd', instructions: 'Start with the next step.' }] })
     expect(prompts).toHaveLength(2)
     expect(prompts[1]).toContain('Start with the next step.')
   })

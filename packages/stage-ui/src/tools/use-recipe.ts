@@ -6,18 +6,19 @@ import { rawTool } from '@xsai/tool'
 import { array, description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
-import { JUDGE_RECIPE_TOOL_NAME, parseJson } from './judge-recipe'
+import { JUDGE_RECIPE_TOOL_NAME, judgmentSkillText, parseJson } from './judge-recipe'
 
 export const USE_RECIPE_TOOL_NAME = 'builtIn_useRecipe'
 
 /**
  * What the tool returns. The chat renders it, and the model reads it as JSON.
- * - `loaded`: the recipe gave its steps to this conversation, which follows them now.
+ * - `loaded`: the recipe gave its manual to this conversation, which follows it now. `cards` is what the host read from
+ *   the code of its cards (see `recipeReferenceOf`). A decision gives its question and answers instead.
  * - `started`: a background recipe accepted the task and runs it in its own session.
  * - Other states: the recipe did not start, with the usable names so the model can correct itself.
  */
 export type UseRecipeResult
-  = | { status: 'loaded', name: string, instructions: string }
+  = | { status: 'loaded', name: string, instructions: string, cards?: string }
     | { status: 'started', name: string, task: string }
     | { status: 'pending' | 'disabled' | 'unknown' | 'refused', name: string, usable: string[], reason?: string }
 
@@ -30,7 +31,7 @@ const useRecipeParameters = strictObject({
 })
 
 const useRecipeResultSchema = union([
-  object({ status: literal('loaded'), name: string(), instructions: string() }),
+  object({ status: literal('loaded'), name: string(), instructions: string(), cards: optional(string()) }),
   object({ status: literal('started'), name: string(), task: string() }),
   object({ status: picklist(['pending', 'disabled', 'unknown', 'refused']), name: string(), usable: array(string()), reason: optional(string()) }),
 ])
@@ -53,36 +54,30 @@ export function readRecipeUse(args: string, result: unknown): { name: string, ta
   }
 }
 
-/** Instruction recipes with steps that a conversation can start. */
+/** Recipes that a conversation can start: a manual with steps, or a decision. */
 function isStartable(recipe: Recipe) {
-  return recipe.instructions.trim().length > 0
-}
-
-/** A recipe name with the keywords that invoke it. */
-function withKeywords(recipe: Recipe) {
-  return `${recipe.name} (${recipe.keywords.join(', ')})`
+  return recipe.instructions.trim().length > 0 || Boolean(recipe.decision)
 }
 
 /**
- * Lists the recipes for the run: the usable ones by name and purpose, decision recipes, and proposals that wait.
+ * Lists the recipes for the run: the usable ones by name and purpose, and proposals that wait.
  * Steps never appear here. A call loads them, so the list stays short and stable.
  * The list is the current state, so it overrides older tool results in history about approval.
  */
 export function describeRecipesForRun(recipes: readonly Recipe[]) {
   const usable = usableRecipes(recipes)
   const startable = usable.filter(isStartable)
-  const decisions = usable.filter(recipe => recipe.decision)
   const pending = recipes.filter(recipe => !recipe.approved)
   const lines = [
-    `When one of your recipes fits, call ${USE_RECIPE_TOOL_NAME} with its name. The call returns its steps. Follow them in this reply and in later replies while they fit.`,
+    `When one of your recipes fits, call ${USE_RECIPE_TOOL_NAME} with its name. The call returns its manual. Follow it in this reply and in later replies while it fits.`,
+    'A message that asks to make or change a recipe, or only talks about one, is not a use of it.',
     'A background recipe runs a task in its own space instead. Give it a short task, reply briefly, and never do its task yourself. Its result reaches you when it finishes.',
+    `A judgment recipe is one question that you answer before you reply. Its call returns the question and the answers, and you answer it with ${JUDGE_RECIPE_TOOL_NAME}.`,
     'Never say that you used a recipe without the call. This list is the current state. It overrides earlier messages about approval.',
   ]
   lines.push(startable.length
-    ? `Recipes you can use, enabled and approved by the owner:\n${startable.map(recipe => `- ${recipe.name}${recipe.background ? ' (background)' : ''}: ${recipe.description}`).join('\n')}`
+    ? `Recipes you can use, enabled and approved by the owner:\n${startable.map(recipe => `- ${recipe.name}${recipe.background ? ' (background)' : recipe.decision ? ' (judgment)' : ''}: ${recipe.description}`).join('\n')}`
     : 'You have no recipes to use now.')
-  if (decisions.length)
-    lines.push(`These recipes are judgments. A keyword in the owner's message invokes them, and you answer them with ${JUDGE_RECIPE_TOOL_NAME}: ${decisions.map(withKeywords).join(', ')}.`)
   if (pending.length)
     lines.push(`Proposals that wait for the owner's approval, so you cannot start them yet: ${pending.map(recipe => recipe.name).join(', ')}.`)
   return lines.join('\n')
@@ -114,7 +109,12 @@ interface CreateUseRecipeToolOptions {
   /** Starts a background recipe in its own session. */
   start: StartRecipe
   /**
-   * Whether a code word of this turn started the recipe. It resolves after that start ends.
+   * The part of a recipe that the host reads from the code of its cards (see `recipeReferenceOf`). It comes after the
+   * manual of a loaded recipe.
+   */
+  reference?: (recipe: Recipe) => Promise<string>
+  /**
+   * Whether the command of this turn started the recipe. It resolves after that start ends.
    * A second start runs the same task again, and each run sends its own notice.
    */
   startedByMessage?: (recipe: Recipe) => Promise<boolean> | boolean
@@ -138,8 +138,12 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
         const resolved = resolveRecipeUse(recipes, parsed.output.name)
         if ('status' in resolved)
           return JSON.stringify(resolved)
-        if (!resolved.background)
-          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: resolved.instructions.trim() } satisfies UseRecipeResult)
+        if (resolved.decision)
+          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: judgmentSkillText(resolved) } satisfies UseRecipeResult)
+        if (!resolved.background) {
+          const cards = await options.reference?.(resolved)
+          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: resolved.instructions.trim(), ...(cards ? { cards } : {}) } satisfies UseRecipeResult)
+        }
         if (await options.startedByMessage?.(resolved))
           return JSON.stringify({ status: 'refused', name: resolved.name, usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' } satisfies UseRecipeResult)
         const task = parsed.output.task.trim()

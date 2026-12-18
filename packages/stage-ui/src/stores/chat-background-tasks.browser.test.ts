@@ -313,13 +313,13 @@ it('runs a keyword-triggered background recipe and keeps its result as a notice'
   await recipes.add({ name: 'Game night', description: 'Starts a game when the owner wants to play.', instructions: 'Ask which game, then start it.', keywords: ['想玩粥了'], background: true, enabled: true })
   const parent = sessions.activeSessionId
 
-  await chat.send({ sessionId: parent, text: '今天想玩粥了' })
+  await chat.send({ sessionId: parent, text: '/想玩粥了 今天' })
 
   const ownerMessages = () => sessions.getSessionMessages(parent).filter(message => message.role === 'user')
   await waitForNotices(chat, sessions, parent, 1)
   expect(ownerMessages().filter(message => message.role === 'user' && !message.notice)).toHaveLength(1)
   expect(ownerMessages().find(message => message.role === 'user' && message.notice)).toMatchObject({ notice: { source: 'recipe:Game night' } })
-  expect(prompts.find(prompt => prompt.includes('Ask which game, then start it.'))).toContain('The owner said: 今天想玩粥了')
+  expect(prompts.find(prompt => prompt.includes('Ask which game, then start it.'))).toContain('The owner said: /想玩粥了 今天')
   // The conversation knows that the recipe runs, and never reads its steps.
   const conversation = prompts[0]!
   expect(conversation).toContain('It runs in the background for this message')
@@ -356,10 +356,10 @@ function taskRecipeIds(sessions: ReturnType<typeof useChatSessionStore>, parentS
 it('refuses a second start of a background recipe that the code word of the message started', async () => {
   const call = replyWithRecipeCall(() => 'Quick check')
   const { chat, sessions, recipes } = await setupChat(call.reply)
-  await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
+  await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['/quick-check'], background: true, enabled: true })
   const parent = sessions.activeSessionId
 
-  await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
+  await chat.send({ sessionId: parent, text: '/quick-check, and tell me a story about the sea.' })
 
   await waitForNotices(chat, sessions, parent, 1)
   expect(call.result()).toMatchObject({ status: 'refused', name: 'Quick check' })
@@ -370,11 +370,11 @@ it('refuses a second start of a background recipe that the code word of the mess
 it('lets the recipe tool start a background recipe when the code word start failed', async () => {
   const call = replyWithRecipeCall(() => 'Quick check')
   const { chat, sessions, recipes } = await setupChat(call.reply)
-  await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
+  await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['/quick-check'], background: true, enabled: true })
   const parent = sessions.activeSessionId
   vi.spyOn(sessions, 'createSession').mockRejectedValueOnce(new Error('The task session could not open.'))
 
-  await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
+  await chat.send({ sessionId: parent, text: '/quick-check, and tell me a story about the sea.' })
 
   await waitForNotices(chat, sessions, parent, 1)
   expect(call.result()).toMatchObject({ status: 'started', name: 'Quick check' })
@@ -387,13 +387,13 @@ it('starts a background recipe that shares its name with the one that the code w
   const call = replyWithRecipeCall(() => weatherId)
   const { chat, sessions, recipes } = await setupChat(call.reply)
   await recipes.add({ name: 'Check', description: 'Checks the weather.', instructions: 'Check the weather.', keywords: [], background: true, enabled: true })
-  await recipes.add({ name: 'Check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
+  await recipes.add({ name: 'Check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['/quick-check'], background: true, enabled: true })
   const weather = recipes.recipes.find(recipe => recipe.instructions === 'Check the weather.')!
   const count = recipes.recipes.find(recipe => recipe.instructions === 'Count to five.')!
   weatherId = weather.id
   const parent = sessions.activeSessionId
 
-  await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
+  await chat.send({ sessionId: parent, text: '/quick-check, and tell me a story about the sea.' })
 
   await waitForNotices(chat, sessions, parent, 2)
   expect(call.result()).toMatchObject({ status: 'started', name: 'Check' })

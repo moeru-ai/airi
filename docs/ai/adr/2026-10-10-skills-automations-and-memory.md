@@ -17,15 +17,18 @@ A recipe holds steps that the character can use again.
 
 - The `builtIn_useRecipe` tool description lists the usable recipes by name and purpose. Steps never appear in the list.
 - When a recipe fits, the model calls the tool. The tool returns the steps, and the model follows them in the same turn and in later turns.
-- A keyword in the owner's message works like a slash command. The steps are stored with that message, so later requests keep them without another tool call.
+- The owner starts a recipe with one of its code words at the start of a message, and the composer completes the code words. A code word is `/` and letters, numbers, `-`, or `_`. A word of an older version without `/` reads as one with it. The steps are stored with that message, so later requests keep them without another tool call. A code word later in a message starts nothing.
+- The description of a recipe says what it does and when to use it, in the words of the owner. The model reads it every turn to choose a recipe on its own.
+- The steps of a recipe are its manual: the owner reads it on the recipes page, and the model reads it when it uses the recipe. For a recipe with cards, the host adds what it reads from the code of the cards: their example data, their actions, the tools of the module, and whether the cards keep a storage. The manual says what these mean, so the model never guesses them.
+- A request of any kind becomes a recipe of the same shape: a few words, a long text, or instructions written for another assistant, such as a skill file. The recipe takes every requirement of the request in plain sentences, and cards when the use changes a state. AIRI keeps no outside format.
 - A recipe marked `background` runs a task in its own hidden session. Its result reaches the conversation later as a notice.
 - Every recipe run can use every registered tool, computer use included. The owner approved the recipe, or asked for the run.
 - IndexedDB keeps the recipes on the device, one record for each recipe, in the order of addition. A removal leaves a tombstone. After a change, the other windows read the recipes again.
-- A change writes only its own fields onto the stored record, so it keeps the other fields and never brings back a removed recipe. A send waits until the window has read the recipes, so its keywords find them.
+- A change writes only its own fields onto the stored record, so it keeps the other fields and never brings back a removed recipe. A send waits until the window has read the recipes, so its command finds them.
 
 ### Decisions
 
-- A decision recipe asks one question with a yes-or-no or a choice answer. A keyword in the owner's message invokes it.
+- A decision recipe asks one question with a yes-or-no or a choice answer. The model uses it when its description fits, and the owner starts it with one of its code words.
 - The main model answers through `builtIn_judge` in the same turn. It sees the question and the answers, and never what each answer leads to.
 - The model always picks one answer. A judgment has no confidence and no unsure answer.
 - Code runs the action of the chosen answer: reply as usual, read without replying, add a hint, or use another recipe.

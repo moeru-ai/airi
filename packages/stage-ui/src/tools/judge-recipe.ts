@@ -93,7 +93,7 @@ export function readJudgment(args: string, result: unknown): { name: string, out
 
 /** Options for the judgment tool. */
 interface CreateJudgeRecipeToolOptions {
-  /** Decision recipes that the owner invoked by keyword in this conversation, or that a judged answer led to. */
+  /** The usable decision recipes. The owner starts one with a code word, and the character loads one with the recipe tool. */
   decisions: readonly Recipe[]
   /** Usable recipes that an answer can lead to. */
   recipes: readonly Recipe[]
@@ -101,7 +101,7 @@ interface CreateJudgeRecipeToolOptions {
 }
 
 /**
- * Creates the tool that answers the question of an invoked decision recipe.
+ * Creates the tool that answers the question of a decision recipe.
  * The character gives only the answer that it picks. Code returns the next step of that answer.
  */
 export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOptions): Promise<Tool[]> {
@@ -139,7 +139,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
     rawTool({
       name: JUDGE_RECIPE_TOOL_NAME,
       description: [
-        'Answer the question of a decision recipe that the owner invoked. Judge only from the conversation.',
+        'Answer the question of a decision recipe that the owner started or that you loaded. Judge only from the conversation.',
         'Give the id of the answer that fits. Always pick one answer: there is no unsure answer.',
         `The result tells you what to do next. Decision recipes: ${options.decisions.map(recipe => recipe.name).join(', ')}.`,
       ].join('\n'),
@@ -151,7 +151,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         const wanted = parsed.output.name.trim().toLowerCase()
         const recipe = options.decisions.find(entry => entry.name.trim().toLowerCase() === wanted)
         if (!recipe?.decision)
-          return JSON.stringify({ status: 'invalid', reason: `No invoked decision recipe has that name. Decision recipes: ${options.decisions.map(entry => entry.name).join(', ')}.` } satisfies JudgeResult)
+          return JSON.stringify({ status: 'invalid', reason: `No decision recipe has that name. Decision recipes: ${options.decisions.map(entry => entry.name).join(', ')}.` } satisfies JudgeResult)
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')
           return JSON.stringify({ status: 'invalid', reason: judged } satisfies JudgeResult)

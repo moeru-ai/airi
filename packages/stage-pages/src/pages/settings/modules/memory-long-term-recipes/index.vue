@@ -2,7 +2,7 @@
 import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
-import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
+import { commandWordOf, MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
 import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
@@ -14,7 +14,7 @@ import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
-import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
+import { RECIPE_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { Button, Checkbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
 import { useElementSize, useFileDialog, usePreferredReducedMotion, useWindowSize } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
@@ -47,7 +47,7 @@ const KEYWORDS_SHOWN = 3
 /** The list motions of the page move an edge as `TransitionVertical` does. */
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 
-const TYPE_ICONS: Record<RecipeType, string> = SKILL_ICONS
+const TYPE_ICONS: Record<RecipeType, string> = RECIPE_ICONS
 
 watch(replyCardFrequency, (newValue, previousValue) => {
   if (previousValue === undefined || newValue === previousValue)
@@ -111,7 +111,7 @@ function metaOf(recipe: Recipe) {
     parts.push(t(`${KEY}.model_flow`))
   if (recipe.keywords.length) {
     const extra = recipe.keywords.length - KEYWORDS_SHOWN
-    parts.push(t(`${KEY}.keywords_summary`, { words: recipe.keywords.slice(0, KEYWORDS_SHOWN).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
+    parts.push(t(`${KEY}.keywords_summary`, { words: recipe.keywords.slice(0, KEYWORDS_SHOWN).map(commandWordOf).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
   }
   return parts.join(' · ')
 }

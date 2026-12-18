@@ -7,6 +7,7 @@ import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGran
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
+import { commandWordOf } from '@proj-airi/core-agent'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
@@ -21,7 +22,7 @@ import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormatDistance } from 'date-fns'
-import { cloneDeep, isEqual } from 'es-toolkit'
+import { cloneDeep, isEqual, uniq } from 'es-toolkit'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
@@ -118,7 +119,8 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
     name: recipe?.name ?? '',
     description: recipe?.description ?? '',
     instructions: recipe?.instructions ?? '',
-    keywords: recipe?.keywords.length ? [...recipe.keywords] : [''],
+    // The field shows `/` outside the box, so each row holds the code word in its standard form without the slash.
+    keywords: recipe?.keywords.length ? recipe.keywords.map(word => commandWordOf(word).slice(1)) : [''],
     background: recipe?.background ?? false,
     module: recipe?.module ?? '',
     cards: (recipe?.cards ?? []).map(card => ({ name: card.name, exampleData: JSON.stringify(card.example.data, null, 2), exampleText: card.example.text })),
@@ -322,7 +324,8 @@ function setQuestionType(type: RecipeForm['questionType']) {
   form.answers = [emptyRow(), emptyRow()]
 }
 
-const words = computed(() => form.keywords.map(word => word.trim()).filter(Boolean))
+/** The code words in their standard form, as the recipe stores them. */
+const words = computed(() => uniq(form.keywords.map(commandWordOf).filter(Boolean)))
 
 const questionTypeOptions = computed(() => (['noul', 'choice'] as const).map(type => ({ label: t(`${KEY}.decision.type.${type}`), value: type })))
 const actionOptions = computed(() => [
@@ -387,9 +390,8 @@ const canSave = computed(() => {
   // Both styles of recipe can bring code and cards, so the cards of both must read.
   if (!form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData)))
     return false
-  // A decision runs only after one of its keywords matches, so it needs keywords.
   if (props.type === 'decision') {
-    return Boolean(form.question.trim()) && words.value.length > 0
+    return Boolean(form.question.trim())
       && form.answers.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
   return Boolean(form.instructions.trim())
@@ -547,7 +549,7 @@ function discard() {
         <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />
         <FieldInput v-model="form.description" :label="t(`${KEY}.add.description`)" />
         <template v-if="type === 'instructions'">
-          <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
+          <FieldValues v-model="form.keywords" value-prefix="/" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
               <span :class="['text-wrap']">{{ t(`${KEY}.add.keywords.description`) }}</span>
             </template>
@@ -586,7 +588,7 @@ function discard() {
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
         <FieldCheckbox v-if="type === 'instructions'" v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
         <template v-else>
-          <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
+          <FieldValues v-model="form.keywords" value-prefix="/" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
               <span :class="['text-wrap']">{{ t(`${KEY}.decision.keywords`) }}</span>
             </template>

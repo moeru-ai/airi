@@ -2,7 +2,7 @@
 import type { ChatComposerController, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
 
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useCommandMenu, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -43,6 +43,14 @@ const { attachments, removeAttachment, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(messageInput)
+const messageInputField = useTemplateRef<{ $el?: HTMLElement }>('message-input')
+
+/** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
+function pickCommand(index: number) {
+  pickCommandRow(index)
+  messageInputField.value?.$el?.focus?.()
+}
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
@@ -106,6 +114,9 @@ function sendFromKeyboard() {
 }
 
 function handleMessageInputKeydown(event: KeyboardEvent) {
+  // The open `/` menu takes its keys first, so Enter picks a row instead of sending.
+  if (commandMenuKeydown(event))
+    return
   if (isComposing.value || event.key !== 'Enter')
     return
 
@@ -218,22 +229,25 @@ watch(replyTarget, async (target) => {
       <div ref="voiceAttachment" :class="['px-2 pt-2 empty:hidden']" />
 
       <input ref="imageInput" type="file" :accept="imageAccept" multiple :class="['hidden']" @change="selectFiles">
-      <BasicTextarea
-        v-model="messageInput"
-        :submit-on-enter="false"
-        :placeholder="t('stage.message')"
-        :class="[
-          'max-h-[300px] min-h-[82px] w-full px-3 pb-12 pt-2.5 font-medium outline-none',
-          'bg-transparent text-primary-600 dark:text-primary-100',
-          'placeholder:text-primary-500 dark:placeholder:text-primary-200',
-          'transition-all duration-250 ease-in-out placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out',
-          themeColorsHueDynamic && 'transition-colors-none placeholder:transition-colors-none',
-        ]"
-        @keydown="handleMessageInputKeydown"
-        @paste-file="addFiles"
-        @compositionstart="isComposing = true"
-        @compositionend="isComposing = false"
-      />
+      <ChatCommandMenu :open="commandMenuOpen" :items="commandMenuItems" :active="commandMenuActive" @pick="pickCommand" @hover="index => commandMenuActive = index">
+        <BasicTextarea
+          ref="message-input"
+          v-model="messageInput"
+          :submit-on-enter="false"
+          :placeholder="t('stage.message')"
+          :class="[
+            'max-h-[300px] min-h-[82px] w-full px-3 pb-12 pt-2.5 font-medium outline-none',
+            'bg-transparent text-primary-600 dark:text-primary-100',
+            'placeholder:text-primary-500 dark:placeholder:text-primary-200',
+            'transition-all duration-250 ease-in-out placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out',
+            themeColorsHueDynamic && 'transition-colors-none placeholder:transition-colors-none',
+          ]"
+          @keydown="handleMessageInputKeydown"
+          @paste-file="addFiles"
+          @compositionstart="isComposing = true"
+          @compositionend="isComposing = false"
+        />
+      </ChatCommandMenu>
 
       <!-- The toolbar inside the composer, like the desktop app: add menu, recording status, microphone, and send. -->
       <div :class="['absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1.5']">

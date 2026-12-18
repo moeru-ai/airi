@@ -32,7 +32,7 @@ const outcome = computed(() => props.ok === undefined
 </script>
 
 <template>
-  <ChatNoticeCard :icon="TOOL_ICONS.skill" :title="props.name" :subtitle="t('stage.chat.notice.task.subtitle')" :outcome="outcome">
+  <ChatNoticeCard :icon="TOOL_ICONS.recipe" :title="props.name" :subtitle="t('stage.chat.notice.task.subtitle')" :outcome="outcome">
     <CardBodyFold :body-class="['text-xs leading-4.5', 'text-neutral-700 dark:text-neutral-200']">
       <!-- The report keeps its lists and headings, as the demo of the card shows them. -->
       <MarkdownRenderer

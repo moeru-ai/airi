@@ -333,6 +333,8 @@ chat:
     disabled: This recipe is turned off.
     unknown: No recipe has this name.
     refused: The recipe could not start.
+  command-menu:
+    label: Recipes
   invoked-skill:
     steps: 'Used recipe {name}'
     background: 'Handed to recipe {name}'

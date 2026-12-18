@@ -2,7 +2,7 @@ import type { Recipe, RecipeDecision } from './recipe'
 
 import { describe, expect, it } from 'vitest'
 
-import { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, usableRecipes } from './recipe'
+import { commandRecipeOf, decisionOptions, isBackgroundRecipe, judgeDecision, usableRecipes } from './recipe'
 
 function recipe(overrides: Partial<Recipe>): Recipe {
   return {
@@ -26,15 +26,19 @@ describe('recipes', () => {
     expect(usableRecipes(proposals).map(entry => entry.id)).toEqual(['user:play'])
   })
 
-  it('matches keywords in the owner text, ignoring letter case', () => {
+  // Only a code word at the start of a message starts a recipe. An older word without `/` works the same way.
+  it('starts the recipe whose code word a message starts with', () => {
     const recipes = [
-      recipe({}),
-      recipe({ id: 'user:music', keywords: ['Play Music'] }),
+      recipe({ keywords: ['/play'] }),
+      recipe({ id: 'user:game-night', keywords: ['想玩粥了', '/Play-Night'] }),
     ]
 
-    expect(matchKeywordRecipes(recipes, '今天想玩粥了').map(entry => entry.id)).toEqual(['user:play'])
-    expect(matchKeywordRecipes(recipes, 'please play music').map(entry => entry.id)).toEqual(['user:music'])
-    expect(matchKeywordRecipes(recipes, 'hello')).toEqual([])
+    expect(commandRecipeOf(recipes, '/play a game')?.id).toBe('user:play')
+    expect(commandRecipeOf(recipes, '/play-night with friends')?.id).toBe('user:game-night')
+    expect(commandRecipeOf(recipes, '/想玩粥了，来一局')?.id).toBe('user:game-night')
+    expect(commandRecipeOf(recipes, '/player')).toBeUndefined()
+    expect(commandRecipeOf(recipes, '想玩粥了')).toBeUndefined()
+    expect(commandRecipeOf(recipes, 'save this: /play')).toBeUndefined()
   })
 
   // A recipe joins the conversation unless it runs a task with a result.

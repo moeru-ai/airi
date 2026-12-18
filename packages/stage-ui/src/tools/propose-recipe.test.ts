@@ -71,7 +71,7 @@ describe('recipe proposal tool', () => {
       name: 'Summarize context',
       description: 'When the owner asks for a recap.',
       instructions: 'Collect the relevant turns, drop small talk, and list goals, decisions, and open questions.',
-      keywords: ['总结一下'],
+      keywords: ['/总结一下'],
     }])
     expect(result).toContain('"status":"approved"')
     // The approval carries what the card showed, so a record that differs from it stays unsaved.
@@ -117,7 +117,7 @@ describe('recipe proposal tool', () => {
     expect(broken.result).toContain('→ at question')
   })
 
-  // A decision runs only after a keyword matches, so one without keywords is refused.
+  // A decision also runs when its description fits, so it needs no code words.
   it('saves a choice decision behind its keywords, with one action per answer', async () => {
     const input = {
       name: 'Owner energy',
@@ -142,8 +142,8 @@ describe('recipe proposal tool', () => {
       question: { type: 'choice', instructions: 'How does the owner seem?', criteria: { option_1: 'Tired', option_2: 'Fine' } },
       actions: { option_1: { kind: 'hint', text: 'Keep it short.' } },
     })
-    expect(proposals[0]?.keywords).toEqual(['累'])
-    expect(problemsOf((await proposeWith({ ...input, keywords: null })).result)).toEqual(['Recipe not saved: A decision runs only after a keyword matches, so it needs keywords.'])
+    expect(proposals[0]?.keywords).toEqual(['/累'])
+    expect((await proposeWith({ ...input, keywords: null })).proposals[0]?.keywords).toEqual([])
   })
 
   // A task with a result runs in the background.

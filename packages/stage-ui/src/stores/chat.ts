@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedSkill, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
+import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedRecipe, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
 import type { WebSocketEventInputs } from '@proj-airi/server-sdk'
 import type { TraceSpan } from '@proj-airi/trace-kit'
@@ -14,7 +14,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -59,6 +59,7 @@ import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { composeRecipeProposalPrompt, createProposeRecipeTool, dropUnheldProposals, releaseProposals } from '../tools/propose-recipe'
+import { recipeReferenceOf } from '../tools/recipe-reference'
 import { createRecipeTools } from '../tools/recipe-tools'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
@@ -478,10 +479,10 @@ export const useChatStore = defineStore('chat', () => {
   /** Turns that a voice message without speech removed. Their cancellation is not reported as a send error. */
   const droppedTurns = new Set<string>()
   /**
-   * The background recipes that the code words of a turn started, by turn key and recipe ID.
+   * The background recipes that the command of a turn started, by turn key and recipe ID.
    * Each value resolves to whether the start succeeded. The recipe tool reads it to skip a second start.
    */
-  const codeWordStarts = new Map<string, Map<string, Promise<boolean>>>()
+  const commandStarts = new Map<string, Map<string, Promise<boolean>>>()
 
   /**
    * Audio input reaches a model whose catalog entry lists audio input, over Chat Completions or a Responses endpoint
@@ -729,52 +730,43 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Recipes that the owner's message invokes by keyword, like a slash command.
-   * Only the owner's own conversation invokes them, and a notice never does.
+   * The recipe whose code word the owner's message starts with, after `/`. Only the owner's own conversation starts one,
+   * and a notice never does.
    */
-  function keywordRecipesFor(payload: ChatSendPayload, extra: HostSendOptions) {
+  function commandRecipesFor(payload: ChatSendPayload, extra: HostSendOptions): Recipe[] {
     if (!isOwnerSend(payload, extra))
       return []
-    return matchKeywordRecipes(recipes.usable, payload.text).filter(recipe => recipe.instructions.trim() || recipe.decision)
+    const recipe = commandRecipeOf(recipes.usable.filter(recipe => recipe.instructions.trim() || recipe.decision), payload.text)
+    return recipe ? [recipe] : []
   }
 
   /**
-   * Recipes that a send can act on: those that the owner invoked by keyword in this conversation, now or in an earlier message,
-   * and those that their decisions lead to. The owner can answer a question in a later message without the keyword.
+   * The decision recipes that a send can judge: every usable one. The owner starts one with a code word, the character
+   * loads one with the recipe tool, and an answer can lead to another.
    * A notice or a task never answers the owner, so it never judges anything.
    */
-  function reachableRecipesFor(payload: ChatSendPayload, extra: HostSendOptions, invoked: readonly Recipe[]) {
-    if (!isOwnerSend(payload, extra))
-      return []
-    const invokedEarlier = new Set(chatSession.getSessionMessages(payload.sessionId).flatMap(message => message.role === 'user' ? message.skills?.map(skill => skill.name) ?? [] : []))
-    const reached = recipes.usable.filter(recipe => invoked.some(entry => entry.id === recipe.id) || invokedEarlier.has(recipe.name))
-    // An answer can lead to another recipe, so follow the actions until nothing new appears.
-    for (let index = 0; index < reached.length; index++) {
-      for (const action of Object.values(reached[index]!.decision?.actions ?? {})) {
-        const target = action.kind === 'recipe' ? recipes.usable.find(recipe => recipe.id === action.recipeId) : undefined
-        if (target && !reached.includes(target))
-          reached.push(target)
-      }
-    }
-    return reached
+  function decisionsFor(payload: ChatSendPayload, extra: HostSendOptions) {
+    return isOwnerSend(payload, extra) ? recipes.usable.filter(recipe => recipe.decision) : []
   }
 
   /**
    * What each invoked recipe gives the owner's message. It is stored with the message, so later replies keep it.
+   * A recipe gives its manual and what the host reads from the code of its cards (see `recipeReferenceOf`).
    * A background recipe keeps its steps in its own space, so the message only says that it runs.
    * A decision gives only its question and answers. The judgment tool feeds what follows the answer.
    */
-  function invokedSkillsOf(invoked: readonly Recipe[]): ChatInvokedSkill[] | undefined {
+  async function invocationsFor(invoked: readonly Recipe[]): Promise<ChatInvokedRecipe[] | undefined> {
     if (!invoked.length)
       return undefined
-    return invoked.map((recipe): ChatInvokedSkill => {
+    return Promise.all(invoked.map(async (recipe): Promise<ChatInvokedRecipe> => {
       if (recipe.decision)
         // The stored message keeps its own copy of the question. A reactive recipe would also fail `structuredClone`.
         return { kind: 'decision', name: recipe.name, instructions: judgmentSkillText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
       if (isBackgroundRecipe(recipe))
         return { kind: 'background', name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
-      return { kind: 'steps', name: recipe.name, instructions: recipe.instructions.trim() }
-    })
+      const reference = await recipeReferenceOf(recipe, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))
+      return { kind: 'steps', name: recipe.name, instructions: recipe.instructions.trim(), ...(reference ? { reference } : {}) }
+    }))
   }
 
   /**
@@ -857,7 +849,8 @@ export const useChatStore = defineStore('chat', () => {
         ? await createUseRecipeTool({
             recipes: () => recipes.recipes,
             start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task, sentByCard: cardOfTurn(sessionId, turnId) }),
-            startedByMessage: recipe => codeWordStarts.get(JSON.stringify([sessionId, turnId]))?.get(recipe.id) ?? false,
+            reference: recipe => recipeReferenceOf(recipe, () => recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID)),
+            startedByMessage: recipe => commandStarts.get(JSON.stringify([sessionId, turnId]))?.get(recipe.id) ?? false,
           })
         : []),
       // Every proposal waits for the owner's approval.
@@ -1700,8 +1693,8 @@ export const useChatStore = defineStore('chat', () => {
     return request
   }
 
-  function assertTaskInputSupported(options: Pick<ChatOrchestratorSendOptions, 'notice' | 'background' | 'scene' | 'skills' | 'input' | 'sentByCard'>) {
-    if (options.notice || options.background || options.scene || options.sentByCard || options.skills?.length
+  function assertTaskInputSupported(options: Pick<ChatOrchestratorSendOptions, 'notice' | 'background' | 'scene' | 'invoked' | 'input' | 'sentByCard'>) {
+    if (options.notice || options.background || options.scene || options.sentByCard || options.invoked?.length
       || (options.input && !['input:text', 'input:voice', 'input:text:voice'].includes(options.input.type))) {
       throw new TaskContextError('owner-input-only', 'Task working sets support only direct owner input, not scenes, notices or recipes')
     }
@@ -1950,14 +1943,13 @@ export const useChatStore = defineStore('chat', () => {
     return shown
   }
 
-  /** Options that only the host sets: a background recipe task, a notice, and what keyword-matched recipes gave the message. */
-  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'skills' | 'sentByCard'>
+  /** Options that only the host sets: a background recipe task, a notice, and what the command of the message gave it. */
+  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'invoked' | 'sentByCard'>
 
   /**
    * Freeze request settings before asynchronous provider and session startup.
-   * `invoked` holds the recipes that this message invoked by keyword.
    */
-  async function prepareSend(payload: ChatSendPayload & { messageId: string }, signal: AbortSignal, voice: boolean, extra: HostSendOptions = {}, invoked: readonly Recipe[] = [], scoped = false): Promise<ChatOrchestratorSendOptions> {
+  async function prepareSend(payload: ChatSendPayload & { messageId: string }, signal: AbortSignal, voice: boolean, extra: HostSendOptions = {}, scoped = false): Promise<ChatOrchestratorSendOptions> {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
     await taskContext.assertMode(payload.sessionId, scoped)
@@ -1965,8 +1957,7 @@ export const useChatStore = defineStore('chat', () => {
       assertTaskInputSupported({ input: payload.input, ...extra })
       await assertTaskMediaInput(payload.attachments, { sessionId: payload.sessionId, audioTranscriptPending: payload.audioTranscriptPending, signal })
     }
-    const reachable = scoped ? [] : reachableRecipesFor(payload, extra, invoked)
-    const decisions = reachable.filter(recipe => recipe.decision)
+    const decisions = scoped ? [] : decisionsFor(payload, extra)
 
     signal.throwIfAborted()
 
@@ -2118,9 +2109,9 @@ export const useChatStore = defineStore('chat', () => {
       if (!task) {
         await Promise.all([recipes.ready(), memory.ready()])
         abort.signal.throwIfAborted()
-        invoked = keywordRecipesFor(payload, cardSend)
+        invoked = commandRecipesFor(payload, cardSend)
       }
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...cardSend, skills: invokedSkillsOf(invoked) }, invoked, Boolean(task))
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...cardSend, invoked: await invocationsFor(invoked) }, Boolean(task))
     }, abort.signal, task)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
@@ -2132,9 +2123,9 @@ export const useChatStore = defineStore('chat', () => {
         starts.set(recipe.id, started.then(result => result.status === 'started', () => false))
       }
       if (starts.size)
-        codeWordStarts.set(key, starts)
+        commandStarts.set(key, starts)
     }).catch(() => {})
-    void request.done.finally(() => codeWordStarts.delete(key)).catch(() => {})
+    void request.done.finally(() => commandStarts.delete(key)).catch(() => {})
 
     return request
   }

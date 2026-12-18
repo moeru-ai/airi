@@ -1,3 +1,5 @@
+import type { ChatInvokedRecipe } from '../types/chat'
+
 /** A yes-or-no question. */
 interface NoulQuestion {
   type: 'noul'
@@ -30,7 +32,8 @@ export type DecisionAction
 
 /**
  * A decision: one question about the owner's message, and the action of each answer.
- * A keyword of its recipe invokes it like any skill. The character picks one answer, and code picks what follows.
+ * The character uses it when the description of its recipe fits, and the owner starts it with a code word. The character
+ * picks one answer, and code picks what follows.
  */
 export interface RecipeDecision {
   question: DecisionQuestion
@@ -96,9 +99,13 @@ export interface Recipe {
   description: string
   /** The steps that the conversation or a background run follows. A decision recipe has none. */
   instructions: string
-  /** A decision recipe asks this after its keyword appears in the owner's message, instead of giving steps. */
+  /** A decision recipe asks this before a reply, instead of giving steps. */
   decision?: RecipeDecision
-  /** Words in the owner's message that invoke the recipe. Without one, only the conversation run chooses it. */
+  /**
+   * The code words of the recipe: commands that the owner types at the start of a message, and the composer completes
+   * them. Each one has the standard form of `commandWordOf`. A word of an older version reads in that form too. Without
+   * code words, only the conversation run chooses the recipe.
+   */
   keywords: string[]
   /** Who brought the recipe. An imported recipe came from a recipe file, and it waits for approval like a proposal. */
   source: 'user' | 'model' | 'imported'
@@ -169,10 +176,67 @@ export function isBackgroundRecipe(recipe: Recipe) {
   return recipe.background === true
 }
 
-/** Usable recipes whose keyword appears in the text. Matching ignores letter case. */
-export function matchKeywordRecipes(recipes: readonly Recipe[], text: string) {
-  const lower = text.toLowerCase()
-  return usableRecipes(recipes).filter(recipe => recipe.keywords.some(keyword => keyword.trim() && lower.includes(keyword.trim().toLowerCase())))
+const NO_INVOCATIONS: readonly ChatInvokedRecipe[] = Object.freeze([])
+
+/**
+ * The recipes that the owner invoked with a message. A message stored before `invoked` keeps them in `skills`.
+ *
+ * @example
+ * invocationsOf({ skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
+ * // => [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }]
+ */
+export function invocationsOf(message: { invoked?: readonly ChatInvokedRecipe[], skills?: readonly ChatInvokedRecipe[] }): readonly ChatInvokedRecipe[] {
+  return message.invoked ?? message.skills ?? NO_INVOCATIONS
+}
+
+/** A character that a code word holds after its slash: a letter or a number of any script, its mark, `-`, or `_`. */
+const CODE_WORD_CHAR = /[\p{L}\p{N}\p{M}_-]/u
+
+/**
+ * A code word in its standard form: `/` and letters, numbers, `-`, or `_`. A word without a slash gets one. Spaces
+ * become `-`, and other characters drop, so a word of an older version still works. A word with nothing left gives an
+ * empty text.
+ *
+ * @example
+ * commandWordOf('五子棋')
+ * // => '/五子棋'
+ * commandWordOf('color palette')
+ * // => '/color-palette'
+ */
+export function commandWordOf(word: string): string {
+  const body = word.trim().replace(/^\/+/, '').replace(/\s+/g, '-')
+  const kept = [...body].filter(char => CODE_WORD_CHAR.test(char)).join('').replace(/-{2,}/g, '-').replace(/^-|-$/g, '')
+  return kept ? `/${kept}` : ''
+}
+
+/**
+ * The recipe whose code word a message of the owner starts with. A code word later in the message, for example in a
+ * pasted text, starts nothing. The code word ends the message, or a character that no code word holds follows it, such
+ * as a space or a comma. The longest code word wins, so `/gomoku-pro` reaches its recipe before `/gomoku`. Matching
+ * ignores letter case.
+ *
+ * @example
+ * commandRecipeOf([{ keywords: ['五子棋'] }], '/五子棋，来一局')
+ * // => { keywords: ['五子棋'] }
+ */
+export function commandRecipeOf<T extends Pick<Recipe, 'keywords'>>(recipes: readonly T[], text: string): T | undefined {
+  const head = text.trimStart().toLowerCase()
+  if (!head.startsWith('/'))
+    return undefined
+  let found: { recipe: T, length: number } | undefined
+  for (const recipe of recipes) {
+    for (const word of recipe.keywords.map(commandWordOf)) {
+      const command = word.toLowerCase()
+      if (!command || !head.startsWith(command))
+        continue
+      const next = head.slice(command.length)[0]
+      if (next !== undefined && CODE_WORD_CHAR.test(next))
+        continue
+      if (!found || command.length > found.length)
+        found = { recipe, length: command.length }
+    }
+  }
+  return found?.recipe
 }
 
 /** One answer that the character can give: the id that it answers with, the action key, and what the answer means. */

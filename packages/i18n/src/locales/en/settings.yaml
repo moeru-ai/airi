@@ -1400,7 +1400,7 @@ pages:
           instructions: What to do
           keywords:
             label: Code words
-            description: Say a code word, and the character uses this recipe.
+            description: Type / and a code word at the start of a message to start this recipe.
           submit: Add
         decision:
           question: Question
@@ -1421,8 +1421,8 @@ pages:
             recipe: Use another recipe next
           hint_text: Note to keep in mind
           target_recipe: Recipe
-          keywords: The character judges only after you say a code word.
-          note: After a code word, the character reads the conversation, picks one answer, and acts on it.
+          keywords: Type / and a code word at the start of a message to start this recipe.
+          note: To judge, the character reads the whole conversation, picks one answer, and runs the action of that answer.
           'yes': 'Yes'
           'no': 'No'
         entry:
@@ -1486,10 +1486,10 @@ pages:
         types:
           instructions:
             title: Instructions
-            description: Steps that the character uses when they fit, or when you say a code word.
+            description: A set of steps. The character uses it when it applies. You can also start it with / and a code word at the start of a message.
           decision:
             title: Decision
-            description: After a code word, the character answers a question before it replies. Each answer leads to its own action.
+            description: A question to answer before a reply, with an action for each answer. The character uses it when it applies. You can also start it with / and a code word at the start of a message.
         styles:
           instructions: Instructions
           decision: Decision

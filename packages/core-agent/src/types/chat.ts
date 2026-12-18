@@ -229,8 +229,13 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
   replyToMessageId?: string
   /** Tools selected for this message. The runtime rebuilds executors from these names. */
   tools?: ChatToolReference[]
-  /** Skills that the owner invoked with this message. Their steps stay with it, so later requests keep following them. */
-  skills?: ChatInvokedSkill[]
+  /** The recipes that the owner invoked with this message. They stay with it, so later requests keep following them. */
+  invoked?: ChatInvokedRecipe[]
+  /**
+   * The recipes that the owner invoked with this message, in the field that messages stored before `invoked` keep.
+   * `invocationsOf` reads both. New messages store `invoked`.
+   */
+  skills?: ChatInvokedRecipe[]
   /**
    * Set on a stored notice: text for the conversation that the owner did not write, for example a finished background task.
    * Requests mark it as a notice, so the model never reads it as owner speech.
@@ -250,13 +255,15 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
 }
 
 /**
- * One skill that the owner invoked with a message. The model reads `instructions`. The chat shows the skill on the message.
- * - `steps`: the skill gave its steps to the conversation.
- * - `background`: the skill runs the message as a task in its own session.
- * - `decision`: the skill asks the model a question, and the answer picks what follows.
+ * One recipe that the owner invoked with a message, with one of its code words. The model reads `instructions`, and the
+ * chat shows the recipe on the message.
+ * - `steps`: the recipe gave its manual to the conversation. `reference` is what the host read from the code of its cards.
+ * - `background`: the recipe runs the message as a task in its own session.
+ * - `decision`: the recipe asks the model a question, and the answer picks what follows.
  */
-export type ChatInvokedSkill
-  = | { kind: 'steps' | 'background', name: string, instructions: string }
+export type ChatInvokedRecipe
+  = | { kind: 'steps', name: string, instructions: string, reference?: string }
+    | { kind: 'background', name: string, instructions: string }
     | { kind: 'decision', name: string, instructions: string, question: DecisionQuestion }
 
 export interface ChatStreamEventContext {

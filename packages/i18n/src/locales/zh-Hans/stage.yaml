@@ -338,6 +338,8 @@ chat:
     disabled: 这个配方已经关闭。
     unknown: 没有叫这个名字的配方。
     refused: 配方没能开始。
+  command-menu:
+    label: 配方
   invoked-skill:
     steps: '用了配方 {name}'
     background: '已交给配方 {name}'

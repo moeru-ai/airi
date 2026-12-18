@@ -1321,7 +1321,7 @@ pages:
           instructions: 怎么做
           keywords:
             label: 暗号
-            description: 消息中出现暗号时，角色会使用此配方。
+            description: 在消息开头输入 / 和暗号即可开启此配方。
           submit: 添加
         decision:
           question: 问题
@@ -1342,8 +1342,8 @@ pages:
             recipe: 接着用另一个配方
           hint_text: 要记住的话
           target_recipe: 配方
-          keywords: 消息里说出暗号，角色才会做这道判断。
-          note: 匹配到暗号后，角色根据整段对话选定一个答案，再执行对应的操作。
+          keywords: 在消息开头输入 / 和暗号即可开启此配方。
+          note: 判断时，角色根据整段对话选定一个答案，再执行对应的操作。
           'yes': 是
           'no': 否
         entry:
@@ -1407,10 +1407,10 @@ pages:
         types:
           instructions:
             title: 指令
-            description: 一套做事的步骤。角色觉得合适就会用，说出暗号也行。
+            description: 一组执行步骤。适用时角色会自动使用，也可在消息开头输入 / 和暗号开启。
           decision:
             title: 判断
-            description: 对上暗号后，角色先答一道题再回复。不同答案，做不同的事。
+            description: 回复前要回答的一个问题，每个答案对应一项操作。适用时角色会自动使用，也可在消息开头输入 / 和暗号开启。
         styles:
           instructions: 指令
           decision: 判断

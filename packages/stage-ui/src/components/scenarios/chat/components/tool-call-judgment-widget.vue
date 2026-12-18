@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 
 import HitPill from './hit-pill.vue'
 
-import { SKILL_ICONS } from '../../../../tools/icons'
+import { RECIPE_ICONS } from '../../../../tools/icons'
 
 /** The answer of a judgment and what follows it, for example another recipe. A call that went wrong shows why. */
 const props = defineProps<{
@@ -23,7 +23,7 @@ const follow = computed(() => {
   const value = props.outcome.follow
   switch (value.kind) {
     case 'recipe':
-      return { icon: value.mode === 'decision' ? SKILL_ICONS.decision : SKILL_ICONS.instructions, text: t(`${KEY}.recipe-${value.mode}`, { name: value.name }) }
+      return { icon: value.mode === 'decision' ? RECIPE_ICONS.decision : RECIPE_ICONS.instructions, text: t(`${KEY}.recipe-${value.mode}`, { name: value.name }) }
     case 'hint':
       return { text: t(`${KEY}.hint`, { text: value.text }) }
     default:

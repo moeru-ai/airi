@@ -5,9 +5,9 @@ import type { InferOutput } from 'valibot'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { commandWordOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
-import { isEqual } from 'es-toolkit'
+import { isEqual, uniq } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -34,15 +34,33 @@ const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISS
 const PROPOSE_RECIPE_DESCRIPTION = [
   'Save a recipe that you can use again. It holds steps, and it can bring cards that show things in the chat and take presses.',
   'Propose a recipe when the owner asks for one, and also when the owner wants an ability that you do not have yet. The owner does not have to say "recipe". A single answer that needs no new ability needs no recipe.',
-  'A rule for later, such as "when I say X, do Y", is a recipe with keywords. Propose it instead of saving it to memory, which holds facts about the owner.',
+  'A request can be a few words, such as "I want to play gomoku", or a long text, such as rules or a prompt written for another assistant. Either way, the recipe is yours: every requirement of the request goes into it, in the shape that "The manual" and "Cards" describe, and a long text never goes into the manual as it is. Leave out what works only in another app, such as its file paths, its shell commands, and the names of its tools. A calculation that it gives to a script can run in the code of a card.',
+  'A rule for later, such as "when I say X, do Y", is a recipe whose description names X, so you use it when the owner says X. Propose it instead of saving it to memory, which holds facts about the owner.',
   'The call shows the recipe on an approval card, where the owner approves it, asks for changes, or says no. So propose instead of asking whether to make one. Ask first only when the goal is unclear.',
-  'Use style "instructions" for steps you follow when they fit. Use style "decision" for a question that you judge after a keyword matches, before you reply. You always pick one of its answers, and each answer leads to an action.',
+  'Use style "instructions" for a manual that you follow when it fits. Use style "decision" for a question that you judge before you reply, when its description fits or the owner starts it with a code word. You always pick one of its answers, and each answer leads to an action.',
   `When the owner wants you to decide what each run does, use these instructions: "${MODEL_DECIDES_STEPS}"`,
   'Set background for a task that runs on its own and reports a result later, such as research. Leave it false for steps you follow in the conversation, such as a way of answering.',
   '',
+  '## The manual',
+  '',
+  '`instructions` is the manual of the recipe. The owner reads it on the recipes page, and you read it when you use the recipe, in a chat that never saw this one. You never read the module then. The host adds what it reads from the code of the cards: their example data, their actions, the tools of the module, and whether the cards keep a storage. So the manual says what things mean and what you do, in plain sentences that the owner understands at a glance.',
+  '- Write it in the language of the owner. Group it by when each part applies, for example how it starts, what you do, what you avoid, and how it ends. Use short lines and lists, not one long paragraph.',
+  '- Put in every choice of the owner from this chat: names, levels, amounts, the time zone, the tone.',
+  '- Each rule, condition, number, example, exception, and check that changes what you do goes in. Leave out what any model knows, such as the common rules of chess, and what the card shows the owner.',
+  '- A mode says how it starts, how it ends, and that it holds in every reply until then.',
+  '- A recipe with cards says:',
+  '  - When to show each card, and what each field of its `data` means and where its value comes from.',
+  '  - Which words of the owner map to which action. You change a card only with builtIn_cardEvent, so never say that you changed it without the call.',
+  '  - For each ask of a card: what you decide, and in what voice. The card gives the format of the answer.',
+  '  - For each report: what it means, and how you answer the owner.',
+  '  - What the storage keeps across chats, and which tool reads it.',
+  '  - How the activity ends, and what comes after it.',
+  '- When a change of the code changes what the manual says, change the manual in the same call.',
+  '',
   '## Cards',
   '',
-  'A recipe needs cards when the owner adds, checks, moves, or picks things, or looks at a state that changes. Without a card, the owner reads the state as text and types each action. Give such a recipe its module and its cards in the same call.',
+  'A recipe needs cards when the owner adds, checks, moves, or picks things, or looks at a state that changes, for example a checklist, a log, a timer, a quiz, a guide that the owner steps through, a calculator, or a game. Without a card, the owner reads the state as text and types each action. Give such a recipe its module and its cards in the same call, and keep in the manual what you do around them.',
+  'Give the cards what the use needs: a timer for a time, a reminder, or a routine. A storage for what lasts across chats, such as a history, a streak, or progress. An ask for your turn or your judgment. A report for each end or result. Actions, so the owner can work the card in words.',
   'When the owner wants something to use in the chat, a recipe card is the way. Never give the owner code to save and run somewhere else.',
   'Only a card of a recipe takes presses, drags, and pinches in the chat and keeps a state. A reply card shows one snapshot, and an image tool and the artistry widgets only show a picture, so they cannot do this.',
   '',
@@ -159,11 +177,11 @@ const moduleEditSchema = strictObject({
 const proposeRecipeParameters = strictObject({
   recipe: nullable(pipe(string(), maxLength(80), description(`To change a recipe that ${READ_RECIPE_TOOL_NAME} reads, its name. A null field then keeps its value. Null for a new recipe.`))),
   moduleEdits: nullable(pipe(array(moduleEditSchema), description('With recipe: edits of its code, in order. Null for none.'))),
-  name: pipe(string(), minLength(1), maxLength(80), description('A short name for the recipe.')),
-  description: pipe(string(), maxLength(400), description('When the recipe fits.')),
-  style: pipe(picklist(['instructions', 'decision']), description('instructions: steps to follow. decision: one question answered after a keyword matches, before a reply.')),
-  instructions: nullable(pipe(string(), maxLength(4000), description('For instructions: what to do, step by step. Null for decision.'))),
-  keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Words in a message that point to this recipe. A decision needs at least one. Null when none.'))),
+  name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner.')),
+  description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it. You read it every turn to decide whether to use the recipe, so name the activity, not only its topic.')),
+  style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
+  instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision.'))),
+  keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: commands that start the recipe. The owner types one at the start of a message, and the composer completes it. Each one is `/` and a short word in the language of the owner, with letters, numbers, `-`, or `_`, for example `/gomoku`. Give one for each different purpose of the recipe, for example `/workout` and `/lose-weight` for one fitness card. Never add another one for the same purpose, such as `/play-gomoku` next to `/gomoku`, a synonym, or a translation. Null when none.'))),
   question: nullable(pipe(string(), maxLength(400), description('For decision: the question about the latest message. Null for instructions.'))),
   answerType: nullable(pipe(picklist(['noul', 'choice']), description('For decision: noul is yes or no with exactly two answers, yes first. choice picks one answer. Null for instructions.'))),
   answers: nullable(pipe(array(answerSchema), description('For decision: the possible answers and their actions. Null for instructions.'))),
@@ -185,7 +203,7 @@ function toAction(answer: { action: 'reply' | 'stay-quiet' | 'hint', hint: strin
  * Returns an error text when a style misses what it needs, so the model can fix its call.
  */
 function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
-  const keywords = input.keywords?.map(word => word.trim()).filter(Boolean) ?? []
+  const keywords = uniq(input.keywords?.map(commandWordOf).filter(Boolean) ?? [])
   if (input.style === 'decision')
     return decisionRecipeFromInput(input, keywords)
   const instructions = input.instructions?.trim() ?? ''
@@ -222,8 +240,6 @@ function cardsFromInput(input: InferOutput<typeof proposeRecipeParameters>): Rec
 function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, keywords: string[]): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
   const answers = input.answers ?? []
   const type = input.answerType ?? 'noul'
-  if (!keywords.length)
-    return 'A decision runs only after a keyword matches, so it needs keywords.'
   if (!input.question?.trim() || answers.length < 2)
     return 'A decision recipe needs a question and at least two answers.'
   if (type === 'noul' && answers.length !== 2)

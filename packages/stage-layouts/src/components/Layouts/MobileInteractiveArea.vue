@@ -6,7 +6,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useCommandMenu, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -99,6 +99,14 @@ const authStore = useAuthStore()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(messageInput)
+const messageInputField = useTemplateRef<{ $el?: HTMLElement }>('message-input')
+
+/** A tap on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
+function pickCommand(index: number) {
+  pickCommandRow(index)
+  messageInputField.value?.$el?.focus?.()
+}
 const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useChatInterruption({
   sessionId: activeSessionId,
   generating: isActiveSessionSending,
@@ -604,31 +612,36 @@ onUnmounted(() => {
           <div :class="['flex items-end']">
             <!-- The recording status and the walkie-talkie bar cover the text here. The microphone stays beside it. -->
             <div ref="voiceSurface" :class="['relative min-w-0 flex flex-1 rounded-[1lh]']">
-              <BasicTextarea
-                v-model="messageInput"
-                autocomplete="off"
-                autocapitalize="off"
-                autocorrect="off"
-                :spellcheck="false"
-                :placeholder="t('stage.message')"
-                :class="[
-                  'font-cute',
-                  'max-h-[10lh] min-h-[calc(1lh+4px+4px)] min-w-0 flex-1 resize-none overflow-y-scroll scrollbar-none',
-                  // The 2px margins center one line of text against the 36px microphone in the bubble.
-                  'my-0.5 border-2 border-solid border-transparent bg-transparent py-0.5 pl-4 pr-1 outline-none',
-                  'text-neutral-500 dark:text-neutral-100',
-                  'transition-colors duration-250 ease-in-out hover:text-neutral-600 dark:hover:text-neutral-200',
-                  'placeholder:text-[14px] placeholder:vertical-middle placeholder:leading-6 placeholder:text-neutral-400',
-                  'placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out placeholder:hover:text-neutral-500 dark:placeholder:text-neutral-500 dark:placeholder:hover:text-neutral-400',
-                  themeColorsHueDynamic ? 'transition-colors-none placeholder:transition-colors-none' : undefined,
-                  voiceCovering && 'invisible',
-                ]"
-                default-height="1lh"
-                @submit="handleSubmit"
-                @paste-file="addFiles"
-                @compositionstart="isComposing = true"
-                @compositionend="isComposing = false"
-              />
+              <ChatCommandMenu :open="commandMenuOpen" :items="commandMenuItems" :active="commandMenuActive" @pick="pickCommand" @hover="index => commandMenuActive = index">
+                <BasicTextarea
+                  ref="message-input"
+                  v-model="messageInput"
+                  :submit-on-enter="!commandMenuOpen"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  :spellcheck="false"
+                  :placeholder="t('stage.message')"
+                  :class="[
+                    'font-cute',
+                    'max-h-[10lh] min-h-[calc(1lh+4px+4px)] min-w-0 flex-1 resize-none overflow-y-scroll scrollbar-none',
+                    // The 2px margins center one line of text against the 36px microphone in the bubble.
+                    'my-0.5 border-2 border-solid border-transparent bg-transparent py-0.5 pl-4 pr-1 outline-none',
+                    'text-neutral-500 dark:text-neutral-100',
+                    'transition-colors duration-250 ease-in-out hover:text-neutral-600 dark:hover:text-neutral-200',
+                    'placeholder:text-[14px] placeholder:vertical-middle placeholder:leading-6 placeholder:text-neutral-400',
+                    'placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out placeholder:hover:text-neutral-500 dark:placeholder:text-neutral-500 dark:placeholder:hover:text-neutral-400',
+                    themeColorsHueDynamic ? 'transition-colors-none placeholder:transition-colors-none' : undefined,
+                    voiceCovering && 'invisible',
+                  ]"
+                  default-height="1lh"
+                  @keydown="commandMenuKeydown"
+                  @submit="handleSubmit"
+                  @paste-file="addFiles"
+                  @compositionstart="isComposing = true"
+                  @compositionend="isComposing = false"
+                />
+              </ChatCommandMenu>
             </div>
             <!-- A call listens already, so the microphone becomes the mute button of the call. -->
             <BasicButton

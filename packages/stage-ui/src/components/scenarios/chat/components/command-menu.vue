@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import type { CommandMenuRow } from '../composables/use-command-menu'
+
+import { AnimatedContent, menuItemClasses } from '@proj-airi/ui'
+import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
+import { ref, useId, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import { RECIPE_ICONS } from '../../../../tools/icons'
+
+/**
+ * The `/` menu above a chat composer. The slot is the composer field, which keeps the focus: the menu is a list that
+ * the keys of the field move through (see `useCommandMenu`), and a press on a row picks it without taking the focus.
+ * It opens above the field, with the surface and the motion of the other composer menus.
+ */
+const props = defineProps<{
+  open: boolean
+  items: readonly CommandMenuRow[]
+  /** The row that Enter picks. */
+  active: number
+}>()
+
+const emit = defineEmits<{
+  pick: [index: number]
+  hover: [index: number]
+}>()
+
+defineSlots<{
+  /** The composer field that the menu opens above. */
+  default: () => unknown
+}>()
+
+/** The rows that the menu shows at once. A longer list scrolls. */
+const VISIBLE_ROWS = 8
+
+const { t } = useI18n()
+const listId = useId()
+const list = useTemplateRef<HTMLElement>('list')
+/** The row under the pointer. It is in view already, so a move to it scrolls nothing. */
+let hovered: number | undefined
+/** The height of the first `VISIBLE_ROWS` rows in pixels, measured from the rows, or `undefined` while the list is shorter. */
+const rowsHeight = ref<number>()
+
+// Measure after each render and before the paint, so the menu never shows a frame at its full length.
+watch(() => props.items, () => {
+  const rows = list.value?.children
+  if (!rows || rows.length <= VISIBLE_ROWS) {
+    rowsHeight.value = undefined
+    return
+  }
+  const first = rows[0] as HTMLElement
+  const last = rows[VISIBLE_ROWS - 1] as HTMLElement
+  rowsHeight.value = last.offsetTop + last.offsetHeight - first.offsetTop
+}, { flush: 'post' })
+
+// Arrow keys move the active row, so keep it in view.
+watch(() => props.active, (index) => {
+  if (index !== hovered)
+    list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
+
+function hover(index: number) {
+  hovered = index
+  emit('hover', index)
+}
+</script>
+
+<template>
+  <PopoverRoot :open="props.open">
+    <PopoverAnchor as-child>
+      <slot />
+    </PopoverAnchor>
+    <PopoverPortal>
+      <!-- The field keeps the focus, and the draft decides when the menu closes, so the popover takes no focus and ignores outside presses. -->
+      <PopoverContent
+        side="top"
+        align="start"
+        :side-offset="6"
+        :collision-padding="8"
+        :class="[
+          'z-[10000] w-[min(22rem,calc(100vw-1rem))] rounded-xl border p-1 shadow-lg outline-none backdrop-blur-md',
+          'border-neutral-100/80 bg-neutral-100/80 text-neutral-700',
+          'dark:border-neutral-800/60 dark:bg-neutral-800/80 dark:text-neutral-100',
+        ]"
+        @open-auto-focus.prevent
+        @close-auto-focus.prevent
+        @interact-outside.prevent
+        @escape-key-down.prevent
+      >
+        <AnimatedContent>
+          <!-- The list scrolls past `VISIBLE_ROWS`, and never grows past the room above the field. The 0.5rem is the padding of the popover. -->
+          <div
+            :id="listId"
+            ref="list"
+            role="listbox"
+            :aria-label="t('stage.chat.command-menu.label')"
+            :class="['flex flex-col overflow-y-auto']"
+            :style="{ maxHeight: 'calc(var(--reka-popover-content-available-height) - 0.5rem)', height: rowsHeight === undefined ? undefined : `${rowsHeight}px` }"
+          >
+            <div
+              v-for="(row, index) in props.items"
+              :id="`${listId}-${index}`"
+              :key="`${row.recipe.id}:${row.word}`"
+              role="option"
+              :aria-selected="index === props.active"
+              :data-highlighted="index === props.active ? '' : undefined"
+              :class="menuItemClasses"
+              @pointerdown.prevent
+              @pointermove="hover(index)"
+              @click="emit('pick', index)"
+            >
+              <span :class="[RECIPE_ICONS[row.recipe.decision ? 'decision' : 'instructions'], 'size-4.5 shrink-0', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+              <span :class="['min-w-0 flex flex-col', 'gap-1']">
+                <span :class="['truncate font-medium']">/{{ row.word }}</span>
+                <span :class="['truncate', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ row.recipe.name }}</span>
+              </span>
+            </div>
+          </div>
+        </AnimatedContent>
+      </PopoverContent>
+    </PopoverPortal>
+  </PopoverRoot>
+</template>

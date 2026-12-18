@@ -13,7 +13,7 @@ import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, useCommandMenu, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -249,6 +249,13 @@ const {
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(messageInput)
+
+/** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
+function pickCommand(index: number) {
+  pickCommandRow(index)
+  messageInputField.value?.$el?.focus?.()
+}
 const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
@@ -307,6 +314,9 @@ function handleManualAttach() {
 }
 
 function handleMessageInputKeydown(event: KeyboardEvent) {
+  // The open `/` menu takes its keys first, so Enter picks a row instead of sending.
+  if (commandMenuKeydown(event))
+    return
   if (isComposing.value || event.key !== 'Enter')
     return
 
@@ -692,28 +702,30 @@ defineExpose({
             :target="replyTarget"
             @cancel="handleCancelReply"
           />
-          <BasicTextarea
-            ref="message-input"
-            v-model="messageInput"
-            :submit-on-enter="false"
-            :readonly="voiceActive"
-            :placeholder="t('stage.message')"
-            :class="[
-              'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
-              'max-h-[10lh]',
-              // The minimum is the whole height of one line, so the height follows it when the surface changes.
-              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
-              'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
-              'transition-colors duration-200 ease-out motion-reduce:transition-none',
-              // The placeholder shows after a sent text has left the field, so the two never cover each other.
-              'placeholder:transition-opacity placeholder:duration-200 placeholder:ease-linear',
-              sendFlight.flying.value ? 'placeholder:opacity-0' : '',
-            ]"
-            @compositionstart="isComposing = true"
-            @compositionend="isComposing = false"
-            @keydown="handleMessageInputKeydown"
-            @paste-file="handleFilePaste"
-          />
+          <ChatCommandMenu :open="commandMenuOpen" :items="commandMenuItems" :active="commandMenuActive" @pick="pickCommand" @hover="index => commandMenuActive = index">
+            <BasicTextarea
+              ref="message-input"
+              v-model="messageInput"
+              :submit-on-enter="false"
+              :readonly="voiceActive"
+              :placeholder="t('stage.message')"
+              :class="[
+                'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
+                'max-h-[10lh]',
+                // The minimum is the whole height of one line, so the height follows it when the surface changes.
+                solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
+                'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
+                'transition-colors duration-200 ease-out motion-reduce:transition-none',
+                // The placeholder shows after a sent text has left the field, so the two never cover each other.
+                'placeholder:transition-opacity placeholder:duration-200 placeholder:ease-linear',
+                sendFlight.flying.value ? 'placeholder:opacity-0' : '',
+              ]"
+              @compositionstart="isComposing = true"
+              @compositionend="isComposing = false"
+              @keydown="handleMessageInputKeydown"
+              @paste-file="handleFilePaste"
+            />
+          </ChatCommandMenu>
         </div>
         <div data-testid="chat-composer-actions" :class="['flex shrink-0 items-center gap-1 pt-1']">
           <ContextInspector />

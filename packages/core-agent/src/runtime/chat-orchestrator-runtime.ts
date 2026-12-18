@@ -5,7 +5,7 @@ import type { AgentContextPort } from '../contracts/context-port'
 import type { AgentLLMPort } from '../contracts/llm-port'
 import type { AgentForegroundStreamPort } from '../contracts/stream-port'
 import type { AssistantTurn, Conversation, Turn } from '../messages/types'
-import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
+import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedRecipe, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
 
 import { createQueue } from '@proj-airi/stream-kit'
@@ -15,6 +15,7 @@ import { formatTimePrefix } from '../messages/datetime-prefix'
 import { renderConversationPreview } from '../messages/preview'
 import { createChatHooks } from './agent-hooks'
 import { useLlmmarkerParser } from './llm-marker-parser'
+import { invocationsOf } from './recipe'
 import { categorizeResponse, createStreamingCategorizer } from './response-categoriser'
 
 const REASONING_UI_FLUSH_CHUNK_SIZE = 24
@@ -198,8 +199,8 @@ export interface ChatOrchestratorSendOptions {
   background?: boolean
   /** The send answers an external scene, for example a Discord channel. Its reply returns as text and never speaks on the host. */
   scene?: boolean
-  /** Skills that the owner invoked with this message. They are stored with it. */
-  skills?: readonly ChatInvokedSkill[]
+  /** The recipes that the owner invoked with this message. They are stored with it. */
+  invoked?: readonly ChatInvokedRecipe[]
   /**
    * The text is a notice for the conversation, not owner speech, for example a finished background task.
    * It is stored as a user message marked as a notice, so no request reads it as owner speech.
@@ -703,11 +704,12 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const noticeTurn = notice ? turns.find(turn => turn.type === 'user') : undefined
       if (notice && noticeTurn?.type === 'user')
         noticeTurn.notice = { ...notice }
-      // An invoked skill joins its message as the owner's own instruction, like a slash command.
-      if (message.role === 'user' && message.skills?.length) {
+      // An invocation joins its message as the owner's own instruction.
+      const invoked = message.role === 'user' ? invocationsOf(message) : []
+      if (invoked.length) {
         const userTurn = turns.find(turn => turn.type === 'user')
         if (userTurn?.type === 'user')
-          userTurn.content.push(...message.skills.map(skill => ({ type: 'text' as const, text: `\n\n[The owner used the recipe "${skill.name}". Follow its steps in this reply and in later replies while they fit.]\n${skill.instructions}` })))
+          userTurn.content.push(...invoked.map(entry => ({ type: 'text' as const, text: `\n\n[The owner used the recipe "${entry.name}". Follow its steps in this reply and in later replies while they fit.]\n${[entry.instructions, 'reference' in entry ? entry.reference : undefined].filter(Boolean).join('\n\n')}` })))
       }
       return turns
     })
@@ -974,7 +976,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         id: roundId,
         ...(replyToMessageId ? { replyToMessageId } : {}),
         ...(options.toolReferences?.length ? { tools: options.toolReferences } : {}),
-        ...(options.skills?.length ? { skills: options.skills.map(skill => ({ ...skill })) } : {}),
+        ...(options.invoked?.length ? { invoked: options.invoked.map(entry => ({ ...entry })) } : {}),
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
         ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),

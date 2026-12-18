@@ -80,7 +80,7 @@ describe('judgment tool', () => {
 
   it('names what a call got wrong, so the character can fix it', async () => {
     expect((await judge({ name: 'Annoyed', answer: 'maybe' })).result).toEqual({ status: 'invalid', reason: 'The answer must be one of: yes, no.' })
-    expect((await judge({ name: 'Unknown', answer: 'yes' })).result.reason).toContain('No invoked decision recipe has that name.')
+    expect((await judge({ name: 'Unknown', answer: 'yes' })).result.reason).toContain('No decision recipe has that name.')
     expect((await judge({ name: 'Annoyed' })).result.reason).toContain('→ at answer')
   })
 })
