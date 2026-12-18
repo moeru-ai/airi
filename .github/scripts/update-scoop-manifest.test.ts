@@ -2,7 +2,7 @@ import type { GitHubRelease, LatestYml, ScoopManifest } from './update-scoop-man
 
 import { describe, expect, it } from 'vitest'
 
-import { buildManifestUpdate, parseLatestYml, selectReleaseAssets } from './update-scoop-manifest'
+import { buildManifestUpdate, parseLatestYml, parseRelease, selectReleaseAssets } from './update-scoop-manifest'
 
 const SHA256 = 'b9a035db12d2469774cb0e8d4cad6f916cce47e0731981a260a84a0812750714'
 const OLD_SHA256 = '42a3b620322bcc30d6a5af7920e9bec734d4835d7dc7183321dacc5948c8dde6'
@@ -173,5 +173,23 @@ describe('parseLatestYml', () => {
       sha2: SHA256,
       sha512: 'abc==',
     })
+  })
+})
+
+describe('parseRelease', () => {
+  it('accepts a release with its assets', () => {
+    const release = parseRelease(makeRelease())
+
+    expect(release.tag_name).toBe('v0.15.4')
+    expect(release.assets).toHaveLength(2)
+  })
+
+  it('rejects a release without assets', () => {
+    expect(() => parseRelease({
+      tag_name: 'v0.15.4',
+      draft: false,
+      prerelease: false,
+      html_url: 'https://github.com/moeru-ai/airi/releases/tag/v0.15.4',
+    })).toThrow()
   })
 })
