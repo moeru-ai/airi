@@ -261,9 +261,9 @@ it('publishes a requested level only while microphone input holds the microphone
 //
 // We fixed this by pausing listening and calls on HTTP 402, discarding pending
 // automatic submissions, and showing one notice until the user resumes.
-function createMockTranscriber(text: string): StreamingTranscriber {
+function createMockTranscriber(text: string, gate?: Promise<void>): StreamingTranscriber {
   return {
-    transcribe: ({ audio }) => new ReadableStream({
+    transcribe: ({ audio, signal }) => new ReadableStream({
       async start(controller) {
         const reader = audio.getReader()
         let sentUpdate = false
@@ -281,6 +281,10 @@ function createMockTranscriber(text: string): StreamingTranscriber {
             if (done)
               break
           }
+          if (gate)
+            await gate
+          if (signal.aborted)
+            return
           controller.enqueue({ type: 'complete', revision: 1 })
           controller.close()
         }
@@ -885,4 +889,82 @@ it('rotates automaticSessionId for later turns even when an earlier HTTP 402 did
   expect(voice.callActive).toBe(true)
   expect(voice.paymentPaused).toBe(false)
   voice.endCall()
+})
+
+it('cancels pre-submission finalizing push-to-talk auto-sends on HTTP 402 while keeping manual dictation intact (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.inputMode = 'push-to-talk'
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+
+  const autoPending = Promise.withResolvers<void>()
+  const manualPending = Promise.withResolvers<void>()
+  vi.spyOn(hearing, 'createTranscriber')
+    .mockImplementationOnce(() => createMockTranscriber('First auto line'))
+    .mockImplementationOnce(() => createMockTranscriber('Old pre-submission auto line', autoPending.promise))
+    .mockImplementationOnce(() => createMockTranscriber('Resumed auto line'))
+    .mockImplementationOnce(() => createMockTranscriber('Manual draft dictation', manualPending.promise))
+
+  const chat = useChatStore(pinia)
+  const submittedTexts: string[] = []
+  vi.spyOn(chat, 'submit').mockImplementation(async (payload) => {
+    submittedTexts.push(payload.text)
+    return { sessionId: payload.sessionId, messageId: payload.messageId }
+  })
+
+  // Turn 1 commits and awaits generation while attempt2 is released and still transcribing before acceptSpeech().
+  const attempt1 = voice.beginManual('alice')!
+  await expect.poll(() => attempt1.input?.transcript.raw.text).toBe('First auto line')
+  await attempt1.end()
+
+  const attempt2 = voice.beginManual('alice')!
+  await expect.poll(() => attempt2.input?.transcript.raw.text).toBe('Old pre-submission auto line')
+  const attempt2Done = attempt2.end()
+  await expect.poll(() => attempt2.state.phase).toBe('finalizing')
+  expect(voice.controller.activeInput).toBeUndefined()
+
+  getSpeechBusContext().emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt1.id })
+
+  expect(voice.paymentPaused).toBe(true)
+  expect((await attempt2Done).status).toBe('cancelled')
+
+  // Resuming and resolving the old transcriber never submits attempt2 under the new epoch.
+  const attempt3 = voice.beginManual('alice')!
+  await expect.poll(() => attempt3.input?.transcript.raw.text).toBe('Resumed auto line')
+  autoPending.resolve()
+  await attempt3.end()
+  expect(submittedTexts).toEqual(['First auto line', 'Resumed auto line'])
+
+  // A manual-only dictation (autoSendEnabled = false) finalizing when a prior auto turn hits 402 stays intact.
+  hearing.autoSendEnabled = false
+  const manualAttempt = voice.beginManual('alice')!
+  await expect.poll(() => manualAttempt.input?.transcript.raw.text).toBe('Manual draft dictation')
+  const manualDone = manualAttempt.end()
+  await expect.poll(() => manualAttempt.state.phase).toBe('finalizing')
+
+  getSpeechBusContext().emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt3.id })
+
+  manualPending.resolve()
+  expect((await manualDone).status).toBe('drafted')
+  expect(voice.drafts.map(draft => draft.text)).toEqual(['Manual draft dictation'])
 })
