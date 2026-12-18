@@ -11,8 +11,8 @@ export const syncedRoles = {
   /** The context mounts a Stage, so it plays chat replies and registers the chat hooks that speak them. */
   speechPlayer: 'speech-player',
   /**
-   * The context runs the timers of the recipe cards. Only one context holds it at a time, so the writes and the stops of
-   * the timers reach the one index that arms them.
+   * The context runs the recipe cards and their timers. Only one context holds it at a time, so the events of the cards,
+   * the answers of the owner, and the writes of the timers reach the one runtime and the one index.
    */
   cardTimers: 'card-timers',
 } as const

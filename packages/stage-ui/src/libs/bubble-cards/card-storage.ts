@@ -1,4 +1,4 @@
-import type { CardEffects, CardScript } from './script'
+import type { CardScript } from './script'
 
 /** A stored value with the version of the module that wrote it. */
 export interface StoredRecipeValue {
@@ -26,17 +26,4 @@ export function storedFor(script: CardScript, record: StoredRecipeValue | undefi
     return null
   const migrated = script.migrate(record.value, record.version)
   return 'value' in migrated ? migrated.value : null
-}
-
-/**
- * The storage that the reads after an event see: the value of its `store` for a module that declares a storage, or
- * else the value before. The host keeps a `store` only for such a module, so a list of actions and a check read what
- * the next event reads.
- *
- * @example
- * storedAfter(script, { store: { value: { days: 4 } } }, { days: 3 })
- * // => { days: 4 } for a module that declares a storage, and { days: 3 } for one without
- */
-export function storedAfter(script: CardScript, effects: CardEffects | undefined, before: unknown): unknown {
-  return effects?.store && script.storage() ? effects.store.value : before
 }

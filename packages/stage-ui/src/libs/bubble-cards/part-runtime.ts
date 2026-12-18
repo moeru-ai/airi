@@ -6,7 +6,6 @@ import { addMilliseconds } from 'date-fns'
 import { millisecondsInMinute } from 'date-fns/constants'
 import { nanoid } from 'nanoid'
 
-import { storedAfter } from './card-storage'
 import { WAKE_MIN_MS } from './script'
 
 /**
@@ -376,7 +375,7 @@ export class CardPartRuntime {
     const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: this.take(allows, 'fetch') } : undefined
     // The model reads the actions of the part as the event leaves it, where it acts next. They are read before the
     // writes, because a recipe that turns off meanwhile frees its module.
-    const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, storedAfter(loaded.script, effects, stored)) : undefined
+    const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
 
     if (effects.end) {
       change.ended = true

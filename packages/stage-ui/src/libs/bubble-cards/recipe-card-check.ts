@@ -6,7 +6,6 @@ import { errorMessageFrom } from '@moeru/std'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
 import { readCardNode } from './card-node'
-import { storedAfter } from './card-storage'
 
 /** A card whose events wake each other runs at most this many different events in a check. */
 const MAX_CHECKED_EVENTS = 64
@@ -147,7 +146,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         // effect is one that `on` does not take, so the character presses it and nothing happens.
         if (action && !outcome.effects)
           proposalOnly.push(`Card "${card.name}": the action "${event.name}" with its example ${JSON.stringify(event.value ?? null)} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take this value, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
-        stored = storedAfter(script, outcome.effects, stored)
+        if (outcome.effects?.store)
+          stored = outcome.effects.store.value
         if (!action && phase === 'move')
           moved.set(event.name, outcome.effects?.update ? outcome.effects.update.state : state)
         // The runtime counts a timer as repeating by what the card does: a wake with `every`, or a wake that the event of

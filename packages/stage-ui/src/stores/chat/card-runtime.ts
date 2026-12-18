@@ -2,7 +2,7 @@ import type { SyncedPiniaCoordination } from 'pinia-plugin-synced'
 
 import type { Emotion } from '../../constants/emotions'
 import type { CardTimerEntry, CardTimerStall } from '../../database/repos/card-wakes.repo'
-import type { CardDispatchResult, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
+import type { CardDispatchOptions, CardDispatchResult, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { ChatSlicesPart } from '../../types/chat'
 import type { Recipe } from '../recipes'
@@ -106,18 +106,12 @@ function cardOfKind(recipes: readonly Recipe[], kind: string) {
   return undefined
 }
 
-const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 const inTimerOwner = { roles: [syncedRoles.cardTimers] }
 
-// NOTICE:
-// The plugin runs a role action in its caller when the caller holds the role and the leader does not. Then two windows
-// run their own parts. Timer writes still reach `card-timers`.
-// Source: `selectExecutor` in `pinia-plugin-synced`.
-// Removal condition: the plugin routes a role action to one holder.
 /**
- * Whether the context `self` runs the timers. Each context reads the same coordination, so one context runs them: the
- * leader when it holds the speech player role, else the first holder by id, else the leader. A synced action of the
- * role from a context without it reaches the same one. While a leader is elected, none runs them.
+ * Whether the context `self` runs the cards and the timers. Each context reads the same coordination, so one context
+ * runs them: the leader when it holds the speech player role, else the first holder by id, else the leader. So a Stage
+ * plays the lines of the cards when one runs. While a leader is elected, none runs them.
  */
 function ownsTimers({ leaderId, participants }: SyncedPiniaCoordination, self: string) {
   if (!leaderId)
@@ -137,8 +131,8 @@ function ownsTimers({ leaderId, participants }: SyncedPiniaCoordination, self: s
  * conversation that the character uses now. Only the script of the card, the owner, or a recipe that turns off or goes
  * stops a timer.
  *
- * The runtimes and the timers live in the context that runs the chat turns, the speech player, so each part runs once
- * and each timer fires once, also when two windows show the part. The parts that wait for the owner and the timers
+ * The runtimes and the timers live in the one context that holds `card-timers`, so each part runs once and each timer
+ * fires once, also when two windows show the part. The parts that wait for the owner and the timers
  * are shared state, so every window shows them.
  */
 export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
@@ -323,8 +317,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * message of the owner, a file to open, and a file to save. A drag passes the state that it draws now as `base`. An
    * event of the model works as a press of the owner, and its result gives the model the ask and the report of the card.
    */
-  async function dispatch(place: CardPlace, event: CardEvent, origin: 'hand' | 'model', base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
-    const result = await runtimeOf(place).runtime.dispatch(event, origin, { base })
+  async function dispatch(place: CardPlace, event: CardEvent, origin: 'hand' | 'model', options: Pick<CardDispatchOptions, 'base' | 'afterReply'> = {}): Promise<CardDispatchResult> {
+    const result = await runtimeOf(place).runtime.dispatch(event, origin, options)
     settle(place)
     return result
   }
@@ -723,12 +717,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       const message = messages.findLast(entry => entry.role === 'assistant' && entry.slices?.some(slice => slice.type === 'part' && slice.id === part.partId))
       if (!message?.id)
         continue
-      // The reply ended, so no model reads the results of these events. Their asks and reports go out from the host.
+      // The reply ended, so no model reads the results of these events. Their asks and reports go out from the host. The
+      // turn runs here, and the events go to the context of the cards.
       const place = { sessionId, messageId: message.id, partId: part.partId, kind: part.kind }
-      for (const event of part.events) {
-        await runtimeOf(place).runtime.dispatch(event, 'model', { afterReply: true })
-        settle(place)
-      }
+      for (const event of part.events)
+        await useCardRuntimeStore(pinia).dispatch(place, event, 'model', { afterReply: true })
     }
   }
 
@@ -753,6 +746,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   function releaseTimers() {
     clock.dispose()
     timersUserId = undefined
+    // The events of the cards go to the next context too, so a question that waits here could take no answer.
+    for (const { runtime } of runtimes.values())
+      runtime.dispose()
+    runtimes.clear()
     releaseTimerRole?.()
     releaseTimerRole = undefined
   }
@@ -779,11 +776,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   return { held, timers, dispatch, decide, stopTimer, keepPartTimers, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
-    // The runtimes and their calls live in the context of the chat turns, so each part runs once. The timers live in the
-    // context that holds `card-timers`, which one context holds at a time.
+    // The runtimes, their calls, and the timers live in the one context that holds `card-timers`, so each part runs once.
     actions: {
-      dispatch: inSpeechPlayer,
-      decide: inSpeechPlayer,
+      dispatch: inTimerOwner,
+      decide: inTimerOwner,
       stopTimer: inTimerOwner,
       keepPartTimers: inTimerOwner,
     },
