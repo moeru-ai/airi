@@ -35,6 +35,7 @@ import {
   createLive2DTouchReaction,
   disableLive2DSdkBreath,
   findLive2DTouchMotionGroup,
+  guardDestroyedMotionManager,
   isPointInLive2DMesh,
   live2DCanvasRectToParent,
   live2DFocusTargetFromModelPoint,
@@ -402,6 +403,7 @@ async function performModelLoad() {
     const internalModel = model.value.internalModel
     const coreModel = internalModel.coreModel
     const motionManager = internalModel.motionManager
+    guardDestroyedMotionManager(motionManager)
     disableLive2DSdkBreath(internalModel)
     coreModel.setParameterValueById('ParamMouthOpenY', mouthOpenSize.value)
 

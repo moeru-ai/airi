@@ -17,7 +17,11 @@ import { BackgroundKind } from '../stores/background'
 /** Maps a color into sRGB with the CSS Color 4 gamut mapping, so a wide-gamut color keeps its hue. */
 const toSrgb = toGamut('rgb', 'oklch')
 
-export function themeColorFromPropertyOf(colorFromClass: string, property: string): () => Promise<string> {
+/**
+ * Reads a CSS property of the first element that matches `colorFromClass`, waiting up to ten seconds for it to mount.
+ * Returns `undefined` when the page never mounts the element, for example a layout without the top widgets.
+ */
+export function themeColorFromPropertyOf(colorFromClass: string, property: string): () => Promise<string | undefined> {
   return async () => {
     const fetchUntilWidgetMounted = withRetry(() => {
       const widgets = document.querySelector(colorFromClass) as HTMLDivElement | undefined
@@ -27,8 +31,8 @@ export function themeColorFromPropertyOf(colorFromClass: string, property: strin
       return widgets
     }, { retry: 10, retryDelay: 1000 })
 
-    const widgets = await fetchUntilWidgetMounted()
-    return window.getComputedStyle(widgets).getPropertyValue(property)
+    const widgets = await fetchUntilWidgetMounted().catch(() => undefined)
+    return widgets ? window.getComputedStyle(widgets).getPropertyValue(property) : undefined
   }
 }
 
@@ -44,14 +48,15 @@ export function themeColorFromValue(value: string | { light: string, dark: strin
   }
 }
 
-export function useThemeColor(colorFrom: () => string | Promise<string>) {
+export function useThemeColor(colorFrom: () => string | undefined | Promise<string | undefined>) {
   async function updateThemeColor() {
     if (!('document' in globalThis) || globalThis.document == null)
       return
     if (!('window' in globalThis) || globalThis.window == null)
       return
 
-    const color = parse(await colorFrom())
+    const value = await colorFrom()
+    const color = value ? parse(value) : undefined
     if (!color)
       return
 

@@ -855,11 +855,22 @@ export const useAuthStore = defineStore('auth', () => {
     needsLogin.value = true
   }
 
+  /**
+   * Refreshes the balance in the background. A failed request keeps the last balance, the same for a lost network as
+   * for an error response, because most callers start it without waiting.
+   */
   const updateCredits = async () => {
     if (!isAuthenticated.value)
       return
     const version = sessionVersion.value
-    const res = await client.api.v1.flux.$get()
+    let res: Awaited<ReturnType<typeof client.api.v1.flux.$get>>
+    try {
+      res = await client.api.v1.flux.$get()
+    }
+    catch (error) {
+      console.warn('Balance refresh failed, keeping the last balance', errorMessageFrom(error))
+      return
+    }
     if (res.ok) {
       const data = await res.json()
       if (version === sessionVersion.value && isAuthenticated.value) {

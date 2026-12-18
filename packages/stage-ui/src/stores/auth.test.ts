@@ -212,6 +212,23 @@ describe('auth store sign-in requests', () => {
     expect(authStore.fallbackToFlux).toBe(true)
   })
 
+  it('keeps the last balance when the balance request cannot reach the server', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ flux: 5, capacitorPercent: 40, capacitorRechargesAt: null, fallbackToFlux: false })))
+    const authStore = useAuthStore()
+    authStore.$patch({ user, session })
+    await authStore.updateCredits()
+
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(authStore.updateCredits()).resolves.toBeUndefined()
+    expect(authStore.credits).toBe(5)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+  })
+
   it('does not persist state patches received from another window', async () => {
     const authStore = useAuthStore()
 

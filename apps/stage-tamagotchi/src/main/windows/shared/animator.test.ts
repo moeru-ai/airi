@@ -67,4 +67,16 @@ describe('window bounds animator', () => {
     expect(window.setPosition).not.toHaveBeenCalled()
     expect(window.setSize).not.toHaveBeenCalled()
   })
+
+  it('ignores non-finite target or current bounds without calling Electron setters', async () => {
+    const window = createWindow({ x: 10, y: 20, width: 300, height: 400 })
+    const animator = new Animator(window)
+
+    animator.windowBoundsAnimateTo({ x: Number.NaN, y: 200, width: 300, height: 400 }, { duration: 1 })
+    animator.windowBoundsAnimateTo({ x: 100, y: Number.POSITIVE_INFINITY, width: 300, height: 400 }, { duration: 1 })
+    await waitForAnimation()
+
+    expect(window.setPosition).not.toHaveBeenCalled()
+    expect(window.setSize).not.toHaveBeenCalled()
+  })
 })
