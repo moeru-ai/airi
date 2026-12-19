@@ -80,6 +80,7 @@ describe('migrated provider definitions', () => {
       'player2-speech',
       'kokoro-local',
       'google-gemini-audio-speech',
+      'google-gemini-transcription',
       'voicevox',
       'aivis-speech',
     ]
