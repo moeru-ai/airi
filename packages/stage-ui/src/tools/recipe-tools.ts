@@ -24,15 +24,45 @@ export function recipeToolPrefix(recipeId: string) {
   return `recipe_${recipeId.slice(recipeId.indexOf(':') + 1).slice(0, 8)}`
 }
 
+/** The longest tool name that the providers take. */
+export const TOOL_NAME_MAX = 64
+
+/**
+ * The name of a tool of a recipe: the prefix of the recipe and the name in `tools`, with each character that a provider
+ * refuses as `_`, cut to the length that providers take. Two names in `tools` can give one tool name, and the check of a
+ * recipe reports them.
+ *
+ * @example
+ * recipeToolName('recipe_V1StGXR8', 'read-a')
+ * // => 'recipe_V1StGXR8_read_a'
+ */
+export function recipeToolName(prefix: string, name: string) {
+  return `${prefix}_${name.replace(/\W/g, '_')}`.slice(0, TOOL_NAME_MAX)
+}
+
+/**
+ * A tool name that no tool before it took. The first tool keeps its name, and a later tool with the same name gets
+ * `_2`, `_3`, and on, in the order of the recipes and of their tools, so the chat keeps every tool.
+ */
+function freeToolName(name: string, taken: Set<string>) {
+  let free = name
+  for (let count = 2; taken.has(free); count++)
+    free = `${name.slice(0, TOOL_NAME_MAX - `_${count}`.length)}_${count}`
+  taken.add(free)
+  return free
+}
+
 /**
  * Creates the tools that the modules of usable recipes export in `tools`. Each tool computes in QuickJS, for example the
  * rules of a game, and returns JSON for the model. It reaches nothing outside the runtime.
  *
- * A tool is named `<recipeToolPrefix>_<name>`, so two recipes can each have a tool of the same name. A module that does
- * not load gives no tools. `run(input, stored)` also reads the storage of its recipe, and only reads it.
+ * A tool is named with `recipeToolName`, so two recipes can each have a tool of the same name. A module that does not
+ * load gives no tools. `run(input, stored)` also reads the storage of its recipe, and only reads it. The tools keep the
+ * module of the turn. A call runs only while `current` gives the recipe with that module.
  */
-export async function createRecipeTools(recipes: readonly Recipe[], stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<Tool[]> {
+export async function createRecipeTools(recipes: readonly Recipe[], current: (id: string) => Recipe | undefined, stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<Tool[]> {
   const tools: Tool[] = []
+  const taken = new Set<string>()
   for (const recipe of recipes.filter(recipe => recipe.module)) {
     let script: CardScript
     try {
@@ -46,17 +76,21 @@ export async function createRecipeTools(recipes: readonly Recipe[], stored: (rec
       const description = script.read(['tools', name, 'description'])
       const parameters = script.read(['tools', name, 'parameters'])
       tools.push(rawTool({
-        name: `${recipeToolPrefix(recipe.id)}_${name.replace(/\W/g, '_')}`.slice(0, 64),
+        name: freeToolName(recipeToolName(recipeToolPrefix(recipe.id), name), taken),
         description: `${typeof description === 'string' ? description : name} (A tool of the recipe "${recipe.name}".)`,
         parameters: typeof parameters === 'object' && parameters !== null ? parameters as JsonSchema : EMPTY_PARAMETERS,
         // The module wrote the schema. Strict function calling needs every property in `required`, which a schema of a
         // module often leaves out, and a schema that the provider refuses fails every request of the chat.
         strict: false,
         execute: async (input) => {
-          // The recipe can change its module between turns, so each call reads the module of now.
-          const current = await recipeScriptOf(recipe)
+          // The model read the schema of this module. A recipe that changed its module or left since runs nothing, so
+          // an old call never loads the old module in place of the new one.
+          const now = current(recipe.id)
+          if (!now || (now.module ?? '') !== (recipe.module ?? ''))
+            return JSON.stringify({ error: `The recipe "${recipe.name}" changed its code or turned off after this reply began, so the tool did not run. The tools of its new code come with the next message.` })
+          const script = await recipeScriptOf(now)
           // A tool reads the storage of its recipe, so the character can answer from a history that the cards keep.
-          const outcome = current.run(['tools', name, 'run'], input, await stored(recipe, current))
+          const outcome = script.run(['tools', name, 'run'], input, await stored(now, script))
           return JSON.stringify('error' in outcome ? { error: outcome.error } : { result: outcome.value ?? null })
         },
       }))

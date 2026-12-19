@@ -1,12 +1,14 @@
-import type { SyncCategory, SyncChangeSet, SyncChangesResponse, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
+import type { DocumentSyncCategory, SyncCategory, SyncChangeSet, SyncChangesResponse, SyncChat, SyncMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
+import type { Transaction } from './account-changes'
 import type { ChatService } from './chats'
 import type { createFieldSyncStore } from './field-sync'
 
 import { Buffer } from 'node:buffer'
 
 import { createConflictError } from '@proj-airi/backend-shared/http'
+import { documentChangeSetKeys, emptyDocumentChanges } from '@proj-airi/server-sdk-shared'
 import { and, eq, inArray } from 'drizzle-orm'
 
 import { accountSyncCursors } from '../../schemas/account-changes'
@@ -34,11 +36,31 @@ export interface ReadFeedOptions {
   categories?: readonly SyncCategory[]
 }
 
-/** A field-sync feature whose documents the feed returns. */
-export interface FeedDocumentSource {
-  category: SyncCategory
-  changeSetKey: 'characterCards' | 'characterMemories'
-  store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges'>
+/** The keys of `SyncChangeSet` that a source fills. Chats and messages have their own reads. */
+type FeedSourceKey = Exclude<keyof SyncChangeSet, 'chats' | 'messages'>
+type FeedSourceItem<K extends FeedSourceKey> = NonNullable<SyncChangeSet[K]>[number]
+
+/**
+ * A kind of data besides chats whose items the feed returns: a field-sync kind of documents, or the account files.
+ * Each item comes from the domain table, by the ids of the change rows.
+ */
+export interface FeedSource<K extends FeedSourceKey = FeedSourceKey> {
+  category: Exclude<SyncCategory, 'chat' | 'message'>
+  changeSetKey: K
+  /** The items with these ids, deleted items too. It runs in the transaction of the feed read. */
+  readItems: (tx: Transaction, ownerId: string, ids: string[]) => Promise<FeedSourceItem<K>[]>
+  /** Gives each item without a change row one. A kind whose every write records a row leaves it out. */
+  backfillChanges?: (tx: Transaction, ownerId: string) => Promise<void>
+}
+
+/** The feed source of each field-sync kind of documents. */
+export function documentFeedSources(kinds: readonly { category: DocumentSyncCategory, store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges'> }[]): FeedSource[] {
+  return kinds.map(({ category, store }) => ({
+    category,
+    changeSetKey: documentChangeSetKeys[category],
+    readItems: (tx, ownerId, ids) => store.readSyncDocuments(tx, ownerId, ids),
+    backfillChanges: (tx, ownerId) => store.backfillChanges(tx, ownerId),
+  }))
 }
 
 /**
@@ -48,8 +70,8 @@ export interface FeedDocumentSource {
  * time of the request, and the feed never disagrees with the domain routes.
  * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
  */
-export function createSyncFeedService(db: Database, chatService: ChatService, documentSources: readonly FeedDocumentSource[] = []) {
-  const sourceByCategory = new Map(documentSources.map(source => [source.category, source]))
+export function createSyncFeedService(db: Database, chatService: ChatService, sources: readonly FeedSource[] = []) {
+  const sourceByCategory = new Map<SyncCategory, FeedSource>(sources.map(source => [source.category, source]))
 
   return {
     async readChanges(userId: string, options: ReadFeedOptions): Promise<SyncChangesResponse> {
@@ -75,10 +97,10 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
         // Each document without a change row gets one. The chat backfill marks the account once, and a document can
         // be from before the feed while another document of the account already has a row, so each read checks.
         let backfilledDocuments = false
-        for (const source of documentSources) {
-          if (options.categories && !options.categories.includes(source.category))
+        for (const source of sources) {
+          if (!source.backfillChanges || (options.categories && !options.categories.includes(source.category)))
             continue
-          await source.store.backfillChanges(tx, userId)
+          await source.backfillChanges(tx, userId)
           backfilledDocuments = true
         }
         if (backfilledDocuments) {
@@ -116,17 +138,20 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: Required<SyncChangeSet> = { chats: [], messages: [], characterCards: [], characterMemories: [] }
+        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [], providers: [] }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since
         let cut = false
+        // A page carries the chat of each message that it returns. A rename moves the change row of a chat after its
+        // older messages, so a device that reads from zero can get the messages pages before the chat row.
+        const returnedChatIds = new Set<string>()
 
         for (let start = 0; start < page.length && !cut; start += FEED_HYDRATION_BATCH_SIZE) {
           const batch = page.slice(start, start + FEED_HYDRATION_BATCH_SIZE)
-          const batchChatIds = batch
-            .filter(row => row.category === 'chat' && readableChatIds.has(row.entityId))
-            .map(row => row.entityId)
+          const batchChatIds = [...new Set(batch
+            .map(row => row.category === 'chat' ? row.entityId : row.category === 'message' ? row.parentId : null)
+            .filter((id): id is string => id !== null && readableChatIds.has(id) && !returnedChatIds.has(id)))]
           const batchMessageIds = batch
             .filter(row => row.category === 'message' && row.parentId !== null && readableChatIds.has(row.parentId))
             .map(row => row.entityId)
@@ -140,35 +165,48 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
               chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
           }
           const messagesById = new Map(messages.map(message => [message.id, message]))
-          const documentsByCategory = new Map<SyncCategory, Map<string, SyncDocument>>()
+          const itemsByCategory = new Map<SyncCategory, Map<string, { id: string }>>()
           for (const [category, source] of sourceByCategory) {
             const ids = batch.filter(row => row.category === category).map(row => row.entityId)
             if (ids.length === 0)
               continue
-            const documents = await source.store.readSyncDocuments(tx, userId, ids)
-            documentsByCategory.set(category, new Map(documents.map(document => [document.id, document])))
+            const items: { id: string }[] = await source.readItems(tx, userId, ids)
+            itemsByCategory.set(category, new Map(items.map(item => [item.id, item])))
           }
 
           for (const row of batch) {
             const category = row.category as SyncCategory
             const source = sourceByCategory.get(category)
             const item = source
-              ? documentsByCategory.get(category)?.get(row.entityId)
+              ? itemsByCategory.get(category)?.get(row.entityId)
               : row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
-            if (item) {
-              const size = Buffer.byteLength(JSON.stringify(item))
+            // The chat of a message comes with the message, so the page holds what the device needs to store it.
+            const parentChat = row.category === 'message' && item && !returnedChatIds.has((item as SyncMessage).chatId)
+              ? chatsById.get((item as SyncMessage).chatId)
+              : undefined
+            const duplicateChat = row.category === 'chat' && returnedChatIds.has(row.entityId)
+            if (item && !duplicateChat) {
+              const size = Buffer.byteLength(JSON.stringify(item)) + (parentChat ? Buffer.byteLength(JSON.stringify(parentChat)) : 0)
               // The first item of a page is always returned, so a page always moves the cursor.
               if (bytes > 0 && bytes + size > FEED_MAX_RESPONSE_BYTES) {
                 cut = true
                 break
               }
               bytes += size
-              if (source)
-                changes[source.changeSetKey].push(item as SyncDocument)
-              else if (row.category === 'chat')
+              if (parentChat) {
+                changes.chats.push(parentChat)
+                returnedChatIds.add(parentChat.id)
+              }
+              if (source) {
+                (changes[source.changeSetKey] as { id: string }[]).push(item)
+              }
+              else if (row.category === 'chat') {
                 changes.chats.push(item as SyncChat)
-              else
+                returnedChatIds.add(row.entityId)
+              }
+              else {
                 changes.messages.push(item as SyncMessage)
+              }
             }
             lastSeq = row.seq
           }

@@ -84,6 +84,7 @@
     "test:run": "vitest run"
   },
   "dependencies": {
+    "@date-fns/tz": "catalog:",
     "@date-fns/utc": "catalog:",
     "@formkit/auto-animate": "catalog:",
     "@huggingface/transformers": "catalog:",

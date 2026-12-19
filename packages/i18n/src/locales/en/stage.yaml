@@ -49,11 +49,40 @@ mobile-tools:
   menu-unread: Menu, {count} unread notifications
 chat:
   card-permission:
-    model: 'This card asks the character: {purpose}'
-    network: 'This card loads from the network: {purpose}'
+    model: 'Ask the character: {purpose}'
+    network: 'Load from the network: {purpose}'
+    timers: 'Set a repeating timer ({every}): {purpose}'
     allow-once: Allow once
     allow-always: Always allow
     deny: Don't allow
+  timers:
+    title: Timers
+    count: '{count} timer | {count} timers'
+    empty: No timers
+    groups:
+      repeating: Repeating
+      once: One-time
+    next: 'Next: {when}'
+    missed: 'Missed: {when}'
+    in: in "{title}"
+    stalled:
+      missed: Missed
+      failed: Failed
+      character: Character deleted
+    stop: Stop
+    remove: Remove
+    waiting: Waiting for approval
+    stops-with: 'Stop or Remove also stops 1 other timer | Stop or Remove also stops {count} other timers'
+    failed: The timers did not start
+    retry: Retry
+    stop-failed: The timer stopped, but the card failed to show it.
+    stop-not-running: The timer cannot stop now. Try again soon.
+    when:
+      yesterday: Yesterday {time}
+      today: Today {time}
+      tomorrow: Tomorrow {time}
+      in-two-days: '{day} {time}'
+      day: '{day} {time}'
 
   task-contexts:
     title: Task working sets · Experimental
@@ -605,6 +634,8 @@ avatar-model-missing:
   unavailable-title: This model is not on this device
   description: Select a model to show {name} on the Stage.
   select: Select model
+  downloading-title: 'Downloading the model of {name}'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} could not render this model'
   description: The model is selected, but the Stage could not display it.

@@ -82,15 +82,25 @@ export interface ChatSlicesPart {
   /** What the producer made, as JSON. The card of the kind owns its shape. Nothing writes it after the part is stored. */
   data: unknown
   /**
-   * What the card wrote back, for example the moves of a game. `data` and `state` stay on the device, and the model never
-   * reads them, so a secret lives here and never in `text`.
+   * What the card wrote back, for example the moves of a game. The model never reads `data` and `state`, so a secret
+   * from the model lives here and never in `text`.
    */
   state?: unknown
   /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
   text: string
   /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
   ended?: true
-  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  /**
+   * The ledger of the cards that runs the part: one profile on one device. Sync can bring the part to another device,
+   * which shows it and runs nothing, because its timers and its work stay in the ledger that runs it.
+   */
+  runner?: string
+  /**
+   * The version of `state` and `text`: the id of the write that the card runtime stored last. A write names the version
+   * that its event read, and the chat takes it only on that version, so an older write never lands after a newer one.
+   */
+  rev?: string
+  /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
 }
 

@@ -265,6 +265,21 @@ export const configEntrySchemas = {
   INITIAL_USER_FLUX: optional(number(), 0),
   // The change rows that one chat write can record over all member accounts of its chats. A write over it gets 413.
   SYNC_MAX_CHANGE_ROWS_PER_WRITE: optional(pipe(number(), integer(), minValue(1)), 20_000),
+  // The largest preview image of a display model, in decoded bytes. A larger preview gets 413.
+  DISPLAY_MODEL_PREVIEW_MAX_BYTES: optional(pipe(number(), safeInteger(), minValue(1)), 256 * 1024),
+  // The account file directory: the largest file of each kind, and the total of ready files and open uploads.
+  ACCOUNT_FILE_LIMITS: optional(object({
+    quotaBytes: pipe(number(), safeInteger(), minValue(1)),
+    maxFileBytes: object({
+      'background': pipe(number(), safeInteger(), minValue(1)),
+      'backdrop': pipe(number(), safeInteger(), minValue(1)),
+      'sticker': pipe(number(), safeInteger(), minValue(1)),
+      'mmd-motion': pipe(number(), safeInteger(), minValue(1)),
+    }),
+  }), {
+    quotaBytes: 1024 * 1024 * 1024,
+    maxFileBytes: { 'background': 20 * 1024 * 1024, 'backdrop': 20 * 1024 * 1024, 'sticker': 5 * 1024 * 1024, 'mmd-motion': 64 * 1024 * 1024 },
+  }),
   FLUX_PER_1K_CHARS_TTS: number(),
   // Metric model label → upstream USD price. Feeds the estimated TTS and ASR cost series only.
   // A model without a price records usage but no cost. It never changes what users pay.

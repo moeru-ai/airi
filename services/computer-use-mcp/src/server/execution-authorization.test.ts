@@ -165,7 +165,7 @@ describe('public MCP dispatch outcomes', () => {
       toolName: 'desktop_ensure_chrome',
       action: { kind: 'desktop_ensure_chrome', input: {} },
       context: { available: false, platform: 'win32' },
-      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'low', estimatedOperationUnits: 1 },
+      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'low' },
     })
     expect(entry.contracts?.authorization.status).toBe('granted')
     const reply = await h.client.callTool({ name: 'desktop_get_session_trace', arguments: {} })
@@ -322,7 +322,6 @@ describe('public MCP dispatch outcomes', () => {
 
     expect(h.terminal.execute).not.toHaveBeenCalled()
     expect(h.desktop.wait).not.toHaveBeenCalled()
-    expect(h.runtime.session.getSnapshot()).toMatchObject({ operationsExecuted: 0, operationUnitsConsumed: 0 })
     expect(outcome).toMatchObject({
       event: 'denied',
       result: { dispatchId: started.result?.dispatchId, noNewDispatch: true },

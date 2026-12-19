@@ -6,24 +6,30 @@ import type { CloudDisplayModel } from '../services/display-model-sync'
 import type { DisplayModelFile } from './display-models'
 
 import { errorMessageFrom } from '@moeru/std'
-import { createEventHook } from '@vueuse/core'
+import { createEventHook, useIntervalFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
-import { effectScope, onScopeDispose, ref, watch } from 'vue'
+import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
 
 import * as v from 'valibot'
 
+import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
+import { createItemMirror, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
+import { createImageThumbnail } from '../libs/chat-sync/image-thumbnail'
+import { encodeDisplayModelPreview } from '../libs/display-model-preview'
 import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
 import { TransferQueue } from '../libs/file-transfer/transfer-queue'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import {
+  completeDisplayModelPreview,
   completeDisplayModelUpload,
   deleteCloudDisplayModel,
   listCloudDisplayModels,
   renameCloudDisplayModel,
+  reserveDisplayModelPreview,
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
@@ -38,7 +44,18 @@ const UploadPayloadSchema = v.object({
 
 /** A request without a response must not block all later runs. */
 const METADATA_REQUEST_TIMEOUT_MS = 10_000
-/** Another device can add a model while this window has focus and stays visible. */
+/** A preview is at most a few hundred kilobytes. One minute covers a slow mobile connection. */
+const PREVIEW_TRANSFER_TIMEOUT_MS = 60_000
+
+/** Encodes a generated preview for the account, with its checksum and its ThumbHash. */
+async function preparePreview(previewImage: string) {
+  const bytes = await encodeDisplayModelPreview(previewImage)
+  return { bytes, sha256: await sha256Hex(bytes), thumbnail: await createImageThumbnail(bytes) }
+}
+/**
+ * Another device can add a model while this window has focus and stays visible. With the account sync, the change feed
+ * delivers each change, and this poll does not run.
+ */
 const POLL_INTERVAL_MS = 10 * 60 * 1000
 
 /**
@@ -84,10 +101,24 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
    */
   const uploadProgress = ref<Record<string, number>>({})
   const errors = ref<Record<string, string>>({})
+  /** Models whose preview the account refused, by id. They are not sent again in this window. */
+  const refusedPreviews = new Set<string>()
+  /** The request id of a preview upload, by model id. A retry sends the same one, so it reserves nothing twice. */
+  const previewRequestIds = new Map<string, string>()
   /** Increases after a local file changes. Each window reads the files again. */
   const localRevision = ref(0)
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
   const completedRuns = ref(0)
+  /**
+   * The models whose upload or rename waits: queued, running, or failed uploads, and failed renames. With the account
+   * sync, each run of the engine starts a run of this store while any wait, so a failure goes again without a poll.
+   */
+  /** Models whose preview failed for a reason that can pass, by id. The account sync runs again while any is left. */
+  const retryPreviews = ref<string[]>([])
+  const accountSyncPending = computed(() => new Set([...Object.keys(uploads.value), ...Object.keys(errors.value), ...retryPreviews.value]).size)
+
+  /** The account sync runs in this window. See {@link attachAccountSync}. */
+  let accountSyncAttached = false
 
   // Reports IDs that the account deleted. It fires only in the leader.
   const modelsDeleted = createEventHook<[deletedIds: string[]]>()
@@ -181,11 +212,35 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       models.value = []
       directoryLoaded.value = false
       errors.value = {}
+      retryPreviews.value = []
+      refusedPreviews.clear()
+      previewRequestIds.clear()
     }
     if (next) {
       guardQueueOwner(next)
       await transferQueue.activate(next)
     }
+  }
+
+  /**
+   * The mirror of the account directory that the change feed fills, while the account sync runs. Without it, each run
+   * reads the full list.
+   */
+  function mirrorOf(owner: string) {
+    if (!accountSyncAttached)
+      return undefined
+    return createItemMirror({ feed: DISPLAY_MODELS_FEED, store: itemMirrorRepo, accountId: owner, isCurrent: () => resolveCloudOwnerId(pinia) === owner })
+  }
+
+  /** Reads the directory from the mirror, or the full list before the mirror is complete. */
+  async function readDirectory(owner: string) {
+    const mirror = mirrorOf(owner)
+    const mirrored = await mirror?.read()
+    if (mirrored)
+      return mirrored
+    const listed = await listCloudDisplayModels(AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+    await mirror?.put(listed)
+    return listed
   }
 
   async function reconcile() {
@@ -200,7 +255,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     if (disposed || resolveCloudOwnerId(pinia) !== owner)
       return
 
-    const listed = await listCloudDisplayModels(AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+    const listed = await readDirectory(owner)
     // The account changed during the request. The trigger of that change queues a run for the new account.
     if (disposed || resolveCloudOwnerId(pinia) !== owner)
       return
@@ -223,7 +278,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
   async function reconcileLocalCopies(owner: string, deletedIds: Set<string>) {
     let changed = false
-    for (const record of await displayModelsRepo.list()) {
+    const records = await displayModelsRepo.list()
+    // A model removed from this device has no preview left to send. Its retry must not keep the sync pending.
+    const keptIds = new Set(records.filter(record => record.cloudOwnerId === owner && !deletedIds.has(record.id)).map(record => record.id))
+    retryPreviews.value = retryPreviews.value.filter(id => keptIds.has(id))
+    for (const record of records) {
       // The account changed during this run. A rename would go out with the token of the new account.
       if (resolveCloudOwnerId(pinia) !== owner)
         return
@@ -240,6 +299,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       const cloud = models.value.find(model => model.id === record.id)
       if (cloud && await reconcileName(record, cloud))
         changed = true
+      await reconcilePreview(record)
     }
     if (changed)
       localRevision.value++
@@ -265,6 +325,9 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
     try {
       const renamed = await renameCloudDisplayModel(record.id, record.name, cloud.revision, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      // The next run reads the mirror, so it must hold the new name before the feed delivers it.
+      if (ownerId.value)
+        await mirrorOf(ownerId.value)?.put([renamed])
       models.value = models.value.map(model => model.id === renamed.id ? renamed : model)
       clearError(record.id)
       // The user can rename again during the request. Only the server can change the sent name, for example by trimming it.
@@ -278,6 +341,71 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       // The local name stays. The next run compares the names again.
       setError(record.id, errorMessageFrom(error) ?? 'Rename failed')
       return false
+    }
+  }
+
+  function setPreviewRetry(id: string, retry: boolean) {
+    if (retry === retryPreviews.value.includes(id))
+      return
+    retryPreviews.value = retry ? [...retryPreviews.value, id] : retryPreviews.value.filter(item => item !== id)
+  }
+
+  /**
+   * Uploads the preview of a local copy when the account has none, for example a model uploaded before previews synced.
+   * The image goes to object storage, and the account keeps its checksum and a ThumbHash.
+   * A failure only logs: the preview is a thumbnail, and the model itself is synced.
+   */
+  async function reconcilePreview(record: DisplayModelFile) {
+    const cloud = models.value.find(model => model.id === record.id)
+    if (!cloud || cloud.preview || !record.previewImage?.startsWith('data:') || refusedPreviews.has(record.id)) {
+      setPreviewRetry(record.id, false)
+      return
+    }
+    const prepared = await preparePreview(record.previewImage).catch((error: unknown) => {
+      // The same preview fails the same way, so it is not tried again in this window.
+      refusedPreviews.add(record.id)
+      console.warn('[display-model-cloud] the preview could not be encoded:', errorMessageFrom(error))
+      return undefined
+    })
+    // The account changed during the encoding. The request would go out with the token of the new account.
+    if (!prepared || resolveCloudOwnerId(pinia) !== record.cloudOwnerId)
+      return
+    try {
+      const requestId = previewRequestIds.get(record.id) ?? nanoid()
+      previewRequestIds.set(record.id, requestId)
+      const target = await reserveDisplayModelPreview(record.id, { requestId, contentType: prepared.bytes.type, byteSize: prepared.bytes.size, sha256: prepared.sha256 }, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      // The account already has these bytes. The next directory read carries them.
+      if (!target) {
+        setPreviewRetry(record.id, false)
+        return
+      }
+      try {
+        // The bytes get their own deadline, so a slow connection still finishes a small image.
+        await putToTarget(prepared.bytes, target, { signal: AbortSignal.timeout(PREVIEW_TRANSFER_TIMEOUT_MS) })
+      }
+      catch (error) {
+        // A previous PUT can have stored the bytes. Completion checks them.
+        if (!(error instanceof TransferRequestError) || error.status !== 412)
+          throw error
+      }
+      const updated = await completeDisplayModelPreview(record.id, target.uploadId, prepared.thumbnail, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      previewRequestIds.delete(record.id)
+      // The next run reads the mirror, so it must hold the preview before the feed delivers it.
+      if (ownerId.value)
+        await mirrorOf(ownerId.value)?.put([updated])
+      models.value = models.value.map(model => model.id === updated.id ? updated : model)
+      setPreviewRetry(record.id, false)
+    }
+    catch (error) {
+      // A refusal stays for this window. A conflict, an expired upload, or a network failure tries again on the next run.
+      const status = error instanceof TransferRequestError ? error.status : undefined
+      if (status === 409 || status === 410)
+        previewRequestIds.delete(record.id)
+      const refused = isPermanentTransferFailure(error) && status !== 409 && status !== 410
+      if (refused)
+        refusedPreviews.add(record.id)
+      setPreviewRetry(record.id, !refused)
+      console.warn('[display-model-cloud] the preview did not reach the account:', errorMessageFrom(error))
     }
   }
 
@@ -340,6 +468,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
         throw error
       })
       syncedName = model.name
+      await mirrorOf(task.ownerId)?.put([model])
     }
 
     if (signal.aborted)
@@ -389,15 +518,29 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     // Another device can have renamed the model. A stale revision is refused.
     await runner.request()
     const cloud = models.value.find(model => model.id === id)
-    if (!cloud)
+    // The account of the request. An account change during the request must not write this deletion into the mirror
+    // of the next account, and the mirror writes only while this account is current.
+    const owner = ownerId.value
+    if (!cloud || !owner)
       return
 
+    const mirror = mirrorOf(owner)
     await deleteCloudDisplayModel(id, cloud.revision)
+    // The server answers a deletion without the model. Its deletion takes the next revision.
+    await mirror?.put([{ ...cloud, revision: cloud.revision + 1, deletedAt: new Date().toISOString() }])
     await transferQueue.cancel(id)
     await displayModelsRepo.remove(id)
     localRevision.value++
     await modelsDeleted.trigger([id])
     await runner.request()
+  }
+
+  /**
+   * The account sync of this window calls it when the feature turns on or off. While on, the change feed fills the
+   * mirror and starts each run, and the poll does nothing. Each window calls it for itself, so it is no synced action.
+   */
+  function attachAccountSync(attached: boolean) {
+    accountSyncAttached = attached
   }
 
   async function announceLocalChange() {
@@ -423,8 +566,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
         }
       }, {
         sources: [() => resolveCloudOwnerId(pinia)],
-        pollIntervalMs: POLL_INTERVAL_MS,
       })
+      useIntervalFn(() => {
+        if (!accountSyncAttached)
+          void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.error('[display-models] Failed to request synchronization:', errorMessageFrom(error)))
+      }, POLL_INTERVAL_MS)
     })
   }
 
@@ -437,6 +583,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     errors,
     localRevision,
     completedRuns,
+    accountSyncPending,
 
     start,
     synchronize,
@@ -444,6 +591,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     cancelUpload,
     deleteModel,
     announceLocalChange,
+    attachAccountSync,
     onModelsDeleted: modelsDeleted.on,
   }
 }, {

@@ -12,13 +12,20 @@ const keyOf = (recipeId: string, userId: string) => `${recipeId}:${userId}`
 /**
  * The storage of each recipe, by recipe and account, as the cards of the recipe read it. Only a recipe whose module
  * declares `storage` has one. A card reads it while it draws, so this store keeps each record that it read. The part
- * runtime of the chat writes it. After a write, the other windows read the record again, so every window draws the new
- * value.
+ * runtime of the chat changes it with `change`. After a write, the other windows read the record again, so every window
+ * draws the new value.
  */
+/** What a step on the storage gives back: its result, and the value to write, or `kept` for a value written elsewhere. */
+interface StorageStep<T> {
+  result: T
+  write?: { value: unknown, version: number }
+  kept?: boolean
+}
+
 export const useRecipeStorageStore = defineStore('recipe-storage', () => {
   /** The records read so far. A key that is missing reads as no record until its first read ends. */
   const records = ref<Record<string, RecipeStorageRecord | undefined>>({})
-  /** The latest read or write of each key, so a reader after a write gets the written record. */
+  /** The latest read or write of each key, so a reader after a write gets the written record. A failed read leaves. */
   const reads = new Map<string, Promise<RecipeStorageRecord | undefined>>()
   // NOTICE:
   // Each message is a new array. The channel keeps the last message in a `shallowRef`, so the same string key a second
@@ -32,6 +39,11 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
       if (reads.get(key) === pending)
         records.value = { ...records.value, [key]: record }
       return record
+    }, (error) => {
+      // The next reader tries the database again, and the record that this store keeps stays.
+      if (reads.get(key) === pending)
+        reads.delete(key)
+      throw error
     })
     reads.set(key, pending)
     return pending
@@ -51,16 +63,33 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
     return records.value[key]
   }
 
-  /** Writes the value of a recipe for an account with the version of the module, and tells the other windows. */
-  async function write(recipeId: string, userId: string, value: unknown, version: number) {
+  /**
+   * Reads the record of a recipe for an account from the database, runs `use` with it, and writes the value that `use`
+   * gives with its version, after `use` resolves. `kept` says that `use` wrote the record itself in another transaction,
+   * for example the change of an event of a card, so the cards read it again. Every window takes one lock for each
+   * record, so an event of another part reads after the write ends. The cards draw the new value after the database
+   * keeps it. A failed write keeps the old value and rejects.
+   */
+  async function change<T>(recipeId: string, userId: string, use: (record: RecipeStorageRecord | undefined) => Promise<StorageStep<T>> | StorageStep<T>): Promise<T> {
     const key = keyOf(recipeId, userId)
-    const record: RecipeStorageRecord = { value, version, updatedAt: Date.now() }
-    // The record is kept before the database write, so an event of another part that reads next gets the new value and
-    // does not store over it.
-    reads.set(key, Promise.resolve(record))
-    records.value = { ...records.value, [key]: record }
-    await recipeStorageRepo.set(recipeId, userId, value, version, record.updatedAt)
-    post([key])
+    return navigator.locks.request(`airi:recipe-storage:${key}`, async () => {
+      const { result, write, kept } = await use(await recipeStorageRepo.get(recipeId, userId))
+      if (kept) {
+        const record = await recipeStorageRepo.get(recipeId, userId)
+        reads.set(key, Promise.resolve(record))
+        records.value = { ...records.value, [key]: record }
+        post([key])
+        return result
+      }
+      if (!write)
+        return result
+      const record: RecipeStorageRecord = { ...write, updatedAt: Date.now() }
+      await recipeStorageRepo.set(recipeId, userId, record.value, record.version, record.updatedAt)
+      reads.set(key, Promise.resolve(record))
+      records.value = { ...records.value, [key]: record }
+      post([key])
+      return result
+    })
   }
 
   /** Clears the storage of a recipe for one account, from the edit page. */
@@ -111,5 +140,5 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
     void read(key, key.slice(0, colon), key.slice(colon + 1))
   })
 
-  return { records, load, recordOf, write, clear, removeRecipe, clearAll }
+  return { records, load, recordOf, change, clear, removeRecipe, clearAll }
 })

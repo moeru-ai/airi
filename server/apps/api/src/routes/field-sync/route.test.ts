@@ -5,13 +5,13 @@ import { ApiError } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { createCharacterCardRoutes } from '.'
+import { createFieldSyncRoutes } from '.'
 import { mockDB } from '../../libs/mock-db'
 import { createCharacterCardService } from '../../services/domain/character-cards'
 
 import * as schema from '../../schemas'
 
-describe('characterCardRoutes', () => {
+describe('createFieldSyncRoutes with character cards', () => {
   let db: Database
   let app: Hono<HonoEnv>
 
@@ -43,7 +43,7 @@ describe('characterCardRoutes', () => {
         c.set('user', user)
       await next()
     })
-    app.route('/', createCharacterCardRoutes(createCharacterCardService(db)))
+    app.route('/', createFieldSyncRoutes(createCharacterCardService(db), 'Card'))
   })
 
   it('rejects a request without a user', async () => {

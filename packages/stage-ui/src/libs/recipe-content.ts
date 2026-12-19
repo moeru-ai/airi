@@ -1,4 +1,4 @@
-import type { RecipeContent } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
 import { isEqual } from 'es-toolkit'
 
@@ -37,4 +37,35 @@ const comparable: { [Key in RecipeContentKey]: (fields: Partial<RecipeContent>) 
  */
 export function changedKeys(before: Partial<RecipeContent>, after: Partial<RecipeContent>): RecipeContentKey[] {
   return RECIPE_CONTENT_KEYS.filter(key => !isEqual(comparable[key](before), comparable[key](after)))
+}
+
+/**
+ * The fields of a recipe that say what it does, with each key present, so a copy of them clears what the recipe lacks.
+ * An approval compares this copy of what the owner saw with the stored record.
+ */
+export function recipeContentOf(recipe: RecipeContent): RecipeContent {
+  const { name, description, instructions, decision, keywords, background, module, cards, permissions } = recipe
+  return { name, description, instructions, decision, keywords, background, module, cards, permissions }
+}
+
+/**
+ * The capabilities of a recipe without the grants of the owner. A new version that waits keeps only these, so a grant
+ * stays on the recipe that the owner approved, and a grant that the owner takes back there holds for the version too.
+ */
+export function declaredPermissions(permissions: readonly RecipePermission[] | undefined): RecipePermission[] | undefined {
+  return permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
+}
+
+/**
+ * Whether a card of `recipe` uses a capability without a question. A record answers with the grant that the owner gave
+ * it. A new version that waits also takes the current grant of the approved recipe that it replaces, for the same
+ * purpose. A recipe that does not declare the capability answers `missing`.
+ */
+export function capabilityOf(recipe: Recipe, kind: RecipePermission['kind'], recipes: readonly Recipe[]): 'missing' | 'allowed' | 'ask' {
+  const declared = recipe.permissions?.find(entry => entry.kind === kind)
+  if (!declared)
+    return 'missing'
+  const replaced = !recipe.approved && recipe.replaces ? recipes.find(entry => entry.id === recipe.replaces && entry.approved) : undefined
+  const granted = [recipe, replaced].some(holder => holder?.permissions?.some(entry => entry.kind === kind && entry.purpose === declared.purpose && entry.allowed))
+  return granted ? 'allowed' : 'ask'
 }

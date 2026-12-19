@@ -11,7 +11,7 @@ import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
 import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
-import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
+import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
@@ -25,10 +25,12 @@ import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 // import { createTransformers } from '@xsai-transformers/embed'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
+import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import NoCharacterState from '../scenarios/characters/no-character-state.vue'
+import StageAvatarModelDownload from './stage-avatar-model-download.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
@@ -45,6 +47,7 @@ import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
 import { useChatStore } from '../../stores/chat'
 import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
+import { useDisplayModelsStore } from '../../stores/display-models'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 import { useSpeechStore } from '../../stores/modules/speech'
@@ -155,13 +158,7 @@ function onVRMInteract(target: VrmInteractionTarget) {
 const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatStore()
 // This context registers the hooks that speak a reply, so chat actions must run here.
 const releaseSpeechPlayerRole = usePiniaSynced().addRole(syncedRoles.speechPlayer)
-// The runtimes of the recipe cards live where the chat turns run, so this context arms the wakes that parts wait for,
-// at the start and after the owner switches accounts.
 const cardRuntime = useCardRuntimeStore()
-watch(() => useChatSessionStore().index?.userId, (userId) => {
-  if (userId)
-    void cardRuntime.resumeAll()
-}, { immediate: true })
 // A proposal of the character lives as long as its card. One that a restart left without its call goes. The chat runs
 // the sweep where its turns run, because another context sees none of the calls that hold the cards.
 void useChatStore().dropOrphanProposals()
@@ -250,9 +247,16 @@ function resetAssistantSpeechSurface(source: string) {
 
 const { activeCardId: selectedCharacterId, activeCard, selectedAvatarModel, ready: cardsReady } = storeToRefs(useAiriCardStore())
 const { stageModelUnavailable } = storeToRefs(useSettingsStageModel())
+const { syncStatuses: displayModelSyncStatuses, downloadProgress: displayModelDownloadProgress } = storeToRefs(useDisplayModelsStore())
+/** The model of the card comes from the account, and its file downloads now. */
+const stageModelDownloading = computed(() => !!stageModelSelected.value && displayModelSyncStatuses.value[stageModelSelected.value] === 'downloading')
 // Before the card store is ready, no card owns the Stage yet, so an empty Stage is not a missing model.
 // `missing`: the card has no model. `unavailable`: this device cannot load the model of the card.
+/** The model of the active card downloads from the account. It shows before the renderer knows the model. */
+const showStageModelDownload = computed(() => cardsReady.value && !!activeCard.value && !!selectedAvatarModel.value && stageModelDownloading.value)
 const avatarModelPrompt = computed<'missing' | 'unavailable' | undefined>(() => {
+  if (showStageModelDownload.value)
+    return undefined
   if (!cardsReady.value || stageModelRenderer.value !== 'disabled' || stageRenderError.value)
     return undefined
   // A device without characters shows how to create one, not a missing model.
@@ -378,6 +382,21 @@ chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
 }))
 
 // Play special token: plugin CALL, delay, or emotion.
+/** Tells an ACT token, which moves the character, from the other special tokens of a reply. */
+const actToken = tokenAct()
+
+/**
+ * Plays a special token of a reply or a card of the session `sessionId`. An emotion moves only the character that this
+ * stage shows, so it plays only when that character is a member of the session. A chat of another character still
+ * speaks here, and its other tokens still play.
+ */
+function playSpecialOfSession(special: string, sessionId: string, turnId?: string) {
+  const stageCharacter = selectedCharacterId.value
+  if (actToken.match(special) && (!stageCharacter || !chatSession.characterMembersOf(sessionId).includes(stageCharacter)))
+    return
+  void playSpecialToken(special, turnId ? { turnId } : undefined)
+}
+
 async function playSpecialToken(
   special: string,
   options?: {
@@ -450,7 +469,7 @@ watch([() => shownChatSpeech.value?.provider, () => shownChatSpeech.value?.model
 const disconnectVoiceOutput = voice.connectOutput((turn) => {
   const output = {
     playback,
-    onSpecial: (special: string) => void playSpecialToken(special, { turnId: turn.turnId }),
+    onSpecial: (special: string) => playSpecialOfSession(special, turn.sessionId, turn.turnId),
     onPlaybackStart: ({ text }: { text: string }) => {
       playingCount += 1
       nowSpeaking.value = true
@@ -608,6 +627,33 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
   if (!holdsVoice(context))
     return
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
+}))
+
+// A card plays an emotion and a line on the character as a reply does. The line plays as a notice: it waits for the
+// reply that the character says now, and does not stop it. No chat turn holds the line, so its interruption only stops
+// the playback.
+chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
+  const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
+  if (!line || speechMuted.value) {
+    if (token)
+      playSpecialOfSession(token, sessionId)
+    return
+  }
+  void (async () => {
+    const turn = { sessionId, turnId: nanoid() }
+    voice.startResponse(turn, { notice: true, recorded: false })
+    try {
+      setupAnalyser()
+      await setupLipSync()
+      const speech = voice.getSpeech(turn)
+      if (token)
+        speech?.special(token)
+      await speech?.write(line)
+    }
+    finally {
+      await voice.finishResponse(turn)
+    }
+  })().catch(error => console.error('[card] The line of a card did not play:', errorMessageFrom(error)))
 }))
 
 // Resume audio context on first user interaction (browser requirement)
@@ -836,6 +882,19 @@ defineExpose({
           @manage="emit('manageCharacters')"
         />
       </div>
+      <!-- A temporary part: it fades in over the Stage and fades out as the model loads under it. -->
+      <Transition
+        enter-active-class="transition-[opacity,transform] duration-250 ease-out motion-reduce:transition-none"
+        enter-from-class="opacity-0 scale-96"
+        leave-active-class="transition-opacity duration-250 ease-linear motion-reduce:transition-none"
+        leave-to-class="opacity-0"
+      >
+        <StageAvatarModelDownload
+          v-if="showStageModelDownload"
+          :name="activeCard?.name ?? ''"
+          :progress="displayModelDownloadProgress[stageModelSelected]"
+        />
+      </Transition>
       <StageAvatarModelMissing
         v-if="avatarModelPrompt"
         :reason="avatarModelPrompt"

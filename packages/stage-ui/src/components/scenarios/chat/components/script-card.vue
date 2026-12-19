@@ -1,24 +1,29 @@
 <script setup lang="ts">
 import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
+import type { CardLedger, CardPlace } from '../../../../libs/bubble-cards/card-ledger'
+import type { CardLedgerStore } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
 import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
-import type { ChatPartWake } from '../../../../types/chat'
 import type { CardEventPhase } from './card-node-view'
 
-import { Button } from '@proj-airi/ui'
-import { useFileDialog } from '@vueuse/core'
+import { Button, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
+import { useFileDialog, usePreferredReducedMotion } from '@vueuse/core'
 import { millisecondsInMinute, millisecondsInSecond } from 'date-fns/constants'
 import { nanoid } from 'nanoid'
-import { computed, inject, onBeforeUnmount, onMounted, shallowRef, useId, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, shallowRef, toRaw, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardNodeView from './card-node-view'
 
 import { useDownload } from '../../../../composables/download'
+import { useCardTimerLabels } from '../../../../composables/use-card-timer-labels'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
+import { CARD_HELD_KINDS, placeOf, shownQuestions } from '../../../../libs/bubble-cards/card-ledger'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
-import { CardPartRuntime, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
+import { CardTimerScheduler } from '../../../../libs/bubble-cards/card-timer-scheduler'
+import { CardPartRuntime, heldUseOf, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
+import { capabilityOf } from '../../../../libs/recipe-content'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -60,9 +65,23 @@ const place = computed(() => {
   return !context.preview && messageId ? { sessionId, messageId, partId: props.part.id, kind: props.part.kind } : undefined
 })
 
+/** The icon of the question of each capability, in the icons of the cards. */
+const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:sparkles', network: 'i-tabler:world', timers: 'i-tabler:alarm' }
+
+// The question and the note below a card open and close on their bottom edge, as the rows of a tool group do.
+const reducedMotion = usePreferredReducedMotion()
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
+
+/** When a repeating timer of the question comes: the words of its card, or else its next time. */
+const { whenOf } = useCardTimerLabels()
+function timerWords(timer: CardHeldUse['timer']) {
+  return timer ? timer.every ?? whenOf(timer.at) : ''
+}
+
 /**
- * Whether the part takes no events. In the chat, a part takes events until its card ends it, or a newer part of its
- * kind comes, so the owner can play on while the chat goes on. An archived chat takes none.
+ * Whether the part takes no events. In the chat, a part takes events until its card ends it, also when a newer part of
+ * its kind comes, so the owner can play on while the chat goes on. An archived chat takes none, and neither does a part
+ * that sync brought from another device.
  */
 const locked = computed(() => {
   if (context.preview)
@@ -70,7 +89,7 @@ const locked = computed(() => {
   const current = place.value
   if (!current || sessions.sessionMetas[current.sessionId]?.archivedAt !== undefined)
     return true
-  return !livePartOf(sessions.getSessionMessagesIfLoaded(current.sessionId) ?? [], current.messageId, current.partId)
+  return !livePartOf(sessions.getSessionMessagesIfLoaded(current.sessionId) ?? [], current.messageId, current.partId, runtimeStore.partRunner())
 })
 
 /**
@@ -114,51 +133,86 @@ watch(() => node.value.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? '']
   onCleanup(() => clearInterval(timer))
 }, { immediate: true })
 
-/** The runtime of a preview, and the wake and the held use that it keeps in the view. */
-const previewWake = shallowRef<ChatPartWake>()
+/**
+ * The runtime of a preview, and its ledger, which the view keeps in memory. A `CardTimerScheduler` runs that ledger, as
+ * one runs the ledger of the chat, so the timers, the questions, and the stops of a preview follow the rules of the
+ * chat: a fire that fails or misses stalls, and a next time waits for the owner.
+ */
+const PREVIEW_ID = 'preview'
+const previewPlace = computed<CardPlace>(() => ({ sessionId: PREVIEW_ID, messageId: PREVIEW_ID, partId: PREVIEW_ID, kind: props.part.kind }))
+const previewLedger = shallowRef<CardLedger>({ entries: [] })
 const previewEnded = shallowRef(false)
-const previewHeld = shallowRef<CardHeldUse>()
-const preview = context.preview ? createPreviewRuntime() : undefined
-onBeforeUnmount(() => preview?.dispose())
-// A preview that turns off, for example on an approval card that the owner decided, stops its wake and its held use.
-watch(() => context.preview, (on) => {
-  if (!on) {
-    preview?.dispose()
-    previewHeld.value = undefined
-  }
-})
+const preview = context.preview ? createPreview() : undefined
 
-function createPreviewRuntime() {
+function stopPreview() {
+  preview?.runtime.dispose()
+  preview?.scheduler.stop()
+  previewLedger.value = { entries: [] }
+}
+onBeforeUnmount(stopPreview)
+// A preview that turns off, for example on an approval card that the owner decided, stops its timers and its questions.
+watch(() => context.preview, (on) => {
+  if (!on)
+    stopPreview()
+})
+if (preview)
+  void preview.scheduler.start()
+
+/** The purpose that the recipe of the card gives a capability now, or undefined when the recipe does not declare it. */
+function purposeOf(kind: string) {
+  return recipe.value?.permissions?.find(entry => entry.kind === kind)?.purpose
+}
+
+function createPreview() {
   const { ask } = useCardAsk()
+  const ledger: CardLedgerStore = {
+    read: async () => structuredClone(toRaw(previewLedger.value)),
+    // The change runs at once and alone, as one transaction does.
+    transact: async (run) => {
+      const next = structuredClone(toRaw(previewLedger.value))
+      const result = run(next)
+      previewLedger.value = next
+      return { result, ledger: structuredClone(next) }
+    },
+  }
+  /** What a change of the ledger gave, or undefined after the preview stopped. */
+  function unless<T>(result: T | 'stale') {
+    return result === 'stale' ? undefined : result
+  }
   const host: CardPartHost = {
     script: async () => ({ script: props.script, card: props.card }),
-    read: () => previewEnded.value ? undefined : { data: props.part.data, state: state.value, text: props.part.text, wake: previewWake.value },
-    write: async (change) => {
+    read: () => previewEnded.value ? undefined : { data: props.part.data, state: state.value, text: props.part.text },
+    // A question of the preview shows the purpose that the recipe gives now. The preview has no stored code to hash.
+    apply: async (change, work) => {
+      const shows = Object.fromEntries(CARD_HELD_KINDS.flatMap((kind) => {
+        const purpose = purposeOf(kind)
+        return purpose === undefined ? [] : [[kind, { purpose, module: '' }]]
+      }))
+      const applied = unless(await schedulerOf().apply(previewPlace.value, change, {}, work, { context: PREVIEW_ID, shows }))
+      if (!applied)
+        return undefined
       if (change.ended)
         previewEnded.value = true
-      if (change.wake !== undefined)
-        previewWake.value = change.wake ?? undefined
       if ('state' in change || change.text !== undefined)
         await context.update('state' in change ? change.state : props.part.state, change.text ?? props.part.text)
+      return applied
     },
-    capability: (kind) => {
-      const permission = recipe.value?.permissions?.find(entry => entry.kind === kind)
-      if (!permission)
-        return 'missing'
-      return permission.allowed ? 'allowed' : 'ask'
-    },
-    purpose: kind => recipe.value?.permissions?.find(entry => entry.kind === kind)?.purpose ?? '',
-    stored: async () => stored.value,
+    // A new version that waits takes the grants of its recipe as they are now, so a grant taken back there holds here.
+    capability: kind => recipe.value ? capabilityOf(recipe.value, kind, recipes.recipes) : 'missing',
+    purpose: kind => purposeOf(kind) ?? '',
     // A preview stores nothing: what its card keeps stays in this view.
-    store: async (_script, value) => {
-      previewStored.value = { value }
+    withStored: async (_script, use) => {
+      const step = await use(stored.value)
+      if (step.store)
+        previewStored.value = { value: step.store.value }
+      return step.result
     },
-    hold: (use) => {
-      previewHeld.value = use
+    end: async (work) => {
+      await schedulerOf().end(work)
     },
-    allowAlways: async (kind) => {
-      if (recipe.value)
-        await recipes.setPermissionAllowed(recipe.value.id, kind, true)
+    take: async (budget, call) => unless(await schedulerOf().take(budget, call)) ?? false,
+    allowAlways: async (kind, purpose) => {
+      return recipe.value !== undefined && await recipes.setPermissionAllowed(recipe.value.id, kind, purpose, true) === 'granted'
     },
     ask: async (prompt, text, signal) => {
       if (!recipe.value)
@@ -168,36 +222,57 @@ function createPreviewRuntime() {
     fetch: fetchForCard,
     // A preview sends nothing to the chat.
     report: () => {},
+    // A preview has no stage of a character.
+    act: () => {},
   }
-  return new CardPartRuntime(host)
+  const runtime = new CardPartRuntime(host)
+  const scheduler = new CardTimerScheduler(ledger, {
+    context: PREVIEW_ID,
+    runtime: () => runtime,
+    firable: () => 'fire',
+    placeOf: async record => placeOf(record),
+    endFire: async (fire, outcome) => {
+      await scheduler.endFire(fire, outcome)
+    },
+    // The view reads the questions from `previewLedger`, which the change wrote already.
+    publish: () => {},
+  })
+  // The host reaches the scheduler through this function, because the scheduler needs the runtime of the host.
+  function schedulerOf() {
+    return scheduler
+  }
+  return { runtime, scheduler }
 }
 
-// A wake that the part stored before a restart fires again once the part shows.
-onMounted(() => {
-  if (place.value && props.part.wake && !locked.value)
-    void runtimeStore.resume(place.value)
-})
-
-/** The capability that a use of the card waits for. */
 /** The use that waits for the owner, with the purpose that the recipe gave when the card asked. */
 const held = computed<CardHeldUse | undefined>(() => {
-  if (preview)
-    return previewHeld.value
+  if (preview) {
+    const question = shownQuestions(previewLedger.value).get(cardPlaceKey(previewPlace.value))
+    return question && heldUseOf(question)
+  }
   return place.value ? runtimeStore.held[cardPlaceKey(place.value)] : undefined
 })
 
+/** Answers the question that this view shows, by its id, so a second answer to it decides nothing. */
 async function decide(choice: 'once' | 'always' | 'deny') {
+  const id = held.value?.id
+  if (id === undefined)
+    return
+  // The code of a preview is the code that the view shows, so its answer checks the purpose only.
   if (preview)
-    await preview.decide(choice)
+    await preview.scheduler.decide(choice, id, async question => purposeOf(question.use.kind) === question.purpose)
   else if (place.value)
-    await runtimeStore.decide(place.value, choice)
+    await runtimeStore.decide(choice, id)
 }
 
-/** Runs one event of the hand in the runtime of the part. */
-function dispatch(event: CardEvent, base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
+/**
+ * Runs one event of the hand in the runtime of the part. An event that follows a press, for example the event of a saved
+ * file, spends what the press left in `spend`.
+ */
+function dispatch(event: CardEvent, base?: { state: unknown, text: string }, spend?: CardHandEffects['receipt']): Promise<CardDispatchResult> {
   if (preview)
-    return preview.dispatch(event, 'hand', { base })
-  return runtimeStore.dispatch(place.value!, event, 'hand', base)
+    return preview.runtime.dispatch(event, 'hand', { base, ...spend })
+  return runtimeStore.dispatch(place.value!, event, 'hand', { base, ...spend })
 }
 
 /** Runs the effects that need the hand of the owner in this view. */
@@ -208,7 +283,7 @@ async function runHandEffects(hand: CardHandEffects | undefined) {
   if (hand.send && place.value && ownerSend)
     await ownerSend({ sessionId: place.value.sessionId, text: hand.send, messageId: nanoid(), sentByCard: { source: cardNoticeSource(recipe.value?.name ?? props.part.kind), recipeId: recipe.value?.id ?? props.part.kind } })
   if (hand.save)
-    await saveFile(hand.save)
+    await saveFile(hand.save, hand.receipt)
   if (hand.open)
     openFile(hand.open)
 }
@@ -217,14 +292,14 @@ async function runHandEffects(hand: CardHandEffects | undefined) {
 const EXTENSIONS: Record<string, string> = { 'text/markdown': 'md', 'application/json': 'json', 'text/csv': 'csv', 'text/html': 'html' }
 
 /** Gives the owner the file to save. With a `name`, the card gets the event once the file is given. */
-async function saveFile(file: NonNullable<CardHandEffects['save']>) {
+async function saveFile(file: NonNullable<CardHandEffects['save']>, receipt: CardHandEffects['receipt']) {
   const type = file.type ?? 'text/plain'
   const fileName = file.fileName ?? `${recipe.value?.name ?? props.card ?? 'card'}.${EXTENSIONS[type] ?? 'txt'}`
   useDownload(new Blob([file.text], { type }), fileName).download()
   // A press that ended the card gives its file last, and an ended card takes no event.
   if (!file.name || locked.value || previewEnded.value)
     return
-  const result = await dispatch({ name: file.name, value: { fileName } })
+  const result = await dispatch({ name: file.name, value: { fileName } }, undefined, receipt)
   if (result.status === 'done')
     await runHandEffects({ send: result.hand?.send })
 }
@@ -304,30 +379,40 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
     <!-- The card asks the owner before it uses a capability, at the moment it needs to, with the purpose of the recipe. -->
     <!-- The question has the surface of a card, so it stands apart on a reply and on a row of Settings. Its text keeps
       the full width, and the answers sit under it, as in the approval card of a reply. -->
-    <div
-      v-if="held && !locked"
-      :class="[
-        'mt-2 flex flex-col gap-2', 'rounded-xl', 'bg-white dark:bg-neutral-900', 'px-3 py-2.5',
-        'text-xs', 'text-neutral-700 dark:text-neutral-300',
-      ]"
-    >
-      <div :class="['flex items-start gap-2']">
-        <span :class="[held.kind === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-        <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose }) }}</span>
+    <!-- The wrapper has no padding, so only its height moves and the question stays at its place while it opens. It is a
+      flow root, so the margin of the question stays inside it at rest as it does while it moves, and the edge starts
+      where it rests. -->
+    <TransitionVertical :duration="edgeDuration">
+      <div v-if="held && !locked" :class="['flow-root']">
+        <div
+          :class="[
+            'mt-2 flex flex-col gap-2', 'rounded-xl', 'bg-white dark:bg-neutral-900', 'px-3 py-2.5',
+            'text-xs', 'text-neutral-700 dark:text-neutral-300',
+          ]"
+        >
+          <div :class="['flex items-start gap-2']">
+            <span :class="[HELD_ICONS[held.kind], 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, every: timerWords(held.timer) }) }}</span>
+          </div>
+          <div :class="['flex flex-wrap items-center gap-2']">
+            <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
+            <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
+            <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
+          </div>
+        </div>
       </div>
-      <div :class="['flex flex-wrap items-center gap-2']">
-        <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
-        <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
-        <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
-      </div>
-    </div>
+    </TransitionVertical>
     <!-- A preview reads the stored data of its recipe and keeps what it does in this view. Once the owner acts on it,
       it says so, so a count that goes back later does not read as a fault. -->
     <!-- A div, because the card styles reset the margin of each paragraph that a script draws. -->
-    <div v-if="context.preview && previewTouched && declaresStorage" :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
-      <span :class="['i-mingcute:information-line', 'shrink-0 text-xs']" aria-hidden="true" />
-      {{ t('stage.chat.card-preview-note') }}
-    </div>
+    <TransitionVertical :duration="edgeDuration">
+      <div v-if="context.preview && previewTouched && declaresStorage" :class="['flow-root']">
+        <div :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
+          <span :class="['i-mingcute:information-line', 'shrink-0 text-xs']" aria-hidden="true" />
+          {{ t('stage.chat.card-preview-note') }}
+        </div>
+      </div>
+    </TransitionVertical>
   </div>
 </template>
 

@@ -108,6 +108,7 @@ During a rolling deployment, an instance from before this change can store a mes
 - A deleted item is in the response with `deletedAt`. A row whose item no longer exists gives `{ "id": "…", "deletedAt": "…" }` with the time of the change row.
 - A chat has the fields of the chat routes, and `pinnedAt`, `archivedAt`, `metadata`, and `deletedAt`. A message has the fields of `chat:pull-messages`, and `extra` and `deletedAt`. A cursor is a JSON number. It stays far under 2^53.
 - The route stops adding items when the response reaches about 1 MB, and reports `hasMore`.
+- A page carries the chat of each message that it returns, once, before the message. A rename gives the chat row a higher number than its older messages, so without this a new device gets messages pages before their chat and cannot store them.
 
 The full-list routes stay. They are the repair path, and old clients use them.
 
@@ -344,6 +345,8 @@ Each phase is one server pull request. The owner merges and deploys it. The clie
 | --- | --- | --- | --- |
 | 1 | Change feed, push with content, chat batch write, order, marks, `extra`. One migration with two new tables and four new columns that accept `null`. | Large | Medium. It is the new main write path of chats. Each chat write takes one more lock. |
 | 2 | Memory, the cascade, and the feed for cards, models, and providers. One migration. | Large | Medium. A deletion now reaches more data. |
+
+Update 2026-12-19: phase 2 is done. Display models and providers are on the feed as `display-model` and `provider`, with no migration. Each write records its change in its transaction, and the first feed read gives each older item its row. A model push carries the model. A provider push carries only the cursors, so a key never travels through Redis or a socket, and only the feed of its own account returns the key. The server has no cascade: a deleted card goes to the recycle bin of each device, and its chats stay (see `docs/ai/adr/2026-12-06-account-sync.md`, section 5).
 | 3 | Documents, files, and encrypted rows for the other resources. One migration. | Medium | Low. New data only. |
 | 4 | Removal of the old socket calls | Small | Depends on the share of old clients |
 
@@ -353,6 +356,7 @@ Phase 1 contains the batch route that airi#3721 wrote. That pull request is clos
 
 - `recordChanges`: two parallel writes of one account give numbers in commit order. A second write to one item replaces its row.
 - Feed: pages, the category filter, deleted items, the size stop, the reset answer, and that one account never reads another account's rows.
+- Feed: a page carries the chat of its messages after a rename moved the chat row behind them.
 - Order: an edit keeps the `seq`, and a late message with an earlier `sentAt` sorts before its reply on a second device.
 - Batch chat route: a repeated request writes nothing, an attachment of another user is refused, a deleted message returns no content, a client time in the future becomes the server time.
 - Field sync batch: one refused document does not stop the others. A repeated push is accepted.

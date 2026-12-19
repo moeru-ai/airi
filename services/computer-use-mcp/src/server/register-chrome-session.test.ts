@@ -51,7 +51,6 @@ describe('registerChromeSessionTools', () => {
       }),
       stateManager: new RunStateManager(),
       session: {
-        getBudgetState: vi.fn(() => ({ operationsExecuted: 0, operationUnitsConsumed: 0 })),
         getLastScreenshot: vi.fn(() => undefined),
         listPendingActions: vi.fn(() => pendingActions),
         createPendingAction: vi.fn((record: Record<string, unknown>) => {
@@ -64,7 +63,6 @@ describe('registerChromeSessionTools', () => {
           return pending
         }),
         record: vi.fn().mockResolvedValue(undefined),
-        consumeOperation: vi.fn(),
       },
       executor: {
         getExecutionTarget: vi.fn().mockResolvedValue(createLocalExecutionTarget({
@@ -132,7 +130,7 @@ describe('registerChromeSessionTools', () => {
       connectable: true,
     })
 
-    await executeChromeEnsure(runtime, { url: 'https://example.com', cdpPort: 9333 }, 2, controller.signal)
+    await executeChromeEnsure(runtime, { url: 'https://example.com', cdpPort: 9333 }, controller.signal)
 
     expect(runtime.chromeSessionManager.ensureAgentWindow).toHaveBeenCalledWith({
       url: 'https://example.com',
@@ -145,7 +143,7 @@ describe('registerChromeSessionTools', () => {
     const controller = new AbortController()
     controller.abort(new Error('Host approval was cancelled'))
 
-    await expect(executeChromeEnsure(runtime, { url: 'https://example.com' }, 2, controller.signal))
+    await expect(executeChromeEnsure(runtime, { url: 'https://example.com' }, controller.signal))
       .rejects
       .toThrow('Host approval was cancelled')
 
@@ -184,11 +182,10 @@ describe('registerChromeSessionTools', () => {
         },
       },
     }))
-    expect(runtime.session.consumeOperation).not.toHaveBeenCalled()
     expect(runtime.stateManager.getState().pendingApprovalCount).toBe(1)
   })
 
-  it('consumes operation budget and persists chrome session when approvals are disabled', async () => {
+  it('persists chrome session when approvals are disabled', async () => {
     vi.mocked(runtime.chromeSessionManager.ensureAgentWindow).mockResolvedValue({
       ensureOutcome: 'launched',
       wasAlreadyRunning: false,
@@ -208,7 +205,6 @@ describe('registerChromeSessionTools', () => {
 
     expect(result.isError).not.toBe(true)
     expect((result.content?.[0] as Record<string, unknown>)?.text).toContain('Chrome session launched')
-    expect(runtime.session.consumeOperation).toHaveBeenCalledWith(2)
     expect(runtime.stateManager.getState().chromeSession).toMatchObject({
       windowId: 'chrome-window-1',
       pid: 4242,

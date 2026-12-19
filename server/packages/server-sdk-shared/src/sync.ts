@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import { AttachmentIdSchema, WireAttachmentSchema } from './chat'
+import { AttachmentIdSchema, ImageThumbnailSchema, WireAttachmentSchema } from './chat'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
 const IsoTimeSchema = v.pipe(v.string(), v.isoTimestamp())
@@ -169,7 +169,7 @@ export const SyncMessageSchema = v.object({
 export type SyncMessage = v.InferOutput<typeof SyncMessageSchema>
 
 /**
- * A field-sync document in the change feed: a character card, or the memories of one card.
+ * A field-sync document in the change feed, for example a character card or the memories of one card.
  * It has the shape of the full-list routes. A deleted document has `deletedAt` and no fields.
  */
 export const SyncDocumentSchema = v.object({
@@ -185,18 +185,136 @@ export const SyncDocumentSchema = v.object({
 
 export type SyncDocument = v.InferOutput<typeof SyncDocumentSchema>
 
+/**
+ * The field-sync kinds of data, and the key of `SyncChangeSet` that carries the documents of each.
+ * A new kind of document is one entry here, two tables, and one store. The feed and the pushes read this map.
+ */
+export const documentChangeSetKeys = {
+  'character-card': 'characterCards',
+  'character-memory': 'characterMemories',
+  /** One document for each sync group of the device settings, one field for each setting. */
+  'setting': 'settings',
+  /** One document for each recipe. */
+  'recipe': 'recipes',
+  /** One document for each saved tool card. */
+  'tool-card': 'toolCards',
+} as const
+
+export type DocumentSyncCategory = keyof typeof documentChangeSetKeys
+export type DocumentChangeSetKey = typeof documentChangeSetKeys[DocumentSyncCategory]
+export const documentSyncCategories = Object.keys(documentChangeSetKeys) as DocumentSyncCategory[]
+
+/**
+ * The documents of the `setting` kind. Each is one sync group of the client settings, and the user turns each group
+ * on or off for a device. Secret settings, for example API keys, are not in these documents.
+ */
+export const settingDocumentIds = ['preferences', 'characters', 'providers'] as const
+export type SettingDocumentId = typeof settingDocumentIds[number]
+
+/** An empty list for each kind of document, to start a change set. The return type fails to compile when a kind is missing. */
+export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocument[]> {
+  return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [] }
+}
+
+/**
+ * The kinds of account files. The bytes stay in object storage, and a device downloads a file when it needs it.
+ * `backdrop` is a stage background image, `background` is a chat background.
+ */
+export const accountFileKinds = ['background', 'backdrop', 'sticker', 'mmd-motion'] as const
+export const AccountFileKindSchema = v.picklist(accountFileKinds)
+export type AccountFileKind = typeof accountFileKinds[number]
+
+/**
+ * A file of the account directory in the change feed, without its bytes. A device reads a download link from
+ * `POST /api/v1/files/:id/download`. A deleted file has `deletedAt` and keeps its other fields.
+ */
+export const SyncFileSchema = v.object({
+  id: NonEmptyStringSchema,
+  kind: AccountFileKindSchema,
+  name: v.string(),
+  contentType: NonEmptyStringSchema,
+  byteSize: v.number(),
+  sha256: NonEmptyStringSchema,
+  revision: v.number(),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncFile = v.InferOutput<typeof SyncFileSchema>
+
+/**
+ * The files of a change set. A file of a kind that this release does not know stays out, so a later kind does not stop
+ * the feed of an earlier client. A file of a known kind is still checked in full.
+ */
+const SyncFilesSchema = v.pipe(
+  v.array(v.looseObject({ kind: v.string() })),
+  v.filterItems(file => v.is(AccountFileKindSchema, file.kind)),
+  v.array(SyncFileSchema),
+)
+
+/** The preview image of a display model: its checksum and size, and a ThumbHash to draw before the image loads. */
+export const DisplayModelPreviewSchema = v.object({
+  sha256: NonEmptyStringSchema,
+  byteSize: v.number(),
+  thumbnail: v.optional(ImageThumbnailSchema),
+})
+
+export type DisplayModelPreview = v.InferOutput<typeof DisplayModelPreviewSchema>
+
+/**
+ * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
+ * `deletedAt` and keeps its other fields.
+ */
+export const SyncDisplayModelSchema = v.object({
+  id: NonEmptyStringSchema,
+  format: v.picklist(['live2d-zip', 'vrm']),
+  name: v.string(),
+  originalFilename: v.string(),
+  byteSize: v.number(),
+  sha256: NonEmptyStringSchema,
+  // The preview image in object storage, or null until a device that has the model sends one. A device signs a download
+  // with `POST /api/v1/display-models/:id/preview/download`. An API from before the field sends none.
+  preview: v.nullish(DisplayModelPreviewSchema),
+  revision: v.number(),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncDisplayModel = v.InferOutput<typeof SyncDisplayModelSchema>
+
+/**
+ * A provider connection in the change feed, with its configuration and keys. Only the feed of its own account returns
+ * it. A pushed event never carries it, so a device reads the feed for it. `id` is the id that the client gave.
+ */
+export const SyncProviderSchema = v.object({
+  id: NonEmptyStringSchema,
+  definitionId: NonEmptyStringSchema,
+  config: v.record(v.string(), v.unknown()),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncProvider = v.InferOutput<typeof SyncProviderSchema>
+
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message', 'character-card', 'character-memory'] as const
+export const syncCategories = ['chat', 'message', ...documentSyncCategories, 'file', 'display-model', 'provider'] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
-export type SyncCategory = typeof syncCategories[number]
+export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory | 'file' | 'display-model' | 'provider'
+
+const optionalDocuments = v.optional(v.array(SyncDocumentSchema))
 
 /** The changed items of one page of the feed, or of one pushed event. */
 export const SyncChangeSetSchema = v.object({
   chats: v.optional(v.array(SyncChatSchema), []),
   messages: v.optional(v.array(SyncMessageSchema), []),
-  // No default, so a change set of an API from before these categories still parses, and a reader uses `?? []`.
-  characterCards: v.optional(v.array(SyncDocumentSchema)),
-  characterMemories: v.optional(v.array(SyncDocumentSchema)),
+  // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
+  ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
+  files: v.optional(SyncFilesSchema),
+  displayModels: v.optional(v.array(SyncDisplayModelSchema)),
+  providers: v.optional(v.array(SyncProviderSchema)),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>

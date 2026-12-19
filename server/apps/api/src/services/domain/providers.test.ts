@@ -7,7 +7,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createEnvelopeCrypto } from '../../utils/envelope-crypto'
+import { createChatService } from './chats'
 import { createProviderService } from './providers'
+import { createSyncFeedService } from './sync-feed'
 
 import * as schema from '../../schemas'
 
@@ -167,5 +169,43 @@ describe('providerService', () => {
     const openaiRows = listed.filter(row => row.instanceId === 'openai')
     expect(openaiRows).toHaveLength(1)
     expect(['sk-a', 'sk-b']).toContain(openaiRows[0]?.config.apiKey)
+  })
+
+  it('puts each write on the change feed of its owner, and pushes only the cursors', async () => {
+    const pushes: unknown[] = []
+    const stop = service.onSyncPush(push => pushes.push(push))
+    const feed = createSyncFeedService(db, createChatService(db), [
+      { category: 'provider', changeSetKey: 'providers', readItems: (tx, ownerId, ids) => service.readSyncProviders(tx, ownerId, ids), backfillChanges: (tx, ownerId) => service.backfillChanges(tx, ownerId) },
+    ])
+    const owner = 'feed-owner'
+    await service.upsert({ ownerId: owner, instanceId: 'feed-1', definitionId: 'openai', config: { apiKey: 'sk-example' } })
+
+    const first = await feed.readChanges(owner, { since: 0 })
+    expect(first.changes.providers).toEqual([expect.objectContaining({ id: 'feed-1', definitionId: 'openai', config: { apiKey: 'sk-example' }, deletedAt: null })])
+    expect((await feed.readChanges('another-owner', { since: 0 })).changes.providers).toEqual([])
+
+    await service.tombstone('feed-1', owner)
+    const second = await feed.readChanges(owner, { since: first.cursor })
+    expect(second.changes.providers).toEqual([expect.objectContaining({ id: 'feed-1', config: {}, deletedAt: expect.any(String) })])
+
+    stop()
+    expect(pushes).toHaveLength(2)
+    // A push never carries the configuration, so a key never travels over the socket.
+    expect(JSON.stringify(pushes)).not.toContain('sk-example')
+    expect(pushes[0]).toEqual({ userId: owner, event: { fromCursor: expect.any(Number), cursor: expect.any(Number) } })
+  })
+
+  it('gives connections from before the change feed their change rows at the first read', async () => {
+    const owner = 'backfill-owner'
+    await service.upsert({ ownerId: owner, instanceId: 'old-1', definitionId: 'openai', config: { apiKey: 'sk-old' } })
+    // A connection written before the feed has no change row.
+    await db.delete(schema.accountChanges).where(eq(schema.accountChanges.ownerId, owner))
+    const feed = createSyncFeedService(db, createChatService(db), [
+      { category: 'provider', changeSetKey: 'providers', readItems: (tx, ownerId, ids) => service.readSyncProviders(tx, ownerId, ids), backfillChanges: (tx, ownerId) => service.backfillChanges(tx, ownerId) },
+    ])
+
+    const first = await feed.readChanges(owner, { since: 0 })
+    expect(first.changes.providers?.map(provider => provider.id)).toEqual(['old-1'])
+    expect((await feed.readChanges(owner, { since: first.cursor })).changes.providers).toEqual([])
   })
 })

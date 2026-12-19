@@ -1,5 +1,6 @@
 import type { Database } from '../../libs/db'
 
+import { emptyDocumentChanges } from '@proj-airi/server-sdk-shared'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,7 +10,7 @@ import { attachments } from '../../schemas/attachments'
 import { characterCardFields, characterCards } from '../../schemas/character-cards'
 import { createCharacterCardService } from './character-cards'
 import { createChatService } from './chats'
-import { createSyncFeedService, FEED_HYDRATION_BATCH_SIZE } from './sync-feed'
+import { createSyncFeedService, documentFeedSources, FEED_HYDRATION_BATCH_SIZE } from './sync-feed'
 
 import * as schema from '../../schemas/chats'
 
@@ -39,7 +40,7 @@ describe('sync feed', () => {
     expect(first.changes.chats.map(chat => chat.id)).toEqual(['a'])
     expect(first.changes.messages.map(message => [message.id, message.seq, message.content])).toEqual([['a-1', 1, 'Hello'], ['a-2', 2, 'Hello']])
 
-    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], characterCards: [], characterMemories: [] } })
+    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [], providers: [] } })
 
     await chats.batchWriteChats('owner', [{ id: 'a', messages: [{ id: 'a-1', role: 'user', content: 'Edited' }] }])
     const second = await feed.readChanges('owner', { since: first.cursor })
@@ -56,7 +57,8 @@ describe('sync feed', () => {
     await chats.batchWriteChats('owner', [{ id: 'a', deleted: true, messages: [] }, { id: 'b', messages: [{ id: 'b-1', deleted: true }] }])
 
     const { changes } = await feed.readChanges('owner', { since: cursor })
-    expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true]])
+    // The deleted message of b brings its chat, which stays.
+    expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true], ['b', false]])
     expect(changes.messages.map(message => [message.id, message.content, message.deletedAt !== null])).toEqual([['b-1', '', true]])
   })
 
@@ -75,6 +77,27 @@ describe('sync feed', () => {
     expect(onlyChats.changes.messages).toEqual([])
     expect(onlyChats.changes.chats).toHaveLength(1)
     expect(onlyChats).toMatchObject({ cursor: 6, hasMore: false })
+  })
+
+  it('returns the chat of each message on the page of the message, also when a rename moved the chat row later', async () => {
+    const chats = createChatService(db)
+    const feed = createSyncFeedService(db, chats)
+    await chats.batchWriteChats('owner', [chatOf('a', 5)])
+    // The rename gives the chat row the highest number, after its five messages.
+    await chats.batchWriteChats('owner', [{ id: 'a', title: 'Renamed', messages: [] }])
+
+    // A new device reads from zero in small pages.
+    const first = await feed.readChanges('owner', { since: 0, limit: 2 })
+    expect(first.changes.messages.map(message => message.id)).toEqual(['a-1', 'a-2'])
+    expect(first.changes.chats.map(chat => [chat.id, chat.title])).toEqual([['a', 'Renamed']])
+
+    const pages = [first]
+    while (pages.at(-1)!.hasMore)
+      pages.push(await feed.readChanges('owner', { since: pages.at(-1)!.cursor, limit: 2 }))
+    expect(pages.flatMap(page => page.changes.messages.map(message => message.id))).toEqual(['a-1', 'a-2', 'a-3', 'a-4', 'a-5'])
+    // Each page holds the chat once.
+    for (const page of pages)
+      expect(page.changes.chats.length).toBeLessThanOrEqual(1)
   })
 
   it('stops a page near the size limit and continues on the next page', async () => {
@@ -150,7 +173,7 @@ describe('sync feed', () => {
   it('returns a card write with its fields, and a card deletion as a deleted document', async () => {
     const chats = createChatService(db)
     const cards = createCharacterCardService(db)
-    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
+    const feed = createSyncFeedService(db, chats, documentFeedSources([{ category: 'character-card', store: cards }]))
 
     await cards.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'Iru' }])
     const first = await feed.readChanges('owner', { since: 0 })
@@ -173,7 +196,7 @@ describe('sync feed', () => {
     await db.delete(accountChanges)
     await db.delete(accountSyncCursors)
 
-    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
+    const feed = createSyncFeedService(db, chats, documentFeedSources([{ category: 'character-card', store: cards }]))
     const { changes } = await feed.readChanges('owner', { since: 0 })
     expect((changes.characterCards ?? []).map(card => card.id)).toEqual(['card-a'])
   })
@@ -186,7 +209,7 @@ describe('sync feed', () => {
     // Card B is from before the feed: it has no change row. Card A changed after the deployment.
     await db.delete(accountChanges).where(eq(accountChanges.entityId, 'card-b'))
 
-    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
+    const feed = createSyncFeedService(db, chats, documentFeedSources([{ category: 'character-card', store: cards }]))
     const { changes, cursor } = await feed.readChanges('owner', { since: 0 })
     expect((changes.characterCards ?? []).map(card => card.id).sort()).toEqual(['card-a', 'card-b'])
 

@@ -24,6 +24,9 @@ export const recipesRepo = {
     for (const id of ids)
       records.delete(id)
   },
+  async listRemoved() {
+    return new Map<string, number>()
+  },
   async clear() {
     records.clear()
   },

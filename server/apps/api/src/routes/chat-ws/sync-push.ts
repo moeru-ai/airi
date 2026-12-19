@@ -25,6 +25,13 @@ export function publishSyncPush(runtime: ChatWsRuntime, userId: string, event: R
   runtime.broadcast.publishSyncChanges(userId, bounded)
 }
 
+/** Sends only the cursors of a committed write. The devices read its content from the feed. */
+export function publishSyncNotice(runtime: ChatWsRuntime, userId: string, cursors: { fromCursor: number, cursor: number }) {
+  const event = { fromCursor: cursors.fromCursor, cursor: cursors.cursor }
+  runtime.registry.emitSyncChanges(userId, event)
+  runtime.broadcast.publishSyncChanges(userId, event)
+}
+
 /**
  * Sends what a committed chat write gives to the devices of its users: on this instance at once, and on the other
  * instances through Redis Pub/Sub.
@@ -34,9 +41,7 @@ export function publishSyncPush(runtime: ChatWsRuntime, userId: string, event: R
 export function publishChatSyncOutcome(runtime: ChatWsRuntime, outcome: ChatSyncOutcome) {
   for (const { userId, event, withoutContent } of outcome.pushes) {
     if (withoutContent) {
-      const bounded = { fromCursor: event.fromCursor, cursor: event.cursor }
-      runtime.registry.emitSyncChanges(userId, bounded)
-      runtime.broadcast.publishSyncChanges(userId, bounded)
+      publishSyncNotice(runtime, userId, event)
       continue
     }
     publishSyncPush(runtime, userId, event)
