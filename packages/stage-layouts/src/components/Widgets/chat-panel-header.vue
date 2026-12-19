@@ -20,6 +20,9 @@ const { activeSessionId, sessionMetas } = storeToRefs(useChatSessionStore())
 const { speechMuted, toggleSpeechMuted } = useStopSpeakingButton()
 
 const activeSessionTitle = computed(() => {
+  // No open conversation, for example on a device without characters, has no title to show.
+  if (!activeSessionId.value)
+    return ''
   return sessionMetas.value[activeSessionId.value]?.title?.trim()
     || t('stage.chat.sessions.new-chat-fallback')
 })

@@ -1,13 +1,19 @@
 import type { ChatSessionMeta, ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
 
+import { registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, createApp, defineComponent, h, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 
+import { chatAssetsRepo } from '../../database/repos/chat-assets.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { authedFetch } from '../../libs/auth-fetch'
+import { readChatAsset } from '../../libs/chat-assets'
+import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
+import { useProfilesStore } from '../profiles'
 
 let pinia: ReturnType<typeof createPinia>
 
@@ -15,7 +21,14 @@ let pinia: ReturnType<typeof createPinia>
 const userIdRef = computed({
   get: () => useAuthStore(pinia).userId,
   set: (id: string) => {
-    useAuthStore(pinia).user = id === 'local' ? null : { id, name: id, email: `${id}@example.test`, emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+    const auth = useAuthStore(pinia)
+    if (id === 'local') {
+      auth.user = null
+      auth.session = null
+      return
+    }
+    auth.user = { id, name: id, email: `${id}@example.test`, emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+    auth.session = { id: `session-${id}`, userId: id, token: `token-${id}`, expiresAt: new Date(Date.now() + 3_600_000), createdAt: new Date(0), updatedAt: new Date(0) }
   },
 })
 const activeCardIdRef = computed({
@@ -48,6 +61,7 @@ const listChatsMock = vi.fn()
 const updateChatMock = vi.fn()
 const pullMessagesMock = vi.fn()
 const connectCloudWsMock = vi.fn()
+const destroyCloudWsMock = vi.fn()
 const sendMessagesMock = vi.fn().mockResolvedValue({ ok: true })
 let cloudWsStatus: 'idle' | 'open' = 'idle'
 let cloudStatusListener: ((status: 'idle' | 'open') => void) | undefined
@@ -82,6 +96,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 // Keep reconciliation and message merging real. Only cloud HTTP and WebSocket adapters are replaced.
@@ -97,7 +112,7 @@ vi.mock('../../libs/chat-sync', async importOriginal => ({
     status: () => cloudWsStatus,
     connect: connectCloudWsMock,
     disconnect: vi.fn(),
-    destroy: vi.fn(),
+    destroy: destroyCloudWsMock,
     sendMessages: sendMessagesMock,
     pullMessages: (...args: unknown[]) => pullMessagesMock(...args),
     onNewMessages: () => () => {},
@@ -153,12 +168,14 @@ beforeEach(() => {
   updateChatMock.mockReset().mockResolvedValue({ id: '', type: 'bot', title: null, createdAt: '', updatedAt: '' })
   pullMessagesMock.mockReset().mockResolvedValue({ messages: [], seq: 0 })
   connectCloudWsMock.mockReset()
+  destroyCloudWsMock.mockReset()
   sendMessagesMock.mockClear()
   cloudWsStatus = 'idle'
   cloudStatusListener = undefined
 })
 
 afterEach(() => {
+  registerProfileReloadHandler(null)
   app.unmount()
   container.remove()
   disposePinia(pinia)
@@ -170,93 +187,99 @@ async function flushMicrotasks(rounds = 8) {
     await Promise.resolve()
 }
 
-describe('chat-session-store · user swap during in-flight ensureActiveSessionForCharacter', () => {
-  // ROOT CAUSE: Account changes could reuse stale hydration work. The request now checks its account epoch after each await. Session loading also checks deletion before writeback.
-  it('runs a fresh hydrate for the new user and discards the stale write from the old user', async () => {
-    const aSessionMeta: ChatSessionMeta = {
+describe('chat-session-store · profile-isolated auth lifecycle', () => {
+  it('keeps the profile sessions visible offline and tears down cloud sync on sign-out', async () => {
+    const sessionMeta: ChatSessionMeta = {
       sessionId: 'sess-A',
-      userId: 'A',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
-    const aIndex: ChatSessionsIndex = {
-      userId: 'A',
+    const profileIndex: ChatSessionsIndex = {
+      userId: 'profile',
       characters: {
         default: {
           activeSessionId: 'sess-A',
-          sessions: { 'sess-A': aSessionMeta },
+          sessions: { 'sess-A': sessionMeta },
         },
       },
     }
-    const bSessionMeta: ChatSessionMeta = {
-      sessionId: 'sess-B',
-      userId: 'B',
-      characterId: 'default',
-      createdAt: 2,
-      updatedAt: 2,
-    }
-    const bIndex: ChatSessionsIndex = {
-      userId: 'B',
-      characters: {
-        default: {
-          activeSessionId: 'sess-B',
-          sessions: { 'sess-B': bSessionMeta },
-        },
-      },
-    }
-
-    let resolveASessionGet: ((rec: ChatSessionRecord | null) => void) | undefined
-    getIndexMock.mockImplementation((uid: string) => {
-      if (uid === 'A')
-        return Promise.resolve(aIndex)
-      if (uid === 'B')
-        return Promise.resolve(bIndex)
-      return Promise.resolve(null)
-    })
-    getSessionMock.mockImplementation((id: string) => {
-      // A's session getSession is the slow await we use to hold the IIFE open
-      // until after the user swap fires.
-      if (id === 'sess-A') {
-        return new Promise<ChatSessionRecord | null>((resolve) => {
-          resolveASessionGet = resolve
-        })
-      }
-      if (id === 'sess-B')
-        return Promise.resolve({ meta: bSessionMeta, messages: [] })
-      return Promise.resolve(null)
+    getIndexMock.mockResolvedValue(profileIndex)
+    getSessionMock.mockResolvedValue({
+      meta: sessionMeta,
+      messages: [{ id: 'm1', role: 'user', content: 'Hello offline' }],
     })
 
     userIdRef.value = 'A'
     const store = useChatSessionStore()
+    await store.initialize()
 
-    // Kick off initialize; it will await ensureActiveSessionForCharacter, which
-    // will await loadSession('sess-A') → getSession('sess-A') (deferred).
-    const initPromise = store.initialize()
+    expect(getIndexMock).toHaveBeenCalledWith('profile')
+    expect(store.index?.userId).toBe('profile')
+    expect(store.activeSessionId).toBe('sess-A')
+    expect(connectCloudWsMock).toHaveBeenCalledOnce()
+
+    cloudWsStatus = 'open'
+    cloudStatusListener?.('open')
+    await vi.waitFor(() => expect(store.cloudSyncReady).toBe(true))
+
+    userIdRef.value = 'local'
+    await nextTick()
     await flushMicrotasks()
 
-    // Sanity: A's getSession was reached and is parked.
-    expect(getSessionMock).toHaveBeenCalledWith('sess-A')
-    expect(resolveASessionGet).toBeDefined()
+    await vi.waitFor(() => expect(destroyCloudWsMock).toHaveBeenCalledOnce())
+    expect(store.cloudSyncReady).toBe(false)
+    expect(store.activeSessionId).toBe('sess-A')
+    expect(store.index?.userId).toBe('profile')
+    expect(store.sessionMetas['sess-A']).toBeDefined()
+    expect(store.getSessionMessages('sess-A').map(message => message.id)).toEqual(['m1'])
+    expect(getIndexMock).not.toHaveBeenCalledWith('local')
+  })
 
-    // The synchronized auth state changes while A's session read is in flight.
+  it('blocks account B cloud sync and triggers a profile reload when signing into another account on a bound profile', async () => {
+    const reloadHandler = vi.fn()
+    registerProfileReloadHandler(reloadHandler)
+
+    const sessionMeta: ChatSessionMeta = {
+      sessionId: 'sess-A',
+      userId: 'profile',
+      characterId: 'default',
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const profileIndex: ChatSessionsIndex = {
+      userId: 'profile',
+      characters: {
+        default: {
+          activeSessionId: 'sess-A',
+          sessions: { 'sess-A': sessionMeta },
+        },
+      },
+    }
+    getIndexMock.mockResolvedValue(profileIndex)
+    getSessionMock.mockResolvedValue({ meta: sessionMeta, messages: [] })
+
+    userIdRef.value = 'A'
+    const profilesStore = useProfilesStore()
+    const store = useChatSessionStore()
+    await store.initialize()
+    await vi.waitFor(() => expect(profilesStore.activeProfile.boundAccountId).toBe('A'))
+
+    expect(getIndexMock).toHaveBeenCalledWith('profile')
+    expect(connectCloudWsMock).toHaveBeenCalledOnce()
+    expect(reloadHandler).not.toHaveBeenCalled()
+
     userIdRef.value = 'B'
     await nextTick()
     await flushMicrotasks()
 
-    // Resolve A's IDB read AFTER the swap. With the bug, A's IIFE writes
-    // sess-A back into the cleared sessionMetas.
-    resolveASessionGet!({ meta: aSessionMeta, messages: [] })
-    await initPromise.catch(() => {})
-    await flushMicrotasks()
-
-    // B's hydrate must have fired. Without the fix, the stale A promise blocks
-    // the identity action and B never loads.
-    expect(getIndexMock).toHaveBeenCalledWith('B')
-    expect(store.sessionMetas['sess-B']).toBeDefined()
-
-    // A's data must NOT have leaked into B's state.
-    expect(store.sessionMetas['sess-A']).toBeUndefined()
+    await vi.waitFor(() => expect(reloadHandler).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(destroyCloudWsMock).toHaveBeenCalledOnce())
+    expect(profilesStore.canSyncAccount('B')).toBe(false)
+    expect(connectCloudWsMock).toHaveBeenCalledOnce()
+    expect(store.sessionMetas['sess-A']).toBeDefined()
+    expect(getIndexMock).not.toHaveBeenCalledWith('B')
   })
 })
 
@@ -265,7 +288,7 @@ describe('chat-session-store · another active Pinia', () => {
   // After an await, the store called its own actions through the global active Pinia.
   // Any action of another Pinia changes that global, so the store used a destroyed Pinia and threw "Pinia destroyed".
   it('loads the selected session after another Pinia became active during initialize', async () => {
-    const meta: ChatSessionMeta = { sessionId: 'sess-A', userId: 'A', characterId: 'default', createdAt: 1, updatedAt: 1 }
+    const meta: ChatSessionMeta = { sessionId: 'sess-A', userId: 'profile', characterId: 'default', createdAt: 1, updatedAt: 1 }
     let resolveIndex: ((index: ChatSessionsIndex) => void) | undefined
     getIndexMock.mockImplementation(() => new Promise((resolve) => {
       resolveIndex = resolve
@@ -281,9 +304,10 @@ describe('chat-session-store · another active Pinia', () => {
     const other = createPinia()
     disposePinia(other)
     setActivePinia(other)
-    resolveIndex!({ userId: 'A', characters: { default: { activeSessionId: 'sess-A', sessions: { 'sess-A': meta } } } })
+    resolveIndex!({ userId: 'profile', characters: { default: { activeSessionId: 'sess-A', sessions: { 'sess-A': meta } } } })
     await initPromise
 
+    expect(getIndexMock).toHaveBeenCalledWith('profile')
     expect(store.activeSessionId).toBe('sess-A')
     expect(getSessionMock).toHaveBeenCalledWith('sess-A')
   })
@@ -294,7 +318,7 @@ describe('chat-session-store · loadSession vs concurrent deleteSession', () => 
   it('does not resurrect a session deleted while loadSession was awaiting IDB', async () => {
     const meta: ChatSessionMeta = {
       sessionId: 'sess-1',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
@@ -333,7 +357,7 @@ describe('chat-session-store · loadSession vs concurrent deleteSession', () => 
     expect(store.sessionMetas['sess-1']).toBeUndefined()
 
     // Resolve getSession with the stale stored record.
-    resolveGet!({ meta, messages: [{ role: 'user', content: 'hi', id: 'm1' } as any] })
+    resolveGet!({ meta, messages: [{ role: 'user', content: 'hi', id: 'm1' }] })
     await loadPromise
     await flushMicrotasks()
 
@@ -352,14 +376,14 @@ describe('chat-session-store · deletion and hydration failures', () => {
     // left the persisted index empty, so the next startup created a blank chat.
     const sessionA: ChatSessionMeta = {
       sessionId: 'session-a',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     const sessionB: ChatSessionMeta = {
       sessionId: 'session-b',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 2,
       updatedAt: 2,
@@ -370,7 +394,7 @@ describe('chat-session-store · deletion and hydration failures', () => {
       sessionMessages: { 'session-a': [], 'session-b': [] },
       sessionMetas: { 'session-a': sessionA, 'session-b': sessionB },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-b',
@@ -402,14 +426,14 @@ describe('chat-session-store · deletion and hydration failures', () => {
     // next initialization created another blank conversation.
     const leaderSession: ChatSessionMeta = {
       sessionId: 'leader-session',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'other-character',
       createdAt: 1,
       updatedAt: 1,
     }
     const deletedSession: ChatSessionMeta = {
       sessionId: 'deleted-session',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 2,
       updatedAt: 2,
@@ -420,7 +444,7 @@ describe('chat-session-store · deletion and hydration failures', () => {
       sessionMessages: { 'leader-session': [], 'deleted-session': [] },
       sessionMetas: { 'leader-session': leaderSession, 'deleted-session': deletedSession },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           'other-character': {
             activeSessionId: 'leader-session',
@@ -460,7 +484,7 @@ describe('chat-session-store · deletion and hydration failures', () => {
     // again and continue appending messages after the chat was gone.
     const meta: ChatSessionMeta = {
       sessionId: 'sess-1',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
@@ -484,7 +508,7 @@ describe('chat-session-store · deletion and hydration failures', () => {
   it('reports hydration failure and permits a later retry for Issue #2085', async () => {
     const meta: ChatSessionMeta = {
       sessionId: 'sess-1',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
@@ -520,7 +544,7 @@ describe('chat-session-store · cloud placeholder hydration', () => {
     // placeholder as loaded. Selecting the chat then skips every later pull.
     const localMeta: ChatSessionMeta = {
       sessionId: 'local-session',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
@@ -531,11 +555,12 @@ describe('chat-session-store · cloud placeholder hydration', () => {
       title: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
-      members: [],
+      // A chat with no character member stays on the server, so the chat names its character.
+      members: [{ memberType: 'character' as const, characterId: 'default' }],
     }
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
-      userId: 'cloud-user',
+      userId: 'profile',
       characters: {
         default: {
           activeSessionId: localMeta.sessionId,
@@ -548,7 +573,7 @@ describe('chat-session-store · cloud placeholder hydration', () => {
         return Promise.resolve({
           meta: {
             sessionId: remoteChat.id,
-            userId: 'cloud-user',
+            userId: 'profile',
             characterId: 'default',
             createdAt: Date.parse(remoteChat.createdAt),
             updatedAt: Date.parse(remoteChat.updatedAt),
@@ -600,7 +625,7 @@ describe('chat-session-store · cloud reconciliation', () => {
   async function reconcileWith(meta: ChatSessionMeta, remote: ReturnType<typeof remoteChat> | null, messages: ChatSessionRecord['messages'] = []) {
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
-      userId: 'cloud-user',
+      userId: 'profile',
       characters: {
         default: {
           activeSessionId: meta.sessionId,
@@ -622,7 +647,7 @@ describe('chat-session-store · cloud reconciliation', () => {
   it('applies a remote title to an already-mapped local session', async () => {
     const meta: ChatSessionMeta = {
       sessionId: 'cloud-session',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       title: 'Old title',
       cloudChatId: 'cloud-session',
@@ -638,7 +663,7 @@ describe('chat-session-store · cloud reconciliation', () => {
   it('retries a failed title update on the next reconciliation', async () => {
     const meta: ChatSessionMeta = {
       sessionId: 'cloud-session',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       title: 'Desired title',
       cloudTitlePending: 'Desired title',
@@ -662,7 +687,7 @@ describe('chat-session-store · cloud reconciliation', () => {
 
   it.each(['', 'caption'])('queues an offline image with caption "%s" when its chat first syncs', async (caption) => {
     const ref = 'airi-asset:test-image'
-    const meta = { sessionId: 'cloud-session', userId: 'cloud-user', characterId: 'default', createdAt: 1, updatedAt: 1 }
+    const meta = { sessionId: 'cloud-session', userId: 'profile', characterId: 'default', createdAt: 1, updatedAt: 1 }
     await reconcileWith(meta, null, [{
       id: 'offline-image',
       role: 'user',
@@ -677,7 +702,7 @@ describe('chat-session-store · cloud reconciliation', () => {
   })
 
   it('sends text in the same session when an image upload fails', async () => {
-    const meta = { sessionId: 'cloud-session', userId: 'cloud-user', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
+    const meta = { sessionId: 'cloud-session', userId: 'profile', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
     const entry = { sessionId: meta.sessionId, role: 'user' as const, attempts: 0 }
     getOutboxMock.mockResolvedValue([
       { ...entry, messageId: 'image', content: 'caption', attachments: [{ id: 'attachment-1', ref: 'airi-asset:missing-image' }], queuedAt: 1 },
@@ -690,16 +715,75 @@ describe('chat-session-store · cloud reconciliation', () => {
       chatId: meta.cloudChatId,
       messages: [{ id: 'text', role: 'user', content: 'hello', mediaIds: [], replyToMessageId: undefined }],
     })
-    expect(chatSessionsRepo.dequeueOutbox).toHaveBeenCalledWith(meta.userId, ['text'])
-    expect(chatSessionsRepo.updateOutboxEntries).toHaveBeenCalledWith(meta.userId, [
+    expect(chatSessionsRepo.dequeueOutbox).toHaveBeenCalledWith('cloud-user', ['text'])
+    expect(chatSessionsRepo.updateOutboxEntries).toHaveBeenCalledWith('cloud-user', [
       { messageId: 'image', attempts: 1, lastError: expect.stringContaining('Chat asset is missing') },
     ])
+  })
+
+  it('shows the message and preview in memory while the original is still downloading', async () => {
+    const meta = { sessionId: 'cloud-session', userId: 'profile', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
+    const attachment = {
+      id: 'attachment-1',
+      mimeType: 'image/png',
+      size: 4,
+      thumbnail: { hash: 'HikOLYh4eXepiHecd/d3eoaAdwh4', width: 640, height: 480 },
+    }
+    const sha256 = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+    const originalUrl = 'https://objects.example.com/original'
+    const message = {
+      id: 'message-1',
+      chatId: meta.cloudChatId,
+      senderId: 'cloud-user',
+      role: 'user',
+      seq: 1,
+      content: 'look',
+      createdAt: 1,
+      updatedAt: 1,
+      attachments: [attachment],
+    }
+    const original = Promise.withResolvers<Response>()
+    pullMessagesMock.mockResolvedValue({ messages: [message], seq: 1 })
+    const authFetchMock = vi.mocked(authedFetch)
+    const authFetchDefault = authFetchMock.getMockImplementation()!
+    authFetchMock.mockImplementation((request, init) => String(request).endsWith('/attachments/attachment-1/download')
+      ? Promise.resolve(Response.json({ attachment, sha256, url: originalUrl }))
+      : authFetchDefault(request, init))
+    const fetchUnmocked = globalThis.fetch
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((request, init) => {
+      if (request === originalUrl)
+        return original.promise
+      return fetchUnmocked(request, init)
+    })
+    try {
+      const store = await reconcileWith(meta, remoteChat(null))
+      const restoredMessage = () => store.getSessionMessages(meta.sessionId).find(entry => entry.id === message.id)
+      expect(restoredMessage()).toMatchObject({ content: 'look' })
+      expect(cloudImageThumbnails.get(message.id)).toEqual([attachment.thumbnail])
+      expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBeUndefined()
+
+      original.resolve(new Response('test'))
+      const assetRef = `airi-asset:${sha256}`
+      await vi.waitFor(() => expect(restoredMessage()?.content).toEqual([
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: assetRef } },
+      ]))
+      expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBe(1)
+      expect((await readChatAsset(assetRef)).owners).toContain(meta.sessionId)
+      expect(fetchMock.mock.calls.filter(([request]) => request === originalUrl)).toHaveLength(1)
+    }
+    finally {
+      original.resolve(new Response(null, { status: 500 }))
+      authFetchMock.mockImplementation(authFetchDefault)
+      fetchMock.mockRestore()
+      await chatAssetsRepo.releaseOwner(meta.sessionId)
+    }
   })
 
   it('includes a pending title when an unmapped session is created', async () => {
     const meta: ChatSessionMeta = {
       sessionId: 'cloud-session',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       title: 'Offline title',
       cloudTitlePending: 'Offline title',
@@ -742,10 +826,10 @@ describe('chat-session-store · cloud character membership', () => {
   }
 
   it('puts a received chat under the character of its member, also when the device does not have that character', async () => {
-    const localMeta: ChatSessionMeta = { sessionId: 'local-session', userId: 'cloud-user', characterId: 'default', createdAt: 1, updatedAt: 1, cloudChatId: 'local-session' }
+    const localMeta: ChatSessionMeta = { sessionId: 'local-session', userId: 'profile', characterId: 'default', createdAt: 1, updatedAt: 1, cloudChatId: 'local-session' }
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
-      userId: 'cloud-user',
+      userId: 'profile',
       characters: { default: { activeSessionId: localMeta.sessionId, sessions: { [localMeta.sessionId]: localMeta } } },
     })
     getSessionMock.mockResolvedValue({ meta: localMeta, messages: [] })
@@ -767,12 +851,12 @@ describe('chat-session-store · cloud character membership', () => {
     //
     // We fixed this by a comparison with the character member of the remote
     // chat during each reconcile.
-    const misfiled: ChatSessionMeta = { sessionId: 'misfiled', userId: 'cloud-user', characterId: 'default', createdAt: 1, updatedAt: 1, cloudChatId: 'misfiled' }
-    const kept: ChatSessionMeta = { sessionId: 'kept', userId: 'cloud-user', characterId: 'default', createdAt: 2, updatedAt: 2, cloudChatId: 'kept' }
+    const misfiled: ChatSessionMeta = { sessionId: 'misfiled', userId: 'profile', characterId: 'default', createdAt: 1, updatedAt: 1, cloudChatId: 'misfiled' }
+    const kept: ChatSessionMeta = { sessionId: 'kept', userId: 'profile', characterId: 'default', createdAt: 2, updatedAt: 2, cloudChatId: 'kept' }
     const misfiledMessages: ChatSessionRecord['messages'] = [{ id: 'message-1', role: 'user', content: 'Hello Luna' }]
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
-      userId: 'cloud-user',
+      userId: 'profile',
       characters: { default: { activeSessionId: kept.sessionId, sessions: { misfiled, kept } } },
     })
     getSessionMock.mockImplementation(sessionId => Promise.resolve(sessionId === 'misfiled'
@@ -795,11 +879,11 @@ describe('chat-session-store · cloud character membership', () => {
   })
 
   it('selects another session for the previous character when its active session moves', async () => {
-    const misfiled: ChatSessionMeta = { sessionId: 'misfiled', userId: 'cloud-user', characterId: 'default', createdAt: 1, updatedAt: 1, cloudChatId: 'misfiled' }
-    const kept: ChatSessionMeta = { sessionId: 'kept', userId: 'cloud-user', characterId: 'default', createdAt: 2, updatedAt: 2, cloudChatId: 'kept' }
+    const misfiled: ChatSessionMeta = { sessionId: 'misfiled', userId: 'profile', characterId: 'default', createdAt: 1, updatedAt: 1, cloudChatId: 'misfiled' }
+    const kept: ChatSessionMeta = { sessionId: 'kept', userId: 'profile', characterId: 'default', createdAt: 2, updatedAt: 2, cloudChatId: 'kept' }
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
-      userId: 'cloud-user',
+      userId: 'profile',
       characters: { default: { activeSessionId: misfiled.sessionId, sessions: { misfiled, kept } } },
     })
     getSessionMock.mockImplementation(sessionId => Promise.resolve({ meta: sessionId === 'misfiled' ? misfiled : kept, messages: [] }))
@@ -822,14 +906,14 @@ describe('chat-session-store · cloud deletion', () => {
     userIdRef.value = 'cloud-user'
     const deleted: ChatSessionMeta = {
       sessionId: 'pending-cloud-session',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     const survivor: ChatSessionMeta = {
       sessionId: 'surviving-session',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 2,
       updatedAt: 2,
@@ -840,7 +924,7 @@ describe('chat-session-store · cloud deletion', () => {
       sessionMessages: { 'pending-cloud-session': [], 'surviving-session': [] },
       sessionMetas: { 'pending-cloud-session': deleted, 'surviving-session': survivor },
       index: {
-        userId: 'cloud-user',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'pending-cloud-session',
@@ -862,7 +946,7 @@ describe('chat-session-store · synchronized data actions', () => {
     // ROOT CAUSE: A follower cleared shared sessions after receiving auth state. The identity watcher now calls a synchronized action that retains matching session data.
     const session: ChatSessionMeta = {
       sessionId: 'session-a',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
@@ -875,7 +959,7 @@ describe('chat-session-store · synchronized data actions', () => {
       },
       sessionMetas: { 'session-a': session },
       index: {
-        userId: 'cloud-user',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-a',
@@ -896,7 +980,7 @@ describe('chat-session-store · synchronized data actions', () => {
     expect(store.sessionMessages['session-a'].map(message => message.id)).toEqual(messageIdsBeforeAuthHydration)
     expect(store.sessionMetas['session-a']).toEqual(metaBeforeAuthHydration)
     expect(store.activeSessionId).toBe('session-a')
-    expect(store.index?.userId).toBe('cloud-user')
+    expect(store.index?.userId).toBe('profile')
   })
 
   // https://github.com/moeru-ai/airi/pull/2086#discussion_r3743242525
@@ -908,7 +992,7 @@ describe('chat-session-store · synchronized data actions', () => {
     // empty local selection.
     const session: ChatSessionMeta = {
       sessionId: 'session-b',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
@@ -918,7 +1002,7 @@ describe('chat-session-store · synchronized data actions', () => {
       sessionMessages: { 'session-b': [{ id: 'system', role: 'system', content: 'prompt' }] },
       sessionMetas: { 'session-b': session },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-b',
@@ -943,14 +1027,14 @@ describe('chat-session-store · synchronized data actions', () => {
     // ROOT CAUSE: Shared index updates restored the previous selection after message submission. Window selection now changes only through explicit navigation or lifecycle transitions.
     const previousSession: ChatSessionMeta = {
       sessionId: 'session-previous',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     const newSession: ChatSessionMeta = {
       sessionId: 'session-new',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 2,
       updatedAt: 2,
@@ -966,7 +1050,7 @@ describe('chat-session-store · synchronized data actions', () => {
         'session-new': newSession,
       },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-previous',
@@ -996,7 +1080,7 @@ describe('chat-session-store · synchronized data actions', () => {
     // leader's newer messages or resurrect a deleted session.
     const session: ChatSessionMeta = {
       sessionId: 'session-b',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 2,
@@ -1022,7 +1106,7 @@ describe('chat-session-store · synchronized data actions', () => {
   it('refreshes an already loaded session from IndexedDB for a completed remote stream', async () => {
     const session: ChatSessionMeta = {
       sessionId: 'session-b',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 2,
@@ -1033,7 +1117,7 @@ describe('chat-session-store · synchronized data actions', () => {
       sessionMessages: { 'session-b': [{ id: 'system', role: 'system', content: 'prompt' }] },
       sessionMetas: { 'session-b': session },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-b',
@@ -1065,14 +1149,14 @@ describe('chat-session-store · synchronized data actions', () => {
     // kept an invalid selection until it manually chose another session.
     const sessionA: ChatSessionMeta = {
       sessionId: 'session-a',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     const sessionB: ChatSessionMeta = {
       sessionId: 'session-b',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 2,
       updatedAt: 2,
@@ -1083,7 +1167,7 @@ describe('chat-session-store · synchronized data actions', () => {
       sessionMessages: { 'session-a': [], 'session-b': [] },
       sessionMetas: { 'session-a': sessionA, 'session-b': sessionB },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-a',
@@ -1099,7 +1183,7 @@ describe('chat-session-store · synchronized data actions', () => {
       sessionMessages: { 'session-a': [] },
       sessionMetas: { 'session-a': sessionA },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-a',
@@ -1122,14 +1206,14 @@ describe('chat-session-store · synchronized data actions', () => {
     // turn one deletion into several empty chats before state converged.
     const removedSession: ChatSessionMeta = {
       sessionId: 'session-b',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     const replacementSession: ChatSessionMeta = {
       sessionId: 'session-c',
-      userId: 'local',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 2,
       updatedAt: 2,
@@ -1140,7 +1224,7 @@ describe('chat-session-store · synchronized data actions', () => {
       sessionMessages: { 'session-b': [] },
       sessionMetas: { 'session-b': removedSession },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-b',
@@ -1156,7 +1240,7 @@ describe('chat-session-store · synchronized data actions', () => {
       activeSessionId: 'session-b',
       sessionMessages: {},
       sessionMetas: {},
-      index: { userId: 'local', characters: {} },
+      index: { userId: 'profile', characters: {} },
     })
     await nextTick()
 
@@ -1168,7 +1252,7 @@ describe('chat-session-store · synchronized data actions', () => {
       sessionMessages: { 'session-c': [] },
       sessionMetas: { 'session-c': replacementSession },
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-c',
@@ -1229,7 +1313,7 @@ describe('chat-session-store · synchronized data actions', () => {
     store.applyRemoteSnapshot({
       activeSessionId: 'persisted-session',
       index: {
-        userId: 'local',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'persisted-session',

@@ -23,6 +23,13 @@ character-switcher:
   empty: 暂无角色
   failed: 无法切换角色，请重试。
   edit: 编辑角色卡
+no-character:
+  title: 还没有角色
+  description: 创建一个角色，就可以聊天，也能在舞台上看到它。
+  create: 从模板创建
+  creating: 正在创建…
+  manage: 新建或导入
+  failed: 角色没有创建成功，请重试。
 mobile-tools:
   sign-in: 登录 AIRI
   account-description: 账户与偏好
@@ -41,6 +48,111 @@ mobile-tools:
   menu: 菜单
   menu-unread: 菜单，{count} 条未读通知
 chat:
+  card-permission:
+    model: 向角色提问：{purpose}
+    network: 访问网络：{purpose}
+    timers: 设置重复定时器（{every}）：{purpose}
+    allow-once: 允许这次
+    allow-always: 总是允许
+    deny: 不允许
+  timers:
+    title: 定时器
+    count: 共 {count} 个 | 共 {count} 个
+    empty: 暂无定时器
+    groups:
+      repeating: 重复
+      once: 单次
+    next: 下次 {when}
+    missed: 已错过 {when}
+    in: 对话「{title}」
+    stalled:
+      missed: 已错过
+      failed: 运行出错
+      character: 角色已删除
+    stop: 停止
+    remove: 移除
+    waiting: 等待允许
+    stops-with: 「停止」或「移除」会同时停止另外 {count} 个定时器
+    failed: 定时器没有启动
+    retry: 重试
+    stop-failed: 定时器已停止，但卡片出错，没有显示停止。
+    stop-not-running: 暂时无法停止，请稍后再试。
+    when:
+      yesterday: 昨天 {time}
+      today: 今天 {time}
+      tomorrow: 明天 {time}
+      in-two-days: 后天（{day}）{time}
+      day: '{day} {time}'
+
+  task-contexts:
+    title: 任务工作集 · 实验功能
+    on: ' · 已开启'
+    description: 新对话轮次只归入你选中的任务。原始聊天仍可见，旧消息不会自动归类。
+    limits: '使用私有、无状态的 Chat Completions 或 Responses 供应商。图片需要支持视觉的模型，语音需要已完成的转写。'
+    enable: 在此聊天开启
+    active: 当前任务
+    empty: 还没有任务。创建任务后再发送消息。
+    choose: 选择任务
+    unsettled: '{title}（尚未结算）'
+    name: 新任务名称
+    create: 创建任务
+    turn-off: 关闭
+    turn-off-prompt: 关闭……
+    turn-off-warning: 回到普通聊天后，模型可以再次使用完整会话历史。
+    cancel: 取消
+    busy: 请等当前对话请求和工具执行完毕后再试。
+    update-failed: 无法保存本次更改。请重试。
+    unreadable: 无法读取任务工作集，不会发送任务消息。
+    exact-title: 任务精确引用
+    exact-help: 有细节不能在摘要里丢掉时，可以保留一条短回复的原文。需要更新时，用同一个名称选择更晚的回复。引用不代表事实已核验，也不授予权限。
+    exact-empty: 当前任务中没有可保留的短文本回复。
+    exact-key: 引用名称
+    exact-source: 选择一条原始回复
+    exact-pin: 保留回复原文
+    exact-revoke: 撤销
+    exact-revoked: 已撤销
+    errors:
+      provider-url: 任务工作集需要使用不含内嵌凭据或查询参数的无状态供应商地址。
+      provider-private: 任务工作集需要使用私有且无状态的供应商。
+      provider-tools: 任务范围内的 Responses 无法继续使用由供应商管理的工具。
+      route-changed: 本次发送期间供应商路由已更改，请在开始新轮次前重新选择。
+      no-task-selected: 发送前请先选择任务工作集。
+      task-changed: 本次发送完成前所选任务已更改，请重新发送。
+      history-reordered: 任务历史顺序已更改，或包含重复的身份标识。
+      history-edited: 任务历史不可用或已被编辑，请检查原始聊天。
+      history-changed: 发送期间任务历史已更改，请检查原始聊天后重试。
+      state-unavailable: 已保存的任务工作集不可用或已更改，未发送任务消息。
+      state-lost: 已开启的任务工作集丢失了本地状态。
+      storage-unavailable: 本地任务存储不可用。
+      storage-unverifiable: 无法在此设备上验证已开启的任务工作集。
+      session-unavailable: 任务工作集需要已打开的私有本地聊天会话。
+      session-changed: 当前任务的会话已更改。
+      locking-unavailable: 任务工作集需要在此设备上启用单写入者锁定。
+      already-sending: 另一个窗口正在向此任务会话发送消息。
+      mode-changed: 准备发送时任务工作集已更改，请重新发送。
+      invalid-index: 任务工作集索引无效。
+      notice-or-recipe: 任务工作集不能使用已保存的通知或预设配方。
+      owner-input-only: 任务工作集只支持所有者直接输入，不支持场景、通知或预设配方。
+      unsettled-turn: 上一个任务轮次缺少完整的执行凭据。
+      turn-unsettled: 此任务有一个轮次缺少已结算的执行凭据。请选择其他任务或关闭该实验功能。
+      nonportable-receipt: 此任务包含无法移植的工具执行凭据。
+      unsettled-tool-receipt: 任务工作集无法发送未结算或非文本的工具执行凭据。
+      ambiguous-message: 任务消息的身份标识不明确。
+      request-settled: 本次任务请求已结束。
+      state-changed: 保存时任务工作集状态已更改。
+      journal-changed: 验证交接时任务日志已更改。
+      retry-unsupported: 实验性任务工作集不支持重试。
+      voice-transcript: 任务语音输入需要已完成的转写。
+      media-unsupported: 任务消息无法使用此附件。
+      media-too-large: 任务媒体超出聊天附件大小限制。
+      media-missing: 任务媒体缺失，或不属于当前聊天。
+      media-mismatch: 任务媒体与当前任务中的原始消息不匹配。
+      vision-unsupported: 所选模型必须明确支持任务图片输入。
+      evidence-limit: 任务精确引用已达到上限，请撤销一条或使用新的工作集。
+      evidence-key: 任务精确引用的名称无效。
+      evidence-source-missing: 要撤销的任务精确引用没有当前来源。
+      evidence-mismatch: 任务精确引用与当前任务中的原始回复不匹配。
+      evidence-budget: 任务精确引用超出字节上限，请先撤销一条再添加。
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:
@@ -55,6 +167,11 @@ chat:
     description: 这个对话已归档，取消归档后才能继续。
     restore: 取消归档
     restore-failed: 没能取消归档
+  daily-check-in:
+    granted: '每日签到 · +{amount} Flux'
+    granted-with-streak: '每日签到 · +{amount} Flux · 已连续 {streak} 天'
+    dont-show-again: 不再提示
+    dismiss: 关闭
   voice-message:
     recording: 正在录制
     starting: 正在启动麦克风
@@ -69,9 +186,12 @@ chat:
     walkie: 对讲
     mode-hint: 长按或右键选择语音输入方式
     hold-to-talk: 按住说话
+    hold-too-short: 说话时间太短
     release-to-send: 松开发送
     release-to-insert: 松开填入文字
     release-to-cancel: 松开取消
+    release-to-transcribe: 松开转文字
+    to-text: 转文字
     keyboard: 切换到键盘
     listening: 正在聆听…
     processing: 正在完成…
@@ -148,8 +268,38 @@ chat:
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
     busy: 请先结束或取消录音，再开始语音通话。
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
+  card-preview-note: 这是预览，这里的操作不会保存，卡片存储的数据也不会变。
   notice:
     label: '后台汇报 {name}'
+    card: '卡片汇报 {name}'
+    report: 完整报告
+    task:
+      subtitle: 后台任务
+    terminal:
+      title: 终端命令
+      exit-code: 退出码
+      duration: 用时
+      timed-out: '{duration}，已到时间上限'
+      error: 错误
+      output: 输出
+      error-output: 错误输出
+      truncated: '输出太长，只保留了前 {shown} 个字符，共 {total} 个。'
+      ids:
+        session: 会话
+        turn: 轮次
+        call: 调用
+        request: 请求
+        action: 操作
+      outcome:
+        executed: '已执行 · 退出码 {code}'
+        executed-plain: 已执行
+        failed: '执行失败 · 退出码 {code}'
+        failed-plain: 执行失败
+        timed-out: '已超时 · 退出码 {code}'
+        rejected: 已拒绝，没有执行
+        cancelled: 执行前已取消
+        expired: 授权已过期，没有执行
+        unknown: 结果未知
   background-tasks:
     label: 后台任务
     stop: '停止{name}'
@@ -199,7 +349,69 @@ chat:
     shown: '显示 {count} / {total} 个设备'
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
+  export-recovery-preview:
+    local:
+      product: 电脑操作
+      scope: 本机演示
+      heading: 图纸导出核验
+      intro: 只核对本次生成的 SVG 样本，不访问你的图纸。
+      files: 文件清单
+      loading: 正在读取记录
+      writes: 尝试写入次数
+      reads: 只读核验次数
+      connecting: 正在连接
+      reconnect: 重连并只读核验 C.svg
+      edit: 模拟修改 C 的源图
+      close: 结束本次核验
+      refresh: 重新读取状态
+      basis: 核验依据是源图版本和导出文件的 SHA-256 摘要。未检查图纸的视觉内容。
+      javascript: 请启用 JavaScript 后重新打开本机演示。
+      unknown: 当前进度未知
+      ended: 本次核验已结束
+      ended-detail: 本次记录已失效。可以关闭此页。
+      waiting: 断线，核验暂停
+      waiting-detail: C.svg 的导出请求已送达，但还没收到结果。重连只读取文件，不会再次导出。
+      checked: 三份图纸均已核对
+      checked-detail: C.svg 的版本和摘要都匹配。现在可以模拟修改源图，检查哪些核验记录会失效。
+      edited: 只有 C.svg 的旧记录失效
+      edited-detail: 源图版本已变。A.svg 和 B.svg 的记录仍然有效。演示不会重新导出文件。
+      mismatch: 文件摘要不符
+      mismatch-detail: 请检查 C.svg 的来源。本次核验不能确认导出成功。
+      offline: 暂时无法核实进度
+      offline-detail: 请重新读取本机状态。此操作不会重发上一个请求。
+    title: 图纸导出
+    sample: 预览 · 模拟数据
+    progress: '已核对 {count}/{total} 份'
+    closed: 核验已结束
+    closed-note: 当前没有可用的核验记录，不代表导出失败。
+    matched-note: 三份文件的版本和摘要都一致。未检查 PDF 能否打开。
+    waiting-note: '先核对 {name} 的版本和文件摘要，再决定是否重新导出。'
+    stale-note: '只需重新核对 {name}，另两份的记录仍然有效。'
+    unknown-note: 重新导出前，请先核对当前文件。
+    state:
+      matched: 版本和摘要一致
+      waiting: 指令已送达，文件待核对
+      stale: 原核验记录已失效
+      unknown: 缺少当前证据
+      not-sent: 未发出导出指令
+      mismatch: 核对结果不符
+      unavailable: 记录不可用
   tool-calls:
+    computer-use:
+      review: '桌面结果待核实，共 {count} 次工具调用'
+      review-failed: '桌面结果待核实，另有 {failed} 次工具调用失败'
+      rejected: 工具报告：操作已被拒绝。
+      unknown: 结果未知。重试前请先核对当前状态。
+      manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。窗口标题匹配不代表操作成功。如果无法确认，请不要重复操作。
+      cancelled: 工具报告：操作发出前已取消。
+      denied: 工具报告：未获授权，未发出操作。
+      pending: 工具正在等待授权。
+      authorized: 工具报告：已获授权，操作已送达。任务结果尚未核实。
+      observed: 观察调用已返回。任务结果尚未核实。
+      matched: 工具报告：窗口状态符合预期。任务结果尚未核实。
+      mismatch: 工具报告：窗口状态与预期不符。任务结果尚未核实。
+      png: 工具报告：PNG 标记符合预期。任务结果尚未核实。
+      invalid-png: 工具报告：PNG 检查未通过。任务结果尚未核实。
     running-one: '正在 {name}'
     failed-one: '{name} 没成功'
     combo-running: '连击 ×{count}'
@@ -226,9 +438,115 @@ chat:
     drawing: 正在画卡片…
     raw: 原始数据
     card: 卡片
+  card:
+    previous-page: 上一页
+    next-page: 下一页
+    page: '第 {current} 页，共 {total} 页'
+    show-all: '展开全部 {count} 行'
+    show-less: 收起
+    show-full: 展开全部
+    send: 发送
+    next-steps: 接着聊
+  reply-approval:
+    label: 需要你批准
+    waiting: 等你批准后继续回复
+    writing-recipe: 正在写配方…
+    result:
+      approved: 已批准
+      partly: 已批准 {count}/{total}
+      rejected: 没有批准
+      stopped: 回复已停止
+      changes: 已请角色修改
+    revise:
+      placeholder: 想改哪里
+      send: 发给角色
+      cancel: 取消
+    memory-share:
+      title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
+      from: '{name} 的记忆，{time}'
+      approve: 共享 | 共享这 {count} 条
+      reject: 不共享
+    memory-change:
+      title: 改一处共享的秘密 | 改 {count} 处共享的秘密
+      approve: 改 | 改这 {count} 处
+      reject: 不改
+      rewrite: 改写
+      merge: 合并
+      forget: 删除
+    recipe:
+      title: 保存配方 | 保存 {count} 个配方
+      change-title: 修改配方 | 修改 {count} 个配方
+      approve: 保存并启用 | 保存并启用这 {count} 个
+      change-approve: 保存修改 | 保存这 {count} 个修改
+      changed:
+        name: 改了名称
+        description: 改了适用时机
+        keywords: 改了暗号
+        steps: 改了做法
+        background: 改了后台运行
+        code: 改了代码
+        cards: 改了卡片
+        permissions: 改了权限
+      reject: 不保存
+      revise: 改一改
+      background: 在后台运行
+      answer: '{meaning}：{does}'
+      reply: 照常回复
+      stay-quiet: 不回复
+      hint: 回复时记着：{hint}
+      goto: 转到配方：{name}
+      storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
+  reply-choices:
+    label: 问题
+    other: 或者写下你自己的回答
+    send: 发送
+    next: 下一题
+    send-answers: 发送回答
+    review: 确认
+    answer-line: '{header}：{answer}'
+    writing: 正在准备问题…
+  error-kinds:
+    setup:
+      title: 聊天还没设置好
+      hint: 检查这个角色的聊天模型和服务来源。
+    agent-loop:
+      title: 这一轮没能做完
+      hint: 重试一次，或者换个说法再问。
+    too-large:
+      title: 这条消息太大，发不出去
+      hint: 这一轮的截图或附件超过了服务允许的大小。减少内容后重试。
+    auth:
+      title: 模型服务拒绝了登录
+      hint: 检查服务来源里这个服务的 API Key。
+      hint-signed-out: 登录已失效。重新登录后重试。
+      action-sign-in: 登录
+      action-providers: 打开服务来源
+    no-credit:
+      title: 额度用完了
+      hint: 去订阅页面补充或订阅后重试。
+      hint-provider: 你自己的服务额度用完了，去对方那里充值后重试。
+      action: 打开订阅
+    rate-limit:
+      title: 请求太频繁了
+      hint: 稍等一会儿再重试。
+    not-found:
+      title: 找不到模型或服务地址
+      hint: 检查服务商设置里的模型名称和 Base URL。
+    bad-request:
+      title: 模型服务拒绝了这次请求
+      hint: 查看详情，了解服务给出的原因。
+    server:
+      title: 模型服务出了问题
+      hint: 问题出在服务那边，稍后再试。
+    timeout:
+      title: 服务没有及时响应
+      hint: 重试一次。如果反复出现，检查一下网络。
+    network:
+      title: 连不上服务
+      hint: 检查网络连接后重试。
   error-details:
-    show: 查看详情
-    hide: 收起详情
+    show: 详情
+    hide: 收起
   images:
     empty: 聊聊你的想法，或分享一张图片。
     use-vision: 使用视觉模型理解聊天图片
@@ -243,9 +561,12 @@ chat:
     no-description: '视觉模型没有返回图片描述。请检查“设置 → 模块 → 视觉”后重试。'
     reading: '正在读取图片…'
     description: '图片附件'
+    view-full: 查看大图
   actions:
     reply: 回复
     retry: 重试
+    retry-busy: 请等这个对话处理完当前请求，再重试。
+    retry-desktop-action: 先在应用里核对结果，再发送新请求。如果无法确认，请不要重复操作。
     send: 发送消息
     stop: 停止回复
   message:
@@ -310,11 +631,15 @@ chat:
     searching: 正在搜索对话…
     search-failed: 部分对话无法搜索
     save-failed: 这次修改没能保存
+  panel:
+    resize: 拖拽调节聊天面板宽度，双击恢复默认宽度
 avatar-model-missing:
   title: 还没有选择模型
   unavailable-title: 这台设备上没有这个模型
   description: 选择一个模型，让 {name} 出现在舞台上。
   select: 选择模型
+  downloading-title: '正在下载 {name} 的模型'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} 无法渲染这个模型'
   description: 模型已经选中，但舞台无法显示它。
@@ -323,6 +648,7 @@ render-error:
     模型 ID：{modelId}
     错误：{error}
 startup:
+  migrating: 正在升级数据…
   failed: 启动失败
   failed-resource: 无法加载{resource}
   recover: 请重试。如果仍然失败，请查看下方的错误详情。
@@ -388,43 +714,6 @@ profile-switcher:
   save-as-new: 存为新角色
   new-profile-name: 角色名称
   manage: 管理角色
-promo-banner:
-  items:
-    signin:
-      watermark: 月石
-      fallbackLabel: 月石礼包
-      title: 7日签到
-      eventName: 登录后可以申请星尘、头像框和登录礼物。
-      reward: 最多120个星尘
-      cta: 登录
-    build:
-      watermark: 建造
-      fallbackLabel: 建造奖励
-      title: 补给箱奖励
-      eventName: 完成建造任务即可获得奖励券和双倍材料。
-      reward: 5 张补给券 + 升级材料
-      cta: 查看任务
-    spring:
-      watermark: 春日
-      fallbackLabel: 春日抽奖
-      title: 扭蛋嘉年华
-      eventName: 参与春日抽奖，解锁气泡、挂饰和主题家具。
-      reward: 首抽半价 + 稀有挂饰
-      cta: 立即抽取
-    coupon:
-      watermark: 对话
-      fallbackLabel: 优惠券
-      title: 充值优惠券
-      eventName: 完成聊天互动即可领取扩展包和语音包优惠券。
-      reward: 满 30 减 6 / 满 68 减 15
-      cta: 领取优惠券
-    home:
-      watermark: 首页
-      fallbackLabel: 房间主题
-      title: 春日主题更新
-      eventName: 解锁窗户、书桌和夜灯主题，焕新你的房间。
-      reward: 登录即赠主题抽奖券
-      cta: 查看主题
 waiting: 等待中
 websocket-status:
   connected: 已连接
@@ -472,3 +761,13 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
+
+announcements:
+  cover: 公告封面
+  title: 公告
+  open: 打开公告
+  close: 关闭公告
+  loading: 正在加载公告
+  empty: 现在没有公告。
+  error: 公告加载失败。
+  retry: 重试

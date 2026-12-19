@@ -6,13 +6,14 @@ import type { Env } from '../../libs/env'
 import type { ConfigKVService } from '../../services/adapters/config-kv'
 import type { RouterConfig } from '../../services/domain/llm-router/types'
 import type { ProviderCatalogService } from '../../services/domain/provider-catalog'
+import type { VoiceUsageMeter } from '../../services/domain/voice-usage'
 import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
 import type { AliyunNlsCredentials, AliyunNlsToken } from './session'
 import type { AsrMetricsSink } from './telemetry'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadGatewayError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
-import { integer, maxValue, minValue, number, object, optional, pipe, safeParse, string, trim, url } from 'valibot'
+import { createBadGatewayError, createBadRequestError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
+import { integer, maxLength, maxValue, minLength, minValue, number, object, optional, pipe, safeParse, string, trim, url } from 'valibot'
 
 import { resolveRequestAuth } from '../../libs/request-auth'
 import { createKeyRotator } from '../../services/domain/llm-router/key-rotator'
@@ -35,6 +36,9 @@ const ALIYUN_NLS_REGIONS = new Set<AliyunNlsRegion>([
 ])
 
 const OFFICIAL_ASR_MODEL_NAME = 'auto'
+
+// The `model` query names an `asr` capability alias from `GET /api/v1/audio/transcriptions/models`.
+const asrModelQuerySchema = optional(pipe(string(), trim(), minLength(1), maxLength(128)), OFFICIAL_ASR_MODEL_NAME)
 
 const funAsrAdapterParamsSchema = object({
   websocketURL: optional(pipe(string(), trim(), url())),
@@ -151,7 +155,10 @@ export function resolveOfficialDashScopeFunAsrCredentials(
 }
 
 /**
- * Resolves the official ASR upstream that the `auto` alias routes to.
+ * Resolves the official ASR upstream that an `asr` capability alias routes to.
+ *
+ * Expects:
+ * - `aliasId` is the requested alias. It defaults to `auto`.
  *
  * Returns:
  * - The provider and its credentials, or `null` when official ASR is not configured.
@@ -160,12 +167,13 @@ export async function resolveOfficialAsrRouteFromConfig(input: {
   configKV: ConfigKVService
   envelopeCrypto: EnvelopeCrypto
   providerCatalogService: ProviderCatalogService
+  aliasId?: string
 }) {
   const routerConfig = await input.configKV.getOptional('LLM_ROUTER_CONFIG')
   if (Object.keys(routerConfig?.asr?.models ?? {}).length === 0)
     return null
 
-  const alias = await input.providerCatalogService.resolveEnabledAlias('asr', OFFICIAL_ASR_MODEL_NAME)
+  const alias = await input.providerCatalogService.resolveEnabledAlias('asr', input.aliasId ?? OFFICIAL_ASR_MODEL_NAME)
   const primary = alias.routes.find(route => route.pool === 'primary')
   const modelName = (primary ?? alias.routes[0]).routerModelId
 
@@ -200,6 +208,7 @@ export function createAudioTranscriptionStreamHandler(input: {
   providerCatalogService: ProviderCatalogService
   internalRequestSigner?: InternalRequestSigner
   genAi?: AsrMetricsSink | null
+  voiceUsage?: VoiceUsageMeter | null
   resolveAuth?: typeof resolveRequestAuth
   createAliyunToken?: (credentials: AliyunNlsCredentials) => Promise<AliyunNlsToken>
 }) {
@@ -215,11 +224,15 @@ export function createAudioTranscriptionStreamHandler(input: {
     if (!session?.user)
       throw createUnauthorizedError()
 
-    const asrRoute = await resolveOfficialAsrRouteFromConfig(input)
+    const requestedModel = safeParse(asrModelQuerySchema, c.req.query('model'))
+    if (!requestedModel.success)
+      throw createBadRequestError('Invalid ASR model', 'INVALID_ASR_MODEL')
+
+    const asrRoute = await resolveOfficialAsrRouteFromConfig({ ...input, aliasId: requestedModel.output })
     if (!asrRoute) {
       recordAsrOperation(input.genAi, {
         provider: 'unknown',
-        model: OFFICIAL_ASR_MODEL_NAME,
+        model: requestedModel.output,
         status: 503,
         durationMs: Date.now() - startedAt,
         errorType: 'config_not_set',
@@ -236,6 +249,7 @@ export function createAudioTranscriptionStreamHandler(input: {
         audioStream: audioStream as ReadableStream<Uint8Array>,
         credentials: asrRoute.credentials,
         genAi: input.genAi,
+        voiceUsage: input.voiceUsage,
       })
     }
 
@@ -263,6 +277,7 @@ export function createAudioTranscriptionStreamHandler(input: {
       credentials: asrRoute.credentials,
       token,
       genAi: input.genAi,
+      voiceUsage: input.voiceUsage,
       modelName: asrRoute.modelName,
     })
   }

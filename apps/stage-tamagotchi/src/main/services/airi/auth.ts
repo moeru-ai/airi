@@ -12,6 +12,7 @@ import {
   generateCodeVerifier,
   generateState,
 } from '@proj-airi/stage-shared/auth'
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
 import { shell } from 'electron'
 
 import {
@@ -225,12 +226,12 @@ async function exchangeCode(code: string, codeVerifier: string, redirectUri: str
     resource: SERVER_URL,
   })
 
-  const response = await fetch(new URL(OIDC_TOKEN_PATH, SERVER_URL), {
+  const response = await fetchWithResponseTimeout(fetch, new URL(OIDC_TOKEN_PATH, SERVER_URL), {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
-  })
+  }, DEFAULT_RESPONSE_TIMEOUT_MS)
 
   if (!response.ok) {
     const text = await response.text()

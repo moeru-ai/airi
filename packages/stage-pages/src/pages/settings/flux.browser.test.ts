@@ -92,8 +92,6 @@ describe('flux page with the Capacitor subscription', () => {
 
   beforeEach(() => {
     pinia = createPinia()
-    vi.stubEnv('VITE_REVENUECAT_WEB_KEY', 'public-test-key')
-    vi.stubEnv('VITE_DISABLE_FLUX_PURCHASE', 'false')
     wallet = { capacitorPercent: null }
     usage = { startedAt: null, endsAt: null, records: [] }
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {

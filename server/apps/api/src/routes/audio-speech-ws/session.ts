@@ -108,7 +108,8 @@ export function createSessionState(
   let dialStarted = false
   let totalInputChars = 0
   let modelLabel = STREAM_MODEL_LABEL_FALLBACK
-  let providerLabel = 'unspeech'
+  let providerLabel = 'unknown'
+  let releaseSession: (() => void) | undefined
   let upstreamErrorCode: string | null = null
   /**
    * Frames the client sent before the upstream finished dialing. Buffered to
@@ -178,7 +179,6 @@ export function createSessionState(
     }
 
     const upstreamURL = upstreamConfig.baseURL
-    providerLabel = upstreamProviderFromUrl(upstreamURL)
     span.setAttribute(AIRI_ATTR_GEN_AI_GATEWAY_UPSTREAM_URL, upstreamURL)
     span.setAttribute(AIRI_ATTR_GEN_AI_GATEWAY_KEY_ID, entry.id)
 
@@ -277,11 +277,13 @@ export function createSessionState(
 
       startValidationStarted = true
       modelLabel = startFrame.model
+      providerLabel = streamingModelProvider(startFrame.model)
       pendingClientFrames.push({ data: payload, isBinary })
       void validateStartFrame(startFrame).then((accepted) => {
         if (!accepted || closed)
           return
         startFrameAccepted = true
+        releaseSession = opts.voiceUsage?.openSession({ kind: 'tts', model: modelLabel, stream: true })
         void dialUpstream()
       }).catch((err) => {
         log.withError(err).error('streaming tts start validation failed unexpectedly')
@@ -475,6 +477,8 @@ export function createSessionState(
       return
     billed = true
     span.setAttribute(ATTR_GEN_AI_REQUEST_MODEL, modelLabel)
+    // The upstream already synthesized the audio, so usage counts even when billing fails.
+    void opts.voiceUsage?.recordUsage({ kind: 'tts', provider: providerLabel, model: modelLabel, stream: true, chars: units })
 
     let fluxConsumed = 0
     try {
@@ -522,6 +526,7 @@ export function createSessionState(
     if (closed)
       return
     closed = true
+    releaseSession?.()
     try {
       upstreamWs?.close()
     }
@@ -551,6 +556,7 @@ export function createSessionState(
       catch {}
     }
     closed = true
+    releaseSession?.()
     span.end()
   }
 
@@ -570,6 +576,7 @@ export function createSessionState(
       catch {}
     }
     closed = true
+    releaseSession?.()
     span.end()
   }
 
@@ -643,13 +650,9 @@ function streamingVoiceId(voice: unknown): string | null {
   return typeof id === 'string' && id.length > 0 ? id : null
 }
 
-function upstreamProviderFromUrl(upstreamURL: string): string {
-  try {
-    return new URL(upstreamURL).hostname || 'unspeech'
-  }
-  catch {
-    return 'unspeech'
-  }
+/** Streaming model ids carry the provider as a prefix, for example `volcengine/seed-tts-2.0`. */
+function streamingModelProvider(model: string): string {
+  return model.includes('/') ? model.split('/', 2)[0] : 'unknown'
 }
 
 function statusForStreamingTtsError(reason: string): number {

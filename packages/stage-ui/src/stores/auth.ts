@@ -143,6 +143,13 @@ export const useAuthStore = defineStore('auth', () => {
   const oidcClientId = ref<string | null>(null)
   const tokenExpiry = ref<number | null>(null)
   const initialized = ref(false)
+  /**
+   * True after the startup restore of the session has an answer or a failure.
+   * Until then, a null `user` does not mean a signed-out user. Analytics waits for it.
+   */
+  const sessionRestored = ref(false)
+  /** The one startup restore. Every caller of `initialize` waits for the same run. */
+  let restoring: Promise<void> | undefined
   // This runtime version follows user intent across windows. New sign-in, logout,
   // and explicit clearing advance it. Requests from older versions cannot commit.
   const sessionVersion = ref(0)
@@ -561,7 +568,14 @@ export const useAuthStore = defineStore('auth', () => {
     return true
   }
 
-  async function initialize(): Promise<void> {
+  function initialize(): Promise<void> {
+    restoring ??= restoreSession().finally(() => {
+      sessionRestored.value = true
+    })
+    return restoring
+  }
+
+  async function restoreSession(): Promise<void> {
     if (backend) {
       await backend.initialize()
       return
@@ -929,6 +943,7 @@ export const useAuthStore = defineStore('auth', () => {
     signOut,
     getAccessToken,
     refreshTokenNow,
+    sessionRestored,
     sessionVersion,
     verifiedSessionVersion,
     isSessionVerified,

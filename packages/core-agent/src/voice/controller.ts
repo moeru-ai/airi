@@ -56,6 +56,8 @@ interface TurnInterruption {
   readonly turn: TurnRef
   readonly cause: string
   readonly silence: Promise<PlaybackReceipt>
+  /** Whether `recordInterruption` records it. See `openResponse`. */
+  readonly recorded: boolean
   notification?: Promise<Awaited<Interruption['done']>['notifications'][number]>
 }
 
@@ -96,6 +98,8 @@ export class VoiceController<TNode = never> {
    * The set holds one short key per turn and clears when the controller closes.
    */
   private readonly usedTurns = new Set<string>()
+  /** The responses that no chat turn holds, whose interruption only stops the playback. A closed response leaves with them. */
+  private readonly unrecordedResponses = new WeakSet<VoiceResponse>()
   private readonly interruptions = new Map<string, TurnInterruption>()
 
   /** Every attempt receives the same narrow view of this controller. */
@@ -249,7 +253,13 @@ export class VoiceController<TNode = never> {
     return input.patch('user', { edits, evidenceIds: [] }, true)
   }
 
-  openResponse(turn: TurnRef): VoiceResponse {
+  /**
+   * Opens the response of a turn, or returns the open one.
+   * `after` names responses that play first. The new response synthesizes at once, and plays after they close.
+   * `recorded: false` opens a response that no chat turn holds, for example a line that a card says. Its interruption
+   * stops the playback and is acknowledged here, without `recordInterruption`.
+   */
+  openResponse(turn: TurnRef, options: { after?: readonly TurnRef[], recorded?: boolean } = {}): VoiceResponse {
     if (this.closing)
       throw new Error('Voice controller is closed')
     const key = turnKey(turn)
@@ -261,8 +271,16 @@ export class VoiceController<TNode = never> {
     if (!this.options.speech)
       throw new Error('Speech output is not configured')
 
-    const response = new VoiceResponse(turn, this.options.speech(turn), () => this.responses.delete(key))
+    const earlier = (options.after ?? []).flatMap((other) => {
+      const signal = this.responses.get(turnKey(other))?.closedSignal
+      return signal && !signal.aborted
+        ? [new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))]
+        : []
+    })
+    const response = new VoiceResponse(turn, this.options.speech(turn), () => this.responses.delete(key), Promise.all(earlier))
     this.usedTurns.add(key)
+    if (options.recorded === false)
+      this.unrecordedResponses.add(response)
     this.responses.set(key, response)
     this.plugins.output(response)
     return response
@@ -278,7 +296,7 @@ export class VoiceController<TNode = never> {
       const response = this.responses.get(key)
       let record = this.interruptions.get(key)
       if (!record && response && !response.closed) {
-        record = { eventId: nanoid(), turn, cause: options.cause, silence: response.interrupt(options.cause, fadeMs) }
+        record = { eventId: nanoid(), turn, cause: options.cause, silence: response.interrupt(options.cause, fadeMs), recorded: !this.unrecordedResponses.has(response) }
         this.interruptions.set(key, record)
       }
 
@@ -311,6 +329,8 @@ export class VoiceController<TNode = never> {
       return record.notification
     const pending = (async () => {
       const playback = await record.silence
+      if (!record.recorded)
+        return { turn: record.turn, eventId: record.eventId, status: 'acknowledged' as const }
       try {
         if (!this.options.recordInterruption)
           return { turn: record.turn, eventId: record.eventId, status: 'failed' as const }

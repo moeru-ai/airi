@@ -130,13 +130,7 @@ With `getSystemPrompt`, each run reads the identity of its own session when it s
 A recipe is a skill with `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
 `matchKeywordRecipes` finds recipes whose keyword appears in a message. `isBackgroundRecipe` tells whether a recipe runs in its own session.
 A decision recipe has a `decision` instead of steps. `decisionOptions` numbers its answers, and `judgeDecision` returns the action of the answer that the model picked.
-`isAutoRunRecipe` marks a recipe with an `automation` or `modelTimed`. `MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
-
-## Automations
-
-An `Automation` has triggers, conditions, and an optional cooldown. `checkAutomations` returns the recipes whose trigger fired and whose conditions hold.
-Each trigger event counts once. A recipe in its cooldown, or with a run that still runs, spends the event without a run.
-Each trigger keeps its own time, so one trigger that fires never spends the event of another.
+`MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
 
 ## Verify
 
@@ -389,3 +383,23 @@ To add a language or change one, call `mathSpeech.register(pack)`. A language wi
 Special tokens and flushes keep their position relative to the text.
 Cancelling an acknowledgment releases its place without reporting a user interruption.
 Whole-turn interruption aborts generation, synthesis, queued audio, and playback for that response.
+
+## Experimental task-scoped Compact (core API only)
+
+Stage does not use this adapter; existing sessions and Compact settings are unchanged.
+`TaskScopedCompact` is for callers that **already know the current task**. One foreground agent selects one task in a session; the two lines are the foreground request and the existing background summarizer, not two agents. Task grouping and background scheduling are independent. A new adapter has no selected task, and its summary mode is `off`.
+
+- The host supplies an authoritative `TaskCompactJournal`: a namespaced project and session, a non-reusable session generation, explicitly bound tasks with their **live** evidence revisions, and strictly ordered, task-tagged whole turns. A revision must cover the actual checkout/branch/object and evidence generation relevant to that task, not a title or an old observed hash. Normalize journal rows as JSON data in a stable property order.
+- Only system/developer policy may be shared (`taskId: null`). Owner goals, task-local context (including decisions and unanswered questions), and exact tool receipts come from that task's current rows. This adapter neither extracts these facts nor guesses a task for untagged/mixed turns. Host authorization, tools, pending effects and execution stay outside the adapter.
+- `select(id)` changes the active working set. `prepare(resolvedCompactRequest, signal?)` projects its complete turns through `ConversationCompact`. A switch aborts the outgoing logical summary job. Only the selected task can apply its immutable-prefix summary at a later request boundary. At most two in-memory compactor caches are retained. Changed foreground inputs during asynchronous measurement require a fresh prepare; a valid background prefix can still merge with an appended tail.
+- A pending tool result anywhere in this session or an unsettled host boundary blocks projection. The caller still owns the gap between a returned projection and dispatch. The optional exact token measurement rejects this adapter's oversized returned input rather than dropping receipts; without a trustworthy count this is not a context-window guarantee.
+- `await exportHandoff()` yields a **v1 pointer**, not portable Markdown or a saved model prompt. Persist it atomically in a trusted host store. It binds project/session/generation/task/evidence revision, the last visible sequence, and SHA-256 of the visible shared and task prefix. It contains no summary, authority, call parameters, result, or execution state. A fresh adapter can `await restore(expectedTaskId, bytes)` and `prepare(...)`; it re-reads raw records, including the live tail. Missing/replaced records or a changed binding reject restoration. Hashes catch accidental mismatches, not malicious replacement of both host data and handoff.
+- After restart the first projection may be longer: summaries are deliberately disposable. The raw journal and live evidence have to be accessible; this is not standalone cross-session memory. The proof currently scans the journal; no token, latency or storage benefit is claimed.
+
+A later Stage adapter needs to attach task identities at ingestion, bind them to user/character/session plus the actual workspace, tag new settled rounds before every provider request, store the pointer separately, and re-check the live selection at dispatch. Do not reinterpret a session's background-job `task` field, authorize from a summary, or enable this over unlabelled legacy history.
+
+The wire tests cover fresh portable records over Chat Completions and Responses. They do not establish isolation for opaque native continuations originally generated from mixed-task prompts. A real host must bind their provenance to the same task and provider, or withhold such histories rather than relabel them.
+
+`ChatOrchestratorRuntime` accepts an optional `contextScope` from its host. It reads only the scoped history and omits shared runtime context.
+The host records saved turns and owns the session and provider binding. Before dispatch, core checks the live binding and the payload.
+Task-scoped Responses sends portable input without stored continuations or provider-managed tools. Stage does not call this contract.

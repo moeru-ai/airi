@@ -451,7 +451,6 @@ export interface PolicyDecision {
   reason?: string
   reasons: string[]
   riskLevel: RiskLevel
-  estimatedOperationUnits: number
 }
 
 export interface SessionTraceEntry {
@@ -665,8 +664,6 @@ export interface ComputerUseConfig {
   executor: ExecutorKind
   approvalMode: ApprovalMode
   defaultCaptureAfter: boolean
-  maxOperations: number
-  maxOperationUnits: number
   maxPendingActions: number
   allowedBounds?: Bounds
   allowApps: string[]

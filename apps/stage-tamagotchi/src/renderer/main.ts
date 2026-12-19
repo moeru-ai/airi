@@ -7,10 +7,12 @@ import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { PiniaColada } from '@pinia/colada'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
+import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler, registerAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
+import { registerFeatureFlagClientVersionProvider } from '@proj-airi/stage-ui/libs/feature-flags'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
@@ -24,7 +26,12 @@ import { handleHotUpdate, routes } from 'vue-router/auto-routes'
 
 import App from './App.vue'
 
-import { electronWindowBackdropUpdate } from '../shared/eventa'
+import {
+  electronAppGetLegacyArtistryConfig,
+  electronAppGetVersion,
+  electronAppReloadWindows,
+  electronWindowBackdropUpdate,
+} from '../shared/eventa'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
 import { createWindowBackdropHost } from './composables/window-backdrop'
 import { createElectronMainAuthBackend } from './libs/electron-auth-backend'
@@ -57,6 +64,8 @@ configureAnalyticsAdapter(async (options) => {
 })
 registerAuthorizationHandler(browserAuthorizationHandler)
 registerAuthSessionBackend(createElectronMainAuthBackend(getElectronEventaContext()))
+const getDesktopAppVersion = useElectronEventaInvoke(electronAppGetVersion)
+registerFeatureFlagClientVersionProvider(() => getDesktopAppVersion())
 
 // The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
 for (const [name, source] of Object.entries({
@@ -68,10 +77,6 @@ for (const [name, source] of Object.entries({
 
 const windowContext = resolveRendererWindowContext()
 const pinia = createPinia()
-const synced = setupSynced({
-  leadership: windowContext.leadership,
-})
-pinia.use(synced.pinia)
 if (import.meta.env.DEV)
   pinia.use(piniaPluginTracing)
 
@@ -95,25 +100,46 @@ if (import.meta.hot) {
   })
 }
 
-const app = createApp(App)
-startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
-  const { createSentryAdapter } = await import('./modules/sentry')
-  return createSentryAdapter(options)
-})
+const reloadAllWindows = useElectronEventaInvoke(electronAppReloadWindows)
+const getLegacyArtistryConfig = useElectronEventaInvoke(electronAppGetLegacyArtistryConfig)
 
-app
-  .use(synced.vue)
-  .use(MotionPlugin)
-  // TODO: Fix autoAnimatePlugin type error
-  .use(autoAnimatePlugin as unknown as Plugin)
-  .use(router)
-  .use(pinia)
-  .use(PiniaColada)
-  .use(i18n)
-  .use(Tres)
-  .use(trackButtonPlugin)
-  // The stage window registers a global hold shortcut. Every window shares this app, so the settings window offers the mode too.
-  .provide(pushToTalkTriggerKey, true)
-  // Translucent surfaces in every window get native glass where the platform has it.
-  .provide(backdropSurfaceHostKey, createWindowBackdropHost(useElectronEventaInvoke(electronWindowBackdropUpdate)))
-  .mount('#app')
+async function bootstrap() {
+  registerProfileReloadHandler(async () => {
+    try {
+      await reloadAllWindows()
+    }
+    catch {
+      window.location.reload()
+    }
+  })
+
+  const legacyDesktopArtistry = await getLegacyArtistryConfig().catch(() => null)
+  const { profile } = await bootstrapClientStorage({ legacyDesktopArtistry })
+  const synced = setupSynced({ leadership: windowContext.leadership, profileId: profile.id })
+  pinia.use(synced.pinia)
+
+  const app = createApp(App)
+  startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
+    const { createSentryAdapter } = await import('./modules/sentry')
+    return createSentryAdapter(options)
+  })
+
+  app
+    .use(synced.vue)
+    .use(MotionPlugin)
+    // TODO: Fix autoAnimatePlugin type error
+    .use(autoAnimatePlugin as unknown as Plugin)
+    .use(router)
+    .use(pinia)
+    .use(PiniaColada)
+    .use(i18n)
+    .use(Tres)
+    .use(trackButtonPlugin)
+    // The stage window registers a global hold shortcut. Every window shares this app, so the settings window offers the mode too.
+    .provide(pushToTalkTriggerKey, true)
+    // Translucent surfaces in every window get native glass where the platform has it.
+    .provide(backdropSurfaceHostKey, createWindowBackdropHost(useElectronEventaInvoke(electronWindowBackdropUpdate)))
+    .mount('#app')
+}
+
+void bootstrap()

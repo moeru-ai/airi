@@ -99,6 +99,8 @@ export interface DesktopTargetCandidate {
  * the Chrome extension bridge or CDP bridge.
  */
 export interface ChromeSemanticSnapshot {
+  /** Browser tab whose DOM supplied the candidate elements, when known. */
+  tabId?: number
   /** Current page URL */
   pageUrl: string
   /** Current page title */

@@ -11,8 +11,8 @@ import { attachments } from '../../schemas/attachments'
 import { chatMembers, chats, messages } from '../../schemas/chats'
 import { signWriteOnceUpload, uploadedObjectMismatch } from './direct-upload'
 
-function toWireAttachment({ id, mimeType, size }: Attachment): WireAttachment {
-  return { id, mimeType, size }
+function toWireAttachment({ id, mimeType, size, thumbnail }: Attachment): WireAttachment {
+  return { id, mimeType, size, ...(thumbnail ? { thumbnail } : {}) }
 }
 
 export function createAttachmentService(
@@ -48,7 +48,12 @@ export function createAttachmentService(
 
       const upload = attachment.state === 'ready'
         ? null
-        : await signWriteOnceUpload(objectStore, attachment.objectKey, attachment.mimeType, attachment.sha256)
+        : await signWriteOnceUpload(objectStore, {
+            objectKey: attachment.objectKey,
+            contentType: attachment.mimeType,
+            contentLength: attachment.size,
+            sha256: attachment.sha256,
+          })
       return { attachment: toWireAttachment(attachment), upload }
     },
 

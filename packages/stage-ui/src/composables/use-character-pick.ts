@@ -1,23 +1,18 @@
 import { storeToRefs } from 'pinia'
 
+import { useWindowCharacterStore } from '../stores/character/window-character'
 import { useCharacterLastChatsStore } from '../stores/chat/character-last-chats'
 import { useChatSessionStore } from '../stores/chat/session-store'
-import { useCharacterActivation } from './use-character-activation'
 
 /**
- * A pick on a rail of the characters that sits beside a list of the chats: beside the floating chat, and beside the
- * chat panel of Stage Web, in its panel and in the side drawer of the phone.
+ * A pick on a rail of the characters that sits beside a list of the chats: beside the floating chat, in the classic
+ * desktop chat window, and beside the chat panel of Stage Web and mobile drawers.
  *
- * It puts the character on the stage, with or without a chat, so the user can talk to it by voice at once. `onPick`
- * runs first, so the host can show the list of the conversations, where the user picks one.
- *
- * The chat that the user leaves becomes the last chat of its character. The pick opens the last chat of the picked
- * character, else the chat that the character opens, else a new chat. See `useCharacterLastChatsStore`. Every pick
- * opens a chat, because opening a chat activates its character, and of quick selections only the last one activates.
- * Before the chats are ready, the pick only activates the character.
+ * Updates only this window's selected character and opens the last chat (or index/new chat) of that character, without
+ * moving other windows or swapping the desktop stage character.
  */
 export function useCharacterPick(options: { onPick?: () => void } = {}) {
-  const { activateCharacter } = useCharacterActivation()
+  const windowCharacter = useWindowCharacterStore()
   const chatSession = useChatSessionStore()
   const { sessionMetas, index: sessionIndex } = storeToRefs(chatSession)
   const { lastChatOf, remember } = useCharacterLastChatsStore()
@@ -44,10 +39,9 @@ export function useCharacterPick(options: { onPick?: () => void } = {}) {
     // A newer pick started while this one looked for its chat. The newer pick decides the chat and the character.
     if (pick !== latestPick)
       return
+    windowCharacter.selectWindowCharacter(characterId)
     if (chatId)
       await chatSession.setActiveSession(chatId)
-    else
-      await activateCharacter(characterId)
   }
 
   return { selectCharacter }

@@ -1,9 +1,4 @@
 {
-  "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/builtin/image-journal.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/testing/strict-tool-schema.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -89,11 +84,6 @@
       "count": 1
     }
   },
-  "apps/stage-tamagotchi/src/renderer/stores/tools/builtin/image-journal.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/stage-tamagotchi/src/renderer/stores/tools/builtin/widgets.ts": {
     "ts/no-explicit-any": {
       "count": 8
@@ -127,16 +117,6 @@
   "apps/stage-tamagotchi/src/shared/eventa/plugin/host.ts": {
     "ts/no-explicit-any": {
       "count": 2
-    }
-  },
-  "apps/stage-web/src/pages/devtools/performance-playground.vue": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "apps/stage-web/src/workers/vad/vad.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
     }
   },
   "integrations/discord-bot/src/bots/discord/commands/summon.ts": {
@@ -496,7 +476,7 @@
   },
   "packages/stage-ui-live2d/src/components/scenes/live2d/Model.vue": {
     "ts/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/stage-ui-live2d/src/composables/live2d/animation.ts": {

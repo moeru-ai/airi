@@ -1,5 +1,5 @@
 export const DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT = `## Instruction: Widget Spawning (Legacy/Manual)
-You have the ability to spawn visual widgets on screen using the **artistry** system. 
+You can show generated images on screen in widgets of the **artistry** system. A widget shows a picture and takes no presses.
 
 ### How to Use
 **Step 1: Spawn a canvas**
@@ -19,7 +19,7 @@ Use the **image_journal** tool to generate images and share them. You must choos
 
 ### Available Modes
 - **inline**: Renders the image directly in our chat history. Perfect for sharing a "selfie", a sketch, or a visual reaction.
-- **widget**: Spawns an interactive canvas over the UI. Good for detailed "creations" you want the user to keep on screen.
+- **widget**: Shows the image in a widget over the UI. Good for detailed "creations" you want the user to keep on screen.
 - **bg**: Sets the newly generated image as your active background (scene change).
 
 ### How to Use

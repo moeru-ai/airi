@@ -1,6 +1,7 @@
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,20 +55,20 @@ describe('persisted and replicated card defaults', () => {
   // The module stores now hold the defaults. Before that, they held the selection of the active character,
   // and this snapshot held the defaults. The first start moves the snapshot into the module stores.
   it('moves the saved defaults of an earlier version into the module stores', async () => {
-    localStorage.setItem('settings/consciousness/active-provider', 'ollama')
-    localStorage.setItem('settings/consciousness/active-model', 'model-of-the-active-character')
-    localStorage.setItem('airi-card-module-defaults', JSON.stringify({
+    seedProfileSetting('consciousness.active-provider', 'ollama')
+    seedProfileSetting('consciousness.active-model', 'model-of-the-active-character')
+    seedProfileSetting('card.legacy-module-defaults', {
       consciousness: { provider: 'ollama', model: 'global-model' },
       vision: { provider: '', model: '' },
       speech: { provider: 'speech-noop', model: '', voice_id: '' },
       displayModelId: 'preset-live2d-1',
-    }))
+    })
     const { cards, consciousness } = createContext()
     await cards.initialize()
     expect(consciousness.activeProvider).toBe('ollama')
     expect(consciousness.activeModel).toBe('global-model')
     expect(cards.moduleDefaults.consciousness).toEqual({ provider: 'ollama', model: 'global-model' })
-    expect(localStorage.getItem('airi-card-module-defaults')).toBeNull()
+    expect(getProfileSettingValue('card.legacy-module-defaults')).toBeUndefined()
   })
 
   // https://github.com/moeru-ai/airi/pull/3492#discussion_r4548192952
@@ -75,11 +76,11 @@ describe('persisted and replicated card defaults', () => {
   // Each window kept a copy of the snapshot from its start. The first leader moved the snapshot and removed the key.
   // A window that became the leader later moved its copy again and replaced the defaults that the user changed.
   it('does not move the saved defaults again in a window that started before the migration', async () => {
-    localStorage.setItem('airi-card-module-defaults', JSON.stringify({
+    seedProfileSetting('card.legacy-module-defaults', {
       consciousness: { provider: 'ollama', model: 'global-model' },
       vision: { provider: '', model: '' },
       speech: { provider: 'speech-noop', model: '', voice_id: '' },
-    }))
+    })
     const first = createContext()
     const later = createContext()
     await first.cards.initialize()
@@ -93,15 +94,15 @@ describe('persisted and replicated card defaults', () => {
   })
 
   it('removes an unreadable snapshot of saved defaults and keeps the module stores', async () => {
-    localStorage.setItem('settings/consciousness/active-provider', 'ollama')
-    localStorage.setItem('settings/consciousness/active-model', 'stored-model')
-    localStorage.setItem('airi-card-module-defaults', '{"consciousness":')
+    seedProfileSetting('consciousness.active-provider', 'ollama')
+    seedProfileSetting('consciousness.active-model', 'stored-model')
+    seedProfileSetting('card.legacy-module-defaults', '{"consciousness":')
     const { cards, consciousness } = createContext()
 
     await cards.initialize()
 
     expect(consciousness.activeModel).toBe('stored-model')
-    expect(localStorage.getItem('airi-card-module-defaults')).toBeNull()
+    expect(getProfileSettingValue('card.legacy-module-defaults')).toBeUndefined()
   })
 
   it('stores the catalog default when a follower selects a vision provider', async () => {
@@ -143,12 +144,13 @@ describe('persisted and replicated card defaults', () => {
     leader.consciousness.activeProvider = 'ollama'
     leader.consciousness.activeModel = 'global-model'
     await leader.cards.initialize()
+    const starterCardId = leader.cards.activeCardId
 
     const followerRuntime = createSyncedPiniaPlugin({ namespace, leadership: 'follower-only', onError })
     const follower = createContext(followerRuntime)
     await expect.poll(() => follower.consciousness.activeModel).toBe('global-model')
     const traffic = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
-    await leader.cards.updateCard('default', {
+    await leader.cards.updateCard(starterCardId, {
       ...leader.cards.activeCard!,
       description: 'Changed in another window',
     })
@@ -177,8 +179,8 @@ describe('persisted and replicated card defaults', () => {
     await expect.poll(() => follower.cards.activeCardId).toBe(explicit)
     expect(follower.cards.getModules(explicit).consciousness).toEqual({ provider: 'another-provider', model: 'card-model' })
     expect(follower.consciousness.activeModel).toBe('global-model')
-    await leader.cards.activateCard('default')
-    await expect.poll(() => follower.cards.activeCardId).toBe('default')
+    await leader.cards.activateCard(starterCardId)
+    await expect.poll(() => follower.cards.activeCardId).toBe(starterCardId)
     expect(follower.consciousness.activeModel).toBe('global-model')
     expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
     expect(onError).not.toHaveBeenCalled()

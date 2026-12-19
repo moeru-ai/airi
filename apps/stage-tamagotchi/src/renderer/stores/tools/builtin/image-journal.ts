@@ -1,4 +1,5 @@
 import type { ResolvedArtistryConfig } from '@proj-airi/stage-ui/stores/modules/artistry'
+import type { ToolAttributionContext } from '@proj-airi/stage-ui/types/chat'
 import type { Tool } from '@xsai/shared-chat'
 import type { JsonSchema } from 'xsschema'
 
@@ -6,11 +7,30 @@ import { defineInvoke } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/renderer'
 import { artistryGenerateHeadless, errorMessageFromValue } from '@proj-airi/stage-shared'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
+import { useCharacterRuntimeConfig } from '@proj-airi/stage-ui/stores/character'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { resolveArtistryConfigFromStore, useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
 import { rawTool } from '@xsai/tool'
 
 import { widgetsAdd } from '../../../../shared/eventa'
+
+interface ImageJournalActionParams {
+  action?: 'create' | 'apply' | 'set_as_background'
+  prompt?: string | null
+  title?: string | null
+  query?: string | null
+  mode?: 'inline' | 'widget' | 'bg' | 'bg_widget' | null
+}
+
+interface ToolExecutionContext {
+  attribution?: ToolAttributionContext
+}
+
+function resolveTargetCharacter(sessionId?: string) {
+  const runtimeConfig = useCharacterRuntimeConfig()
+  return (sessionId ? runtimeConfig.resolveForSession(sessionId) : undefined)
+    ?? runtimeConfig.resolveStageCharacter()
+}
 
 export function getArtistryConfig(): ResolvedArtistryConfig {
   return resolveArtistryConfigFromStore(useArtistryStore())
@@ -69,38 +89,32 @@ const imageJournalParams = {
   additionalProperties: false,
 } satisfies JsonSchema
 
-async function executeCreateImageJournalEntry(params: { prompt?: string, title?: string, mode?: 'inline' | 'widget' | 'bg' | 'bg_widget' }) {
+async function executeCreateImageJournalEntry(
+  params: { prompt?: string | null, title?: string | null, mode?: 'inline' | 'widget' | 'bg' | 'bg_widget' | null },
+  sessionId?: string,
+) {
   if (!params.prompt?.trim())
     throw new Error('prompt is required for image_journal.create')
 
   const backgroundStore = useBackgroundStore()
   const cardStore = useAiriCardStore()
-  const activeCard = cardStore.activeCard
-  const globalArtistryConfig = getArtistryConfig()
-
-  const airiExt = activeCard?.extensions?.airi
-  const cardArtistry = airiExt?.modules?.artistry
-  const artistryConfig = {
-    provider: cardArtistry?.provider || globalArtistryConfig.provider,
-    model: cardArtistry?.model || globalArtistryConfig.model,
-    promptPrefix: cardArtistry?.promptPrefix || globalArtistryConfig.promptPrefix,
-    options: cardArtistry?.options || globalArtistryConfig.options,
-    globals: globalArtistryConfig.globals,
-  }
+  const runtimeConfig = useCharacterRuntimeConfig()
+  const resolved = resolveTargetCharacter(sessionId)
+  const targetCardId = resolved?.characterId
+  const artistryConfig = resolved?.artistry ?? runtimeConfig.resolveAccountDefaults().artistry
 
   const title = params.title || `Generation ${new Date().toLocaleString()}`
 
   // Resolve mode: explicit param > character fallback > global default (inline)
-  const spawnMode = cardArtistry?.spawnMode
-  const mode = params.mode || spawnMode || 'inline'
+  const mode = params.mode || artistryConfig.spawnMode || 'inline'
 
   const { addWidget, generateHeadless } = getInvokers()
 
   try {
     const artistryResult = await generateHeadless({
-      prompt: artistryConfig.promptPrefix ? `${artistryConfig.promptPrefix} ${params.prompt}` : params.prompt as string,
-      model: artistryConfig.model as string,
-      provider: artistryConfig.provider as string,
+      prompt: artistryConfig.promptPrefix ? `${artistryConfig.promptPrefix} ${params.prompt}` : params.prompt,
+      model: artistryConfig.model,
+      provider: artistryConfig.provider,
       options: JSON.parse(JSON.stringify(artistryConfig.options || {})),
       globals: JSON.parse(JSON.stringify(artistryConfig.globals || {})),
     })
@@ -119,13 +133,12 @@ async function executeCreateImageJournalEntry(params: { prompt?: string, title?:
       blob = await response.blob()
     }
 
-    const entryId = await backgroundStore.addBackground('journal', blob, title, params.prompt, cardStore.activeCardId)
+    const entryId = await backgroundStore.addBackground('journal', blob, title, params.prompt, targetCardId)
 
     // Handle Application Logic based on Mode
     if (mode === 'bg' || mode === 'bg_widget') {
-      const cardId = cardStore.activeCardId
-      if (cardId) {
-        const card = cardStore.cards.get(cardId)
+      if (targetCardId) {
+        const card = cardStore.cards.get(targetCardId)
         if (card) {
           const extension = JSON.parse(JSON.stringify(card.extensions || {}))
           if (!extension.airi)
@@ -133,7 +146,7 @@ async function executeCreateImageJournalEntry(params: { prompt?: string, title?:
           if (!extension.airi.modules)
             extension.airi.modules = {}
           extension.airi.modules.activeBackgroundId = entryId
-          await cardStore.updateCard(cardId, { ...card, extensions: extension })
+          await cardStore.updateCard(targetCardId, { ...card, extensions: extension })
         }
       }
     }
@@ -174,13 +187,13 @@ async function executeCreateImageJournalEntry(params: { prompt?: string, title?:
   }
 }
 
-async function executeSetAsBackground(params: { query?: string }) {
+async function executeSetAsBackground(params: { query?: string | null }, sessionId?: string) {
   if (!params.query?.trim())
     return 'Error: query is required for image_journal.apply. Provide a title or ID to search for.'
 
   const backgroundStore = useBackgroundStore()
   const cardStore = useAiriCardStore()
-  const cardId = cardStore.activeCardId
+  const cardId = resolveTargetCharacter(sessionId)?.characterId
   const query = params.query.toLowerCase().trim()
 
   const entries = Array.from(backgroundStore.entries.values())
@@ -217,19 +230,22 @@ async function executeSetAsBackground(params: { query?: string }) {
   return `No match for "${params.query}".${available.length > 0 ? ` Try: ${available.join(', ')}` : ''}`
 }
 
-async function executeImageJournalAction(params: any) {
+async function executeImageJournalAction(params: ImageJournalActionParams, options?: ToolExecutionContext) {
+  const sessionId = options?.attribution?.sessionId
   if (params.action === 'create')
-    return await executeCreateImageJournalEntry(params)
+    return await executeCreateImageJournalEntry(params, sessionId)
   if (params.action === 'apply' || params.action === 'set_as_background')
-    return await executeSetAsBackground(params)
+    return await executeSetAsBackground(params, sessionId)
   return 'No action performed.'
 }
 
+export const IMAGE_JOURNAL_TOOL_NAME = 'image_journal'
+
 const tools: Promise<Tool>[] = [
   Promise.resolve(rawTool({
-    name: 'image_journal',
+    name: IMAGE_JOURNAL_TOOL_NAME,
     description: 'Manage AI-generated images. Use "create" to generate and display images. An optional "mode" (inline, widget, bg, bg_widget) can override the default character routing preference. Use "apply" to switch to an existing image from the journal.',
-    execute: params => executeImageJournalAction(params),
+    execute: (params, options) => executeImageJournalAction(params as ImageJournalActionParams, options as ToolExecutionContext | undefined),
     parameters: imageJournalParams,
   })),
 ]

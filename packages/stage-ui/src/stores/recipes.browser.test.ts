@@ -1,3 +1,4 @@
+import { bootstrapClientStorage, resetClientStorageForTesting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,7 +32,7 @@ describe('recipes store', () => {
   // A model proposal waits for the owner. After one approval it runs without asking again.
   it('keeps a model proposal unusable until the owner approves and enables it', async () => {
     const recipes = createStore()
-    const proposal = await recipes.propose({ name: 'Game night', description: 'Starts a game.', instructions: 'Open the game.', keywords: ['想玩粥了'] })
+    const proposal = await recipes.propose({ name: 'Game night', description: 'Starts a game.', instructions: 'Open the game.', keywords: ['想玩粥了'] }, 'model')
     expect(recipes.usable.some(recipe => recipe.id === proposal.id)).toBe(false)
 
     await recipes.approve(proposal.id)
@@ -50,9 +51,9 @@ describe('recipes store', () => {
   // Editing changes what a recipe does, never who wrote it or whether the owner approved it.
   it('edits a recipe and keeps its source, switch, and approval', async () => {
     const recipes = createStore()
-    const proposal = await recipes.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] })
+    const proposal = await recipes.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model')
 
-    await recipes.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] })
+    await recipes.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, undefined)
 
     expect(recipes.recipes.find(recipe => recipe.id === proposal.id)).toEqual({
       id: proposal.id,
@@ -70,10 +71,10 @@ describe('recipes store', () => {
   it('keeps every field of changes that overlap, and never brings a removed recipe back', async () => {
     const chat = createStore()
     const settings = createStore()
-    const proposal = await chat.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] })
+    const proposal = await chat.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model')
 
     await Promise.all([
-      settings.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }),
+      settings.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, undefined),
       chat.approve(proposal.id),
       chat.setEnabled(proposal.id, true),
     ])
@@ -108,12 +109,15 @@ describe('recipes store', () => {
       { id: 'user:b', name: 'Second added first', description: '', instructions: 'B.', keywords: [], source: 'user', enabled: true, approved: true },
       { id: 'model:a', name: 'Added later', description: '', instructions: 'A.', keywords: ['a'], source: 'model', enabled: false, approved: false },
     ]
+    await resetClientStorageForTesting({ bootstrap: false })
     localStorage.setItem('recipes/custom', JSON.stringify(stored))
+    await bootstrapClientStorage()
 
     const recipes = createStore()
     await recipes.ready()
 
     expect(recipes.recipes).toEqual(stored)
-    expect(localStorage.getItem('recipes/custom')).toBeNull()
+    // The record of the earlier layout stays after the move, so a repair can read it again.
+    expect(localStorage.getItem('recipes/custom')).not.toBeNull()
   })
 })

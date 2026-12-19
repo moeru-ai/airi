@@ -12,6 +12,7 @@ import SessionRowSummary from './session-row-summary.vue'
 
 import { useMenuCloseAction } from '../composables/use-menu-close-action'
 import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
+import { SESSION_ROW_HEIGHT } from './session-row-model'
 
 const props = defineProps<{
   row: SessionRow
@@ -74,6 +75,8 @@ const compactActionSurface = computed(() => props.compact ? 'min-h-0!' : '')
 const compactActionButton = computed(() => props.compact ? 'py-1!' : '')
 /** The row clips its content for the swipe, which would cut a focus ring around its buttons, so the ring lies inside them. */
 const insetFocusRing = 'focus-visible:outline-offset-[-2px]'
+/** Every row has the same height, so the list can place the rows that it has not drawn yet. */
+const rowHeight = computed(() => ({ minHeight: `${SESSION_ROW_HEIGHT[props.compact ? 'compact' : 'full']}px` }))
 
 const mainButton = useTemplateRef<InstanceType<typeof BasicButton>>('mainButton')
 // The press that opened the menu ends with a click on the row. That click must not open the conversation.
@@ -195,14 +198,16 @@ function runSwipeAction(value: string) {
       v-if="props.selecting"
       size="unset"
       :aria-pressed="props.selected"
+      :style="rowHeight"
       :class="[
         'session-select active:scale-100! w-full min-w-0 text-left',
         'transition-colors duration-200 motion-reduce:transition-none',
-        props.compact ? 'min-h-12.5 rounded-lg px-2 py-1.5' : 'min-h-20 rounded-2xl px-3 py-3',
+        props.compact ? 'rounded-lg px-2 py-1.5' : 'rounded-2xl px-3 py-3',
         props.selected
           ? 'bg-primary-50/80 dark:bg-primary-950/80'
           : props.compact ? 'bg-transparent hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80' : 'bg-white dark:bg-neutral-800',
         'focus-visible:outline-2 focus-visible:outline-primary-500',
+        insetFocusRing,
       ]"
       @click="emit('toggleSelected')"
     >
@@ -290,7 +295,8 @@ function runSwipeAction(value: string) {
         >
           <div
             v-if="renaming"
-            :class="['session-rename', props.compact ? 'min-h-12.5 gap-2 px-2 py-1.5' : 'min-h-20 gap-3 px-3 py-3', 'min-w-0 flex flex-1 items-center']"
+            :style="rowHeight"
+            :class="['session-rename', props.compact ? 'gap-2 px-2 py-1.5' : 'gap-3 px-3 py-3', 'min-w-0 flex flex-1 items-center']"
           >
             <SessionNameField
               ref="nameField"
@@ -310,9 +316,10 @@ function runSwipeAction(value: string) {
             data-session-main
             size="unset"
             :aria-current="props.row.isActive ? 'true' : undefined"
+            :style="rowHeight"
             :class="[
               'session-select active:scale-100! min-w-0 flex-1 text-left',
-              props.compact ? 'min-h-12.5 rounded-lg px-2 py-1.5' : 'min-h-20 rounded-2xl px-3 py-3',
+              props.compact ? 'rounded-lg px-2 py-1.5' : 'rounded-2xl px-3 py-3',
               // A long press opens the menu of the row, not the text selection or the link menu of the system.
               props.touch ? 'select-none [-webkit-touch-callout:none]' : '',
               'focus-visible:outline-2 focus-visible:outline-primary-500',

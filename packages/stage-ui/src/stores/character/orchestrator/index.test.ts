@@ -20,6 +20,7 @@ import { ref } from 'vue'
 import { sparkNotifyCommandSchema, useCharacterOrchestratorStore } from '.'
 import { useCharacterStore } from '..'
 import { useLLM } from '../../ai/chat-llm/llm'
+import { useChatSessionStore } from '../../chat/session-store'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useAiriCardStore, useConsciousnessStore } from '../../modules'
 import { useProviderStore } from '../../providers/provider'
@@ -128,8 +129,8 @@ describe('store character-orchestrator', () => {
     const airiCardStore = useAiriCardStore(pinia)
     // @ts-expect-error - testing purpose
     airiCardStore.systemPrompt = 'You are a brave adventurer in Minecraft.'
-    // @ts-expect-error - testing purpose
-    airiCardStore.activeCard = {
+    // Spark notifications need an active character, so the test stores one and selects it.
+    const heroCard = {
       name: 'Hero',
       version: '1.0',
       extensions: {
@@ -154,6 +155,8 @@ describe('store character-orchestrator', () => {
         },
       },
     } satisfies AiriCard
+    airiCardStore.cards.set('hero', heroCard)
+    airiCardStore.activeCardId = 'hero'
   })
 
   it('handles immediate spark:notify with reaction and commands', async () => {
@@ -354,5 +357,70 @@ describe('store character-orchestrator', () => {
     expect(String(renderedMessages?.[1])).toContain('Rendered board snapshot')
     expect(String(renderedMessages?.[1])).toContain('base.prompt.emotion')
     expect(String(renderedMessages?.[1])).toContain('base.prompt.emoji')
+  })
+
+  it('resolves the target session character model and persona for spark:notify instead of global consciousness', async () => {
+    const mockStream = vi.fn()
+    mockedStore(useLLM, pinia).stream = mockStream
+    mockedStore(useLLM, pinia).stream.mockImplementation(async (_model: string, _provider: unknown, _messages: unknown, options: any) => {
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'hello from target' } satisfies StreamEvent)
+      await options?.onStreamEvent?.({ type: 'finish' } satisfies StreamEvent)
+    })
+
+    const cardStore = useAiriCardStore(pinia)
+    const sessionStore = useChatSessionStore(pinia)
+    cardStore.cards = new Map([
+      ...cardStore.cards,
+      ['target-char', {
+        name: 'TargetChar',
+        version: '1.0.0',
+        description: '',
+        systemPrompt: 'Target persona prompt',
+        extensions: {
+          airi: {
+            avatarModels: [],
+            modules: {
+              consciousness: { provider: 'target-provider', model: 'target-model' },
+              vision: { provider: '', model: '' },
+              speech: { provider: '', model: '', voice_id: '' },
+            },
+            agents: {},
+          },
+        },
+      } satisfies AiriCard],
+    ])
+    sessionStore.sessionMetas = {
+      'session-target': {
+        sessionId: 'session-target',
+        userId: 'local',
+        characterId: 'target-char',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    }
+
+    const store = useCharacterOrchestratorStore(pinia)
+    const event: WebSocketEventOf<'spark:notify'> = {
+      type: 'spark:notify',
+      source: 'discord',
+      data: {
+        id: nanoid(),
+        eventId: nanoid(),
+        kind: 'ping',
+        urgency: 'immediate',
+        headline: 'Ping target',
+        destinations: ['character'],
+        metadata: { sessionId: 'session-target' },
+      },
+    }
+
+    await store.handleSparkNotify(event, { forceTextResponse: true })
+
+    expect(mockStream).toHaveBeenCalled()
+    expect(mockStream.mock.lastCall?.[0]).toBe('target-model')
+    expect(mockStream.mock.lastCall?.[3]).toMatchObject({ providerId: 'target-provider' })
+    const context = mockStream.mock.lastCall?.[2] as Conversation | undefined
+    const renderedMessages = context ? renderConversationPreview(context).map(message => message.content) : undefined
+    expect(String(renderedMessages?.[0])).toContain('Target persona prompt')
   })
 })

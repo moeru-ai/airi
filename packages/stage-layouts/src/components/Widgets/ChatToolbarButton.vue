@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button } from '@proj-airi/ui'
+
 defineOptions({ inheritAttrs: false })
 
 withDefaults(defineProps<{
@@ -9,18 +11,19 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <button
+  <Button
     v-bind="$attrs"
-    type="button"
+    size="unset"
+    shape="rect"
+    variant="secondary"
+    :color="active ? 'primary' : 'neutral'"
     :class="[
-      'size-9 shrink-0 flex items-center justify-center rounded-lg outline-none',
-      'text-lg transition-colors transition-transform duration-200 active:scale-95 motion-reduce:transition-none',
-      'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2',
+      'size-9 shrink-0 rounded-xl text-lg backdrop-blur-md',
       active
-        ? 'bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-300'
-        : 'bg-neutral-100 text-neutral-500 hover:bg-primary-100/60 hover:text-primary-600 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-primary-900/40 dark:hover:text-primary-300',
+        ? 'bg-primary-100/85 text-primary-600 dark:bg-primary-900/50 dark:text-primary-300'
+        : 'bg-neutral-50/75 text-neutral-600 hover:bg-neutral-100/90 hover:text-primary-600 dark:bg-neutral-800/75 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-primary-300',
     ]"
   >
     <slot />
-  </button>
+  </Button>
 </template>

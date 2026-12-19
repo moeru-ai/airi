@@ -1,5 +1,7 @@
 import { array, literal, maxLength, minLength, object, optional, pipe, string, union } from 'valibot'
 
+import { MAX_CHAT_MEMBERS } from '../../services/domain/chats'
+
 const ChatTypeSchema = union([
   literal('private'),
   literal('bot'),
@@ -20,11 +22,14 @@ export const CreateChatSchema = object({
   id: optional(pipe(string(), minLength(1), maxLength(30))),
   type: optional(ChatTypeSchema),
   title: optional(string()),
-  members: optional(array(object({
-    type: ChatMemberTypeSchema,
-    userId: optional(string()),
-    characterId: optional(string()),
-  }))),
+  members: optional(pipe(
+    array(object({
+      type: ChatMemberTypeSchema,
+      userId: optional(string()),
+      characterId: optional(string()),
+    })),
+    maxLength(MAX_CHAT_MEMBERS - 1),
+  )),
 })
 
 export const UpdateChatSchema = object({

@@ -6,9 +6,11 @@ import type { AiriExtension } from '../../types/airiCard'
 import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from '../providers/provider'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead } from '@proj-airi/audio/encoding'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech } from '@xsai/generate-speech'
+import { postJSON } from '@xsai/shared'
 import { isEqual } from 'es-toolkit'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, hasInjectionContext, inject, onScopeDispose, toRaw, watch } from 'vue'
@@ -23,6 +25,15 @@ import { streamSpeech } from '../../libs/speech/streaming-pipeline'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 
+// The settings that this module reads and writes.
+defineProfileSetting('speech', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('speech', 'active-provider', { syncGroup: 'preferences' })
+defineProfileSetting('speech', 'active-model', { syncGroup: 'preferences' })
+defineProfileSetting('speech', 'voice', { syncGroup: 'preferences' })
+defineProfileSetting('speech', 'pitch', { syncGroup: 'preferences' })
+defineProfileSetting('speech', 'rate', { syncGroup: 'preferences' })
+defineProfileSetting('speech', 'ssml-enabled', { syncGroup: 'preferences' })
+
 export function toSignedPercent(value: number): string {
   if (value > 0)
     return `+${value}%`
@@ -30,6 +41,9 @@ export function toSignedPercent(value: number): string {
     return `-${Math.abs(value)}%`
   return '0%'
 }
+
+/** The OpenAI speech API returns `pcm` audio as mono 16-bit samples at 24 kHz. */
+const OPENAI_PCM_SAMPLE_RATE = 24000
 
 /** A field that a speech selection needs before it can speak. */
 export type MissingSpeechField = 'model' | 'voice'
@@ -144,11 +158,11 @@ export const useSpeechStore = defineStore('speech', () => {
 
   // Pinia synchronization owns live cross-window state. localStorage only
   // loads and saves durable values for this synchronized store.
-  const persistenceOptions = { listenToStorageChanges: false }
+  const persistenceOptions = { listenToChanges: false }
 
   // State
-  const activeSpeechProvider = useLocalStorageManualReset<string>('settings/speech/active-provider', 'speech-noop', persistenceOptions)
-  const enabled = useLocalStorageManualReset('settings/speech/enabled', true, persistenceOptions)
+  const activeSpeechProvider = useProfileSetting<string>('speech.active-provider', 'speech-noop', persistenceOptions)
+  const enabled = useProfileSetting('speech.enabled', true, persistenceOptions)
   // Disabling invalidates synthesis captured by an open response, including requests that have not started yet.
   let synthesis = new AbortController()
   watch(enabled, (value) => {
@@ -158,13 +172,13 @@ export const useSpeechStore = defineStore('speech', () => {
       synthesis.abort(new DOMException('Speech is disabled', 'AbortError'))
   }, { immediate: true, flush: 'sync' })
   onScopeDispose(() => synthesis.abort())
-  const activeSpeechModel = useLocalStorageManualReset<string>('settings/speech/active-model', '', persistenceOptions)
-  const activeSpeechVoiceId = useLocalStorageManualReset<string>('settings/speech/voice', '', persistenceOptions)
+  const activeSpeechModel = useProfileSetting<string>('speech.active-model', '', persistenceOptions)
+  const activeSpeechVoiceId = useProfileSetting<string>('speech.voice', '', persistenceOptions)
   const activeSpeechVoice = refManualReset<VoiceInfo | undefined>(undefined)
 
-  const pitch = useLocalStorageManualReset<number>('settings/speech/pitch', 0, persistenceOptions)
-  const rate = useLocalStorageManualReset<number>('settings/speech/rate', 1, persistenceOptions)
-  const ssmlEnabled = useLocalStorageManualReset<boolean>('settings/speech/ssml-enabled', false, persistenceOptions)
+  const pitch = useProfileSetting<number>('speech.pitch', 0, persistenceOptions)
+  const rate = useProfileSetting<number>('speech.rate', 1, persistenceOptions)
+  const ssmlEnabled = useProfileSetting<boolean>('speech.ssml-enabled', false, persistenceOptions)
   // Each provider owns its latest request status. Settings for the active
   // provider and background provider editors must not consume each other's IO.
   const isLoadingSpeechProviderVoices = computed(() => voiceCatalogStatus.value[activeSpeechProvider.value]?.loading ?? false)
@@ -601,7 +615,7 @@ export const useSpeechStore = defineStore('speech', () => {
     }
   }, { immediate: true, deep: true })
 
-  /** Applies official recommendations and the matching voice object in the leader. */
+  /** Applies recommendations and restores the matching runtime voice in the leader. */
   async function ensureActiveSpeechVoice() {
     if (disposed)
       return
@@ -621,14 +635,18 @@ export const useSpeechStore = defineStore('speech', () => {
     if (!voiceId)
       return
 
+    // The manual control persists only the ID. Rebuild its runtime voice after discovery confirms an empty catalog for this model.
+    const customOpenRouterVoice = providerStore.getProvider(activeSpeechProvider.value)?.definitionId === 'openrouter-audio-speech'
+      && voiceCatalogIdentities.value[activeSpeechProvider.value]?.model === activeSpeechModel.value
+      && voices[activeSpeechProvider.value]?.length === 0
     let nextVoice: VoiceInfo | undefined
-    if (activeSpeechProvider.value === 'openai-compatible-audio-speech') {
+    if (activeSpeechProvider.value === 'openai-compatible-audio-speech' || customOpenRouterVoice) {
       nextVoice = {
         id: voiceId,
         name: voiceId,
         description: voiceId,
         previewURL: '',
-        languages: [{ code: 'en', title: 'English' }],
+        languages: customOpenRouterVoice ? [] : [{ code: 'en', title: 'English' }],
         provider: activeSpeechProvider.value,
         gender: 'neutral',
       }
@@ -699,6 +717,8 @@ export const useSpeechStore = defineStore('speech', () => {
     const voice = selectedVoice ? structuredClone(toRaw(selectedVoice)) : undefined
     const { model, voiceId, streaming, streamingModel } = resolveSpeechSelection(selection, config, () => providersStore.getDefaultModelForProvider(providerId))
     const useSSML = ssmlEnabled.value
+    const streamPcm = providerId === 'openai-compatible-audio-speech' && config.streamPcm === true
+    let warnedEncodedAudio = false
     const canUseSSML = ['elevenlabs', 'microsoft-speech', 'azure-speech'].includes(providerId) || (providerId === 'alibaba-cloud-model-studio' && model === 'cosyvoice-v2')
     const pitchValue = pitch.value
     const language = voice?.languages[0]?.code
@@ -733,7 +753,23 @@ export const useSpeechStore = defineStore('speech', () => {
       const settings = providerId === OFFICIAL_SPEECH_PROVIDER_ID
         ? { ...config, extraBody: { ...(config.extraBody as Record<string, unknown> | undefined), airi_analytics: { trigger: 'auto', source: 'chat_auto_tts', voice_type: voiceType, turn_id: turn.turnId } } }
         : config
-      const audio = await generateSpeech({ ...client.speech(model, settings), input, voice: voiceId, abortSignal: signal })
+      const options = { ...client.speech(model, settings), input, voice: voiceId, abortSignal: signal }
+      if (streamPcm) {
+        // Playback of this segment starts at its first bytes, not after its complete file arrives.
+        const response = await postJSON('audio/speech', { ...options, responseFormat: 'pcm' })
+        const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
+        signal.throwIfAborted()
+        // Some servers ignore `pcm` and send their default format. Played as samples, an MP3 file is loud noise.
+        const format = detectEncodedAudio(head, response.headers.get('content-type'))
+        if (!format)
+          return decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
+        if (!warnedEncodedAudio) {
+          warnedEncodedAudio = true
+          console.warn(`[Speech] The server ignored the pcm format and sent ${format}. Speech plays after each complete file.`)
+        }
+        return new Blob([await new Response(bytes).arrayBuffer()])
+      }
+      const audio = await generateSpeech(options)
       signal.throwIfAborted()
       return new Blob([audio])
     } }

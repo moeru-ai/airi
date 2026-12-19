@@ -1,3 +1,4 @@
+import type { VoiceUsageMeter } from '../../services/domain/voice-usage'
 import type { AsrErrorType, AsrMetricsSink } from './telemetry'
 
 import { Buffer } from 'node:buffer'
@@ -37,6 +38,7 @@ interface CreateDashScopeFunAsrStreamResponseOptions {
   audioStream: ReadableStream<Uint8Array>
   credentials: DashScopeFunAsrCredentials
   genAi?: AsrMetricsSink | null
+  voiceUsage?: VoiceUsageMeter | null
 }
 
 const sentenceSchema = object({
@@ -116,14 +118,17 @@ async function pipeAudioToUpstream(
   ws: WebSocket,
   onReader: (reader: ReadableStreamDefaultReader<Uint8Array> | undefined) => void,
   isStopped: () => boolean,
+  onSent: (bytes: number) => void,
 ) {
   const reader = audioStream.getReader()
   onReader(reader)
   let pending: Uint8Array[] = []
   let pendingBytes = 0
   const flush = () => {
-    if (pendingBytes > 0 && !isStopped() && ws.readyState === WebSocket.OPEN)
+    if (pendingBytes > 0 && !isStopped() && ws.readyState === WebSocket.OPEN) {
       ws.send(Buffer.concat(pending, pendingBytes), { binary: true })
+      onSent(pendingBytes)
+    }
     pending = []
     pendingBytes = 0
   }
@@ -163,6 +168,7 @@ async function pipeAudioToUpstream(
 export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunAsrStreamResponseOptions): Response {
   const telemetry = createAsrSessionTelemetry({
     genAi: options.genAi,
+    voiceUsage: options.voiceUsage,
     provider: 'dashscope-fun-asr',
     model: options.credentials.model,
   })
@@ -237,6 +243,7 @@ export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunA
               ws,
               (reader) => { audioReader = reader },
               () => cancelled || finished,
+              telemetry.addAudioBytes,
             ).then(() => {
               if (!cancelled && !finished && ws.readyState === WebSocket.OPEN)
                 ws.send(taskMessage('finish-task', taskId, options.credentials))

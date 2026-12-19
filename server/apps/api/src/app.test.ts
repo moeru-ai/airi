@@ -1,3 +1,4 @@
+import { documentSyncCategories } from '@proj-airi/server-sdk-shared'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from './app'
@@ -16,10 +17,11 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
   return {
     db: { query: { user: { findFirst: vi.fn() } } } as never,
     attachmentService: {} as never,
-    characterCardService: {} as never,
+    documentStores: Object.fromEntries(documentSyncCategories.map(category => [category, { onSyncPush: vi.fn() }])) as never,
     characterService: {} as never,
-    chatService: {} as never,
-    providerService: {} as never,
+    chatService: { onSyncOutcome: vi.fn() } as never,
+    syncFeedService: {} as never,
+    providerService: { onSyncPush: vi.fn() } as never,
     fluxService: {} as never,
     fluxTransactionService: {} as never,
     paymentService: {} as never,
@@ -43,7 +45,8 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     speechBilling: {} as never,
     requestLogService: {} as never,
     voicePackService: {} as never,
-    displayModelService: {} as never,
+    displayModelService: { onSyncPush: vi.fn() } as never,
+    accountFileService: { onSyncPush: vi.fn() } as never,
     providerCatalogService: {} as never,
     productEventService: {
       track: vi.fn(async () => undefined),
@@ -149,9 +152,13 @@ describe('business API app', () => {
   // The former global 1 MiB limit ran before the Responses route's auth
   // guard, so it both rejected supported inline media and inspected a large
   // unauthenticated body before returning 401.
-  it('authenticates a large Responses request before applying its route limit', async () => {
+  //
+  // Chat completions carry inline images too, for example a desktop screenshot
+  // from a tool. That route kept the 1 MiB default, so one screenshot made the
+  // request fail with 413 before it reached a model.
+  it.each(['/api/v1/openai/chat/completions', '/api/v1/openai/responses'])('authenticates a large %s request before applying its route limit', async (path) => {
     const { app } = await buildApp(createTestDeps())
-    const response = await app.request('/api/v1/openai/responses', {
+    const response = await app.request(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: ' '.repeat(1024 * 1024 + 1),
@@ -160,15 +167,28 @@ describe('business API app', () => {
     expect(response.status).toBe(401)
   })
 
-  it('allows an authenticated Responses body beyond the default API limit', async () => {
+  it.each(['/api/v1/openai/chat/completions', '/api/v1/openai/responses'])('allows an authenticated %s body beyond the default API limit', async (path) => {
     const { app } = await buildApp(createTestDeps())
-    const response = await app.request('/api/v1/openai/responses', {
+    const response = await app.request(path, {
+      method: 'POST',
+      headers: { 'authorization': 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ padding: 'x'.repeat(1024 * 1024 + 1) }),
+    })
+
+    // The body reached the route. Each route then answers in its own way, for example with a validation error.
+    expect(response.status).not.toBe(413)
+    expect(response.status).not.toBe(401)
+  })
+
+  it('keeps the default limit on other API routes', async () => {
+    const { app } = await buildApp(createTestDeps())
+    const response = await app.request('/api/v1/account/delete', {
       method: 'POST',
       headers: { 'authorization': 'Bearer test-token', 'Content-Type': 'application/json' },
       body: ' '.repeat(1024 * 1024 + 1),
     })
 
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(413)
   })
 
   it('does not expose removed /internal/auth routes and requires auth on /api/v1/account/delete', async () => {
