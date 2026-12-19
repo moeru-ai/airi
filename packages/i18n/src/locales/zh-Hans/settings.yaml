@@ -2002,6 +2002,11 @@ pages:
       nextMonth: 下个月
       dayDetail: '{day} · +{amount} Flux'
       dayDetailWithStreak: '{day} · +{amount} Flux · 连续第 {streak} 天'
+      streakBonusRule: '连签加成：每天 +{bonus} Flux · 明日可领 +{next}'
+      streakBonusRuleCapped: '连签加成：每天 +{bonus} Flux（最高 {max}）· 明日可领 +{next}'
+      streakBonusTomorrow: '明天继续签到可领 +{next} Flux（每天 +{bonus}）'
+      streakBonusTomorrowCapped: '明天继续签到可领 +{next} Flux（每天 +{bonus}，最高 {max}）'
+      streakBonusMaxed: '已达连签最高奖励（{max} Flux/天），明天继续保持'
       chatReminderLabel: 聊天提示
   billing:
     receipts: Flux 充值收据

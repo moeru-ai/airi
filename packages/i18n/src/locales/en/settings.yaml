@@ -2103,6 +2103,11 @@ pages:
       nextMonth: Next month
       dayDetail: '{day} · +{amount} Flux'
       dayDetailWithStreak: '{day} · +{amount} Flux · Day {streak}'
+      streakBonusRule: 'Streak bonus: +{bonus} Flux/day · tomorrow +{next}'
+      streakBonusRuleCapped: 'Streak bonus: +{bonus} Flux/day (up to {max}) · tomorrow +{next}'
+      streakBonusTomorrow: 'Tomorrow: +{next} Flux (+{bonus}/day)'
+      streakBonusTomorrowCapped: 'Tomorrow: +{next} Flux (+{bonus}/day, up to {max})'
+      streakBonusMaxed: 'Max streak bonus reached ({max} Flux/day) · check in tomorrow to keep it'
       chatReminderLabel: Chat notice
   billing:
     receipts: Flux top-up receipts
