@@ -1,6 +1,7 @@
+import type { ImageThumbnail } from '@proj-airi/server-sdk-shared/v2'
 import type { InferSelectModel } from 'drizzle-orm'
 
-import { bigint, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { bigint, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 /** Private account directory of imported display models. Bytes live in object storage. */
 export const displayModels = pgTable(
@@ -13,11 +14,15 @@ export const displayModels = pgTable(
     originalFilename: text('original_filename').notNull(),
     byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
     sha256: text('sha256').notNull(),
-    // A small preview image as a data URL. Null until a device that has the model sends one.
-    previewImage: text('preview_image'),
     // Null until an upload completes and passes verification.
     objectKey: text('object_key'),
     status: text('status', { enum: ['pending', 'ready'] }).notNull().default('pending'),
+    // The preview image lives in object storage, like the model. The row keeps its key and checksum, and a ThumbHash
+    // that a device draws before the image loads. All four are null until a device sends a preview.
+    previewObjectKey: text('preview_object_key'),
+    previewSha256: text('preview_sha256'),
+    previewByteSize: integer('preview_byte_size'),
+    previewThumbnail: jsonb('preview_thumbnail').$type<ImageThumbnail>(),
     revision: integer('revision').notNull().default(0),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

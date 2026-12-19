@@ -17,18 +17,20 @@ import * as v from 'valibot'
 import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { createItemMirror, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
+import { createImageThumbnail } from '../libs/chat-sync/image-thumbnail'
 import { encodeDisplayModelPreview } from '../libs/display-model-preview'
 import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
 import { TransferQueue } from '../libs/file-transfer/transfer-queue'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import {
+  completeDisplayModelPreview,
   completeDisplayModelUpload,
   deleteCloudDisplayModel,
   listCloudDisplayModels,
   renameCloudDisplayModel,
+  reserveDisplayModelPreview,
   reserveDisplayModelUpload,
-  setCloudDisplayModelPreview,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
 import { useProfilesStore } from './profiles'
@@ -42,6 +44,12 @@ const UploadPayloadSchema = v.object({
 
 /** A request without a response must not block all later runs. */
 const METADATA_REQUEST_TIMEOUT_MS = 10_000
+
+/** Encodes a generated preview for the account, with its checksum and its ThumbHash. */
+async function preparePreview(previewImage: string) {
+  const bytes = await encodeDisplayModelPreview(previewImage)
+  return { bytes, sha256: await sha256Hex(bytes), thumbnail: await createImageThumbnail(bytes) }
+}
 /**
  * Another device can add a model while this window has focus and stays visible. With the account sync, the change feed
  * delivers each change, and this poll does not run.
@@ -93,6 +101,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   const errors = ref<Record<string, string>>({})
   /** Models whose preview the account refused, by id. They are not sent again in this window. */
   const refusedPreviews = new Set<string>()
+  /** The request id of a preview upload, by model id. A retry sends the same one, so it reserves nothing twice. */
+  const previewRequestIds = new Map<string, string>()
   /** Increases after a local file changes. Each window reads the files again. */
   const localRevision = ref(0)
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
@@ -202,6 +212,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       errors.value = {}
       retryPreviews.value = []
       refusedPreviews.clear()
+      previewRequestIds.clear()
     }
     if (next) {
       guardQueueOwner(next)
@@ -334,26 +345,45 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   }
 
   /**
-   * Sends the preview of a local copy when the account has none, for example a model uploaded before previews synced.
+   * Uploads the preview of a local copy when the account has none, for example a model uploaded before previews synced.
+   * The image goes to object storage, and the account keeps its checksum and a ThumbHash.
    * A failure only logs: the preview is a thumbnail, and the model itself is synced.
    */
   async function reconcilePreview(record: DisplayModelFile) {
     const cloud = models.value.find(model => model.id === record.id)
-    if (!cloud || cloud.previewImage || !record.previewImage?.startsWith('data:') || refusedPreviews.has(record.id)) {
+    if (!cloud || cloud.preview || !record.previewImage?.startsWith('data:') || refusedPreviews.has(record.id)) {
       setPreviewRetry(record.id, false)
       return
     }
-    const previewImage = await encodeDisplayModelPreview(record.previewImage).catch((error: unknown) => {
+    const prepared = await preparePreview(record.previewImage).catch((error: unknown) => {
       // The same preview fails the same way, so it is not tried again in this window.
       refusedPreviews.add(record.id)
       console.warn('[display-model-cloud] the preview could not be encoded:', errorMessageFrom(error))
       return undefined
     })
     // The account changed during the encoding. The request would go out with the token of the new account.
-    if (!previewImage || resolveCloudOwnerId(pinia) !== record.cloudOwnerId)
+    if (!prepared || resolveCloudOwnerId(pinia) !== record.cloudOwnerId)
       return
     try {
-      const updated = await setCloudDisplayModelPreview(record.id, previewImage, cloud.revision, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      const signal = AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS)
+      const requestId = previewRequestIds.get(record.id) ?? nanoid()
+      previewRequestIds.set(record.id, requestId)
+      const target = await reserveDisplayModelPreview(record.id, { requestId, contentType: prepared.bytes.type, byteSize: prepared.bytes.size, sha256: prepared.sha256 }, signal)
+      // The account already has these bytes. The next directory read carries them.
+      if (!target) {
+        setPreviewRetry(record.id, false)
+        return
+      }
+      try {
+        await putToTarget(prepared.bytes, target, { signal })
+      }
+      catch (error) {
+        // A previous PUT can have stored the bytes. Completion checks them.
+        if (!(error instanceof TransferRequestError) || error.status !== 412)
+          throw error
+      }
+      const updated = await completeDisplayModelPreview(record.id, target.uploadId, prepared.thumbnail, signal)
+      previewRequestIds.delete(record.id)
       // The next run reads the mirror, so it must hold the preview before the feed delivers it.
       if (ownerId.value)
         await mirrorOf(ownerId.value)?.put([updated])
@@ -361,8 +391,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       setPreviewRetry(record.id, false)
     }
     catch (error) {
-      // A refusal stays for this window. A conflict or a network failure tries again on the next run.
-      const refused = isPermanentTransferFailure(error) && (!(error instanceof TransferRequestError) || error.status !== 409)
+      // A refusal stays for this window. A conflict, an expired upload, or a network failure tries again on the next run.
+      const status = error instanceof TransferRequestError ? error.status : undefined
+      if (status === 409 || status === 410)
+        previewRequestIds.delete(record.id)
+      const refused = isPermanentTransferFailure(error) && status !== 409 && status !== 410
       if (refused)
         refusedPreviews.add(record.id)
       setPreviewRetry(record.id, !refused)

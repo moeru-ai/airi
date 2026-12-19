@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TransferRequestError } from '../libs/file-transfer/request-error'
 import { downloadVerified, putToTarget } from '../libs/file-transfer/transfer'
-import { completeDisplayModelUpload, deleteCloudDisplayModel, listCloudDisplayModels, renameCloudDisplayModel, requestDisplayModelDownload, reserveDisplayModelUpload, setCloudDisplayModelPreview } from '../services/display-model-sync'
+import { completeDisplayModelPreview, completeDisplayModelUpload, deleteCloudDisplayModel, listCloudDisplayModels, renameCloudDisplayModel, requestDisplayModelDownload, reserveDisplayModelPreview, reserveDisplayModelUpload } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
 import { useDisplayModelCloudStore } from './display-model-cloud'
 import { DisplayModelFormat, useDisplayModelsStore } from './display-models'
@@ -58,14 +58,21 @@ vi.mock('../services/display-model-sync', () => ({
   deleteCloudDisplayModel: vi.fn(async () => {}),
   requestDisplayModelDownload: vi.fn(async () => ({ url: 'https://storage.test/model.zip', byteSize: 5, sha256: 'checksum' })),
   renameCloudDisplayModel: vi.fn(),
-  setCloudDisplayModelPreview: vi.fn(),
+  reserveDisplayModelPreview: vi.fn(),
+  completeDisplayModelPreview: vi.fn(),
+  requestDisplayModelPreviewDownload: vi.fn(),
   reserveDisplayModelUpload: vi.fn(),
   completeDisplayModelUpload: vi.fn(),
 }))
 
-// Node has no canvas. The encoder marks the preview, so a test can tell the sent preview from the local one.
+// Node has no canvas. The encoder returns fixed bytes, and the ThumbHash is a fixed value.
 vi.mock('../libs/display-model-preview', () => ({
-  encodeDisplayModelPreview: vi.fn(async (dataUrl: string) => `${dataUrl}#small`),
+  encodeDisplayModelPreview: vi.fn(async () => new Blob(['webp'], { type: 'image/webp' })),
+}))
+
+vi.mock('../libs/chat-sync/image-thumbnail', () => ({
+  createImageThumbnail: vi.fn(async () => ({ hash: 'AAAAAAAAAAAAAAAAAAAAAAAA', width: 3, height: 4 })),
+  decodeImageThumbnail: vi.fn(() => undefined),
 }))
 
 vi.mock('../libs/file-transfer/transfer', () => ({
@@ -471,12 +478,18 @@ describe('display models store', () => {
       expect(store.displayModels.find(model => model.id === modelId)?.name).toBe('local')
     })
 
-    it('sends the preview of a local copy when the account has none', async () => {
-      vi.mocked(setCloudDisplayModelPreview).mockResolvedValue(directoryEntry({ previewImage: 'data:image/png;base64,AA==#small', revision: 2 }))
+    const preview = { sha256: 'checksum', byteSize: 4, thumbnail: { hash: 'AAAAAAAAAAAAAAAAAAAAAAAA', width: 3, height: 4 } }
+
+    it('uploads the preview of a local copy to object storage when the account has none', async () => {
+      vi.mocked(reserveDisplayModelPreview).mockResolvedValue(target('preview-upload'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelPreview).mockResolvedValue(directoryEntry({ preview, revision: 2 }))
       const store = await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry()])
 
-      await vi.waitFor(() => expect(setCloudDisplayModelPreview).toHaveBeenCalledWith(modelId, 'data:image/png;base64,AA==#small', 1, expect.any(AbortSignal)))
-      await vi.waitFor(() => expect(store.cloudModels.find(model => model.id === modelId)?.previewImage).toBe('data:image/png;base64,AA==#small'))
+      await vi.waitFor(() => expect(completeDisplayModelPreview).toHaveBeenCalledWith(modelId, 'preview-upload', preview.thumbnail, expect.any(AbortSignal)))
+      expect(reserveDisplayModelPreview).toHaveBeenCalledWith(modelId, expect.objectContaining({ contentType: 'image/webp', byteSize: 4, sha256: 'checksum' }), expect.any(AbortSignal))
+      expect(putToTarget).toHaveBeenCalledWith(expect.any(Blob), target('preview-upload'), expect.anything())
+      await vi.waitFor(() => expect(store.cloudModels.find(model => model.id === modelId)?.preview).toEqual(preview))
     })
 
     // https://github.com/moeru-ai/airi/pull/3880
@@ -484,7 +497,9 @@ describe('display models store', () => {
     // A preview request that failed on the network only logged. The account sync saw no pending work, so the preview
     // waited for an unrelated change before the next try.
     it('keeps a preview that failed on the network as pending work, and sends it on the next run', async () => {
-      vi.mocked(setCloudDisplayModelPreview).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(directoryEntry({ previewImage: 'data:image/png;base64,AA==#small', revision: 2 }))
+      vi.mocked(reserveDisplayModelPreview).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(target('preview-upload'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelPreview).mockResolvedValue(directoryEntry({ preview, revision: 2 }))
       const store = await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry()])
       const cloud = useDisplayModelCloudStore()
 
@@ -492,14 +507,17 @@ describe('display models store', () => {
       await store.refreshCloudModels()
 
       await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(0))
-      expect(setCloudDisplayModelPreview).toHaveBeenCalledTimes(2)
+      expect(reserveDisplayModelPreview).toHaveBeenCalledTimes(2)
+      // The retry sends the same request id, so the account reserves nothing twice.
+      const [[, first], [, second]] = vi.mocked(reserveDisplayModelPreview).mock.calls
+      expect(second.requestId).toBe(first.requestId)
     })
 
     it('leaves the preview of the account alone', async () => {
-      await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry({ previewImage: 'data:image/webp;base64,BB==' })])
+      await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry({ preview })])
       await flush()
 
-      expect(setCloudDisplayModelPreview).not.toHaveBeenCalled()
+      expect(reserveDisplayModelPreview).not.toHaveBeenCalled()
     })
 
     it('removes a local copy after a deletion on another device', async () => {

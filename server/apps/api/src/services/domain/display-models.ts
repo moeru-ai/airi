@@ -10,6 +10,7 @@ import type { UploadSessionService } from './upload-sessions'
 
 import { Buffer } from 'node:buffer'
 
+import { ImageThumbnailSchema } from '@proj-airi/server-sdk-shared/v2'
 import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
 import { isAfter } from 'date-fns'
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
@@ -21,11 +22,19 @@ import { displayModels } from '../../schemas/display-models'
 import { recordChanges } from './account-changes'
 
 const PURPOSE = 'display-model'
+const PREVIEW_PURPOSE = 'display-model-preview'
 const DOWNLOAD_EXPIRES_IN_SECONDS = 900
 
 const FORMATS = {
   'live2d-zip': { extension: 'zip', contentType: 'application/zip', signature: Buffer.from([0x50, 0x4B, 0x03, 0x04]) },
   'vrm': { extension: 'vrm', contentType: 'model/gltf-binary', signature: Buffer.from('glTF') },
+} as const
+
+/** The formats of a preview image, with the leading bytes that the stored object must start with. */
+const PREVIEW_FORMATS = {
+  'image/png': { extension: 'png', signature: Buffer.from([0x89, 0x50, 0x4E, 0x47]) },
+  'image/jpeg': { extension: 'jpg', signature: Buffer.from([0xFF, 0xD8, 0xFF]) },
+  'image/webp': { extension: 'webp', signature: Buffer.from('RIFF') },
 } as const
 
 export const DisplayModelIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,128}$/), v.check(id => !id.startsWith('preset-'), 'Preset ids are reserved'))
@@ -43,25 +52,21 @@ export const ReserveDisplayModelUploadSchema = v.object({
   sha256: v.pipe(v.string(), v.toLowerCase(), v.hash(['sha256'])),
 })
 
-/** The leading bytes of each preview format. */
-const PREVIEW_SIGNATURES = {
-  'image/png': Buffer.from([0x89, 0x50, 0x4E, 0x47]),
-  'image/jpeg': Buffer.from([0xFF, 0xD8, 0xFF]),
-  'image/webp': Buffer.from('RIFF'),
-} as const
+export const RenameDisplayModelSchema = v.object({ name: NameSchema, revision: RevisionSchema })
 
-/** A small preview image of the model as a base64 data URL. The client draws it from the model file. */
-const PreviewImageSchema = v.pipe(v.string(), v.regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Z0-9+/]+={0,2}$/i))
+export const ReserveDisplayModelPreviewSchema = v.object({
+  requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+  contentType: v.picklist(Object.keys(PREVIEW_FORMATS) as (keyof typeof PREVIEW_FORMATS)[]),
+  byteSize: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  sha256: v.pipe(v.string(), v.toLowerCase(), v.hash(['sha256'])),
+})
 
-/** Changes the name, the preview, or both. The revision is the one that the device read. */
-export const UpdateDisplayModelSchema = v.pipe(
-  v.object({ name: v.optional(NameSchema), previewImage: v.optional(PreviewImageSchema), revision: RevisionSchema }),
-  v.check(input => input.name !== undefined || input.previewImage !== undefined, 'Give a name or a preview image'),
-)
+export const CompleteDisplayModelPreviewSchema = v.object({ thumbnail: v.optional(ImageThumbnailSchema) })
 export const DeleteDisplayModelQuerySchema = v.object({ revision: v.pipe(v.string(), v.digits(), v.transform(Number), RevisionSchema) })
 
 export type ReserveDisplayModelUploadInput = InferOutput<typeof ReserveDisplayModelUploadSchema>
-export type UpdateDisplayModelInput = InferOutput<typeof UpdateDisplayModelSchema>
+export type ReserveDisplayModelPreviewInput = InferOutput<typeof ReserveDisplayModelPreviewSchema>
+export type CompleteDisplayModelPreviewInput = InferOutput<typeof CompleteDisplayModelPreviewSchema>
 
 /** The default of the runtime config entry `DISPLAY_MODEL_PREVIEW_MAX_BYTES`. */
 export const DEFAULT_DISPLAY_MODEL_PREVIEW_MAX_BYTES = 256 * 1024
@@ -78,6 +83,15 @@ export const DEFAULT_DISPLAY_MODEL_LIMITS: DisplayModelLimits = {
   quotaBytes: 2 * 1024 * 1024 * 1024,
 }
 
+/** The preview metadata that clients read. The object key stays on the server. */
+function publicPreview(row: DisplayModelRow) {
+  if (!row.previewSha256 || row.previewByteSize === null)
+    return null
+  // The column is JSON from the database. A broken value drops the placeholder, not the preview.
+  const thumbnail = v.safeParse(ImageThumbnailSchema, row.previewThumbnail)
+  return { sha256: row.previewSha256, byteSize: row.previewByteSize, thumbnail: thumbnail.success ? thumbnail.output : undefined }
+}
+
 function publicModel(row: DisplayModelRow) {
   return {
     id: row.id,
@@ -86,7 +100,7 @@ function publicModel(row: DisplayModelRow) {
     originalFilename: row.originalFilename,
     byteSize: row.byteSize,
     sha256: row.sha256,
-    previewImage: row.previewImage,
+    preview: publicPreview(row),
     revision: row.revision,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -103,7 +117,7 @@ function toSyncModel(row: DisplayModelRow): SyncDisplayModel {
     originalFilename: row.originalFilename,
     byteSize: row.byteSize,
     sha256: row.sha256,
-    previewImage: row.previewImage,
+    preview: publicPreview(row),
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -115,17 +129,6 @@ function toSyncModel(row: DisplayModelRow): SyncDisplayModel {
 export interface DisplayModelPush {
   userId: string
   event: Required<SyncChangesEvent>
-}
-
-/** Checks the decoded size and the leading bytes of a preview data URL. */
-function assertPreviewImage(previewImage: string, maxBytes: number) {
-  const [header, data] = previewImage.split(',', 2)
-  const contentType = header.slice('data:'.length, -';base64'.length) as keyof typeof PREVIEW_SIGNATURES
-  const bytes = Buffer.from(data, 'base64')
-  if (bytes.byteLength > maxBytes)
-    throw createPayloadTooLargeError('The preview image is too large', 'DISPLAY_MODEL_PREVIEW_TOO_LARGE')
-  if (!bytes.subarray(0, PREVIEW_SIGNATURES[contentType].length).equals(PREVIEW_SIGNATURES[contentType]))
-    throw createBadRequestError('The preview image does not match its format', 'INVALID_DISPLAY_MODEL_PREVIEW')
 }
 
 function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: UploadSession): asserts model is DisplayModelRow {
@@ -147,8 +150,8 @@ function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: U
  * - `previewMaxBytes` reads the runtime config, so an operator can change the limit without a deploy.
  *
  * Returns:
- * - Metadata, upload targets, and temporary download URLs. Model bytes never pass through the API. The preview is a
- *   small image in the metadata, so another device shows the model before it downloads.
+ * - Metadata, upload targets, and temporary download URLs. Bytes never pass through the API: the model and its preview
+ *   image both live in object storage.
  */
 export function createDisplayModelService(
   db: Database,
@@ -336,16 +339,102 @@ export function createDisplayModelService(
       }
     },
 
-    /** Renames the model, sets its preview, or both. */
-    async update(ownerId: string, id: string, input: UpdateDisplayModelInput) {
-      if (input.previewImage !== undefined)
-        assertPreviewImage(input.previewImage, await previewMaxBytes())
-      const set: Partial<DisplayModelRow> = {}
-      if (input.name !== undefined)
-        set.name = input.name
-      if (input.previewImage !== undefined)
-        set.previewImage = input.previewImage
-      return publicModel(await writeReadyModel(ownerId, id, input.revision, set))
+    /**
+     * Signs the upload of the preview image. Returns `upload: null` when the model already has these bytes.
+     * A model keeps its first preview, so another preview gets 409.
+     */
+    async reservePreview(ownerId: string, id: string, input: ReserveDisplayModelPreviewInput) {
+      if (input.byteSize > await previewMaxBytes())
+        throw createPayloadTooLargeError('The preview image is too large', 'DISPLAY_MODEL_PREVIEW_TOO_LARGE')
+      const model = await requireLiveModel(ownerId, id)
+      if (model.previewSha256 === input.sha256)
+        return { upload: null }
+      if (model.previewSha256)
+        throw createConflictError('The model already has a preview')
+
+      const format = PREVIEW_FORMATS[input.contentType]
+      const session = await db.transaction(async (tx) => {
+        const replay = await uploads.findByRequest(tx, ownerId, PREVIEW_PURPOSE, input.requestId)
+        if (replay) {
+          if (replay.subjectId !== id || replay.expectedSha256 !== input.sha256 || replay.expectedSize !== input.byteSize || replay.contentType !== input.contentType)
+            throw createConflictError('The request id was used for a different upload')
+          return replay
+        }
+        return uploads.reserve(tx, {
+          ownerId,
+          purpose: PREVIEW_PURPOSE,
+          subjectId: id,
+          requestId: input.requestId,
+          contentType: input.contentType,
+          size: input.byteSize,
+          sha256: input.sha256,
+          keyFor: uploadId => `display-models/${ownerId}/${id}/${uploadId}/preview.${format.extension}`,
+        })
+      })
+      if (session.status === 'completed')
+        return { upload: null }
+      return { upload: await uploads.createTarget(session) }
+    },
+
+    /** Verifies the stored preview and publishes it on the model. Safe to call again after success. */
+    async completePreview(ownerId: string, id: string, uploadId: string, input: CompleteDisplayModelPreviewInput) {
+      const session = await uploads.findOwned(db, ownerId, uploadId)
+      if (!session || session.purpose !== PREVIEW_PURPOSE || session.subjectId !== id)
+        throw createNotFoundError('Upload not found')
+      const model = await requireLiveModel(ownerId, id)
+      if (model.previewSha256 === session.expectedSha256)
+        return publicModel(model)
+      if (model.previewSha256)
+        throw createConflictError('The model already has a preview')
+      if (session.status !== 'pending')
+        throw createConflictError('The upload is no longer valid')
+
+      const contentType = session.contentType as keyof typeof PREVIEW_FORMATS
+      await uploads.verify(db, session, { signature: PREVIEW_FORMATS[contentType].signature })
+
+      const result = await db.transaction(async (tx) => {
+        const liveSession = await uploads.findOwned(tx, ownerId, session.id)
+        if (liveSession?.status !== 'pending')
+          throw createConflictError('The upload is no longer valid')
+        if (!isAfter(liveSession.expiresAt, new Date()))
+          throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
+        if (!await uploads.markCompleted(tx, session.id))
+          throw createConflictError('The upload is no longer valid')
+
+        const [row] = await tx.update(displayModels)
+          .set({
+            previewObjectKey: session.objectKey,
+            previewSha256: session.expectedSha256,
+            previewByteSize: session.expectedSize,
+            previewThumbnail: input.thumbnail ?? null,
+            revision: sql`${displayModels.revision} + 1`,
+            updatedAt: new Date(),
+          })
+          // Two devices can race. The first preview wins.
+          .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, id), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), isNull(displayModels.previewSha256)))
+          .returning()
+        if (!row)
+          throw createConflictError('The model already has a preview')
+        return { row, recorded: await recordChanges(tx, ownerId, [{ category: 'display-model', entityId: id }]) }
+      })
+      emitPush(ownerId, result.recorded, result.row)
+      return publicModel(result.row)
+    },
+
+    async createPreviewDownload(ownerId: string, id: string) {
+      const row = await requireLiveModel(ownerId, id)
+      if (!row.previewObjectKey || !row.previewSha256 || row.previewByteSize === null)
+        throw createNotFoundError('The model has no preview')
+      return {
+        url: await objectStore.createDownloadUrl(row.previewObjectKey),
+        expiresInSeconds: DOWNLOAD_EXPIRES_IN_SECONDS,
+        byteSize: row.previewByteSize,
+        sha256: row.previewSha256,
+      }
+    },
+
+    async rename(ownerId: string, id: string, name: string, revision: number) {
+      return publicModel(await writeReadyModel(ownerId, id, revision, { name }))
     },
 
     /**

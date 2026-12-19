@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import { AttachmentIdSchema, WireAttachmentSchema } from './chat'
+import { AttachmentIdSchema, ImageThumbnailSchema, WireAttachmentSchema } from './chat'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
 const IsoTimeSchema = v.pipe(v.string(), v.isoTimestamp())
@@ -253,6 +253,15 @@ const SyncFilesSchema = v.pipe(
   v.array(SyncFileSchema),
 )
 
+/** The preview image of a display model: its checksum and size, and a ThumbHash to draw before the image loads. */
+export const DisplayModelPreviewSchema = v.object({
+  sha256: NonEmptyStringSchema,
+  byteSize: v.number(),
+  thumbnail: v.optional(ImageThumbnailSchema),
+})
+
+export type DisplayModelPreview = v.InferOutput<typeof DisplayModelPreviewSchema>
+
 /**
  * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
  * `deletedAt` and keeps its other fields.
@@ -264,9 +273,9 @@ export const SyncDisplayModelSchema = v.object({
   originalFilename: v.string(),
   byteSize: v.number(),
   sha256: NonEmptyStringSchema,
-  // A small preview image as a data URL, or null until a device that has the model sends one. An API from before the
-  // field sends none.
-  previewImage: v.nullish(v.string()),
+  // The preview image in object storage, or null until a device that has the model sends one. A device signs a download
+  // with `POST /api/v1/display-models/:id/preview/download`. An API from before the field sends none.
+  preview: v.nullish(DisplayModelPreviewSchema),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,

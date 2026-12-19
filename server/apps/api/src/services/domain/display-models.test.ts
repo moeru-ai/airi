@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createChatService } from './chats'
-import { createDisplayModelService, ReserveDisplayModelUploadSchema, UpdateDisplayModelSchema } from './display-models'
+import { createDisplayModelService, ReserveDisplayModelUploadSchema } from './display-models'
 import { createSyncFeedService } from './sync-feed'
 import { createUploadSessionService } from './upload-sessions'
 
@@ -262,8 +262,8 @@ describe('displayModelService', () => {
     const service = createService()
     const model = await upload(service, 'owner')
 
-    await expect(service.update('owner', model.id, { name: 'Stale', revision: model.revision + 1 })).rejects.toMatchObject({ statusCode: 409 })
-    const renamed = await service.update('owner', model.id, { name: 'Renamed', revision: model.revision })
+    await expect(service.rename('owner', model.id, 'Stale', model.revision + 1)).rejects.toMatchObject({ statusCode: 409 })
+    const renamed = await service.rename('owner', model.id, 'Renamed', model.revision)
     expect(renamed).toMatchObject({ name: 'Renamed', revision: model.revision + 1 })
 
     await expect(service.remove('owner', model.id, model.revision)).rejects.toMatchObject({ statusCode: 409 })
@@ -275,27 +275,59 @@ describe('displayModelService', () => {
     await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'req-9' }))).rejects.toMatchObject({ statusCode: 409 })
   })
 
-  it('stores a preview image with the model and refuses one that is too large or not an image', async () => {
-    const service = createDisplayModelService(db, store, createUploadSessionService(store), undefined, async () => 16)
-    const model = await upload(service, 'owner')
-    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A]).toString('base64')}`
+  describe('preview image', () => {
+    const webpBytes = Buffer.concat([Buffer.from('RIFF'), Buffer.from('preview')])
+    const previewInput = (bytes: Buffer, overrides = {}) => ({ requestId: 'preview-1', contentType: 'image/webp' as const, byteSize: bytes.length, sha256: sha256(bytes), ...overrides })
+    const thumbnail = { hash: 'AAAAAAAAAAAAAAAAAAAAAAAA', width: 360, height: 480 }
 
-    await expect(service.update('owner', model.id, { previewImage: `data:image/png;base64,${Buffer.alloc(17, 0x89).toString('base64')}`, revision: model.revision }))
-      .rejects
-      .toMatchObject({ statusCode: 413 })
-    await expect(service.update('owner', model.id, { previewImage: `data:image/webp;base64,${Buffer.from('not an image').toString('base64')}`, revision: model.revision }))
-      .rejects
-      .toMatchObject({ statusCode: 400 })
+    async function uploadPreview(service: ReturnType<typeof createService>, modelId: string, bytes = webpBytes, overrides = {}) {
+      const { upload: target } = await service.reservePreview('owner', modelId, previewInput(bytes, overrides))
+      store.objects.set(new URL(target!.url).pathname.slice(1), bytes)
+      return service.completePreview('owner', modelId, target!.uploadId, { thumbnail })
+    }
 
-    const updated = await service.update('owner', model.id, { previewImage: png, revision: model.revision })
-    expect(updated).toMatchObject({ name: model.name, previewImage: png, revision: model.revision + 1 })
-    expect((await service.list('owner'))[0].previewImage).toBe(png)
-  })
+    it('stores the image in object storage and keeps only its metadata on the model', async () => {
+      const service = createService()
+      const model = await upload(service, 'owner')
+      expect(model.preview).toBeNull()
 
-  it('takes a name or a preview image, and refuses an update without either', () => {
-    expect(safeParse(UpdateDisplayModelSchema, { revision: 1 }).success).toBe(false)
-    expect(safeParse(UpdateDisplayModelSchema, { previewImage: 'https://example.com/a.png', revision: 1 }).success).toBe(false)
-    expect(safeParse(UpdateDisplayModelSchema, { previewImage: 'data:image/webp;base64,UklGRg==', revision: 1 }).success).toBe(true)
+      const updated = await uploadPreview(service, model.id)
+
+      expect(updated).toMatchObject({ revision: model.revision + 1, preview: { sha256: sha256(webpBytes), byteSize: webpBytes.length, thumbnail } })
+      expect((await service.list('owner'))[0].preview).toEqual(updated.preview)
+      const download = await service.createPreviewDownload('owner', model.id)
+      expect(download).toMatchObject({ sha256: sha256(webpBytes), byteSize: webpBytes.length })
+      expect(store.objects.get(new URL(download.url).pathname.slice(1))).toEqual(webpBytes)
+    })
+
+    it('keeps the first preview, and reserves nothing for the same bytes again', async () => {
+      const service = createService()
+      const model = await upload(service, 'owner')
+      await uploadPreview(service, model.id)
+
+      expect(await service.reservePreview('owner', model.id, previewInput(webpBytes, { requestId: 'preview-2' }))).toEqual({ upload: null })
+      const other = Buffer.concat([Buffer.from('RIFF'), Buffer.from('other')])
+      await expect(service.reservePreview('owner', model.id, previewInput(other, { requestId: 'preview-3' }))).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('refuses a preview that is too large or whose bytes do not match the format', async () => {
+      const service = createDisplayModelService(db, store, createUploadSessionService(store), undefined, async () => 8)
+      const model = await upload(service, 'owner')
+
+      await expect(service.reservePreview('owner', model.id, previewInput(webpBytes))).rejects.toMatchObject({ statusCode: 413 })
+      const fake = Buffer.from('notwebp')
+      await expect(uploadPreview(service, model.id, fake, { requestId: 'preview-fake' })).rejects.toMatchObject({ statusCode: 422 })
+    })
+
+    it('signs no preview of another account and no preview of a model without one', async () => {
+      const service = createService()
+      const model = await upload(service, 'owner')
+
+      await expect(service.createPreviewDownload('owner', model.id)).rejects.toMatchObject({ statusCode: 404 })
+      await uploadPreview(service, model.id)
+      await expect(service.createPreviewDownload('intruder', model.id)).rejects.toMatchObject({ statusCode: 404 })
+      await expect(service.reservePreview('intruder', model.id, previewInput(webpBytes, { requestId: 'preview-x' }))).rejects.toMatchObject({ statusCode: 404 })
+    })
   })
 
   it('records the publish, a rename, and a deletion on the change feed, and pushes each one', async () => {
@@ -312,7 +344,7 @@ describe('displayModelService', () => {
     const first = await feed.readChanges('owner', { since: 0 })
     expect(first.changes.displayModels?.map(item => [item.id, item.name])).toEqual([[model.id, model.name]])
 
-    const renamed = await service.update('owner', model.id, { name: 'Renamed', revision: model.revision })
+    const renamed = await service.rename('owner', model.id, 'Renamed', model.revision)
     await service.remove('owner', model.id, renamed.revision)
     const second = await feed.readChanges('owner', { since: first.cursor })
     expect(second.changes.displayModels?.map(item => [item.name, item.deletedAt !== null])).toEqual([['Renamed', true]])

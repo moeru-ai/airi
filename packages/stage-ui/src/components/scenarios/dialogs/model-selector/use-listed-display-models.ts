@@ -1,7 +1,9 @@
 import type { DisplayModelFormat } from '../../../../stores/display-models'
 
 import { storeToRefs } from 'pinia'
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
+
+import { decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
 
 import { useDisplayModelsStore } from '../../../../stores/display-models'
 
@@ -22,14 +24,16 @@ export interface ListedDisplayModel {
  */
 export function useListedDisplayModels() {
   const displayModelStore = useDisplayModelsStore()
-  const { displayModels, cloudOnlyModels, displayModelsFromIndexedDBLoading } = storeToRefs(displayModelStore)
+  const { displayModels, cloudOnlyModels, cloudPreviewLinks, displayModelsFromIndexedDBLoading } = storeToRefs(displayModelStore)
 
   const listedModels = computed<ListedDisplayModel[]>(() => [
     ...displayModels.value.map(model => ({ id: model.id, name: model.name, format: model.format, previewImage: model.previewImage, cloudOnly: false })),
-    ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: model.previewImage ?? undefined, cloudOnly: true })),
+    ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: cloudPreviewLinks.value[model.id]?.url ?? (model.preview?.thumbnail && decodeImageThumbnail(model.preview.thumbnail.hash)), cloudOnly: true })),
   ])
 
   onMounted(() => displayModelStore.refreshCloudModels())
+  // The ThumbHash shows at once. The image itself loads through a signed link.
+  watch(() => cloudOnlyModels.value.map(model => model.preview?.sha256).join('\n'), () => displayModelStore.loadCloudPreviews(), { immediate: true })
 
   return { listedModels, loading: displayModelsFromIndexedDBLoading }
 }

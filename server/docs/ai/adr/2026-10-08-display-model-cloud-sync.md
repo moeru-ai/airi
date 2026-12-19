@@ -47,7 +47,7 @@ Confirm this product choice before implementation.
 - Support imported Live2D ZIP files and VRM files.
 - Preserve Live2D archive paths, textures, expressions, motions, and settings.
 - Keep preset models bundled and reference their existing IDs.
-- Store the thumbnail as an optional field of the model record. Thumbnail failure does not block model availability. See [Preview image as a model field](#preview-image-as-a-model-field).
+- Store the thumbnail as an optional separate object. Thumbnail failure does not block model availability. See [Preview image as a model field](#preview-image-as-a-model-field).
 - Support rename, local cache removal, cloud deletion, retry, and account switching.
 - Preserve existing local model IDs when users upload old imports.
 - Reject a same-ID upload with different bytes. Replacement creates a new model ID.
@@ -244,19 +244,24 @@ Use real model sizes to decide whether single PUT is sufficient or multipart upl
 
 ## Preview image as a model field
 
-Decided on 2026-12-19. It replaces the separate preview object of the proposed fields.
+Decided on 2026-12-19. It keeps the separate preview object of the proposed fields, and adds a ThumbHash.
 
 A device without the model must show its thumbnail in the model list. The thumbnail belongs to the model, not to a
 character: a model can have no character or several characters.
 
-- `display_models.preview_image` holds a small PNG, JPEG, or WebP image as a base64 data URL. It is null until a device
-  that has the model sends one.
-- The list and the change feed carry it with the other metadata. A device stores no other copy of it.
-- `PATCH /api/v1/display-models/:id` takes `name`, `previewImage`, or both, with the revision that the device read.
-- The server checks the format, the leading bytes, and the decoded size. The runtime config entry
-  `DISPLAY_MODEL_PREVIEW_MAX_BYTES` sets the size limit (256 KiB by default). A larger preview gets 413.
-- The client scales its generated preview to a card thumbnail and encodes WebP before it sends it. A device with a local
-  copy sends the preview when the record has none, so models from before this field get one.
+- The preview image lives in object storage next to the model, at a key that the server chooses. The database keeps no
+  image bytes. `display_models` holds `preview_object_key`, `preview_sha256`, `preview_byte_size`, and
+  `preview_thumbnail`, a ThumbHash of a few dozen bytes, as chat attachments do.
+- The list and the change feed carry `preview: { sha256, byteSize, thumbnail }`. The object key stays on the server.
+- `POST /api/v1/display-models/:id/preview/uploads` signs a write-once upload through the upload sessions.
+  `POST /api/v1/display-models/:id/preview/uploads/:uploadId/complete` checks the size, the SHA-256, and the leading
+  bytes, then publishes the preview with the ThumbHash. `POST /api/v1/display-models/:id/preview/download` signs a link.
+- A model keeps its first preview. Another preview gets 409. The same bytes reserve nothing.
+- The runtime config entry `DISPLAY_MODEL_PREVIEW_MAX_BYTES` sets the size limit (256 KiB by default). A larger
+  preview gets 413.
+- The client scales its generated preview to a card thumbnail and encodes WebP before it uploads it. A device with a
+  local copy uploads the preview when the model has none, so models from before this field get one.
+- A device shows the ThumbHash at once, and the image through a signed link that it keeps in memory.
 
 Non-goals: a preview that the user picks, and a new preview after a model file changes. A changed file is a new model.
 
@@ -264,12 +269,17 @@ Non-goals: a preview that the user picks, and a new preview after a model file c
 sequenceDiagram
   participant A as Device with the model
   participant API
+  participant S3 as Object storage
   participant B as Device without the model
-  A->>API: GET /display-models (preview_image is null)
-  A->>A: scale the generated preview, encode WebP
-  A->>API: PATCH /display-models/:id { previewImage, revision }
-  API-->>B: change feed: display model with previewImage
-  B->>B: show the thumbnail, download the model on demand
+  A->>API: POST /display-models/:id/preview/uploads
+  API-->>A: signed write-once target
+  A->>S3: PUT preview.webp
+  A->>API: POST .../preview/uploads/:uploadId/complete { thumbnail }
+  API->>S3: check size, SHA-256, leading bytes
+  API-->>B: change feed: preview { sha256, byteSize, thumbnail }
+  B->>B: draw the ThumbHash
+  B->>API: POST /display-models/:id/preview/download
+  B->>S3: GET signed link
 ```
 
 ## Open decisions

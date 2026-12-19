@@ -9,7 +9,7 @@ import { computed, getCurrentScope, ref, watch } from 'vue'
 
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { downloadVerified } from '../libs/file-transfer/transfer'
-import { requestDisplayModelDownload } from '../services/display-model-sync'
+import { requestDisplayModelDownload, requestDisplayModelPreviewDownload } from '../services/display-model-sync'
 import { resolveCloudOwnerId, useDisplayModelCloudStore } from './display-model-cloud'
 
 export enum DisplayModelFormat {
@@ -310,6 +310,34 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   /** Models that exist only in the account directory and have no local file on this device. */
   const cloudOnlyModels = computed(() => cloud.models.filter(item => !displayModels.value.some(model => model.id === item.id)))
 
+  /**
+   * Signed links to the preview images of cloud-only models, by model id. They live in memory only, because a link
+   * expires. The image caches in the browser like any other image.
+   */
+  const cloudPreviewLinks = ref<Record<string, { sha256: string, url: string, expiresAt: number }>>({})
+
+  /**
+   * Signs the preview links of the cloud-only models that have a preview and no fresh link. A model list calls it when
+   * it shows. A failure only logs: the list keeps the ThumbHash placeholder.
+   */
+  async function loadCloudPreviews() {
+    const now = Date.now()
+    const missing = cloudOnlyModels.value.filter((model) => {
+      const link = cloudPreviewLinks.value[model.id]
+      return model.preview && (link?.sha256 !== model.preview.sha256 || link.expiresAt <= now)
+    })
+    await Promise.all(missing.map(async (model) => {
+      try {
+        const download = await requestDisplayModelPreviewDownload(model.id)
+        // Renew a minute before the link expires, so an image that loads late still has a valid link.
+        cloudPreviewLinks.value = { ...cloudPreviewLinks.value, [model.id]: { sha256: download.sha256, url: download.url, expiresAt: now + (download.expiresInSeconds - 60) * 1000 } }
+      }
+      catch (err) {
+        console.warn('[display-models] failed to sign a preview link:', errorMessageFrom(err))
+      }
+    }))
+  }
+
   const syncStatuses = computed(() => {
     const statuses: Record<string, DisplayModelSyncStatus> = {}
     const owner = cloud.ownerId
@@ -408,11 +436,10 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
         cloudOwnerId: ownerId,
         syncedName: cloudModel.name,
       }
-      // The preview of the account stands in when this device cannot draw one.
       model.previewImage = await generatePreview(model.format, file).catch((err) => {
         console.error('[display-models] preview generation failed for a downloaded model:', err)
         return undefined
-      }) ?? cloudModel.previewImage ?? undefined
+      })
       // The account changed during the download. The bytes belong to the previous account.
       signal.throwIfAborted()
       await displayModelsRepo.save(model)
@@ -503,6 +530,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     cloudModels,
     availabilityRevision,
     cloudOnlyModels,
+    cloudPreviewLinks,
     syncStatuses,
     downloadProgress,
     syncErrors,
@@ -514,6 +542,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     ensureDisplayModelAvailable,
     downloadDisplayModel,
     refreshCloudModels,
+    loadCloudPreviews,
     uploadDisplayModel,
     deleteCloudDisplayModel: deleteCloudDisplayModelById,
     addDisplayModel,
