@@ -14,6 +14,7 @@ import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { VOLCENGINE_CODING_PLAN_MODEL_DISCOVERY_FLAG } from '../../libs/feature-flags'
 import {
   CHAT_COMPLETIONS_VALIDATOR_ID,
   getProviderValidationIntervalMs,
@@ -25,6 +26,7 @@ import {
 import { selectProviderMetadata, selectProvidersMetadata } from '../../libs/providers/metadata'
 import { getSchemaDefault } from '../../libs/zod'
 import { useAuthStore } from '../auth'
+import { useFeatureFlagsStore } from '../feature-flags'
 import { useProviderConfigStore } from './config'
 import { normalizeProviderConfigDefaults } from './config-defaults'
 
@@ -702,7 +704,8 @@ export const useProviderStore = defineStore('provider', () => {
     const definition = getProviderDefinition(providerId)
     const provider = await definition.createProvider(config)
     try {
-      if (definition.extraMethods?.listModelCatalog) {
+      if (definition.extraMethods?.listModelCatalog
+        && (definition.id !== 'volcengine-coding-plan' || useFeatureFlagsStore(pinia).isEnabled(VOLCENGINE_CODING_PLAN_MODEL_DISCOVERY_FLAG.key))) {
         const catalog = await definition.extraMethods.listModelCatalog(config, provider, { t })
         return {
           ...catalog,
