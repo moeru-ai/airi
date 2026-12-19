@@ -1,6 +1,5 @@
-import type { InferOutput } from 'valibot'
-
 import type { ImageThumbnail } from '@proj-airi/server-sdk-shared/v2'
+import type { InferOutput } from 'valibot'
 
 import type { UploadTarget } from '../libs/file-transfer/transfer'
 

@@ -4,7 +4,6 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, watch } from 'vue'
 
 import { decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
-
 import { useDisplayModelsStore } from '../../../../stores/display-models'
 
 /** One display model in a list: a model on this device, or a model that only the account holds. */
