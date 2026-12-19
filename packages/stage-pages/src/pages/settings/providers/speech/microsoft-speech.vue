@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-import type { UnMicrosoftOptions } from 'unspeech'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import {
   SpeechPlayground,
@@ -74,7 +73,7 @@ watch([apiKeyConfigured, region], async () => {
 
 // Generate speech with Microsoft-specific parameters
 async function handleGenerateSpeech(input: string, voiceId: string, useSSML: boolean) {
-  const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string, UnMicrosoftOptions>
+  const provider = await providersStore.getProviderInstance(providerId) as SpeechProvider
   if (!provider) {
     throw new Error('Failed to initialize speech provider')
   }

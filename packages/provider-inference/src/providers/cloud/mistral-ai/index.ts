@@ -1,8 +1,10 @@
-import { createMistral } from '@xsai-ext/providers/create'
+import mistralData from '@xsai-ext/providers-data/mistral'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const mistralConfigSchema = z.object({
@@ -40,7 +42,10 @@ export const providerMistralAI = defineProvider<MistralConfig, 'mistral-ai'>({
     }),
   }),
   createProvider(config) {
-    return createMistral(config.apiKey, config.baseUrl)
+    return createCatalogProvider(mistralData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.mistral.ai/v1/',
+    })
   },
 
   validationRequiredWhen(config) {

@@ -191,7 +191,7 @@ describe('weather tool helpers', () => {
       const fetchMock = stubOpenMeteo()
       const [getWeather] = await weatherTools()
 
-      const result = await getWeather.execute({ city: 'Tokyo', days: 2 }, { messages: [], toolCallId: 'call-1' })
+      const result = await getWeather.execute({ city: 'Tokyo', days: 2 }, { callId: 'call-1' })
 
       const report = JSON.parse(result as string) as WeatherReport
       expect(report.daily.map(day => day.date)).toEqual(['2026-10-13', '2026-10-14', '2026-10-15'])

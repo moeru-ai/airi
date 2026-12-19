@@ -33,7 +33,7 @@ it.each([
 ])('checks the actual review request and current binding before synthetic dispatch (Issue #3853) %j', async ({ endpoint, settle, allowed }) => {
   let current = true
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: endpoint as `${string}/` } }),
+    generation: model => ({ protocol: 'chat-completions', model: vi.fn(), config: { model, baseURL: endpoint as `${string}/` } }),
   }
   ports.getProvider.mockResolvedValue(provider)
   ports.stream.mockImplementation(async (model: string, provider: GenerationProvider, input: Conversation, options: StreamOptions) => {

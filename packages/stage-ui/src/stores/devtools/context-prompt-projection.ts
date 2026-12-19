@@ -1,5 +1,4 @@
-import type { ContextBudgetLimits, ContextTokenSource } from '@proj-airi/core-agent'
-import type { Message } from '@xsai/shared-chat'
+import type { ContextBudgetLimits, ContextTokenSource, Message } from '@proj-airi/core-agent'
 
 import type { ContextMessage } from '../../types/chat'
 import type { SerializedProjectionBreakdown } from './context-projection'

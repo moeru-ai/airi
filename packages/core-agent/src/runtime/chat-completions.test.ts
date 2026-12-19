@@ -1,7 +1,10 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
+import type { Fetch } from '@xsai/shared'
 
 import type { AssistantTurn } from '../messages/types'
 
+import { tool } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { streamFrom } from './llm-service'
@@ -9,8 +12,8 @@ import { streamFrom } from './llm-service'
 // https://github.com/moeru-ai/airi/pull/2477
 it('records real Chat SDK rounds and keeps failed tool results on their invocation', async () => {
   const requests: { messages: unknown[] }[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     const chunk = requests.length === 1
       ? { choices: [{ index: 0, delta: { tool_calls: [
           { index: 0, id: 'failed', type: 'function', function: { name: 'lookup', arguments: '{}' } },
@@ -28,13 +31,13 @@ it('records real Chat SDK rounds and keeps failed tool results on their invocati
   let generatedTurn: AssistantTurn | undefined
   await streamFrom({
     model: 'test',
-    chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }) },
+    chatProvider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }) },
     conversation: { turns: [] },
     options: {
       onLocalToolStart,
       tools: [
-        { type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } }, execute: failure },
-        { type: 'function', function: { name: 'backup', parameters: { type: 'object', properties: {} } }, execute: backup },
+        tool({ name: 'lookup', inputSchema: { type: 'object', properties: {} }, execute: failure }),
+        tool({ name: 'backup', inputSchema: { type: 'object', properties: {} }, execute: backup }),
       ],
       onGeneratedTurn: (turn) => { generatedTurn = turn },
     },
@@ -44,7 +47,7 @@ it('records real Chat SDK rounds and keeps failed tool results on their invocati
   expect(generatedTurn?.rounds[0].toolInvocations[0].execution.status).toBe('failed')
   expect(generatedTurn?.rounds[0].toolInvocations[1].execution).toEqual({ status: 'succeeded', output: [{ type: 'text', text: 'Backup result' }] })
   expect(generatedTurn?.rounds[1].content).toEqual([{ type: 'text', text: 'Used the backup.' }])
-  expect(generatedTurn?.rounds[0].continuation?.data).toHaveLength(3)
+  expect(generatedTurn?.rounds[0].continuation?.data).toHaveLength(2)
   expect(failure).toHaveBeenCalledTimes(1)
   expect(backup).toHaveBeenCalledTimes(1)
   expect(onLocalToolStart).toHaveBeenCalledTimes(2)
@@ -55,7 +58,7 @@ it('records real Chat SDK rounds and keeps failed tool results on their invocati
 // A request can omit usage between two requests with equal counts.
 it('records Chat usage only for the request that reported it', async () => {
   let requests = 0
-  const fetch: typeof globalThis.fetch = async () => {
+  const fetch: Fetch = async () => {
     requests += 1
     const choice = requests < 3
       ? { index: 0, delta: { tool_calls: [{ index: 0, id: `observe-${requests}`, type: 'function', function: { name: 'observe', arguments: '{}' } }] }, finish_reason: 'tool_calls' }
@@ -70,10 +73,10 @@ it('records Chat usage only for the request that reported it', async () => {
   let generatedTurn: AssistantTurn | undefined
   await streamFrom({
     model: 'fixture-model',
-    chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/v1/', fetch } }) },
+    chatProvider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } }) },
     conversation: { turns: [] },
     options: {
-      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      tools: [tool({ name: 'observe', inputSchema: { type: 'object' }, execute: () => 'ok' })],
       onGeneratedTurn: (turn) => { generatedTurn = turn },
     },
   })
@@ -90,13 +93,13 @@ it('uses one request snapshot while tools load (PR #2477)', async () => {
   // A settings change during tool loading could select another endpoint.
   // Derive compatibility and the request from the same initial configuration.
   let baseURL = 'https://original.test/v1/'
-  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
-    expect(String(url)).toBe('https://original.test/v1/chat/completions')
-    const body = JSON.parse(String(init?.body))
+  const fetch = vi.fn<Fetch>(async (request) => {
+    expect(request.url).toBe('https://original.test/v1/chat/completions')
+    const body = JSON.parse(await request.text())
     expect(body.messages).toEqual([{ role: 'user', content: 'hello' }])
-    return new Response('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+    return new Response('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
   })
-  const generation = vi.fn<GenerationProvider['generation']>(model => ({ protocol: 'chat-completions', config: { model, baseURL, fetch } }))
+  const generation = vi.fn<GenerationProvider['generation']>(model => ({ protocol: 'chat-completions', model: chat({ model, baseURL, fetch }), config: { model, baseURL } }))
   await streamFrom({
     model: 'test',
     chatProvider: { generation },
@@ -118,8 +121,8 @@ it('forces the Chat tool choice only on the first request, so the model can answ
   // The caller's tool choice now applies to the first request.
   const requests: Array<{ tool_choice?: unknown }> = []
   const execute = vi.fn(() => 'sent')
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     const chunk = requests.length === 1
       ? { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'command', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }
       : { choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }] }
@@ -127,11 +130,11 @@ it('forces the Chat tool choice only on the first request, so the model can answ
   }
   await streamFrom({
     model: 'test',
-    chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://chat.test/v1/', fetch } }) },
+    chatProvider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.test/v1/', fetch }), config: { model, baseURL: 'https://chat.test/v1/' } }) },
     conversation: { turns: [] },
     options: {
-      tools: [{ type: 'function', function: { name: 'command', parameters: { type: 'object', properties: {} } }, execute }],
-      toolChoice: { type: 'function', function: { name: 'command' } },
+      tools: [tool({ name: 'command', inputSchema: { type: 'object', properties: {} }, execute })],
+      toolChoice: { name: 'command' },
     },
   })
   expect(requests).toHaveLength(2)
@@ -146,25 +149,29 @@ it('applies the new Chat model tool and content compatibility after a tool chang
   // A new model could receive tools and media arrays it had already rejected.
   const live = { model: 'first', baseURL: 'https://first.test/v1/' }
   const requests: Array<{ messages: Array<{ role: string, content?: unknown, reasoning_content?: string }>, tools?: unknown, tool_choice?: string, reasoning_effort?: string }> = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     const chunk = requests.length === 1
       ? { choices: [{ index: 0, delta: { reasoning_content: 'Private reasoning', tool_calls: [{ index: 0, id: 'change-1', type: 'function', function: { name: 'change', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }
       : { choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }] }
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
   }
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: live.baseURL, fetch, ...(model === 'first' ? { reasoningEffort: 'high' as const } : {}) } }),
+    generation: model => ({
+      protocol: 'chat-completions',
+      model: chat({ model, baseURL: live.baseURL, fetch }),
+      config: { model, baseURL: live.baseURL, ...(model === 'first' ? { reasoningEffort: 'high' as const } : {}) },
+    }),
   }
-  const tool = {
-    type: 'function' as const,
-    function: { name: 'change', parameters: { type: 'object' as const, properties: {} } },
+  const changeTool = tool({
+    name: 'change',
+    inputSchema: { type: 'object', properties: {} },
     execute: () => {
       live.model = 'second'
       live.baseURL = 'https://second.test/v1/'
       return 'changed'
     },
-  }
+  })
   await streamFrom({
     model: live.model,
     chatProvider,
@@ -173,7 +180,7 @@ it('applies the new Chat model tool and content compatibility after a tool chang
       toolsCompatibility: new Map([['https://second.test/v1/-second', false]]),
       contentArrayCompatibility: new Map([['https://second.test/v1/-second', false]]),
       toolChoice: 'required',
-      resolveStep: async () => ({ model: live.model, chatProvider, providerId: 'live', systemPrompt: '', tools: [tool] }),
+      resolveStep: async () => ({ model: live.model, chatProvider, providerId: 'live', systemPrompt: '', tools: [changeTool] }),
     },
   })
   expect(requests).toHaveLength(2)
@@ -194,11 +201,15 @@ it('applies the new Chat model tool and content compatibility after a tool chang
 // An old model's string-only setting removed an image from the new model's request.
 it('resolves the first live step before projecting Chat content', async () => {
   const requests: Array<{ model: string, messages: Array<{ content: unknown }> }> = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    return new Response('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    return new Response('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
   }
-  const generation = vi.fn<GenerationProvider['generation']>(model => ({ protocol: 'chat-completions', config: { model, baseURL: `https://${model}.test/v1/`, fetch } }))
+  const generation = vi.fn<GenerationProvider['generation']>(model => ({
+    protocol: 'chat-completions',
+    model: chat({ model, baseURL: `https://${model}.test/v1/`, fetch }),
+    config: { model, baseURL: `https://${model}.test/v1/` },
+  }))
   const chatProvider: GenerationProvider = { generation }
   const resolveStep = vi.fn(async () => ({ model: 'new', chatProvider, providerId: 'new', systemPrompt: '' }))
   await streamFrom({
@@ -223,8 +234,8 @@ it('resolves the first live step before projecting Chat content', async () => {
 it('keeps native Chat reasoning within its model across three tool steps', async () => {
   let model = 'first'
   const requests: Array<{ model: string, messages: Array<{ reasoning_content?: string }> }> = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     const index = requests.length
     const chunk = index < 3
       ? { choices: [{ index: 0, delta: {
@@ -235,7 +246,11 @@ it('keeps native Chat reasoning within its model across three tool steps', async
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
   }
   const chatProvider: GenerationProvider = {
-    generation: currentModel => ({ protocol: 'chat-completions', config: { model: currentModel, baseURL: 'https://example.test/v1/', fetch } }),
+    generation: currentModel => ({
+      protocol: 'chat-completions',
+      model: chat({ model: currentModel, baseURL: 'https://example.test/v1/', fetch }),
+      config: { model: currentModel, baseURL: 'https://example.test/v1/' },
+    }),
   }
   const onGeneratedTurn = vi.fn()
   await streamFrom({
@@ -248,10 +263,14 @@ it('keeps native Chat reasoning within its model across three tool steps', async
         chatProvider,
         providerId: 'provider',
         systemPrompt: '',
-        tools: [{ type: 'function', function: { name: 'change', parameters: { type: 'object', properties: {} } }, execute: () => {
-          model = 'second'
-          return 'changed'
-        } }],
+        tools: [tool({
+          name: 'change',
+          inputSchema: { type: 'object', properties: {} },
+          execute: () => {
+            model = 'second'
+            return 'changed'
+          },
+        })],
       }),
       onGeneratedTurn,
     },
@@ -266,15 +285,19 @@ it('keeps native Chat reasoning within its model across three tool steps', async
 it('removes provider options omitted by a later request in the same scope', async () => {
   let reasoningEffort: 'high' | undefined = 'high'
   const requests: Array<{ reasoning_effort?: string }> = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     const chunk = requests.length === 1
       ? { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'disable-1', type: 'function', function: { name: 'disable', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }
       : { choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }] }
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
   }
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch, ...(reasoningEffort ? { reasoningEffort } : {}) } }),
+    generation: model => ({
+      protocol: 'chat-completions',
+      model: chat({ model, baseURL: 'https://example.test/v1/', fetch }),
+      config: { model, baseURL: 'https://example.test/v1/', ...(reasoningEffort ? { reasoningEffort } : {}) },
+    }),
   }
   await streamFrom({
     model: 'test',
@@ -286,10 +309,14 @@ it('removes provider options omitted by a later request in the same scope', asyn
         chatProvider,
         providerId: 'provider',
         systemPrompt: '',
-        tools: [{ type: 'function', function: { name: 'disable', parameters: { type: 'object', properties: {} } }, execute: () => {
-          reasoningEffort = undefined
-          return 'disabled'
-        } }],
+        tools: [tool({
+          name: 'disable',
+          inputSchema: { type: 'object', properties: {} },
+          execute: () => {
+            reasoningEffort = undefined
+            return 'disabled'
+          },
+        })],
       }),
     },
   })
@@ -307,8 +334,12 @@ it('removes provider options omitted by a later request in the same scope', asyn
 // We now repeat the request after `Retry-After` or backoff, only while no
 // stream event reached the consumer, so output and tools never duplicate.
 describe('transient provider failures (Issue #2660)', () => {
-  const provider = (fetch: typeof globalThis.fetch): GenerationProvider => ({
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }),
+  const provider = (fetch: Fetch): GenerationProvider => ({
+    generation: model => ({
+      protocol: 'chat-completions',
+      model: chat({ model, baseURL: 'https://example.test/v1/', fetch }),
+      config: { model, baseURL: 'https://example.test/v1/' },
+    }),
   })
   const unavailable = () => new Response('{"error":"overloaded"}', { status: 503, headers: { 'retry-after': '0' } })
 
@@ -317,10 +348,10 @@ describe('transient provider failures (Issue #2660)', () => {
   })
 
   it('retries temporary provider statuses until the provider answers', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>()
+    const fetch = vi.fn<Fetch>()
       .mockResolvedValueOnce(unavailable())
       .mockResolvedValueOnce(new Response('{"error":"rate limited"}', { status: 429, headers: { 'retry-after': '0' } }))
-      .mockResolvedValueOnce(new Response('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } }))
+      .mockResolvedValueOnce(new Response('data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }))
     const text: string[] = []
     await streamFrom({
       model: 'test',
@@ -336,20 +367,20 @@ describe('transient provider failures (Issue #2660)', () => {
   })
 
   it('surfaces the provider error after three retries', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => unavailable())
-    await expect(streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] } })).rejects.toMatchObject({ statusCode: 503 })
+    const fetch = vi.fn<Fetch>(async () => unavailable())
+    await expect(streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] } })).rejects.toMatchObject({ status: 503 })
     expect(fetch).toHaveBeenCalledTimes(4)
   })
 
   it('does not retry permanent request errors', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('{"error":"invalid api key"}', { status: 401 }))
-    await expect(streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] } })).rejects.toMatchObject({ statusCode: 401 })
+    const fetch = vi.fn<Fetch>(async () => new Response('{"error":"invalid api key"}', { status: 401 }))
+    await expect(streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] } })).rejects.toMatchObject({ status: 401 })
     expect(fetch).toHaveBeenCalledOnce()
   })
 
   it('does not repeat a tool call when a later step fails', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-      const body: { messages: Array<{ role: string }> } = JSON.parse(String(init?.body))
+    const fetch = vi.fn<Fetch>(async (request) => {
+      const body: { messages: Array<{ role: string }> } = JSON.parse(await request.text())
       if (body.messages.some(message => message.role === 'tool'))
         return unavailable()
       const chunk = { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'save-1', type: 'function', function: { name: 'save', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }
@@ -360,8 +391,8 @@ describe('transient provider failures (Issue #2660)', () => {
       model: 'test',
       chatProvider: provider(fetch),
       conversation: { turns: [] },
-      options: { tools: [{ type: 'function', function: { name: 'save', parameters: { type: 'object', properties: {} } }, execute }] },
-    })).rejects.toMatchObject({ statusCode: 503 })
+      options: { tools: [tool({ name: 'save', inputSchema: { type: 'object', properties: {} }, execute })] },
+    })).rejects.toMatchObject({ status: 503 })
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(execute).toHaveBeenCalledOnce()
   })
@@ -371,7 +402,7 @@ describe('transient provider failures (Issue #2660)', () => {
     const controller = new AbortController()
     const reason = new Error('cancelled')
     // No Retry-After, so the first retry waits for the 3s backoff.
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('{"error":"overloaded"}', { status: 503 }))
+    const fetch = vi.fn<Fetch>(async () => new Response('{"error":"overloaded"}', { status: 503 }))
     const rejection = expect(streamFrom({
       model: 'test',
       chatProvider: provider(fetch),

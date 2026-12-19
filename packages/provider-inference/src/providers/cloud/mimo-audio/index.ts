@@ -1,3 +1,5 @@
+import type { SpeechModel, TranscriptionEvent, TranscriptionModel } from '@xsai/audio'
+
 import type { ProviderContext } from '../../../types'
 
 import { z } from 'zod'
@@ -61,81 +63,72 @@ function createMimoSpeechProvider(config: MimoSpeechConfig) {
   const defaultFormat = config.format || 'wav'
 
   return {
-    speech: () => ({
-      baseURL: baseUrl,
-      model: defaultModel,
-      fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-        if (!init?.body || typeof init.body !== 'string')
-          throw new Error('Invalid request body')
+    speech: (model?: string, extraOptions?: Record<string, unknown>): SpeechModel => async (options) => {
+      const resolvedModel = model || (typeof extraOptions?.model === 'string' ? extraOptions.model : defaultModel)
+      const format = options.providerOptions?.speech?.outputFormat
+        || (typeof extraOptions?.response_format === 'string' ? extraOptions.response_format : defaultFormat)
+      const stylePrompt = (typeof extraOptions?.style_prompt === 'string' ? extraOptions.style_prompt.trim() : '')
+        || config.stylePrompt?.trim()
+        || ''
+      const voiceSample = (typeof extraOptions?.voice_sample === 'string' ? extraOptions.voice_sample.trim() : '')
+        || config.voiceSample?.trim()
+        || ''
+      const userPrompt = resolvedModel === 'mimo-v2.5-tts-voiceclone'
+        ? stylePrompt
+        : stylePrompt || 'Use a natural, clear speaking style.'
 
-        const body = JSON.parse(init.body) as {
-          input?: string
-          model?: string
-          response_format?: string
-          style_prompt?: string
-          voice_sample?: string
-          voice?: string
-        }
-        const model = body.model || defaultModel
-        const format = body.response_format || defaultFormat
-        const stylePrompt = body.style_prompt?.trim() || config.stylePrompt?.trim() || ''
-        const voiceSample = body.voice_sample?.trim() || config.voiceSample?.trim() || ''
-        const userPrompt = model === 'mimo-v2.5-tts-voiceclone'
-          ? stylePrompt
-          : stylePrompt || 'Use a natural, clear speaking style.'
+      const audio: Record<string, string> = { format }
+      if (resolvedModel === 'mimo-v2.5-tts-voiceclone') {
+        if (!voiceSample)
+          throw new Error('MiMo voice clone requires a base64 audio sample in data URI format.')
+        audio.voice = voiceSample
+      }
+      else if (resolvedModel === 'mimo-v2.5-tts') {
+        audio.voice = options.voice || defaultVoice
+      }
 
-        const audio: Record<string, string> = { format }
-        if (model === 'mimo-v2.5-tts-voiceclone') {
-          if (!voiceSample)
-            throw new Error('MiMo voice clone requires a base64 audio sample in data URI format.')
-          audio.voice = voiceSample
-        }
-        else if (model === 'mimo-v2.5-tts') {
-          audio.voice = body.voice || defaultVoice
-        }
+      if (resolvedModel === 'mimo-v2.5-tts-voicedesign' && !stylePrompt)
+        throw new Error('MiMo voice design requires a style prompt in the user message.')
 
-        if (model === 'mimo-v2.5-tts-voicedesign' && !stylePrompt)
-          throw new Error('MiMo voice design requires a style prompt in the user message.')
+      const response = await fetch(new URL('chat/completions', baseUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
+        signal: options.signal,
+        body: JSON.stringify({
+          model: resolvedModel,
+          messages: [
+            { role: 'user', content: userPrompt },
+            { role: 'assistant', content: options.input ?? '' },
+          ],
+          audio,
+        }),
+      })
+      if (!response.ok || !response.body)
+        throw new Error(`MiMo TTS request failed: ${response.status} ${response.statusText}`)
 
-        const response = await fetch(new URL('chat/completions', baseUrl), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: 'user', content: userPrompt },
-              { role: 'assistant', content: body.input ?? '' },
-            ],
-            audio,
-          }),
-        })
-        if (!response.ok || !response.body)
-          throw new Error(`MiMo TTS request failed: ${response.status} ${response.statusText}`)
+      const data = await response.json() as {
+        choices?: Array<{ message?: { audio?: { data?: string } } }>
+      }
+      const audioBase64 = data.choices?.[0]?.message?.audio?.data
+      if (!audioBase64)
+        throw new Error('MiMo TTS response missing audio data')
 
-        const data = await response.json() as {
-          choices?: Array<{ message?: { audio?: { data?: string } } }>
-        }
-        const audioBase64 = data.choices?.[0]?.message?.audio?.data
-        if (!audioBase64)
-          throw new Error('MiMo TTS response missing audio data')
+      const binary = atob(audioBase64)
+      const bytes = new Uint8Array(binary.length)
+      for (let index = 0; index < binary.length; index++)
+        bytes[index] = binary.charCodeAt(index)
 
-        const binary = atob(audioBase64)
-        const bytes = new Uint8Array(binary.length)
-        for (let index = 0; index < binary.length; index++)
-          bytes[index] = binary.charCodeAt(index)
+      let contentType = `audio/${format}`
+      if (format === 'wav')
+        contentType = 'audio/wav'
+      else if (format === 'mp3')
+        contentType = 'audio/mpeg'
 
-        let contentType = `audio/${format}`
-        if (format === 'wav')
-          contentType = 'audio/wav'
-        else if (format === 'mp3')
-          contentType = 'audio/mpeg'
-
-        return new Response(bytes.buffer, {
-          status: 200,
-          headers: { 'Content-Type': contentType },
-        })
-      },
-    }),
+      return new Response(bytes.buffer, {
+        status: 200,
+        headers: { 'Content-Type': contentType },
+      })
+    },
   }
 }
 
@@ -165,47 +158,43 @@ function createMimoTranscriptionProvider(config: MimoTranscriptionConfig) {
   const defaultModel = config.model || 'mimo-v2-omni'
 
   return {
-    transcription: (model: string) => ({
-      baseURL: baseUrl,
-      model: model || defaultModel,
-      headers: {},
-      fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-        if (!(init?.body instanceof FormData))
-          throw new Error('No audio file provided for transcription.')
+    transcription: (model: string): TranscriptionModel => async (options) => {
+      if (!(options.audio instanceof Blob))
+        throw new Error('No audio file provided for transcription.')
 
-        const file = init.body.get('file')
-        if (!(file instanceof Blob))
-          throw new Error('No audio file provided for transcription.')
+      const modelName = model || defaultModel
+      const dataUri = await readBlobAsDataUri(options.audio)
+      const base64Data = dataUri.split(',')[1]
+      const response = await fetch(new URL('chat/completions', baseUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
+        signal: options.signal,
+        body: JSON.stringify({
+          model: modelName,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Transcribe the audio content.' },
+              { type: 'input_audio', input_audio: { data: base64Data, format: audioFormatFromDataUri(dataUri) } },
+            ],
+          }],
+        }),
+      })
+      if (!response.ok) {
+        const errorBody = await response.text().catch(() => '')
+        throw new Error(`MiMo transcription failed: ${response.status} ${response.statusText}${errorBody ? ` — ${errorBody}` : ''}`)
+      }
 
-        const modelName = String(init.body.get('model') || defaultModel)
-        const dataUri = await readBlobAsDataUri(file)
-        const base64Data = dataUri.split(',')[1]
-        const response = await fetch(new URL('chat/completions', baseUrl), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'api-key': apiKey },
-          body: JSON.stringify({
-            model: modelName,
-            messages: [{
-              role: 'user',
-              content: [
-                { type: 'text', text: 'Transcribe the audio content.' },
-                { type: 'input_audio', input_audio: { data: base64Data, format: audioFormatFromDataUri(dataUri) } },
-              ],
-            }],
-          }),
-        })
-        if (!response.ok) {
-          const errorBody = await response.text().catch(() => '')
-          throw new Error(`MiMo transcription failed: ${response.status} ${response.statusText}${errorBody ? ` — ${errorBody}` : ''}`)
-        }
-
-        const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> }
-        return new Response(JSON.stringify({ text: data.choices?.[0]?.message?.content || '' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      },
-    }),
+      const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> }
+      const text = data.choices?.[0]?.message?.content || ''
+      return new ReadableStream<TranscriptionEvent>({
+        start(controller) {
+          controller.enqueue({ type: 'transcription.start' })
+          controller.enqueue({ type: 'transcription.end', text })
+          controller.close()
+        },
+      })
+    },
   }
 }
 

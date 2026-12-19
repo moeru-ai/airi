@@ -1,9 +1,13 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Tool } from '@xsai/shared-chat'
+import type { Fetch } from '@xsai/shared'
+import type { Tool } from '@xsai/text'
 
 import type { AssistantTurn } from '../messages/types'
 import type { StreamEvent } from '../types/llm'
 
+import { tool } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { describe, expect, it, vi } from 'vitest'
 
 import { conversationToChatMessages } from '../messages/chat-completions'
@@ -25,8 +29,8 @@ function toolsResponse(protocol: 'chat-completions' | 'responses', requestIndex:
         }))
       : [{ type: 'message', role: 'assistant', id: 'answer', content: [{ type: 'output_text', text: 'Unexpected extra request.', annotations: [] }] }]
     return sse([
-      ...output.map(item => ({ type: 'response.output_item.done', item })),
-      { type: 'response.completed', response: { output } },
+      ...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+      { type: 'response.completed', response: { status: 'completed', output } },
     ])
   }
 
@@ -47,8 +51,8 @@ function sequentialToolResponse(protocol: 'chat-completions' | 'responses', requ
       ? [{ type: 'function_call', id: `fc-${requestIndex}`, call_id: `call-${requestIndex}`, name: 'repeat', arguments: '{}' }]
       : [{ type: 'message', role: 'assistant', id: 'answer', content: [{ type: 'output_text', text: 'Done.', annotations: [] }] }]
     return sse([
-      ...output.map(item => ({ type: 'response.output_item.done', item })),
-      { type: 'response.completed', response: { output } },
+      ...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+      { type: 'response.completed', response: { status: 'completed', output } },
     ])
   }
 
@@ -65,18 +69,18 @@ describe.each(['chat-completions', 'responses'] as const)('%s decision-step budg
     const executed: number[] = []
     const events: StreamEvent[] = []
     let generatedTurn: AssistantTurn | undefined
-    const fetch: typeof globalThis.fetch = async () => {
+    const fetch: Fetch = async () => {
       requestCount += 1
       return toolsResponse(protocol, requestCount, toolCount)
     }
     const chatProvider: GenerationProvider = {
       generation: model => protocol === 'responses'
-        ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.test/v1/', fetch } }
-        : { protocol, config: { model, baseURL: 'https://example.test/v1/', fetch } },
+        ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
+        : { protocol, model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } },
     }
-    const tools: Tool[] = Array.from({ length: toolCount }, (_, index) => ({
-      type: 'function',
-      function: { name: `tool-${index}`, parameters: { type: 'object', properties: {} } },
+    const tools: Tool[] = Array.from({ length: toolCount }, (_, index) => tool({
+      name: `tool-${index}`,
+      inputSchema: { type: 'object', properties: {} },
       execute: () => {
         executed.push(index)
         return `result-${index}`
@@ -113,14 +117,14 @@ describe.each(['chat-completions', 'responses'] as const)('%s decision-step budg
     const requestCount = { value: 0 }
     const execute = vi.fn(() => 'Settled.')
     let generatedTurn: AssistantTurn | undefined
-    const fetch: typeof globalThis.fetch = async () => {
+    const fetch: Fetch = async () => {
       requestCount.value += 1
       return sequentialToolResponse(protocol, requestCount.value, 35)
     }
     const chatProvider: GenerationProvider = {
       generation: model => protocol === 'responses'
-        ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.test/v1/', fetch } }
-        : { protocol, config: { model, baseURL: 'https://example.test/v1/', fetch } },
+        ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
+        : { protocol, model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } },
     }
 
     await streamFrom({
@@ -128,7 +132,7 @@ describe.each(['chat-completions', 'responses'] as const)('%s decision-step budg
       chatProvider,
       conversation: { turns: [] },
       options: {
-        tools: [{ type: 'function', function: { name: 'repeat', parameters: { type: 'object', properties: {} } }, execute }],
+        tools: [tool({ name: 'repeat', inputSchema: { type: 'object', properties: {} }, execute })],
         onGeneratedTurn: (turn) => { generatedTurn = turn },
       },
     })
@@ -145,31 +149,31 @@ it('keeps one decision-step budget across a protocol switch', async () => {
   const requests: string[] = []
   const executed: string[] = []
   let generatedTurn: AssistantTurn | undefined
-  const chatFetch: typeof globalThis.fetch = async () => {
+  const chatFetch: Fetch = async () => {
     requests.push('chat')
     return new Response('data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"chat-call","type":"function","function":{"name":"inspect","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
   }
-  const responsesFetch: typeof globalThis.fetch = async () => {
+  const responsesFetch: Fetch = async () => {
     requests.push('responses')
     return sse([
-      { type: 'response.output_item.done', item: { type: 'function_call', id: 'fc-response', call_id: 'response-call', name: 'inspect', arguments: '{}' } },
-      { type: 'response.completed', response: { output: [{ type: 'function_call', id: 'fc-response', call_id: 'response-call', name: 'inspect', arguments: '{}' }] } },
+      { type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'fc-response', call_id: 'response-call', name: 'inspect', arguments: '{}' } },
+      { type: 'response.completed', response: { status: 'completed', output: [{ type: 'function_call', id: 'fc-response', call_id: 'response-call', name: 'inspect', arguments: '{}' }] } },
     ])
   }
   const chatProvider: GenerationProvider = {
     generation: currentModel => currentModel === 'chat-model'
-      ? { protocol: 'chat-completions', config: { model: currentModel, baseURL: 'https://chat.example.test/v1/', fetch: chatFetch } }
-      : { protocol: 'responses', webSearch: false, config: { model: currentModel, baseURL: 'https://responses.example.test/v1/', fetch: responsesFetch } },
+      ? { protocol: 'chat-completions', model: chat({ model: currentModel, baseURL: 'https://chat.example.test/v1/', fetch: chatFetch }), config: { model: currentModel, baseURL: 'https://chat.example.test/v1/' } }
+      : { protocol: 'responses', webSearch: false, model: responses({ model: currentModel, baseURL: 'https://responses.example.test/v1/', fetch: responsesFetch }), config: { model: currentModel, baseURL: 'https://responses.example.test/v1/' } },
   }
-  const tool: Tool = {
-    type: 'function',
-    function: { name: 'inspect', parameters: { type: 'object', properties: {} } },
+  const inspectTool = tool({
+    name: 'inspect',
+    inputSchema: { type: 'object', properties: {} },
     execute: () => {
       executed.push(model)
       model = 'responses-model'
       return `result-${executed.length}`
     },
-  }
+  })
 
   await streamFrom({
     model,
@@ -177,7 +181,7 @@ it('keeps one decision-step budget across a protocol switch', async () => {
     conversation: { turns: [] },
     options: {
       maxSteps: 2,
-      resolveStep: async () => ({ model, chatProvider, providerId: 'test', systemPrompt: '', tools: [tool] }),
+      resolveStep: async () => ({ model, chatProvider, providerId: 'test', systemPrompt: '', tools: [inspectTool] }),
       onGeneratedTurn: (turn) => { generatedTurn = turn },
     },
   })
@@ -189,9 +193,9 @@ it('keeps one decision-step budget across a protocol switch', async () => {
 })
 
 it('rejects a non-positive decision-step budget before contacting a provider', async () => {
-  const fetch = vi.fn<typeof globalThis.fetch>()
+  const fetch = vi.fn<Fetch>()
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }),
+    generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }),
   }
 
   await expect(streamFrom({

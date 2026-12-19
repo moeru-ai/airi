@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { Tool } from '@xsai/text'
 
 import { describe, expect, it } from 'vitest'
 
@@ -8,13 +8,10 @@ installStrictToolSchemaMatchers()
 
 function createTool(parameters: unknown): Tool {
   return {
-    type: 'function',
-    function: {
-      name: 'test_tool',
-      description: 'Test tool.',
-      parameters,
-    },
-  } as Tool
+    name: 'test_tool',
+    description: 'Test tool.',
+    inputSchema: { schema: parameters },
+  } as unknown as Tool
 }
 
 describe('strict tool schema matchers', () => {
@@ -53,7 +50,7 @@ describe('strict tool schema matchers', () => {
       additionalProperties: false,
     })
 
-    expect(() => expect(tool).toSatisfyStrictToolSchema()).toThrow(/test_tool\.parameters.*mode/)
+    expect(() => expect(tool).toSatisfyStrictToolSchema()).toThrow(/test_tool\.inputSchema.*mode/)
   })
 
   /**

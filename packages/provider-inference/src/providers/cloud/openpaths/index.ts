@@ -1,8 +1,8 @@
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const openPathsConfigSchema = z.object({
@@ -39,7 +39,10 @@ export const providerOpenPaths = defineProvider<OpenPathsConfig, 'openpaths'>({
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey, config.baseUrl)
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://openpaths.io/v1',
+    })
   },
 
   validationRequiredWhen(config) {

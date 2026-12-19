@@ -1,4 +1,4 @@
-import type { Message } from '@xsai/shared-chat'
+import type { Message } from '@proj-airi/core-agent'
 
 import { defineInvoke, defineInvokeEventa } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/renderer'

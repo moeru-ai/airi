@@ -1,8 +1,10 @@
+import type { StreamFromOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Tool } from '@xsai/shared-chat'
+import type { Tool, ExecutableTool as XsaiExecutableTool } from '@xsai/text'
 
 import type { ExecutableTool } from './tools'
 
+import { chat } from '@xsai/text-chat'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,75 +12,236 @@ import { isToolRelatedError, useLLM } from './llm'
 import { useLlmToolsStore } from './tools'
 
 const {
-  streamTextMock,
+  streamFromMock,
   mcpMock,
   debugMock,
-  createSparkCommandToolMock,
+  listModelsMock,
+  modelsMock,
 } = vi.hoisted(() => ({
-  streamTextMock: vi.fn(),
+  streamFromMock: vi.fn(),
   mcpMock: vi.fn(async (): Promise<Tool[]> => []),
   debugMock: vi.fn(async (): Promise<Tool[]> => []),
-  createSparkCommandToolMock: vi.fn(async (): Promise<unknown> => [{
-    name: 'spark',
-    description: '',
-    parameters: {},
-    execute: vi.fn(),
-  }]),
+  listModelsMock: vi.fn(async () => [{ id: 'model-a' }]),
+  modelsMock: vi.fn((options: Record<string, unknown>) => ({ options })),
 }))
+
+vi.mock('@proj-airi/core-agent', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@proj-airi/core-agent')>()
+  return { ...actual, streamFrom: streamFromMock }
+})
 
 vi.mock('@xsai/model', () => ({
-  listModels: vi.fn(),
-}))
-
-vi.mock('@xsai/stream-text', () => ({
-  streamText: streamTextMock,
+  listModels: listModelsMock,
+  models: modelsMock,
 }))
 
 vi.mock('../../../tools', () => ({
   mcp: mcpMock,
   debug: debugMock,
-  createSparkCommandTool: createSparkCommandToolMock,
   // NOTICE: the resolver imports `createWebSearchTools` from the tools barrel, so
   // the mock must expose it or module loading fails with a missing-export error.
   createWebSearchTools: vi.fn(async (): Promise<Tool[]> => []),
 }))
 
 const provider: GenerationProvider = {
-  generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+  generation: model => ({ protocol: 'chat-completions', model: chat({ baseURL: 'https://example.com/', model }), config: { model, baseURL: 'https://example.com/' } }),
 }
 
-function createMockStreamResult() {
+const customTool: XsaiExecutableTool = {
+  name: 'custom-tool',
+  description: 'Custom tool.',
+  inputSchema: { schema: { type: 'object', properties: {} } },
+  execute: vi.fn(async () => 'ok'),
+}
+
+const helloTurns = { turns: [{ id: 'user', type: 'user' as const, content: [{ type: 'text' as const, text: 'hello' }] }] }
+
+/** Runs the tool resolution that the core runtime runs, and returns the resolved tool names. */
+async function resolvedToolNames(input: StreamFromOptions): Promise<string[]> {
+  if (input.options?.resolveStep) {
+    const step = await input.options.resolveStep()
+    return (step.tools ?? []).map(tool => tool.name)
+  }
+
+  const tools = await input.builtinToolsResolver!(input.model, input.chatProvider)
+  return [
+    ...tools.map(tool => tool.name),
+    ...(typeof input.options?.tools === 'function'
+      ? (await input.options.tools())?.map(tool => tool.name) ?? []
+      : input.options?.tools?.map(tool => tool.name) ?? []),
+  ]
+}
+
+function runtimeTool(id: string, name: string, description: string): ExecutableTool {
   return {
-    steps: Promise.resolve([]),
-    messages: Promise.resolve([]),
-    usage: Promise.resolve({}),
-    totalUsage: Promise.resolve({}),
+    id,
+    name,
+    description,
+    inputSchema: { schema: { type: 'object', properties: {} } },
+    execute: vi.fn(async () => 'ok'),
   }
 }
 
-function toolNameFrom(tool: unknown) {
-  if (typeof tool !== 'object' || tool === null)
-    return undefined
-
-  const candidate = tool as {
-    name?: string
-    function?: {
-      name?: string
-    }
-  }
-
-  return candidate.function?.name ?? candidate.name
-}
-
-describe('isToolRelatedError', () => {
+describe('useLLM', () => {
   beforeEach(() => {
-    streamTextMock.mockReset()
+    streamFromMock.mockReset()
     mcpMock.mockClear()
     debugMock.mockClear()
-    createSparkCommandToolMock.mockClear()
+    listModelsMock.mockClear()
+    modelsMock.mockClear()
     setActivePinia(createPinia())
   })
 
+  it('lists models through a v1 model catalog', async () => {
+    const store = useLLM()
+
+    await expect(store.models('https://example.com/v1', 'secret')).resolves.toEqual([{ id: 'model-a' }])
+    expect(modelsMock).toHaveBeenCalledWith({ apiKey: 'secret', baseURL: 'https://example.com/v1/' })
+    expect(listModelsMock).toHaveBeenCalledWith({ options: { apiKey: 'secret', baseURL: 'https://example.com/v1/' } })
+    await expect(store.models('', 'secret')).resolves.toEqual([])
+  })
+
+  it('forwards the finish event from the core stream once', async () => {
+    streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+      await resolvedToolNames(input)
+      await input.options?.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const onStreamEvent = vi.fn()
+    await useLLM().stream('model-a', provider, helloTurns, { onStreamEvent })
+
+    expect(onStreamEvent).toHaveBeenCalledTimes(1)
+    expect(onStreamEvent).toHaveBeenCalledWith({ type: 'finish' })
+  })
+
+  it('does not replay a turn after a tool starts and a later request rejects content arrays', async () => {
+    streamFromMock.mockImplementationOnce(async (input: StreamFromOptions) => {
+      await input.options?.onStreamEvent?.({ type: 'tool-call', toolCallId: 'call-1', toolCallType: 'function', toolName: 'write', args: '{}' })
+      throw new Error('messages[0]: invalid type: sequence, expected a string')
+    })
+
+    await expect(useLLM().stream('model-a', provider, { turns: [] })).rejects.toThrow('expected a string')
+    expect(streamFromMock).toHaveBeenCalledOnce()
+  })
+
+  it('retries once after a content-array rejection before any tool starts', async () => {
+    streamFromMock
+      .mockRejectedValueOnce(new Error('messages[0]: invalid type: sequence, expected a string'))
+      .mockImplementation(async (input: StreamFromOptions) => {
+        await input.options?.onStreamEvent?.({ type: 'finish' })
+      })
+
+    await expect(useLLM().stream('model-a', provider, helloTurns)).resolves.toBeUndefined()
+
+    expect(streamFromMock).toHaveBeenCalledTimes(2)
+    const compatibility = streamFromMock.mock.calls[1][0].options.contentArrayCompatibility as Map<string, boolean>
+    expect(compatibility.get('https://example.com/-model-a')).toBe(false)
+  })
+
+  it('keeps sending tools after a request fails with an invalid tool schema', async () => {
+    streamFromMock.mockRejectedValueOnce(new Error('Invalid schema for function \'broken\': \'dict\' is not valid under any of the given schemas'))
+    await expect(useLLM().stream('model-a', provider, helloTurns, { tools: [customTool] })).rejects.toThrow('Invalid schema')
+
+    let toolNames: string[] = []
+    streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+      toolNames = await resolvedToolNames(input)
+    })
+    await useLLM().stream('model-a', provider, helloTurns, { tools: [customTool] })
+
+    expect(toolNames).toContain('custom-tool')
+  })
+
+  it('records tool incompatibility for the model when the provider reports no tool support', async () => {
+    streamFromMock.mockRejectedValueOnce(new Error('model-a does not support tools'))
+    await expect(useLLM().stream('model-a', provider, helloTurns, { tools: [customTool] })).rejects.toThrow('does not support tools')
+
+    streamFromMock.mockImplementation(async () => {})
+    await useLLM().stream('model-a', provider, helloTurns, { tools: [customTool] })
+
+    const compatibility = streamFromMock.mock.calls[1][0].options.toolsCompatibility as Map<string, boolean>
+    expect(compatibility.get('https://example.com/-model-a')).toBe(false)
+  })
+
+  it('records tool incompatibility for the model that a resolved step selects', async () => {
+    streamFromMock.mockImplementationOnce(async (input: StreamFromOptions) => {
+      await input.options?.resolveStep!()
+      throw new Error('model-b does not support tools')
+    })
+    await expect(useLLM().stream('model-a', provider, helloTurns, {
+      tools: [customTool],
+      resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
+    })).rejects.toThrow('does not support tools')
+
+    streamFromMock.mockImplementation(async () => {})
+    await useLLM().stream('model-a', provider, helloTurns, { tools: [customTool] })
+    await useLLM().stream('model-b', provider, helloTurns, { tools: [customTool] })
+
+    const compatibility = streamFromMock.mock.calls[1][0].options.toolsCompatibility as Map<string, boolean>
+    expect(compatibility.get('https://example.com/-model-b')).toBe(false)
+    expect(compatibility.get('https://example.com/-model-a')).not.toBe(false)
+  })
+
+  it('sends the request tools with each resolved step', async () => {
+    let toolNames: string[] = []
+    streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+      toolNames = await resolvedToolNames(input)
+    })
+
+    await useLLM().stream('model-a', provider, helloTurns, {
+      tools: [customTool],
+      resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
+    })
+
+    expect(toolNames).toContain('custom-tool')
+    expect(toolNames).toContain('builtIn_emitSparkCommand')
+  })
+
+  it('merges runtime-registered tools from the llm-tools store into the builtin tool resolver', async () => {
+    const llmToolsStore = useLlmToolsStore()
+    llmToolsStore.addTools(
+      runtimeTool('mcp:runtime_sync_mcp_status', 'runtime_sync_mcp_status', 'Sync runtime MCP status.'),
+      runtimeTool('plugin:chess:runtime_open_chess_board', 'runtime_open_chess_board', 'Open the runtime chess board.'),
+    )
+
+    let toolNames: string[] = []
+    streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+      toolNames = await resolvedToolNames(input)
+    })
+    await useLLM().stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'play chess' }] }] })
+
+    expect(toolNames).toEqual(expect.arrayContaining([
+      'runtime_sync_mcp_status',
+      'runtime_open_chess_board',
+    ]))
+  })
+
+  it('prefers runtime-registered tools when duplicate tool names collide with builtin tools', async () => {
+    const llmToolsStore = useLlmToolsStore()
+    const builtinTool: XsaiExecutableTool = {
+      name: 'duplicate_runtime_tool',
+      description: 'Builtin version.',
+      inputSchema: { schema: { type: 'object', properties: {} } },
+      execute: vi.fn(async () => 'ok'),
+    }
+    mcpMock.mockResolvedValueOnce([builtinTool])
+    llmToolsStore.addTools(runtimeTool('plugin:runtime:duplicate_runtime_tool', 'duplicate_runtime_tool', 'Runtime version.'))
+
+    let tools: Tool[] = []
+    streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+      tools = await input.builtinToolsResolver!(input.model, input.chatProvider)
+    })
+    await useLLM().stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'play chess' }] }] })
+
+    const duplicateNameTools = tools.filter(tool => tool.name === 'duplicate_runtime_tool')
+    expect(duplicateNameTools).toHaveLength(1)
+    expect(duplicateNameTools[0]).toMatchObject({
+      name: 'duplicate_runtime_tool',
+      description: 'Runtime version.',
+    })
+  })
+})
+
+describe('isToolRelatedError', () => {
   const positives: [provider: string, msg: string][] = [
     ['ollama', 'llama3 does not support tools'],
     ['ollama', 'phi does not support tools'],
@@ -110,8 +273,8 @@ describe('isToolRelatedError', () => {
     'Error code: tool_use_failed - Failed to call a function',
   ]
 
-  for (const [provider, msg] of positives) {
-    it(`matches [${provider}]: "${msg}"`, () => {
+  for (const [providerName, msg] of positives) {
+    it(`matches [${providerName}]: "${msg}"`, () => {
       expect(isToolRelatedError(msg)).toBe(true)
       expect(isToolRelatedError(new Error(msg))).toBe(true)
     })
@@ -123,268 +286,4 @@ describe('isToolRelatedError', () => {
       expect(isToolRelatedError(new Error(msg))).toBe(false)
     })
   }
-
-  it('resolves from steps and emits a single finish event', async () => {
-    streamTextMock.mockImplementation(() => createMockStreamResult())
-
-    const store = useLLM()
-    const onStreamEvent = vi.fn()
-
-    await store.stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'hello' }] }] }, {
-      waitForTools: true,
-      onStreamEvent,
-    })
-
-    expect(onStreamEvent).toHaveBeenCalledTimes(1)
-    expect(onStreamEvent).toHaveBeenCalledWith({ type: 'finish' })
-  })
-
-  it('does not replay a turn after a tool starts and a later request rejects content arrays', async () => {
-    streamTextMock.mockImplementationOnce((options: { onEvent: (event: unknown) => Promise<void> }) => {
-      const steps = (async () => {
-        await options.onEvent({ type: 'tool-call.done', toolCallId: 'call-1', toolName: 'write', args: {} })
-        throw new Error('messages[0]: invalid type: sequence, expected a string')
-      })()
-      return { ...createMockStreamResult(), steps }
-    })
-
-    await expect(useLLM().stream('model-a', provider, { turns: [] })).rejects.toThrow('expected a string')
-
-    expect(streamTextMock).toHaveBeenCalledOnce()
-  })
-
-  it('ignores later error events after steps have resolved', async () => {
-    let onEvent: ((event: unknown) => Promise<void>) | undefined
-    let resolveSteps: ((steps: unknown[]) => void) | undefined
-    streamTextMock.mockImplementation((options: { onEvent: (event: unknown) => Promise<void> }) => {
-      onEvent = options.onEvent
-      return {
-        ...createMockStreamResult(),
-        steps: new Promise<unknown[]>((resolve) => {
-          resolveSteps = resolve
-        }),
-      }
-    })
-
-    const store = useLLM()
-    const pending = store.stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'hello' }] }] }, {
-      waitForTools: true,
-    })
-
-    await vi.waitFor(() => expect(onEvent).toBeTypeOf('function'))
-    resolveSteps?.([])
-    await Promise.resolve()
-    await onEvent!({ type: 'error', message: 'stream failed', cause: new Error('stream failed') })
-    await expect(pending).resolves.toBeUndefined()
-  })
-
-  it('keeps builtin tools when stream steps resolve before a tool-related error event', async () => {
-    const store = useLLM()
-    const llmToolsStore = useLlmToolsStore()
-    const customTool = {
-      type: 'function',
-      function: {
-        name: 'custom-tool',
-        description: 'Custom tool.',
-        parameters: { type: 'object', properties: {} },
-      },
-      execute: vi.fn(async () => 'ok'),
-    } satisfies Tool
-    const runtimeTool = {
-      id: 'plugin:chess:runtime_play_chess_match',
-      type: 'function' as const,
-      function: {
-        name: 'runtime_play_chess_match',
-        description: 'Start a runtime chess match.',
-        parameters: { type: 'object', properties: {} },
-      },
-      execute: vi.fn(async () => ({ ok: true })),
-    } satisfies ExecutableTool
-
-    llmToolsStore.addTools(runtimeTool)
-
-    streamTextMock.mockImplementationOnce((options: { onEvent: (event: unknown) => Promise<void>, tools?: unknown[] }) => {
-      queueMicrotask(async () => {
-        await options.onEvent({ type: 'error', message: 'model does not support tools', cause: new Error('model does not support tools') })
-      })
-      return createMockStreamResult()
-    })
-
-    await expect(store.stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'hello' }] }] }, {
-      tools: [customTool],
-    })).resolves.toBeUndefined()
-
-    const firstCallTools = streamTextMock.mock.calls[0]?.[0]?.tools
-    expect(Array.isArray(firstCallTools)).toBe(true)
-    expect(mcpMock).toHaveBeenCalledTimes(1)
-    expect(debugMock).toHaveBeenCalledTimes(1)
-    expect(firstCallTools?.map(toolNameFrom)).toContain('custom-tool')
-    expect(firstCallTools?.map(toolNameFrom)).toContain('runtime_play_chess_match')
-
-    streamTextMock.mockImplementationOnce(() => createMockStreamResult())
-
-    await store.stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'hello again' }] }] }, {
-      tools: [customTool],
-    })
-
-    const secondCallTools = streamTextMock.mock.calls[1]?.[0]?.tools
-    expect(Array.isArray(secondCallTools)).toBe(true)
-    expect(secondCallTools?.map(toolNameFrom)).toContain('runtime_play_chess_match')
-  })
-
-  const customTool = {
-    type: 'function',
-    function: {
-      name: 'custom-tool',
-      description: 'Custom tool.',
-      parameters: { type: 'object', properties: {} },
-    },
-    execute: vi.fn(async () => 'ok'),
-  } satisfies Tool
-
-  const helloTurns = { turns: [{ id: 'user', type: 'user' as const, content: [{ type: 'text' as const, text: 'hello' }] }] }
-
-  for (const message of [
-    'Invalid schema for function \'broken\': \'dict\' is not valid under any of the given schemas',
-    'invalid_function_parameters',
-    'Error code: tool_use_failed - Failed to call a function',
-  ]) {
-    it(`keeps sending tools after a request fails with "${message}"`, async () => {
-      const store = useLLM()
-
-      streamTextMock.mockImplementationOnce(() => {
-        throw new Error(message)
-      })
-      await expect(store.stream('model-a', provider, helloTurns, { tools: [customTool] })).rejects.toThrow(message)
-
-      streamTextMock.mockImplementationOnce(() => createMockStreamResult())
-      await store.stream('model-a', provider, helloTurns, { tools: [customTool] })
-
-      const secondCallTools = streamTextMock.mock.calls[1]?.[0]?.tools
-      expect(secondCallTools?.map(toolNameFrom)).toContain('custom-tool')
-    })
-  }
-
-  it('stops sending tools after the model reports that it does not support them', async () => {
-    const store = useLLM()
-
-    streamTextMock.mockImplementationOnce(() => {
-      throw new Error('model-a does not support tools')
-    })
-    await expect(store.stream('model-a', provider, helloTurns, { tools: [customTool] })).rejects.toThrow('does not support tools')
-
-    streamTextMock.mockImplementationOnce(() => createMockStreamResult())
-    await store.stream('model-a', provider, helloTurns, { tools: [customTool] })
-
-    expect(streamTextMock.mock.calls[1]?.[0]?.tools).toBeUndefined()
-  })
-
-  it('records tool incompatibility for the model that a resolved step selects', async () => {
-    const store = useLLM()
-    streamTextMock.mockImplementationOnce(() => {
-      throw new Error('model-b does not support tools')
-    })
-    await expect(store.stream('model-a', provider, helloTurns, {
-      tools: [customTool],
-      resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
-    })).rejects.toThrow('does not support tools')
-
-    streamTextMock.mockImplementation(() => createMockStreamResult())
-    await store.stream('model-a', provider, helloTurns, { tools: [customTool] })
-    await store.stream('model-b', provider, helloTurns, { tools: [customTool] })
-
-    expect(streamTextMock.mock.calls[1]?.[0]?.tools?.map(toolNameFrom)).toContain('custom-tool')
-    expect(streamTextMock.mock.calls[2]?.[0]?.tools).toBeUndefined()
-  })
-
-  it('sends the request tools with each resolved step', async () => {
-    streamTextMock.mockImplementation(() => createMockStreamResult())
-
-    await useLLM().stream('model-a', provider, helloTurns, {
-      tools: [customTool],
-      resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
-    })
-
-    expect(streamTextMock.mock.calls[0]?.[0]?.tools?.map(toolNameFrom)).toContain('custom-tool')
-    expect(streamTextMock.mock.calls[0]?.[0]?.tools?.map(toolNameFrom)).toContain('builtIn_emitSparkCommand')
-  })
-
-  it('merges runtime-registered tools from the llm-tools store into the builtin tool resolver', async () => {
-    const store = useLLM()
-    const llmToolsStore = useLlmToolsStore()
-    const playChessTool = {
-      id: 'plugin:chess:runtime_open_chess_board',
-      type: 'function' as const,
-      function: {
-        name: 'runtime_open_chess_board',
-        description: 'Open the runtime chess board.',
-        parameters: { type: 'object', properties: {} },
-      },
-      execute: vi.fn(async () => ({ ok: true })),
-    } satisfies ExecutableTool
-    const runtimeMcpStatusTool = {
-      id: 'mcp:runtime_sync_mcp_status',
-      type: 'function' as const,
-      function: {
-        name: 'runtime_sync_mcp_status',
-        description: 'Sync runtime MCP status.',
-        parameters: { type: 'object', properties: {} },
-      },
-      execute: vi.fn(async () => ({ ok: true })),
-    } satisfies ExecutableTool
-
-    llmToolsStore.addTools(runtimeMcpStatusTool, playChessTool)
-
-    streamTextMock.mockImplementationOnce(() => createMockStreamResult())
-
-    await store.stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'play chess' }] }] })
-
-    const mergedTools = streamTextMock.mock.calls[0]?.[0]?.tools
-    expect(mergedTools?.map(toolNameFrom)).toEqual(expect.arrayContaining([
-      'runtime_sync_mcp_status',
-      'runtime_open_chess_board',
-    ]))
-  })
-
-  it('prefers runtime-registered tools when duplicate tool names collide with builtin tools', async () => {
-    const store = useLLM()
-    const llmToolsStore = useLlmToolsStore()
-    const builtinTool = {
-      type: 'function',
-      function: {
-        name: 'duplicate_runtime_tool',
-        description: 'Builtin version.',
-        parameters: { type: 'object', properties: {} },
-      },
-      execute: vi.fn(),
-    } as unknown as Tool
-    const runtimeTool = {
-      id: 'plugin:runtime:duplicate_runtime_tool',
-      type: 'function' as const,
-      function: {
-        name: 'duplicate_runtime_tool',
-        description: 'Runtime version.',
-        parameters: { type: 'object', properties: {} },
-      },
-      execute: vi.fn(async () => ({ ok: true })),
-    } satisfies ExecutableTool
-
-    mcpMock.mockResolvedValueOnce([builtinTool] as Tool[])
-    llmToolsStore.addTools(runtimeTool)
-
-    streamTextMock.mockImplementationOnce(() => createMockStreamResult())
-
-    await store.stream('model-a', provider, { turns: [{ id: 'user', type: 'user', content: [{ type: 'text', text: 'play chess' }] }] })
-
-    const mergedTools = streamTextMock.mock.calls[0]?.[0]?.tools as Array<{ function?: { name?: string, description?: string } }>
-    const duplicateNameTools = mergedTools.filter(tool => tool.function?.name === 'duplicate_runtime_tool')
-
-    expect(duplicateNameTools).toHaveLength(1)
-    expect(duplicateNameTools[0]).toMatchObject({
-      function: {
-        name: 'duplicate_runtime_tool',
-        description: 'Runtime version.',
-      },
-    })
-  })
 })

@@ -1,9 +1,9 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 import type { ApprovalRequest, ApprovalText } from './approval'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { array, description, maxLength, minLength, nullable, picklist, pipe, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -83,12 +83,13 @@ interface CreateMemoryToolsOptions {
 }
 
 /** Creates the memory tools for one run. The run reads its card's memories and the general ones, and changes only its card's. */
-export async function createMemoryTools(options: CreateMemoryToolsOptions): Promise<Tool[]> {
+export async function createMemoryTools(options: CreateMemoryToolsOptions): Promise<ExecutableTool[]> {
   return [
-    rawTool({
+    tool({
       name: READ_MEMORY_TOOL_NAME,
       description: 'Read long-term memory entries by their index ids.',
-      parameters: await toJsonSchema(readParameters),
+      inputSchema: await toJsonSchema(readParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(readParameters, rawInput)
         if (!parsed.success)
@@ -99,10 +100,11 @@ export async function createMemoryTools(options: CreateMemoryToolsOptions): Prom
         }).join('\n')
       },
     }),
-    rawTool({
+    tool({
       name: WRITE_MEMORY_TOOL_NAME,
       description: 'Save or update lasting facts in long-term memory, one entry per fact.',
-      parameters: await toJsonSchema(writeParameters),
+      inputSchema: await toJsonSchema(writeParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(writeParameters, rawInput)
         if (!parsed.success)
@@ -115,10 +117,11 @@ export async function createMemoryTools(options: CreateMemoryToolsOptions): Prom
         return lines.join('\n')
       },
     }),
-    rawTool({
+    tool({
       name: FORGET_MEMORY_TOOL_NAME,
       description: 'Forget one long-term memory entry.',
-      parameters: await toJsonSchema(forgetParameters),
+      inputSchema: await toJsonSchema(forgetParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(forgetParameters, rawInput)
         return parsed.success && await options.forget(parsed.output.id) ? `Forgot memory "${parsed.output.id}".` : 'No memory entry with that id.'
@@ -224,13 +227,16 @@ function changeRequestOf(changes: Array<{ action: 'rewrite' | 'merge' | 'forget'
  * Use when:
  * - The run is the owner's own conversation, where the owner sees and answers the card.
  */
-export async function createMemoryApprovalTools(options: CreateMemoryApprovalToolsOptions): Promise<Tool[]> {
+export async function createMemoryApprovalTools(options: CreateMemoryApprovalToolsOptions): Promise<ExecutableTool[]> {
   return [
-    rawTool({
+    tool({
       name: SHARE_MEMORY_TOOL_NAME,
       description: 'Ask the owner to make your own memory entries general, so every character knows them. Put every entry to share in one call: the owner sees one card. The call waits for the owner.',
-      parameters: await toJsonSchema(shareParameters),
-      execute: async (rawInput, { toolCallId, abortSignal }) => {
+      inputSchema: await toJsonSchema(shareParameters) as JSONSchema7,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
+        const toolCallId = executeOptions?.callId ?? ''
+        const abortSignal = executeOptions?.signal
         const parsed = safeParse(shareParameters, rawInput)
         if (!parsed.success)
           return approvalProblems(['Give the ids of your own entries from the memory index.'])
@@ -258,11 +264,14 @@ export async function createMemoryApprovalTools(options: CreateMemoryApprovalToo
           : allowed.length ? `Only these entries are general now: ${allowed.join(', ')}.` : 'No entry became general.')
       },
     }),
-    rawTool({
+    tool({
       name: CHANGE_GENERAL_MEMORY_TOOL_NAME,
       description: 'Ask the owner to rewrite, merge, or forget general memory entries. The call waits for the owner. Every character reads these entries, and a change cannot be undone.',
-      parameters: await toJsonSchema(changeGeneralParameters),
-      execute: async (rawInput, { toolCallId, abortSignal }) => {
+      inputSchema: await toJsonSchema(changeGeneralParameters) as JSONSchema7,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
+        const toolCallId = executeOptions?.callId ?? ''
+        const abortSignal = executeOptions?.signal
         const parsed = safeParse(changeGeneralParameters, rawInput)
         if (!parsed.success)
           return approvalProblems(['Each change needs an action, the ids of general entries, and a description and a body, or nulls to forget.'])

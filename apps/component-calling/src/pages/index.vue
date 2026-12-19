@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { AssistantMessage, SystemMessage, ToolMessage, Message as UpstreamMessage, UserMessage } from '@xsai/shared-chat'
+import type { AssistantMessage, SystemMessage, Message as UpstreamMessage, UserMessage } from '@xsai/text'
 import type { Element, Root } from 'xast'
 
 import { Input, Textarea } from '@proj-airi/ui'
 import { useLocalStorage } from '@vueuse/core'
-import { streamText } from '@xsai/stream-text'
+import { streamText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 import { ref, toRaw } from 'vue'
 
 import { parseComponentProps } from '../plugins/plugin-component-calling'
@@ -21,7 +22,8 @@ interface ComponentCall {
   type: 'component'
 }
 
-interface AssistantCCMessage extends AssistantMessage {
+interface AssistantCCMessage extends Omit<AssistantMessage, 'content'> {
+  content: string
   component_calls?: ComponentCall[]
 }
 
@@ -34,7 +36,7 @@ interface ErrorMessage {
   content: string
 }
 
-type Message = SystemMessage | ToolMessage | UserHidableMessage | AssistantCCMessage | ErrorMessage
+type Message = SystemMessage | UserHidableMessage | AssistantCCMessage | ErrorMessage
 
 const baseUrl = useLocalStorage('settings/llm/baseUrl', 'https://openrouter.ai/api/v1/')
 const apiKey = useLocalStorage('settings/llm/apiKey', '')
@@ -351,17 +353,21 @@ async function handleChatSendMessage() {
   try {
     waiting.value = true
 
-    const response = await streamText({
+    const response = streamText(chat({
       baseURL: baseUrl.value,
       apiKey: apiKey.value,
       model: model.value,
-      messages: messages.value.slice(0, messages.value.length - 1).map(msg => toRaw(msg)) as UpstreamMessage[],
+    }), {
+      input: messages.value.slice(0, messages.value.length - 1).filter(msg => msg.role !== 'error').map(msg => toRaw(msg)) as UpstreamMessage[],
     })
     // const response = mockStreamText()
 
     waiting.value = false
 
-    for await (const text of response.textStream) {
+    for await (const event of response) {
+      if (event.type !== 'text.delta')
+        continue
+      const text = event.delta
       streamingMessage.value.content += text
 
       try {
@@ -381,7 +387,7 @@ async function handleChatSendMessage() {
   catch (err) {
     const errorMessage: ErrorMessage = {
       role: 'error',
-      content: err.message,
+      content: typeof err === 'object' && err !== null && 'message' in err ? String((err as { message: unknown }).message) : String(err),
     }
 
     messages.value.push(errorMessage)

@@ -3,6 +3,8 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import { decodeBase64, encodeBase64 } from '@moeru/std/base64'
 import { chatMessagesToTurns, streamFrom } from '@proj-airi/core-agent'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { afterEach, expect, it } from 'vitest'
 
 import { chatAssetsRepo } from '../../database/repos/chat-assets.repo'
@@ -89,17 +91,17 @@ it.each(['chat-completions', 'responses'] as const)('sends exact owned image byt
   const original = JSON.stringify({ source, message })
   const projected = await projectTaskMedia(source, { sessionId, userMessages: [message], supportsVisionInput: true })
   const wire: string[] = []
-  const fetchFixture: typeof globalThis.fetch = async (_url, init) => {
-    wire.push(String(init?.body))
+  const fetchFixture = async (request: Request) => {
+    wire.push(await request.text())
     const item = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Fixture done.' }] }
     const events = protocol === 'responses'
-      ? [{ type: 'response.output_item.done', item }, { type: 'response.completed', response: { output: [item] } }]
+      ? [{ type: 'response.output_item.done', item }, { type: 'response.completed', response: { status: 'completed', output: [item] } }]
       : [{ choices: [{ index: 0, delta: { content: 'Fixture done.' }, finish_reason: 'stop' }] }]
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
   }
   const provider: GenerationProvider = { generation: model => protocol === 'responses'
-    ? { protocol, webSearch: false, config: { model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture } }
-    : { protocol, config: { model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture } } }
+    ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture }), config: { model, baseURL: 'https://task-media-fixture.invalid/v1/' } }
+    : { protocol, model: chat({ model, baseURL: 'https://task-media-fixture.invalid/v1/', fetch: fetchFixture }), config: { model, baseURL: 'https://task-media-fixture.invalid/v1/' } } }
   await streamFrom({ model: 'fixture', chatProvider: provider, conversation: projected, options: { supportsTools: false } })
 
   expect(wire).toHaveLength(1)

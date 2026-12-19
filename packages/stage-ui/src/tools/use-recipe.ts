@@ -1,8 +1,8 @@
 import type { Recipe } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import { usableRecipes } from '@proj-airi/core-agent'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { array, description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -121,15 +121,16 @@ interface CreateUseRecipeToolOptions {
 }
 
 /** Creates the tool that uses a recipe, like a skill in an agent. The call shows in the chat. */
-export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): Promise<Tool[]> {
-  const parameters = await toJsonSchema(useRecipeParameters)
+export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): Promise<ExecutableTool[]> {
+  const parameters = await toJsonSchema(useRecipeParameters) as JSONSchema7
 
   return [
-    rawTool({
+    tool({
       name: USE_RECIPE_TOOL_NAME,
       // The recipe list is the tool's description, so only a run that holds the tool reads it.
       description: describeRecipesForRun(options.recipes()),
-      parameters,
+      inputSchema: parameters,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(useRecipeParameters, rawInput)
         if (!parsed.success)

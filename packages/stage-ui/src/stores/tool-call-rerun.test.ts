@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, Tool } from '@xsai/text'
 
 import type { ChatAssistantMessage, ChatHistoryItem } from '../types/chat'
 
@@ -26,13 +26,12 @@ function assistantMessage(overrides: Partial<ChatAssistantMessage> = {}): ChatAs
   }
 }
 
-function tool(name: string, execute: Tool['execute']): Tool {
+function tool(name: string, execute: ExecutableTool['execute']): ExecutableTool {
   return {
-    type: 'function',
-    function: {
-      name,
-      description: `${name} description`,
-      parameters: {
+    name,
+    description: `${name} description`,
+    inputSchema: {
+      schema: {
         type: 'object',
         properties: {},
       },
@@ -241,7 +240,7 @@ describe('executeToolCallRerun', () => {
   })
 
   it('executes the matching tool and writes the result', async () => {
-    const execute = vi.fn<Tool['execute']>(async () => 'clear skies')
+    const execute = vi.fn<ExecutableTool['execute']>(async () => 'clear skies')
     const targetMessage: ChatHistoryItem = {
       ...assistantMessage(),
       id: 'assistant-1',
@@ -264,7 +263,7 @@ describe('executeToolCallRerun', () => {
     })
 
     expect(execute).toHaveBeenCalledWith({ location: 'Tokyo' }, {
-      toolCallId: 'call-weather',
+      callId: 'call-weather',
       messages,
     })
     expect(next).not.toBe(messages)
@@ -309,7 +308,7 @@ describe('executeToolCallRerun', () => {
   })
 
   it('writes an error result for invalid JSON args', async () => {
-    const execute = vi.fn<Tool['execute']>(async () => 'unused')
+    const execute = vi.fn<ExecutableTool['execute']>(async () => 'unused')
     const resolveTools = vi.fn<() => Promise<Tool[]>>(async () => [tool('weather', execute)])
     const messages: ChatHistoryItem[] = [
       {

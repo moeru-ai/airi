@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createZai } from '@xsai-ext/providers/create'
+import zaiData from '@xsai-ext/providers-data/zai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const zaiConfigSchema = z.object({
@@ -42,16 +44,26 @@ export const providerZai = defineProvider<ZaiConfig, 'zai'>({
     }),
   }),
   createProvider(config) {
-    const provider = createZai(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
+    const baseURL = config.baseUrl ?? 'https://api.z.ai/api/paas/v4'
+    const baseProvider = createCatalogProvider(zaiData, {
+      apiKey: config.apiKey,
+      baseURL,
+    })
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      if (!options?.reasoning)
+        return baseProvider.generation(model, options)
 
-        return { ...request, thinking: { type: options.reasoning } }
-      },
+      return createCatalogProvider(zaiData, {
+        apiKey: config.apiKey,
+        baseURL,
+        extraBody: { thinking: { type: options.reasoning } },
+      }).generation(model, options)
+    }
+
+    return {
+      ...baseProvider,
+      chat: generation,
+      generation,
     }
   },
 

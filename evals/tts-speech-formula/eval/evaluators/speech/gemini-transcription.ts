@@ -61,14 +61,13 @@ export function createGeminiTranscription(): TranscriptionExecutor {
       return {
         baseURL: root,
         model,
-        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-          // xsai sends the clip and its options as multipart form data. See `generateTranscription` of @xsai/generate-transcription.
-          if (!(init?.body instanceof FormData))
-            throw new TypeError('Gemini transcription expects the multipart request of xsai.')
-          const file = init.body.get('file')
+        fetch: async (request: Request) => {
+          // xsai v1 sends the clip and its options as multipart form data in a `Request`. See `transcriptionsNonStreaming` of `@xsai/audio`.
+          const body = await request.formData()
+          const file = body.get('file')
           if (!(file instanceof Blob))
             throw new TypeError('Gemini transcription request has no audio file.')
-          const language = init.body.get('language')
+          const language = body.get('language')
 
           const response = await fetch(new URL(`models/${model}:generateContent`, root), {
             body: JSON.stringify({
@@ -83,7 +82,7 @@ export function createGeminiTranscription(): TranscriptionExecutor {
             }),
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             method: 'POST',
-            signal: init.signal,
+            signal: request.signal,
           })
           if (!response.ok)
             return response

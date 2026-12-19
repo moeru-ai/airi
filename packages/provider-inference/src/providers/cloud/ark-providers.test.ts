@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parse } from 'zod/v4/core'
 
 import { createProviderRegistry } from '../registry'
@@ -6,24 +6,7 @@ import { providerBytePlus } from './byteplus'
 import { providerBytePlusCodingPlan } from './byteplus-coding-plan'
 import { providerVolcengineCodingPlan } from './volcengine-coding-plan'
 
-const { createOpenAIMock } = vi.hoisted(() => ({
-  createOpenAIMock: vi.fn((apiKey: string, baseURL: string) => ({
-    apiKey,
-    baseURL,
-    chat: vi.fn((model: string) => ({ apiKey, baseURL, model })),
-  })),
-}))
-
-vi.mock('@xsai-ext/providers/create', () => ({
-  createOpenAI: createOpenAIMock,
-}))
-
 describe('ark chat provider definitions', () => {
-  beforeEach(() => {
-    vi.resetModules()
-    createOpenAIMock.mockClear()
-  })
-
   it('lists prefixed models and strips the prefix before chat requests', async () => {
     const provider = createProviderRegistry([providerVolcengineCodingPlan]).get('volcengine-coding-plan')
     expect(provider).toBeDefined()
@@ -38,8 +21,9 @@ describe('ark chat provider definitions', () => {
     const providerInstance = await provider!.createProvider(parsedConfig)
     if (!('chat' in providerInstance) || !providerInstance.chat)
       throw new Error('Volcengine coding plan provider must support chat')
-    const chatConfig = providerInstance.chat('volcengine-coding-plan/doubao-seed-2.1-turbo')
-    expect(chatConfig.model).toBe('doubao-seed-2.1-turbo')
+    const chatRequest = providerInstance.chat('volcengine-coding-plan/doubao-seed-2.1-turbo')
+    expect(chatRequest.protocol).toBe('chat-completions')
+    expect(chatRequest.config.model).toBe('doubao-seed-2.1-turbo')
 
     const descriptions: Record<string, string> = {
       'settings.pages.providers.provider.volcengine-coding-plan.models.ark-code-latest.description': 'Localized current model description.',

@@ -40,18 +40,14 @@ export function taskEvidenceText(message: ChatHistoryItem | undefined): string |
     return
   const round = message.generationTranscript.rounds[0]
   if (!round.modelCall || round.projectionIssues.length || round.modelDecisions?.length || round.toolInvocations.length
-    || round.content.some(part => part.type !== 'text') || message.generationTranscript.stopReason) {
+    || round.content.some(part => part.type !== 'text' || part.citations?.length) || message.generationTranscript.stopReason) {
     return
   }
+  // Only a v2 continuation replays native data. A request projects any other round from its portable content.
   const continuation = round.continuation
-  if (continuation?.protocol === 'chat-completions'
-    && continuation.data.some(item => item.role !== 'assistant' || item.tool_calls?.length || item.reasoning !== undefined || item.reasoning_content !== undefined
-      || (Array.isArray(item.content) && item.content.some(part => part.type !== 'text')))) {
-    return
-  }
-  if (continuation?.protocol === 'responses'
-    && continuation.data.some(item => item.type !== 'message' || item.role !== 'assistant'
-      || (typeof item.content !== 'string' && item.content.some(part => part.type !== 'output_text' || part.annotations?.length)))) {
+  if (continuation?.version === 2
+    && continuation.data.some(message => message.role !== 'assistant'
+      || (typeof message.content !== 'string' && message.content.some(part => part.type !== 'text')))) {
     return
   }
   const text = round.content.map(part => part.type === 'text' ? part.text : '').join('')

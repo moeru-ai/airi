@@ -1,4 +1,4 @@
-import type { Message as LLMMessage } from '@xsai/shared-chat'
+import type { Message as LLMMessage } from '@xsai/text'
 import type { Message } from 'grammy/types'
 
 interface InterruptionParams {

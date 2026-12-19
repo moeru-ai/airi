@@ -1,13 +1,13 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import openRouterModels from 'model-bank/openrouter'
+import openrouterData from '@xsai-ext/providers-data/openrouter'
 
-import { createOpenRouter } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { listModelCatalog } from '../../../model-catalog'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
@@ -51,32 +51,19 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
     }),
   }),
   createProvider(config) {
-    const base = createOpenRouter(config.apiKey, config.baseUrl)
-    return {
-      ...base,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = {
-          ...base.chat(model),
-          fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-            const headers = new Headers(init?.headers)
-            for (const [k, v] of Object.entries(OPENROUTER_ATTRIBUTION_HEADERS))
-              headers.set(k, v)
-            return globalThis.fetch(input, { ...init, headers })
-          },
-        }
-
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoning: { effort: options.reasoning === 'enabled' ? 'medium' : 'none' } }
-      },
-    }
+    return createCatalogProvider(openrouterData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl,
+      headers: OPENROUTER_ATTRIBUTION_HEADERS,
+      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
+        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+    })
   },
 
   extraMethods: {
     listModelCatalog: config => listModelCatalog(
       { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://openrouter.ai/api/v1/', headers: OPENROUTER_ATTRIBUTION_HEADERS },
-      { models: openRouterModels.filter(model => model.type === 'chat'), providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
+      { provider: openrouterData, providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
     ),
   },
 

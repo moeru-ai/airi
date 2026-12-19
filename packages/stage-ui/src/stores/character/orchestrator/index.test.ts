@@ -11,7 +11,8 @@ import type { StreamEvent } from '../../ai/chat-llm/llm'
 import type { AiriCard } from '../../modules'
 
 import { renderConversationPreview } from '@proj-airi/core-agent'
-import { tool } from '@xsai/tool'
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
+import { tool } from '@xsai/text'
 import { nanoid } from 'nanoid'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -83,14 +84,14 @@ function getArraySchema(schema?: Record<string, any>) {
 
 describe('sparkNotifyCommandSchema', () => {
   it('emits strict objects in the json schema', async () => {
-    const sparkTool = await tool({
+    const sparkTool = tool({
       name: 'builtIn_sparkCommand',
       description: 'test',
-      parameters: sparkNotifyCommandSchema,
-      execute: async () => undefined,
+      inputSchema: sparkNotifyCommandSchema,
+      execute: async () => 'ok',
     })
 
-    const schema = sparkTool.function.parameters as Record<string, any>
+    const schema = sparkTool.inputSchema.schema as Record<string, any>
     const commandsSchema = getArraySchema(schema.properties?.commands)
     const commandItemSchema = getObjectSchema(commandsSchema?.items)
     const guidanceSchema = getObjectSchema(commandItemSchema?.properties?.guidance)
@@ -120,7 +121,7 @@ describe('store character-orchestrator', () => {
 
     const mockGetChatProviderInstance = vi.fn()
     mockedStore(useProviderStore, pinia).getChatProviderInstance = mockGetChatProviderInstance
-    mockedStore(useProviderStore, pinia).getChatProviderInstance.mockResolvedValue({ generation: (model: string) => ({ protocol: 'chat-completions', config: { model, apiKey: 'test', baseURL: 'https://example.com/v1/' } }) })
+    mockedStore(useProviderStore, pinia).getChatProviderInstance.mockResolvedValue(createOpenAICompatibleProvider({ apiKey: 'test', baseURL: 'https://example.com/v1/' }))
 
     const consciousnessStore = useConsciousnessStore(pinia)
     consciousnessStore.activeProvider = 'mock-provider'
@@ -164,7 +165,7 @@ describe('store character-orchestrator', () => {
     mockedStore(useLLM, pinia).stream = mockStream
     mockedStore(useLLM, pinia).stream.mockImplementation(async (_model: string, _provider: unknown, _messages: unknown, options: any) => {
       if (options?.tools?.length) {
-        await options.tools[1].execute({ commands: [{
+        await options.tools[1].execute!({ commands: [{
           destinations: ['minecraft'],
           intent: 'action',
           priority: 'critical',
@@ -262,8 +263,8 @@ describe('store character-orchestrator', () => {
     const mockStream = vi.fn()
     mockedStore(useLLM, pinia).stream = mockStream
     mockedStore(useLLM, pinia).stream.mockImplementation(async (_model: string, _provider: unknown, _messages: unknown, options: any) => {
-      const sparkCommandTool = options?.tools?.find((tool: any) => tool.function?.name === 'builtIn_sparkCommand')
-      await sparkCommandTool.execute({
+      const sparkCommandTool = options?.tools?.find((tool: any) => tool.name === 'builtIn_sparkCommand')
+      await sparkCommandTool.execute!({
         commands: [{
           destinations: ['minecraft'],
           intent: 'action',
@@ -304,8 +305,7 @@ describe('store character-orchestrator', () => {
     expect(streamOptions).toMatchObject({
       supportsTools: true,
       toolChoice: {
-        type: 'function',
-        function: { name: 'builtIn_sparkCommand' },
+        name: 'builtIn_sparkCommand',
       },
       waitForTools: true,
     })

@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createCerebras } from '@xsai-ext/providers/create'
+import cerebrasData from '@xsai-ext/providers-data/cerebras'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const cerebrasConfigSchema = z.object({
@@ -43,17 +45,12 @@ export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>(
     }),
   }),
   createProvider(config) {
-    const provider = createCerebras(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }
+    return createCatalogProvider(cerebrasData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.cerebras.ai/v1/',
+      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
+        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+    })
   },
 
   validationRequiredWhen(config) {

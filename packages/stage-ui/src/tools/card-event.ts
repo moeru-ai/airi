@@ -1,11 +1,11 @@
 import type { ChatHistoryItem, ChatSlicesPart, Recipe } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { CardDispatchResult, CardModelEffects } from '../libs/bubble-cards/part-runtime'
 import type { CardAction, CardEvent } from '../libs/bubble-cards/script'
 import type { CardPlace } from '../stores/chat/card-runtime'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { description, minLength, nullable, pipe, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -79,12 +79,12 @@ export async function createCardEventTool(options: {
   /** The parts that the reply of this turn shows, in order. */
   partsInReply: () => readonly { partId: string, kind: string }[]
   dispatchAfterReply: (partId: string, event: CardEvent) => void
-}): Promise<Tool[]> {
+}): Promise<ExecutableTool[]> {
   const cards = options.recipes.flatMap(recipe => (recipe.module ? recipe.cards ?? [] : []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
   return [
-    rawTool({
+    tool({
       name: CARD_EVENT_TOOL_NAME,
       description: [
         'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
@@ -97,7 +97,8 @@ export async function createCardEventTool(options: {
         'A card that you show in this reply takes the event when the reply ends, so the result is only `waits`. Its ask and its report then go out as they do after a press of the owner. An event that sends, opens, or saves changes nothing there, so ask the owner in this reply to press it on the card.',
         `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
       ].join('\n'),
-      parameters: await toJsonSchema(cardEventParameters),
+      inputSchema: await toJsonSchema(cardEventParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(cardEventParameters, rawInput)
         if (!parsed.success)

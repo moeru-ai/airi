@@ -1,11 +1,11 @@
 import type { Conversation, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Tool } from '@xsai/shared-chat'
+import type { Tool } from '@xsai/text'
 
 import type { DescribeToolImage } from './tool-images'
 
 import { streamFrom as coreStreamFrom, isContentArrayRelatedError, isToolRelatedError, modelKey } from '@proj-airi/core-agent'
-import { listModels } from '@xsai/model'
+import { models as createModelCatalog, listModels } from '@xsai/model'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
@@ -114,10 +114,10 @@ export const useLLM = defineStore('llm', () => {
       return []
 
     try {
-      return await listModels({
+      return await listModels(createModelCatalog({
         baseURL: (apiUrl.endsWith('/') ? apiUrl : `${apiUrl}/`) as `${string}/`,
         apiKey,
-      })
+      }))
     }
     catch (err) {
       if (String(err).includes(`Failed to construct 'URL': Invalid URL`))

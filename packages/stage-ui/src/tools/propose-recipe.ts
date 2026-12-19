@@ -1,12 +1,12 @@
 import type { DecisionAction, Recipe, RecipeCard, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { InferOutput } from 'valibot'
 
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
 import { MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { isEqual } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
@@ -476,17 +476,20 @@ function keepDecisionActions(draft: Recipe, input: ProposalInput, recipe: Recipe
  * exists. The caller offers them only to owner-private runs. Each proposal and each change shows on an approval card
  * and waits for the owner.
  */
-export async function createProposeRecipeTool(options: CreateProposeRecipeToolOptions): Promise<Tool[]> {
-  const parameters = await toJsonSchema(proposeRecipeParameters)
+export async function createProposeRecipeTool(options: CreateProposeRecipeToolOptions): Promise<ExecutableTool[]> {
+  const parameters = await toJsonSchema(proposeRecipeParameters) as JSONSchema7
   const listed = options.recipes().filter(recipe => !recipe.replaces).map(recipe => `${recipe.name} (${recipe.id})`)
   const nameOf = (id: string) => options.recipes().find(recipe => recipe.id === id)?.name ?? id
 
   return [
-    rawTool({
+    tool({
       name: PROPOSE_RECIPE_TOOL_NAME,
       description: PROPOSE_RECIPE_DESCRIPTION,
-      parameters,
-      execute: async (rawInput, { toolCallId, abortSignal }) => {
+      inputSchema: parameters,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
+        const toolCallId = executeOptions?.callId ?? ''
+        const abortSignal = executeOptions?.signal
         const parsed = safeParse(proposeRecipeParameters, rawInput)
         // Some providers do not enforce the schema, so the model learns which field to fix.
         if (!parsed.success)
@@ -596,13 +599,14 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         )
       },
     }),
-    rawTool({
+    tool({
       name: READ_RECIPE_TOOL_NAME,
       description: [
         `Reads a recipe in the shape that ${PROPOSE_RECIPE_TOOL_NAME} takes, its code and its cards included, so you can change it. A recipe with a change that waits for the owner reads as that change.`,
         `The recipes, each with its id: ${listed.join(', ') || 'none'}.`,
       ].join('\n'),
-      parameters: await toJsonSchema(readRecipeParameters),
+      inputSchema: await toJsonSchema(readRecipeParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(readRecipeParameters, rawInput)
         const read = options.recipes()
