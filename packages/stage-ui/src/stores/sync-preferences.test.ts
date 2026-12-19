@@ -25,10 +25,10 @@ describe('sync preferences', () => {
 
   // Storage takes the change after the current tick.
   it('saves a switch on the device', async () => {
-    useSyncPreferencesStore().setEnabled('providers', false)
+    useSyncPreferencesStore().setEnabled('settings', false)
     await nextTick()
 
-    expect(getProfileSettingValue('sync.preferences')).toEqual({ providers: false })
+    expect(getProfileSettingValue('sync.preferences')).toEqual({ settings: false })
   })
 
   it('keeps the character sync off that the experiment turned off', () => {
@@ -40,7 +40,7 @@ describe('sync preferences', () => {
     const store = useSyncPreferencesStore()
 
     expect(store.isEnabled('characters')).toBe(false)
-    expect(store.isEnabled('providers')).toBe(true)
+    expect(store.isEnabled('settings')).toBe(true)
   })
 
   it('copies the experiment choices only once', async () => {
@@ -77,5 +77,16 @@ describe('sync preferences', () => {
     await nextTick()
 
     expect(getProfileSettingValue('sync.preferences')).toEqual({ characters: true, providers: false })
+  })
+  it('keeps the settings sync off on a device that turned the provider sync off, until the user turns it on', async () => {
+    seedProfileSetting('sync.preferences', { providers: false })
+    const store = useSyncPreferencesStore()
+    expect(store.isEnabled('settings')).toBe(false)
+
+    store.setEnabled('settings', true)
+    await nextTick()
+
+    expect(store.isEnabled('settings')).toBe(true)
+    expect(getProfileSettingValue('sync.preferences')).toEqual({ settings: true })
   })
 })

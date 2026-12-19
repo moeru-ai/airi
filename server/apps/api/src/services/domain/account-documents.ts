@@ -1,5 +1,6 @@
 import type { Database } from '../../libs/db'
-import type { PushedField } from './field-sync'
+import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
+import type { FieldSyncSecrets, FieldSyncStore, PushedField } from './field-sync'
 
 import { Buffer } from 'node:buffer'
 
@@ -10,6 +11,7 @@ import * as v from 'valibot'
 
 import { accountRecipeFields, accountRecipes, accountSettingFields, accountSettings, accountToolCardFields, accountToolCards } from '../../schemas/account-documents'
 import { createFieldSyncStore } from './field-sync'
+import { migrateProviderConfigs } from './providers'
 
 /** `/<part>` or `/<part>/<part>`. The client owns the meaning of each part. */
 const FIELD_KEY_PATTERN = /^(?:\/[\w.:~-]{1,128}){1,4}$/
@@ -77,12 +79,35 @@ function optionsOf(rules: DocumentKindRules) {
   return { validate: validatorOf(rules), limits: rules.limits, history: rules.history }
 }
 
-/** Stores the settings that a user synchronizes between devices. One document for each sync group. */
-export function createAccountSettingService(db: Database) {
-  return createFieldSyncStore(db, { documents: accountSettings, fields: accountSettingFields }, {
+const SETTING_FIELD_MODEL_NAME = 'account-setting-fields'
+
+/** Returns the envelope AAD that binds the sealed value of a setting field to its account, document, and key. */
+export function settingFieldAad(ownerId: string, documentId: string, key: string) {
+  return { modelName: SETTING_FIELD_MODEL_NAME, keyEntryId: `${ownerId}:${documentId}:${key}` }
+}
+
+/** Seals secret settings with the envelope key that also seals the upstream keys of the router. */
+function settingSecrets(envelopeCrypto: EnvelopeCrypto): FieldSyncSecrets {
+  return {
+    seal: (ownerId, documentId, key, value) => envelopeCrypto.encryptKey(JSON.stringify(value), settingFieldAad(ownerId, documentId, key)),
+    open: (ownerId, documentId, key, sealed) => JSON.parse(envelopeCrypto.decryptKey(sealed, settingFieldAad(ownerId, documentId, key)).toString('utf8')) as unknown,
+  }
+}
+
+/**
+ * Stores the settings that a user synchronizes between devices. One document for each sync group.
+ *
+ * Secret settings are sealed fields. Before the first request of an account, the provider connections of
+ * `user_provider_configs` move into the `providers` document.
+ */
+export function createAccountSettingService(db: Database, envelopeCrypto: EnvelopeCrypto): FieldSyncStore {
+  const store: FieldSyncStore = createFieldSyncStore(db, { documents: accountSettings, fields: accountSettingFields }, {
     ...optionsOf(SETTING_RULES),
     sync: { category: 'setting' },
+    secrets: settingSecrets(envelopeCrypto),
+    prepare: ownerId => migrateProviderConfigs(db, envelopeCrypto, store, ownerId),
   })
+  return store
 }
 
 /** Stores the recipes that a user synchronizes between devices. */

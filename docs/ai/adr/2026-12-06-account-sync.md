@@ -67,7 +67,7 @@ The owner asked on 2026-12-06 that each client resource that can sync does sync,
 | Saved tool cards | localStorage | Device | Phase 3, as documents |
 | Settings of one display model: position, scale, camera, expressions | localStorage | Device | Phase 3, one document for each model |
 | Preferences: language, theme color, send mode, the chosen models for chat, speech, hearing, and vision, hearing options, who owns a wake word, finished onboarding steps, dismissed hints | localStorage | Device | Phase 3, one preferences document |
-| Keys of web search, Discord, Photon, and image generation | localStorage, and a file on desktop | Device | Phase 3, encrypted as provider keys are, under the `providers` switch. The owner decides. |
+| Keys of web search, Discord, Photon, and image generation | localStorage, and a file on desktop | Device | Done, 2026-12-19: sealed fields of the `providers` setting group, under the `settings` switch. |
 | Voiceprints | localStorage | Device | Device. They are biometric data, and the code says that they never leave the device. |
 | Microphone and speaker choice, volume, mute | localStorage | Device | Device. They name hardware. |
 | Render scale, frame rate, multisampling | localStorage | Device | Device. They follow the graphics power of the device. |
@@ -168,12 +168,30 @@ Not in phase 1: the preview of an image while its original downloads. A message 
 | Documents of phase 3 | Settings and recipes done, 2026-12-18. Saved tool cards wait for airi#3867. The feed fills the mirror, and the push step of the engine runs `synchronize` against it (`libs/account-sync/document-collection.ts`). A settings document is one sync group of `docs/ai/adr/2026-12-17-local-profiles.md`, with one field for each setting, so two devices that change two settings both win. Two devices that change one setting keep the account value. A device without sync state takes the account value of each setting that the account has, so a new device looks like the old one. Secrets and the `none` group stay on the device. `characters` follows the `characters` switch, `providers` the `providers` switch, and `preferences` syncs whenever the account sync runs. A recipe keeps its content and its approval in one field, so two devices never join the approval of one version with the code of another. |
 | Files of phase 3 | Backgrounds of the chat, stage backdrop images, and MMD motions done, 2026-12-18 (`libs/account-sync/file-kind.ts`). The uploads use `libs/file-transfer`, as display models. A file downloads when the device needs it. The account file id is the local id in base64url. Stickers and journal or selfie backgrounds stay on the device: the account file has no field for the emotions of a sticker or the character and prompt of a journal image. |
 | Display models | Done, 2026-12-19. The feed fills a mirror of the account directory (`libs/account-sync/item-mirror.ts`), and the run of `stores/display-model-cloud.ts` reads it instead of the full list. The answers of an upload, a rename, and a deletion update the mirror. The upload queue of `libs/file-transfer` stays, and the engine starts its run. The 10-minute poll runs only without the account sync. |
-| Providers | Done, 2026-12-19. The feed fills a mirror of the account connections, and the merge in `stores/providers/config.ts` reads it. A pushed event carries no key, so a device reads the feed of its own account. The 5-minute timer runs only without the account sync, and each failure is logged. The connections follow the `providers` switch. |
-| Switches | Done, 2026-12-19. The engine runs while any switch is on. Each kind follows its own switch: chats, cards, memory, recipes, files, and display models follow `characters`, and providers follow `providers`. The settings follow the switch of their group. A kind that is off is left out of the read. When a kind is new to an account, because its switch turned on or the client added it, the engine reads the feed from the start once. |
+| Providers | Done, 2026-12-19, as settings. See "Provider connections are settings" below. |
+| Switches | Done, 2026-12-19. Two switches, see "Two switches" below. The engine runs while any switch is on. A kind that is off is left out of the read. When a kind is new to an account, because its switch turned on or the client added it, the engine reads the feed from the start once. |
+
+#### Provider connections are settings
+
+The owner approved on 2026-12-19 one kind of sync data for the provider connections and every setting. A key differs only in how the server stores it.
+
+- `providers.configured` declares `entries`. Each connection is one field of the `providers` setting group, `/providers/configured/<id>`, with its definition and its config. Two devices that change two connections both keep their change. Two devices that change one connection keep the account value, as for every setting.
+- The validation status stays on the device. A provider that the sign-in configures never leaves the device. A connection that another device changed runs the checks of the provider store again.
+- A secret setting, for example a key of web search, Discord, Photon, or image generation, and each connection go as sealed fields: the push marks them `secret`, and the server encrypts them. A pushed event of a document with a secret carries no content, so the device reads the feed.
+- A device that never synced the settings takes the account value of each connection that the account has. The older provider sync kept a config that worked on the device instead. The owner accepted this rule of settings for the connections.
+- While the account sync runs, `stores/providers/config.ts` sends nothing itself, and a deletion is the removal of the field. Without the account sync, its timer and the provider routes stay, and the server serves those routes from the same fields. A `NOTICE` names the removal condition.
+- The server moves the connections of an account from `user_provider_configs` into the setting document at the first request of the account. See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`, section 5.
+
+#### Two switches
+
+- **Characters and chats** (`characters`): cards, chats, messages, memory, the `characters` setting group (the settings of each display model), display models, backgrounds, backdrop images, and MMD motions.
+- **Settings** (`settings`): the `preferences` and `providers` setting groups, with the connections and their keys, and recipes. Saved tool cards follow it when they sync.
+- A device that turned off the earlier `providers` switch keeps `settings` off until the user turns it on. A `NOTICE` in `stores/sync-preferences.ts` names the removal condition.
+- `preferences` no longer syncs without a switch. A user who keeps the settings on one device turns `settings` off.
 
 ### 5. A character is one whole
 
-- The `characters` switch covers cards, chats, messages, memory, and display models. `providers` stays separate.
+- The `characters` switch covers cards, chats, messages, memory, and display models. `settings` stays separate.
 Done, 2026-12-19, as the recycle bin of the device. This replaces the server cascade of the first version of this section.
 
 - Deleting a character deletes its card. The card goes to the recycle bin of each device: the device that deleted it puts it there, and each other device puts it there when the feed reports the deletion. Its chats and memories stay stored, and the lists hide them.
@@ -250,3 +268,5 @@ Review findings of airi#3721 that phase 1 keeps covering:
 - Status: the count of waiting changes, the refused items, and the reason of a failed run.
 - Browser tests with two profiles of one account, against the local backend: a message, a rename, a deletion, a card edit, and a memory entry each reach the second profile with the socket blocked.
 - Captures of the Sync section in its three forms, and of a refused character, in the real build.
+- Settings: a secret setting and each provider connection go as sealed fields. Two devices that change two connections keep both. The status and the connections of the sign-in stay on the device. A setting of a newer client with entries syncs back unchanged.
+- Switches: a device that turned off `providers` keeps `settings` off. While the account sync runs, the provider store sends no request and queues no deletion.

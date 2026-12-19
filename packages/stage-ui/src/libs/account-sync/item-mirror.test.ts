@@ -1,10 +1,10 @@
-import type { SyncDisplayModel, SyncProvider } from '@proj-airi/server-sdk-shared/v2'
+import type { SyncDisplayModel } from '@proj-airi/server-sdk-shared/v2'
 
 import type { ItemMirrorRecord, ItemMirrorStore } from './item-mirror'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { createItemMirror, createItemMirrorKind, DISPLAY_MODELS_FEED, PROVIDERS_FEED } from './item-mirror'
+import { createItemMirror, createItemMirrorKind, DISPLAY_MODELS_FEED } from './item-mirror'
 
 function modelOf(id: string, revision: number, name = id): SyncDisplayModel {
   return { id, format: 'vrm', name, originalFilename: `${id}.vrm`, byteSize: 1, sha256: 'abc', revision, createdAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', deletedAt: null }
@@ -47,14 +47,14 @@ describe('createItemMirrorKind', () => {
   it('waits for the end of a multi-page read before it starts the feature, so a deletion on a later page counts', async () => {
     const store = memoryStore()
     const onChanged = vi.fn()
-    const kind = createItemMirrorKind({ feed: PROVIDERS_FEED, store, isEnabled: () => true, onChanged })
-    const mirror = createItemMirror({ feed: PROVIDERS_FEED, store, accountId: 'owner', isCurrent: () => true })
+    const kind = createItemMirrorKind({ feed: DISPLAY_MODELS_FEED, store, isEnabled: () => true, onChanged })
+    const mirror = createItemMirror({ feed: DISPLAY_MODELS_FEED, store, accountId: 'owner', isCurrent: () => true })
     await kind.push(context)
     onChanged.mockClear()
 
-    await kind.apply({ chats: [], messages: [], providers: [providerOf('p1', '2026-12-19T01:00:00.000Z')] }, context, 'page')
+    await kind.apply({ chats: [], messages: [], displayModels: [modelOf('p1', 1)] }, context, 'page')
     expect(onChanged).not.toHaveBeenCalled()
-    await kind.apply({ chats: [], messages: [], providers: [{ ...providerOf('p1', '2026-12-19T02:00:00.000Z'), deletedAt: '2026-12-19T02:00:00.000Z' }] }, context, 'page')
+    await kind.apply({ chats: [], messages: [], displayModels: [{ ...modelOf('p1', 2), deletedAt: '2026-12-19T02:00:00.000Z' }] }, context, 'page')
     expect(onChanged).not.toHaveBeenCalled()
 
     await kind.push(context)
@@ -83,7 +83,7 @@ describe('createItemMirrorKind', () => {
   it('starts the run of the feature on each push while local changes wait, and reports them', async () => {
     const onChanged = vi.fn()
     let pending = 2
-    const kind = createItemMirrorKind({ feed: PROVIDERS_FEED, store: memoryStore(), isEnabled: () => true, onChanged, pending: () => pending })
+    const kind = createItemMirrorKind({ feed: DISPLAY_MODELS_FEED, store: memoryStore(), isEnabled: () => true, onChanged, pending: () => pending })
     await kind.push(context)
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect(await kind.push(context)).toEqual({ pending: 2, refused: [] })
@@ -96,21 +96,17 @@ describe('createItemMirrorKind', () => {
 
   it('drops only the version that the device deleted, and keeps a newer write of the server', async () => {
     const store = memoryStore()
-    const mirror = createItemMirror({ feed: PROVIDERS_FEED, store, accountId: 'owner', isCurrent: () => true })
-    const read = providerOf('p1', '2026-12-19T01:00:00.000Z')
+    const mirror = createItemMirror({ feed: DISPLAY_MODELS_FEED, store, accountId: 'owner', isCurrent: () => true })
+    const read = modelOf('p1', 1)
     await mirror.put([read])
     await mirror.forget('p1', read)
     expect(await mirror.get('p1')).toBeUndefined()
 
-    // Another device wrote the connection after the deletion, and the feed delivered it first.
+    // Another device wrote the model after the deletion, and the feed delivered it first.
     await mirror.put([read])
-    const newer = providerOf('p1', '2026-12-19T02:00:00.000Z')
+    const newer = modelOf('p1', 2)
     await mirror.put([newer])
     await mirror.forget('p1', read)
     expect(await mirror.get('p1')).toEqual(newer)
   })
 })
-
-function providerOf(id: string, updatedAt: string): SyncProvider {
-  return { id, definitionId: 'openai', config: {}, createdAt: updatedAt, updatedAt, deletedAt: null }
-}

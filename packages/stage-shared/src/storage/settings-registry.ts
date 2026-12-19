@@ -3,12 +3,28 @@ import type { AntiFoucMirrorKey } from './anti-fouc'
 /** The account sync switch that a profile setting follows. `none` keeps the setting on the device of the profile. */
 export type SettingsSyncGroup = 'preferences' | 'providers' | 'characters' | 'none'
 
+/**
+ * Syncs each entry of a setting whose value is a record as its own account field, so two devices that change two
+ * entries both keep their change. The account field of an entry is `/<feature>/<name>/<entry id>`.
+ */
+export interface SettingEntrySync {
+  /** The value that the account keeps for an entry, or `undefined` to keep the entry on this device only. */
+  toAccount: (entry: unknown, id: string) => unknown
+  /**
+   * The local entry for an account value. `current` is the local entry with the same id, so the entry can keep its
+   * device-only parts. `undefined` leaves the entry out.
+   */
+  fromAccount: (value: unknown, id: string, current: unknown) => unknown
+}
+
 export interface ProfileSettingOptions {
   syncGroup: SettingsSyncGroup
-  /** The value is a credential. Cloud sync encrypts it. */
+  /** The value is a credential. The account stores it sealed, and the server never sends it over the socket. */
   secret?: boolean
   /** The value is also written to this `localStorage` key, so the first frame paints with it. */
   mirror?: AntiFoucMirrorKey
+  /** Syncs each entry of the record value as one account field. Without it, the whole value is one field. */
+  entries?: SettingEntrySync
 }
 
 export interface ProfileSettingDefinition extends Required<Pick<ProfileSettingOptions, 'syncGroup' | 'secret'>> {
@@ -16,6 +32,7 @@ export interface ProfileSettingDefinition extends Required<Pick<ProfileSettingOp
   key: string
   feature: string
   mirror?: AntiFoucMirrorKey
+  entries?: SettingEntrySync
 }
 
 export interface DeviceSettingDefinition {
@@ -49,7 +66,9 @@ const profileFamilies = new Map<string, ProfileSettingDefinition>()
 const deviceFamilies = new Map<string, DeviceSettingDefinition>()
 
 function sameDefinition(a: SettingDefinition, b: SettingDefinition) {
-  return JSON.stringify(a) === JSON.stringify(b)
+  // `entries` holds functions, which JSON leaves out. Two declarations must both have it or both lack it.
+  const entriesOf = (definition: SettingDefinition) => definition.scope === 'profile' && Boolean(definition.entries)
+  return JSON.stringify(a) === JSON.stringify(b) && entriesOf(a) === entriesOf(b)
 }
 
 function register<T extends SettingDefinition>(map: Map<string, T>, definition: T) {
@@ -68,6 +87,7 @@ function profileDefinition(feature: string, name: string, options: ProfileSettin
     syncGroup: options.syncGroup,
     secret: options.secret ?? false,
     ...(options.mirror ? { mirror: options.mirror } : {}),
+    ...(options.entries ? { entries: options.entries } : {}),
   }
 }
 

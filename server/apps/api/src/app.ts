@@ -238,12 +238,14 @@ export async function buildApp(deps: AppDeps) {
   // Each committed chat write, over REST or over the socket, reaches the devices of its users through this runtime.
   deps.chatService.onSyncOutcome(outcome => publishChatSyncOutcome(chatWsRuntime, outcome))
   // A write of a synced document reaches the devices of the account the same way.
-  for (const { store } of documentKinds(deps.documentStores))
-    store.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  // A document with a secret field sends only the cursors, so a key never travels over the socket. Each device reads the feed.
+  for (const { store } of documentKinds(deps.documentStores)) {
+    store.onSyncPush(({ userId, event }) => event.changes
+      ? publishSyncPush(chatWsRuntime, userId, { ...event, changes: event.changes })
+      : publishSyncNotice(chatWsRuntime, userId, event))
+  }
   deps.accountFileService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   deps.displayModelService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
-  // A provider event carries no content, so a key never travels over the socket. Each device reads the feed.
-  deps.providerService.onSyncPush(push => publishSyncNotice(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -737,11 +739,6 @@ export async function createApp() {
     build: ({ dependsOn }) => createCharacterService(dependsOn.db, dependsOn.otel?.engagement),
   })
 
-  const documentStores = injeca.provide('services:documentStores', {
-    dependsOn: { db },
-    build: ({ dependsOn }) => createDocumentStores(dependsOn.db),
-  })
-
   // Envelope crypto for at-rest upstream key decryption. Shared by provider
   // config rows, the LLM router (HTTP chat / TTS), and the audio-speech-ws
   // proxy (streaming TTS) so a single master-key change rotates every surface.
@@ -753,9 +750,16 @@ export async function createApp() {
     }),
   })
 
-  const providerService = injeca.provide('services:providers', {
+  // Secret settings are sealed with the same envelope key as the upstream keys.
+  const documentStores = injeca.provide('services:documentStores', {
     dependsOn: { db, envelopeCrypto },
-    build: ({ dependsOn }) => createProviderService(dependsOn.db, dependsOn.envelopeCrypto),
+    build: ({ dependsOn }) => createDocumentStores(dependsOn.db, dependsOn.envelopeCrypto),
+  })
+
+  // The routes of older clients for provider connections write the `providers` setting document.
+  const providerService = injeca.provide('services:providers', {
+    dependsOn: { db, documentStores },
+    build: ({ dependsOn }) => createProviderService(dependsOn.db, dependsOn.documentStores.setting),
   })
 
   const chatService = injeca.provide('services:chats', {
@@ -787,7 +791,7 @@ export async function createApp() {
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {
-    dependsOn: { db, chatService, documentStores, accountFileService, displayModelService, providerService },
+    dependsOn: { db, chatService, documentStores, accountFileService, displayModelService },
     build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
       ...documentFeedSources(documentKinds(dependsOn.documentStores)),
       { category: 'file', changeSetKey: 'files', readItems: (tx, ownerId, ids) => dependsOn.accountFileService.readSyncFiles(tx, ownerId, ids) },
@@ -796,12 +800,6 @@ export async function createApp() {
         changeSetKey: 'displayModels',
         readItems: (tx, ownerId, ids) => dependsOn.displayModelService.readSyncModels(tx, ownerId, ids),
         backfillChanges: (tx, ownerId) => dependsOn.displayModelService.backfillChanges(tx, ownerId),
-      },
-      {
-        category: 'provider',
-        changeSetKey: 'providers',
-        readItems: (tx, ownerId, ids) => dependsOn.providerService.readSyncProviders(tx, ownerId, ids),
-        backfillChanges: (tx, ownerId) => dependsOn.providerService.backfillChanges(tx, ownerId),
       },
     ]),
   })
