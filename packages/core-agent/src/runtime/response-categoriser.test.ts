@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createStreamingCategorizer } from './response-categoriser'
+import { categorizeResponse, createStreamingCategorizer } from './response-categoriser'
 
 describe('createStreamingCategorizer', () => {
   it('should handle pure speech without tags', () => {
@@ -401,5 +401,130 @@ describe('createStreamingCategorizer', () => {
 
     const result = categorizer.end()
     expect(result.speech).toBe('Hello world!')
+  })
+
+  it('tracks open reasoning tags across nested, underscore, comment, attribute, uppercase, and split chunks', () => {
+    const categorizer = createStreamingCategorizer()
+    expect(categorizer.isInsideReasoning()).toBe(false)
+
+    categorizer.consume('a < b ')
+    expect(categorizer.isInsideReasoning()).toBe(false)
+
+    categorizer.consume('<chain_of_thought data-url=https://test.example/>')
+    expect(categorizer.isInsideReasoning()).toBe(true)
+
+    categorizer.consume('<analysis>inner</analysis>')
+    expect(categorizer.isInsideReasoning()).toBe(true)
+
+    categorizer.consume('<!-- </chain_of_thought> --> x < 5 and <br/>')
+    expect(categorizer.isInsideReasoning()).toBe(true)
+
+    categorizer.consume('<')
+    expect(categorizer.isInsideReasoning()).toBe(true)
+
+    categorizer.consume('/CHAIN_OF_THOUGHT >')
+    expect(categorizer.isInsideReasoning()).toBe(false)
+
+    // Unclosed inner tag closes when its outer tag closes.
+    categorizer.consume('<think><inner>still open')
+    expect(categorizer.isInsideReasoning()).toBe(true)
+    categorizer.consume('</think>')
+    expect(categorizer.isInsideReasoning()).toBe(false)
+
+    // Stray closing tag outside reasoning stays outside reasoning.
+    categorizer.consume('</think>')
+    expect(categorizer.isInsideReasoning()).toBe(false)
+
+    // Stray ignored closing tag inside reasoning does not prevent closing the outer tag.
+    const withStrayClose = createStreamingCategorizer()
+    withStrayClose.consume('<think>use </div></think>ok')
+    expect(withStrayClose.isInsideReasoning()).toBe(false)
+    expect(withStrayClose.end().speech).toBe('ok')
+
+    // Quotes outside attribute values and stray closing tags with quotes do not trap tag parsing.
+    const withUnquotedQuotes = createStreamingCategorizer()
+    withUnquotedQuotes.consume('<think it\'s></think><think a=b"c></think></div\'>ok')
+    expect(withUnquotedQuotes.isInsideReasoning()).toBe(false)
+    expect(withUnquotedQuotes.end().speech).toBe('</div\'>ok')
+
+    // Self-closing foreign roots (<svg/>, <math/>) stay closed, while unquoted URL attributes and <think/> stay open.
+    const foreign = createStreamingCategorizer()
+    foreign.consume('<think>x</think><svg/><math/><svg data-url="https://test.example/"/>ok')
+    expect(foreign.isInsideReasoning()).toBe(false)
+    expect(foreign.finalize().speech).toBe('<svg/><math/><svg data-url="https://test.example/"/>ok')
+
+    const openForeignUrl = createStreamingCategorizer()
+    openForeignUrl.consume('<svg data-url=https://test.example/>ok')
+    expect(openForeignUrl.isInsideReasoning()).toBe(true)
+
+    const openHtmlSelfClose = createStreamingCategorizer()
+    openHtmlSelfClose.consume('<think/>ok')
+    expect(openHtmlSelfClose.isInsideReasoning()).toBe(true)
+  })
+
+  it('holds an ambiguous trailing `<` until the next chunk or flush without misclassifying comparisons', () => {
+    const asTag = createStreamingCategorizer()
+    asTag.consume('<')
+    expect(asTag.isInsideReasoning()).toBe(false)
+    expect(asTag.filterToSpeech('<', 0)).toBe('')
+    asTag.consume('think>')
+    expect(asTag.isInsideReasoning()).toBe(true)
+    expect(asTag.filterToSpeech('think>', 1)).toBe('')
+    asTag.consume('hidden</think>ok')
+    expect(asTag.isInsideReasoning()).toBe(false)
+    expect(asTag.filterToSpeech('hidden</think>ok', 7)).toBe('ok')
+
+    const asComparison = createStreamingCategorizer()
+    asComparison.consume('a <')
+    expect(asComparison.isInsideReasoning()).toBe(false)
+    expect(asComparison.filterToSpeech('a <', 0)).toBe('a ')
+    asComparison.consume(' b')
+    expect(asComparison.filterToSpeech(' b', 3)).toBe('< b')
+
+    const flushedBeforeText = createStreamingCategorizer()
+    flushedBeforeText.consume('x <')
+    expect(flushedBeforeText.filterToSpeech('x <', 0)).toBe('x ')
+    expect(flushedBeforeText.flush()).toBe('<')
+    expect(flushedBeforeText.flush()).toBe('')
+    flushedBeforeText.consume('ok<think>hidden</think>!')
+    expect(flushedBeforeText.isInsideReasoning()).toBe(false)
+    expect(flushedBeforeText.filterToSpeech('ok<think>hidden</think>!', 3)).toBe('ok!')
+  })
+
+  it('emits completed segments immediately and emits each nested segment once without duplicates', () => {
+    const emitted: string[] = []
+    const categorizer = createStreamingCategorizer(undefined, segment => emitted.push(`${segment.tagName}:${segment.content}`))
+
+    categorizer.consume('Hello ')
+    categorizer.consume('<think>a</think><thought>b')
+
+    expect(emitted).toEqual(['think:a'])
+    expect(categorizer.isInsideReasoning()).toBe(true)
+
+    const nestedEmitted: string[] = []
+    const nested = createStreamingCategorizer(undefined, segment => nestedEmitted.push(`${segment.tagName}:${segment.content}`))
+    nested.consume('Hello ')
+    nested.consume('<think>outer<analysis>inner</analysis>')
+    nested.consume('more</think>')
+
+    expect(nestedEmitted).toEqual(['analysis:inner', 'think:outerinnermore'])
+  })
+
+  it('ignores fake closing tags inside attribute values and supports excluding unclosed reasoning', () => {
+    const attrClose = createStreamingCategorizer()
+    attrClose.consume('<think><span title="</think>')
+    expect(attrClose.isInsideReasoning()).toBe(true)
+    expect(attrClose.filterToSpeech('<think><span title="</think>', 0)).toBe('')
+
+    attrClose.consume('secret">x</span></think>ok')
+    expect(attrClose.isInsideReasoning()).toBe(false)
+    expect(attrClose.filterToSpeech('secret">x</span></think>ok', 28)).toBe('ok')
+
+    const unclosed = 'Hi<|ACT wave|><think>secret<!-- </think>'
+    expect(categorizeResponse(unclosed).speech).toBe(unclosed)
+    expect(categorizeResponse(unclosed, undefined, { excludeUnclosed: true })).toMatchObject({
+      speech: 'Hi<|ACT wave|>',
+      reasoning: 'secret',
+    })
   })
 })
