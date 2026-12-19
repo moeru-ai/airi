@@ -9,6 +9,21 @@ import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
+export const PERPLEXITY_ATTRIBUTION_HEADERS: Record<string, string> = {
+  'X-Pplx-Integration': 'airi',
+}
+
+function isPerplexityApiBaseUrl(baseUrl?: string): boolean {
+  if (!baseUrl)
+    return true
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.perplexity.ai'
+  }
+  catch {
+    return false
+  }
+}
+
 const perplexityConfigSchema = z.object({
   apiKey: z
     .string('API Key'),
@@ -44,9 +59,11 @@ export const providerPerplexityAI = defineProvider<PerplexityConfig, 'perplexity
     }),
   }),
   createProvider(config) {
+    const baseURL = config.baseUrl ?? 'https://api.perplexity.ai/'
     return createCatalogProvider(perplexityData, {
       apiKey: config.apiKey,
-      baseURL: config.baseUrl ?? 'https://api.perplexity.ai/',
+      baseURL,
+      ...(isPerplexityApiBaseUrl(baseURL) ? { headers: PERPLEXITY_ATTRIBUTION_HEADERS } : {}),
     })
   },
 
