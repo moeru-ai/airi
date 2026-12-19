@@ -2,7 +2,7 @@ import type { Recipe } from '@proj-airi/core-agent'
 
 import type { ChatComposerController } from './use-chat-composer'
 
-import { commandOf, commandRecipeOf, commandRecipesOf, commandWordOf } from '@proj-airi/core-agent'
+import { commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, leadingNameOf } from '@proj-airi/core-agent'
 import { uniq } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -51,10 +51,10 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   /**
    * The code word at the start of the draft and the text after it, or `undefined` where no code word starts a recipe.
    * It runs on each key, so it reads the task working set as the chat shows it, unreadable state included, and the send
-   * reads the stored one again.
+   * reads the stored one again. Spaces before the code word do not count, as for the host.
    */
   const typed = computed(() => {
-    const command = commandOf(draft.value)
+    const command = commandOf(draft.value.trimStart())
     return command && chat.takesCommands(activeSessionId.value) && !chat.taskContexts.enabled ? command : undefined
   })
 
@@ -123,12 +123,11 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
       return
     const name = isShared(row.word) ? row.recipe.name.trim() : undefined
     let rest = typed.value?.rest ?? ''
-    const named = commandRecipesOf(startable.value, `/${row.word}`)
-      .map(recipe => recipe.name.trim())
-      .filter(other => other && rest.trimStart().toLowerCase().startsWith(other.toLowerCase()))
-      .sort((left, right) => right.length - left.length)[0]
+    // A whole name of a recipe with this code word goes, so the pick writes one name. A word that only starts like a
+    // name is text of the owner and stays.
+    const named = leadingNameOf(rest, commandRecipesOf(startable.value, `/${row.word}`).map(recipe => recipe.name))
     if (named)
-      rest = rest.trimStart().slice(named.length)
+      rest = rest.trimStart().slice(named.trim().length)
     draft.value = `/${row.word}${name ? ` ${name}` : ''}${rest || ' '}`
     bound.value = { recipeId: row.recipe.id, word: row.word, ...(name ? { name } : {}) }
   }

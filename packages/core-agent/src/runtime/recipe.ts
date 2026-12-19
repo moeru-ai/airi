@@ -272,10 +272,27 @@ export function commandRecipesOf<T extends Pick<Recipe, 'keywords'>>(recipes: re
 const STARTS_WITH_CODE_WORD_CHAR = new RegExp(`^${CODE_WORD_CLASS}`, 'u')
 
 /**
+ * The name that a text starts with, among some names: the longest one that ends where a code word ends, at the end of
+ * the text or at a character that no code word holds, such as a space. Spaces before it and letter case do not count.
+ * The host, the `/` menu, and the composer read a name after a code word with this one rule.
+ *
+ * @example
+ * leadingNameOf(' Gomoku Pro, go', ['Gomoku', 'Gomoku Pro'])
+ * // => 'Gomoku Pro'
+ * leadingNameOf('Researching', ['Research'])
+ * // => undefined
+ */
+export function leadingNameOf(text: string, names: readonly string[]): string | undefined {
+  const rest = text.trimStart().toLowerCase()
+  return names
+    .filter(name => name.trim() && rest.startsWith(name.trim().toLowerCase()) && !STARTS_WITH_CODE_WORD_CHAR.test(rest.slice(name.trim().length)))
+    .sort((left, right) => right.trim().length - left.trim().length)[0]
+}
+
+/**
  * The recipe that a message of the owner starts with its code word: the only recipe with that code word, or, when
- * recipes share it, the one whose name follows it, for example `/gomoku Gomoku Pro, go`. A name ends where a code word
- * ends, and the longest name wins, so `Gomoku Pro` reaches its recipe before `Gomoku`. Without a name that one recipe
- * has, a shared code word starts none, so list order never picks for the owner. Names ignore letter case.
+ * recipes share it, the one whose name follows it (see `leadingNameOf`), for example `/gomoku Gomoku Pro, go`. Without
+ * a name that one recipe has, a shared code word starts none, so list order never picks for the owner.
  *
  * @example
  * commandRecipeOf([{ name: 'Gomoku', keywords: ['gomoku'] }, { name: 'Gomoku Pro', keywords: ['gomoku'] }], '/gomoku Gomoku Pro, go')
@@ -285,13 +302,9 @@ export function commandRecipeOf<T extends Pick<Recipe, 'name' | 'keywords'>>(rec
   const matched = commandRecipesOf(recipes, text)
   if (matched.length <= 1)
     return matched[0]
-  const rest = (commandOf(text.trimStart())?.rest ?? '').trimStart().toLowerCase()
-  const named = matched
-    .map(recipe => ({ recipe, name: recipe.name.trim().toLowerCase() }))
-    .filter(({ name }) => name && rest.startsWith(name) && !STARTS_WITH_CODE_WORD_CHAR.test(rest.slice(name.length)))
-  const longest = Math.max(0, ...named.map(({ name }) => name.length))
-  const winners = named.filter(({ name }) => name.length === longest)
-  return winners.length === 1 ? winners[0]!.recipe : undefined
+  const name = leadingNameOf(commandOf(text.trimStart())?.rest ?? '', matched.map(recipe => recipe.name))
+  const named = name ? matched.filter(recipe => recipe.name.trim().toLowerCase() === name.trim().toLowerCase()) : []
+  return named.length === 1 ? named[0] : undefined
 }
 
 /** One answer that the character can give: the id that it answers with, the action key, and what the answer means. */

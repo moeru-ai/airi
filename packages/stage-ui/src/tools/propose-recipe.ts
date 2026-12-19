@@ -154,7 +154,7 @@ export function composeRecipeProposalPrompt() {
     '',
     `If the owner wants you to keep an ability or a way of working for later, propose a recipe through ${PROPOSE_RECIPE_TOOL_NAME}. The owner can ask in any words, such as add, install, or learn. The request can be a few words or a long text. A prompt written for another assistant or app is for you too. Only a request that names that app as the target is for that app. Recipes are the only place where you keep abilities. Do not save them as files or install them with commands.`,
     '',
-    'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. A question whether you can use a text also asks for it. Propose it as a recipe. Do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
+    'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. A text that the owner gives you to use is such an ability, in any words, unless the owner says that it is for this time only. Propose it as a recipe. Do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
   ].join('\n')
 }
 

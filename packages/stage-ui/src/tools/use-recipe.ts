@@ -88,10 +88,12 @@ export function describeRecipesForRun(startable: readonly Recipe[], recipes: rea
  */
 export function resolveRecipeUse(startable: readonly Recipe[], recipes: readonly Recipe[], key: string): Recipe | Exclude<UseRecipeResult, { status: 'started' | 'loaded' }> {
   const usable = startable.map(entry => entry.name)
-  const recipe = calledRecipeOf(startable, key)
-  if (recipe)
-    return recipe
-  const known = calledRecipeOf(recipes, key)
+  // An id names its recipe among all recipes, so the id of a recipe that is off never reaches another one by its name.
+  // A name counts only when no recipe has that id.
+  const known = recipes.find(entry => entry.id === key.trim()) ?? calledRecipeOf(startable, key) ?? calledRecipeOf(recipes, key)
+  const ready = known && startable.find(entry => entry.id === known.id)
+  if (ready)
+    return ready
   if (known && !known.approved)
     return { status: 'pending', name: known.name, usable }
   if (known && !known.enabled)

@@ -73,9 +73,20 @@ watch(() => props.active, (index) => {
     list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
 
+/** A row by its code word and the name of its recipe. Two rows with one key look the same. */
+const rowKeyOf = (row: CommandMenuRow) => `${row.word}\u0000${row.recipe.name.trim()}`
+
+/** How many rows share each key, counted once for each list of rows. */
+const keyCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of props.items)
+    counts.set(rowKeyOf(row), (counts.get(rowKeyOf(row)) ?? 0) + 1)
+  return counts
+})
+
 /** Whether another row has the same code word and the same name, so only the purpose tells the two apart. */
 function hasTwin(row: CommandMenuRow) {
-  return props.items.some(other => other !== row && other.word === row.word && other.recipe.name.trim() === row.recipe.name.trim())
+  return (keyCounts.value.get(rowKeyOf(row)) ?? 0) > 1
 }
 
 function hover(index: number) {

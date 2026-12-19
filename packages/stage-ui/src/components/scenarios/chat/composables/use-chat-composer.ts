@@ -4,7 +4,7 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { errorMessageFrom } from '@moeru/std'
-import { commandOf } from '@proj-airi/core-agent'
+import { commandOf, leadingNameOf } from '@proj-airi/core-agent'
 import { nanoid } from 'nanoid'
 import { shallowReadonly, shallowRef, watch } from 'vue'
 
@@ -183,7 +183,10 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
 
       attachments.value = [...submission.attachments, ...attachments.value]
       draft.value = draft.value ? `${submittedDraft}\n${draft.value}` : submittedDraft
-      command.value ??= submittedCommand
+      // The failed text leads the draft again, so its own pick, or no pick, comes back with it. A failed send with no
+      // text leaves the draft and its pick as the owner typed them.
+      if (submittedDraft)
+        command.value = submittedCommand
       if (!replyTarget.value)
         replyTarget.value = submittedReply
       if (!options.isErrorHandled?.(error))
@@ -198,14 +201,15 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
   })
 
   // The pick holds while the draft starts with the text that it wrote: its code word (see `commandOf`), and the name of
-  // its recipe after a shared code word.
+  // its recipe after a shared code word, as a whole name (see `leadingNameOf`). Spaces before the code word do not count,
+  // as for the host.
   watch(draft, (text) => {
     const picked = command.value
     if (!picked)
       return
-    const typed = commandOf(text)
+    const typed = commandOf(text.trimStart())
     const keepsWord = typed?.word.toLowerCase() === picked.word.toLowerCase()
-    const keepsName = !picked.name || Boolean(typed?.rest.trimStart().toLowerCase().startsWith(picked.name.toLowerCase()))
+    const keepsName = !picked.name || (typed !== undefined && leadingNameOf(typed.rest, [picked.name]) !== undefined)
     if (!keepsWord || !keepsName)
       command.value = undefined
   })

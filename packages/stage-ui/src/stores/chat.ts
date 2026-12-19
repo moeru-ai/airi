@@ -2128,6 +2128,7 @@ export const useChatStore = defineStore('chat', () => {
           ...(decisions.length
             ? await createJudgeRecipeTool({
                 decisions,
+                current: () => recipeScope?.decisions() ?? [],
                 recipes: () => recipes.usable,
                 start: recipe => startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }),
                 load: recipe => manualOf(recipe, recipes.usable),

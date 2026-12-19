@@ -5,6 +5,7 @@ import type { RecipeManual } from './recipe-reference'
 
 import { calledRecipeOf, decisionOptions, judgeDecision } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
+import { isEqual } from 'es-toolkit'
 import { description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, summarize, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -105,6 +106,11 @@ interface CreateJudgeRecipeToolOptions {
    */
   decisions: readonly Recipe[]
   /**
+   * The decision recipes that this turn can judge now. An answer counts only while its recipe is still among them with
+   * the question that the model read, so an answer never reaches a recipe that the owner turned off or changed.
+   */
+  current: () => readonly Recipe[]
+  /**
    * The usable recipes that an answer can lead to, read when the answer comes, so a recipe that the owner turned off
    * during the reply never starts.
    */
@@ -166,6 +172,9 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         const recipe = calledRecipeOf(options.decisions, parsed.output.recipe)
         if (!recipe?.decision)
           return JSON.stringify({ status: 'invalid', reason: `No decision recipe has that id. Decision recipes: ${options.decisions.map(entry => `${entry.name} (id ${entry.id})`).join(', ')}.` } satisfies JudgeResult)
+        const now = options.current().find(entry => entry.id === recipe.id)
+        if (!now?.decision || !isEqual(now.decision, recipe.decision))
+          return JSON.stringify({ status: 'invalid', reason: `The decision recipe "${recipe.name}" turned off or changed after this reply began, so the answer leads nowhere. Reply as usual.` } satisfies JudgeResult)
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')
           return JSON.stringify({ status: 'invalid', reason: judged } satisfies JudgeResult)

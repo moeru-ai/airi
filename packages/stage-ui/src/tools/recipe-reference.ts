@@ -75,7 +75,7 @@ async function recipeReferenceOf(recipe: Recipe, load: () => Promise<StoredRecip
   }
   // A card lists its actions from its state, for example a move only on the turn of the owner, so the actions of a
   // shown part decide what the character can send.
-  lines.push('- A shown part lists the actions that it takes now. Send only those, with builtIn_cardEvent. When no action does what the owner asks, the owner does it on the card. Say so, and never say that you changed the card.')
+  lines.push('- A shown part lists the actions that it takes now. When the owner asks you to work the card, send only those, with builtIn_cardEvent. When no action does what the owner asks, the owner does it on the card. Say so, and never say that you changed the card. builtIn_cardEvent says how to answer what a card asks you.')
   if (toolNames?.size) {
     lines.push('- Tools of the recipe:')
     for (const [name, toolName] of toolNames) {

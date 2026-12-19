@@ -53,12 +53,27 @@ function freeToolName(name: string, taken: Set<string>) {
 }
 
 /**
+ * The map of each list of recipes, by the list. The host gives the registration of a turn and the manuals of that turn
+ * the same list of usable recipes, so both read one map. A change of any recipe gives a new list and a new map.
+ */
+const namesOfList = new WeakMap<readonly Recipe[], Promise<Map<string, Map<string, string>>>>()
+
+/**
  * The tool names of the modules of some recipes, by recipe id and then by the name in `tools`. A tool is named with
  * `recipeToolName`, and a tool whose name an earlier one took gets `_2`, `_3`, and on, in the order of the recipes and of
  * their tools. The registration of a run and the manual of a recipe read this one map, so the manual names the tool that
  * runs. A module that does not load gives no names.
  */
-export async function recipeToolNamesOf(recipes: readonly Recipe[]): Promise<Map<string, Map<string, string>>> {
+export function recipeToolNamesOf(recipes: readonly Recipe[]): Promise<Map<string, Map<string, string>>> {
+  let names = namesOfList.get(recipes)
+  if (!names) {
+    names = nameTools(recipes)
+    namesOfList.set(recipes, names)
+  }
+  return names
+}
+
+async function nameTools(recipes: readonly Recipe[]): Promise<Map<string, Map<string, string>>> {
   const names = new Map<string, Map<string, string>>()
   const taken = new Set<string>()
   for (const recipe of recipes.filter(recipe => recipe.module)) {
