@@ -70,6 +70,8 @@ const providerAttributesById = {
   'index-tts-vllm': freeLocal,
   'kokoro-local': freeLocal,
   'lm-studio': freeLocal,
+  'lokutor-speech': paidCloud,
+  'lokutor-transcription': paidCloud,
   'microsoft-speech': paidCloud,
   'mimo': paidCloud,
   'mimo-audio-speech': paidCloud,
