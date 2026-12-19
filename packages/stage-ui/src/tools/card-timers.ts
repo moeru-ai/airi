@@ -1,10 +1,10 @@
 import type { ChatSlicesPart, ToolContent } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { CardTimerStall } from '../libs/bubble-cards/card-ledger'
 import type { CardTimerStop, CardTimerView } from '../stores/chat/card-runtime'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { formatISO } from 'date-fns'
 import { nanoid } from 'nanoid'
 import { array, description, literal, minLength, object, optional, parseJson, pipe, safeParse, strictObject, string } from 'valibot'
@@ -110,7 +110,7 @@ export async function createTimerTools(options: {
   stop: (key: string) => Promise<CardTimerStop>
   recipeName: (recipeId: string) => string | undefined
   conversation: (sessionId: string) => string | undefined
-}): Promise<Tool[]> {
+}): Promise<ExecutableTool[]> {
   const listed = (timer: CardTimerView): ListedTimer => {
     const recipe = options.recipeName(timer.recipeId)
     const conversation = options.conversation(timer.sessionId)
@@ -133,7 +133,7 @@ export async function createTimerTools(options: {
     }
   }
   return [
-    rawTool({
+    tool({
       name: LIST_TIMERS_TOOL_NAME,
       description: [
         'Lists the timers that the cards of recipes set. The owner sees them as a card in your reply and can stop each one there. Use it when the owner asks about reminders or timers.',
@@ -141,7 +141,8 @@ export async function createTimerTools(options: {
         'A timer belongs to its card, and the card sets its next time. To change when a timer comes, send its card an event with',
         `${CARD_EVENT_TOOL_NAME} when this conversation shows the card. Otherwise tell the owner to change it on the card.`,
       ].join(' '),
-      parameters: await toJsonSchema(listTimersParameters),
+      inputSchema: await toJsonSchema(listTimersParameters) as JSONSchema7,
+      strict: true,
       execute: async () => {
         const state = options.state()
         if (state === 'loading')
@@ -152,7 +153,7 @@ export async function createTimerTools(options: {
         return JSON.stringify({ status: 'shown', part: nanoid(), timers } satisfies ListTimersResult)
       },
     }),
-    rawTool({
+    tool({
       name: STOP_TIMER_TOOL_NAME,
       description: [
         `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks.`,
@@ -160,7 +161,8 @@ export async function createTimerTools(options: {
         'Its card gets the event of each timer with { stopped: true }.',
         '`card` says what the card did: `notified` when it shows the stop, also later in an archived chat, `gone` when its chat is deleted, and `failed` when its script failed on the stop.',
       ].join(' '),
-      parameters: await toJsonSchema(stopTimerParameters),
+      inputSchema: await toJsonSchema(stopTimerParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(stopTimerParameters, rawInput)
         if (!parsed.success)
