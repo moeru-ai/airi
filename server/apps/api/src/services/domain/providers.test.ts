@@ -143,6 +143,14 @@ describe('providerService', () => {
     expect(rows.every(row => row.migratedAt !== null)).toBe(true)
   })
 
+  it('keeps a connection with an empty config that the document has when an old deleted row of it moves', async () => {
+    const owner = 'empty-config-owner'
+    await service.upsert({ instanceId: 'same', ownerId: owner, definitionId: 'openai', config: {} })
+    await insertOldRow(db, { ownerId: owner, instanceId: 'same', config: {}, deletedAt: new Date() })
+
+    expect(await service.listAll(owner)).toEqual([expect.objectContaining({ instanceId: 'same', deletedAt: null })])
+  })
+
   it('returns the open connection on the feed of its owner, and pushes only the cursors', async () => {
     const owner = 'feed-owner'
     await insertOldRow(db, { ownerId: owner, instanceId: 'feed-old', config: { apiKey: 'sk-old' } })

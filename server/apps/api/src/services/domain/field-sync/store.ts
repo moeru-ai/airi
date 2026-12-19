@@ -503,6 +503,12 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       return { document, conflicts, publish: () => emitPush(ownerId, recorded, document, hasSecret) }
     },
 
+    /** The keys of a document that have a row, a removed key too, inside the transaction of the caller. */
+    async storedKeysInTransaction(tx: Transaction, ownerId: string, documentId: string) {
+      const rows = await currentFieldsOfDocument(tx, ownerId, documentId)
+      return new Set(rows.map(row => row.key))
+    },
+
     /**
      * The current row of each key of a document, a removed key too, with the time of its last change.
      * A removed key has the value `null`.

@@ -73,10 +73,13 @@ async function moveDeletion(tx: Transaction, settings: FieldSyncStore, ownerId: 
     return undefined
   try {
     return await tx.transaction(async (inner) => {
-      const written = await settings.pushInTransaction(inner, ownerId, providerConnectionsSetting.documentId, [connectionField(placeholder.output, 0)])
-      if (written.conflicts.length > 0)
+      // A field that the document has, live or removed, stays: a device wrote it after the row.
+      if ((await settings.storedKeysInTransaction(inner, ownerId, providerConnectionsSetting.documentId)).has(providerConnectionFieldKey(id)))
         return undefined
-      const revision = written.document.fields.find(field => field.key === providerConnectionFieldKey(id))?.revision ?? 0
+      const written = await settings.pushInTransaction(inner, ownerId, providerConnectionsSetting.documentId, [connectionField(placeholder.output, 0)])
+      const revision = written.document.fields.find(field => field.key === providerConnectionFieldKey(id))?.revision
+      if (written.conflicts.length > 0 || revision === undefined)
+        return undefined
       const removed = await settings.pushInTransaction(inner, ownerId, providerConnectionsSetting.documentId, [{ key: providerConnectionFieldKey(id), baseRevision: revision, removed: true, secret: true }])
       return () => {
         written.publish()
