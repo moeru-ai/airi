@@ -1,23 +1,28 @@
 import type { StreamTranscriptionSnapshot } from '@proj-airi/provider-inference'
-import type { CommonRequestOptions } from '@xsai/shared'
-import type { StreamTranscriptionDelta, StreamTranscriptionResult } from '@xsai/stream-transcription'
 
 type AudioChunk = ArrayBuffer | ArrayBufferView
 
 export type { StreamTranscriptionSnapshot } from '@proj-airi/provider-inference'
 
-export type AIRIStreamTranscriptionDelta = StreamTranscriptionDelta | StreamTranscriptionSnapshot
-
-/** xsAI stream result with AIRI's replaceable snapshot event. */
-export interface AIRIStreamTranscriptionResult extends Omit<StreamTranscriptionResult, 'fullStream'> {
-  fullStream: ReadableStream<AIRIStreamTranscriptionDelta>
+export interface StreamTranscriptionDelta {
+  delta: string
+  type: 'transcript.text.delta' | 'transcript.text.done'
 }
 
-/** Options for adapting an SSE transcription request to xsAI stream results. */
+export type AIRIStreamTranscriptionDelta = StreamTranscriptionDelta | StreamTranscriptionSnapshot
+
+/** Streaming transcription result with AIRI's replaceable snapshot event. */
+export interface AIRIStreamTranscriptionResult {
+  fullStream: ReadableStream<AIRIStreamTranscriptionDelta>
+  text: Promise<string>
+  textStream: ReadableStream<string>
+}
+
+/** Options for adapting an SSE transcription request to AIRI stream results. */
 export interface StreamTranscriptionOptions {
   abortSignal?: AbortSignal
-  baseURL?: CommonRequestOptions['baseURL']
-  fetch?: CommonRequestOptions['fetch']
+  baseURL?: string | URL
+  fetch?: typeof globalThis.fetch
   headers?: HeadersInit
   file?: Blob
   inputAudioStream?: ReadableStream<AudioChunk>

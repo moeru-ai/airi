@@ -1,11 +1,10 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { CommonContentPart, Message, ToolMessage } from '@xsai/shared-chat'
 
 import type { AgentContextPort } from '../contracts/context-port'
 import type { AgentLLMPort } from '../contracts/llm-port'
 import type { AgentForegroundStreamPort } from '../contracts/stream-port'
 import type { AssistantTurn, Conversation, Turn } from '../messages/types'
-import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
+import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, CommonContentPart, ContextMessage, Message, StreamingAssistantMessage, ToolMessage } from '../types/chat'
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
 
 import { createQueue } from '@proj-airi/stream-kit'
@@ -693,7 +692,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const noticePrefix = message.role === 'user' && message.notice ? `[Notice from ${message.notice.source}, not a message from the owner.]\n` : ''
       // A report already says that it is a notice, so only a message that a card sent for the owner gets this line.
       const cardPrefix = message.role === 'user' && message.sentByCard && !message.notice ? `[The owner pressed a button of ${message.sentByCard.source}, and the card sent this text. The card wrote it, not the owner.]\n` : ''
-      const partsPrefix = !scope && message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind}: ${card.text}`).join('\n')}]\n` : ''
+      // A conversation can show more than one card of a kind, so each line names its part, as the card event tool takes it.
+      const partsPrefix = !scope && message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind} (part ${card.id}): ${card.text}`).join('\n')}]\n` : ''
       const source = message.role === 'user'
         ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${cardPrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById, scope?.exactReplyKeys)}`)
         : unwrapMessage(message)

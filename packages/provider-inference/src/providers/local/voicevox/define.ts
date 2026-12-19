@@ -1,3 +1,5 @@
+import type { SpeechModel } from '@xsai/audio'
+
 import type { ProviderDefinition, VoiceInfo } from '../../../types'
 import type { VoicevoxSynthesisParameters } from './engine'
 
@@ -35,12 +37,6 @@ const REACHABILITY_INTERVAL_MS = 15_000
  */
 const SYNTHETIC_MODEL_ID = 'default'
 
-/**
- * `generateSpeech` builds a URL from this before it calls the injected `fetch`.
- * The adapter ignores the URL, so the value only has to parse.
- */
-const SENTINEL_BASE_URL = 'http://voicevox-family.invalid/v1/'
-
 const voicevoxVoiceSettingsSchema = z.object({
   intonation: z.number().default(1),
   pitch: z.number().default(0),
@@ -63,9 +59,8 @@ export interface VoicevoxFamilyProviderOptions<TId extends string = string> {
 /**
  * Builds one catalogue entry for an engine that implements the VOICEVOX HTTP API.
  *
- * `createProvider` returns an injected `fetch`, so synthesis never sends the
- * OpenAI-shaped request that `generateSpeech` builds. {@link synthesizeSpeech}
- * makes the two engine requests instead.
+ * `createProvider` implements `SpeechModel` directly, so synthesis calls
+ * {@link synthesizeSpeech} against the engine endpoints instead of an OpenAI endpoint.
  */
 export function defineVoicevoxFamilyProvider<const TId extends string>(
   options: VoicevoxFamilyProviderOptions<TId>,
@@ -75,24 +70,22 @@ export function defineVoicevoxFamilyProvider<const TId extends string>(
   return defineProvider<VoicevoxFamilyConfig, TId>({
     createProvider(config) {
       return {
-        speech: () => ({
-          baseURL: SENTINEL_BASE_URL,
-          fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-            const { input, voice } = readSpeechRequest(init)
-            const wav = await synthesizeSpeech(
-              config.baseUrl ?? options.defaultBaseUrl,
-              {
-                parameters: config.voiceSettings as undefined | VoicevoxSynthesisParameters,
-                styleId: voice,
-                text: input,
-              },
-              { signal: init?.signal ?? undefined },
-            )
+        speech: (): SpeechModel => async (speechOptions) => {
+          if (!speechOptions.voice)
+            throw new Error('No voice selected. Pick a character in the speech settings.')
 
-            return new Response(wav, { headers: { 'Content-Type': 'audio/wav' }, status: 200 })
-          },
-          model: SYNTHETIC_MODEL_ID,
-        }),
+          const wav = await synthesizeSpeech(
+            config.baseUrl ?? options.defaultBaseUrl,
+            {
+              parameters: config.voiceSettings as undefined | VoicevoxSynthesisParameters,
+              styleId: speechOptions.voice,
+              text: speechOptions.input ?? '',
+            },
+            { signal: speechOptions.signal },
+          )
+
+          return new Response(wav, { headers: { 'Content-Type': 'audio/wav' }, status: 200 })
+        },
       }
     },
     createProviderConfig: () => configSchema,
@@ -194,26 +187,6 @@ function createVoicevoxConfigSchema(defaultBaseUrl: string) {
     baseUrl: z.string().default(defaultBaseUrl),
     voiceSettings: voicevoxVoiceSettingsSchema.default({ intonation: 1, pitch: 0, speed: 1, volume: 1 }),
   })
-}
-
-/**
- * Reads the segment text and the style id out of the OpenAI-shaped body that
- * `generateSpeech` builds.
- *
- * `requestBody` in `@xsai/shared` passes that object through `objCamelToSnake`.
- * Only single-word keys survive unchanged, and `input` and `voice` are two of
- * them. A key of more than one word arrives renamed. The synthesis parameters
- * therefore come from the provider configuration, not from this body.
- */
-function readSpeechRequest(init: RequestInit | undefined): { input: string, voice: string } {
-  if (!init?.body || typeof init.body !== 'string')
-    throw new Error('Invalid speech request body')
-
-  const body = JSON.parse(init.body) as { input?: string, voice?: string }
-  if (!body.voice)
-    throw new Error('No voice selected. Pick a character in the speech settings.')
-
-  return { input: body.input ?? '', voice: body.voice }
 }
 
 function toVoiceInfo(providerId: string, speakerName: string, style: { id: number, name: string }): VoiceInfo {

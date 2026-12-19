@@ -1,10 +1,11 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { useWakeWordsStore } from '../stores/wake-words'
 
 import { errorMessageFrom } from '@moeru/std'
-import { tool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { array, description, minLength, pipe, strictObject, string } from 'valibot'
+import { toJsonSchema } from 'xsschema'
 
 import { kwsVocabulary, kwsVocabularyModel } from '../libs/voice/kws-model'
 
@@ -21,7 +22,7 @@ type SetWords = ReturnType<typeof useWakeWordsStore>['setWords']
  */
 export const WAKE_WORDS_TOOL_NAME = 'configure_wake_words'
 
-export async function createWakeWordTool(options: { characterId: string, setWords: SetWords }): Promise<Tool> {
+export async function createWakeWordTool(options: { characterId: string, setWords: SetWords }): Promise<ExecutableTool> {
   const { characterId, setWords } = options
 
   return tool({
@@ -38,16 +39,18 @@ export async function createWakeWordTool(options: { characterId: string, setWord
       'If the result reports conflicts, explain in your own words that another character uses the same pronunciation, and ask the user which character must answer to it.',
     ].join(' '),
     // Strict tool schemas need `additionalProperties: false` on every object, nested ones included.
-    parameters: strictObject({
+    inputSchema: await toJsonSchema(strictObject({
       words: pipe(array(strictObject({
         text: pipe(string(), minLength(1), description('The written wake word, for example the character name.')),
         pronunciations: pipe(array(pipe(array(string()), minLength(1))), minLength(1), description('Each item is the complete token sequence of one pronunciation.')),
       })), description('The complete replacement list. Use an empty list to remove all wake words.')),
-    }),
-    execute: async ({ words }) => {
+    })) as JSONSchema7,
+    strict: true,
+    execute: async (rawInput) => {
+      const words = (rawInput as { words: Array<{ text: string, pronunciations: string[][] }> }).words
       try {
         const result = await setWords(characterId, words.map(word => ({ ...word, modelId: kwsVocabularyModel.id })), kwsVocabularyModel)
-        return {
+        return JSON.stringify({
           status: result.status,
           conflicts: result.conflicts.map(conflict => ({
             tokens: [...(conflict.candidates[0]?.tokens ?? [])],
@@ -55,10 +58,10 @@ export async function createWakeWordTool(options: { characterId: string, setWord
             owner: conflict.owner ?? null,
             claimedBy: conflict.candidates.map(candidate => ({ characterId: candidate.characterId, text: candidate.text })),
           })),
-        }
+        })
       }
       catch (error) {
-        return { status: 'rejected' as const, reason: errorMessageFrom(error) ?? 'Wake words were not saved' }
+        return JSON.stringify({ status: 'rejected' as const, reason: errorMessageFrom(error) ?? 'Wake words were not saved' })
       }
     },
   })

@@ -19,6 +19,12 @@ export type CardEventPhase = 'press' | 'move' | 'end'
 const PINCH_END_MS = 250
 
 /**
+ * The clicks that a press already took. A click bubbles from the innermost element up, so the innermost element with a
+ * press takes it, and each ancestor with a press of its own lets the same click pass.
+ */
+const pressed = new WeakSet<Event>()
+
+/**
  * Draws the elements of a card script as HTML and SVG. Every element comes from `readCardNode`, so it holds only the
  * tags, attributes, and styles of its allow-lists. The event props become listeners that report to the card.
  */
@@ -35,20 +41,29 @@ export default defineComponent({
   setup(props, { emit }) {
     function pressListeners(element: CardElement, name: string) {
       const press = () => emit('event', { name, value: element.value }, 'press')
-      // A button takes the keyboard by itself. Another element gets the role and the keys of one.
+      // A button takes the keyboard by itself. Another element gets the role and the keys of one. A key belongs to the
+      // element with the focus, so an ancestor with a press lets a key of an inner element pass.
       const keyboard = element.tag === 'button'
         ? {}
         : {
             role: 'button',
             tabindex: 0,
             onKeydown: (event: KeyboardEvent) => {
-              if (event.key !== 'Enter' && event.key !== ' ')
+              if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' '))
                 return
               event.preventDefault()
               press()
             },
           }
-      return { ...keyboard, onClick: press }
+      return {
+        ...keyboard,
+        onClick: (event: MouseEvent) => {
+          if (pressed.has(event))
+            return
+          pressed.add(event)
+          press()
+        },
+      }
     }
 
     /**
@@ -131,31 +146,42 @@ export default defineComponent({
       }
     }
 
+    /** The listeners of the events of an element, and the cursor that shows them. A locked card has neither. */
+    function interactionOf(node: CardElement) {
+      const { press, drag, zoom, input } = node.events
+      if (props.disabled)
+        return { listeners: {}, cursor: {} }
+      return {
+        listeners: {
+          ...(press ? pressListeners(node, press) : {}),
+          ...(drag ? dragListeners(drag) : {}),
+          ...(zoom ? zoomListeners(zoom) : {}),
+          ...(input ? inputListeners(input) : {}),
+        },
+        cursor: { ...(press ? { cursor: 'pointer' } : {}), ...(drag ? { touchAction: 'none', cursor: 'grab' } : {}) },
+      }
+    }
+
     function render(node: CardNode): VNode | string {
       if (typeof node === 'string')
         return node
-      // The tags of the app draw through its own components, so a card script looks like every other card.
+      const { listeners, cursor } = interactionOf(node)
+      const interactive = Object.keys(listeners).length > 0
+      // The tags of the app draw through its own components, so a card script looks like every other card. A wrapper
+      // takes their events, as any other element does.
       if (node.tag === 'card') {
         const tone = isCardTone(node.attrs.tone) ? node.attrs.tone : undefined
-        return drawCardFrame({ title: node.attrs.title, icon: node.attrs.icon, subtitle: node.attrs.subtitle, tone }, { body: [h('div', { class: 'flex flex-col gap-2 px-1 pb-1' }, node.children.map(render))] }) as VNode
+        const frame = drawCardFrame({ title: node.attrs.title, icon: node.attrs.icon, subtitle: node.attrs.subtitle, tone }, { body: [h('div', { class: 'flex flex-col gap-2 px-1 pb-1' }, node.children.map(render))] }) as VNode
+        return interactive ? h('div', { ...listeners, style: cursor }, [frame]) : frame
       }
-      if (node.tag === 'icon')
-        return h(TablerIcon, { name: node.attrs.name, style: node.style })
-      const { press, drag, zoom, input } = node.events
-      const listeners = props.disabled
-        ? {}
-        : {
-            ...(press ? pressListeners(node, press) : {}),
-            ...(drag ? dragListeners(drag) : {}),
-            ...(zoom ? zoomListeners(zoom) : {}),
-            ...(input ? inputListeners(input) : {}),
-          }
+      if (node.tag === 'icon') {
+        const icon = h(TablerIcon, { name: node.attrs.name, style: node.style })
+        return interactive ? h('span', { ...listeners, style: { display: 'inline-flex', ...cursor } }, [icon]) : icon
+      }
       // A field of a locked card shows its text and takes none.
       const field = node.tag === 'input' || node.tag === 'textarea'
-      if (field && props.disabled)
-        Object.assign(listeners, { disabled: true })
-      const style = { ...(press && !props.disabled ? { cursor: 'pointer' } : {}), ...(drag && !props.disabled ? { touchAction: 'none', cursor: 'grab' } : {}), ...node.style }
-      return h(node.tag, { ...node.attrs, ...listeners, style }, node.children.map(render))
+      const locked = field && props.disabled ? { disabled: true } : {}
+      return h(node.tag, { ...node.attrs, ...listeners, ...locked, style: { ...cursor, ...node.style } }, node.children.map(render))
     }
 
     // A card without the frame of the app gets the plain frame, so every card of the chat has the same surface.

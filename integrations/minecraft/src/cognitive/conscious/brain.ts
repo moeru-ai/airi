@@ -1,5 +1,5 @@
 import type { Logg } from '@guiiai/logg'
-import type { Message } from '@xsai/shared-chat'
+import type { Message } from '@xsai/text'
 
 import type { AiriBridge } from '../../airi/airi-bridge'
 import type { MinecraftContextService } from '../../airi/minecraft-context-service'
@@ -714,14 +714,16 @@ export class Brain {
       .join('\n')
   }
 
-  // FIXME: Temporary fix to preserve reasoning in debug payload while message typing is inconsistent.
   private extractMessageReasoning(message: Message): string | undefined {
-    const maybeReasoning = (message as Message & { reasoning?: unknown }).reasoning
-    if (typeof maybeReasoning === 'string' && maybeReasoning.length > 0)
-      return maybeReasoning
-    if ('reasoning_content' in message && typeof message.reasoning_content === 'string' && message.reasoning_content.length > 0)
-      return message.reasoning_content
-    return undefined
+    if (typeof message.content === 'string')
+      return undefined
+    const reasoning = message.content
+      .filter(part => part.type === 'reasoning')
+      .flatMap(part => part.content)
+      .filter(part => part.type === 'text')
+      .map(part => part.text)
+      .join('')
+    return reasoning.length > 0 ? reasoning : undefined
   }
 
   /**
@@ -2060,11 +2062,15 @@ export class Brain {
       this.conversationHistory.push({ role: 'user', content: userMessage })
       // Store reasoning in the assistant message's reasoning field (if available)
       // Reasoning is transient thinking and doesn't need the [REASONING] prefix hack anymore
-      this.conversationHistory.push({
-        role: 'assistant',
-        content: result,
-        ...(capturedReasoning && { reasoning: capturedReasoning }),
-      } as Message)
+      this.conversationHistory.push(capturedReasoning
+        ? {
+            role: 'assistant',
+            content: [
+              { type: 'reasoning', content: [{ type: 'text', text: capturedReasoning }] },
+              { type: 'text', text: result },
+            ],
+          }
+        : { role: 'assistant', content: result })
 
       // Trim conversation history as an in-memory safety net for long sessions.
       if (this.conversationHistory.length > MAX_CONVERSATION_HISTORY_MESSAGES) {

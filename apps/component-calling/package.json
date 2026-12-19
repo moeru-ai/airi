@@ -23,9 +23,8 @@
   "dependencies": {
     "@proj-airi/ui": "workspace:^",
     "@vueuse/core": "catalog:",
-    "@xsai/generate-text": "catalog:",
-    "@xsai/shared-chat": "catalog:",
-    "@xsai/stream-text": "catalog:",
+    "@xsai/text": "catalog:",
+    "@xsai/text-chat": "catalog:",
     "valibot": "catalog:",
     "vue": "catalog:",
     "xsschema": "catalog:"

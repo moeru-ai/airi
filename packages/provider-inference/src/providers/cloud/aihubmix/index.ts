@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createChatProvider, createEmbedProvider, createModelProvider, merge } from '@xsai-ext/providers/utils'
+import aihubmixData from '@xsai-ext/providers-data/aihubmix'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const aihubmixConfigSchema = z.object({
@@ -44,22 +46,12 @@ export const providerAIHubMix = defineProvider<AIHubMixConfig, 'aihubmix'>({
     }),
   }),
   createProvider(config) {
-    const provider = merge(
-      createChatProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createEmbedProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-    )
-
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }
+    return createCatalogProvider(aihubmixData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://aihubmix.com/v1/',
+      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
+        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+    })
   },
 
   validationRequiredWhen(config) {

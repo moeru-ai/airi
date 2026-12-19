@@ -50,7 +50,7 @@ export {
   modelKey,
   streamFrom,
 } from './runtime/llm-service'
-export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, usableRecipes } from './runtime/recipe'
+export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds, usableRecipes } from './runtime/recipe'
 export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
 export {
   categorizeResponse,
@@ -63,6 +63,7 @@ export type {
 } from './runtime/response-categoriser'
 export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messages'
 export type {
+  AssistantMessage,
   ChatAssistantMessage,
   ChatCardSnapshot,
   ChatChoice,
@@ -83,10 +84,23 @@ export type {
   ChatSlicesToolContent,
   ChatStreamEvent,
   ChatStreamEventContext,
+  ChatToolCall,
   ChatToolReference,
+  CommonContentPart,
+  CompletionToolCall,
   ContextMessage,
+  DeveloperMessage,
   ErrorMessage,
+  FileContentPart,
+  ImageContentPart,
+  InputAudioContentPart,
+  Message,
+  RefusalContentPart,
   StreamingAssistantMessage,
+  SystemMessage,
+  TextContentPart,
+  ToolMessage,
+  UserMessage,
 } from './types/chat'
 
 export type {

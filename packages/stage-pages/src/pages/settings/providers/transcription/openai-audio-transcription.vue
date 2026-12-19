@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 
 import {
   TranscriptionPlayground,
@@ -51,7 +51,7 @@ onMounted(async () => {
 
 // Generate transcription
 async function handleGenerateTranscription(file: File) {
-  const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, any>>(providerId)
+  const provider = await providersStore.getProviderInstance<TranscriptionProvider>(providerId)
   if (!provider) {
     throw new Error('Failed to initialize transcription provider')
   }

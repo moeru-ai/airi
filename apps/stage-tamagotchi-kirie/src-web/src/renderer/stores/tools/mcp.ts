@@ -30,7 +30,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     llmToolsStore.addTools(...tools.map(tool => ({
       ...tool,
       icon: TOOL_ICONS.mcp,
-      id: `${toolIdPrefix}${tool.function.name}`,
+      id: `${toolIdPrefix}${tool.name}`,
     } satisfies ExecutableTool)))
   }
 

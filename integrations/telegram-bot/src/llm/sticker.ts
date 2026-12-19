@@ -1,13 +1,12 @@
-import type { GenerateTextOptions } from '@xsai/generate-text'
 import type { Bot } from 'grammy'
 import type { Message, Sticker } from 'grammy/types'
 
 import { env } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
-import { embed } from '@xsai/embed'
-import { generateText } from '@xsai/generate-text'
-import { message } from '@xsai/utils-chat'
+import { embed, embeddings } from '@xsai/embed'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 
 import { findStickerDescription, recordSticker } from '../models'
 import { div, span } from '../prompts/utils'
@@ -39,12 +38,14 @@ export async function interpretSticker(bot: Bot, msg: Message, sticker: Sticker)
     const buffer = await stickerRes.arrayBuffer()
     const stickerBase64 = await toPngBase64(buffer)
 
-    const req = {
+    const res = await generateText(chat({
       apiKey: env.LLM_VISION_API_KEY!,
       baseURL: env.LLM_VISION_API_BASE_URL!,
       model: env.LLM_VISION_MODEL!,
-      messages: message.messages(
-        message.system(div(
+      ...(env.LLM_OLLAMA_DISABLE_THINK ? { extraBody: { think: false } } : {}),
+    }), {
+      input: [
+        { role: 'system', content: div(
           span(`
             You are a helpful assistant on visual content description work for blindness disability
             people, when describing the sticker, describe the details as much as possible, including
@@ -63,30 +64,24 @@ export async function interpretSticker(bot: Bot, msg: Message, sticker: Sticker)
             sticker set.
           `),
           ),
-        )),
-        message.user([message.imagePart(`data:image/png;base64,${stickerBase64}`)]),
-      ),
-    } satisfies GenerateTextOptions
-    if (env.LLM_OLLAMA_DISABLE_THINK) {
-      (req as Record<string, unknown>).think = false
-    }
-
-    const res = await generateText(req)
-    res.text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
-    if (!res.text) {
+        ) },
+        { role: 'user', content: [{ type: 'image', data: `data:image/png;base64,${stickerBase64}` }] },
+      ],
+    })
+    const text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
+    if (!text) {
       throw new Error('No response text')
     }
 
     // TODO: implement this for sticker searching
-    const _embedRes = await embed({
+    const _embedRes = await embed(embeddings({
       baseURL: env.EMBEDDING_API_BASE_URL!,
       apiKey: env.EMBEDDING_API_KEY!,
       model: env.EMBEDDING_MODEL!,
-      input: 'Hello, world!',
-    })
+    }), { input: 'Hello, world!' })
 
-    await recordSticker(stickerBase64, sticker.file_id, file.file_path, res.text, sticker.set_name, sticker.emoji, sticker.set_name)
-    logger.withField('sticker', res.text).log('Interpreted sticker')
+    await recordSticker(stickerBase64, sticker.file_id, file.file_path, text, sticker.set_name, sticker.emoji, sticker.set_name)
+    logger.withField('sticker', text).log('Interpreted sticker')
   }
   catch (err) {
     logger.withError(err).log('Error occurred')

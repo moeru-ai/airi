@@ -1,11 +1,11 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { JsonSchema } from 'xsschema'
 
 import type { WidgetWindowSize } from '../../../../shared/eventa'
 
 import { defineInvoke } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/renderer'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { toJsonSchema } from 'xsschema'
 import { z } from 'zod'
 
@@ -309,12 +309,13 @@ export async function executeWidgetAction(input: WidgetActionInput, deps?: { inv
   }
 }
 
-const tools: Promise<Tool>[] = [
-  (async () => rawTool({
+const tools: Promise<ExecutableTool>[] = [
+  (async () => tool({
     name: 'stage_widgets',
     description: 'Manage overlay widgets in the Stage desktop app (spawn, update, remove, clear, or open the widgets window).',
     execute: params => executeWidgetAction(normalizeWidgetToolInput(params as WidgetToolInput)),
-    parameters: normalizeNullableAnyOf(await toJsonSchema(widgetParams) as JsonSchema),
+    inputSchema: normalizeNullableAnyOf(await toJsonSchema(widgetParams) as JsonSchema) as JSONSchema7,
+    strict: true,
   }))(),
 ]
 

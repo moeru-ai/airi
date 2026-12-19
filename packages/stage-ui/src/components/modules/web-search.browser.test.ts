@@ -95,7 +95,7 @@ describe('web search settings', () => {
     }] }))
     vi.stubGlobal('fetch', request)
     const [tool] = await resolveLlmTools({ builtInTools: [], debugTools: [], sparkCommandTools: [], activeTools: [] })
-    const output = await tool!.execute({ query: 'AIRI news', max_results: null }, { messages: [], toolCallId: 'search' })
+    const output = await tool!.execute({ query: 'AIRI news', max_results: null }, { callId: 'search' })
     const result = parseWebSearchResults(String(output))
     expect(result).toBeDefined()
     const card = render(ToolCallWebSearchWidget, { props: result!, global: { plugins: plugins() } })
@@ -118,12 +118,12 @@ describe('search cancellation', () => {
     }))
     vi.stubGlobal('fetch', request)
     const [timed] = await createWebSearchTools({ provider, apiKey: 'key', timeoutMs: 20 })
-    await expect(timed.execute({ query: 'news', max_results: null }, { messages: [], toolCallId: 'timeout' })).rejects.toThrow()
+    await expect(timed.execute({ query: 'news', max_results: null }, { callId: 'timeout' })).rejects.toThrow()
     expect(request.mock.calls[0]![1]!.signal!.reason.name).toBe('TimeoutError')
 
     const controller = new AbortController()
     const [tool] = await createWebSearchTools({ provider, apiKey: 'key' })
-    const pending = tool.execute({ query: 'news', max_results: null }, { messages: [], toolCallId: 'cancel', abortSignal: controller.signal })
+    const pending = tool.execute({ query: 'news', max_results: null }, { callId: 'cancel', signal: controller.signal })
     const rejected = expect(pending).rejects.toThrow('Turn cancelled')
     controller.abort(new Error('Turn cancelled'))
     await rejected

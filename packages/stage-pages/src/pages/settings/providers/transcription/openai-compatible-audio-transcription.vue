@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 import type { RemovableRef } from '@vueuse/core'
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import {
   ProviderAdvancedSettings,
@@ -74,7 +74,7 @@ const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
 
 // Generate transcription
 async function handleGenerateTranscription(file: File) {
-  const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, any>>(providerId)
+  const provider = await providersStore.getProviderInstance<TranscriptionProvider>(providerId)
   if (!provider)
     throw new Error('Failed to initialize transcription provider')
 

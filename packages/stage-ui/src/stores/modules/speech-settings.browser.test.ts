@@ -3,7 +3,7 @@ import type { Component } from 'vue'
 import en from '@proj-airi/i18n/locales/en'
 
 import { MotionPlugin } from '@vueuse/motion'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -23,7 +23,7 @@ import { useSpeechStore } from './speech'
 // Analytics delivery is external IO. Exercise the real page and stores while
 // recording its outgoing payload instead of sending product events.
 vi.mock('../../libs/product-signals/client', { spy: true })
-vi.mock('@xsai/generate-speech', { spy: true })
+vi.mock('@xsai/audio', { spy: true })
 
 const cleanups: Array<() => void> = []
 
@@ -117,7 +117,7 @@ it.each(['provider', 'switch'] as const)('issue #3153: disables speech with the 
 it('issue #3153: cancels a speech preview when another window disables speech', async () => {
   localStorage.clear()
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], data: [] })))
-  const pending = Promise.withResolvers<ArrayBuffer>()
+  const pending = Promise.withResolvers<Blob>()
   vi.mocked(generateSpeech).mockReturnValue(pending.promise)
   const namespace = `speech-preview-disabled:${crypto.randomUUID()}`
   const leader = mountRenderer(namespace)
@@ -131,10 +131,10 @@ it('issue #3153: cancels a speech preview when another window disables speech', 
   await vi.waitFor(() => expect(preview()?.disabled).toBe(false))
   preview().click()
   await vi.waitFor(() => expect(generateSpeech).toHaveBeenCalledTimes(1))
-  const signal = vi.mocked(generateSpeech).mock.calls[0][0].abortSignal
+  const signal = vi.mocked(generateSpeech).mock.calls[0][1].signal
   await leader.speech.selectSource('speech-noop')
   await vi.waitFor(() => expect(signal?.aborted).toBe(true))
-  pending.resolve(new ArrayBuffer(0))
+  pending.resolve(new Blob())
   await vi.waitFor(() => expect(preview()?.disabled).toBe(true))
   expect(follower.container.querySelector('audio')).toBeNull()
 })

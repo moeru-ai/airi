@@ -1,5 +1,6 @@
 import type { InferenceServiceProvider } from '../../libs/providers/types'
 
+import { applyRemoteProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, isProxy, nextTick, toRaw } from 'vue'
@@ -138,9 +139,9 @@ describe('provider config store', () => {
     vi.useRealTimers()
   })
 
-  it('sends no request while the provider sync is off on this device', async () => {
+  it('sends no request while the settings sync is off on this device', async () => {
     const store = installStore()
-    useSyncPreferencesStore().setEnabled('providers', false)
+    useSyncPreferencesStore().setEnabled('settings', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
 
@@ -152,15 +153,74 @@ describe('provider config store', () => {
     expect(store.replicaSyncState).toEqual({})
   })
 
-  it('syncs the changes of this device when the provider sync turns on again', async () => {
+  it('sends no sync request while the account sync carries the providers as settings, and still sends a deletion', async () => {
+    const store = installStore()
+    store.attachAccountSync(true)
+    store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
+    authState.isAuthenticated = true
+
+    await store.syncProviders()
+    await store.pushProviders()
+    await store.removeProvider(localProvider.id)
+
+    expect(mocks.service.listRemote).not.toHaveBeenCalled()
+    expect(mocks.service.upsertRemote).not.toHaveBeenCalled()
+    expect(store.accountSyncPending).toBe(0)
+    await vi.waitFor(() => expect(mocks.service.deleteRemote).toHaveBeenCalledWith(mocks.client, localProvider.id))
+    await vi.waitFor(() => expect(store.pendingDeletes).toEqual({}))
+  })
+
+  it('sends a deletion that waited from before the account sync through the provider routes', async () => {
+    const store = installStore()
+    store.pendingDeletes[localProvider.id] = '2026-12-01T00:00:00.000Z'
+    authState.isAuthenticated = true
+
+    store.attachAccountSync(true)
+
+    await vi.waitFor(() => expect(mocks.service.deleteRemote).toHaveBeenCalledWith(mocks.client, localProvider.id))
+    await vi.waitFor(() => expect(store.pendingDeletes).toEqual({}))
+  })
+
+  it('lists a connection that the account sync brings, and unlists one that it removes', async () => {
+    const store = installStore()
+    store.attachAccountSync(true)
+
+    applyRemoteProfileSetting({
+      key: 'providers.configured',
+      namespace: 'providers',
+      value: { 'from-account': { id: 'from-account', definitionId: localProvider.definitionId, config: {}, status: 'unconfigured', configuredBy: 'user' } },
+      revision: 0,
+      dirty: 0,
+      syncGroup: 'providers',
+      secret: true,
+      updatedAt: Date.now() + 1000,
+      deletedAt: null,
+    })
+    expect(store.addedProviders).toEqual({ 'from-account': true })
+
+    applyRemoteProfileSetting({
+      key: 'providers.configured',
+      namespace: 'providers',
+      value: {},
+      revision: 0,
+      dirty: 0,
+      syncGroup: 'providers',
+      secret: true,
+      updatedAt: Date.now() + 2000,
+      deletedAt: null,
+    })
+    expect(store.addedProviders).toEqual({})
+  })
+
+  it('syncs the changes of this device when the settings sync turns on again', async () => {
     const store = installStore()
     const syncPreferences = useSyncPreferencesStore()
-    syncPreferences.setEnabled('providers', false)
+    syncPreferences.setEnabled('settings', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
     await nextTick()
 
-    syncPreferences.setEnabled('providers', true)
+    syncPreferences.setEnabled('settings', true)
 
     await vi.waitFor(() => expect(mocks.service.upsertRemote).toHaveBeenCalledTimes(1))
     expect(mocks.service.listRemote).toHaveBeenCalledTimes(1)

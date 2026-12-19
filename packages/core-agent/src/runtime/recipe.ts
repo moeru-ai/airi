@@ -50,12 +50,38 @@ export interface RecipeCard {
 }
 
 /**
+ * The capabilities that the code of a recipe can declare. The schemas of proposals, imports, and backups read this one
+ * list, so a new capability reaches all of them.
+ */
+export const RECIPE_PERMISSION_KINDS = ['model', 'network', 'files', 'timers'] as const
+
+/**
+ * The capabilities that a list of permissions declares more than once. A recipe gives each capability one purpose, so
+ * the owner allows the purpose that the questions and the settings show. Proposals, imports, and backups refuse a
+ * list with any.
+ *
+ * @example
+ * repeatedPermissionKinds([{ kind: 'timers', purpose: 'Water' }, { kind: 'timers', purpose: 'Review' }])
+ * // => ['timers']
+ */
+export function repeatedPermissionKinds(permissions: readonly { kind: string }[]): string[] {
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const { kind } of permissions)
+    (seen.has(kind) ? repeated : seen).add(kind)
+  return [...repeated]
+}
+
+/**
  * A capability that the code of a recipe uses. The edit page of the recipe lists each one with its purpose. A use asks
  * the owner in the chat, unless the owner allowed it for good.
  */
 export interface RecipePermission {
-  /** `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model. */
-  kind: 'network' | 'files' | 'model'
+  /**
+   * `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model.
+   * `timers` sets a repeating timer, which runs while the owner is away.
+   */
+  kind: typeof RECIPE_PERMISSION_KINDS[number]
   /** What the recipe uses it for, in one sentence. The edit page and each request in the chat show it. */
   purpose: string
   /** The owner allowed it for good, so a use asks no more. */
@@ -77,6 +103,12 @@ export interface Recipe {
   /** Who brought the recipe. An imported recipe came from a recipe file, and it waits for approval like a proposal. */
   source: 'user' | 'model' | 'imported'
   enabled: boolean
+  /**
+   * An id that changes each time the owner turns the recipe on. A timer that a card set under another id belongs to an
+   * earlier turn of the recipe and leaves, also when a window read the turn off and on as one change. An id, not a
+   * time, keeps the order when the clock of the device changes.
+   */
+  enabledId?: string
   /**
    * The user authorized this recipe once. Later uses need no prompt.
    * A model proposal waits unauthorized until the user approves it.

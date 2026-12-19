@@ -1,8 +1,100 @@
 import type { ContextUpdate, MetadataEventSource, WebSocketEventInputs } from '@proj-airi/server-shared/types'
-import type { AssistantMessage, CommonContentPart, CompletionToolCall, Message, SystemMessage, ToolMessage, UserMessage } from '@xsai/shared-chat'
 
 import type { AssistantTurn, UserTurn } from '../messages/types'
 import type { DecisionQuestion } from '../runtime/recipe'
+
+export interface TextContentPart {
+  type: 'text'
+  text: string
+}
+
+export interface ImageContentPart {
+  type: 'image_url'
+  image_url: {
+    url: string
+    detail?: 'auto' | 'low' | 'high'
+  }
+}
+
+export interface InputAudioContentPart {
+  type: 'input_audio'
+  input_audio: {
+    data: string
+    format: 'wav' | 'mp3'
+  }
+}
+
+export interface FileContentPart {
+  type: 'file'
+  file: {
+    file_data?: string
+    file_id?: string
+    filename?: string
+  }
+}
+
+export type CommonContentPart
+  = | TextContentPart
+    | ImageContentPart
+    | InputAudioContentPart
+    | FileContentPart
+
+export interface RefusalContentPart {
+  type: 'refusal'
+  refusal: string
+}
+
+export interface CompletionToolCall {
+  toolCallType: 'function'
+  toolCallId: string
+  toolName: string
+  args: string
+}
+
+export interface ChatToolCall {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+export interface SystemMessage {
+  role: 'system'
+  content: string | TextContentPart[]
+  name?: string
+}
+
+export interface DeveloperMessage {
+  role: 'developer'
+  content: string | TextContentPart[]
+  name?: string
+}
+
+export interface UserMessage {
+  role: 'user'
+  content: string | CommonContentPart[]
+  name?: string
+}
+
+export interface AssistantMessage {
+  role: 'assistant'
+  content?: string | Array<TextContentPart | RefusalContentPart> | null
+  refusal?: string | null
+  name?: string
+  tool_calls?: ChatToolCall[]
+  reasoning?: string
+  reasoning_content?: string
+}
+
+export interface ToolMessage {
+  role: 'tool'
+  tool_call_id: string
+  content: string | CommonContentPart[]
+}
+
+export type Message = SystemMessage | DeveloperMessage | UserMessage | AssistantMessage | ToolMessage
 
 export interface ChatSlicesText {
   type: 'text'
@@ -82,15 +174,25 @@ export interface ChatSlicesPart {
   /** What the producer made, as JSON. The card of the kind owns its shape. Nothing writes it after the part is stored. */
   data: unknown
   /**
-   * What the card wrote back, for example the moves of a game. `data` and `state` stay on the device, and the model never
-   * reads them, so a secret lives here and never in `text`.
+   * What the card wrote back, for example the moves of a game. The model never reads `data` and `state`, so a secret
+   * from the model lives here and never in `text`.
    */
   state?: unknown
   /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
   text: string
   /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
   ended?: true
-  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  /**
+   * The ledger of the cards that runs the part: one profile on one device. Sync can bring the part to another device,
+   * which shows it and runs nothing, because its timers and its work stay in the ledger that runs it.
+   */
+  runner?: string
+  /**
+   * The version of `state` and `text`: the id of the write that the card runtime stored last. A write names the version
+   * that its event read, and the chat takes it only on that version, so an older write never lands after a newer one.
+   */
+  rev?: string
+  /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
 }
 

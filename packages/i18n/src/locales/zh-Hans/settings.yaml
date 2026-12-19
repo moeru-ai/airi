@@ -224,8 +224,10 @@ model-select:
     remove: 移除
     sync:
       upload: 上传到云端
+      download: 下载到这台设备
       delete-cloud: 从云端删除
       upload-progress: '上传中 {percent}%'
+      download-progress: '下载中 {percent}%'
       status:
         local-only: 仅在本设备
         queued: 等待上传
@@ -417,13 +419,24 @@ pages:
       title: 同步
       description: 选择这台设备要同步到账号的数据。这些选择只对这台设备生效。
       off_note: 关闭某项同步后，这台设备和账号里的数据都会保留。重新打开后，这台设备上的改动会继续同步。
+      status:
+        synced: 全部已同步
+        last_synced: '上次同步：{when}'
+        syncing: 正在同步
+        syncing_count: '正在同步 {count} 个聊天 | 正在同步 {count} 个聊天'
+        retry: 重试
+        refused: '账号没有接受 {count} 个聊天，它保留在这台设备上。 | 账号没有接受 {count} 个聊天，它们保留在这台设备上。'
+        failed:
+          offline: 等待网络连接后同步
+          unauthorized: 重新登录后才能同步
+          server: 同步失败，AIRI 稍后会重试。
       items:
         characters:
           title: 角色和聊天
-          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片也会同步，贴纸只保存在这台设备上。
-        providers:
-          title: 服务来源
-          description: 服务来源的配置，包括 API Key。服务器会加密保存。
+          description: 你的角色，以及它们的聊天记录、记忆和模型设置，还有你导入的 Live2D、VRM 模型、聊天背景、舞台背景图和 MMD 动作。聊天里的图片也会同步。删除的角色可以在 30 天内恢复。贴纸只保存在这台设备上。
+        settings:
+          title: 设置
+          description: 你的偏好设置、服务来源和配方。API Key 也会同步，服务器会加密保存。
     security:
       tab: 安全
       title: 安全
@@ -481,10 +494,7 @@ pages:
       description: 两个角色使用了相同的发音。选择角色之前，没有角色会回应它。
       action: 选择回应的角色
     sync:
-      notice: 角色会同步到账号。
       state:
-        synced: 已同步到账号
-        pending: 等待上传
         refused: 未上传。账号里没有空间再存角色，这个角色只保留在这台设备。
       conflict_copy_name: '{name}（冲突副本）'
       conflict_notice: 另一台设备修改了同一个角色，已将本设备的版本另存为副本。
@@ -1272,13 +1282,27 @@ pages:
             terminal: 命令
             computer_use: Computer Use
           keep: '{name}沿用聊天审批'
+          code_changed: 代码刚换成新版本，开关的改动没有保存，请重新设置。
         new_version_note: 这是待批准的新版本。批准后将替换当前配方。
         approve_unsaved: 先保存或放弃修改，再批准。
+        approve_stale: 「{name}」刚刚更新了，请重新批准。
+        save_failed: 保存失败，请重试。
+        edit_conflict: 其他窗口或聊天刚改过这些字段，保存会覆盖它们。
         remove_confirm: 再点一次删除
         deleted: '已删除「{name}」。'
         discard: 放弃修改
         edit_title: 编辑配方
         new_title: 新的配方
+        repeating_timers: 重复定时器
+        timers:
+          title: 定时器
+          button: 定时器 | 定时器 {count} | 定时器 {count}
+          description: 应用关闭或设备休眠时，定时器不会触发。晚了一分钟以上的会显示为「已错过」，不会补发。
+          always:
+            title: 重复定时器授权
+            description: 开启后，这个配方的卡片设置重复定时器时不再询问。
+            label: 总是允许「{name}」的重复定时器
+            stale: 「{name}」刚刚更新了，请重新设置。
         missing: 这个配方已经不在了。
         permissions:
           title: 权限
@@ -1291,6 +1315,7 @@ pages:
             network: 联网
             files: 读取文件
             model: 使用 AI
+            timers: 重复定时器
         remove: 删除
         add:
           name: 名称
@@ -1396,11 +1421,7 @@ pages:
         save: 保存
         enabled: '启用{name}'
         keywords_summary: '暗号：{words}'
-        tabs:
-          conversation: 对话中
-          auto_run: 自动运行
-          conversation_description: 聊天时用的配方，你发消息时才会用上。
-          auto_run_description: 契机一到就自己开始，不用你发消息。每次运行都会请求一次模型。
+        description: 对话中，角色根据你的消息使用合适的配方。
         background:
           label: 在后台运行
           description: 用于耗时的任务，例如查资料。完成后，结果发回对话。
@@ -2633,6 +2654,9 @@ pages:
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从其他 AI 应用导入聊天、记忆和角色。
+        account_sync:
+          title: 账号同步
+          description: 没有实时连接也能同步聊天，并同步删除的消息、置顶、归档和导入的聊天。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

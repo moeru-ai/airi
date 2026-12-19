@@ -5,6 +5,12 @@ import { captureException, init, setUser } from '@sentry/browser'
 
 /** Starts `@sentry/browser` for the web app. */
 export function createSentryAdapter({ beforeSend }: ErrorReportingAdapterOptions): ErrorReportingAdapter {
-  init({ ...sharedSentryOptions, dsn: SENTRY_PROJECTS.web.dsn, environment: import.meta.env.MODE, beforeSend })
+  init({
+    ...sharedSentryOptions,
+    dsn: SENTRY_PROJECTS.web.dsn,
+    sampleRate: SENTRY_PROJECTS.web.sampleRate,
+    environment: import.meta.env.MODE,
+    beforeSend,
+  })
   return { captureException, setUser }
 }

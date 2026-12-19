@@ -1,19 +1,38 @@
+import type { SyncChangesEvent } from '@proj-airi/server-sdk-shared'
+
 import type { ChatBroadcastPayload } from '../../utils/chat-broadcast'
+
+/** How one websocket connection receives the events of its user. */
+export interface ChatConnectionEmitters {
+  /** Sends `chat:new-messages`. */
+  newMessages: (payload: ChatBroadcastPayload) => void
+  /** Sends `sync:changes`. */
+  syncChanges: (event: SyncChangesEvent) => void
+}
+
+interface ChatConnection extends ChatConnectionEmitters {
+  /** `true` after the client asked for `sync:changes`. Such a connection gets no `chat:new-messages`. */
+  sync: boolean
+}
 
 /**
  * In-process websocket connection registry keyed by authenticated user id.
  */
 export interface ChatConnectionRegistry {
-  /** Adds one version-specific websocket emitter for the user. */
-  add: (userId: string, connectionId: string, emit: (payload: ChatBroadcastPayload) => void) => void
-  /** Removes one websocket emitter and deletes the user bucket when empty. */
+  /** Adds one websocket connection for the user. */
+  add: (userId: string, connectionId: string, emitters: ChatConnectionEmitters) => void
+  /** Removes one websocket connection and deletes the user bucket when empty. */
   remove: (userId: string, connectionId: string) => void
   /** Returns whether this process still has local connections for the user. */
   hasUser: (userId: string) => boolean
   /** Counts all local websocket connections across users for metrics export. */
   activeCount: () => number
-  /** Emits `chat:new-messages` to all local user devices except an optional sender context. */
+  /** Switches one connection from `chat:new-messages` to `sync:changes`. */
+  subscribeSync: (userId: string, connectionId: string) => void
+  /** Emits `chat:new-messages` to the local devices of the user that did not ask for `sync:changes`, except an optional sender. */
   emitNewMessages: (userId: string, excludeConnectionId: string | null, payload: ChatBroadcastPayload) => void
+  /** Emits `sync:changes` to the local devices of the user that asked for it. */
+  emitSyncChanges: (userId: string, event: SyncChangesEvent) => void
 }
 
 /**
@@ -30,16 +49,16 @@ export interface ChatConnectionRegistry {
  * - A mutable registry scoped to one chat websocket runtime.
  */
 export function createChatConnectionRegistry(): ChatConnectionRegistry {
-  const userConnections = new Map<string, Map<string, (payload: ChatBroadcastPayload) => void>>()
+  const userConnections = new Map<string, Map<string, ChatConnection>>()
 
   return {
-    add(userId, connectionId, emit) {
+    add(userId, connectionId, emitters) {
       let conns = userConnections.get(userId)
       if (!conns) {
         conns = new Map()
         userConnections.set(userId, conns)
       }
-      conns.set(connectionId, emit)
+      conns.set(connectionId, { ...emitters, sync: false })
     },
 
     remove(userId, connectionId) {
@@ -62,13 +81,23 @@ export function createChatConnectionRegistry(): ChatConnectionRegistry {
       return total
     },
 
+    subscribeSync(userId, connectionId) {
+      const connection = userConnections.get(userId)?.get(connectionId)
+      if (connection)
+        connection.sync = true
+    },
+
     emitNewMessages(userId, excludeConnectionId, payload) {
-      const conns = userConnections.get(userId)
-      if (!conns)
-        return
-      for (const [connectionId, emit] of conns) {
-        if (connectionId !== excludeConnectionId)
-          emit(payload)
+      for (const [connectionId, connection] of userConnections.get(userId) ?? []) {
+        if (connectionId !== excludeConnectionId && !connection.sync)
+          connection.newMessages(payload)
+      }
+    },
+
+    emitSyncChanges(userId, event) {
+      for (const connection of userConnections.get(userId)?.values() ?? []) {
+        if (connection.sync)
+          connection.syncChanges(event)
       }
     },
   }

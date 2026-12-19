@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { Alert, Button, Callout, FieldRange } from '@proj-airi/ui'

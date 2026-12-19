@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createMoonshotai } from '@xsai-ext/providers/create'
+import moonshotaiData from '@xsai-ext/providers-data/moonshotai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const moonshotConfigSchema = z.object({
@@ -42,16 +44,26 @@ export const providerMoonshotAI = defineProvider<MoonshotConfig, 'moonshot-ai'>(
     }),
   }),
   createProvider(config) {
-    const provider = createMoonshotai(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
+    const baseURL = config.baseUrl ?? 'https://api.moonshot.ai/v1/'
+    const baseProvider = createCatalogProvider(moonshotaiData, {
+      apiKey: config.apiKey,
+      baseURL,
+    })
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      if (!options?.reasoning)
+        return baseProvider.generation(model, options)
 
-        return { ...request, thinking: { type: options.reasoning } }
-      },
+      return createCatalogProvider(moonshotaiData, {
+        apiKey: config.apiKey,
+        baseURL,
+        extraBody: { thinking: { type: options.reasoning } },
+      }).generation(model, options)
+    }
+
+    return {
+      ...baseProvider,
+      chat: generation,
+      generation,
     }
   },
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { VoiceType } from '@proj-airi/stage-ui/composables'
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import { errorMessageFrom } from '@moeru/std'
 import {
@@ -12,7 +12,7 @@ import {
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores'
-import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
+import { toSpeechRequestOptions, useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import {
@@ -24,7 +24,7 @@ import {
   Skeleton,
   Textarea,
 } from '@proj-airi/ui'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -282,24 +282,20 @@ function voiceAnalyticsPayload(
 /**
  * Adds server-side TTS analytics metadata to official preview requests.
  */
-function withManualPreviewAnalytics<TProviderConfig extends Record<string, unknown> | undefined>(
-  providerConfig: TProviderConfig,
+function withManualPreviewAnalytics(
+  providerConfig: Record<string, unknown> | undefined,
   providerId: string,
   voiceType: VoiceType,
-): TProviderConfig | Record<string, unknown> {
+): Record<string, unknown> {
   if (providerId !== OFFICIAL_SPEECH_PROVIDER_ID && providerId !== OFFICIAL_SPEECH_STREAMING_PROVIDER_ID)
-    return providerConfig
+    return providerConfig ?? {}
 
-  const baseConfig: Record<string, unknown> = providerConfig ?? {}
   return {
-    ...baseConfig,
-    extraBody: {
-      ...(baseConfig.extraBody as Record<string, unknown> | undefined),
-      airi_analytics: {
-        trigger: 'manual',
-        source: 'manual_preview',
-        voice_type: voiceType,
-      },
+    ...providerConfig,
+    airi_analytics: {
+      source: 'manual_preview',
+      trigger: 'manual',
+      voice_type: voiceType,
     },
   }
 }
@@ -407,7 +403,7 @@ async function generateTestSpeech() {
   if (useSSML.value && !ssmlText.value.trim())
     return
 
-  const provider = await providersStore.getProviderInstance<SpeechProviderWithExtraOptions<string, Record<string, unknown>>>(activeSpeechProvider.value)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(activeSpeechProvider.value)
   if (signal.aborted)
     return
   if (!provider) {
@@ -479,20 +475,19 @@ async function generateTestSpeech() {
           supportsSSML: speechStore.supportsSSML,
         })
 
-    const response = await generateSpeech({
-      ...provider.speech(
-        model,
-        withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
-      ),
+    const { extraOptions, providerOptions } = toSpeechRequestOptions(
+      withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
+    )
+    const blob = await generateSpeech(provider.speech(model, extraOptions), {
       input: speechRequest.input,
+      providerOptions,
+      signal,
       voice: voice.id,
-      abortSignal: signal,
     })
 
     signal.throwIfAborted()
 
-    // Convert the response to a blob and create an object URL
-    audioUrl.value = URL.createObjectURL(new Blob([response]))
+    audioUrl.value = URL.createObjectURL(blob)
     const previewDurationMs = Math.round(performance.now() - previewStartedAt)
 
     // Play the audio

@@ -143,6 +143,9 @@ function mountClientStorage(target: Storage, resolveProfileId: () => string): St
   // Profile-scoped structured data in `profile-<id>`.
   target.mount('local', createClientDbDriver({ table: profileTable('sync_meta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'local:' }, 'sync_meta'))
   target.mount('outbox', createClientDbDriver({ table: profileTable('sync_meta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'outbox:' }, 'sync_meta'))
+  // The account cursor of the change feed and the hash of each synced chat. The cursor belongs to the account
+  // that the profile binds, so it lives in the profile with the chats it describes.
+  target.mount('account-sync', createClientDbDriver({ table: profileTable('sync_meta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'account-sync:' }, 'sync_meta'))
   target.mount('memory', createClientDbDriver({ table: profileTable('memories'), memoryScope: profileScope, keyField: 'id' }, 'memories'))
   target.mount('recipes', createClientDbDriver({ table: profileTable('recipes'), memoryScope: profileScope, keyField: 'id' }, 'recipes'))
   target.mount('recipe-storage', createClientDbDriver({ table: profileTable('recipe_state'), memoryScope: profileScope, keyField: 'key' }, 'recipe_state'))

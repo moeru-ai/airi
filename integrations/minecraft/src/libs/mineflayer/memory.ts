@@ -1,4 +1,4 @@
-import type { Message } from '@xsai/shared-chat'
+import type { Message } from '@xsai/text'
 
 import type { Action } from './action'
 

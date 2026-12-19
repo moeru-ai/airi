@@ -1,6 +1,4 @@
-import type { ToolMessage } from '@xsai/shared-chat'
-
-import type { ChatStreamEventContext, StreamingAssistantMessage } from '../types/chat'
+import type { ChatStreamEventContext, StreamingAssistantMessage, ToolMessage } from '../types/chat'
 
 /**
  * Routing labels of one stored tool call that a user asked to run again.

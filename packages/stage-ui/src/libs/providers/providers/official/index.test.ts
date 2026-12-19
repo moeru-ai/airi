@@ -1,23 +1,23 @@
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { SpeechProvider, TranscriptionProvider } from '@proj-airi/provider-inference'
+import type { TranscriptionModel } from '@xsai/audio'
 
 import { isGenerationProvider } from '@proj-airi/provider-inference'
+import { generateSpeech } from '@xsai/audio'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID, providerOfficialChat, providerOfficialSpeech, providerOfficialSpeechStreaming, providerOfficialTranscription } from './index'
 
-interface OfficialSpeechOptions {
-  speed?: number
-  extraBody?: {
-    airi_analytics?: {
-      source: string
-      voice_type: string
-    }
-    voice_pack?: {
-      pitch?: number
-    }
-  }
+vi.mock('../../../../stores/chat/session-store', () => ({
+  useChatSessionStore: () => ({ activeSessionId: 'test-session' }),
+}))
+
+function stubSpeechFetch(bodies: unknown[]) {
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)))
+    return new Response(new ArrayBuffer(2), { headers: { 'Content-Type': 'audio/mpeg' } })
+  }))
 }
 
 describe('official chat provider', () => {
@@ -64,56 +64,74 @@ describe('official chat provider', () => {
 })
 
 describe('official speech provider', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   /**
    * @example
-   * provider.speech('microsoft/v1', { speed: 1.2 })
+   * generateSpeech(provider.speech('microsoft/v1', { voice_pack: { pitch: 20 } }), { input: 'Hello', voice: 'voice-1', providerOptions: { speech: { speed: 1.2 } } })
    */
-  it('keeps speech extra options on the generated request config', async () => {
-    const provider = await providerOfficialSpeech.createProvider({}) as SpeechProviderWithExtraOptions<string, OfficialSpeechOptions>
+  it('keeps speech extra options on the generated request', async () => {
+    const bodies: unknown[] = []
+    stubSpeechFetch(bodies)
+    const provider = await providerOfficialSpeech.createProvider({}) as SpeechProvider
 
-    const request = provider.speech('microsoft/v1', {
-      speed: 1.2,
-      extraBody: {
-        voice_pack: {
-          pitch: 20,
-        },
+    await generateSpeech(provider.speech('microsoft/v1', {
+      voice_pack: {
+        pitch: 20,
       },
+    }), {
+      input: 'Hello',
+      providerOptions: { speech: { speed: 1.2 } },
+      voice: 'voice-1',
     })
 
-    expect(request.model).toBe('microsoft/v1')
-    expect(request.speed).toBe(1.2)
-    expect(request.extraBody).toEqual({
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({
+      input: 'Hello',
+      model: 'microsoft/v1',
+      speed: 1.2,
+      voice: 'voice-1',
       voice_pack: {
         pitch: 20,
       },
     })
-    expect(request.fetch).toBeTypeOf('function')
   })
 
   /**
    * @example
    * provider.speech('volcengine/seed-tts-2.0', { extraBody: { airi_analytics: { source: 'manual_preview', voice_type: 'official_selected' } } })
    */
-  it('keeps streaming speech preview analytics on the generated request config', async () => {
-    const provider = await providerOfficialSpeechStreaming.createProvider({}) as SpeechProviderWithExtraOptions<string, OfficialSpeechOptions>
+  it('keeps streaming speech preview analytics on the generated request', async () => {
+    const bodies: unknown[] = []
+    stubSpeechFetch(bodies)
+    const provider = await providerOfficialSpeechStreaming.createProvider({}) as SpeechProvider
 
-    const request = provider.speech('volcengine/seed-tts-2.0', {
+    await generateSpeech(provider.speech('volcengine/seed-tts-2.0', {
       extraBody: {
         airi_analytics: {
           source: 'manual_preview',
           voice_type: 'official_selected',
         },
       },
+    }), {
+      input: 'Hello',
+      voice: 'voice-1',
     })
 
-    expect(request.model).toBe('volcengine/seed-tts-2.0')
-    expect(request.extraBody).toEqual({
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({
       airi_analytics: {
         source: 'manual_preview',
         voice_type: 'official_selected',
       },
+      model: 'volcengine/seed-tts-2.0',
     })
-    expect(request.fetch).toBeTypeOf('function')
   })
 })
 
@@ -132,17 +150,12 @@ describe('official transcription provider', () => {
    * provider.transcription('auto')
    */
   it('sends the model alias in the query of the streaming transcription request', async () => {
-    const provider = await providerOfficialTranscription.createProvider({}) as {
-      transcription: (model: string) => {
-        baseURL: URL
-        fetch?: typeof fetch
-        model: string
-      }
-    }
+    const provider = await providerOfficialTranscription.createProvider({}) as TranscriptionProvider
 
-    const request = provider.transcription('auto')
+    const request = provider.transcription('auto') as TranscriptionModel & { baseURL: URL, fetch: typeof fetch, model: string }
 
     expect(OFFICIAL_TRANSCRIPTION_PROVIDER_ID).toBe('official-provider-transcription')
+    expect(typeof request).toBe('function')
     expect(request.model).toBe('auto')
     expect(request.baseURL.pathname).toBe('/api/v1/audio/transcriptions/stream')
     expect(request.baseURL.searchParams.get('model')).toBe('auto')

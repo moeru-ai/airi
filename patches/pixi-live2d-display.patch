@@ -11,10 +11,24 @@ diff --git a/cubism/.vscode/tasks.json b/cubism/.vscode/tasks.json
 deleted file mode 100644
 index 7cd3fffed85da69d5af154f63480bce8766a038f..0000000000000000000000000000000000000000
 diff --git a/dist/cubism2.es.js b/dist/cubism2.es.js
-index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61745102f7 100644
+index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..fded49c8eac05c68be5340cb4cd325145a2ea3f8 100644
 --- a/dist/cubism2.es.js
 +++ b/dist/cubism2.es.js
-@@ -1373,7 +1373,7 @@ const _FileLoader = class {
+@@ -577,6 +577,13 @@ class MotionManager extends EventEmitter {
+           yield readyToPlay;
+         }
+       }
++      if (this.destroyed) {
++        if (audio) {
++          SoundManager.dispose(audio);
++          this.currentAudio = void 0;
++        }
++        return false;
++      }
+       if (!this.state.start(motion, group, index, priority)) {
+         if (audio) {
+           SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -23,7 +37,7 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -1411,7 +1411,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -1411,7 +1418,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -32,7 +46,7 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -1458,7 +1458,7 @@ const _ZipLoader = class {
+@@ -1458,7 +1465,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -42,10 +56,24 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
          throw new Error("Settings file not found");
        }
 diff --git a/dist/cubism2.js b/dist/cubism2.js
-index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7bcfe145c 100644
+index c3db490f8dbfdd63ad40648fe0e0325604f22e95..9b4e14f38eaa8026df710b751764725c417972ea 100644
 --- a/dist/cubism2.js
 +++ b/dist/cubism2.js
-@@ -1373,7 +1373,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -577,6 +577,13 @@ var __async = (__this, __arguments, generator) => {
+             yield readyToPlay;
+           }
+         }
++        if (this.destroyed) {
++          if (audio) {
++            SoundManager.dispose(audio);
++            this.currentAudio = void 0;
++          }
++          return false;
++        }
+         if (!this.state.start(motion, group, index, priority)) {
+           if (audio) {
+             SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ var __async = (__this, __arguments, generator) => {
      }
      static createSettings(files) {
        return __async(this, null, function* () {
@@ -54,7 +82,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
          if (!settingsFile) {
            throw new TypeError("Settings file not found");
          }
-@@ -1411,7 +1411,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1411,7 +1418,7 @@ var __async = (__this, __arguments, generator) => {
        } else if (!settings._objectURL) {
          throw new Error('"_objectURL" must be specified in ModelSettings');
        }
@@ -63,7 +91,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
        yield _FileLoader.upload(files, settings);
        settings.resolveURL = function(url) {
          return _FileLoader.resolveURL(this._objectURL, url);
-@@ -1458,7 +1458,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1458,7 +1465,7 @@ var __async = (__this, __arguments, generator) => {
      static createSettings(reader) {
        return __async(this, null, function* () {
          const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -73,7 +101,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
            throw new Error("Settings file not found");
          }
 diff --git a/dist/cubism4.es.js b/dist/cubism4.es.js
-index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d692397282 100644
+index f21619f5794c00542bb2a9df340e50d4453a0367..9a066d85f3ba17c359467d43105ec191a8d4ebc5 100644
 --- a/dist/cubism4.es.js
 +++ b/dist/cubism4.es.js
 @@ -3186,7 +3186,7 @@ class CubismShader_WebGL {
@@ -248,7 +276,21 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d6
      this.gl.useProgram(null);
      this.setClippingContextBufferForDraw(null);
      this.setClippingContextBufferForMask(null);
-@@ -5012,7 +5091,7 @@ const _FileLoader = class {
+@@ -4216,6 +4295,13 @@ class MotionManager extends EventEmitter {
+           yield readyToPlay;
+         }
+       }
++      if (this.destroyed) {
++        if (audio) {
++          SoundManager.dispose(audio);
++          this.currentAudio = void 0;
++        }
++        return false;
++      }
+       if (!this.state.start(motion, group, index, priority)) {
+         if (audio) {
+           SoundManager.dispose(audio);
+@@ -5012,7 +5098,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -257,7 +299,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d6
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -5050,7 +5129,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -5050,7 +5136,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -266,7 +308,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d6
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -5097,7 +5176,7 @@ const _ZipLoader = class {
+@@ -5097,7 +5183,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -275,7 +317,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d6
        if (!settingsFilePath) {
          throw new Error("Settings file not found");
        }
-@@ -5365,8 +5444,9 @@ class Cubism4InternalModel extends InternalModel {
+@@ -5365,8 +5451,9 @@ class Cubism4InternalModel extends InternalModel {
    }
    setupLayout() {
      super.setupLayout();
@@ -287,7 +329,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d6
    }
    updateWebGLContext(gl, glContextID) {
      this.renderer.firstDraw = true;
-@@ -5405,8 +5485,8 @@ class Cubism4InternalModel extends InternalModel {
+@@ -5405,8 +5492,8 @@ class Cubism4InternalModel extends InternalModel {
      }
      const arr = this.coreModel.getDrawableVertices(drawIndex).slice();
      for (let i = 0; i < arr.length; i += 2) {
@@ -299,10 +341,24 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..504028a776b11bcd172906bb0ad011d6
      return arr;
    }
 diff --git a/dist/cubism4.js b/dist/cubism4.js
-index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312acf90d17 100644
+index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..774e64804f624a7c63f23ff0f498879885254cb9 100644
 --- a/dist/cubism4.js
 +++ b/dist/cubism4.js
-@@ -5012,7 +5012,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -4216,6 +4216,13 @@ var __async = (__this, __arguments, generator) => {
+             yield readyToPlay;
+           }
+         }
++        if (this.destroyed) {
++          if (audio) {
++            SoundManager.dispose(audio);
++            this.currentAudio = void 0;
++          }
++          return false;
++        }
+         if (!this.state.start(motion, group, index, priority)) {
+           if (audio) {
+             SoundManager.dispose(audio);
+@@ -5012,7 +5019,7 @@ var __async = (__this, __arguments, generator) => {
      }
      static createSettings(files) {
        return __async(this, null, function* () {
@@ -311,7 +367,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312
          if (!settingsFile) {
            throw new TypeError("Settings file not found");
          }
-@@ -5050,7 +5050,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -5050,7 +5057,7 @@ var __async = (__this, __arguments, generator) => {
        } else if (!settings._objectURL) {
          throw new Error('"_objectURL" must be specified in ModelSettings');
        }
@@ -320,7 +376,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312
        yield _FileLoader.upload(files, settings);
        settings.resolveURL = function(url) {
          return _FileLoader.resolveURL(this._objectURL, url);
-@@ -5097,7 +5097,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -5097,7 +5104,7 @@ var __async = (__this, __arguments, generator) => {
      static createSettings(reader) {
        return __async(this, null, function* () {
          const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -329,7 +385,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312
          if (!settingsFilePath) {
            throw new Error("Settings file not found");
          }
-@@ -5365,8 +5365,9 @@ var __async = (__this, __arguments, generator) => {
+@@ -5365,8 +5372,9 @@ var __async = (__this, __arguments, generator) => {
      }
      setupLayout() {
        super.setupLayout();
@@ -341,7 +397,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312
      }
      updateWebGLContext(gl, glContextID) {
        this.renderer.firstDraw = true;
-@@ -5405,8 +5406,8 @@ var __async = (__this, __arguments, generator) => {
+@@ -5405,8 +5413,8 @@ var __async = (__this, __arguments, generator) => {
        }
        const arr = this.coreModel.getDrawableVertices(drawIndex).slice();
        for (let i = 0; i < arr.length; i += 2) {
@@ -353,10 +409,24 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312
        return arr;
      }
 diff --git a/dist/index.es.js b/dist/index.es.js
-index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd291fc551 100644
+index f969d304f346c4e420b6798dbd4dec81b902a5e4..2fdf78c92ac7dbf3353a49812fb5f1c100e26167 100644
 --- a/dist/index.es.js
 +++ b/dist/index.es.js
-@@ -1373,7 +1373,7 @@ const _FileLoader = class {
+@@ -577,6 +577,13 @@ class MotionManager extends EventEmitter {
+           yield readyToPlay;
+         }
+       }
++      if (this.destroyed) {
++        if (audio) {
++          SoundManager.dispose(audio);
++          this.currentAudio = void 0;
++        }
++        return false;
++      }
+       if (!this.state.start(motion, group, index, priority)) {
+         if (audio) {
+           SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -365,7 +435,7 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -1411,7 +1411,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -1411,7 +1418,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -374,7 +444,7 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -1458,7 +1458,7 @@ const _ZipLoader = class {
+@@ -1458,7 +1465,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -384,10 +454,24 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
          throw new Error("Settings file not found");
        }
 diff --git a/dist/index.js b/dist/index.js
-index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4aa16696a 100644
+index bc3d800c45889979190175cc88cdd8251feb9b5e..d7d80c0238c2bcfc270710e27bc186169a50ee16 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1373,7 +1373,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -577,6 +577,13 @@ var __async = (__this, __arguments, generator) => {
+             yield readyToPlay;
+           }
+         }
++        if (this.destroyed) {
++          if (audio) {
++            SoundManager.dispose(audio);
++            this.currentAudio = void 0;
++          }
++          return false;
++        }
+         if (!this.state.start(motion, group, index, priority)) {
+           if (audio) {
+             SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ var __async = (__this, __arguments, generator) => {
      }
      static createSettings(files) {
        return __async(this, null, function* () {
@@ -396,7 +480,7 @@ index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4
          if (!settingsFile) {
            throw new TypeError("Settings file not found");
          }
-@@ -1411,7 +1411,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1411,7 +1418,7 @@ var __async = (__this, __arguments, generator) => {
        } else if (!settings._objectURL) {
          throw new Error('"_objectURL" must be specified in ModelSettings');
        }
@@ -405,7 +489,7 @@ index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4
        yield _FileLoader.upload(files, settings);
        settings.resolveURL = function(url) {
          return _FileLoader.resolveURL(this._objectURL, url);
-@@ -1458,7 +1458,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1458,7 +1465,7 @@ var __async = (__this, __arguments, generator) => {
      static createSettings(reader) {
        return __async(this, null, function* () {
          const filePaths = yield _ZipLoader.getFilePaths(reader);

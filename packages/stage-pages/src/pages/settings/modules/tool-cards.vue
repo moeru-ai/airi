@@ -101,7 +101,7 @@ const filterMask = computed(() => {
 function iconOf(tool: string) {
   if (tool.includes('::'))
     return TOOL_ICONS.mcp
-  return toolIconOf(tool, llmTools.tools.findLast(entry => entry.function.name === tool)?.icon)
+  return toolIconOf(tool, llmTools.tools.findLast(entry => entry.name === tool)?.icon)
 }
 
 /** The top-level fields of an object, or the kind of any other value. */

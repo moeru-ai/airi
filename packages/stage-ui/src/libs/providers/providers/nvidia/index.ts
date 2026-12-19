@@ -1,7 +1,7 @@
 import type { ChatRequestOptions } from '../../types'
 
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../types'
@@ -44,16 +44,26 @@ export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
+    const baseURL = config.baseUrl ?? 'https://integrate.api.nvidia.com/v1/'
+    const baseProvider = createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL,
+    })
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      if (!options?.reasoning)
+        return baseProvider.generation(model, options)
 
-        return { ...request, chatTemplateKwargs: { enable_thinking: options.reasoning === 'enabled' } }
-      },
+      return createOpenAICompatibleProvider({
+        apiKey: config.apiKey,
+        baseURL,
+        extraBody: { chat_template_kwargs: { enable_thinking: options.reasoning === 'enabled' } },
+      }).generation(model, options)
+    }
+
+    return {
+      ...baseProvider,
+      chat: generation,
+      generation,
     }
   },
 

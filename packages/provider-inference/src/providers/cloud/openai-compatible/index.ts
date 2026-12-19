@@ -1,11 +1,9 @@
-import type { GenerationRequest } from '../../../types'
-
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { compatibleProtocols, generationProtocolOptions } from '../../../generation'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const configSchema = z.object({
@@ -52,19 +50,11 @@ export const providerOpenAICompatible = defineProvider<Config, 'openai-compatibl
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey ?? '', config.baseUrl)
-    return {
-      model: provider.model,
-      generation(model: string): GenerationRequest {
-        const request = provider.chat(model)
-        switch (config.api ?? compatibleProtocols.defaultProtocol) {
-          case 'responses':
-            return { protocol: 'responses', config: request, webSearch: false }
-          case 'chat-completions':
-            return { protocol: 'chat-completions', config: request }
-        }
-      },
-    }
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey ?? '',
+      baseURL: config.baseUrl ?? 'https://api.openai.com/v1',
+      protocol: config.api ?? compatibleProtocols.defaultProtocol,
+    })
   },
 
   validationRequiredWhen(config) {

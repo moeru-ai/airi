@@ -5,8 +5,7 @@ import type { OpenAISpeechModelRuntimeConfig, TranscriptionRequestOptions } from
 
 import { Buffer } from 'node:buffer'
 
-import { generateSpeech } from '@xsai/generate-speech'
-import { generateTranscription } from '@xsai/generate-transcription'
+import { speech as createSpeechModel, generateSpeech, generateTranscription, transcriptionsNonStreaming } from '@xsai/audio'
 
 import { voiceLanguage } from '../../cases/formula-speech/languages'
 import { cacheKey } from '../../shared/cache-key'
@@ -46,17 +45,18 @@ export async function synthesize(speech: OpenAISpeechModelRuntimeConfig, text: s
   if (await file.exists())
     return { path: file.path, bytes: await file.readBuffer(), cached: true }
 
-  const audio = await generateSpeech({
-    abortSignal: signal,
+  const audio = await generateSpeech(createSpeechModel({
     apiKey: speech.apiKey,
     baseURL: speech.baseURL,
-    input: text,
     model: speech.model,
-    responseFormat: 'mp3',
-    voice,
     ...(tag ? { extraBody: { language: tag } } : {}),
+  }), {
+    input: text,
+    providerOptions: { speech: { outputFormat: 'mp3' } },
+    signal,
+    voice,
   })
-  const bytes = Buffer.from(audio)
+  const bytes = Buffer.from(await audio.arrayBuffer())
   await file.writeBuffer(bytes)
   return { path: file.path, bytes, cached: false }
 }
@@ -71,14 +71,18 @@ export async function transcribe(transcription: TranscriptionRequestOptions, mod
   if (await file.exists())
     return { text: (await file.readJson<{ text: string }>()).text, cached: true }
 
-  const { text } = await generateTranscription({
-    ...transcription,
-    abortSignal: signal,
-    file: new Blob([new Uint8Array(clip.bytes)], { type: 'audio/mpeg' }),
+  const { text } = await generateTranscription(transcriptionsNonStreaming({
+    apiKey: transcription.apiKey,
+    baseURL: transcription.baseURL,
+    fetch: transcription.fetch,
+    model: transcription.model,
+  }), {
+    audio: new Blob([new Uint8Array(clip.bytes)], { type: 'audio/mpeg' }),
     fileName: 'speech.mp3',
     language,
     // A transcript of the same clip must not change between runs.
-    temperature: '0',
+    providerOptions: { transcriptions: { temperature: 0 } },
+    signal,
   })
   const transcript = text.replace(/\s*\n\s*/g, ' ').trim()
   await file.writeJson({ text: transcript })

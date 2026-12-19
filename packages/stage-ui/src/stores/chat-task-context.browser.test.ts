@@ -3,6 +3,8 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 import en from '@proj-airi/i18n/locales/en'
 
 import { seedCachedCharacters, seedDeviceSetting, seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { chat as chatModel } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -66,21 +68,21 @@ function fixtureToolCall(id: string) {
 function responsesFixture(route: string, respond: (step: number) => { text?: string, output: object[] }) {
   const requests: FixtureResponseRequest[] = []
   const endpoint = `https://${route}.compact-fixture.invalid/v1/` as const
-  const provider: GenerationProvider = { generation: model => ({ protocol: 'responses', webSearch: false, config: {
+  const provider: GenerationProvider = { generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: endpoint }, model: responses({
     model,
     baseURL: endpoint,
-    fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(url)).toBe(`${endpoint}responses`)
-      requests.push(JSON.parse(String(init?.body)))
+    fetch: async (request: Request) => {
+      expect(request.url).toBe(`${endpoint}responses`)
+      requests.push(JSON.parse(await request.text()))
       const { text, output } = respond(requests.length)
       const events = [
-        ...(text ? [{ type: 'response.output_text.delta', delta: text }] : []),
-        ...output.map(item => ({ type: 'response.output_item.done', item })),
-        { type: 'response.completed', response: { output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } },
+        ...(text ? [{ type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: text }] : []),
+        ...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+        { type: 'response.completed', response: { status: 'completed', output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } },
       ]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
     },
-  } }) }
+  }) }) }
   return { provider, requests }
 }
 
@@ -116,18 +118,18 @@ async function mountChat(options: { sessionId?: string, inheritModel?: boolean, 
   const sessions = useChatSessionStore(pinia)
   const consciousness = useConsciousnessStore(pinia)
   const requests: FixtureRequest[] = []
-  const provider: GenerationProvider = { generation: model => ({ protocol: 'chat-completions', config: {
+  const provider: GenerationProvider = { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://compact-fixture.invalid/v1/' }, model: chatModel({
     model,
     baseURL: 'https://compact-fixture.invalid/v1/',
-    fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as FixtureRequest
+    fetch: async (request: Request) => {
+      const body = JSON.parse(await request.text()) as FixtureRequest
       requests.push(body)
-      const chunk = options.respond ? await options.respond(body, init?.signal) : fixtureCompletion('fixture complete')
+      const chunk = options.respond ? await options.respond(body, request.signal) : fixtureCompletion('fixture complete')
       if (chunk instanceof Response)
         return chunk
       return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     },
-  } }) }
+  }) }) }
   consciousness.activeProvider = 'openai'
   consciousness.activeModel = 'fixture-model'
   vi.spyOn(consciousness, 'getModelsForProvider').mockResolvedValue([])
@@ -156,9 +158,10 @@ function registerNoteReader(pinia: ReturnType<typeof createPinia>, read: () => P
   const execute = vi.fn(read)
   useLlmToolsStore(pinia).addTools({
     id: 'fixture-read-note',
-    type: 'function',
+    name: 'fixture_read_note',
+    description: 'Reads a synthetic note.',
+    inputSchema: { schema: { type: 'object', properties: {} } },
     requiresExplicitSelection: true,
-    function: { name: 'fixture_read_note', description: 'Reads a synthetic note.', parameters: { type: 'object', properties: {} } },
     execute,
   })
   return execute
@@ -916,7 +919,7 @@ it('rejects a non-local image and unsupported provider-managed search before sen
     throw new Error('Unsupported fixture request was sent')
   })
   providerSpy.mockResolvedValue({
-    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://compact-fixture.invalid/v1/', fetch: responsesFetch } }),
+    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://compact-fixture.invalid/v1/' }, model: responses({ model, baseURL: 'https://compact-fixture.invalid/v1/', fetch: responsesFetch }) }),
   })
   await expect(chat.send({ sessionId, text: 'fixture-provider-managed-search-2b82' })).rejects.toThrow(/provider|search|response|tool/i)
   expect(responsesFetch).not.toHaveBeenCalled()

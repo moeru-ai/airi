@@ -19,6 +19,7 @@ import { createChatOrchestratorRuntime } from '@proj-airi/core-agent'
 import { useLLM } from '@proj-airi/stage-ui/stores/ai/chat-llm/llm'
 import { resolveLlmTools } from '@proj-airi/stage-ui/stores/ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
+import { chat } from '@xsai/text-chat'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -55,8 +56,8 @@ function execution(result: Promise<CliResult> | CliResult): CliExecution {
 /** Deterministic SSE provider at the network boundary. Chat, tool resolution and IPC remain production code. */
 function providerFor(calls: Array<{ name: string, input: unknown }>) {
   const requests: unknown[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    requests.push(JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body)))
     const index = requests.length - 1
     const call = calls[index]
     const delta = call
@@ -66,7 +67,7 @@ function providerFor(calls: Array<{ name: string, input: unknown }>) {
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
   }
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/v1/', fetch } }),
+    generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } }),
   }
   return { provider, requests, fetch }
 }
@@ -120,7 +121,7 @@ describe('chat to computer use integration with simulated network and OS boundar
     const tools = await computerUseTools({ context: renderer.context })
     useLlmToolsStore(pinia).addTools(...tools.map(tool => ({
       ...tool,
-      id: `tamagotchi:${tool.function.name}`,
+      id: `tamagotchi:${tool.name}`,
       defaultActive: false,
       requiresExplicitSelection: true,
     })))
@@ -226,20 +227,20 @@ describe('chat to computer use integration with simulated network and OS boundar
     const resume = Promise.withResolvers<void>()
     const model = providerFor([{ name: COMPUTER_USE_TOOL_NAME, input: { argv: ['invoke', 'window.list', '--help'] } }])
     const fetch = model.fetch
-    const pausedFetch: typeof globalThis.fetch = async (url, init) => {
+    const pausedFetch: typeof globalThis.fetch = async (input, init) => {
       if (model.requests.length > 0) {
         waiting.resolve()
         await resume.promise
       }
-      return fetch(url, init)
+      return fetch(input, init)
     }
     const provider: GenerationProvider = {
       generation: modelId => ({
         protocol: 'chat-completions',
+        model: chat({ model: modelId, baseURL: 'https://example.com/v1/', fetch: pausedFetch }),
         config: {
           model: modelId,
           baseURL: 'https://example.com/v1/',
-          fetch: pausedFetch,
         },
       }),
     }
@@ -270,12 +271,12 @@ describe('chat to computer use integration with simulated network and OS boundar
   it('ignores an approval ID injected into model arguments', async () => {
     const action = approved()
     const [tool] = await computerUseTools({ context: renderer.context })
-    const options = { messages: [], toolCallId: 'call-a', attribution: origin() }
+    const options = { callId: 'call-a', attribution: origin() }
     await expect(tool!.execute({ argv: action.argv, actionId: action.id }, options)).rejects.toThrow(/actionId missing/)
     expect(host.actionManager.get(action.id)?.status).toBe('approved')
     expect(external.execute).not.toHaveBeenCalled()
-    expect(tool!.function.parameters).toMatchObject({ properties: { argv: expect.anything() } })
-    expect(tool!.function.parameters.properties).not.toHaveProperty('actionId')
+    expect(tool!.inputSchema.schema).toMatchObject({ properties: { argv: expect.anything() } })
+    expect(tool!.inputSchema.schema.properties).not.toHaveProperty('actionId')
   })
 
   it('cancels a queued approval without cancelling another turn or window', async () => {
@@ -693,8 +694,8 @@ describe('chat to computer use integration with simulated network and OS boundar
       activeTools: useLlmToolsStore(pinia).getToolsByNames(COMPUTER_USE_TOOL_NAME),
       attribution: { sessionId: 'session-a', turnId: 'turn-a' },
     })
-    const tool = tools.find(tool => tool.function.name === COMPUTER_USE_TOOL_NAME)!
-    await tool.execute({ argv: ['invoke', 'window.list', '--help'] }, { messages: [], toolCallId: 'call-a', abortSignal: controller.signal })
+    const tool = tools.find(tool => tool.name === COMPUTER_USE_TOOL_NAME)!
+    await tool.execute({ argv: ['invoke', 'window.list', '--help'] }, { callId: 'call-a', signal: controller.signal })
     const action = approved()
     const otherTurn = approved(origin('turn-b'))
     controller.abort()
@@ -707,7 +708,7 @@ describe('chat to computer use integration with simulated network and OS boundar
     const [tool] = await computerUseTools({ context: renderer.context })
     const controller = new AbortController()
     controller.abort(new Error('Request cancelled'))
-    const options = { messages: [], toolCallId: 'call-a', abortSignal: controller.signal, attribution: origin(), actionId: action.id }
+    const options = { callId: 'call-a', signal: controller.signal, attribution: origin(), actionId: action.id }
     await expect(tool!.execute({ argv: action.argv }, options)).rejects.toThrow('Request cancelled')
     expect(host.actionManager.get(action.id)?.status).toBe('cancelled')
     expect(external.execute).not.toHaveBeenCalled()

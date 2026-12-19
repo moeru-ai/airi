@@ -22,7 +22,7 @@ function stubTavily(payload: unknown, ok = true, status = 200) {
   return fetchMock
 }
 
-const ctx = { messages: [], toolCallId: 'test' }
+const ctx = { callId: 'test' }
 
 function bodyOfCall(fetchMock: ReturnType<typeof vi.fn>, index = 0): Record<string, unknown> {
   const init = fetchMock.mock.calls[index]?.[1] as RequestInit
@@ -136,7 +136,7 @@ describe('createWebSearchTools', () => {
     expect(body.exclude_domains).toBeUndefined()
   })
 
-  // Keep the runtime range check because rawTool does not validate tool input.
+  // Keep the runtime range check because the JSON schema does not validate tool input at runtime.
   it('clamps out-of-range max_results at runtime', async () => {
     const fetchMock = stubTavily({ results: [] })
 
@@ -204,7 +204,7 @@ describe('createWebSearchTools', () => {
 
   it('emits a provider-neutral schema with every field required', async () => {
     const [tool] = await createWebSearchTools({ provider: 'tavily', apiKey: 'key' })
-    const parameters = (tool as { function?: { parameters?: ToolParametersSchema } }).function?.parameters
+    const parameters = tool.inputSchema.schema as ToolParametersSchema
 
     expect(parameters?.required).toEqual(expect.arrayContaining(['query', 'max_results', 'time_range', 'include_domains', 'exclude_domains']))
     expect(parameters?.properties?.max_results?.type).toBeUndefined()

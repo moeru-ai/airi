@@ -38,7 +38,7 @@ const later = recipe({
 async function judge(input: Record<string, unknown>) {
   const start = vi.fn(async () => ({ status: 'started' as const }))
   const [tool] = await createJudgeRecipeTool({ decisions: [annoyed, mood, later], recipes: [remind, research, mood, annoyed, later], start })
-  const result = JSON.parse(String(await tool!.execute(input, { messages: [], toolCallId: 'call' })))
+  const result = JSON.parse(String(await tool!.execute(input, { callId: 'call' })))
   return { result, start }
 }
 

@@ -90,34 +90,26 @@ export const providerKokoroLocal = defineProvider({
   },
   createProvider(config) {
     return {
-      speech: () => ({
-        baseURL: 'http://kokoro-local/v1/',
-        model: 'kokoro-82m',
-        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-          if (!init?.body || typeof init.body !== 'string')
-            throw new Error('Invalid request body')
+      speech: () => async (options) => {
+        if (!options.voice)
+          throw new Error('Voice parameter is required')
 
-          const body = JSON.parse(init.body) as { input?: string, voice?: string }
-          if (!body.voice)
-            throw new Error('Voice parameter is required')
-
-          try {
-            const adapter = await getKokoroAdapter()
-            await ensureModelLoaded(adapter, config.model)
-            if (!(body.voice in adapter.getVoices()))
-              throw new Error(`Unknown Kokoro voice: ${body.voice}`)
-            const buffer = await adapter.generate(body.input ?? '', body.voice as VoiceKey)
-            return new Response(buffer, {
-              status: 200,
-              headers: { 'Content-Type': 'audio/wav' },
-            })
-          }
-          catch (error) {
-            console.error('Kokoro TTS generation failed:', error)
-            throw error
-          }
-        },
-      }),
+        try {
+          const adapter = await getKokoroAdapter()
+          await ensureModelLoaded(adapter, config.model)
+          if (!(options.voice in adapter.getVoices()))
+            throw new Error(`Unknown Kokoro voice: ${options.voice}`)
+          const buffer = await adapter.generate(options.input ?? '', options.voice as VoiceKey)
+          return new Response(buffer, {
+            status: 200,
+            headers: { 'Content-Type': 'audio/wav' },
+          })
+        }
+        catch (error) {
+          console.error('Kokoro TTS generation failed:', error)
+          throw error
+        }
+      },
     }
   },
   validationRequiredWhen: () => false,

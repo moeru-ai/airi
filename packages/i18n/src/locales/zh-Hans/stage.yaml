@@ -49,11 +49,40 @@ mobile-tools:
   menu-unread: 菜单，{count} 条未读通知
 chat:
   card-permission:
-    model: 这张卡片想请角色出手：{purpose}
-    network: 这张卡片想联网：{purpose}
+    model: 向角色提问：{purpose}
+    network: 访问网络：{purpose}
+    timers: 设置重复定时器（{every}）：{purpose}
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+  timers:
+    title: 定时器
+    count: 共 {count} 个 | 共 {count} 个
+    empty: 暂无定时器
+    groups:
+      repeating: 重复
+      once: 单次
+    next: 下次 {when}
+    missed: 已错过 {when}
+    in: 对话「{title}」
+    stalled:
+      missed: 已错过
+      failed: 运行出错
+      character: 角色已删除
+    stop: 停止
+    remove: 移除
+    waiting: 等待允许
+    stops-with: 「停止」或「移除」会同时停止另外 {count} 个定时器
+    failed: 定时器没有启动
+    retry: 重试
+    stop-failed: 定时器已停止，但卡片出错，没有显示停止。
+    stop-not-running: 暂时无法停止，请稍后再试。
+    when:
+      yesterday: 昨天 {time}
+      today: 今天 {time}
+      tomorrow: 明天 {time}
+      in-two-days: 后天（{day}）{time}
+      day: '{day} {time}'
 
   task-contexts:
     title: 任务工作集 · 实验功能
@@ -609,6 +638,8 @@ avatar-model-missing:
   unavailable-title: 这台设备上没有这个模型
   description: 选择一个模型，让 {name} 出现在舞台上。
   select: 选择模型
+  downloading-title: '正在下载 {name} 的模型'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} 无法渲染这个模型'
   description: 模型已经选中，但舞台无法显示它。

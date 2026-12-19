@@ -1,6 +1,4 @@
-import type { UserMessage } from '@xsai/shared-chat'
-
-import type { ContextMessage } from '../types/chat'
+import type { ContextMessage, UserMessage } from '../types/chat'
 
 /**
  * Active context messages grouped by core registry source key.

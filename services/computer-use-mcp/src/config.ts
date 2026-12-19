@@ -210,8 +210,6 @@ export function resolveComputerUseConfig(): ComputerUseConfig {
     executor,
     approvalMode: parseApprovalMode(env.COMPUTER_USE_APPROVAL_MODE),
     defaultCaptureAfter: parseBoolean(env.COMPUTER_USE_DEFAULT_CAPTURE_AFTER, true),
-    maxOperations: parseInteger(env.COMPUTER_USE_MAX_OPERATIONS, 80),
-    maxOperationUnits: parseInteger(env.COMPUTER_USE_MAX_OPERATION_UNITS, 160),
     maxPendingActions: parseInteger(env.COMPUTER_USE_MAX_PENDING_ACTIONS, 24),
     allowedBounds: parseBounds(env.COMPUTER_USE_ALLOWED_BOUNDS),
     allowApps: parseList(env.COMPUTER_USE_ALLOW_APPS),
