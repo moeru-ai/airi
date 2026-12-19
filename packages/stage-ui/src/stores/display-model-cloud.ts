@@ -44,6 +44,8 @@ const UploadPayloadSchema = v.object({
 
 /** A request without a response must not block all later runs. */
 const METADATA_REQUEST_TIMEOUT_MS = 10_000
+/** A preview is at most a few hundred kilobytes. One minute covers a slow mobile connection. */
+const PREVIEW_TRANSFER_TIMEOUT_MS = 60_000
 
 /** Encodes a generated preview for the account, with its checksum and its ThumbHash. */
 async function preparePreview(previewImage: string) {
@@ -369,24 +371,24 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     if (!prepared || resolveCloudOwnerId(pinia) !== record.cloudOwnerId)
       return
     try {
-      const signal = AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS)
       const requestId = previewRequestIds.get(record.id) ?? nanoid()
       previewRequestIds.set(record.id, requestId)
-      const target = await reserveDisplayModelPreview(record.id, { requestId, contentType: prepared.bytes.type, byteSize: prepared.bytes.size, sha256: prepared.sha256 }, signal)
+      const target = await reserveDisplayModelPreview(record.id, { requestId, contentType: prepared.bytes.type, byteSize: prepared.bytes.size, sha256: prepared.sha256 }, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
       // The account already has these bytes. The next directory read carries them.
       if (!target) {
         setPreviewRetry(record.id, false)
         return
       }
       try {
-        await putToTarget(prepared.bytes, target, { signal })
+        // The bytes get their own deadline, so a slow connection still finishes a small image.
+        await putToTarget(prepared.bytes, target, { signal: AbortSignal.timeout(PREVIEW_TRANSFER_TIMEOUT_MS) })
       }
       catch (error) {
         // A previous PUT can have stored the bytes. Completion checks them.
         if (!(error instanceof TransferRequestError) || error.status !== 412)
           throw error
       }
-      const updated = await completeDisplayModelPreview(record.id, target.uploadId, prepared.thumbnail, signal)
+      const updated = await completeDisplayModelPreview(record.id, target.uploadId, prepared.thumbnail, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
       previewRequestIds.delete(record.id)
       // The next run reads the mirror, so it must hold the preview before the feed delivers it.
       if (ownerId.value)
