@@ -236,6 +236,7 @@ model-select:
     remove: Remove
     sync:
       upload: Upload to cloud
+      download: Download to this device
       delete-cloud: Delete from cloud
       upload-progress: 'Uploading {percent}%'
       download-progress: 'Downloading {percent}%'

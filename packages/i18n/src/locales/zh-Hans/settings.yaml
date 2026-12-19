@@ -224,6 +224,7 @@ model-select:
     remove: 移除
     sync:
       upload: 上传到云端
+      download: 下载到这台设备
       delete-cloud: 从云端删除
       upload-progress: '上传中 {percent}%'
       download-progress: '下载中 {percent}%'

@@ -1,5 +1,5 @@
 {
-  "id": "ed3a37b4-0e38-4408-a652-5f2d12c11dc1",
+  "id": "6176635b-c752-463c-a45a-da74cc8662da",
   "prevId": "2045387e-bbdd-439b-bd33-97f94bbf9a16",
   "version": "7",
   "dialect": "postgresql",
@@ -143,13 +143,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "secret": {
-          "name": "secret",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -286,13 +279,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "secret": {
-          "name": "secret",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -428,13 +414,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "secret": {
-          "name": "secret",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "revision": {
           "name": "revision",
@@ -787,13 +766,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "secret": {
-          "name": "secret",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -989,13 +961,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "secret": {
-          "name": "secret",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "revision": {
           "name": "revision",
@@ -2087,6 +2052,30 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
+        },
+        "preview_object_key": {
+          "name": "preview_object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preview_sha256": {
+          "name": "preview_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preview_byte_size": {
+          "name": "preview_byte_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preview_thumbnail": {
+          "name": "preview_thumbnail",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "revision": {
           "name": "revision",
@@ -3818,12 +3807,6 @@
         },
         "deleted_at": {
           "name": "deleted_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "migrated_at": {
-          "name": "migrated_at",
           "type": "timestamp",
           "primaryKey": false,
           "notNull": false

@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import { AttachmentIdSchema, WireAttachmentSchema } from './chat'
+import { AttachmentIdSchema, ImageThumbnailSchema, WireAttachmentSchema } from './chat'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
 const IsoTimeSchema = v.pipe(v.string(), v.isoTimestamp())
@@ -271,6 +271,25 @@ export const SyncFileSchema = v.object({
 export type SyncFile = v.InferOutput<typeof SyncFileSchema>
 
 /**
+ * The files of a change set. A file of a kind that this release does not know stays out, so a later kind does not stop
+ * the feed of an earlier client. A file of a known kind is still checked in full.
+ */
+const SyncFilesSchema = v.pipe(
+  v.array(v.looseObject({ kind: v.string() })),
+  v.filterItems(file => v.is(AccountFileKindSchema, file.kind)),
+  v.array(SyncFileSchema),
+)
+
+/** The preview image of a display model: its checksum and size, and a ThumbHash to draw before the image loads. */
+export const DisplayModelPreviewSchema = v.object({
+  sha256: NonEmptyStringSchema,
+  byteSize: v.number(),
+  thumbnail: v.optional(ImageThumbnailSchema),
+})
+
+export type DisplayModelPreview = v.InferOutput<typeof DisplayModelPreviewSchema>
+
+/**
  * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
  * `deletedAt` and keeps its other fields.
  */
@@ -281,6 +300,9 @@ export const SyncDisplayModelSchema = v.object({
   originalFilename: v.string(),
   byteSize: v.number(),
   sha256: NonEmptyStringSchema,
+  // The preview image in object storage, or null until a device that has the model sends one. A device signs a download
+  // with `POST /api/v1/display-models/:id/preview/download`. An API from before the field sends none.
+  preview: v.nullish(DisplayModelPreviewSchema),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,
@@ -302,7 +324,7 @@ export const SyncChangeSetSchema = v.object({
   messages: v.optional(v.array(SyncMessageSchema), []),
   // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
   ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
-  files: v.optional(v.array(SyncFileSchema)),
+  files: v.optional(SyncFilesSchema),
   displayModels: v.optional(v.array(SyncDisplayModelSchema)),
 })
 

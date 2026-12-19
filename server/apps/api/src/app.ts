@@ -780,8 +780,14 @@ export async function createApp() {
   })
 
   const displayModelService = injeca.provide('services:displayModel', {
-    dependsOn: { db, objectStore },
-    build: ({ dependsOn }) => createDisplayModelService(dependsOn.db, dependsOn.objectStore, createUploadSessionService(dependsOn.objectStore)),
+    dependsOn: { db, objectStore, configKV },
+    build: ({ dependsOn }) => createDisplayModelService(
+      dependsOn.db,
+      dependsOn.objectStore,
+      createUploadSessionService(dependsOn.objectStore),
+      undefined,
+      () => dependsOn.configKV.getOrThrow('DISPLAY_MODEL_PREVIEW_MAX_BYTES'),
+    ),
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {
