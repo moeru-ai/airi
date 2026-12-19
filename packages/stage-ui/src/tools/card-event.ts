@@ -94,7 +94,7 @@ export async function createCardEventTool(options: {
         'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, and what it reports. A fetch of the event uses the call that the card makes without a press, at most once a minute.',
         'Nothing says the `line` of an answer that you send here, because your reply speaks. Say those words in your reply.',
         'An event that sends a message, opens a file, or saves a file changes nothing. `press` in the result names it, so ask the owner to press it on the card.',
-        'A card that you show in this reply takes the event when the reply ends, so the result is only `waits`. Its ask and its report then go out as they do after a press of the owner. An event that sends, opens, or saves changes nothing there, so ask the owner in this reply to press it on the card.',
+        'A card that you show in this reply takes the event when the reply ends, so the result is only `waits`. Its result comes after your reply, so say what you sent, never that it is done. Its ask and its report then go out as they do after a press of the owner. An event that sends, opens, or saves changes nothing there, so ask the owner in this reply to press it on the card.',
         `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
       ].join('\n'),
       parameters: await toJsonSchema(cardEventParameters),
