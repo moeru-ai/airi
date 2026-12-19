@@ -1,16 +1,38 @@
+import { isStageCapacitor } from '@proj-airi/stage-shared'
 import { useModelScopedSetting } from '@proj-airi/stage-shared/storage'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 export const supportedControl = ['x', 'y', 'scale'] as const
 type SupportedControl = typeof supportedControl[number]
 interface ControlConfig { min: number, max: number, step: number, default: number, buttonText: string }
 
+interface ModelPosition {
+  x: number
+  y: number
+  /** The offset starts at the raised anchor on portrait phones. */
+  portraitAnchor?: boolean
+}
+
 /** show or hide the control element(slider) on stage */
 const viewControlsEnabled = ref(false)
-/** what value to control for the control element */
 const viewControlMode = ref<SupportedControl>('scale')
-/** model position relative to the center of the screen, in percentages */
-const position = useModelScopedSetting<{ x: number, y: number }>('live2d', 'live2d.position', { x: 0, y: 0 })
+
+const savedPosition = useModelScopedSetting<ModelPosition>('live2d', 'live2d.position', { x: 0, y: 0 })
+const usesPortraitAnchor = computed(() => {
+  const { x, y, portraitAnchor } = savedPosition.value
+  return portraitAnchor === true || (x === 0 && y === 0)
+})
+
+// Keep the same anchor through a drag and after the model reloads.
+const position = computed({
+  get: () => savedPosition.value,
+  set: ({ x, y }: ModelPosition) => {
+    savedPosition.value = isStageCapacitor() && usesPortraitAnchor.value && (x !== 0 || y !== 0)
+      ? { x, y, portraitAnchor: true }
+      : { x, y }
+  },
+})
+
 /** model scaling factor. `1` means no scaling. */
 const scale = useModelScopedSetting('live2d', 'live2d.scale', 1)
 
@@ -58,10 +80,10 @@ export function useL2dViewControl() {
     const clamped = value !== undefined ? clampMinMax(value, defaultControlConfig[key].min, defaultControlConfig[key].max) : undefined
     switch (key) {
       case 'x':
-        position.value.x = clamped ?? defaultControlConfig.x.default
+        position.value = { ...position.value, x: clamped ?? defaultControlConfig.x.default }
         break
       case 'y':
-        position.value.y = clamped ?? defaultControlConfig.y.default
+        position.value = { ...position.value, y: clamped ?? defaultControlConfig.y.default }
         break
       case 'scale':
         scale.value = clamped ?? defaultControlConfig.scale.default
@@ -70,7 +92,8 @@ export function useL2dViewControl() {
   }
 
   return {
-    /** model position relative to the center of the screen, in pixels */
+    usesPortraitAnchor,
+    /** Offset from the model anchor, in percent of the canvas size. */
     position,
     /** model scaling in percentages. `1` means no scaling. */
     scale,
@@ -78,7 +101,6 @@ export function useL2dViewControl() {
     set,
     /** show or hide the control element(slider) on stage */
     viewControlsEnabled,
-    /** what value to control for the control element */
     viewControlMode,
   }
 }

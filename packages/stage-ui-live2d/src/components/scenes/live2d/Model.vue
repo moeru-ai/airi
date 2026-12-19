@@ -123,7 +123,7 @@ const emits = defineEmits<{
 }>()
 
 const componentState = defineModel<'pending' | 'loading' | 'mounted'>('state', { default: 'pending' })
-const { position, scale } = useL2dViewControl()
+const { position, scale, usesPortraitAnchor } = useL2dViewControl()
 const {
   breathControl: manualBreathControl,
   control: manualMotionControl,
@@ -195,6 +195,7 @@ let resizeAnimation: ReturnType<typeof animate> | undefined
 const modelNormalizeParams = useFitModel(
   () => ({ width: props.width, height: props.height }),
   () => ({ width: initialModelWidth.value, height: initialModelHeight.value }),
+  usesPortraitAnchor,
 )
 
 watch([offset, scale, modelNormalizeParams], () => {
