@@ -4,26 +4,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { listKokoroVoices, loadKokoroModel, synthesizeKokoroSpeech } from './kokoro-runtime'
 
-const mocks = vi.hoisted(() => ({
-  adapter: {
+const mocks = vi.hoisted(() => {
+  const defaultAdapter = {
     state: 'idle' as string,
     manifest: null as { quantization: string, device: string } | null,
     loadModel: vi.fn(),
     generate: vi.fn(),
     getVoices: vi.fn(),
-  },
-  webgpu: {
-    supported: true,
-    fp16Supported: true,
-  },
-}))
+  }
+  return {
+    adapter: defaultAdapter,
+    currentAdapter: defaultAdapter,
+    webgpu: {
+      supported: true,
+      fp16Supported: true,
+    },
+  }
+})
 
 vi.mock('@proj-airi/stage-shared/webgpu', () => ({
   getCachedWebGPUCapabilities: () => mocks.webgpu,
 }))
 
 vi.mock('./adapters/kokoro', () => ({
-  getKokoroAdapter: async () => mocks.adapter,
+  getKokoroAdapter: async () => mocks.currentAdapter,
 }))
 
 function markLoaded(quantization: string, device: string) {
@@ -33,6 +37,7 @@ function markLoaded(quantization: string, device: string) {
 
 describe('kokoro runtime boundary', () => {
   afterEach(() => {
+    mocks.currentAdapter = mocks.adapter
     mocks.adapter.state = 'idle'
     mocks.adapter.manifest = null
     mocks.webgpu.supported = true
@@ -431,6 +436,98 @@ describe('kokoro runtime boundary', () => {
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
     expect(received).toHaveLength(1)
-    expect(received[0]?.progress).toBe(40)
+    expect(received[0]).toMatchObject({ status: 'progress', progress: 40 })
+  })
+
+  it('reacquires the replacement singleton after a failed queued load', async () => {
+    let rejectFirst!: (error: Error) => void
+    const replacementAdapter = {
+      state: 'idle' as string,
+      manifest: null as { quantization: string, device: string } | null,
+      loadModel: vi.fn(async (quantization: string, device: string) => {
+        replacementAdapter.state = 'ready'
+        replacementAdapter.manifest = { quantization, device }
+      }),
+      generate: vi.fn(),
+      getVoices: vi.fn(),
+    }
+
+    mocks.adapter.loadModel.mockImplementationOnce(() => new Promise<void>((_, reject) => {
+      mocks.adapter.state = 'loading'
+      rejectFirst = reject
+    }))
+
+    const first = loadKokoroModel('fp32-webgpu')
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+
+    const second = loadKokoroModel('q8')
+    await Promise.resolve()
+
+    mocks.adapter.state = 'error'
+    mocks.currentAdapter = replacementAdapter
+    rejectFirst(new Error('worker crashed'))
+
+    await expect(first).rejects.toThrow('worker crashed')
+    await second
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(replacementAdapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(replacementAdapter.loadModel).toHaveBeenCalledWith('q8', 'wasm', { onProgress: expect.any(Function) })
+  })
+
+  it('does not generate with another model when a queued switch runs after a shared load', async () => {
+    let resolveInitialLoad!: () => void
+    let resolveSwitchLoad: (() => void) | undefined
+    const observedManifests: Array<{ quantization: string, device: string } | null> = []
+
+    mocks.adapter.loadModel
+      .mockImplementationOnce((quantization: string, device: string) => {
+        mocks.adapter.state = 'loading'
+        return new Promise<void>((resolve) => {
+          resolveInitialLoad = () => {
+            markLoaded(quantization, device)
+            resolve()
+          }
+        })
+      })
+      .mockImplementationOnce((quantization: string, device: string) => {
+        mocks.adapter.state = 'loading'
+        return new Promise<void>((resolve) => {
+          resolveSwitchLoad = () => {
+            markLoaded(quantization, device)
+            resolve()
+          }
+        })
+      })
+      .mockImplementation(async (quantization: string, device: string) => {
+        markLoaded(quantization, device)
+      })
+
+    mocks.adapter.getVoices.mockReturnValue({
+      af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' },
+    })
+    mocks.adapter.generate.mockImplementation(async () => {
+      observedManifests.push(mocks.adapter.manifest)
+      return new ArrayBuffer(8)
+    })
+
+    const initialLoad = loadKokoroModel('q8')
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+
+    // Queue a model switch before speech joins the in-flight q8 load.
+    const switchLoad = loadKokoroModel('fp32')
+    const speech = synthesizeKokoroSpeech('q8', 'hello', 'af_heart')
+    await Promise.resolve()
+
+    resolveInitialLoad()
+    await initialLoad
+    await vi.waitFor(() => {
+      if (resolveSwitchLoad)
+        resolveSwitchLoad()
+      expect(observedManifests).toHaveLength(1)
+    })
+
+    await Promise.all([switchLoad, speech])
+    expect(observedManifests).toEqual([{ quantization: 'q8', device: 'wasm' }])
   })
 })

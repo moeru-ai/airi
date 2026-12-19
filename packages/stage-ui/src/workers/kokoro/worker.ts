@@ -155,6 +155,10 @@ async function loadModel(request: LoadModelRequest): Promise<void> {
 
     let lastError: unknown
     for (const attempt of attempts) {
+      if (isCancelled(requestId)) {
+        clearCancelled(requestId)
+        return
+      }
       try {
         const loadedModel = await KokoroTTS.from_pretrained(
           MODEL_IDS.KOKORO,
@@ -207,6 +211,10 @@ async function loadModel(request: LoadModelRequest): Promise<void> {
         return
       }
       catch (error) {
+        if (isCancelled(requestId)) {
+          clearCancelled(requestId)
+          return
+        }
         lastError = error
         console.warn(
           `[Kokoro Worker] Failed with dtype=${attempt.dtype} device=${attempt.device}, trying next fallback...`,
