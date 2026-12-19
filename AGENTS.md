@@ -106,6 +106,7 @@ Use pnpm workspace filters to limit a command to one workspace. Replace `<packag
 - Prefer classes for runtime or browser APIs. Also prefer classes for substantial business modules that own state, lifecycle, or a stable domain boundary.
 - Prefer functions for pure transformations and local helpers.
 - Use Valibot for schema validation. Keep each schema near its consumers.
+- Keep file bytes in object storage, not in a database column or a synced document. Obey [File storage](server/AGENTS.md#file-storage).
 - Mark every workaround with a `// NOTICE:` comment in this format:
 
   ```ts

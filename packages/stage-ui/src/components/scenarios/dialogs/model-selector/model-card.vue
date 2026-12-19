@@ -90,6 +90,20 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
               </button>
             </DropdownMenuItem>
             <DropdownMenuItem
+              v-if="model.cloudOnly && syncStatuses[model.id] === 'cloud-only'"
+              :class="[
+                'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
+                'data-[highlighted]:bg-neutral-100/20',
+                'text-white dark:text-white',
+              ]"
+              transition="colors duration-200 ease-in-out"
+            >
+              <button flex items-center gap-1 outline-none @click="displayModelStore.downloadDisplayModel(model.id)">
+                <div i-solar:cloud-download-bold-duotone />
+                <div>{{ t('settings.model-select.select-model.sync.download') }}</div>
+              </button>
+            </DropdownMenuItem>
+            <DropdownMenuItem
               v-if="syncStatuses[model.id] === 'local-only' || syncStatuses[model.id] === 'failed'"
               :class="[
                 'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
