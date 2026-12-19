@@ -288,16 +288,19 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 })
 
 async function handleSend() {
-  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
-  if (holdCommandSend())
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose. The
+  // field takes the focus back, where the menu shows those recipes.
+  if (holdCommandSend()) {
+    messageInputField.value?.$el?.focus?.()
     return
+  }
 
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceButton.value?.sendPending(messageInput.value)
+  const voice = await voiceButton.value?.sendPending(messageInput.value, composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -460,9 +463,11 @@ async function snapshotDraft(): Promise<ChatDraftHandover | undefined> {
     return undefined
 
   const reply = replyTarget.value
+  const picked = composer.command.value
   return {
     sessionId: activeSessionId.value,
     text: messageInput.value,
+    ...(picked ? { command: { ...picked } } : {}),
     // The history hands out reactive message proxies, which cannot cross IPC.
     replyTarget: reply && { label: reply.label, message: structuredClone(toRaw(reply.message)) },
     attachments: attachments.value.map(attachment => ({
@@ -497,6 +502,8 @@ async function restoreDraft(draft: ChatDraftHandover): Promise<boolean> {
   // The carried content must stay in sight, so a folded composer opens.
   composerFolded.value = false
   messageInput.value = draft.text
+  // The pick names its recipe for the text that it wrote, so it comes with the text.
+  composer.command.value = draft.command
   if (draft.replyTarget)
     selectReply(draft.replyTarget)
   composer.addAttachments(...draft.attachments.map(attachment => ({

@@ -23,7 +23,7 @@ export interface CommandMenuRow {
  * session where the host starts recipes with code words. The menu has two states:
  * - While the owner types the code word after `/`, it lists the code words that match.
  * - While the draft starts with a code word that several recipes share and names none of them (see `commandRecipeOf`),
- *   it lists those recipes, and a send waits until the owner picks one.
+ *   it lists those recipes, and a send waits until the owner picks one. Only a pick of the owner names the recipe.
  *
  * A pick writes `/` and the code word into the draft, with the name of the recipe when the code word is shared, and
  * keeps the text after it. It also binds the recipe to the draft (see `ChatComposerController.command`).
@@ -38,17 +38,24 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   const chat = useChatStore()
   /** The draft at the moment that the owner closed the menu. The menu stays closed until the owner edits the draft. */
   const dismissed = ref<string>()
-  // An edit clears the close, so the menu opens again when the draft starts with `/` the next time.
+  /** Whether a send waits for a pick. The menu then lists only the recipes of the code word, until the owner edits the draft. */
+  const holding = ref(false)
+  // An edit clears the close and the wait, so the menu opens again when the draft starts with `/` the next time.
   watch(draft, (value) => {
     if (value !== dismissed.value)
       dismissed.value = undefined
+    holding.value = false
   })
   const active = ref(0)
 
-  /** The code word at the start of the draft and the text after it, or `undefined` where no code word starts a recipe. */
+  /**
+   * The code word at the start of the draft and the text after it, or `undefined` where no code word starts a recipe.
+   * It runs on each key, so it reads the task working set as the chat shows it, unreadable state included, and the send
+   * reads the stored one again.
+   */
   const typed = computed(() => {
     const command = commandOf(draft.value)
-    return command && chat.startsRecipesByCommand(activeSessionId.value) ? command : undefined
+    return command && chat.takesCommands(activeSessionId.value) && !chat.taskContexts.enabled ? command : undefined
   })
 
   /** The recipes whose code word is the whole code word at the start of the draft. */
@@ -63,24 +70,27 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   const wordsOf = (recipe: Recipe) => uniq(recipe.keywords.map(word => commandWordOf(word).slice(1)).filter(Boolean))
 
   /**
-   * The rows of the menu. While the owner types the code word, the code words that match, best first: one that starts
-   * with the typed text, then one that holds it, then one of a recipe whose name or description holds it. After the
-   * code word, the recipes that share it while the draft names none of them, and no rows otherwise.
+   * The rows of the menu. While the owner types the code word, the code words that match, best first: the typed code
+   * word in full, then one that starts with it, then one that holds it, then one of a recipe whose name or description
+   * holds it. After the code word, or while a send waits for a pick, the recipes that share the code word while the
+   * draft names none of them, and no rows otherwise.
    */
   const items = computed<CommandMenuRow[]>(() => {
     const command = typed.value
     if (!command)
       return []
     const query = command.word.toLowerCase()
-    if (command.rest)
+    if (command.rest || holding.value)
       return unresolved.value ? exact.value.map(recipe => ({ recipe, word: wordsOf(recipe).find(word => word.toLowerCase() === query) ?? command.word })) : []
     const rankOf = ({ recipe, word }: CommandMenuRow) => {
       const lower = word.toLowerCase()
-      if (lower.startsWith(query))
+      if (lower === query)
         return 0
-      if (lower.includes(query))
+      if (lower.startsWith(query))
         return 1
-      return query && `${recipe.name} ${recipe.description}`.toLowerCase().includes(query) ? 2 : -1
+      if (lower.includes(query))
+        return 2
+      return query && `${recipe.name} ${recipe.description}`.toLowerCase().includes(query) ? 3 : -1
     }
     return startable.value
       .flatMap(recipe => wordsOf(recipe).map(word => ({ recipe, word })))
@@ -99,24 +109,28 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
       active.value = (active.value + step + count) % count
   }
 
-  function bind(row: CommandMenuRow) {
-    bound.value = { recipeId: row.recipe.id, word: row.word }
-  }
-
   /** Whether more than one recipe that the owner can start has this code word. */
   const isShared = (word: string) => commandRecipesOf(startable.value, `/${word}`).length > 1
 
   /**
    * Writes the code word of the row into the draft and binds its recipe. A shared code word gets the name of the recipe
-   * after it. The text after the code word stays, and the owner then types on.
+   * after it, in place of the name of another recipe with that code word. The rest of the text stays, and the owner
+   * then types on.
    */
   function pick(index = active.value) {
     const row = items.value[index]
     if (!row)
       return
-    const name = isShared(row.word) ? ` ${row.recipe.name.trim()}` : ''
-    draft.value = `/${row.word}${name}${typed.value?.rest || ' '}`
-    bind(row)
+    const name = isShared(row.word) ? row.recipe.name.trim() : undefined
+    let rest = typed.value?.rest ?? ''
+    const named = commandRecipesOf(startable.value, `/${row.word}`)
+      .map(recipe => recipe.name.trim())
+      .filter(other => other && rest.trimStart().toLowerCase().startsWith(other.toLowerCase()))
+      .sort((left, right) => right.length - left.length)[0]
+    if (named)
+      rest = rest.trimStart().slice(named.length)
+    draft.value = `/${row.word}${name ? ` ${name}` : ''}${rest || ' '}`
+    bound.value = { recipeId: row.recipe.id, word: row.word, ...(name ? { name } : {}) }
   }
 
   function dismiss() {
@@ -124,14 +138,16 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   }
 
   /**
-   * Stops a send while the draft starts with a code word that several recipes share and names none of them. It picks
-   * the active row instead, as Enter does, so the message names the recipe that the owner chose. Returns whether it
-   * stopped the send.
+   * Stops a send while the draft starts with a code word that several recipes share and names none of them. It opens
+   * the menu on those recipes again and changes nothing, so only a pick of the owner names the recipe. The composer
+   * gives the focus back to its field, where the menu shows. Returns whether it stopped the send.
    */
   function holdSend() {
     if (!unresolved.value)
       return false
-    pick()
+    dismissed.value = undefined
+    holding.value = true
+    active.value = 0
     return true
   }
 
@@ -158,7 +174,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
           return false
         const row = items.value[active.value]
         if (row && !unresolved.value && row.word.toLowerCase() === typed.value?.word.toLowerCase() && !isShared(row.word)) {
-          bind(row)
+          bound.value = { recipeId: row.recipe.id, word: row.word }
           return false
         }
         pick()

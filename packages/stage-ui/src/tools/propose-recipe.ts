@@ -544,6 +544,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (cardProblems.length > 0 || toolProblems.length > 0)
           return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(cardProblems.length ? [cardElementsPrompt()] : [])])
         const fields: RecipeContent = { ...recipe, background: recipe.background, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
+        // A change that gives no code words keeps them as stored. Their standard form would differ from an older word
+        // without `/`, and the change would then write the code words that the owner set meanwhile back.
+        if (draft && parsed.output.keywords === null)
+          fields.keywords = draft.keywords
         // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.
         const keys = draft ? changedKeys(draft, fields) : []
         if (draft && keys.length === 0)

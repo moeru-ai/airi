@@ -740,28 +740,36 @@ export const useChatStore = defineStore('chat', () => {
     return !extra.notice && isOwnerSession(payload.sessionId) && !isTaskSession(payload.sessionId)
   }
 
-  /**
-   * Whether the owner can start a recipe with a code word in a session: the owner's own conversation, outside a task
-   * working set, which takes only its explicit input. The `/` menu of the composer and the send read this one rule.
-   */
-  function startsRecipesByCommand(sessionId: string) {
-    return isOwnerSession(sessionId) && !isTaskSession(sessionId) && !taskContext.isEnabled(sessionId)
+  /** Whether code words start recipes in a session: the owner's own conversation, and not the own space of a task. */
+  function takesCommands(sessionId: string) {
+    return isOwnerSession(sessionId) && !isTaskSession(sessionId)
   }
 
   /**
-   * The recipe that the owner's message starts with a code word, after `/`. A notice never starts one. A code word that
-   * several recipes share starts the one whose name follows it (see `commandRecipeOf`). When two of them also share the
-   * name, `recipeId` names the one that the owner picked in the `/` menu, while the code word is still its own. Without
-   * either, a shared code word starts none, so list order never picks for the owner.
+   * Whether a send of the owner starts a recipe with a code word: `takesCommands`, outside a task working set, which
+   * takes only its explicit input. It reads the stored working set. The `/` menu reads the shown one instead, because
+   * it runs on each key (see `taskContexts`).
+   */
+  function startsRecipesByCommand(sessionId: string) {
+    return takesCommands(sessionId) && !taskContext.isEnabled(sessionId)
+  }
+
+  /**
+   * The recipe that the owner's message starts with a code word, after `/`. A notice never starts one.
+   * - A pick in the `/` menu, or the recipe of a retried message, names its recipe by `recipeId`. It starts while that
+   *   recipe can start and the code word is still its own. Otherwise it starts none, so no other recipe takes its place.
+   * - Without a pick, the text decides: the only recipe with the code word, or the one whose name follows a shared code
+   *   word (see `commandRecipeOf`). A shared code word without a name starts none, so list order never picks.
    */
   function commandRecipesFor(payload: ChatSendPayload, extra: HostSendOptions): Recipe[] {
     if (extra.notice || !startsRecipesByCommand(payload.sessionId))
       return []
+    if (payload.recipeId) {
+      const picked = commandRecipesOf(recipes.startable, payload.text).find(recipe => recipe.id === payload.recipeId)
+      return picked ? [picked] : []
+    }
     const named = commandRecipeOf(recipes.startable, payload.text)
-    if (named)
-      return [named]
-    const picked = payload.recipeId ? commandRecipesOf(recipes.startable, payload.text).find(recipe => recipe.id === payload.recipeId) : undefined
-    return picked ? [picked] : []
+    return named ? [named] : []
   }
 
   /**
@@ -2120,7 +2128,7 @@ export const useChatStore = defineStore('chat', () => {
           ...(decisions.length
             ? await createJudgeRecipeTool({
                 decisions,
-                recipes: recipes.usable,
+                recipes: () => recipes.usable,
                 start: recipe => startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }),
                 load: recipe => manualOf(recipe, recipes.usable),
               })
@@ -2148,9 +2156,12 @@ export const useChatStore = defineStore('chat', () => {
       if (!task) {
         await Promise.all([recipes.ready(), memory.ready()])
         abort.signal.throwIfAborted()
-        invoked = commandRecipesFor(payload, cardSend)
+        // A send of the host, such as the task of a background recipe, brings its own invocations. Only the text of the
+        // owner names recipes with a code word.
+        if (!cardSend.invoked)
+          invoked = commandRecipesFor(payload, cardSend)
       }
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...cardSend, invoked: await invocationsFor(invoked) }, Boolean(task))
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked) }, Boolean(task))
     }, abort.signal, task)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
@@ -2549,7 +2560,7 @@ export const useChatStore = defineStore('chat', () => {
     retry,
     send,
     startRecipe,
-    startsRecipesByCommand,
+    takesCommands,
     stopBackgroundTask,
     dismissBackgroundTask,
     notifyConversation,

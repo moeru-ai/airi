@@ -61,7 +61,7 @@ export class VoiceMessage {
     readonly sessionId: string,
     input: AudioInput,
     /** `transcriptPending` means the transcript goes to `deliverTranscript` after this submit. */
-    private readonly submit: (draft: { messageId: string, sessionId: string, audio: Blob, text: string, transcript?: string, transcriptPending?: boolean }) => Promise<{ messageId: string }>,
+    private readonly submit: (draft: { messageId: string, sessionId: string, audio: Blob, text: string, recipeId?: string, transcript?: string, transcriptPending?: boolean }) => Promise<{ messageId: string }>,
     transcribe?: (audio: ReadableStream<PcmBlock>, signal: AbortSignal, onUpdate?: (text: string) => void) => Promise<Transcript>,
     private readonly deliverTranscript?: (draft: { messageId: string, sessionId: string, transcript?: string }) => Promise<void>,
   ) {
@@ -169,8 +169,11 @@ export class VoiceMessage {
     return 'cancelled'
   }
 
-  /** `text` goes into the same user message as the recording. A retry while a send runs keeps the first text. */
-  send(text = ''): Promise<{ messageId: string }> {
+  /**
+   * `text` goes into the same user message as the recording. A retry while a send runs keeps the first text.
+   * `recipeId` is the recipe that the owner picked in the `/` menu for the code word of `text`.
+   */
+  send(text = '', recipeId?: string): Promise<{ messageId: string }> {
     if (this.receipt)
       return Promise.resolve(this.receipt)
     if (this.sending)
@@ -185,7 +188,7 @@ export class VoiceMessage {
       if (settled?.value === '')
         throw new NoSpeechError()
       const late = !settled && this.transcript && this.deliverTranscript ? { transcript: this.transcript, deliver: this.deliverTranscript } : undefined
-      return this.submit({ messageId: this.id, sessionId: this.sessionId, audio, text, ...(settled?.value ? { transcript: settled.value } : {}), ...(late ? { transcriptPending: true } : {}) })
+      return this.submit({ messageId: this.id, sessionId: this.sessionId, audio, text, ...(recipeId ? { recipeId } : {}), ...(settled?.value ? { transcript: settled.value } : {}), ...(late ? { transcriptPending: true } : {}) })
         .then(receipt => ({ receipt, late }))
     }).then(({ receipt, late }) => {
       if (receipt.messageId !== this.id)

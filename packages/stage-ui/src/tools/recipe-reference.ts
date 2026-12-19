@@ -24,6 +24,9 @@ export interface RecipeManual {
  * the recipe.
  */
 export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe[], load: () => Promise<StoredRecipeValue | undefined>): Promise<RecipeManual> {
+  // Only a recipe with cards has a part that the host reads from its code.
+  if (!recipe.module || !recipe.cards?.length)
+    return { instructions: recipe.instructions.trim() }
   const toolNames = (await recipeToolNamesOf(registered)).get(recipe.id)
   const reference = await recipeReferenceOf(recipe, load, toolNames)
   return { instructions: recipe.instructions.trim(), ...(reference ? { reference } : {}) }
@@ -56,9 +59,11 @@ async function recipeReferenceOf(recipe: Recipe, load: () => Promise<StoredRecip
   const lines = ['The host read these from the code of the recipe:']
   for (const card of recipe.cards) {
     lines.push(`- Card "${card.name}", kind \`${recipeCardKind(recipe.id, card.name)}\`. Example data: ${JSON.stringify(card.example.data)}. Example text: ${card.example.text}`)
-    const { actions } = readCardNow(script, card.name, card.example.data, null, storage)
+    const { problems, advice, actions } = readCardNow(script, card.name, card.example.data, null, storage)
     if (!actions.length) {
-      lines.push('  A new part of it lists no actions.')
+      // A card that does not draw, or whose actions throw, lists none. The manual says so, never that it has none.
+      const failed = [...problems, ...advice]
+      lines.push(failed.length ? `  Its actions do not read now: ${failed.join(' ')}` : '  A new part of it lists no actions.')
       continue
     }
     lines.push('  The actions of a new part of it:')

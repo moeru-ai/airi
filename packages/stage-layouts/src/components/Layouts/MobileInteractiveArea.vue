@@ -332,16 +332,19 @@ function handleMessageKeydown(event: KeyboardEvent) {
 }
 
 async function handleSend() {
-  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
-  if (holdCommandSend())
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose. The
+  // field takes the focus back, where the menu shows those recipes.
+  if (holdCommandSend()) {
+    messageInputField.value?.$el?.focus?.()
     return
+  }
 
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceRecording.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceInput.value?.sendPending(messageInput.value)
+  const voice = await voiceInput.value?.sendPending(messageInput.value, composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.

@@ -73,6 +73,11 @@ watch(() => props.active, (index) => {
     list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
 
+/** Whether another row has the same code word and the same name, so only the purpose tells the two apart. */
+function hasTwin(row: CommandMenuRow) {
+  return props.items.some(other => other !== row && other.word === row.word && other.recipe.name.trim() === row.recipe.name.trim())
+}
+
 function hover(index: number) {
   hovered = index
   emit('hover', index)
@@ -127,6 +132,7 @@ function hover(index: number) {
               <span :class="['min-w-0 flex flex-col', 'gap-1']">
                 <span :class="['truncate font-medium']">/{{ row.word }}</span>
                 <span :class="['truncate', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ row.recipe.name }}</span>
+                <span v-if="hasTwin(row)" :class="['truncate', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ row.recipe.description }}</span>
               </span>
             </div>
           </div>

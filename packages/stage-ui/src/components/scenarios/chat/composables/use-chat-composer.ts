@@ -23,11 +23,13 @@ export interface ChatComposerSubmission<TAttachment> {
   recipeId?: string
 }
 
-/** A recipe that the owner picked in the `/` menu, and the code word of the draft that it holds. */
+/** A recipe that the owner picked in the `/` menu, and the text that the pick wrote at the start of the draft. */
 export interface ChatComposerCommand {
   recipeId: string
   /** The code word without its slash, as the menu wrote it into the draft. */
   word: string
+  /** The name of the recipe that the menu wrote after a code word that several recipes share. */
+  name?: string
 }
 
 /**
@@ -66,8 +68,8 @@ export interface ChatComposerController<TAttachment> {
   attachments: ShallowRef<TAttachment[]>
   draft: ShallowRef<string>
   /**
-   * The recipe that the owner picked in the `/` menu. Several recipes can share a code word, so the pick, not the text,
-   * names the recipe. An edit of the code word at the start of the draft clears it.
+   * The recipe that the owner picked in the `/` menu. Several recipes can share a code word and even a name, so the
+   * pick, not the text, names the recipe. An edit of the text that the pick wrote clears it.
    */
   command: ShallowRef<ChatComposerCommand | undefined>
   /** A submit while it is true is ignored, so the Enter that ends a composition sends nothing. */
@@ -195,9 +197,16 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
     sendError.value = ''
   })
 
-  // The pick holds while the draft starts with its code word (see `commandOf`).
+  // The pick holds while the draft starts with the text that it wrote: its code word (see `commandOf`), and the name of
+  // its recipe after a shared code word.
   watch(draft, (text) => {
-    if (command.value && commandOf(text)?.word.toLowerCase() !== command.value.word.toLowerCase())
+    const picked = command.value
+    if (!picked)
+      return
+    const typed = commandOf(text)
+    const keepsWord = typed?.word.toLowerCase() === picked.word.toLowerCase()
+    const keepsName = !picked.name || Boolean(typed?.rest.trimStart().toLowerCase().startsWith(picked.name.toLowerCase()))
+    if (!keepsWord || !keepsName)
       command.value = undefined
   })
 

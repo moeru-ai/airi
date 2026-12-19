@@ -104,8 +104,11 @@ interface CreateJudgeRecipeToolOptions {
    * loads only these. The owner starts one with a code word, and the character loads one with the recipe tool.
    */
   decisions: readonly Recipe[]
-  /** Usable recipes that an answer can lead to. */
-  recipes: readonly Recipe[]
+  /**
+   * The usable recipes that an answer can lead to, read when the answer comes, so a recipe that the owner turned off
+   * during the reply never starts.
+   */
+  recipes: () => readonly Recipe[]
   start: StartJudgedRecipe
   /** Loads the manual of a recipe that an answer leads to (see `recipeManualOf`). */
   load: (recipe: Recipe) => Promise<RecipeManual>
@@ -128,7 +131,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
       case 'hint':
         return { next: `Reply, and keep this in mind: ${action.text.trim()}`, follow: { kind: 'hint', text: action.text.trim() } }
       case 'recipe': {
-        const target = options.recipes.find(recipe => recipe.id === action.recipeId)
+        const target = options.recipes().find(recipe => recipe.id === action.recipeId)
         if (!target)
           return REPLY_AS_USUAL
         if (target.decision)

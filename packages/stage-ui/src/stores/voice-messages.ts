@@ -79,6 +79,7 @@ export const useVoiceMessagesStore = defineStore('voice-messages', () => {
         sessionId: draft.sessionId,
         messageId: draft.messageId,
         text: draft.text,
+        ...(draft.recipeId ? { recipeId: draft.recipeId } : {}),
         inputMode: 'voice_message',
         attachments: [{ type: 'audio', mimeType: 'audio/wav', data, ...(draft.transcript ? { transcript: draft.transcript } : {}) }],
         audioTranscriptPending: draft.transcriptPending,
@@ -129,7 +130,7 @@ export const useVoiceMessagesStore = defineStore('voice-messages', () => {
             }
             break
           case 'send':
-            await message.send(command.text)
+            await message.send(command.text, command.recipeId)
             break
           case 'transcribe': {
             const text = await message.finishTranscript()

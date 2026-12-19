@@ -345,12 +345,12 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
   /** Voice messages whose send runs now. A second send of one of them, for example a double Enter, does nothing. */
   const sending = new Set<string>()
 
-  async function send(id: string, text?: string): Promise<VoiceComposerSend> {
+  async function send(id: string, text?: string, recipeId?: string): Promise<VoiceComposerSend> {
     if (sending.has(id))
       return 'busy'
     sending.add(id)
     try {
-      await controls.messageCommand({ type: 'send', id, ...(text?.trim() ? { text } : {}) })
+      await controls.messageCommand({ type: 'send', id, ...(text?.trim() ? { text, ...(recipeId ? { recipeId } : {}) } : {}) })
       options.onSent?.()
       return 'sent'
     }
