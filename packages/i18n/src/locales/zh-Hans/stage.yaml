@@ -49,21 +49,21 @@ mobile-tools:
   menu-unread: 菜单，{count} 条未读通知
 chat:
   card-permission:
-    model: 向角色提问：{purpose}
-    network: 访问网络：{purpose}
-    timers: 设置重复定时器（{every}）：{purpose}
+    model: '向角色提问：{purpose}'
+    network: '访问网络：{purpose}'
+    timers: '设置重复定时器（{every}）：{purpose}'
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
   timers:
     title: 定时器
-    count: 共 {count} 个 | 共 {count} 个
+    count: '共 {count} 个 | 共 {count} 个'
     empty: 暂无定时器
     groups:
       repeating: 重复
       once: 单次
-    next: 下次 {when}
-    missed: 已错过 {when}
+    next: '下次 {when}'
+    missed: '已错过 {when}'
     in: 对话「{title}」
     stalled:
       missed: 已错过
@@ -72,7 +72,7 @@ chat:
     stop: 停止
     remove: 移除
     waiting: 等待允许
-    stops-with: 「停止」或「移除」会同时停止另外 {count} 个定时器
+    stops-with: '「停止」或「移除」会同时停止另外 {count} 个定时器'
     failed: 定时器没有启动
     retry: 重试
     stop-failed: 定时器已停止，但卡片出错，没有显示停止。
@@ -81,9 +81,7 @@ chat:
       yesterday: 昨天 {time}
       today: 今天 {time}
       tomorrow: 明天 {time}
-      in-two-days: 后天（{day}）{time}
-      day: '{day} {time}'
-
+      in-two-days: '后天（{day}）{time}'
   task-contexts:
     title: 任务工作集 · 实验功能
     on: ' · 已开启'
@@ -253,16 +251,9 @@ chat:
     images: 图片
     call: 语音通话
   call:
-    title: 语音通话
-    listening: 正在聆听
-    hearing: 正在听你说
-    speaking: 正在说话
-    muted: 已静音
     mute: 麦克风静音
     unmute: 取消麦克风静音
     hang-up: 挂断
-    minimize: 收起通话
-    expand: 回到通话
     failed: 无法开始语音通话
     microphone-denied: AIRI 无法使用麦克风。
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
@@ -493,8 +484,8 @@ chat:
       answer: '{meaning}：{does}'
       reply: 照常回复
       stay-quiet: 不回复
-      hint: 回复时记着：{hint}
-      goto: 转到配方：{name}
+      hint: '回复时记着：{hint}'
+      goto: '转到配方：{name}'
       storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
   reply-choices:
     label: 问题
@@ -622,7 +613,7 @@ chat:
     unpin: 取消置顶
     archive: 归档
     unarchive: 取消归档
-    selected: 已选 {count} 个
+    selected: '已选 {count} 个'
     empty-archive: 没有归档的对话。归档的对话放在这里。
     search: 搜索对话
     search-close: 关闭搜索
@@ -639,7 +630,6 @@ avatar-model-missing:
   description: 选择一个模型，让 {name} 出现在舞台上。
   select: 选择模型
   downloading-title: '正在下载 {name} 的模型'
-  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} 无法渲染这个模型'
   description: 模型已经选中，但舞台无法显示它。
@@ -761,7 +751,6 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
-
 announcements:
   cover: 公告封面
   title: 公告
