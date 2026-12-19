@@ -366,7 +366,11 @@ export function useAnnouncementReadState(
     : useProfileSetting<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], settingOptions)
 
   const serverSeenIds = shallowRef<string[]>([])
-  const serverReadsLoaded = shallowRef(false)
+  // Track which signed-in account scope has completed its initial read fetch so
+  // `readsReady` flips to false synchronously on sign-in or account switch,
+  // before watchers flush.
+  const serverReadsScope = computed(() => isSignedIn.value ? `signed-in:${currentAccountId.value}` : null)
+  const loadedServerReadsScope = shallowRef<string | null>(null)
   let generation = 0
   let pendingMarks = new Set<string>()
   let controller: AbortController | undefined
@@ -400,7 +404,8 @@ export function useAnnouncementReadState(
   }
 
   async function refreshServerReads() {
-    if (!isSignedIn.value)
+    const requestScope = serverReadsScope.value
+    if (!requestScope)
       return
     const requestGeneration = generation
     if (pendingMarks.size > 0)
@@ -424,13 +429,13 @@ export function useAnnouncementReadState(
       // Announcement reads are monotonic per account, so merge remote IDs with any reads
       // recorded locally while the GET request was in flight.
       serverSeenIds.value = appendUniqueIds(serverSeenIds.value, [...remoteIds, ...pendingMarks])
-      serverReadsLoaded.value = true
+      loadedServerReadsScope.value = requestScope
     }
     catch {
       if (disposed || request.signal.aborted || requestGeneration !== generation)
         return
       // Fail open so a transient Cloud read failure does not permanently suppress auto-open.
-      serverReadsLoaded.value = true
+      loadedServerReadsScope.value = requestScope
     }
   }
 
@@ -439,7 +444,7 @@ export function useAnnouncementReadState(
     controller?.abort()
     pendingMarks = new Set()
     serverSeenIds.value = []
-    serverReadsLoaded.value = !signedIn
+    loadedServerReadsScope.value = null
     if (signedIn)
       void refreshServerReads()
   }, { immediate: true })
@@ -455,7 +460,7 @@ export function useAnnouncementReadState(
     controller?.abort()
   })
 
-  const readsReady = computed(() => !isSignedIn.value || serverReadsLoaded.value)
+  const readsReady = computed(() => !isSignedIn.value || loadedServerReadsScope.value === serverReadsScope.value)
   const seenIds = computed(() => isSignedIn.value ? serverSeenIds.value : guestSeenIds.value)
   const seenSet = computed(() => new Set(seenIds.value))
   const dismissedAutoOpenSet = computed(() => new Set(dismissedAutoOpenIds.value))
