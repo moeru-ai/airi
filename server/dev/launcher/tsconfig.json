@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"],
+    "types": ["node", "vitest"],
+    "strict": true
+  },
+  "include": ["src/**/*.ts", "vitest.config.ts"]
+}
