@@ -250,7 +250,7 @@ const {
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(composer)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, holdSend: holdCommandSend, onKeydown: commandMenuKeydown } = useCommandMenu(composer)
 
 /** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
 function pickCommand(index: number) {
@@ -288,6 +288,10 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 })
 
 async function handleSend() {
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (holdCommandSend())
+    return
+
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return

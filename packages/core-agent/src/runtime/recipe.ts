@@ -268,6 +268,32 @@ export function commandRecipesOf<T extends Pick<Recipe, 'keywords'>>(recipes: re
   return recipes.filter(recipe => recipe.keywords.some(word => commandWordOf(word).toLowerCase() === `/${typed}`))
 }
 
+/** Whether a text starts with a character that a code word holds, read by code point. */
+const STARTS_WITH_CODE_WORD_CHAR = new RegExp(`^${CODE_WORD_CLASS}`, 'u')
+
+/**
+ * The recipe that a message of the owner starts with its code word: the only recipe with that code word, or, when
+ * recipes share it, the one whose name follows it, for example `/gomoku Gomoku Pro, go`. A name ends where a code word
+ * ends, and the longest name wins, so `Gomoku Pro` reaches its recipe before `Gomoku`. Without a name that one recipe
+ * has, a shared code word starts none, so list order never picks for the owner. Names ignore letter case.
+ *
+ * @example
+ * commandRecipeOf([{ name: 'Gomoku', keywords: ['gomoku'] }, { name: 'Gomoku Pro', keywords: ['gomoku'] }], '/gomoku Gomoku Pro, go')
+ * // => { name: 'Gomoku Pro', keywords: ['gomoku'] }
+ */
+export function commandRecipeOf<T extends Pick<Recipe, 'name' | 'keywords'>>(recipes: readonly T[], text: string): T | undefined {
+  const matched = commandRecipesOf(recipes, text)
+  if (matched.length <= 1)
+    return matched[0]
+  const rest = (commandOf(text.trimStart())?.rest ?? '').trimStart().toLowerCase()
+  const named = matched
+    .map(recipe => ({ recipe, name: recipe.name.trim().toLowerCase() }))
+    .filter(({ name }) => name && rest.startsWith(name) && !STARTS_WITH_CODE_WORD_CHAR.test(rest.slice(name.length)))
+  const longest = Math.max(0, ...named.map(({ name }) => name.length))
+  const winners = named.filter(({ name }) => name.length === longest)
+  return winners.length === 1 ? winners[0]!.recipe : undefined
+}
+
 /** One answer that the character can give: the id that it answers with, the action key, and what the answer means. */
 export interface DecisionOption {
   id: string

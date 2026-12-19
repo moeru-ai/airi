@@ -2,8 +2,9 @@
 import type { CommandMenuRow } from '../composables/use-command-menu'
 
 import { AnimatedContent, menuItemClasses } from '@proj-airi/ui'
+import { useActiveElement } from '@vueuse/core'
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
-import { ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { RECIPE_ICONS } from '../../../../tools/icons'
@@ -36,6 +37,16 @@ const VISIBLE_ROWS = 8
 const { t } = useI18n()
 const listId = useId()
 const list = useTemplateRef<HTMLElement>('list')
+const anchor = useTemplateRef<{ $el?: Element }>('anchor')
+const activeElement = useActiveElement()
+/**
+ * Whether the composer field has the focus. The menu floats above the page, so it shows only then: a view that covers
+ * the field, such as the list of conversations, takes the focus, and the menu goes with it.
+ */
+const fieldFocused = computed(() => {
+  const field = anchor.value?.$el
+  return field instanceof Element && activeElement.value instanceof Element && field.contains(activeElement.value)
+})
 /** The row under the pointer. It is in view already, so a move to it scrolls nothing. */
 let hovered: number | undefined
 /** The height of the first `VISIBLE_ROWS` rows in pixels, measured from the rows, or `undefined` while the list is shorter. */
@@ -66,8 +77,8 @@ function hover(index: number) {
 </script>
 
 <template>
-  <PopoverRoot :open="props.open">
-    <PopoverAnchor as-child>
+  <PopoverRoot :open="props.open && fieldFocused">
+    <PopoverAnchor ref="anchor" as-child>
       <slot />
     </PopoverAnchor>
     <PopoverPortal>

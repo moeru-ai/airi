@@ -43,7 +43,7 @@ const { attachments, removeAttachment, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, onKeydown: commandMenuKeydown } = useCommandMenu(props.composer)
+const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, holdSend: holdCommandSend, onKeydown: commandMenuKeydown } = useCommandMenu(props.composer)
 const messageInputField = useTemplateRef<{ $el?: HTMLElement }>('message-input')
 
 /** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
@@ -87,6 +87,10 @@ const composerActionButtonClass = [
 ]
 
 async function handleSend() {
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (holdCommandSend())
+    return
+
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceRecording.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return

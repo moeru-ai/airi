@@ -15,7 +15,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipesOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, commandRecipesOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -749,18 +749,19 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * The recipe that the owner's message starts with a code word, after `/`. A notice never starts one. When the owner
-   * picked a recipe in the `/` menu, `recipeId` names it, and it starts while the code word is still one of its own.
-   * Without a pick, a code word that several recipes share starts none, so list order never picks for the owner.
+   * The recipe that the owner's message starts with a code word, after `/`. A notice never starts one. A code word that
+   * several recipes share starts the one whose name follows it (see `commandRecipeOf`). When two of them also share the
+   * name, `recipeId` names the one that the owner picked in the `/` menu, while the code word is still its own. Without
+   * either, a shared code word starts none, so list order never picks for the owner.
    */
   function commandRecipesFor(payload: ChatSendPayload, extra: HostSendOptions): Recipe[] {
     if (extra.notice || !startsRecipesByCommand(payload.sessionId))
       return []
-    const matched = commandRecipesOf(recipes.startable, payload.text)
-    const picked = payload.recipeId ? matched.find(recipe => recipe.id === payload.recipeId) : undefined
-    if (picked)
-      return [picked]
-    return matched.length === 1 ? matched : []
+    const named = commandRecipeOf(recipes.startable, payload.text)
+    if (named)
+      return [named]
+    const picked = payload.recipeId ? commandRecipesOf(recipes.startable, payload.text).find(recipe => recipe.id === payload.recipeId) : undefined
+    return picked ? [picked] : []
   }
 
   /**
