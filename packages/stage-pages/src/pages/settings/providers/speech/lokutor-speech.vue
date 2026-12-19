@@ -13,7 +13,7 @@ import { Alert, Button } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -48,6 +48,10 @@ const availableVoices = computed(() => {
 // playground only says a voice is required.
 const voicesLoading = computed(() => speechStore.voiceCatalogStatus[providerId]?.loading ?? false)
 const voiceCatalogError = computed(() => speechStore.voiceCatalogStatus[providerId]?.error ?? null)
+
+// Why the settings were rejected (a base URL without its trailing slash, for
+// example), so the page can say how to fix them instead of only asking for a voice.
+const configError = ref<string | null>(null)
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
   const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string>
@@ -90,10 +94,13 @@ async function loadVoicesWhenConfigured() {
   const providerConfig = providerStore.getProviderConfig(providerId)
   // Clone nested reactive values before the synchronized action sends its arguments.
   const configSnapshot = cloneDeep(providerConfig)
-  if ((await providersStore.validateProviderConfig(providerId, configSnapshot)).valid) {
+  const result = await providersStore.validateProviderConfig(providerId, configSnapshot)
+  if (result.valid) {
+    configError.value = null
     await speechStore.loadVoicesForProvider(providerId)
   }
   else {
+    configError.value = result.reason || null
     console.error('Failed to validate provider config', providerConfig)
   }
 }
@@ -115,7 +122,16 @@ watchDebounced([
   >
     <template #playground>
       <Alert
-        v-if="voiceCatalogError && !voicesLoading"
+        v-if="apiKeyConfigured && configError"
+        tone="danger"
+        :title="t('settings.pages.providers.provider.lokutor.errors.config-invalid')"
+      >
+        <div :class="['whitespace-pre-wrap break-all']">
+          {{ configError }}
+        </div>
+      </Alert>
+      <Alert
+        v-else-if="voiceCatalogError && !voicesLoading"
         tone="danger"
         :title="t('settings.pages.providers.provider.lokutor.errors.voices-load-failed')"
       >

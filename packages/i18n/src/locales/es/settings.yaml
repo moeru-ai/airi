@@ -1825,6 +1825,7 @@ pages:
       lokutor:
         description: Voz en 13 idiomas y clonación de voz, con los modelos propios de Lokutor.
         errors:
+          config-invalid: Revisa los ajustes de Lokutor.
           provider-initialization-failed: No se pudo inicializar el proveedor Lokutor.
           voices-load-failed: No se pudieron cargar las voces de Lokutor.
         playground:
