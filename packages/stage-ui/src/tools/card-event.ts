@@ -89,7 +89,7 @@ export async function createCardEventTool(options: {
       description: [
         'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
         'Use it when the owner asks you to do something on a card, when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed.',
-        'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. For a card without actions, its recipe names its events.',
+        'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. For a card without actions, its recipe names its events. When you act for the owner, send the actions that the card lists now. When a result holds an ask, answer it with the event that `ask.name` names, also when the card lists no action.',
         'To read what a card shows and takes now without an event, for example after the owner used it in another chat, send the name null.',
         'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, and what it reports. A fetch of the event uses the call that the card makes without a press, at most once a minute.',
         'Nothing says the `line` of an answer that you send here, because your reply speaks. Say those words in your reply.',

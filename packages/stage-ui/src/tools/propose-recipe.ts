@@ -38,13 +38,13 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'A rule for later, such as "when I say X, do Y", is a recipe whose description names X, so you use it when the owner says X. Propose it instead of saving it to memory, which holds facts about the owner.',
   'The call shows the recipe on an approval card, where the owner approves it, asks for changes, or says no. So propose instead of asking whether to make one. Ask first only when the goal is unclear.',
   'Use style "instructions" for a manual that you follow when it fits. Use style "decision" for a question that you judge before you reply, when its description fits or the owner starts it with a code word. You always pick one of its answers, and each answer leads to an action.',
-  `When the owner wants you to decide what each run does, use these instructions: "${MODEL_DECIDES_STEPS}"`,
+  `When the owner wants you to decide what each run does, give these instructions as they are, in English, because the recipes page reads them to show that choice: "${MODEL_DECIDES_STEPS}"`,
   'Set background for a task that runs on its own and reports a result later, such as research. Leave it false for steps you follow in the conversation, such as a way of answering.',
   '',
   '## The manual',
   '',
   '`instructions` is the manual of the recipe. The owner reads it on the recipes page, and you read it when you use the recipe, in a chat that never saw this one. You never read the module then. The host adds what it reads from the code of the cards: their example data, their actions, the tools of the module, and whether the cards keep a storage. So the manual says what things mean and what you do, in plain sentences that the owner understands at a glance.',
-  '- Write it as plain text, in the language of the owner. The recipes page and the chat show it as it is. Group it by when each part applies, for example how it starts, what you do, what you avoid, and how it ends. Start each group with a short line that ends with a colon, for example "How it starts:". Under it, write short lines, or a list with `-` or numbers. Do not use `#`, `**`, or tables.',
+  '- Write it as plain text, in the language of the owner. The recipes page and the chat show it as it is. Group it by when each part applies, for example how it starts, what you do, what you avoid, and how it ends. Start each group with a short line in the language of the owner that ends with a colon. Under it, write short lines, or a list with `-` or numbers. Do not use `#`, `**`, or tables.',
   '- Put in every choice of the owner from this chat: names, levels, amounts, the time zone, the tone.',
   '- Before the call, go through the request part by part, and check that each requirement is in the manual or in a card.',
   '- Each rule, condition, number, example, exception, and check that changes what you do goes in. Leave out what any model knows, such as the common rules of chess, and what the card shows the owner.',
@@ -62,7 +62,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '',
   'A recipe needs cards when the owner adds, checks, moves, or picks things, or looks at a state that changes, for example a checklist, a log, a timer, a quiz, a guide that the owner steps through, a calculator, or a game. Without a card, the owner reads the state as text and types each action. Give such a recipe its module and its cards in the same call, and keep in the manual what you do around them.',
   'Give the cards what the use needs: a timer for a time, a reminder, or a routine. A storage for what lasts across chats, such as a history, a streak, or progress. A log or a record that the owner adds to over days always lives in the storage, so a new chat and a new part read it. An ask for your turn or your judgment. A report for each end or result. Actions, so the owner can work the card in words.',
-  'A text from another app gets cards by the same rule: when its use adds, checks, steps through, or computes things, it needs cards, also when the text itself has none.',
+  'This rule holds for a text from another app as for a request in words, also when the text itself shows no cards.',
   'When the owner wants something to use in the chat, a recipe card is the way. Never give the owner code to save and run somewhere else.',
   'Only a card of a recipe takes presses, drags, and pinches in the chat and keeps a state. A reply card shows one snapshot, and an image tool and the artistry widgets only show a picture, so they cannot do this.',
   '',
@@ -141,9 +141,9 @@ const PROPOSE_RECIPE_DESCRIPTION = [
 ].join('\n')
 
 /**
- * The part of the system prompt that says when to propose a recipe. The description of a tool is read only when the
- * model already plans to call it. Without this part, the model keeps a game or a score in text, and it installs an
- * ability that the owner gives, such as a prompt for another app, with files and commands.
+ * The part of the system prompt that says when to propose a recipe. Every request carries the description of the
+ * tool, which says how to propose. In test runs without this part, the model kept a game or a score in text, and it
+ * installed an ability that the owner gave, such as a prompt for another app, with files and commands.
  * Only a run that offers the propose tool gets it.
  */
 export function composeRecipeProposalPrompt() {
@@ -154,7 +154,7 @@ export function composeRecipeProposalPrompt() {
     '',
     `If the owner wants you to keep an ability or a way of working for later, propose a recipe through ${PROPOSE_RECIPE_TOOL_NAME}. The owner can ask in any words, such as add, install, or learn. The request can be a few words or a long text. A prompt written for another assistant or app is for you too. Only a request that names that app as the target is for that app. Recipes are the only place where you keep abilities. Do not save them as files or install them with commands.`,
     '',
-    'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. A text that the owner gives you to use is such an ability, in any words, unless the owner says that it is for this time only. Propose it as a recipe. Do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
+    'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. A text that the owner gives you to use is such an ability, in any words. When the owner only asks you to look at a text, explain it, or use it once, answer that. Propose it as a recipe. Do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
   ].join('\n')
 }
 
