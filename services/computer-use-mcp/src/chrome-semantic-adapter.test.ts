@@ -459,6 +459,7 @@ describe('captureChromeSemantics', () => {
   it('uses extension bridge when connected', async () => {
     const mockExtension = {
       getStatus: () => ({ connected: true, enabled: true, host: 'localhost', port: 8080, pendingRequests: 0 }),
+      getActiveTab: vi.fn().mockResolvedValue({ id: 42, url: 'https://example.com', title: 'Example' }),
       readAllFramesDom: vi.fn().mockResolvedValue([
         {
           frameId: 0,
@@ -487,12 +488,34 @@ describe('captureChromeSemantics', () => {
     const result = await captureChromeSemantics(mockExtension as any, undefined)
     expect(result).not.toBeNull()
     expect(result!.source).toBe('extension')
+    expect(result!.tabId).toBe(42)
     expect(result!.pageUrl).toBe('https://example.com')
     expect(result!.interactiveElements).toHaveLength(2)
     const iframeElement = result!.interactiveElements[1] as Record<string, unknown>
     expect(iframeElement._frameId).toBe(5)
     expect(iframeElement._frameOffsetX).toBe(320)
     expect(iframeElement._frameOffsetY).toBe(180)
+  })
+
+  it('keeps DOM observation available when active-tab metadata is unavailable', async () => {
+    const mockExtension = {
+      getStatus: () => ({ connected: true, enabled: true, host: 'localhost', port: 8080, pendingRequests: 0 }),
+      getActiveTab: vi.fn().mockRejectedValue(new Error('tab metadata unavailable')),
+      readAllFramesDom: vi.fn().mockResolvedValue([{
+        frameId: 0,
+        result: {
+          url: 'https://example.com',
+          title: 'Example',
+          interactiveElements: [],
+        },
+      }]),
+    }
+
+    const result = await captureChromeSemantics(mockExtension as any, undefined)
+
+    expect(result).toMatchObject({ source: 'extension', pageUrl: 'https://example.com', pageTitle: 'Example' })
+    expect(result?.tabId).toBeUndefined()
+    expect(mockExtension.readAllFramesDom).toHaveBeenCalledWith({ tabId: undefined, includeText: false, maxElements: 150 })
   })
 
   it('falls back to CDP when extension is disconnected', async () => {

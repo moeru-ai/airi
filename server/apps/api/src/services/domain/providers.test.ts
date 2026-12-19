@@ -1,171 +1,177 @@
 import type { Database } from '../../libs/db'
+import type { FieldSyncPush, FieldSyncStore } from './field-sync'
 
 import { Buffer } from 'node:buffer'
 
+import { providerConnectionFieldKey } from '@proj-airi/server-sdk-shared'
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createEnvelopeCrypto } from '../../utils/envelope-crypto'
-import { createProviderService } from './providers'
+import { createAccountSettingService } from './account-documents'
+import { createChatService } from './chats'
+import { createProviderService, providerConfigAad } from './providers'
+import { createSyncFeedService, documentFeedSources } from './sync-feed'
 
 import * as schema from '../../schemas'
 
+const envelopeCrypto = createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) })
+
+/** Writes a connection the way the API stored it before the setting documents. */
+async function insertOldRow(db: Database, row: { ownerId: string, instanceId: string, config: Record<string, unknown>, deletedAt?: Date }) {
+  await db.insert(schema.userProviderConfigs).values({
+    ownerId: row.ownerId,
+    instanceId: row.instanceId,
+    definitionId: 'openai',
+    config: envelopeCrypto.encryptKey(JSON.stringify(row.config), providerConfigAad(row.ownerId, row.instanceId)),
+    deletedAt: row.deletedAt,
+  })
+}
+
 describe('providerService', () => {
   let db: Database
+  let settings: FieldSyncStore
   let service: ReturnType<typeof createProviderService>
-  let testUser: { id: string }
 
   beforeAll(async () => {
     db = await mockDB(schema)
-    service = createProviderService(db, createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) }))
-
-    const [user] = await db.insert(schema.user).values({
-      id: 'user-1',
-      name: 'Test User',
-      email: 'test@example.com',
-    }).returning()
-    testUser = user
+    settings = createAccountSettingService(db, envelopeCrypto)
+    service = createProviderService(db, settings)
   })
 
-  // https://github.com/moeru-ai/airi/pull/2471#discussion_r3997091188
-  it('stores the client instance id apart from the server primary key', async () => {
-    const result = await service.upsert({
-      instanceId: 'prov-1',
-      ownerId: testUser.id,
-      definitionId: 'openai',
-      config: { apiKey: 'sk-123' },
-    })
+  it('stores a connection as a sealed field of the providers setting document', async () => {
+    const owner = 'sealed-owner'
+    const result = await service.upsert({ instanceId: 'prov-1', ownerId: owner, definitionId: 'openai', config: { apiKey: 'sk-123' } })
 
-    expect(result.instanceId).toBe('prov-1')
-    expect(result.id).not.toBe('prov-1')
-    expect(result.definitionId).toBe('openai')
-    expect(result.config).toEqual({ apiKey: 'sk-123' })
-    expect(result.deletedAt).toBeNull()
-    expect(result.updatedAt).toEqual(expect.any(String))
+    expect(result).toEqual(expect.objectContaining({ instanceId: 'prov-1', definitionId: 'openai', config: { apiKey: 'sk-123' }, deletedAt: null }))
 
-    const stored = await db.query.userProviderConfigs.findFirst({
-      where: eq(schema.userProviderConfigs.id, result.id),
-    })
-    expect(stored?.instanceId).toBe('prov-1')
-    expect(stored?.config.startsWith('v1.')).toBe(true)
-    expect(stored?.config).not.toContain('sk-123')
+    const rows = await db.select().from(schema.accountSettingFields).where(eq(schema.accountSettingFields.ownerId, owner))
+    expect(rows).toEqual([expect.objectContaining({ documentId: 'providers', key: providerConnectionFieldKey('prov-1'), secret: true })])
+    expect(JSON.stringify(rows[0].value)).not.toContain('sk-123')
+
+    // The settings route returns the open value to the owner.
+    const listed = await settings.list(owner)
+    expect(listed.documents[0]?.fields).toEqual([
+      expect.objectContaining({ key: providerConnectionFieldKey('prov-1'), value: { id: 'prov-1', definitionId: 'openai', config: { apiKey: 'sk-123' } } }),
+    ])
   })
 
-  it('lists live rows and tombstones for the owner', async () => {
-    await service.upsert({
-      instanceId: 'prov-2',
-      ownerId: testUser.id,
-      definitionId: 'anthropic',
-      config: { apiKey: 'sk-live' },
-    })
-    await service.upsert({
-      instanceId: 'prov-3',
-      ownerId: testUser.id,
-      definitionId: 'anthropic',
-      config: { apiKey: 'sk-gone' },
-    })
-    await service.tombstone('prov-3', testUser.id)
+  it('lets a later write overwrite the stored connection, also after a device changed it', async () => {
+    const owner = 'overwrite-owner'
+    await service.upsert({ instanceId: 'prov-1', ownerId: owner, definitionId: 'openai', config: { apiKey: 'sk-a' } })
+    const [field] = (await settings.list(owner)).documents[0]!.fields
+    await settings.push(owner, 'providers', [{ key: field.key, baseRevision: field.revision, value: { id: 'prov-1', definitionId: 'openai', config: { apiKey: 'sk-device' } }, secret: true }])
 
-    const listed = await service.listAll(testUser.id)
-    const instanceIds = listed.map(row => row.instanceId).sort()
-    expect(instanceIds).toEqual(['prov-1', 'prov-2', 'prov-3'])
+    await service.upsert({ instanceId: 'prov-1', ownerId: owner, definitionId: 'openai', config: { apiKey: 'sk-b' } })
 
-    const tombstone = listed.find(row => row.instanceId === 'prov-3')
-    expect(tombstone?.deletedAt).toEqual(expect.any(String))
-    expect(tombstone?.config).toEqual({ apiKey: 'sk-gone' })
+    expect(await service.listAll(owner)).toEqual([expect.objectContaining({ instanceId: 'prov-1', config: { apiKey: 'sk-b' } })])
   })
 
-  it('lets a later write overwrite the stored replica', async () => {
-    const first = await service.upsert({
-      instanceId: 'prov-1',
-      ownerId: testUser.id,
-      definitionId: 'openai',
-      config: { apiKey: 'sk-new' },
-    })
+  it('lists a removed connection as a deletion, and refuses an unknown one', async () => {
+    const owner = 'tombstone-owner'
+    await service.upsert({ instanceId: 'prov-1', ownerId: owner, definitionId: 'openai', config: { apiKey: 'sk-a' } })
+    await service.tombstone('prov-1', owner)
+    // A second deletion changes nothing.
+    await service.tombstone('prov-1', owner)
 
-    const overwritten = await service.upsert({
-      instanceId: 'prov-1',
-      ownerId: testUser.id,
-      definitionId: 'openai',
-      config: { apiKey: 'sk-overwritten' },
-    })
-
-    expect(overwritten.id).toBe(first.id)
-    expect(overwritten.config).toEqual({ apiKey: 'sk-overwritten' })
-    expect(overwritten.deletedAt).toBeNull()
-  })
-
-  it('does not change createdAt on later writes', async () => {
-    const first = (await service.listAll(testUser.id)).find(row => row.instanceId === 'prov-2')!
-    const updated = await service.upsert({
-      instanceId: 'prov-2',
-      ownerId: testUser.id,
-      definitionId: 'anthropic',
-      config: { apiKey: 'sk-later' },
-    })
-
-    expect(updated.createdAt).toBe(first.createdAt)
-    expect(Date.parse(updated.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt))
+    expect(await service.listAll(owner)).toEqual([expect.objectContaining({ instanceId: 'prov-1', config: {}, deletedAt: expect.any(String) })])
+    expect((await settings.list(owner)).documents[0]?.fields).toEqual([])
+    await expect(service.tombstone('missing', owner)).rejects.toMatchObject({ statusCode: 404 })
   })
 
   it('lets two owners keep the same client instance id', async () => {
-    const [otherUser] = await db.insert(schema.user).values({
-      id: 'user-2',
-      name: 'Other User',
-      email: 'other@example.com',
-    }).returning()
+    await service.upsert({ instanceId: 'shared', ownerId: 'owner-a', definitionId: 'openai', config: { apiKey: 'sk-a' } })
+    await service.upsert({ instanceId: 'shared', ownerId: 'owner-b', definitionId: 'openai', config: { apiKey: 'sk-b' } })
 
-    const other = await service.upsert({
-      instanceId: 'prov-1',
-      ownerId: otherUser.id,
-      definitionId: 'openai',
-      config: { apiKey: 'sk-other' },
-    })
-
-    expect(other.instanceId).toBe('prov-1')
-    expect(other.config).toEqual({ apiKey: 'sk-other' })
-
-    const ownerRows = await service.listAll(testUser.id)
-    const otherRows = await service.listAll(otherUser.id)
-    expect(ownerRows.find(row => row.instanceId === 'prov-1')?.config).toEqual({ apiKey: 'sk-overwritten' })
-    expect(otherRows.map(row => row.instanceId)).toEqual(['prov-1'])
-    expect(otherRows[0]?.id).not.toBe(ownerRows.find(row => row.instanceId === 'prov-1')?.id)
-    expect(otherRows[0]?.config).toEqual({ apiKey: 'sk-other' })
+    expect((await service.listAll('owner-a')).map(row => row.config)).toEqual([{ apiKey: 'sk-a' }])
+    expect((await service.listAll('owner-b')).map(row => row.config)).toEqual([{ apiKey: 'sk-b' }])
   })
 
-  // https://github.com/moeru-ai/airi/pull/2471#discussion_r3999470562
-  it('accepts concurrent first writes of the same owner and instance id', async () => {
-    // ROOT CAUSE:
-    //
-    // upsert selected insert vs update after findOwnedRow. Two first PUTs
-    // for a fixed client id could both see no row. The unique index then
-    // rejected one write with 500.
-    //
-    // INSERT ON CONFLICT DO UPDATE makes both requests succeed as one row.
-    const results = await Promise.all([
-      service.upsert({
-        instanceId: 'openai',
-        ownerId: testUser.id,
-        definitionId: 'openai',
-        config: { apiKey: 'sk-a' },
-      }),
-      service.upsert({
-        instanceId: 'openai',
-        ownerId: testUser.id,
-        definitionId: 'openai',
-        config: { apiKey: 'sk-b' },
-      }),
+  it('refuses an instance id that is not a field key part', async () => {
+    await expect(service.upsert({ instanceId: 'a/b', ownerId: 'bad-id-owner', definitionId: 'openai', config: {} })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('moves the old rows of an account into the setting document at its first request, once', async () => {
+    const owner = 'migrate-owner'
+    await insertOldRow(db, { ownerId: owner, instanceId: 'old-live', config: { apiKey: 'sk-live' } })
+    await insertOldRow(db, { ownerId: owner, instanceId: 'old-deleted', config: { apiKey: 'sk-gone' }, deletedAt: new Date() })
+    await insertOldRow(db, { ownerId: owner, instanceId: 'old-written', config: { apiKey: 'sk-old' } })
+    // A device wrote this connection to the setting document before the move. Its value wins.
+    await db.insert(schema.accountSettings).values({ ownerId: owner, documentId: 'providers', revision: 1 })
+    await db.insert(schema.accountSettingFields).values({ ownerId: owner, documentId: 'providers', key: providerConnectionFieldKey('old-written'), value: { id: 'old-written', definitionId: 'openai', config: { apiKey: 'sk-new' } }, revision: 1 })
+
+    const first = await service.listAll(owner)
+    expect(first.map(row => [row.instanceId, row.config, row.deletedAt !== null])).toEqual([
+      // The deletion moves without its key, so older clients still read it as a deletion.
+      ['old-deleted', {}, true],
+      ['old-live', { apiKey: 'sk-live' }, false],
+      ['old-written', { apiKey: 'sk-new' }, false],
     ])
+    const stored = await db.select().from(schema.accountSettingFields).where(eq(schema.accountSettingFields.ownerId, owner))
+    expect(JSON.stringify(stored)).not.toContain('sk-gone')
 
-    expect(results).toHaveLength(2)
-    expect(results[0]?.instanceId).toBe('openai')
-    expect(results[1]?.instanceId).toBe('openai')
-    expect(results[0]?.id).toBe(results[1]?.id)
+    const marked = await db.select().from(schema.userProviderConfigs).where(eq(schema.userProviderConfigs.ownerId, owner))
+    expect(marked.every(row => row.migratedAt !== null)).toBe(true)
+    // The rows stay unchanged otherwise, for a rollback.
+    expect(marked.find(row => row.instanceId === 'old-live')?.deletedAt).toBeNull()
 
-    const listed = await service.listAll(testUser.id)
-    const openaiRows = listed.filter(row => row.instanceId === 'openai')
-    expect(openaiRows).toHaveLength(1)
-    expect(['sk-a', 'sk-b']).toContain(openaiRows[0]?.config.apiKey)
+    // A removal after the move stays: the move runs once.
+    await service.tombstone('old-live', owner)
+    await settings.list(owner)
+    expect((await service.listAll(owner)).find(row => row.instanceId === 'old-live')?.deletedAt).toEqual(expect.any(String))
+  })
+
+  it('keeps listing a deletion for older clients after many later writes', async () => {
+    const owner = 'compact-owner'
+    await service.upsert({ instanceId: 'gone', ownerId: owner, definitionId: 'openai', config: { apiKey: 'sk-a' } })
+    await service.tombstone('gone', owner)
+    // The history keeps five revisions of each key. Later writes of another connection compact older rows.
+    for (let i = 0; i < 8; i++)
+      await service.upsert({ instanceId: 'other', ownerId: owner, definitionId: 'openai', config: { apiKey: `sk-${i}` } })
+
+    expect((await service.listAll(owner)).find(row => row.instanceId === 'gone')?.deletedAt).toEqual(expect.any(String))
+  })
+
+  it('leaves a row that the settings refuse behind, and moves the others', async () => {
+    const owner = 'large-owner'
+    await insertOldRow(db, { ownerId: owner, instanceId: 'large', config: { apiKey: 'x'.repeat(70 * 1024) } })
+    await insertOldRow(db, { ownerId: owner, instanceId: 'small', config: { apiKey: 'sk-small' } })
+
+    expect((await service.listAll(owner)).map(row => row.instanceId)).toEqual(['small'])
+    const rows = await db.select().from(schema.userProviderConfigs).where(eq(schema.userProviderConfigs.ownerId, owner))
+    expect(rows.every(row => row.migratedAt !== null)).toBe(true)
+  })
+
+  it('keeps a connection with an empty config that the document has when an old deleted row of it moves', async () => {
+    const owner = 'empty-config-owner'
+    await service.upsert({ instanceId: 'same', ownerId: owner, definitionId: 'openai', config: {} })
+    await insertOldRow(db, { ownerId: owner, instanceId: 'same', config: {}, deletedAt: new Date() })
+
+    expect(await service.listAll(owner)).toEqual([expect.objectContaining({ instanceId: 'same', deletedAt: null })])
+  })
+
+  it('returns the open connection on the feed of its owner, and pushes only the cursors', async () => {
+    const owner = 'feed-owner'
+    await insertOldRow(db, { ownerId: owner, instanceId: 'feed-old', config: { apiKey: 'sk-old' } })
+    const pushes: FieldSyncPush[] = []
+    const stop = settings.onSyncPush(push => pushes.push(push))
+    const feed = createSyncFeedService(db, createChatService(db), documentFeedSources([{ category: 'setting', store: settings }]))
+
+    // The feed read moves the old row first, outside its own transaction.
+    const first = await feed.readChanges(owner, { since: 0 })
+    expect(first.changes.settings).toEqual([expect.objectContaining({
+      id: 'providers',
+      fields: [expect.objectContaining({ key: providerConnectionFieldKey('feed-old'), value: { id: 'feed-old', definitionId: 'openai', config: { apiKey: 'sk-old' } } })],
+    })])
+    expect((await feed.readChanges('another-owner', { since: 0 })).changes.settings).toEqual([])
+
+    await service.upsert({ ownerId: owner, instanceId: 'feed-new', definitionId: 'openai', config: { apiKey: 'sk-example' } })
+    stop()
+
+    expect(pushes.length).toBeGreaterThan(0)
+    // A document with a secret field goes without content, so a key never travels over the socket.
+    expect(JSON.stringify(pushes)).not.toContain('sk-')
+    expect(pushes.every(push => push.event.changes === undefined)).toBe(true)
   })
 })

@@ -1,8 +1,11 @@
-import { createMinimax, createMinimaxCn } from '@xsai-ext/providers/create'
+import minimaxData from '@xsai-ext/providers-data/minimax'
+import minimaxCnData from '@xsai-ext/providers-data/minimax-cn'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const minimaxCnConfigSchema = z.object({
@@ -51,7 +54,10 @@ export const providerMinimax = defineProvider<MinimaxCnConfig, 'minimax'>({
     }),
   }),
   createProvider(config) {
-    return createMinimaxCn(config.apiKey, config.baseUrl)
+    return createCatalogProvider(minimaxCnData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.minimaxi.com/v1/',
+    })
   },
 
   validationRequiredWhen(config) {
@@ -88,7 +94,10 @@ export const providerMinimaxGlobal = defineProvider<MinimaxGlobalConfig, 'minima
     }),
   }),
   createProvider(config) {
-    return createMinimax(config.apiKey, config.baseUrl)
+    return createCatalogProvider(minimaxData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.minimax.io/v1/',
+    })
   },
 
   validationRequiredWhen(config) {

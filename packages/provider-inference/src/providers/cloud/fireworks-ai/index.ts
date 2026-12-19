@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createFireworks } from '@xsai-ext/providers/create'
+import fireworksData from '@xsai-ext/providers-data/fireworks-ai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const fireworksConfigSchema = z.object({
@@ -43,17 +45,12 @@ export const providerFireworksAI = defineProvider<FireworksConfig, 'fireworks-ai
     }),
   }),
   createProvider(config) {
-    const provider = createFireworks(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }
+    return createCatalogProvider(fireworksData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.fireworks.ai/inference/v1/',
+      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
+        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+    })
   },
 
   validationRequiredWhen(config) {

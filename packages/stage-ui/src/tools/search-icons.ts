@@ -1,6 +1,6 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { description, pipe, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -21,12 +21,13 @@ const searchIconsParameters = strictObject({
  * Returns:
  * - The tool. It answers with the best icons first, one icon on each line with its variants.
  */
-export async function createSearchIconsTool(): Promise<Tool[]> {
+export async function createSearchIconsTool(): Promise<ExecutableTool[]> {
   return [
-    rawTool({
+    tool({
       name: SEARCH_ICONS_TOOL_NAME,
       description: 'Searches the Tabler icons by the English words of their names, best first. A name says what the icon draws, so search for a thing that it can draw.',
-      parameters: await toJsonSchema(searchIconsParameters),
+      inputSchema: await toJsonSchema(searchIconsParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(searchIconsParameters, rawInput)
         const query = parsed.success ? parsed.output.query.trim() : ''

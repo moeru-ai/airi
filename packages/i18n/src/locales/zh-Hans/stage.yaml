@@ -49,11 +49,110 @@ mobile-tools:
   menu-unread: 菜单，{count} 条未读通知
 chat:
   card-permission:
-    model: 这张卡片想请角色出手：{purpose}
-    network: 这张卡片想联网：{purpose}
+    model: 向角色提问：{purpose}
+    network: 访问网络：{purpose}
+    timers: 设置重复定时器（{every}）：{purpose}
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+  timers:
+    title: 定时器
+    count: 共 {count} 个 | 共 {count} 个
+    empty: 暂无定时器
+    groups:
+      repeating: 重复
+      once: 单次
+    next: 下次 {when}
+    missed: 已错过 {when}
+    in: 对话「{title}」
+    stalled:
+      missed: 已错过
+      failed: 运行出错
+      character: 角色已删除
+    stop: 停止
+    remove: 移除
+    waiting: 等待允许
+    stops-with: 「停止」或「移除」会同时停止另外 {count} 个定时器
+    failed: 定时器没有启动
+    retry: 重试
+    stop-failed: 定时器已停止，但卡片出错，没有显示停止。
+    stop-not-running: 暂时无法停止，请稍后再试。
+    when:
+      yesterday: 昨天 {time}
+      today: 今天 {time}
+      tomorrow: 明天 {time}
+      in-two-days: 后天（{day}）{time}
+      day: '{day} {time}'
+
+  task-contexts:
+    title: 任务工作集 · 实验功能
+    on: ' · 已开启'
+    description: 新对话轮次只归入你选中的任务。原始聊天仍可见，旧消息不会自动归类。
+    limits: '使用私有、无状态的 Chat Completions 或 Responses 供应商。图片需要支持视觉的模型，语音需要已完成的转写。'
+    enable: 在此聊天开启
+    active: 当前任务
+    empty: 还没有任务。创建任务后再发送消息。
+    choose: 选择任务
+    unsettled: '{title}（尚未结算）'
+    name: 新任务名称
+    create: 创建任务
+    turn-off: 关闭
+    turn-off-prompt: 关闭……
+    turn-off-warning: 回到普通聊天后，模型可以再次使用完整会话历史。
+    cancel: 取消
+    busy: 请等当前对话请求和工具执行完毕后再试。
+    update-failed: 无法保存本次更改。请重试。
+    unreadable: 无法读取任务工作集，不会发送任务消息。
+    exact-title: 任务精确引用
+    exact-help: 有细节不能在摘要里丢掉时，可以保留一条短回复的原文。需要更新时，用同一个名称选择更晚的回复。引用不代表事实已核验，也不授予权限。
+    exact-empty: 当前任务中没有可保留的短文本回复。
+    exact-key: 引用名称
+    exact-source: 选择一条原始回复
+    exact-pin: 保留回复原文
+    exact-revoke: 撤销
+    exact-revoked: 已撤销
+    errors:
+      provider-url: 任务工作集需要使用不含内嵌凭据或查询参数的无状态供应商地址。
+      provider-private: 任务工作集需要使用私有且无状态的供应商。
+      provider-tools: 任务范围内的 Responses 无法继续使用由供应商管理的工具。
+      route-changed: 本次发送期间供应商路由已更改，请在开始新轮次前重新选择。
+      no-task-selected: 发送前请先选择任务工作集。
+      task-changed: 本次发送完成前所选任务已更改，请重新发送。
+      history-reordered: 任务历史顺序已更改，或包含重复的身份标识。
+      history-edited: 任务历史不可用或已被编辑，请检查原始聊天。
+      history-changed: 发送期间任务历史已更改，请检查原始聊天后重试。
+      state-unavailable: 已保存的任务工作集不可用或已更改，未发送任务消息。
+      state-lost: 已开启的任务工作集丢失了本地状态。
+      storage-unavailable: 本地任务存储不可用。
+      storage-unverifiable: 无法在此设备上验证已开启的任务工作集。
+      session-unavailable: 任务工作集需要已打开的私有本地聊天会话。
+      session-changed: 当前任务的会话已更改。
+      locking-unavailable: 任务工作集需要在此设备上启用单写入者锁定。
+      already-sending: 另一个窗口正在向此任务会话发送消息。
+      mode-changed: 准备发送时任务工作集已更改，请重新发送。
+      invalid-index: 任务工作集索引无效。
+      notice-or-recipe: 任务工作集不能使用已保存的通知或预设配方。
+      owner-input-only: 任务工作集只支持所有者直接输入，不支持场景、通知或预设配方。
+      unsettled-turn: 上一个任务轮次缺少完整的执行凭据。
+      turn-unsettled: 此任务有一个轮次缺少已结算的执行凭据。请选择其他任务或关闭该实验功能。
+      nonportable-receipt: 此任务包含无法移植的工具执行凭据。
+      unsettled-tool-receipt: 任务工作集无法发送未结算或非文本的工具执行凭据。
+      ambiguous-message: 任务消息的身份标识不明确。
+      request-settled: 本次任务请求已结束。
+      state-changed: 保存时任务工作集状态已更改。
+      journal-changed: 验证交接时任务日志已更改。
+      retry-unsupported: 实验性任务工作集不支持重试。
+      voice-transcript: 任务语音输入需要已完成的转写。
+      media-unsupported: 任务消息无法使用此附件。
+      media-too-large: 任务媒体超出聊天附件大小限制。
+      media-missing: 任务媒体缺失，或不属于当前聊天。
+      media-mismatch: 任务媒体与当前任务中的原始消息不匹配。
+      vision-unsupported: 所选模型必须明确支持任务图片输入。
+      evidence-limit: 任务精确引用已达到上限，请撤销一条或使用新的工作集。
+      evidence-key: 任务精确引用的名称无效。
+      evidence-source-missing: 要撤销的任务精确引用没有当前来源。
+      evidence-mismatch: 任务精确引用与当前任务中的原始回复不匹配。
+      evidence-budget: 任务精确引用超出字节上限，请先撤销一条再添加。
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:
@@ -250,6 +349,53 @@ chat:
     shown: '显示 {count} / {total} 个设备'
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
+  export-recovery-preview:
+    local:
+      product: 电脑操作
+      scope: 本机演示
+      heading: 图纸导出核验
+      intro: 只核对本次生成的 SVG 样本，不访问你的图纸。
+      files: 文件清单
+      loading: 正在读取记录
+      writes: 尝试写入次数
+      reads: 只读核验次数
+      connecting: 正在连接
+      reconnect: 重连并只读核验 C.svg
+      edit: 模拟修改 C 的源图
+      close: 结束本次核验
+      refresh: 重新读取状态
+      basis: 核验依据是源图版本和导出文件的 SHA-256 摘要。未检查图纸的视觉内容。
+      javascript: 请启用 JavaScript 后重新打开本机演示。
+      unknown: 当前进度未知
+      ended: 本次核验已结束
+      ended-detail: 本次记录已失效。可以关闭此页。
+      waiting: 断线，核验暂停
+      waiting-detail: C.svg 的导出请求已送达，但还没收到结果。重连只读取文件，不会再次导出。
+      checked: 三份图纸均已核对
+      checked-detail: C.svg 的版本和摘要都匹配。现在可以模拟修改源图，检查哪些核验记录会失效。
+      edited: 只有 C.svg 的旧记录失效
+      edited-detail: 源图版本已变。A.svg 和 B.svg 的记录仍然有效。演示不会重新导出文件。
+      mismatch: 文件摘要不符
+      mismatch-detail: 请检查 C.svg 的来源。本次核验不能确认导出成功。
+      offline: 暂时无法核实进度
+      offline-detail: 请重新读取本机状态。此操作不会重发上一个请求。
+    title: 图纸导出
+    sample: 预览 · 模拟数据
+    progress: '已核对 {count}/{total} 份'
+    closed: 核验已结束
+    closed-note: 当前没有可用的核验记录，不代表导出失败。
+    matched-note: 三份文件的版本和摘要都一致。未检查 PDF 能否打开。
+    waiting-note: '先核对 {name} 的版本和文件摘要，再决定是否重新导出。'
+    stale-note: '只需重新核对 {name}，另两份的记录仍然有效。'
+    unknown-note: 重新导出前，请先核对当前文件。
+    state:
+      matched: 版本和摘要一致
+      waiting: 指令已送达，文件待核对
+      stale: 原核验记录已失效
+      unknown: 缺少当前证据
+      not-sent: 未发出导出指令
+      mismatch: 核对结果不符
+      unavailable: 记录不可用
   tool-calls:
     computer-use:
       review: '桌面结果待核实，共 {count} 次工具调用'
@@ -492,6 +638,8 @@ avatar-model-missing:
   unavailable-title: 这台设备上没有这个模型
   description: 选择一个模型，让 {name} 出现在舞台上。
   select: 选择模型
+  downloading-title: '正在下载 {name} 的模型'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} 无法渲染这个模型'
   description: 模型已经选中，但舞台无法显示它。
@@ -500,6 +648,7 @@ render-error:
     模型 ID：{modelId}
     错误：{error}
 startup:
+  migrating: 正在升级数据…
   failed: 启动失败
   failed-resource: 无法加载{resource}
   recover: 请重试。如果仍然失败，请查看下方的错误详情。

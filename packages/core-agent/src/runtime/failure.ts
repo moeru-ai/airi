@@ -1,6 +1,6 @@
 import type { ChatFailure } from '../types/chat'
 
-import { APICallError } from '@xsai/shared'
+import { HttpError, XSAIError } from '@xsai/shared'
 
 import { ContextAdmissionError } from '../messages/context-token-usage'
 import { DecisionStepLimitReached } from './decision-budget'
@@ -14,11 +14,12 @@ export class ChatSetupError extends Error {
 }
 
 /**
- * A provider request that got no response. `fetch` rejects with a `TypeError` for a network error (Fetch standard).
- * The request runtime wraps only the rejections of its own provider request, so a `TypeError` in other code stays itself.
+ * A provider request that got no response. `fetch` rejects with a `TypeError` or an xsAI `network-error`
+ * for a network failure. The request runtime wraps only the rejections of its own provider request,
+ * so a `TypeError` in other code stays itself.
  */
 export class NetworkFailure extends Error {
-  constructor(cause: TypeError) {
+  constructor(cause: Error) {
     super(cause.message, { cause })
     this.name = 'NetworkFailure'
   }
@@ -37,9 +38,9 @@ export class NetworkFailure extends Error {
 export function classifyFailure(error: unknown): ChatFailure | undefined {
   if (error instanceof ChatSetupError)
     return { origin: 'setup' }
-  if (error instanceof APICallError)
-    return { origin: 'upstream', status: error.statusCode }
-  if (error instanceof NetworkFailure)
+  if (HttpError.isInstance(error))
+    return { origin: 'upstream', status: error.status }
+  if (error instanceof NetworkFailure || (XSAIError.isInstance(error) && error.code === 'network-error'))
     return { origin: 'network' }
   // `withRequestTimeout` in stage-shared aborts a request with this DOMException name.
   if (error instanceof DOMException && error.name === 'TimeoutError')

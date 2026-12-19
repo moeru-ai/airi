@@ -1,10 +1,10 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@xsai/text'
 
 import type { HomeAssistantClient, HomeAssistantEntity } from '../libs/home-assistant/client'
 import type { HomeAssistantExposure } from '../libs/home-assistant/exposure'
 
 import { errorMessageFrom } from '@moeru/std'
-import { tool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { z } from 'zod'
 
 import { domainOf } from '../libs/home-assistant/client'
@@ -114,7 +114,7 @@ export async function createHomeAssistantTools(
      */
     readInstance?: () => Promise<string>
   } = {},
-): Promise<Tool[]> {
+): Promise<ExecutableTool[]> {
   const entityLimit = Math.min(
     MAX_ENTITY_LIMIT,
     Math.max(MIN_ENTITY_LIMIT, options.entityLimit ?? DEFAULT_ENTITY_LIMIT),
@@ -146,12 +146,11 @@ export async function createHomeAssistantTools(
   // list alone. A hidden domain otherwise costs a failed call to discover.
   const policy = describeExposure(readExposure())
 
-  // `tool()` converts the Zod schema to JSON Schema asynchronously, so it
-  // resolves to the tool rather than returning one.
-  return await Promise.all([
+  return [
     tool({
       name: HOME_ASSISTANT_TOOL_NAMES.listEntities,
       description: `List Home Assistant entities and their current states. Call this first to find the entity_id for a device the user named (match by the "name" field). Pass a domain like "light" or "climate" to browse one kind of device. Results are capped, so pass a domain on a large installation. ${policy}`,
+      strict: true,
       execute: async ({ domain }) => {
         const instance = await readInstance()
         const entities = await client.listEntities(instance === undefined ? {} : { expectBaseUrl: instance })
@@ -182,7 +181,7 @@ export async function createHomeAssistantTools(
           entities: capped.map(toSummary),
         })
       },
-      parameters: z.object({
+      inputSchema: z.object({
         // Optional inputs are required-nullable, not `.optional()`. OpenAI strict
         // mode wants every property in `required`, or the whole request fails.
         domain: z.union([z.string(), z.null()]).describe('Entity domain to filter by, for example "light" or "climate", or null for every domain.'),
@@ -191,6 +190,7 @@ export async function createHomeAssistantTools(
     tool({
       name: HOME_ASSISTANT_TOOL_NAMES.getState,
       description: `Read the current state and attributes of one Home Assistant entity. Use this to answer questions about a device or check a value before changing it. ${policy}`,
+      strict: true,
       execute: async ({ entity_id: entityId }) => {
         assertEntityExposed(readExposure(), entityId)
 
@@ -205,13 +205,14 @@ export async function createHomeAssistantTools(
 
         return JSON.stringify({ ...toSummary(entity), attributes: entity.attributes })
       },
-      parameters: z.object({
+      inputSchema: z.object({
         entity_id: z.string().describe('Entity id, for example "light.living_room".'),
       }).strict(),
     }),
     tool({
       name: HOME_ASSISTANT_TOOL_NAMES.callService,
       description: `Call a Home Assistant service to control one device (turn on/off, set brightness, change temperature). Always list entities first to find the correct entity_id, then pass exactly one. Use the service of the device domain, for example light.turn_on for a light, or homeassistant.turn_on for any device. Report the returned state changes to the user. ${policy}`,
+      strict: true,
       execute: async ({ domain, service, entity_id: entityId, data }) => {
         // A service that is its own target, such as a script named as the
         // service, runs what the user never allowed. The list holds the
@@ -260,7 +261,7 @@ export async function createHomeAssistantTools(
             : {}),
         })
       },
-      parameters: z.object({
+      inputSchema: z.object({
         domain: z.string().describe('Service domain, for example "light".'),
         service: z.string().describe('Service name, for example "turn_on".'),
         // Required on purpose. A call with no target reaches a whole domain at
@@ -273,5 +274,5 @@ export async function createHomeAssistantTools(
         data: z.union([z.string(), z.null()]).describe('Extra service fields as a JSON object string, for example {"brightness": 200}, or null for none.'),
       }).strict(),
     }),
-  ])
+  ]
 }

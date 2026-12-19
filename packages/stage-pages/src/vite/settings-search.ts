@@ -1089,7 +1089,7 @@ export function createSettingsSearch() {
 
   /**
    * The markers of the values that the expressions of a condition read. A control that binds one of them is the gate.
-   * A computed value adds the values that its getter reads, such as the tab behind `isAutoRunTab`.
+   * A computed value adds the values that its getter reads.
    */
   async function conditionGates(expressions: string[], scope: ComponentScope) {
     const gates: string[] = []

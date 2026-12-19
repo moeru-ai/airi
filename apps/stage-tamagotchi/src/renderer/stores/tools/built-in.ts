@@ -42,7 +42,7 @@ export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-to
       ...tool,
       icon,
       defaultActive: false,
-      id: `${toolIdPrefix}${tool.function.name}`,
+      id: `${toolIdPrefix}${tool.name}`,
     } satisfies ExecutableTool))))
   }
 

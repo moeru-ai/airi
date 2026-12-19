@@ -1,8 +1,10 @@
-import { createChatProvider, createEmbedProvider, createModelProvider, merge } from '@xsai-ext/providers/utils'
+import ai302Data from '@xsai-ext/providers-data/302ai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const ai302ConfigSchema = z.object({
@@ -41,11 +43,10 @@ export const provider302AI = defineProvider<AI302Config, '302-ai'>({
     }),
   }),
   createProvider(config) {
-    return merge(
-      createChatProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createEmbedProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-    )
+    return createCatalogProvider(ai302Data, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.302.ai/v1/',
+    })
   },
 
   validationRequiredWhen(config) {

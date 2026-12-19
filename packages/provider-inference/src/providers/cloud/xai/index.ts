@@ -1,8 +1,10 @@
-import { createXai } from '@xsai-ext/providers/create'
+import xaiData from '@xsai-ext/providers-data/xai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const xaiConfigSchema = z.object({
@@ -39,7 +41,10 @@ export const providerXAI = defineProvider<XAIConfig, 'xai'>({
     }),
   }),
   createProvider(config) {
-    return createXai(config.apiKey, config.baseUrl)
+    return createCatalogProvider(xaiData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.x.ai/v1/',
+    })
   },
 
   validationRequiredWhen(config) {

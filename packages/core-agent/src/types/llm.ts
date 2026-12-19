@@ -1,8 +1,9 @@
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
-import type { CommonContentPart, CompletionToolCall, Tool, ToolChoice } from '@xsai/shared-chat'
+import type { Tool, ToolChoice } from '@xsai/text'
 
 import type { ContextBudget, ContextBudgetLimits } from '../messages/context-budget'
 import type { AssistantTurn, Conversation } from '../messages/types'
+import type { CommonContentPart, CompletionToolCall } from './chat'
 
 /** Describes whether generation usage came from the provider or a local fallback. */
 export type LlmUsageSource = 'reported' | 'estimated' | 'unavailable'
@@ -73,6 +74,18 @@ export interface StreamOptions {
     /** True only when the resolved model accepts image content in this request. */
     supportsVisionInput?: boolean
   }) => Promise<Conversation>
+  /** Enter an ordinary turn's local executor and return its settlement callback. */
+  onLocalToolStart?: () => () => void
+  /** Per-request host guard for task-scoped stateless dispatch, including continuations and retries. */
+  contextDispatch?: {
+    scope: string
+    routeTag?: string
+    assertCurrent: () => void
+    /** Reports actual SDK tool exposure, not whether a tool executed or whether an effect settled. */
+    onDispatch?: (toolsAvailable: boolean) => void
+    /** Enter a local executor. The optional release callback runs after it settles, even on cancellation. */
+    onEffectPossible?: () => void | (() => void)
+  }
   /** Reads the pinned character's current settings before each model request. */
   resolveStep?: () => Promise<{
     model: string

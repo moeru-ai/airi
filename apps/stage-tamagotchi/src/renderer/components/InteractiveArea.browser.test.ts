@@ -6,6 +6,7 @@ import SharedInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/I
 import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/MobileInteractiveArea'
 
 import { PiniaColada } from '@pinia/colada'
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
 import { trackPendingActions } from '@proj-airi/stage-ui/libs/pinia/pending-actions'
@@ -107,9 +108,8 @@ async function renderArea(component: Component = InteractiveArea, options: { pro
     },
   }
   // The consciousness store reads these keys when the area first uses it.
-  localStorage.setItem('settings/consciousness/active-provider', options.providerConfigured === false ? '' : 'openai')
-  localStorage.setItem('settings/consciousness/active-model', options.providerConfigured === false ? '' : 'gpt-test')
-  onTestFinished(() => localStorage.clear())
+  seedProfileSetting('consciousness.active-provider', options.providerConfigured === false ? '' : 'openai')
+  seedProfileSetting('consciousness.active-model', options.providerConfigured === false ? '' : 'gpt-test')
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -254,8 +254,8 @@ describe('interactive area synchronized state', () => {
     await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).toBeVisible()
     await userEvent.keyboard('{Escape}')
     tools.addTools(
-      { id: 'mcp:computer_act', type: 'function', function: { name: 'computer_act', parameters: { type: 'object' } }, execute: async () => '' },
-      { id: 'mcp:computer_observe', type: 'function', function: { name: 'computer_observe', parameters: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_act', name: 'computer_act', inputSchema: { schema: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_observe', name: 'computer_observe', inputSchema: { schema: { type: 'object' } }, execute: async () => '' },
     )
     await toolButton.click()
     await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).not.toBeInTheDocument()

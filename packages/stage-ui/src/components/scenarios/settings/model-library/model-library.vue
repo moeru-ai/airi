@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import ModelCard from '../../dialogs/model-selector/model-card.vue'
 import ModelImportMenu from '../../dialogs/model-selector/model-import-menu.vue'
 
+import { useDisplayModelsStore } from '../../../../stores/display-models'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSettings } from '../../../../stores/settings'
 import { useListedDisplayModels } from '../../dialogs/model-selector/use-listed-display-models'
@@ -20,6 +21,8 @@ const { t } = useI18n()
 const { listedModels, loading } = useListedDisplayModels()
 const { cards } = storeToRefs(useAiriCardStore())
 const { stageModelSelected } = storeToRefs(useSettings())
+const displayModelStore = useDisplayModelsStore()
+const { syncStatuses } = storeToRefs(displayModelStore)
 
 /** The names of the characters that hold each model, by model ID. The user sees what a deletion affects. */
 const characterNamesByModel = computed(() => {
@@ -72,6 +75,15 @@ function usageOf(modelId: string) {
             </div>
           </div>
         </template>
+        <!-- A model of the account downloads on its own only when a character needs it. The user can also ask for it. -->
+        <Button
+          v-if="model.cloudOnly"
+          :disabled="syncStatuses[model.id] === 'downloading'"
+          icon="i-solar:cloud-download-bold-duotone"
+          @click="displayModelStore.downloadDisplayModel(model.id)"
+        >
+          {{ t('settings.model-select.select-model.sync.download') }}
+        </Button>
         <!-- The settings editor shows the model of the stage. Only that model offers it. -->
         <Button v-if="stageModelSelected === model.id" @click="emit('edit', model.id)">
           {{ t('settings.pages.models.library.edit') }}

@@ -2,6 +2,8 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { chat as createChatModel } from '@xsai/text-chat'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -41,10 +43,10 @@ function storeDefaultCharacter(provider: string, model: string) {
     vision: { provider: '', model: '' },
     speech: { provider: '', model: '', voice_id: '' },
   }
-  localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules } } }]]))
+  seedCachedCharacters([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules } } }]])
   // A returning device opens the chat of its stored selection before the card store initializes.
-  localStorage.setItem('airi-card-active-id', 'default')
-  localStorage.setItem('airi-card-module-defaults', JSON.stringify(modules))
+  seedProfileSetting('card.active-id', 'default')
+  seedProfileSetting('card.legacy-module-defaults', modules)
 }
 
 afterEach(() => {
@@ -54,18 +56,11 @@ afterEach(() => {
     useChatStore(pinia).dispose()
     disposePinia(pinia)
   }
-  localStorage.removeItem('settings/stickers/enabled')
-  localStorage.removeItem('settings/stickers/frequency')
-  localStorage.removeItem('settings/consciousness/active-provider')
-  localStorage.removeItem('settings/consciousness/active-model')
-  localStorage.removeItem('airi-cards')
-  localStorage.removeItem('airi-card-active-id')
-  localStorage.removeItem('airi-card-module-defaults')
 })
 
 it('captures the direct ingest session, provider, and supplement before waiting for the library', async () => {
   // A returning device opens the chat of its stored selection before the card store initializes.
-  localStorage.setItem('airi-card-active-id', 'default')
+  seedProfileSetting('card.active-id', 'default')
   const pinia = setupChat()
   const chat = useChatStore(pinia)
   const sessions = useChatSessionStore(pinia)
@@ -78,7 +73,7 @@ it('captures the direct ingest session, provider, and supplement before waiting 
   const catalog = Promise.withResolvers<undefined>()
   vi.spyOn(useStickersStore(pinia), 'selectCatalogForReply').mockReturnValue(catalog.promise)
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+    generation: model => ({ protocol: 'chat-completions', model: createChatModel({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
   }
   const stream = vi.spyOn(useLLM(pinia), 'stream').mockImplementation(async (_model, _provider, _context, options) => {
     await options?.onStreamEvent?.({ type: 'text-delta', text: 'Original reply' })
@@ -117,7 +112,7 @@ it.each(['cancel', 'cleanup', 'delete', 'direct-delete'] as const)('cancels dire
   const catalog = Promise.withResolvers<undefined>()
   vi.spyOn(useStickersStore(pinia), 'selectCatalogForReply').mockReturnValue(catalog.promise)
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+    generation: model => ({ protocol: 'chat-completions', model: createChatModel({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
   }
   const stream = vi.spyOn(useLLM(pinia), 'stream')
   const pending = chat.ingest('Cancelled request', { model: 'test-model', chatProvider: provider }, sessionId)
@@ -164,7 +159,7 @@ it('preserves sticker eligibility across provider startup and resamples only for
   const sample = vi.spyOn(stickers, 'selectCatalogForReply')
   vi.spyOn(Math, 'random').mockReturnValue(0.75)
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+    generation: model => ({ protocol: 'chat-completions', model: createChatModel({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
   }
   const startup = Promise.withResolvers<GenerationProvider>()
   const resolveProvider = vi.spyOn(consciousness, 'getChatProviderInstance').mockReturnValue(startup.promise)
@@ -210,7 +205,7 @@ it('freezes names, emotion tags, and image versions for active and queued replie
   stickers.enabled = true
   stickers.frequency = 100
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+    generation: model => ({ protocol: 'chat-completions', model: createChatModel({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
   }
   vi.spyOn(consciousness, 'getChatProviderInstance').mockResolvedValue(provider)
   const release = Promise.withResolvers<void>()

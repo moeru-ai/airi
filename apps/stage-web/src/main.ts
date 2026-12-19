@@ -8,11 +8,17 @@ import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { PiniaColada } from '@pinia/colada'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
 import { isEnvTruthy } from '@proj-airi/stage-shared'
+import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler, registerAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
-import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
+import {
+  captureErrorReport,
+  configureAnalyticsAdapter,
+  readCachedErrorReportingEnabled,
+  startErrorReporting,
+} from '@proj-airi/stage-ui/libs/product-signals'
 import { IS_WEB_BFF_AUTH } from '@proj-airi/stage-ui/libs/server'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
@@ -55,8 +61,6 @@ for (const [name, source] of Object.entries({
   settingsSearch.provide(name, source)
 
 const pinia = createPinia()
-const synced = setupSynced()
-pinia.use(synced.pinia)
 if (import.meta.env.DEV)
   pinia.use(piniaPluginTracing)
 
@@ -78,30 +82,54 @@ router.afterEach(() => {
   NProgress.done()
 })
 
-const app = createApp(App)
-startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
-  const { createSentryAdapter } = await import('./modules/sentry')
-  return createSentryAdapter(options)
-})
+async function bootstrap() {
+  registerProfileReloadHandler(() => window.location.reload())
 
-app
-  .use(synced.vue)
-  .use(MotionPlugin)
-  // TODO: Fix autoAnimatePlugin type error
-  .use(autoAnimatePlugin as unknown as Plugin)
-  .use(router)
-  .use(pinia)
-  .use(PiniaColada)
-  .use(i18n)
-  .use(Tres)
-  .use(trackButtonPlugin)
-  // NOTICE:
-  // Push to Talk holds Space, but no Web API reports a hardware keyboard.
-  // A fine pointer (mouse or trackpad) is the closest live signal. Phones and touch-only tablets lack it.
-  // Source: https://www.w3.org/TR/mediaqueries-4/#any-input
-  // Remove when stage-web gets a touch hold control.
-  .provide(pushToTalkTriggerKey, useMediaQuery('(any-pointer: fine)'))
-  .mount('#app')
+  const app = createApp(App)
+  let storageReady = false
+  startErrorReporting(
+    app,
+    () => storageReady ? useSettingsAnalytics(pinia).analyticsEnabled : readCachedErrorReportingEnabled(),
+    async (options) => {
+      const { createSentryAdapter } = await import('./modules/sentry')
+      return createSentryAdapter(options)
+    },
+  )
+
+  let profile: Awaited<ReturnType<typeof bootstrapClientStorage>>['profile']
+  try {
+    ({ profile } = await bootstrapClientStorage())
+    storageReady = true
+  }
+  catch (error) {
+    captureErrorReport(error, { phase: 'storage-bootstrap', surface: 'web' })
+    throw error
+  }
+
+  const synced = setupSynced({ profileId: profile.id })
+  pinia.use(synced.pinia)
+
+  app
+    .use(synced.vue)
+    .use(MotionPlugin)
+    // TODO: Fix autoAnimatePlugin type error
+    .use(autoAnimatePlugin as unknown as Plugin)
+    .use(router)
+    .use(pinia)
+    .use(PiniaColada)
+    .use(i18n)
+    .use(Tres)
+    .use(trackButtonPlugin)
+    // NOTICE:
+    // Push to Talk holds Space, but no Web API reports a hardware keyboard.
+    // A fine pointer (mouse or trackpad) is the closest live signal. Phones and touch-only tablets lack it.
+    // Source: https://www.w3.org/TR/mediaqueries-4/#any-input
+    // Remove when stage-web gets a touch hold control.
+    .provide(pushToTalkTriggerKey, useMediaQuery('(any-pointer: fine)'))
+    .mount('#app')
+}
+
+void bootstrap()
 
 if (import.meta.env.DEV && !import.meta.env.SSR) {
   function captureEvents(el: HTMLElement) {

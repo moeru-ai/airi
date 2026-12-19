@@ -1,5 +1,4 @@
-import type { GenerateTextOptions } from '@xsai/generate-text'
-import type { Message as LLMMessage } from '@xsai/shared-chat'
+import type { Message as LLMMessage } from '@xsai/text'
 import type { Message } from 'grammy/types'
 
 import type { Action } from '../types'
@@ -8,8 +7,8 @@ import { env } from 'node:process'
 
 import { Format, useLogg } from '@guiiai/logg'
 import { trace } from '@opentelemetry/api'
-import { generateText } from '@xsai/generate-text'
-import { message } from '@xsai/utils-chat'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 import { parse } from 'best-effort-json-parser'
 
 import { personality, systemTicking } from '../prompts'
@@ -57,11 +56,11 @@ export async function imagineAnAction(
       'Based on the context, What do you want to do? Choose a right action from the listing of the tools you want to take next.',
       'Respond with the action and parameters you choose in JSON only, without any explanation and markups.',
     ))
-    const requestMessages = message.messages(
-      { role: 'system' as const, content: systemContent },
+    const requestMessages: LLMMessage[] = [
+      { role: 'system', content: systemContent },
       ...messages,
-      { role: 'user' as const, content: userContent },
-    )
+      { role: 'user', content: userContent },
+    ]
 
     try {
       const res = await tracer.startActiveSpan('llm.chat.generate_text', async (s) => {
@@ -69,39 +68,39 @@ export async function imagineAnAction(
         s.setAttribute('llm.chat.messages', JSON.stringify(requestMessages))
         s.setAttribute('llm.provider.api_base_url', env.LLM_API_BASE_URL!)
 
-        const req = {
-          apiKey: env.LLM_API_KEY!,
-          baseURL: env.LLM_API_BASE_URL!,
-          model: env.LLM_MODEL!,
-          messages: requestMessages,
-          abortSignal: currentAbortController?.signal,
-        } satisfies GenerateTextOptions
         if (env.LLM_OLLAMA_DISABLE_THINK) {
-          (req as Record<string, unknown>).think = false
           s.setAttribute('llm.chat.ollama.think', false)
         }
 
-        const res = await generateText(req)
+        const res = await generateText(chat({
+          apiKey: env.LLM_API_KEY!,
+          baseURL: env.LLM_API_BASE_URL!,
+          model: env.LLM_MODEL!,
+          ...(env.LLM_OLLAMA_DISABLE_THINK ? { extraBody: { think: false } } : {}),
+        }), {
+          input: requestMessages,
+          signal: currentAbortController?.signal,
+        })
         s.setAttribute('llm.chat.generate_text.response.full_text', res.text)
 
-        res.text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
-        if (!res.text) {
+        const text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
+        if (!text) {
           throw new Error('No response text')
         }
 
-        s.setAttribute('llm.chat.generate_text.response.text', res.text)
+        s.setAttribute('llm.chat.generate_text.response.text', text)
 
         s.end()
-        return res
+        return { ...res, text }
       })
 
       logger.withFields({
         response: res.text,
         unreadMessages: Object.fromEntries(Object.entries(globalStates.unreadMessages).map(([key, value]) => [key, value.length])),
         now: new Date().toLocaleString(),
-        totalTokens: res.usage.totalTokens,
-        promptTokens: res.usage.inputTokens,
-        completion_tokens: res.usage.outputTokens,
+        totalTokens: res.totalUsage?.totalTokens,
+        promptTokens: res.totalUsage?.inputTokens,
+        completion_tokens: res.totalUsage?.outputTokens,
       }).log('Generated action')
 
       const action = tracer.startActiveSpan('telegram.module.generate_agent_action.parse', (s) => {

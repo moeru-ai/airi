@@ -1,4 +1,3 @@
-import type { generateTranscription } from '@xsai/generate-transcription'
 import type { ConfigHookPlugin, MatrixDefinition, ModelDefinition, TaskRunContext } from 'vieval/config'
 
 import process from 'node:process'
@@ -57,14 +56,14 @@ export interface SpeechProviderDefinition {
 }
 
 /**
- * xsai request options of one transcription call. A runtime without an HTTP endpoint provides its own `fetch`,
+ * xsai v1 request options of one transcription call. A runtime without an HTTP endpoint provides its own `fetch`,
  * as xsai providers do, so callers send every model the same `generateTranscription` request.
  */
 export interface TranscriptionRequestOptions {
   apiKey?: string
   baseURL: string | URL
-  /** The `fetch` of an xsai provider, so the same type serves every provider. */
-  fetch?: Parameters<typeof generateTranscription>[0]['fetch']
+  /** The `fetch` of an xsai v1 provider, so the same type serves every provider. */
+  fetch?: (request: Request) => Promise<Response>
   model: string
 }
 

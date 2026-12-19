@@ -1,4 +1,4 @@
-import type { TextContentPart } from '@xsai/shared-chat'
+import type { TextPart } from '@xsai/text'
 
 export function vif(condition: boolean, a: string, b = '') {
   return condition ? a : b
@@ -24,7 +24,7 @@ export function span(...args: string[]) {
     .join(' ')
 }
 
-export function div(...args: (string | TextContentPart | TextContentPart[] | null | undefined)[]) {
+export function div(...args: (string | TextPart | TextPart[] | null | undefined)[]) {
   const results: string[] = []
 
   for (const arg of args) {

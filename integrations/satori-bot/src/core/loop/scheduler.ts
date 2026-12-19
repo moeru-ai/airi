@@ -1,4 +1,4 @@
-import type { Message as LLMMessage } from '@xsai/shared-chat'
+import type { Message as LLMMessage } from '@xsai/text'
 
 import type { SatoriClient } from '../../adapter/satori/client'
 import type { SatoriEvent } from '../../adapter/satori/types'

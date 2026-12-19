@@ -4,7 +4,7 @@ import type { FieldSyncHistoryOptions, FieldSyncStore } from './store'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
 import { eq } from 'drizzle-orm'
-import { foreignKey, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, foreignKey, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { jsonValue } from '../../../libs/json-value'
@@ -40,6 +40,7 @@ const fields = pgTable(
     documentId: text('document_id').notNull(),
     key: text('key').notNull(),
     value: jsonValue('value'),
+    secret: boolean('secret').notNull().default(false),
     revision: integer('revision').notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

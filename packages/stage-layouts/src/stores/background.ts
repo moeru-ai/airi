@@ -1,14 +1,23 @@
 import type { BackgroundOption } from '@proj-airi/stage-ui/components'
+import type { AccountFilesChange } from '@proj-airi/stage-ui/stores/account-files'
 import type { Ref, ShallowRef } from 'vue'
 
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { listRawItems, storage } from '@proj-airi/stage-ui/database/storage'
-import { useLocalStorage, useObjectUrl } from '@vueuse/core'
+import { ACCOUNT_FILES_CHANNEL, useAccountFilesStore } from '@proj-airi/stage-ui/stores/account-files'
+import { BACKDROP_ID_PREFIX } from '@proj-airi/stage-ui/stores/account-files/backdrops'
+import { useBroadcastChannel, useObjectUrl } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { computed, markRaw, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { DefaultBackgroundPreview, TransparentBackgroundPreview } from '../components/Backgrounds/default'
+
+// The settings that this module reads and writes.
+defineProfileSetting('theme', 'background.gallery-active', { syncGroup: 'preferences' })
+defineProfileSetting('theme', 'background.gallery-options', { syncGroup: 'preferences' })
+defineProfileSetting('theme', 'background.sampled-color', { syncGroup: 'preferences' })
 
 const backgroundFiles = prefixStorage(storage, 'device')
 
@@ -25,6 +34,8 @@ export interface BackgroundItem extends BackgroundOption {
 
 type PersistedBackgroundItem = Omit<BackgroundItem, 'file'> & {
   file?: Blob
+  /** The account that the image came from, or that took it. Another account never takes or removes it. */
+  accountOwnerId?: string
 }
 
 type BackgroundPreferenceRecord = Record<string, Pick<BackgroundOption, 'id' | 'blur'>>
@@ -32,7 +43,8 @@ type BackgroundPreferenceRecord = Record<string, Pick<BackgroundOption, 'id' | '
 export const useBackgroundStore = defineStore('background', () => {
   const { t } = useI18n()
   // TODO: STORAGE_PREFIX used with multiple less maintainable `key.startsWith(...)` calls that create complexity.
-  const STORAGE_PREFIX = 'background-'
+  const STORAGE_PREFIX = BACKDROP_ID_PREFIX
+  const accountFiles = useAccountFilesStore()
   /** Preset labels follow the active language while their persisted IDs stay unchanged. */
   const presets = computed<BackgroundItem[]>(() => [
     {
@@ -52,11 +64,11 @@ export const useBackgroundStore = defineStore('background', () => {
   ])
 
   const loading = ref(false)
-  const galleryOptions = useLocalStorage<BackgroundPreferenceRecord>('settings/theme/background/gallery-options', {})
-  const galleryId = useLocalStorage<string>('settings/theme/background/gallery-active', presets.value[0]?.id)
+  const galleryOptions = useProfileSetting<BackgroundPreferenceRecord>('theme.background.gallery-options', {})
+  const galleryId = useProfileSetting<string>('theme.background.gallery-active', presets.value[0]?.id)
   const storedOptions = ref<BackgroundItem[]>([])
 
-  const sampledColor = useLocalStorage<string>('settings/theme/background/sampled-color', '')
+  const sampledColor = useProfileSetting<string>('theme.background.sampled-color', '')
   const selectedId = computed({
     get: () => galleryId.value,
     set: value => galleryId.value = value,
@@ -218,6 +230,20 @@ export const useBackgroundStore = defineStore('background', () => {
             }, 0)
           }
         }
+        else {
+          // An image that another device added. It stays in the list, so a synced selection keeps pointing at it,
+          // and its bytes download now. The change message of the download reads the gallery again.
+          stored.push({
+            ...val,
+            id: key,
+            kind: BackgroundKind.Image,
+            src: undefined,
+            file: undefined,
+            component: undefined,
+            removable: true,
+          })
+          void accountFiles.fetchBytes('backdrop', key)
+        }
       }
     }
     catch (error) {
@@ -229,6 +255,13 @@ export const useBackgroundStore = defineStore('background', () => {
   }
 
   void loadFromIndexedDb()
+
+  // The account sync added, renamed, or removed an image, or its bytes arrived.
+  const { data: accountFilesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
+  watch(accountFilesChange, (change) => {
+    if (change?.kind === 'backdrop')
+      void loadFromIndexedDb()
+  })
 
   async function addOption(option: BackgroundItem): Promise<BackgroundItem> {
     const normalizedId = option.file ? (option.id.startsWith(STORAGE_PREFIX) ? option.id : `${STORAGE_PREFIX}${option.id}`) : option.id
@@ -292,6 +325,8 @@ export const useBackgroundStore = defineStore('background', () => {
     // Remove from IndexedDB
     try {
       if (option.id.startsWith(STORAGE_PREFIX)) {
+        // The account deletes its copy on the next sync. A missing image is never taken as a deletion.
+        await accountFiles.recordDeletion('backdrop', option.id)
         await backgroundFiles.removeItem(option.id)
       }
     }

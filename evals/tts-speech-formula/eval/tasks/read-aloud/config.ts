@@ -79,10 +79,24 @@ const modelPlugins = [
         inferenceExecutor: {
           id: 'apple-speech',
           // One recognizer per locale. The `speech` transcriber is the model for long-form audio, not dictation.
-          transcription: ({ language }) => appleSpeech.transcription({
-            locale: appleSpeechLocales[language ?? 'en'] ?? 'en-US',
-            transcriber: 'speech',
-          }),
+          transcription: ({ language }) => {
+            const options = appleSpeech.transcription({
+              locale: appleSpeechLocales[language ?? 'en'] ?? 'en-US',
+              transcriber: 'speech',
+            })
+            // TODO: Drop this adapter when `@xsai-apple-speech/transcription` ships a v1 transcription model.
+            // The package still returns a v0 `fetch` of `(input, init)`, and xsai v1 passes a `Request`.
+            return {
+              baseURL: options.baseURL,
+              model: options.model,
+              fetch: async (request: Request) => options.fetch(new URL(request.url), {
+                body: await request.formData(),
+                headers: request.headers,
+                method: request.method,
+                signal: request.signal,
+              }),
+            }
+          },
         },
       }),
       speechProviderFrom({

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { SpeechPlayground, SpeechProviderSettings } from '@proj-airi/stage-ui/components'
 import { useProviderValidation } from '@proj-airi/stage-ui/composables/use-provider-validation'
@@ -119,7 +119,7 @@ onMounted(async () => {
 })
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean, modelId?: string) {
-  const provider = await providersStore.getProviderInstance<SpeechProvider<string>>(providerId)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(providerId)
   if (!provider) {
     throw new Error('Failed to initialize speech provider')
   }

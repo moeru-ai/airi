@@ -1,40 +1,138 @@
-import type { CompletionStep } from '@xsai/shared-chat'
+import type { Message, StepResult, ToolResultPartContent } from '@xsai/text'
+import type { ResponsesAnnotation } from '@xsai/text-responses'
 
 import type { ProjectionEntry } from '../messages/turns'
-import type { AssistantTurn, GenerationRound, ProviderContinuation } from '../messages/types'
+import type { AssistantTurn, Citation, GenerationRound, InputSegment, ProviderContinuation } from '../messages/types'
 
 import { errorMessageFrom } from '@moeru/std'
 import { nanoid } from 'nanoid'
 
 import { readRound } from '../messages/turns'
 
+const NON_PORTABLE_RESPONSES_TYPES = new Set(['reasoning', 'compaction', 'web_search_call'])
+
+function readCitations(annotations?: ResponsesAnnotation[]): Citation[] | undefined {
+  if (!annotations?.length)
+    return undefined
+  const citations = annotations.flatMap((entry): Citation[] => {
+    if (entry.type !== 'url_citation')
+      return []
+    return [{
+      url: entry.url,
+      title: entry.title,
+      startIndex: entry.start_index,
+      endIndex: entry.end_index,
+    }]
+  })
+  return citations.length > 0 ? citations : undefined
+}
+
+function readToolResultContent(output: string | ToolResultPartContent[]): InputSegment[] {
+  if (typeof output === 'string')
+    return [{ type: 'text', text: output }]
+  return output.map((part): InputSegment => {
+    if (part.type === 'image')
+      return { type: 'image', url: String(part.data), ...(part.detail ? { detail: part.detail } : {}) }
+    return { type: 'text', text: part.text }
+  })
+}
+
+/** Projects one v1 Message into portable ProjectionEntries, isolating unknown provider parts as issues. */
+export function v1MessageToProjectionEntries(message: Message, idPrefix: string): { entries: ProjectionEntry[], issues: string[] } {
+  const entries: ProjectionEntry[] = []
+  const issues: string[] = []
+
+  if (message.role === 'assistant') {
+    if (typeof message.content === 'string') {
+      entries.push({ id: idPrefix, role: 'assistant', segments: [{ type: 'text', text: message.content }] })
+      return { entries, issues }
+    }
+
+    const segments: Extract<ProjectionEntry, { role: 'assistant' }>['segments'] = []
+    for (const part of message.content) {
+      try {
+        switch (part.type) {
+          case 'text':
+            segments.push({ type: 'text', text: part.text, citations: readCitations(part.providerMetadata?.responses?.citations) })
+            break
+          case 'refusal':
+            segments.push({ type: 'refusal', text: part.refusal })
+            break
+          case 'tool-call':
+            segments.push({ type: 'tool-call', callId: part.callId, name: part.name, arguments: part.arguments })
+            break
+          case 'reasoning':
+            // Opaque native reasoning stays in continuation; no portable segment.
+            break
+          case 'provider': {
+            const value = part.value as { type?: unknown } | null | undefined
+            if (value && typeof value === 'object' && typeof value.type === 'string' && NON_PORTABLE_RESPONSES_TYPES.has(value.type))
+              break
+            throw new Error(`Unsupported provider output item: ${typeof value?.type === 'string' ? value.type : 'unknown'}`)
+          }
+        }
+      }
+      catch (error) {
+        issues.push(errorMessageFrom(error) ?? 'Unknown native content')
+      }
+    }
+
+    if (segments.length > 0)
+      entries.push({ id: idPrefix, role: 'assistant', segments })
+    return { entries, issues }
+  }
+
+  if (message.role === 'user' && Array.isArray(message.content)) {
+    for (const [partIndex, part] of message.content.entries()) {
+      if (part.type === 'tool-result') {
+        entries.push({
+          id: `${idPrefix}-tool-${partIndex}`,
+          role: 'tool',
+          segments: [{ type: 'tool-result', callId: part.callId, content: readToolResultContent(part.output) }],
+        })
+      }
+    }
+  }
+
+  return { entries, issues }
+}
+
 /** A generation is owned by its caller's turn; anonymous callers receive an independent identity. */
 function createAssistantTurn(turnId?: string, runId?: string): AssistantTurn {
   return { type: 'assistant', id: turnId ?? nanoid(), runId, status: 'completed', rounds: [] }
+}
+
+function stepMessages(step: StepResult): Message[] {
+  return step.toolResults.length > 0
+    ? [step.message, { role: 'user', content: step.toolResults }]
+    : [step.message]
 }
 
 /**
  * Saves the native step even when its portable content is unknown. A later protocol change reports
  * projectionIssues instead of silently omitting data. SDK tool failures stay attached to their call.
  */
-function recordRound<Native extends ProviderContinuation>(turn: AssistantTurn, native: Native, step: CompletionStep, model: string, roundOffset: number, decode: (item: Native['data'][number]) => ProjectionEntry[]): GenerationRound {
+function recordRound(
+  turn: AssistantTurn,
+  continuation: Extract<ProviderContinuation, { version: 2 }>,
+  step: StepResult,
+  model: string,
+  roundOffset: number,
+): GenerationRound {
   const id = `${turn.id}/${roundOffset + turn.rounds.length}`
   const entries: ProjectionEntry[] = []
   const issues: string[] = []
-  for (const item of native.data) {
-    try {
-      entries.push(...decode(item))
-    }
-    catch (error) {
-      issues.push(errorMessageFrom(error) ?? 'Unknown native content')
-    }
+  for (const [index, message] of continuation.data.entries()) {
+    const projected = v1MessageToProjectionEntries(message, `${id}-msg-${index}`)
+    entries.push(...projected.entries)
+    issues.push(...projected.issues)
   }
   const round = readRound(id, entries)
   round.projectionIssues.push(...issues)
-  round.modelCall = { model, finishReason: step.finishReason, usage: step.usage }
-  round.continuation = native
+  round.modelCall = { model, finishReason: step.reason, usage: step.usage }
+  round.continuation = continuation
   for (const result of step.toolResults) {
-    const invocation = round.toolInvocations.find(call => call.callId === result.toolCallId)
+    const invocation = round.toolInvocations.find(call => call.callId === result.callId)
     if (invocation && result.isError && invocation.execution.status === 'succeeded')
       invocation.execution = { ...invocation.execution, status: 'failed' }
   }
@@ -44,51 +142,39 @@ function recordRound<Native extends ProviderContinuation>(turn: AssistantTurn, n
 
 /**
  * Owns step boundaries and produces a turn only after all model and tool steps settle.
- * Each adapter supplies its native envelope and portable projection policy.
  */
-export function createGeneration<Native extends ProviderContinuation>(input: {
+export function createGeneration(input: {
+  protocol: 'chat-completions' | 'responses'
   turnId?: string
   runId?: string
   model: string
+  scope: string
   roundOffset?: number
-  continuation: (items: Native['data'][number][], index: number) => Native
-  project: (item: Native['data'][number]) => ProjectionEntry[]
 }) {
   const turn = createAssistantTurn(input.turnId, input.runId)
-  let start: number | undefined
-  let model = input.model
+  const stepModels: string[] = []
+  const stepScopes: string[] = []
 
-  function snapshot(items: Native['data'][number][], steps: CompletionStep[]) {
-    if (steps.length > turn.rounds.length) {
-      if (start === undefined || steps.length !== turn.rounds.length + 1)
-        throw new Error('Missing SDK model step boundary')
+  function snapshot(steps: readonly StepResult[]) {
+    while (turn.rounds.length < steps.length) {
       const index = turn.rounds.length
       const step = steps[index]
-      // NOTICE:
-      // Keep usage on the request that reported it.
-      // When a request omits usage, xsAI reuses the previous usage object.
-      // Source: @xsai/stream-text and @xsai-ext/responses 0.5.1.
-      // Remove this check when both SDKs reset usage for each request.
-      const currentStep = step.usage && step.usage === steps[index - 1]?.usage
-        ? { ...step, usage: undefined }
-        : step
-      recordRound(turn, input.continuation(items.slice(start), index), currentStep, model, input.roundOffset ?? 0, input.project)
-      start = undefined
+      const data = stepMessages(step)
+      const continuation: Extract<ProviderContinuation, { version: 2 }> = {
+        protocol: input.protocol,
+        version: 2,
+        scope: stepScopes[index] ?? input.scope,
+        data,
+      }
+      recordRound(turn, continuation, step, stepModels[index] ?? step.model ?? input.model, input.roundOffset ?? 0)
     }
     return structuredClone(turn)
   }
 
-  /** SDK accumulation stays append-only, even when the next provider request uses a shorter context. */
-  function prepareStep({ input: current, model: nextModel }: { input: readonly unknown[], model?: string }) {
-    start = current.length
-    model = nextModel ?? input.model
-    return {}
+  function prepareStep({ model, scope }: { model?: string, scope?: string }) {
+    stepModels.push(model ?? input.model)
+    stepScopes.push(scope ?? input.scope)
   }
 
-  async function complete(items: Promise<Native['data'][number][]>, steps: Promise<CompletionStep[]>) {
-    const [final, completedSteps] = await Promise.all([items, steps])
-    return snapshot(final, completedSteps)
-  }
-
-  return { prepareStep, snapshot, complete }
+  return { prepareStep, snapshot }
 }

@@ -31,11 +31,7 @@ async function requestSpeech(model: string) {
   if (!('speech' in provider))
     throw new Error('Kokoro provider does not expose speech')
 
-  const fetchSpeech = provider.speech('kokoro-82m').fetch as typeof globalThis.fetch
-  return fetchSpeech('http://kokoro-local/v1/audio/speech', {
-    method: 'POST',
-    body: JSON.stringify({ input: 'Hello', voice: 'af_heart' }),
-  })
+  return provider.speech('kokoro-82m')({ input: 'Hello', voice: 'af_heart' })
 }
 
 describe('kokoro local speech provider', () => {

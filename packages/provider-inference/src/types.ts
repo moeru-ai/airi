@@ -1,32 +1,57 @@
-import type {
-  ChatProvider,
-  ChatProviderWithExtraOptions,
-  EmbedProvider,
-  EmbedProviderWithExtraOptions,
-  ModelProvider,
-  ModelProviderWithExtraOptions,
-  SpeechProvider,
-  SpeechProviderWithExtraOptions,
-  TranscriptionProvider,
-  TranscriptionProviderWithExtraOptions,
-} from '@xsai-ext/providers/utils'
-import type { ResponsesOptions } from '@xsai-ext/responses'
 import type { ProgressInfo } from '@xsai-transformers/shared/types'
+import type { SpeechModel, TranscriptionModel } from '@xsai/audio'
+import type { EmbeddingModel } from '@xsai/embed'
+import type { ModelCatalog } from '@xsai/model'
+import type { LanguageModel, LanguageModelOptions } from '@xsai/text'
 import type { MaybePromise } from 'clustr'
-import type { AIChatModelCard } from 'model-bank/types'
 import type { $ZodType } from 'zod/v4/core'
 
-/** Request configuration for the Responses protocol. The caller owns input and tools. */
-export type ResponsesConfig = Pick<ResponsesOptions, 'apiKey' | 'baseURL' | 'fetch' | 'headers' | 'model' | 'reasoning'>
+/** Wire configuration metadata carried alongside a v1 LanguageModel. */
+export interface GenerationRequestConfig {
+  apiKey?: string
+  baseURL: string | URL
+  headers?: Record<string, string>
+  model: string
+  providerOptions?: LanguageModelOptions['providerOptions']
+  reasoningEffort?: LanguageModelOptions['reasoningEffort']
+}
+
+/** Request configuration for the Responses protocol. */
+export type ResponsesConfig = GenerationRequestConfig
 
 /** A resolved request selects exactly one wire protocol before context projection. */
 export type GenerationRequest
-  = { protocol: 'chat-completions', config: ReturnType<ChatProvider['chat']> }
-    | { protocol: 'responses', config: ResponsesConfig, webSearch: boolean }
+  = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
+    | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {
   generation: (model: string, options?: ChatRequestOptions) => GenerationRequest
+}
+
+/** A provider that exposes a v1 chat LanguageModel via `chat()`. */
+export interface ChatProvider<TExtraOptions = ChatRequestOptions> {
+  chat: (model: string, options?: TExtraOptions) => GenerationRequest
+}
+
+/** A provider that exposes a v1 EmbeddingModel. */
+export interface EmbedProvider<TExtraOptions = Record<string, unknown>> {
+  embed: (model: string, options?: TExtraOptions) => EmbeddingModel
+}
+
+/** A provider that exposes a v1 ModelCatalog. */
+export interface ModelProvider {
+  model: () => ModelCatalog
+}
+
+/** A provider that exposes a v1 SpeechModel. */
+export interface SpeechProvider<TExtraOptions = Record<string, unknown>> {
+  speech: (model: string, options?: TExtraOptions) => SpeechModel
+}
+
+/** A provider that exposes a v1 TranscriptionModel. */
+export interface TranscriptionProvider<TExtraOptions = Record<string, unknown>> {
+  transcription: (model: string, options?: TExtraOptions) => TranscriptionModel
 }
 
 /** Declares implemented protocols. The default must be one of the supported protocols. */
@@ -52,14 +77,14 @@ export function isGenerationProvider(provider: ProviderInstance): provider is Ge
 }
 
 /**
- * Adapts SDK chat instances at the provider boundary. Existing native instances keep their identity.
+ * Adapts chat provider instances at the provider boundary. Existing native instances keep their identity.
  * Non-chat definitions return undefined. Core-agent receives only the returned generation interface.
  */
 export function getGenerationProvider(provider: ProviderInstance): GenerationProvider | undefined {
   if (isGenerationProvider(provider))
     return provider
   if ('chat' in provider && typeof provider.chat === 'function')
-    return { generation: (model, options) => ({ protocol: 'chat-completions', config: provider.chat(model, options) }) }
+    return { generation: (model, options) => provider.chat(model, options) }
 }
 
 /** Applies one reasoning choice to every request of a provider. Undefined options keep the provider default. */
@@ -78,15 +103,11 @@ export interface ProviderContext {
 
 export type ProviderInstance
   = | GenerationProvider
-    | ChatProviderWithExtraOptions<string, ChatRequestOptions>
+    | ChatProvider<ChatRequestOptions>
     | EmbedProvider
-    | EmbedProviderWithExtraOptions
     | SpeechProvider
-    | SpeechProviderWithExtraOptions
     | TranscriptionProvider
-    | TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>
     | ModelProvider
-    | ModelProviderWithExtraOptions
 
 /** A complete transcript snapshot that replaces earlier volatile text. */
 export interface StreamTranscriptionSnapshot {
@@ -116,7 +137,7 @@ export interface InferenceServiceProvider {
   configuredBy: ProviderConfiguredBy
 }
 
-export function isModelProvider(providerInstance: ProviderInstance): providerInstance is ModelProvider | ModelProviderWithExtraOptions {
+export function isModelProvider(providerInstance: ProviderInstance): providerInstance is ModelProvider {
   if ('model' in providerInstance && typeof providerInstance.model === 'function') {
     return true
   }
@@ -225,10 +246,17 @@ export interface ProviderRuntimeValidator<TConfig> {
 }
 
 /**
- * Advisory route metadata. Model-bank contracts retain their original pricing and search semantics.
+ * Advisory route metadata derived from `@xsai-ext/providers-data` snapshots.
  * Reported search abilities do not select an AIRI native tool implementation.
  */
-export type ModelMetadata = Pick<AIChatModelCard, 'abilities' | 'maxOutput' | 'pricing' | 'settings'>
+export interface ModelMetadata {
+  abilities?: {
+    functionCall?: boolean
+    reasoning?: boolean
+    vision?: boolean
+  }
+  maxOutput?: number
+}
 
 export interface ModelInfo {
   metadata?: ModelMetadata

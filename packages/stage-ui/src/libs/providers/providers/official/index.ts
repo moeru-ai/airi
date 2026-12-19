@@ -1,4 +1,4 @@
-import type { ChatRequestOptions, GenerationRequest } from '@proj-airi/provider-inference'
+import type { TranscriptionModel } from '@xsai/audio'
 
 import type { ModelInfo, ProviderModelCatalog, VoiceInfo } from '../../types'
 
@@ -20,6 +20,22 @@ const officialChatConfigSchema = z.object({
 })
 
 type OfficialChatConfig = z.input<typeof officialChatConfigSchema>
+
+/**
+ * Drops transport config and unwraps a nested `extraBody` object.
+ * Speech settings still carry the pre-v1 `{ extraBody: { ... } }` shape.
+ * The v1 provider factory sends flat extra options as request body fields.
+ */
+function flattenSpeechExtraOptions(extraOptions?: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!extraOptions)
+    return undefined
+
+  const { apiKey: _apiKey, baseUrl: _baseUrl, baseURL: _baseURL, extraBody, ...rest } = extraOptions
+  const nested = extraBody && typeof extraBody === 'object' && !Array.isArray(extraBody)
+    ? extraBody as Record<string, unknown>
+    : {}
+  return { ...rest, ...nested }
+}
 
 async function listStreamingModelCatalog(): Promise<ProviderModelCatalog> {
   // Streaming TTS catalog is operator-controlled via configKV
@@ -70,27 +86,11 @@ export const providerOfficialChat = defineProvider<OfficialChatConfig, typeof OF
     }),
   }),
   createProvider(config) {
-    const provider = createOfficialOpenAIProvider()
-    return {
-      model: provider.model,
-      generation(model: string, _options?: ChatRequestOptions): GenerationRequest {
-        const request = provider.chat(model)
-        request.fetch = withCredentials()
-        switch (config.api ?? openAIProtocols.defaultProtocol) {
-          case 'responses':
-            return {
-              protocol: 'responses',
-              webSearch: true,
-              config: request,
-            }
-          case 'chat-completions':
-            return {
-              protocol: 'chat-completions',
-              config: request,
-            }
-        }
-      },
-    }
+    const protocol = config.api ?? openAIProtocols.defaultProtocol
+    return createOfficialOpenAIProvider({
+      protocol,
+      webSearch: () => protocol === 'responses',
+    })
   },
 
   validationRequiredWhen: () => false,
@@ -154,16 +154,9 @@ export const providerOfficialSpeech = defineProvider({
   createProviderConfig: () => officialConfigSchema,
   createProvider(_config) {
     const provider = createOfficialAudioProvider()
-    const originalSpeech = provider.speech.bind(provider)
-    provider.speech = (model: string, extraOptions?: Record<string, unknown>) => {
-      const result = {
-        ...originalSpeech(model),
-        ...extraOptions,
-      }
-      result.fetch = withCredentials()
-      return result
+    return {
+      speech: (model: string, extraOptions?: Record<string, unknown>) => provider.speech(model, flattenSpeechExtraOptions(extraOptions)),
     }
-    return provider
   },
   validationRequiredWhen: () => false,
   extraMethods: {
@@ -259,9 +252,9 @@ export const providerOfficialSpeech = defineProvider({
  * this provider id and dispatches to `streamingSynthesize` instead of
  * `generateSpeech`.
  *
- * The `createProvider` hook still returns the OpenAI-shaped provider so that
- * legacy code paths (REST `/v1/audio/speech` fallback when the ws path errors
- * out) keep working without a separate provider instance.
+ * The `createProvider` hook still returns a REST speech model factory so
+ * that preview code paths (REST `/v1/audio/speech` fallback when the ws
+ * path errors out) keep working without a separate provider instance.
  */
 export const providerOfficialSpeechStreaming = defineProvider({
   id: OFFICIAL_SPEECH_STREAMING_PROVIDER_ID,
@@ -282,19 +275,12 @@ export const providerOfficialSpeechStreaming = defineProvider({
   createProvider(_config) {
     // Same audio-scoped baseURL as the HTTP speech provider. The streaming
     // provider usually goes through `streamingSynthesize`, but settings
-    // previews still use the OpenAI-shaped `.speech()` API so manual preview
+    // previews still use the v1 `.speech()` model factory so manual preview
     // analytics must be able to pass extra request body fields through.
     const provider = createOfficialAudioProvider()
-    const originalSpeech = provider.speech.bind(provider)
-    provider.speech = (model: string, extraOptions?: Record<string, unknown>) => {
-      const result = {
-        ...originalSpeech(model),
-        ...extraOptions,
-      }
-      result.fetch = withCredentials()
-      return result
+    return {
+      speech: (model: string, extraOptions?: Record<string, unknown>) => provider.speech(model, flattenSpeechExtraOptions(extraOptions)),
     }
-    return provider
   },
   validationRequiredWhen: () => false,
   extraMethods: {
@@ -381,16 +367,20 @@ export const providerOfficialTranscription = defineProvider({
   createProviderConfig: () => officialConfigSchema,
   createProvider(_config) {
     return {
+      // TODO: Replace the augmented legacy stream props with a native v1 TranscriptionModel once Hearing consumes TranscriptionModel streams directly.
       transcription: (model: string) => {
         // The stream body is raw audio, so the model alias travels in the query.
         const baseURL = new URL(`${SERVER_URL}/api/v1/audio/transcriptions/stream`)
         if (model)
           baseURL.searchParams.set('model', model)
-        return {
+        const transcriptionModel: TranscriptionModel = async () => {
+          throw new Error('Official transcription requires the streaming Hearing executor.')
+        }
+        return Object.assign(transcriptionModel, {
           baseURL,
           fetch: withCredentials(),
           model,
-        }
+        })
       },
     }
   },

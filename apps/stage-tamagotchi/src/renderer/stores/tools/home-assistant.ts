@@ -105,7 +105,7 @@ export const useTamagotchiHomeAssistantStore = defineStore('tamagotchi-home-assi
       llmToolsStore.addTools(...replacements.map(tool => ({
         ...tool,
         icon: TOOL_ICONS.homeAssistant,
-        id: `${toolIdPrefix}${tool.function.name}`,
+        id: `${toolIdPrefix}${tool.name}`,
       } satisfies ExecutableTool)))
     }
   }

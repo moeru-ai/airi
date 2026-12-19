@@ -281,6 +281,41 @@
       "when": 1797265697043,
       "tag": "0039_character_memories",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797272901312,
+      "tag": "0040_account_change_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797594948614,
+      "tag": "0041_account_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797598983976,
+      "tag": "0042_account_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797658938422,
+      "tag": "0043_display_model_preview",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797664388511,
+      "tag": "0044_account_setting_secrets",
+      "breakpoints": true
     }
   ]
 }

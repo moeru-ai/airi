@@ -1,10 +1,10 @@
 import type { ChatRequestOptions, ModelInfo } from '../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../types'
 import { createOpenAICompatibleValidators } from '../../validators'
+import { createOpenAICompatibleProvider } from '../../xsai'
 import { defineProvider } from '../registry'
 
 const arkProviderConfigSchema = z.object({
@@ -82,18 +82,25 @@ export function createArkChatProviderDefinition<const TId extends string>(option
       }),
     }),
     createProvider(config) {
-      const provider = createOpenAI(config.apiKey ?? '', config.baseUrl ?? defaultBaseUrl)
-      const originalChat = provider.chat.bind(provider)
+      const apiKey = config.apiKey ?? ''
+      const baseURL = config.baseUrl ?? defaultBaseUrl
+      const baseProvider = createOpenAICompatibleProvider({ apiKey, baseURL })
+      const generation = (model: string, requestOptions?: ChatRequestOptions) => {
+        const normalizedModel = stripModelPrefix(model, modelPrefix)
+        if (!requestOptions?.reasoning)
+          return baseProvider.generation(normalizedModel, requestOptions)
+
+        return createOpenAICompatibleProvider({
+          apiKey,
+          baseURL,
+          extraBody: { thinking: { type: requestOptions.reasoning } },
+        }).generation(normalizedModel, requestOptions)
+      }
 
       return {
-        ...provider,
-        chat(model: string, requestOptions?: ChatRequestOptions) {
-          const request = originalChat(stripModelPrefix(model, modelPrefix))
-          if (!requestOptions?.reasoning)
-            return request
-
-          return { ...request, thinking: { type: requestOptions.reasoning } }
-        },
+        ...baseProvider,
+        chat: generation,
+        generation,
       }
     },
 

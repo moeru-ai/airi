@@ -2,12 +2,12 @@ import type { Session, User } from 'better-auth'
 
 import type { CloudDisplayModel } from '../services/display-model-sync'
 
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TransferRequestError } from '../libs/file-transfer/request-error'
 import { downloadVerified, putToTarget } from '../libs/file-transfer/transfer'
-import { completeDisplayModelUpload, deleteCloudDisplayModel, listCloudDisplayModels, renameCloudDisplayModel, requestDisplayModelDownload, reserveDisplayModelUpload } from '../services/display-model-sync'
+import { completeDisplayModelPreview, completeDisplayModelUpload, deleteCloudDisplayModel, listCloudDisplayModels, renameCloudDisplayModel, requestDisplayModelDownload, reserveDisplayModelPreview, reserveDisplayModelUpload } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
 import { useDisplayModelCloudStore } from './display-model-cloud'
 import { DisplayModelFormat, useDisplayModelsStore } from './display-models'
@@ -58,8 +58,21 @@ vi.mock('../services/display-model-sync', () => ({
   deleteCloudDisplayModel: vi.fn(async () => {}),
   requestDisplayModelDownload: vi.fn(async () => ({ url: 'https://storage.test/model.zip', byteSize: 5, sha256: 'checksum' })),
   renameCloudDisplayModel: vi.fn(),
+  reserveDisplayModelPreview: vi.fn(),
+  completeDisplayModelPreview: vi.fn(),
+  requestDisplayModelPreviewDownload: vi.fn(),
   reserveDisplayModelUpload: vi.fn(),
   completeDisplayModelUpload: vi.fn(),
+}))
+
+// Node has no canvas. The encoder returns fixed bytes, and the ThumbHash is a fixed value.
+vi.mock('../libs/display-model-preview', () => ({
+  encodeDisplayModelPreview: vi.fn(async () => new Blob(['webp'], { type: 'image/webp' })),
+}))
+
+vi.mock('../libs/chat-sync/image-thumbnail', () => ({
+  createImageThumbnail: vi.fn(async () => ({ hash: 'AAAAAAAAAAAAAAAAAAAAAAAA', width: 3, height: 4 })),
+  decodeImageThumbnail: vi.fn(() => undefined),
 }))
 
 vi.mock('../libs/file-transfer/transfer', () => ({
@@ -88,8 +101,11 @@ async function startCloudSync() {
 }
 
 describe('display models store', () => {
+  let activePinia: ReturnType<typeof createPinia> | undefined
+
   beforeEach(() => {
-    setActivePinia(createPinia())
+    activePinia = createPinia()
+    setActivePinia(activePinia)
     vi.clearAllMocks()
     records.clear()
     vi.mocked(listCloudDisplayModels).mockReset().mockResolvedValue([cloudModel])
@@ -98,6 +114,10 @@ describe('display models store', () => {
   })
 
   afterEach(() => {
+    if (activePinia) {
+      disposePinia(activePinia)
+      activePinia = undefined
+    }
     vi.unstubAllGlobals()
   })
 
@@ -150,27 +170,24 @@ describe('display models store', () => {
     expect(store.syncErrors).toEqual({})
   })
 
-  // https://github.com/moeru-ai/airi/pull/2458#discussion_r4276337637
-  // ROOT CAUSE:
-  //
-  // The list hid models of other accounts, but a direct lookup did not. After
-  // an account switch, a card could show another account's private model.
-  //
-  // We fixed this by applying the same account check to the direct lookup.
-  it('hides a model that another account downloaded from a direct lookup', async () => {
+  // The model files belong to the device, and every profile of the device shares them. An account switch opens
+  // another profile, so the list and the direct lookup do not hide the files that another account downloaded.
+  it('resolves a model that another account downloaded on this device', async () => {
     signIn('owner-b')
     const store = useDisplayModelsStore()
-    records.set('display-model-private', {
+    const model = {
       id: 'display-model-private',
       format: DisplayModelFormat.Live2dZip,
-      type: 'file',
+      type: 'file' as const,
       file: new File(['model'], 'model.zip'),
       name: 'model.zip',
       importedAt: 1,
       cloudOwnerId: 'owner-a',
-    })
+    }
+    records.set(model.id, model)
 
-    await expect(store.getDisplayModel('display-model-private')).resolves.toBeUndefined()
+    await expect(store.getDisplayModel(model.id)).resolves.toMatchObject({ id: model.id, cloudOwnerId: 'owner-a' })
+    expect(store.displayModels.some(item => item.id === model.id)).toBe(true)
   })
 
   it('reports a model as deleted only when the account does not keep it', async () => {
@@ -272,8 +289,8 @@ describe('display models store', () => {
       expect(second.requestId).not.toBe(first.requestId)
     })
 
-    it('keeps a local rename when replay confirms a completed upload', async () => {
-      const store = await startWithModel()
+    it('keeps a local rename after the server trims the original name and the completion response is lost', async () => {
+      const store = await startWithModel({ name: ' x.vrm ' })
       const directory = directoryEntry()
       vi.mocked(reserveDisplayModelUpload).mockResolvedValueOnce(target('upload-completed')).mockResolvedValue(null)
       vi.mocked(putToTarget).mockResolvedValue(undefined)
@@ -363,6 +380,29 @@ describe('display models store', () => {
       expect(retry.requestId).not.toBe(first.requestId)
     })
 
+    it('retries a temporary quota refusal with the same request ID on the next sync', async () => {
+      const store = await startWithModel()
+      vi.mocked(reserveDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(429, 'An earlier upload still holds the quota'))
+        .mockResolvedValueOnce(target('upload-retry'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload).mockResolvedValueOnce(directoryEntry())
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+      expect(putToTarget).not.toHaveBeenCalled()
+
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry()])
+      await store.refreshCloudModels()
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+
+      expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(retry.requestId).toBe(first.requestId)
+      expect(putToTarget).toHaveBeenCalledTimes(1)
+      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(1)
+    })
+
     it('does not upload again in the background after a full quota', async () => {
       const store = await startWithModel()
       vi.mocked(reserveDisplayModelUpload).mockRejectedValue(new TransferRequestError(402, 'The quota is full'))
@@ -438,6 +478,48 @@ describe('display models store', () => {
       expect(store.displayModels.find(model => model.id === modelId)?.name).toBe('local')
     })
 
+    const preview = { sha256: 'checksum', byteSize: 4, thumbnail: { hash: 'AAAAAAAAAAAAAAAAAAAAAAAA', width: 3, height: 4 } }
+
+    it('uploads the preview of a local copy to object storage when the account has none', async () => {
+      vi.mocked(reserveDisplayModelPreview).mockResolvedValue(target('preview-upload'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelPreview).mockResolvedValue(directoryEntry({ preview, revision: 2 }))
+      const store = await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry()])
+
+      await vi.waitFor(() => expect(completeDisplayModelPreview).toHaveBeenCalledWith(modelId, 'preview-upload', preview.thumbnail, expect.any(AbortSignal)))
+      expect(reserveDisplayModelPreview).toHaveBeenCalledWith(modelId, expect.objectContaining({ contentType: 'image/webp', byteSize: 4, sha256: 'checksum' }), expect.any(AbortSignal))
+      expect(putToTarget).toHaveBeenCalledWith(expect.any(Blob), target('preview-upload'), expect.anything())
+      await vi.waitFor(() => expect(store.cloudModels.find(model => model.id === modelId)?.preview).toEqual(preview))
+    })
+
+    // https://github.com/moeru-ai/airi/pull/3880
+    // ROOT CAUSE:
+    // A preview request that failed on the network only logged. The account sync saw no pending work, so the preview
+    // waited for an unrelated change before the next try.
+    it('keeps a preview that failed on the network as pending work, and sends it on the next run', async () => {
+      vi.mocked(reserveDisplayModelPreview).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(target('preview-upload'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelPreview).mockResolvedValue(directoryEntry({ preview, revision: 2 }))
+      const store = await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry()])
+      const cloud = useDisplayModelCloudStore()
+
+      await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(1))
+      await store.refreshCloudModels()
+
+      await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(0))
+      expect(reserveDisplayModelPreview).toHaveBeenCalledTimes(2)
+      // The retry sends the same request id, so the account reserves nothing twice.
+      const [[, first], [, second]] = vi.mocked(reserveDisplayModelPreview).mock.calls
+      expect(second.requestId).toBe(first.requestId)
+    })
+
+    it('leaves the preview of the account alone', async () => {
+      await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry({ preview })])
+      await flush()
+
+      expect(reserveDisplayModelPreview).not.toHaveBeenCalled()
+    })
+
     it('removes a local copy after a deletion on another device', async () => {
       const store = await startWithModel({ cloudOwnerId: 'owner-a' }, [directoryEntry({ deletedAt: '2026-10-15T00:00:00.000Z' })])
 
@@ -492,14 +574,17 @@ describe('display models store', () => {
       await expect(available).resolves.toMatchObject({ id: cloudModel.id })
     })
 
-    it('hides the private copy of the previous account after an account switch', async () => {
+    // The model files belong to the device. An account switch opens another profile, and that profile lists them too.
+    it('keeps the copy of the previous account in the list after an account switch', async () => {
       const store = await startWithModel({ cloudOwnerId: 'owner-a' }, [directoryEntry()])
       expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
 
       signIn('owner-b')
+      // The profile is bound to the first account, so the sync of the second account does not start in it.
+      await vi.waitFor(() => expect(useDisplayModelCloudStore().ownerId).not.toBe('owner-a'))
 
-      await vi.waitFor(() => expect(store.displayModels.some(model => model.id === modelId)).toBe(false))
-      await expect(store.getDisplayModel(modelId)).resolves.toBeUndefined()
+      expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
+      await expect(store.getDisplayModel(modelId)).resolves.toMatchObject({ id: modelId, cloudOwnerId: 'owner-a' })
     })
 
     it('stops reporting a model as cloud-only after another window stored it', async () => {

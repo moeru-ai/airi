@@ -31,30 +31,22 @@ export const providerKokoroLocal = defineProvider({
   },
   createProvider(config) {
     return {
-      speech: () => ({
-        baseURL: 'http://kokoro-local/v1/',
-        model: 'kokoro-82m',
-        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-          if (!init?.body || typeof init.body !== 'string')
-            throw new Error('Invalid request body')
+      speech: () => async (options) => {
+        if (!options.voice)
+          throw new Error('Voice parameter is required')
 
-          const body = JSON.parse(init.body) as { input?: string, voice?: string }
-          if (!body.voice)
-            throw new Error('Voice parameter is required')
-
-          try {
-            const buffer = await synthesizeKokoroSpeech(config.model, body.input ?? '', body.voice)
-            return new Response(buffer, {
-              status: 200,
-              headers: { 'Content-Type': 'audio/wav' },
-            })
-          }
-          catch (error) {
-            console.error('Kokoro TTS generation failed:', error)
-            throw error
-          }
-        },
-      }),
+        try {
+          const buffer = await synthesizeKokoroSpeech(config.model, options.input ?? '', options.voice)
+          return new Response(buffer, {
+            status: 200,
+            headers: { 'Content-Type': 'audio/wav' },
+          })
+        }
+        catch (error) {
+          console.error('Kokoro TTS generation failed:', error)
+          throw error
+        }
+      },
     }
   },
   validationRequiredWhen: () => false,

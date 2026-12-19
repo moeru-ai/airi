@@ -1,7 +1,8 @@
 import type { WebSocketEvents } from '@proj-airi/server-sdk'
+import type { JSONSchema7 } from '@xsai/text'
 import type z from 'zod/v4'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { nanoid } from 'nanoid'
 import { toJsonSchema } from 'xsschema'
 
@@ -30,13 +31,14 @@ export interface CreateSparkCommandToolOptions {
 export async function createSparkCommandTool(options: CreateSparkCommandToolOptions) {
   // Keep the generated JSON Schema provider-neutral. Each provider adapter
   // converts unsupported schema forms before it sends the request.
-  const parameters = await toJsonSchema(sparkCommandToolSchema)
+  const parameters = await toJsonSchema(sparkCommandToolSchema) as JSONSchema7
 
   return [
-    rawTool({
+    tool({
       name: 'builtIn_emitSparkCommand',
       description: 'Send a spark:command to one or more frontend-connected modules or sub-agents.',
-      parameters,
+      inputSchema: parameters,
+      strict: false,
       execute: async (rawPayload) => {
         const payload = rawPayload as z.infer<typeof sparkCommandToolSchema>
         const command = {

@@ -221,9 +221,13 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
     return () => off(event, listener)
   }
 
-  const getInputByteFrequencyData = () => {
-    inputAnalyserNode?.getByteFrequencyData(inputAnalyserBuffer!)
-    return inputAnalyserBuffer!
+  /** Returns the input spectrum. Before `start` and after `stop` there is no input, so the result is empty. */
+  const getInputByteFrequencyData = (): Uint8Array<ArrayBuffer> => {
+    if (!inputAnalyserNode || !inputAnalyserBuffer)
+      return new Uint8Array(0)
+
+    inputAnalyserNode.getByteFrequencyData(inputAnalyserBuffer)
+    return inputAnalyserBuffer
   }
 
   return {

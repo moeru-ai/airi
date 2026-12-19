@@ -1,13 +1,11 @@
-import type { ChatProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatProvider } from '../../../types'
 
 import { describe, expect, it } from 'vitest'
 
 import { providerGoogleGenerativeAI } from './index'
 
 async function createChatProvider() {
-  return await providerGoogleGenerativeAI.createProvider({ apiKey: 'test-key' }) as ChatProviderWithExtraOptions<string, ChatRequestOptions>
+  return await providerGoogleGenerativeAI.createProvider({ apiKey: 'test-key' }) as ChatProvider
 }
 
 describe('google Generative AI provider', () => {
@@ -21,8 +19,8 @@ describe('google Generative AI provider', () => {
   it('uses minimal effort for Issue #3178 when disabling reasoning for Gemini 2.5 Pro and Gemini 3 Flash', async () => {
     const provider = await createChatProvider()
 
-    expect(provider.chat('gemini-2.5-pro', { reasoning: 'disabled' })).toMatchObject({ reasoningEffort: 'minimal' })
-    expect(provider.chat('gemini-3-flash-preview', { reasoning: 'disabled' })).toMatchObject({ reasoningEffort: 'minimal' })
+    expect(provider.chat('gemini-2.5-pro', { reasoning: 'disabled' })).toMatchObject({ config: { reasoningEffort: 'minimal' } })
+    expect(provider.chat('gemini-3-flash-preview', { reasoning: 'disabled' })).toMatchObject({ config: { reasoningEffort: 'minimal' } })
   })
 
   // https://github.com/moeru-ai/airi/pull/3202#discussion_r4403569638
@@ -33,14 +31,14 @@ describe('google Generative AI provider', () => {
   it.each(['gemini-3-pro-preview', 'gemini-3.1-pro-preview'])('uses low effort for %s when reasoning is disabled', async (model) => {
     const provider = await createChatProvider()
 
-    expect(provider.chat(model, { reasoning: 'disabled' })).toMatchObject({ reasoningEffort: 'low' })
+    expect(provider.chat(model, { reasoning: 'disabled' })).toMatchObject({ config: { reasoningEffort: 'low' } })
   })
 
   it('preserves supported reasoning controls and server defaults', async () => {
     const provider = await createChatProvider()
 
-    expect(provider.chat('gemini-2.5-flash', { reasoning: 'disabled' })).toMatchObject({ reasoningEffort: 'none' })
-    expect(provider.chat('gemini-3-flash-preview', { reasoning: 'enabled' })).toMatchObject({ reasoningEffort: 'medium' })
-    expect(provider.chat('gemini-2.5-flash')).not.toHaveProperty('reasoningEffort')
+    expect(provider.chat('gemini-2.5-flash', { reasoning: 'disabled' })).toMatchObject({ config: { reasoningEffort: 'none' } })
+    expect(provider.chat('gemini-3-flash-preview', { reasoning: 'enabled' })).toMatchObject({ config: { reasoningEffort: 'medium' } })
+    expect(provider.chat('gemini-2.5-flash').config).not.toHaveProperty('reasoningEffort')
   })
 })

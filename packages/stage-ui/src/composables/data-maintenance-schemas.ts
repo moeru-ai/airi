@@ -1,3 +1,4 @@
+import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
@@ -59,7 +60,7 @@ export const recipeCardsSchema = v.pipe(
 
 /** A capability that the code of a recipe uses. `allowed` stays on this device and never goes into a file. */
 export const recipePermissionSchema = v.strictObject({
-  kind: v.picklist(['network', 'files', 'model']),
+  kind: v.picklist(RECIPE_PERMISSION_KINDS),
   purpose: v.string(),
   allowed: v.optional(v.boolean()),
 })
@@ -77,7 +78,7 @@ const recipeContentEntries = {
   background: v.optional(v.boolean()),
   module: v.optional(v.string()),
   cards: v.optional(recipeCardsSchema),
-  permissions: v.optional(v.array(recipePermissionSchema)),
+  permissions: v.optional(v.pipe(v.array(recipePermissionSchema), v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'))),
 }
 
 const recipeSchema = v.strictObject({
@@ -86,6 +87,7 @@ const recipeSchema = v.strictObject({
   id: v.string(),
   source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
+  enabledId: v.optional(v.string()),
   approved: v.boolean(),
   replaces: v.optional(v.string()),
   base: v.optional(v.strictObject(recipeContentEntries)),

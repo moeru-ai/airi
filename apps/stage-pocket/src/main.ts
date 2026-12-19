@@ -11,11 +11,17 @@ import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { errorMessageFrom } from '@moeru/std'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
 import { isEnvTruthy } from '@proj-airi/stage-shared'
+import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
 import { registerFeatureFlagClientVersionProvider } from '@proj-airi/stage-ui/libs/feature-flags'
 import { setupSynced } from '@proj-airi/stage-ui/libs/pinia'
-import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
+import {
+  captureErrorReport,
+  configureAnalyticsAdapter,
+  readCachedErrorReportingEnabled,
+  startErrorReporting,
+} from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
 import { MotionPlugin } from '@vueuse/motion'
@@ -73,8 +79,6 @@ for (const [name, source] of Object.entries(settingsSearchModules))
   settingsSearch.provide(name, source)
 
 const pinia = createPinia()
-const synced = setupSynced()
-pinia.use(synced.pinia)
 
 // TODO: vite-plugin-vue-layouts is long deprecated, replace with another layout solution
 const routeRecords = setupLayouts(routes as RouteRecordRaw[])
@@ -100,23 +104,55 @@ window.addEventListener('unhandledrejection', (event) => {
 
 installDeepLinks(router)
 
-const app = createApp(App)
-startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
-  const { createSentryAdapter } = await import('./modules/sentry')
-  return createSentryAdapter(options)
-})
+async function bootstrap() {
+  registerProfileReloadHandler(() => window.location.reload())
 
-app
-  .use(synced.vue)
-  .use(MotionPlugin)
-  // TODO: Fix autoAnimatePlugin type error
-  .use(autoAnimatePlugin as unknown as Plugin)
-  .use(router)
-  .use(pinia)
-  .use(i18n)
-  .use(Tres)
-  .use(trackButtonPlugin)
-  .mount('#app')
+  const app = createApp(App)
+  let storageReady = false
+  let settleStorage!: () => void
+  const storageSettled = new Promise<void>(resolve => settleStorage = resolve)
+  startErrorReporting(
+    app,
+    () => storageReady ? useSettingsAnalytics(pinia).analyticsEnabled : readCachedErrorReportingEnabled(),
+    async (options) => {
+      // The native SDK reads the switch once, when it starts. Start it after the profile storage opens, so it reads
+      // the saved switch. Errors before that wait in the error reporting queue.
+      await storageSettled
+      const { createSentryAdapter } = await import('./modules/sentry')
+      return createSentryAdapter(options)
+    },
+  )
+
+  let profile: Awaited<ReturnType<typeof bootstrapClientStorage>>['profile']
+  try {
+    ({ profile } = await bootstrapClientStorage())
+    storageReady = true
+  }
+  catch (error) {
+    captureErrorReport(error, { phase: 'storage-bootstrap', surface: 'mobile' })
+    throw error
+  }
+  finally {
+    settleStorage()
+  }
+
+  const synced = setupSynced({ profileId: profile.id })
+  pinia.use(synced.pinia)
+
+  app
+    .use(synced.vue)
+    .use(MotionPlugin)
+    // TODO: Fix autoAnimatePlugin type error
+    .use(autoAnimatePlugin as unknown as Plugin)
+    .use(router)
+    .use(pinia)
+    .use(i18n)
+    .use(Tres)
+    .use(trackButtonPlugin)
+    .mount('#app')
+}
+
+void bootstrap()
 
 if (import.meta.env.DEV && !import.meta.env.SSR) {
   function captureEvents(el: HTMLElement) {

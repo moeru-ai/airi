@@ -27,6 +27,25 @@ budget does not prove total physical bucket usage. A compatible store must enfor
 SigV4 signed headers and HTTP body framing. Tests against a local verifier do not
 certify a production storage deployment.
 
+## Display model reservations
+
+For a new request to `POST /api/v1/display-models/uploads`, the API counts
+ready models, all live reservations for this account and purpose, and the new file.
+If the total exceeds the quota, the API checks which reservations caused the refusal.
+Neither refusal creates a session or signs a target.
+
+- If the file fits without the live reservations for this model, the API returns
+  HTTP 429 (`TOO_MANY_REQUESTS`). Stage keeps the request ID and retries on a later
+  sync. The earlier targets still count until completion or expiry.
+- If the file still exceeds quota without those reservations, the API returns
+  HTTP 402 (`PAYMENT_REQUIRED`, details code `DISPLAY_MODEL_QUOTA_EXCEEDED`).
+  Stage clears the saved request ID and skips automatic retries.
+
+An exact replay uses the existing session before the new reservation check.
+If the upload already completed, the API returns `upload: null`.
+Stage uses the trimmed reservation name as the last synced name.
+If the user renamed the local model after the upload, Stage can detect that change.
+
 ## Dependencies
 
 ```mermaid
@@ -44,6 +63,8 @@ graph LR
 
 ```text
 packages/stage-ui/src/
+  libs/file-transfer/request-error.ts
+  libs/file-transfer/transfer-queue.ts
   services/display-model-sync.ts
   stores/display-model-cloud.ts
   stores/display-models.test.ts
@@ -68,9 +89,22 @@ sequenceDiagram
   participant Domain
   participant Sessions
   participant Store
-  Client->>Domain: Reserve size and digest
-  Domain->>Sessions: Lock owner and count live capabilities
-  Sessions-->>Domain: One pending session
+  Client->>Domain: Reserve model, request ID, size and digest
+  Domain->>Sessions: Lock owner and check request ID
+  break Replay of a completed upload
+    Domain-->>Client: No target, compare against trimmed name
+  end
+  opt New reservation
+    Domain->>Sessions: Count all live bytes and bytes for this model
+    break Over quota even without this model's reservations
+      Domain-->>Client: 402, stop automatic retries
+    end
+    break Over quota only with this model's reservations
+      Domain-->>Client: 429, keep request ID for a later sync
+    end
+    Domain->>Sessions: Reserve one target
+  end
+  Sessions-->>Domain: Pending session
   Domain->>Store: Sign exact length and remaining TTL
   Store-->>Client: Bounded PUT capability
   Client->>Store: PUT body matching signed headers
@@ -82,6 +116,12 @@ sequenceDiagram
 ```
 
 ## Validation
+
+Check that two live targets for one model block a third with HTTP 429.
+After expiry, retry with enough quota. Check that other models can still cause HTTP 402.
+Check that neither refusal signs another target.
+In Stage, check the request ID after HTTP 429 and the absence of a background retry after HTTP 402.
+After a lost completion reply, check that a local rename survives a replay of the trimmed name.
 
 Exercise fresh and replayed reservations, same-model duplicates, aborted and
 expired replays, late signing, and publication against replaced metadata in PGlite.

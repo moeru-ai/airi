@@ -1,4 +1,5 @@
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
+import type { TranscriptionEvent, TranscriptionModel } from '@xsai/audio'
 
 import type { StreamTranscriptionSnapshot } from '../../stream-transcription'
 import type { EventStartTranscription, ServerEvent, ServerEvents } from './session'
@@ -343,76 +344,164 @@ export function createAliyunNLSProvider(
   options?: {
     region?: SessionOptions['region']
   },
-): SpeechProviderWithExtraOptions<string, AliyunRealtimeSpeechExtraOptions> & { dispose: () => Promise<void> } {
-  return {
-    speech(_, extraOptions) {
-      return {
-        baseURL: nlsWebSocketEndpointFromRegion(extraOptions?.region ?? options?.region),
-        model: 'aliyun-nls-v1',
-        fetch: async (_request: RequestInfo | URL, init?: RequestInit) => {
-          const streamSource = (init?.body ?? extraOptions?.inputAudioStream)
-          if (!(streamSource instanceof ReadableStream))
-            throw new TypeError('Audio stream must be provided as a ReadableStream for Aliyun NLS streaming transcription.')
+): TranscriptionProvider<AliyunRealtimeSpeechExtraOptions> & {
+  dispose: () => Promise<void>
+  // TODO: Remove speech() once the devtools transcription page migrates to transcription().
+  speech: (model: string, extraOptions?: AliyunRealtimeSpeechExtraOptions) => {
+    baseURL: string | URL
+    fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+    model: string
+  }
+} {
+  function createSseFetch(extraOptions?: AliyunRealtimeSpeechExtraOptions) {
+    return async (_request: RequestInfo | URL, init?: RequestInit) => {
+      const streamSource = (init?.body ?? extraOptions?.inputAudioStream)
+      if (!(streamSource instanceof ReadableStream))
+        throw new TypeError('Audio stream must be provided as a ReadableStream for Aliyun NLS streaming transcription.')
 
-          let sessionHandle: AliyunStreamTranscriptionHandle | undefined
-          let controllerClosed = false
+      let sessionHandle: AliyunStreamTranscriptionHandle | undefined
+      let controllerClosed = false
 
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              startRealtimeSession({
-                accessKeyId,
-                accessKeySecret,
-                appKey,
-                region: extraOptions?.region ?? options?.region,
-                sessionOptions: extraOptions?.sessionOptions,
-                audioStream: streamSource as ReadableStream<AudioChunk>,
-                abortSignal: extraOptions?.abortSignal || init?.signal || undefined,
-                hooks: extraOptions?.hooks,
-                onSessionTerminated: async (sessionError) => {
-                  controllerClosed = true
-                  try {
-                    await extraOptions?.onSessionTerminated?.(sessionError)
-                    if (sessionError) {
-                      controller.error(sessionError instanceof Error ? sessionError : new Error(String(sessionError)))
-                      return
-                    }
-
-                    controller.enqueue(encodeSSE({ delta: '', type: 'transcript.text.done' }))
-                    controller.close()
-                  }
-                  catch (error) {
-                    console.error('error in onSessionTerminated hook:', error)
-                    controller.error(error instanceof Error ? error : new Error(String(error)))
-                  }
-                },
-                onTranscriptSnapshot: async (snapshot) => {
-                  controller.enqueue(encodeSSE(snapshot))
-                },
-              }).then((handle) => {
-                sessionHandle = handle
-              }).catch(async (error) => {
-                controllerClosed = true
-                try {
-                  await extraOptions?.onSessionTerminated?.(error)
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          startRealtimeSession({
+            accessKeyId,
+            accessKeySecret,
+            appKey,
+            region: extraOptions?.region ?? options?.region,
+            sessionOptions: extraOptions?.sessionOptions,
+            audioStream: streamSource as ReadableStream<AudioChunk>,
+            abortSignal: extraOptions?.abortSignal || init?.signal || undefined,
+            hooks: extraOptions?.hooks,
+            onSessionTerminated: async (sessionError) => {
+              controllerClosed = true
+              try {
+                await extraOptions?.onSessionTerminated?.(sessionError)
+                if (sessionError) {
+                  controller.error(sessionError instanceof Error ? sessionError : new Error(String(sessionError)))
+                  return
                 }
-                finally {
-                  controller.error(error instanceof Error ? error : new Error(String(error)))
-                }
-              })
-            },
-            cancel: async () => {
-              if (!controllerClosed)
-                await sessionHandle?.close()
-            },
-          })
 
-          return new Response(stream, {
-            headers: {
-              'Cache-Control': 'no-cache',
-              'Content-Type': 'text/event-stream',
+                controller.enqueue(encodeSSE({ delta: '', type: 'transcript.text.done' }))
+                controller.close()
+              }
+              catch (error) {
+                console.error('error in onSessionTerminated hook:', error)
+                controller.error(error instanceof Error ? error : new Error(String(error)))
+              }
             },
+            onTranscriptSnapshot: async (snapshot) => {
+              controller.enqueue(encodeSSE(snapshot))
+            },
+          }).then((handle) => {
+            sessionHandle = handle
+          }).catch(async (error) => {
+            controllerClosed = true
+            try {
+              await extraOptions?.onSessionTerminated?.(error)
+            }
+            finally {
+              controller.error(error instanceof Error ? error : new Error(String(error)))
+            }
           })
         },
+        cancel: async () => {
+          if (!controllerClosed)
+            await sessionHandle?.close()
+        },
+      })
+
+      return new Response(stream, {
+        headers: {
+          'Cache-Control': 'no-cache',
+          'Content-Type': 'text/event-stream',
+        },
+      })
+    }
+  }
+
+  return {
+    // TODO: Replace the augmented legacy stream props with a native v1 stream consumer once Hearing consumes TranscriptionModel streams directly.
+    transcription(_model, extraOptions) {
+      const transcriptionModel: TranscriptionModel = async (modelOptions) => {
+        const audioStream = extraOptions?.inputAudioStream ?? modelOptions.audio.stream()
+        const segments: TranscriptionEvent[] = []
+        let sessionHandle: AliyunStreamTranscriptionHandle | undefined
+        let lastText = ''
+
+        const stream = new ReadableStream<TranscriptionEvent>({
+          start(controller) {
+            controller.enqueue({ type: 'transcription.start' })
+            startRealtimeSession({
+              accessKeyId,
+              accessKeySecret,
+              appKey,
+              region: extraOptions?.region ?? options?.region,
+              sessionOptions: extraOptions?.sessionOptions,
+              audioStream: audioStream as ReadableStream<AudioChunk>,
+              abortSignal: modelOptions.signal ?? extraOptions?.abortSignal,
+              hooks: extraOptions?.hooks,
+              onSessionTerminated: async (sessionError) => {
+                try {
+                  await extraOptions?.onSessionTerminated?.(sessionError)
+                  if (sessionError) {
+                    controller.error(sessionError instanceof Error ? sessionError : new Error(String(sessionError)))
+                    return
+                  }
+
+                  controller.enqueue({
+                    language: 'und',
+                    segments: segments.filter((event): event is Extract<TranscriptionEvent, { type: 'transcription.text.segment' }> => event.type === 'transcription.text.segment'),
+                    text: lastText,
+                    type: 'transcription.end',
+                  })
+                  controller.close()
+                }
+                catch (error) {
+                  controller.error(error instanceof Error ? error : new Error(String(error)))
+                }
+              },
+              onTranscriptSnapshot: async (snapshot) => {
+                lastText = snapshot.text
+                const segment: TranscriptionEvent = {
+                  endSecond: (snapshot.startMilliseconds + snapshot.durationMilliseconds) / 1000,
+                  startSecond: snapshot.startMilliseconds / 1000,
+                  text: snapshot.text,
+                  type: 'transcription.text.segment',
+                }
+                segments.push(segment)
+                controller.enqueue(segment)
+              },
+            }).then((handle) => {
+              sessionHandle = handle
+            }).catch(async (error) => {
+              try {
+                await extraOptions?.onSessionTerminated?.(error)
+              }
+              finally {
+                controller.error(error instanceof Error ? error : new Error(String(error)))
+              }
+            })
+          },
+          cancel: async () => {
+            await sessionHandle?.close()
+          },
+        })
+        return stream
+      }
+
+      return Object.assign(transcriptionModel, {
+        baseURL: nlsWebSocketEndpointFromRegion(extraOptions?.region ?? options?.region),
+        fetch: createSseFetch(extraOptions),
+        model: 'aliyun-nls-v1',
+        ...extraOptions,
+      })
+    },
+    speech(_model, extraOptions) {
+      return {
+        baseURL: nlsWebSocketEndpointFromRegion(extraOptions?.region ?? options?.region),
+        fetch: createSseFetch(extraOptions),
+        model: 'aliyun-nls-v1',
       }
     },
     // Allow external caches to dispose provider instances; no persistent resources to release here.

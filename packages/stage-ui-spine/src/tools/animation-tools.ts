@@ -1,4 +1,4 @@
-import { tool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { z } from 'zod'
 
 import { useSpine } from '../stores/spine'
@@ -58,13 +58,14 @@ export const tools = [
       store.currentAnimation = { name, loop: loop ?? true, nonce: (store.currentAnimation.nonce ?? 0) + 1 }
       return serialize({ success: true, data: { idle: name, loop: loop ?? true } })
     },
-    parameters: z.object({
+    inputSchema: z.object({
       name: z.string().describe('Spine animation name (e.g. "idle", "walk", "celebrate"). Case-insensitive partial match accepted.'),
       // Required-nullable instead of `.optional()`: OpenAI strict mode wants every
       // property in `required`, or the whole request fails.
       loop: z.union([z.boolean(), z.null()]).describe('Whether the animation should loop, or null for the default (true, or false for a one-shot).'),
       oneShot: z.union([z.boolean(), z.null()]).describe('Play once on the emotion track instead of replacing the idle loop, or null for false.'),
     }),
+    strict: true,
   }),
 
   tool({
@@ -77,7 +78,8 @@ export const tools = [
       const store = useSpine()
       return serialize({ success: true, data: store.availableAnimations })
     },
-    parameters: z.object({}),
+    inputSchema: z.object({}),
+    strict: true,
   }),
 
   tool({
@@ -99,9 +101,10 @@ export const tools = [
       store.currentSkin = name
       return serialize({ success: true, data: { skin: name } })
     },
-    parameters: z.object({
+    inputSchema: z.object({
       name: z.string().describe('Skin name as defined in the skeleton.'),
     }),
+    strict: true,
   }),
 
   tool({
@@ -114,6 +117,7 @@ export const tools = [
       const store = useSpine()
       return serialize({ success: true, data: store.availableSkins })
     },
-    parameters: z.object({}),
+    inputSchema: z.object({}),
+    strict: true,
   }),
 ]

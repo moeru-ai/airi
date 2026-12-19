@@ -1,4 +1,4 @@
-import type { TranscriptionProvider } from '@xsai-ext/providers/utils'
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 import type { App } from 'vue'
 
@@ -136,7 +136,15 @@ describe('provider model catalog synchronization', () => {
     const after = await follower.providerStore.getProviderInstance<TranscriptionProvider>(transcriptionProviderId)
     const reused = await follower.providerStore.getProviderInstance(transcriptionProviderId)
     expect(after).not.toBe(before)
-    expect(String(after.transcription('whisper-1').baseURL)).toBe(config.baseUrl)
+
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(input instanceof Request ? input.url : String(input))
+      throw new TypeError('Test backend is offline')
+    }))
+    await expect(after.transcription('whisper-1')({ audio: new Blob(['x']) })).rejects.toThrow()
+    expect(urls.some(url => url.startsWith(`${config.baseUrl}audio/transcriptions`))).toBe(true)
+
     expect(reused).toBe(after)
     expect(traffic).not.toHaveBeenCalledWith(expect.objectContaining({
       name: 'onCall',

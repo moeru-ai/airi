@@ -1,6 +1,6 @@
 import type { StoredRecipeValue } from '../../libs/bubble-cards/card-storage'
 
-import { prefixStorage } from 'unstorage'
+import { normalizeKey, prefixStorage } from 'unstorage'
 
 import { listRawItems, storage } from '../storage'
 
@@ -27,8 +27,17 @@ function plain<T>(value: T): T {
 }
 
 /**
+ * The row of `recipe_state` that keeps the storage of a recipe for an account, as the client storage writes it. The
+ * ledger of the cards writes this row in the transaction of the change of an event (see `CardLedgerRepo.transact`).
+ */
+export function recipeStateRow(recipeId: string, userId: string, record: RecipeStorageRecord) {
+  return { key: normalizeKey(keyOf(recipeId, userId)), value: plain(record) }
+}
+
+/**
  * What the cards of a recipe keep beyond one part, for example a history, a streak, or settings, one record for each
- * recipe and account. It stays on the device, like the state of a part. The part runtime of the chat is its one writer.
+ * recipe and account. It stays on the device, and account sync does not carry it. The events of the cards write it with
+ * the ledger of the cards (see `recipeStateRow`).
  */
 export const recipeStorageRepo = {
   /** The stored record, or `undefined` before the first write. */

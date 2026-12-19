@@ -58,7 +58,6 @@ function buildPtyApprovalDecision(): PolicyDecision {
     reason: 'Creating an interactive PTY session requires approval.',
     reasons: ['Creating an interactive PTY session requires approval.'],
     riskLevel: 'high',
-    estimatedOperationUnits: 4,
   }
 }
 

@@ -6,8 +6,9 @@ import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { VoiceController } from '@proj-airi/core-agent'
 import { Playback } from '@proj-airi/pipelines-audio'
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { MotionPlugin } from '@vueuse/motion'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -99,7 +100,7 @@ function speechModel(id: string) {
 
 function mockOpenRouter(models: () => ReturnType<typeof speechModel>[]) {
   const synthesis = vi.fn<typeof fetch>(async () => new Response(toWavFromPCM16(new Uint8Array(4800), 24000), {
-    headers: { 'Content-Type': 'audio/wav' },
+    headers: { 'Content-Type': 'audio/mpeg' },
   }))
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
@@ -141,7 +142,7 @@ it('restores an Issue #3456 custom Fish voice after settings and stores restart'
   await expect.element(view.getByRole('button', { name: 'Test Voice', exact: true })).toBeDisabled()
   await input.fill('custom-fish-voice')
   await vi.waitFor(() => expect(leader.speech.activeSpeechVoiceId).toBe('custom-fish-voice'))
-  await vi.waitFor(() => expect(localStorage.getItem('settings/speech/voice')).toBe('custom-fish-voice'))
+  await vi.waitFor(() => expect(getProfileSettingValue('speech.voice')).toBe('custom-fish-voice'))
   await view.getByRole('button', { name: 'Test Voice', exact: true }).click()
   await vi.waitFor(() => expect(synthesis).toHaveBeenCalledOnce(), { timeout: 10_000 })
   await follower.dispose()
@@ -187,8 +188,9 @@ it('restores an Issue #3456 custom Fish voice after settings and stores restart'
     expect(await response.finish()).toBe('finished')
     expect(synthesis).toHaveBeenCalledTimes(3)
     for (const [input, init] of synthesis.mock.calls) {
-      expect(String(input)).toBe(`${config.baseUrl}audio/speech`)
-      expect(JSON.parse(String(init?.body))).toMatchObject({ model: fishModel, voice: 'custom-fish-voice' })
+      const request = new Request(input, init)
+      expect(request.url).toBe(`${config.baseUrl}audio/speech`)
+      expect(JSON.parse(await request.clone().text())).toMatchObject({ model: fishModel, voice: 'custom-fish-voice' })
     }
   }
   finally {
@@ -211,7 +213,7 @@ it('synthesizes an Issue #3456 refreshed dropdown model through the real cached 
   const cached = await renderer.providers.getProviderInstance(providerId)
   if (!('speech' in cached))
     throw new Error('Provider has no speech method')
-  await generateSpeech({ ...cached.speech(models[0]!.id), input: 'Hello.', voice: 'test-voice' })
+  await generateSpeech(cached.speech(models[0]!.id), { input: 'Hello.', voice: 'test-voice' })
 
   models = [...models, speechModel(fishModel)]
   await renderer.providers.fetchModelsForProvider(providerId)
@@ -220,8 +222,9 @@ it('synthesizes an Issue #3456 refreshed dropdown model through the real cached 
   expect(selected).toBe(cached)
   if (!('speech' in selected))
     throw new Error('Provider has no speech method')
-  await generateSpeech({ ...selected.speech(fishModel), input: 'Hello.', voice: 'custom-fish-voice' })
-  expect(JSON.parse(String(synthesis.mock.lastCall?.[1]?.body)).model).toBe(fishModel)
+  await generateSpeech(selected.speech(fishModel), { input: 'Hello.', voice: 'custom-fish-voice' })
+  const [input, init] = synthesis.mock.lastCall!
+  expect(JSON.parse(await new Request(input, init).text()).model).toBe(fishModel)
 }, 30000)
 
 // https://github.com/moeru-ai/airi/issues/3456
