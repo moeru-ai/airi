@@ -309,6 +309,13 @@
       "when": 1797658938422,
       "tag": "0043_display_model_preview",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797664388511,
+      "tag": "0044_account_setting_secrets",
+      "breakpoints": true
     }
   ]
 }

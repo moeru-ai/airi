@@ -135,7 +135,7 @@ server/
   apps/api/
     drizzle/0041_account_documents.sql                    new tables
     drizzle/0042_account_files.sql                        account_files
-    drizzle/0043_account_setting_secrets.sql              secret column, migrated_at, no provider change rows
+    drizzle/0044_account_setting_secrets.sql              secret column, migrated_at, no provider change rows
     src/
       schemas/
         field-sync-tables.ts                              new: defineFieldSyncTables
