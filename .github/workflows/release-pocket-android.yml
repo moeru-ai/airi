@@ -5,9 +5,10 @@ permissions:
   actions: read
 
 on:
+  # Match Release Tamagotchi so both direct pre-releases and draft-to-prerelease publishes trigger the build.
   release:
     types:
-      - prereleased
+      - published
   workflow_dispatch:
     inputs:
       build_only:
@@ -25,6 +26,7 @@ on:
 jobs:
   build:
     name: Build Android APK
+    if: ${{ github.event_name != 'release' || github.event.release.prerelease }}
     runs-on: ubuntu-latest
     outputs:
       gitcode_tag: ${{ steps.upload-github-release.outcome == 'success' && (github.event.release.tag_name || inputs.tag) || '' }}

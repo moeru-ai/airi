@@ -1,0 +1,76 @@
+name: Notify Release
+
+permissions:
+  contents: read
+  actions: read
+
+on:
+  release:
+    types:
+      - published
+      - released
+  workflow_run:
+    workflows:
+      - Release Tamagotchi
+      - Release Pocket (iOS)
+      - Release Pocket (Android)
+      - Release Tamagotchi to Steam
+      - Release
+      - Release Docker / OCI
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to announce (for example v0.16.0)
+        required: true
+        type: string
+      dry_run:
+        description: Render payloads without sending messages
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  notify:
+    name: Notify Telegram and Lark
+    if: >-
+      github.repository == 'moeru-ai/airi' && (
+        github.event_name == 'release' ||
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion != 'skipped' && (
+            github.event.workflow_run.event == 'release' ||
+            (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v'))
+          )
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            /package.json
+            .github/scripts/notify-release.ts
+          sparse-checkout-cone-mode: false
+
+      # The script uses only Node.js built-ins, so it needs no install.
+      - uses: pnpm/setup@v2
+        with:
+          runtime: node@^26.12.1
+          install: false
+
+      - name: Send release notification
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.RELEASE_NOTIFY_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.RELEASE_NOTIFY_TELEGRAM_CHAT_ID }}
+          TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.RELEASE_NOTIFY_TELEGRAM_MESSAGE_THREAD_ID }}
+          LARK_APP_ID: ${{ secrets.RELEASE_NOTIFY_LARK_APP_ID }}
+          LARK_APP_SECRET: ${{ secrets.RELEASE_NOTIFY_LARK_APP_SECRET }}
+          LARK_CHAT_ID: ${{ secrets.RELEASE_NOTIFY_LARK_CHAT_ID }}
+          LARK_OPEN_API_BASE_URL: ${{ vars.RELEASE_NOTIFY_LARK_OPEN_API_BASE_URL }}
+        run: node .github/scripts/notify-release.ts
