@@ -74,4 +74,14 @@ For a required value, store it in a field, or in another table that has the key 
 - Do not create a document with the same id on every device. Two devices then send different content for one document, and the second device gets a conflict copy. Create the document on one device, or give each copy its own id.
 - The legacy built-in character card `default` is the one exception. Clients from before the starter template create it on every device and send only its edits. `readLocal` leaves out the parts that equal the built-in content, and `applyLocal` adds them back. See `docs/ai/adr/2026-11-24-starter-character-template.md`.
 
+## Fields that reference device-local resources
+
+A document field can reference a resource that stays on one device, for example an Avatar Model or a local voice pack.
+
+- The reference synchronizes like other fields.
+- Each device checks when it reads the reference whether it can load the resource. If it cannot, it shows a fallback and does not change the document.
+- Only an explicit user action changes such a reference, for example a deletion or a document edit.
+- Startup initialization must not backfill references that another device removed.
+- A remote edit to the active document keeps the runtime selection of this device if the updated document still lists it.
+
 The design record is `server/docs/ai/adr/2026-10-06-document-sync.md`.
