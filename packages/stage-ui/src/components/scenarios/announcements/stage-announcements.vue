@@ -169,6 +169,7 @@ const modalSizeClass = computed(() => (
         :unread-ids="unreadIds"
         surface="drawer"
         @action-click="handleActionClick"
+        @leave="open = false"
       >
         <template v-if="showBack" #leading>
           <IconButton
@@ -257,6 +258,7 @@ const modalSizeClass = computed(() => (
           :unread-ids="unreadIds"
           surface="modal"
           @action-click="handleActionClick"
+          @leave="open = false"
         />
       </div>
     </ResponsiveDialog>

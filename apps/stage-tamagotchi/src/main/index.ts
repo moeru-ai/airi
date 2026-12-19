@@ -85,6 +85,7 @@ import { setupMainWindow } from './windows/main'
 import { setupNoticeWindowManager } from './windows/notice'
 import { setupOnboardingWindowManager } from './windows/onboarding'
 import { setupSettingsWindowReusableFunc } from './windows/settings'
+import { setAppLinkRouteOpener } from './windows/shared'
 import { moveFullscreen } from './windows/shared/fullscreen'
 import { setupSpotlightWindowManager } from './windows/spotlight'
 import { setupWidgetsWindowManager } from './windows/widgets'
@@ -220,6 +221,9 @@ async function openSettings(route?: string) {
   }
   await settingsWindowManager?.openWindow(route)
 }
+
+// An app link from any window, such as the action of an announcement, opens its settings page where settings open.
+setAppLinkRouteOpener(route => void openSettings(route))
 
 /** The settings window as a place of the fullscreen mode. It shows settings while the mode is off. */
 const settingsWindowPlace: FullscreenPlace = {
