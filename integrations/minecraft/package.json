@@ -45,8 +45,7 @@
     "vec3": "catalog:",
     "ws": "catalog:",
     "yaml": "catalog:",
-    "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/ws": "catalog:",
