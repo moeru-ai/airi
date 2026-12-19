@@ -21,6 +21,42 @@ export interface CreateSparkCommandToolOptions {
   sendSparkCommand: (command: WebSocketEvents['spark:command']) => void
 }
 
+const SCALAR_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null'])
+
+/**
+ * Recent zod versions emit `type: [...]` (sometimes alongside `anyOf`) for
+ * unions instead of the canonical `anyOf` list alone. Provider adapters
+ * expect the canonical form, so normalize: drop `type` where `anyOf`
+ * exists, and expand scalar type arrays into `anyOf` entries. Type arrays
+ * naming compound types (array/object) are left alone - their sibling
+ * keywords (`items`, `properties`) only apply to one branch.
+ */
+function canonicalizeUnions<T>(schema: T): T {
+  if (Array.isArray(schema))
+    return schema.map(item => canonicalizeUnions(item)) as T
+
+  if (schema && typeof schema === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(schema))
+      out[key] = canonicalizeUnions(value)
+
+    if (Array.isArray(out.anyOf)) {
+      delete out.type
+    }
+    else if (
+      Array.isArray(out.type)
+      && out.type.every(t => typeof t === 'string' && SCALAR_TYPES.has(t))
+    ) {
+      out.anyOf = out.type.map(t => ({ type: t }))
+      delete out.type
+    }
+
+    return out as T
+  }
+
+  return schema
+}
+
 /**
  * Creates the LLM tool that emits one `spark:command` event.
  *
@@ -30,7 +66,7 @@ export interface CreateSparkCommandToolOptions {
 export async function createSparkCommandTool(options: CreateSparkCommandToolOptions) {
   // Keep the generated JSON Schema provider-neutral. Each provider adapter
   // converts unsupported schema forms before it sends the request.
-  const parameters = await toJsonSchema(sparkCommandToolSchema)
+  const parameters = canonicalizeUnions(await toJsonSchema(sparkCommandToolSchema))
 
   return [
     rawTool({
