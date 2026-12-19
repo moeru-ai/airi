@@ -276,7 +276,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
   async function reconcileLocalCopies(owner: string, deletedIds: Set<string>) {
     let changed = false
-    for (const record of await displayModelsRepo.list()) {
+    const records = await displayModelsRepo.list()
+    // A model removed from this device has no preview left to send. Its retry must not keep the sync pending.
+    const keptIds = new Set(records.filter(record => record.cloudOwnerId === owner && !deletedIds.has(record.id)).map(record => record.id))
+    retryPreviews.value = retryPreviews.value.filter(id => keptIds.has(id))
+    for (const record of records) {
       // The account changed during this run. A rename would go out with the token of the new account.
       if (resolveCloudOwnerId(pinia) !== owner)
         return

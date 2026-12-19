@@ -3,6 +3,7 @@ import type { CloudDisplayModel } from '../services/display-model-sync'
 import { errorMessageFrom } from '@moeru/std'
 import { removeDisplayModelSettings } from '@proj-airi/stage-shared/storage'
 import { createEventHook, until } from '@vueuse/core'
+import { addSeconds, isAfter, subMinutes } from 'date-fns'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, getCurrentScope, ref, watch } from 'vue'
@@ -311,26 +312,39 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   const cloudOnlyModels = computed(() => cloud.models.filter(item => !displayModels.value.some(model => model.id === item.id)))
 
   /**
-   * Signed links to the preview images of cloud-only models, by model id. They live in memory only, because a link
-   * expires. The image caches in the browser like any other image.
+   * Signed links to the preview images of cloud-only models, by `owner/model id`. They live in memory only, because a
+   * link expires. The image caches in the browser like any other image.
    */
-  const cloudPreviewLinks = ref<Record<string, { sha256: string, url: string, expiresAt: number }>>({})
+  const cloudPreviewLinks = ref<Record<string, { sha256: string, url: string, renewAt: Date }>>({})
+
+  /** The signed preview link of a cloud-only model for the account that is signed in now, when it matches the preview. */
+  function cloudPreviewUrl(model: CloudDisplayModel) {
+    const link = cloud.ownerId ? cloudPreviewLinks.value[`${cloud.ownerId}/${model.id}`] : undefined
+    return link && link.sha256 === model.preview?.sha256 ? link.url : undefined
+  }
 
   /**
    * Signs the preview links of the cloud-only models that have a preview and no fresh link. A model list calls it when
    * it shows. A failure only logs: the list keeps the ThumbHash placeholder.
    */
   async function loadCloudPreviews() {
-    const now = Date.now()
+    const ownerId = cloud.ownerId
+    if (!ownerId)
+      return
+    const now = new Date()
     const missing = cloudOnlyModels.value.filter((model) => {
-      const link = cloudPreviewLinks.value[model.id]
-      return model.preview && (link?.sha256 !== model.preview.sha256 || link.expiresAt <= now)
+      const link = cloudPreviewLinks.value[`${ownerId}/${model.id}`]
+      return model.preview && (link?.sha256 !== model.preview.sha256 || !isAfter(link.renewAt, now))
     })
     await Promise.all(missing.map(async (model) => {
       try {
         const download = await requestDisplayModelPreviewDownload(model.id)
+        // The account changed during the request. The link belongs to the previous account.
+        if (cloud.ownerId !== ownerId)
+          return
         // Renew a minute before the link expires, so an image that loads late still has a valid link.
-        cloudPreviewLinks.value = { ...cloudPreviewLinks.value, [model.id]: { sha256: download.sha256, url: download.url, expiresAt: now + (download.expiresInSeconds - 60) * 1000 } }
+        const renewAt = subMinutes(addSeconds(now, download.expiresInSeconds), 1)
+        cloudPreviewLinks.value = { ...cloudPreviewLinks.value, [`${ownerId}/${model.id}`]: { sha256: download.sha256, url: download.url, renewAt } }
       }
       catch (err) {
         console.warn('[display-models] failed to sign a preview link:', errorMessageFrom(err))
@@ -530,7 +544,6 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     cloudModels,
     availabilityRevision,
     cloudOnlyModels,
-    cloudPreviewLinks,
     syncStatuses,
     downloadProgress,
     syncErrors,
@@ -543,6 +556,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     downloadDisplayModel,
     refreshCloudModels,
     loadCloudPreviews,
+    cloudPreviewUrl,
     uploadDisplayModel,
     deleteCloudDisplayModel: deleteCloudDisplayModelById,
     addDisplayModel,

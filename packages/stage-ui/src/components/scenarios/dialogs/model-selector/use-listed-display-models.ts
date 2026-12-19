@@ -23,11 +23,11 @@ export interface ListedDisplayModel {
  */
 export function useListedDisplayModels() {
   const displayModelStore = useDisplayModelsStore()
-  const { displayModels, cloudOnlyModels, cloudPreviewLinks, displayModelsFromIndexedDBLoading } = storeToRefs(displayModelStore)
+  const { displayModels, cloudOnlyModels, displayModelsFromIndexedDBLoading } = storeToRefs(displayModelStore)
 
   const listedModels = computed<ListedDisplayModel[]>(() => [
     ...displayModels.value.map(model => ({ id: model.id, name: model.name, format: model.format, previewImage: model.previewImage, cloudOnly: false })),
-    ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: cloudPreviewLinks.value[model.id]?.url ?? (model.preview?.thumbnail && decodeImageThumbnail(model.preview.thumbnail.hash)), cloudOnly: true })),
+    ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, format: model.format as DisplayModelFormat, previewImage: displayModelStore.cloudPreviewUrl(model) ?? (model.preview?.thumbnail && decodeImageThumbnail(model.preview.thumbnail.hash)), cloudOnly: true })),
   ])
 
   onMounted(() => displayModelStore.refreshCloudModels())
