@@ -143,7 +143,6 @@ chat:
     confirm-delete: この会話とメッセージを削除しますか？
     cancel: キャンセル
     empty: 会話はまだありません
-    cloud-badge: クラウドに同期しました
     new-chat-fallback: 新しいチャット
     delete: 会話を削除
 render-error:
@@ -219,51 +218,11 @@ profile-switcher:
   save-as-new: 新規プロファイルとして保存
   new-profile-name: プロファイル名
   manage: プロファイルを管理
-promo-banner:
-  items:
-    signin:
-      watermark: 月
-      fallbackLabel: 月の贈り物
-      title: 7日間のログイン
-      eventName: スターダストやアバターフレーム、ローンチ特典を受け取るにはログインしてください。
-      reward: 最大120スターダスト
-      cta: サインイン
-    build:
-      watermark: ビルド
-      fallbackLabel: ビルドボーナス
-      title: 補給箱ボーナス
-      eventName: ビルド作業を完了してボーナスバウチャーを獲得し、資材を2倍にしよう。
-      reward: 供給券5枚＋アップグレード用資材
-      cta: タスクを表示
-    spring:
-      watermark: 春
-      fallbackLabel: 春の抽選会
-      title: カプセルカーニバル
-      eventName: 春の抽選会に参加して、バブルやチャーム、テーマ家具を解放しよう。
-      reward: 初回半額＋レアチャーム付き
-      cta: 今すぐ抽選
-    coupon:
-      watermark: トーク
-      fallbackLabel: クーポン
-      title: チャージクーポン
-      eventName: チャットでのやり取りを完了して、拡張パックやボイスパック用のクーポンを獲得しましょう。
-      reward: 30のご利用で6お得 / 68のご利用で15お得
-      cta: クーポンを受け取る
-    home:
-      watermark: ホーム
-      fallbackLabel: 部屋のテーマ
-      title: 春のテーマアップデート
-      eventName: 窓・机・ナイトランプのテーマをアンロックして、部屋を刷新しましょう。
-      reward: ログイン時の無料テーマ抽選チケット
-      cta: テーマを表示
 waiting: 待機中
 websocket-status:
   connected: 接続済み
   disconnected: 未接続
   open-settings: 接続設定を開く
-computer-use:
-  label: コンピューターを操作
-  description: このチャットウィンドウによる、このコンピューター上のネイティブアプリの確認と操作を許可します。
 status:
   preparing: マイクを準備中
   listening: 聞き取り中
