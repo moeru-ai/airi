@@ -179,9 +179,10 @@ export function useBackgroundThemeColor({
     }
   }
 
+  // Run after the render, so a newly selected wave background is in the DOM when its color is read.
   watch([selectedOption], () => {
     syncBackgroundTheme()
-  }, { immediate: true })
+  }, { immediate: true, flush: 'post' })
 
   watch(sampledColor, () => {
     syncBackgroundTheme()

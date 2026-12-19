@@ -109,10 +109,15 @@ async function bootstrap() {
 
   const app = createApp(App)
   let storageReady = false
+  let settleStorage!: () => void
+  const storageSettled = new Promise<void>(resolve => settleStorage = resolve)
   startErrorReporting(
     app,
     () => storageReady ? useSettingsAnalytics(pinia).analyticsEnabled : readCachedErrorReportingEnabled(),
     async (options) => {
+      // The native SDK reads the switch once, when it starts. Start it after the profile storage opens, so it reads
+      // the saved switch. Errors before that wait in the error reporting queue.
+      await storageSettled
       const { createSentryAdapter } = await import('./modules/sentry')
       return createSentryAdapter(options)
     },
@@ -126,6 +131,9 @@ async function bootstrap() {
   catch (error) {
     captureErrorReport(error, { phase: 'storage-bootstrap', surface: 'mobile' })
     throw error
+  }
+  finally {
+    settleStorage()
   }
 
   const synced = setupSynced({ profileId: profile.id })
