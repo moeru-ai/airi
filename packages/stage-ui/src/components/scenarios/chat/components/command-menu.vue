@@ -52,10 +52,13 @@ let hovered: number | undefined
 /** The height of the first `VISIBLE_ROWS` rows in pixels, measured from the rows, or `undefined` while the list is shorter. */
 const rowsHeight = ref<number>()
 
-// Measure after each render and before the paint, so the menu never shows a frame at its full length.
-watch(() => props.items, () => {
+// Measure after each render and before the paint, so the menu never shows a frame at its full length. The list mounts
+// again on each open, so its mount measures too. A closed menu has no list and keeps the last height.
+watch([() => props.items, list], () => {
   const rows = list.value?.children
-  if (!rows || rows.length <= VISIBLE_ROWS) {
+  if (!rows)
+    return
+  if (rows.length <= VISIBLE_ROWS) {
     rowsHeight.value = undefined
     return
   }
