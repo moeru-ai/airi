@@ -1,0 +1,5 @@
+export { default as Layer2DScene } from './components/scenes/layer2d.vue'
+export * from './stores'
+export * from './utils/layer2d-emotions'
+export * from './utils/layer2d-model'
+export * from './utils/layer2d-preview'

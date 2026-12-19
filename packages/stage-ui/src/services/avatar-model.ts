@@ -26,6 +26,9 @@ export function createAvatarModelReference(displayModelId: string, format: Displ
     case DisplayModelFormat.PMD:
       type = 'mmd'
       break
+    case DisplayModelFormat.Layer2D:
+      type = 'layer2d'
+      break
   }
 
   if (type === 'live2d') {
