@@ -200,6 +200,8 @@ export interface ChatOrchestratorSendOptions {
   scene?: boolean
   /** The recipes that the owner invoked with this message. They are stored with it. */
   invoked?: readonly ChatInvokedRecipe[]
+  /** The recipe that the code word of this message named, stored with it (see `commandRecipeId` of a stored message). */
+  commandRecipeId?: string
   /**
    * Receives the stored messages that the model requests of this send carry, this message included, after the context
    * window cut them. It runs before the first model request. The host reads from them what the model saw, for example
@@ -982,6 +984,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(replyToMessageId ? { replyToMessageId } : {}),
         ...(options.toolReferences?.length ? { tools: options.toolReferences } : {}),
         ...(options.invoked?.length ? { invoked: options.invoked.map(entry => ({ ...entry })) } : {}),
+        ...(options.commandRecipeId ? { commandRecipeId: options.commandRecipeId } : {}),
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
         ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),

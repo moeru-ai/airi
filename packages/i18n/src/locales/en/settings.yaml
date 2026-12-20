@@ -1424,7 +1424,7 @@ pages:
           hint_text: Note to keep in mind
           target_recipe: Recipe
           keywords: Type / and a code word at the start of a message to start this recipe.
-          note: To judge, the character reads the whole conversation, picks one answer, and runs the action of that answer.
+          note: To judge, the character picks one answer from the messages that it can see, and runs the action of that answer.
           'yes': 'Yes'
           'no': 'No'
         entry:

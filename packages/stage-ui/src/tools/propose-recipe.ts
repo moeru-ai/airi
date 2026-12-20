@@ -52,7 +52,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- A recipe with cards says:',
   '  - When to show each card, and what each field of its `data` means and where its value comes from.',
   '  - Which words of the owner map to which action. You change a card only with builtIn_cardEvent, so never say that you changed it without the call.',
-  '  - For a card without `actions`: each event that you send to it, with the shape of its value. You read them only here.',
+  '  - For a card without `actions`: each event that you send to it, with the shape of its value. You read them only here, so with decides true, which gives no manual, each card that you work defines `actions` instead.',
   '  - For each ask of a card: what you decide, and in what voice. The card gives the format of the answer.',
   '  - For each report: what it means, and how you answer the owner.',
   '  - What the storage keeps across chats, and which tool reads it.',

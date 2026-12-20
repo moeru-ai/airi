@@ -143,8 +143,8 @@ export interface ChatSendPayload {
   /** The text comes from a card that the owner pressed, not from the owner. See `sentByCard` of a stored message. */
   sentByCard?: { source: string, recipeId: string }
   /**
-   * The recipe that the owner picked in the `/` menu for the code word at the start of `text`. The host starts it while
-   * that code word is still one of its own (see `commandRecipesOf`).
+   * The recipe that the owner picked in the `/` menu for the code word at the start of `text`, or that a retried message
+   * named. The host starts it while that code word is still one of its own (see `commandOfSend`).
    */
   recipeId?: string
 }
@@ -825,21 +825,21 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * The recipe that the owner's message starts with a code word, after `/`. A notice never starts one.
-   * - A pick in the `/` menu, or the recipe of a retried message, names its recipe by `recipeId`. It starts while that
-   *   recipe can start and the code word is still its own. Otherwise it starts none, so no other recipe takes its place.
+   * The recipe that the owner's message names with a code word after `/`, and the recipes that start with it. A notice
+   * never names one.
+   * - A pick in the `/` menu, or the recipe that a retried message named, names its recipe by `recipeId`.
    * - Without a pick, the text decides: the only recipe with the code word, or the one whose name follows a shared code
-   *   word (see `commandRecipeOf`). A shared code word without a name starts none, so list order never picks.
+   *   word (see `commandRecipeOf`). A shared code word without a name names none, so list order never picks.
+   *
+   * The named recipe starts while it can start and the code word is still its own. Otherwise none starts, so no other
+   * recipe takes its place. The message keeps `recipeId` in both cases (see `commandRecipeId` of a stored message).
    */
-  function commandRecipesFor(payload: ChatSendPayload, extra: HostSendOptions): Recipe[] {
+  function commandOfSend(payload: ChatSendPayload, extra: HostSendOptions): { recipeId?: string, recipes: Recipe[] } {
     if (extra.notice || !startsRecipesByCommand(payload.sessionId))
-      return []
-    if (payload.recipeId) {
-      const picked = commandRecipesOf(recipes.startable, payload.text).find(recipe => recipe.id === payload.recipeId)
-      return picked ? [picked] : []
-    }
-    const named = commandRecipeOf(recipes.startable, payload.text)
-    return named ? [named] : []
+      return { recipes: [] }
+    const recipeId = payload.recipeId ?? commandRecipeOf(recipes.startable, payload.text)?.id
+    const named = recipeId ? commandRecipesOf(recipes.startable, payload.text).find(recipe => recipe.id === recipeId) : undefined
+    return { recipeId, recipes: named ? [named] : [] }
   }
 
   /**
@@ -2057,7 +2057,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Options that only the host sets: a background recipe task, a notice, and what the command of the message gave it. */
-  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'invoked' | 'sentByCard'>
+  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'invoked' | 'commandRecipeId' | 'sentByCard'>
 
   /**
    * Freeze request settings before asynchronous provider and session startup.
@@ -2243,6 +2243,7 @@ export const useChatStore = defineStore('chat', () => {
     const abort = new AbortController()
     const task = retryHistoryWrites.has(payload.sessionId) ? undefined : taskContext.capture(payload.sessionId)
     let invoked: Recipe[] = []
+    let commandRecipeId: string | undefined
     const request = trackForegroundSend(key, payload.sessionId, payload.text, abort, async () => {
       // The task working set uses only its explicit input. Ordinary sends keep recipe and memory context.
       if (!task) {
@@ -2250,10 +2251,13 @@ export const useChatStore = defineStore('chat', () => {
         abort.signal.throwIfAborted()
         // A send of the host, such as the task of a background recipe, brings its own invocations. Only the text of the
         // owner names recipes with a code word.
-        if (!cardSend.invoked)
-          invoked = commandRecipesFor(payload, cardSend)
+        if (!cardSend.invoked) {
+          const command = commandOfSend(payload, cardSend)
+          invoked = command.recipes
+          commandRecipeId = command.recipeId
+        }
       }
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked) }, Boolean(task))
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
     }, abort.signal, task)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
@@ -2382,13 +2386,14 @@ export const useChatStore = defineStore('chat', () => {
       if (generation !== chatSession.getSessionGeneration(sessionId))
         throw new DOMException('Chat session changed during retry', 'AbortError')
       // A retried notice stays a notice, and a message that a card wrote keeps its card, so neither becomes owner speech.
-      // A retry starts the recipe that the message invoked, also when its code word belongs to more recipes now.
-      const invokedId = sourceMessage?.role === 'user' ? invocationsOf(sourceMessage).find(entry => entry.recipeId)?.recipeId : undefined
+      // A retry names the recipe that the message named, also when its code word belongs to more recipes now, and also
+      // when it did not start then. So another recipe with the code word never takes its place.
+      const commandRecipeId = sourceMessage?.role === 'user' ? sourceMessage.commandRecipeId : undefined
       request = startSend({
         sessionId,
         messageId,
         ...retryContent,
-        ...(invokedId ? { recipeId: invokedId } : {}),
+        ...(commandRecipeId ? { recipeId: commandRecipeId } : {}),
         replyToMessageId: sourceMessage?.replyToMessageId,
         tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
       }, false, {

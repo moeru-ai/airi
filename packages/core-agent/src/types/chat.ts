@@ -324,6 +324,12 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
   /** The recipes that the owner invoked with this message. They stay with it, so later requests keep following them. */
   invoked?: ChatInvokedRecipe[]
   /**
+   * The id of the recipe that the code word of this message named: a pick of the owner, or the recipe that the text
+   * named. It stays when the recipe did not start, for example because the owner turned it off. A retry names this
+   * recipe again, so another recipe with the code word never takes its place. `invoked` holds only what started.
+   */
+  commandRecipeId?: string
+  /**
    * The recipes that the owner invoked with this message, in the field that messages stored before `invoked` keep.
    * `invocationsOf` reads both. New messages store `invoked`.
    */
