@@ -1115,8 +1115,21 @@ pages:
             title: Model options
             thinking:
               label: Thinking
+              description: How much the model thinks before it replies. More thinking takes longer and costs more.
               required-description: This model requires Thinking.
               provider-default-description: AIRI has no reasoning settings for this model. OpenRouter applies its default.
+              no-control-description: AIRI has no thinking settings for this model.
+              options:
+                default: Model default
+                default-with-level: Model default ({level})
+                disabled: 'Off'
+                enabled: 'On'
+                minimal: Minimal
+                low: Low
+                medium: Medium
+                high: High
+                xhigh: Extra high
+                max: Max
       title: Consciousness
     description: Thinking, vision, speech synthesis, gaming, etc.
     gaming-factorio:
