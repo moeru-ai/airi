@@ -306,6 +306,21 @@ Disabling a parameter keeps its slider value but omits it from chat requests.
 Previously saved values remain disabled until the user enables them. Explicit
 per-request overrides still take precedence over these settings.
 
+## Chat thinking
+
+In **Settings → Modules → Consciousness**, **Thinking** lists the levels that the selected model accepts.
+The provider catalog gives the list. The choice belongs to the provider and model, and backups carry it.
+**Model default** sends no choice. The model, or the thinking mode in the provider settings, decides.
+A model without its own choice uses the stored Thinking switch. Off on a model that always thinks sends its lowest level.
+
+## Message receipts
+
+`chatStore.submit` resolves when the chat stores the message. It returns the session and message IDs.
+`chatStore.send` resolves when the reply ends.
+A synced action fails after five minutes, and a reply can take longer. For a call from another window, use `submit`.
+A reply that fails after the chat stores the message shows as an error message in the chat.
+`chatStore.replyOf(receipt)` waits for the reply of a stored message and returns the assistant or error message.
+
 ## Chat images
 
 Web and Electron composers share image drafts and previews. They accept PNG,
