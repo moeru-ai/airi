@@ -361,6 +361,20 @@ export const recipesRepo = {
       return 'accepted'
     })
   },
+  /**
+   * Removes a recipe that waits for approval, in one write: a proposal or a change of the model that no call took. The
+   * owner can approve it on the recipe page meanwhile, so the write reads it again, and a record that is approved or gone
+   * stays as it is. Resolves to whether it removed the record.
+   */
+  async discard(id: string, updatedAt: number) {
+    return write(async () => {
+      const stored = await records.getItemRaw<StoredRecipe>(id)
+      if (!stored || 'deleted' in stored || stored.recipe.approved)
+        return false
+      await records.setItemRaw<RecipeTombstone>(id, { id, updatedAt, deleted: true })
+      return true
+    })
+  },
   /** Replaces each recipe with a tombstone. */
   async remove(ids: string[], updatedAt: number) {
     await write(() => Promise.all(ids.map(id => records.setItemRaw<RecipeTombstone>(id, { id, updatedAt, deleted: true }))))

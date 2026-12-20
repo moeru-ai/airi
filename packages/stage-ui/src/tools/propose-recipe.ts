@@ -479,7 +479,10 @@ interface CreateProposeRecipeToolOptions {
    * the card showed. A record whose content differs from it stays, and the result says `stale`.
    */
   approve: (id: string, shown: RecipeContent) => Promise<'accepted' | 'gone' | 'stale' | 'name-taken'>
-  /** Removes the proposal or the change, after the owner said no on the card. */
+  /**
+   * Removes the proposal or the change while it still waits for approval: after the owner said no on the card, or when
+   * no call took it. One that the owner approved meanwhile stays.
+   */
   discard: (id: string) => Promise<void>
   /**
    * Calls `settled` once the owner approves or removes the proposal in Settings or on a card of another conversation,

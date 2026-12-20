@@ -21,6 +21,13 @@ export const recipesRepo = {
     records.set(id, { ...stored, recipe: { ...stored.recipe, ...fields }, updatedAt })
     return true
   },
+  async discard(id: string) {
+    const stored = records.get(id)
+    if (!stored || stored.recipe.approved)
+      return false
+    records.delete(id)
+    return true
+  },
   async remove(ids: string[]) {
     for (const id of ids)
       records.delete(id)

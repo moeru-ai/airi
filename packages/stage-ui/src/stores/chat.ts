@@ -975,7 +975,7 @@ export const useChatStore = defineStore('chat', () => {
             propose: recipe => recipes.propose(recipe, 'model'),
             proposeChange: (targetId, fields) => recipes.proposeChange(targetId, fields),
             approve: (id, shown) => recipes.accept(id, shown),
-            discard: id => recipes.remove(id),
+            discard: id => recipes.discard(id),
             // Settings and the store announce each approval and removal by the id of the proposal.
             watchProposal: (id, settled) => recipes.onDecided((decidedId, approved) => {
               if (decidedId === id)
@@ -2575,7 +2575,7 @@ export const useChatStore = defineStore('chat', () => {
    */
   async function dropOrphanProposals() {
     await recipes.ready()
-    await dropUnheldProposals(recipes.recipes, id => recipes.remove(id))
+    await dropUnheldProposals(recipes.recipes, id => recipes.discard(id))
   }
 
   async function cancelPendingSends(sessionId?: string) {

@@ -224,6 +224,18 @@ export const useRecipesStore = defineStore('recipes', () => {
     announce(id, false)
   }
 
+  /**
+   * Removes a recipe of the model that still waits for approval, when no call of the chat took it. A recipe that the
+   * owner approved meanwhile stays, with what its cards stored. See `recipesRepo.discard`.
+   */
+  async function discard(id: string) {
+    if (!await recipesRepo.discard(id, Date.now()))
+      return
+    await useRecipeStorageStore().removeRecipe(id)
+    await publish([id])
+    announce(id, false)
+  }
+
   async function resetState() {
     await recipesRepo.clear()
     // Without a sync state, the next run reads the account as a new device does. The copies in the account stay.
@@ -304,6 +316,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     update,
     setPermissionAllowed,
     remove,
+    discard,
     resetState,
     accountSyncCollection,
   }
