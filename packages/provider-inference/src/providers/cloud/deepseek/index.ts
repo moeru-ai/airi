@@ -51,8 +51,16 @@ function resolveDeepSeekThinking(modeRaw: unknown): { type: 'disabled' | 'enable
   }
 }
 
+const levelsOf = catalogReasoning(deepseekData, { unlisted: REASONING_SWITCH })
 const reasoning: ChatReasoningCapability = {
-  of: catalogReasoning(deepseekData, { unlisted: REASONING_SWITCH }),
+  // The thinking mode of the provider settings decides a request that names no choice, so it names the default.
+  of: (model, config) => {
+    const levels = levelsOf(model)
+    const thinking = resolveDeepSeekThinking(config?.thinkingMode)
+    if (!thinking)
+      return levels
+    return { ...levels, default: thinking.type === 'disabled' ? 'disabled' : levels.default ?? 'enabled' }
+  },
   switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
 }
 

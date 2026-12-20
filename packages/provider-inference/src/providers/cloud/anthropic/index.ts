@@ -1,7 +1,7 @@
 import type { Provider } from '@xsai-ext/providers/core'
 import type { LanguageModel, LanguageModelOptions, Message } from '@xsai/text'
 
-import type { ChatReasoningCapability, ChatRequestOptions, GenerationRequest, ModelInfo } from '../../../types'
+import type { ChatReasoningCapability, ChatReasoningChoice, ChatRequestOptions, GenerationRequest, ModelInfo, ModelReasoning } from '../../../types'
 
 import anthropicData from '@xsai-ext/providers-data/anthropic'
 
@@ -31,8 +31,7 @@ const catalog: Provider = anthropicData
 
 /**
  * Whether the catalog gives the model a default effort. These models think adaptively when a request names no thinking,
- * and the API hides the text of the thinking unless the request asks for a summary. Earlier models reject adaptive
- * thinking, or think only when a request turns it on.
+ * and the API hides the text of the thinking unless the request asks for a summary.
  * https://platform.claude.com/docs/en/build-with-claude/thinking
  */
 function thinksByDefault(model: string) {
@@ -40,17 +39,42 @@ function thinksByDefault(model: string) {
   return typeof byDefault === 'object' && byDefault !== null && 'type' in byDefault && byDefault.type === 'effort'
 }
 
+/**
+ * Whether a request can name an effort level with adaptive thinking. A model that lists levels and no token budget
+ * thinks only adaptively. The catalog lists a token budget for models that take extended thinking, and some of them
+ * reject adaptive thinking, as Claude Opus 4.5 does. So such a model gets no levels.
+ */
+function takesLevels(model: string) {
+  const thinking = catalog.models[model]?.capabilities?.reasoning
+  return thinksByDefault(model) || (Boolean(thinking?.effort?.length) && thinking?.budget === undefined)
+}
+
+/** The choices of a model without levels, and of every model on Chat Completions, which ignores the effort. */
+const NO_CHOICES: ModelReasoning = Object.freeze({ choices: [] })
+
 const levelsOf = catalogReasoning(catalog)
 const reasoning: ChatReasoningCapability = {
-  of: model => thinksByDefault(model) ? levelsOf(model) : { choices: [] },
+  of: (model, config) => (config?.api ?? anthropicProtocols.defaultProtocol) === 'messages' && takesLevels(model) ? levelsOf(model) : NO_CHOICES,
+}
+
+/**
+ * The thinking field of a request. A level turns adaptive thinking on for a model that does not think by default. A
+ * model that thinks by default asks for the summary, so the chat shows the thinking.
+ */
+function thinkingOf(model: string, choice: ChatReasoningChoice | undefined) {
+  if (choice === 'disabled')
+    return { type: 'disabled' as const }
+  if ((choice !== undefined && choice !== 'enabled') || thinksByDefault(model))
+    return { type: 'adaptive' as const, display: 'summarized' as const }
+  return undefined
 }
 
 /** The smallest output limit of the catalog. The Messages API needs a limit, and each model of the catalog accepts this one. */
 const SHARED_OUTPUT_LIMIT = Math.min(...Object.values(catalog.models).map(model => model.limit?.output ?? Number.POSITIVE_INFINITY))
 
 /**
- * Whether the arguments of a stored tool call read as JSON. The adapter parses them for the Messages API, and one broken
- * call in the history would fail every later request of the chat. A cut reply can store such a call.
+ * Whether the arguments of a stored tool call read as JSON. The Messages adapter parses stored tool arguments as JSON,
+ * and one broken call fails every later request of the chat. A cut reply can store such a call.
  */
 function hasJsonArguments(text: string) {
   try {
@@ -158,11 +182,9 @@ function createAnthropic(config: AnthropicConfig) {
     // The Chat Completions endpoint ignores the effort and returns no thinking, so a request there names neither.
     if (request.protocol !== 'messages')
       return request
-    const choice = options && resolveReasoning(reasoning.of(model), options.reasoning)
+    const choice = options && resolveReasoning(reasoning.of(model, config), options.reasoning)
     const level = choice !== undefined && choice !== 'disabled' && choice !== 'enabled' ? choice : undefined
-    const thinking = choice === 'disabled'
-      ? { type: 'disabled' as const }
-      : thinksByDefault(model) ? { type: 'adaptive' as const, display: 'summarized' as const } : undefined
+    const thinking = thinkingOf(model, choice)
     const fitted: LanguageModel = async (modelOptions) => {
       const fittedOptions = fitRequest(model, modelOptions)
       try {

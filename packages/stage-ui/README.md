@@ -310,7 +310,8 @@ per-request overrides still take precedence over these settings.
 
 In **Settings → Modules → Consciousness**, **Thinking** lists the levels that the selected model accepts.
 The provider catalog gives the list. The choice belongs to the provider and model, and backups carry it.
-**Model default** sends no choice. The model, or the thinking mode in the provider settings, decides.
+**Model default** sends no choice. The model, or the thinking mode in the provider settings, decides. The option names that default level.
+`consciousnessStore.reasoningOf(provider, model)` resolves the choices once. The settings page and each request read this result.
 A model without its own choice uses the stored Thinking switch. Off on a model that always thinks sends its lowest level.
 
 ## Message receipts
@@ -319,7 +320,7 @@ A model without its own choice uses the stored Thinking switch. Off on a model t
 `chatStore.send` resolves when the reply ends.
 A synced action fails after five minutes, and a reply can take longer. For a call from another window, use `submit`.
 A reply that fails after the chat stores the message shows as an error message in the chat.
-`chatStore.replyOf(receipt)` waits for the reply of a stored message and returns the assistant or error message.
+`chatStore.replyOf(receipt)` waits for the end of the turn. It returns the finished reply, which carries the turn id, or the error of the turn.
 
 ## Chat images
 

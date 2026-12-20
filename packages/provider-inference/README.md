@@ -80,12 +80,14 @@ Generation validation uses the configured model before consulting the endpoint m
 
 ## Thinking controls
 
-`capabilities.chat.reasoning.of(model)` returns the thinking choices of a model: effort levels, `disabled`, or `enabled`, with the default of the model.
+`capabilities.chat.reasoning.of(model, config)` returns the thinking choices of a model: effort levels, `disabled`, or `enabled`, with the default of the model.
+The provider reads the saved config. A protocol without thinking controls lists no choices, and a thinking mode of the provider names the default.
 `catalogReasoning` reads them from the pinned `@xsai-ext/providers-data` catalog. Its options add levels for budget models and choices for unlisted models.
 `resolveReasoning` maps a requested choice to one that the model accepts. `disabled` becomes the lowest level on a model that always thinks.
 A provider without `reasoning` sends requests without a thinking field.
 
-On the Messages API, a Claude request carries `output_config.effort` and adaptive thinking with `display: 'summarized'`. `disabled` sends `thinking: { type: 'disabled' }`.
+Claude gets levels on the Messages API, for a model with a default effort or with effort levels and no token budget in the catalog.
+A chosen level sends `output_config.effort` and adaptive thinking with `display: 'summarized'`. `disabled` sends `thinking: { type: 'disabled' }`.
 `fitRequest` applies the catalog entry of the model: the output limit, tools without `strict`, and the tool choices and sampling settings that the model accepts.
 A request leaves out the thinking of earlier turns, because the system prompt of AIRI changes between turns.
 A thinking block that fails the [prefix check](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks) inside a turn gets one retry with `drop_block`.

@@ -2355,8 +2355,9 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Waits until the turn of a stored message ends. Returns its reply or its error message, or undefined when the turn
-   * stored neither. The wait reads the synchronized state, so it takes as long as the reply in every window.
+   * Waits until the turn of a stored message ends. Returns its finished reply or its error message, or undefined when
+   * the turn stored neither, for example when the owner stopped it. The wait reads the synchronized state, so it takes
+   * as long as the reply in every window.
    */
   async function replyOf(receipt: { sessionId: string, messageId: string }) {
     await until(() => activeTurns.value.some(turn => turn.turnId === receipt.messageId)).toBe(false)
@@ -2364,7 +2365,15 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.loadSession(receipt.sessionId)
     const messages = chatSession.getSessionMessages(receipt.sessionId)
     const index = messages.findIndex(message => message.id === receipt.messageId)
-    return index < 0 ? undefined : messages.slice(index + 1).find(message => message.role === 'assistant' || message.role === 'error')
+    if (index < 0)
+      return undefined
+    // The turn holds the messages up to the next message of the owner. A finished reply carries the record of the turn
+    // under the turn id, which is the id of the stored message. A reply that broke off keeps its text in the chat
+    // without that record, and the error after it tells how the turn ended.
+    const next = messages.findIndex((message, at) => at > index && message.role === 'user')
+    const turn = messages.slice(index + 1, next < 0 ? undefined : next)
+    return turn.find(message => message.role === 'assistant' && message.generationTranscript?.id === receipt.messageId)
+      ?? turn.find(message => message.role === 'error')
   }
 
   /** Cancels one identified generation through the elected leader. */

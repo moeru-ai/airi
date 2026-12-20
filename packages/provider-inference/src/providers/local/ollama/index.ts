@@ -1,4 +1,4 @@
-import type { ChatReasoningCapability } from '../../../types'
+import type { ChatReasoningCapability, ModelReasoning } from '../../../types'
 
 import { z } from 'zod'
 
@@ -64,7 +64,17 @@ export function resolveOllamaReasoningEffort(modeRaw: unknown): OllamaReasoningE
 
 const reasoning: ChatReasoningCapability = {
   // Only GPT-OSS has levels on Ollama, and it always thinks. https://docs.ollama.com/capabilities/thinking
-  of: model => model.includes('gpt-oss') ? { choices: ['low', 'medium', 'high'] } : REASONING_SWITCH,
+  // The thinking mode of the provider settings decides a request that names no choice, so it names the default.
+  of: (model, config) => {
+    const levels = model.includes('gpt-oss')
+    const choices: ModelReasoning = levels ? { choices: ['low', 'medium', 'high'] } : REASONING_SWITCH
+    const effort = resolveOllamaReasoningEffort(config?.thinkingMode)
+    if (effort === undefined)
+      return choices
+    if (effort === 'none')
+      return { ...choices, default: 'disabled' }
+    return { ...choices, default: levels ? effort : 'enabled' }
+  },
 }
 
 export const providerOllama = defineProvider<OllamaConfig, 'ollama'>({

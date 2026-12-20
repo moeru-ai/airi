@@ -459,8 +459,11 @@ export interface ChatRequestOptions {
 
 /** The thinking controls that AIRI implements for a provider. */
 export interface ChatReasoningCapability {
-  /** The choices of a model of this provider. */
-  of: (model: string) => ModelReasoning
+  /**
+   * The choices of a model of this provider. Stage passes the saved provider config, so the settings page lists only
+   * the choices that a request with that config carries, and names the default that the config sets.
+   */
+  of: (model: string, config?: Readonly<Record<string, unknown>>) => ModelReasoning
   /**
    * The request fields that turn thinking on or off, for a provider with a field of its own.
    *

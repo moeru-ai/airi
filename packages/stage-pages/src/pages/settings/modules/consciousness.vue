@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type { ChatReasoningChoice } from '@proj-airi/provider-inference'
 
-import { resolveReasoning } from '@proj-airi/provider-inference'
 import { RadioCardManySelect, RadioCardSimple } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
-import { reasoningSettingOf, useConsciousnessSettingsStore } from '@proj-airi/stage-ui/stores/modules/consciousness-settings'
+import { useConsciousnessSettingsStore } from '@proj-airi/stage-ui/stores/modules/consciousness-settings'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { Alert, FieldCheckbox, FieldRange, FieldSelect, SettingsCard } from '@proj-airi/ui'
@@ -75,22 +74,14 @@ function choiceLabel(choice: ChatReasoningChoice) {
   return choice
 }
 
-/** The choices of the selected model. A model that must think on OpenRouter has no Off. */
-const reasoning = computed(() => {
-  const model = providersStore.findProviderDefinition(activeProvider.value)?.capabilities?.chat?.reasoning?.of(activeModel.value)
-  return model && { ...model, choices: model.choices.filter(choice => !activeModelRequiresReasoning.value || choice !== 'disabled') }
-})
+/** The thinking of the selected model, as each request of it carries it. */
+const reasoning = computed(() => consciousnessStore.reasoningOf(activeProvider.value, activeModel.value))
 
-/** The choice that requests of the selected model carry, so the page never shows a choice that the model lacks. */
-const shownReasoning = computed(() => {
-  const setting = reasoningSettingOf(consciousnessSettingsStore, activeProvider.value, activeModel.value)
-  if (setting === 'default' || !reasoning.value)
-    return 'default'
-  return resolveReasoning(reasoning.value, setting) ?? 'default'
-})
+/** The choice that requests of the selected model carry. A request without a choice shows as the default. */
+const shownReasoning = computed(() => reasoning.value.requested ?? 'default')
 
 const reasoningOptions = computed(() => {
-  const byDefault = reasoning.value?.default
+  const byDefault = reasoning.value.default
   return [
     {
       label: byDefault
@@ -98,7 +89,7 @@ const reasoningOptions = computed(() => {
         : t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.default'),
       value: 'default',
     },
-    ...(reasoning.value?.choices ?? []).map(choice => ({ label: choiceLabel(choice), value: choice })),
+    ...reasoning.value.choices.map(choice => ({ label: choiceLabel(choice), value: choice })),
   ]
 })
 
@@ -342,7 +333,7 @@ async function updateTopPEnabled(value: boolean) {
         </span>
       </div>
       <div
-        v-else-if="!reasoning?.choices.length"
+        v-else-if="!reasoning.choices.length"
         :class="['flex', 'flex-col', 'gap-1']"
       >
         <span class="text-sm font-medium">
