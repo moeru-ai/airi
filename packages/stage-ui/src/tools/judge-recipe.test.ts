@@ -2,7 +2,7 @@ import type { Recipe } from '@proj-airi/core-agent'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { createJudgeRecipeTool, judgmentSkillText } from './judge-recipe'
+import { createJudgeRecipeTool, judgmentText } from './judge-recipe'
 
 function recipe(overrides: Partial<Recipe>): Recipe {
   return { id: 'user:recipe', name: 'Recipe', description: '', instructions: '', keywords: ['烦'], source: 'user', enabled: true, approved: true, ...overrides }
@@ -47,7 +47,7 @@ async function judge(input: Record<string, unknown>) {
 describe('judgment tool', () => {
   // The character judges without seeing what each answer leads to.
   it('gives only the question and the answers, never what follows them', () => {
-    const text = judgmentSkillText(annoyed)
+    const text = judgmentText(annoyed)
 
     expect(text).toContain('Is the owner annoyed?')
     expect(text).toContain('- yes: Annoyed')

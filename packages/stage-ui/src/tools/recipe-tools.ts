@@ -66,14 +66,23 @@ const namesOfList = new WeakMap<readonly Recipe[], Promise<Map<string, Map<strin
 export function recipeToolNamesOf(recipes: readonly Recipe[]): Promise<Map<string, Map<string, string>>> {
   let names = namesOfList.get(recipes)
   if (!names) {
-    names = nameTools(recipes)
-    namesOfList.set(recipes, names)
+    const naming = nameTools(recipes)
+    const named = naming.then(result => result.names)
+    names = named
+    namesOfList.set(recipes, named)
+    // A module that did not load, for example past the time budget of its load, loads again on the next read, so its
+    // tools come back with the next turn.
+    void naming.then((result) => {
+      if (!result.complete && namesOfList.get(recipes) === named)
+        namesOfList.delete(recipes)
+    })
   }
   return names
 }
 
-async function nameTools(recipes: readonly Recipe[]): Promise<Map<string, Map<string, string>>> {
+async function nameTools(recipes: readonly Recipe[]): Promise<{ names: Map<string, Map<string, string>>, complete: boolean }> {
   const names = new Map<string, Map<string, string>>()
+  let complete = true
   const taken = new Set<string>()
   for (const recipe of recipes.filter(recipe => recipe.module)) {
     let script: CardScript
@@ -82,11 +91,12 @@ async function nameTools(recipes: readonly Recipe[]): Promise<Map<string, Map<st
     }
     catch (error) {
       console.warn(`[recipes] The module of the recipe "${recipe.id}" did not load:`, errorMessageFrom(error))
+      complete = false
       continue
     }
     names.set(recipe.id, new Map(script.keys(['tools']).map(name => [name, freeToolName(recipeToolName(recipeToolPrefix(recipe.id), name), taken)])))
   }
-  return names
+  return { names, complete }
 }
 
 /**

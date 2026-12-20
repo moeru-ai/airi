@@ -55,7 +55,7 @@ import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt
 import { createCardEventTool } from '../tools/card-event'
 import { createTimerTools, LIST_TIMERS_TOOL_NAME, listTimersContent } from '../tools/card-timers'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
-import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
+import { createJudgeRecipeTool, judgmentText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { composeRecipeProposalPrompt, createProposeRecipeTool, dropUnheldProposals, releaseProposals } from '../tools/propose-recipe'
@@ -484,27 +484,29 @@ export const useChatStore = defineStore('chat', () => {
   /** Turns that a voice message without speech removed. Their cancellation is not reported as a send error. */
   const droppedTurns = new Set<string>()
   /**
-   * What one send of the owner's conversation did with recipes, by the key of the send, until the send ends.
-   * - `starts`: the background recipes that the code word and the answers of decisions started, each with whether it
-   *   started. A second start of a recipe for the message finds the first, and the recipe tool reads it too.
-   * - `shown`: the decision of each recipe whose question the model read in the send, as it read it. The judgment tool
-   *   takes an answer only for that decision.
+   * The background recipes that one send of the owner's conversation started, by the key of the send and the recipe,
+   * until the send ends. Each start says where it came from and resolves to whether it started. Every start of a send
+   * goes through `startForMessage`, which reads them.
    */
-  const sendRecipes = new Map<string, { starts: Map<string, Promise<boolean>>, shown: Map<string, RecipeDecision> }>()
+  const sendStarts = new Map<string, Map<string, Array<{ by: 'message' | 'tool', started: Promise<boolean> }>>>()
 
-  function sendRecipesOf(key: string) {
-    let entry = sendRecipes.get(key)
-    if (!entry) {
-      entry = { starts: new Map(), shown: new Map() }
-      sendRecipes.set(key, entry)
+  /**
+   * The decision of each recipe whose question the model read in a conversation, as it read it, by the session and the
+   * recipe. A question stays in the context of later messages, so the record lasts as long as the app runs. The judgment
+   * tool takes an answer only while the recipe asks this decision still.
+   */
+  const shownDecisions = new Map<string, Map<string, RecipeDecision>>()
+
+  /** Records that the model reads the decision of a recipe in a conversation. The record keeps its own copy. */
+  function showDecision(sessionId: string, recipe: Recipe) {
+    if (!recipe.decision)
+      return
+    let shown = shownDecisions.get(sessionId)
+    if (!shown) {
+      shown = new Map()
+      shownDecisions.set(sessionId, shown)
     }
-    return entry
-  }
-
-  /** Records that the model reads the decision of a recipe in a send. The record keeps its own copy of the decision. */
-  function showDecision(key: string, recipe: Recipe) {
-    if (recipe.decision)
-      sendRecipesOf(key).shown.set(recipe.id, structuredClone(toRaw(recipe.decision)))
+    shown.set(recipe.id, structuredClone(toRaw(recipe.decision)))
   }
 
   /**
@@ -704,20 +706,26 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Starts a background recipe once for the message of a send. The code word and the answer of a decision can both lead
-   * to one recipe for one message, and the later start finds the earlier one. A start that failed runs again.
+   * Starts a background recipe for the message of a send. Every start of a send comes here: the code word and the answer
+   * of a decision start the task of the message (`message`), and the recipe tool starts a task that the model writes
+   * (`tool`).
+   * - A start of the message finds any earlier start of the recipe that started, and reports that the task runs.
+   * - A start of the tool finds only an earlier start of the message, so the model can run several tasks of its own.
+   * A start that failed runs again.
    */
-  async function startForMessage(key: string, recipe: Recipe, request: BackgroundTaskRequest): Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }> {
-    const { starts } = sendRecipesOf(key)
-    const earlier = starts.get(recipe.id)
-    if (earlier && await earlier)
-      return { status: 'running' }
-    // Another start can have begun while this one waited for the earlier start.
-    const latest = starts.get(recipe.id)
-    if (latest && latest !== earlier && await latest)
-      return { status: 'running' }
+  async function startForMessage(key: string, recipe: Recipe, request: BackgroundTaskRequest, by: 'message' | 'tool'): Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }> {
+    let starts = sendStarts.get(key)
+    if (!starts) {
+      starts = new Map()
+      sendStarts.set(key, starts)
+    }
+    // A start that comes while an earlier one runs waits for it, so two starts of one message never both run.
+    for (const earlier of starts.get(recipe.id) ?? []) {
+      if ((by === 'message' || earlier.by === 'message') && await earlier.started)
+        return { status: 'running' }
+    }
     const started = startRecipe(recipe, request)
-    starts.set(recipe.id, started.then(result => result.status === 'started', () => false))
+    starts.set(recipe.id, [...starts.get(recipe.id) ?? [], { by, started: started.then(result => result.status === 'started', () => false) }])
     return started
   }
 
@@ -858,7 +866,7 @@ export const useChatStore = defineStore('chat', () => {
     return Promise.all(invoked.map(async (recipe): Promise<ChatInvokedRecipe> => {
       if (recipe.decision)
         // The stored message keeps its own copy of the question. A reactive recipe would also fail `structuredClone`.
-        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: judgmentSkillText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
+        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: judgmentText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
       if (isBackgroundRecipe(recipe))
         return { kind: 'background', recipeId: recipe.id, name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
       return { kind: 'steps', recipeId: recipe.id, name: recipe.name, ...await manualOf(recipe, recipes.usable) }
@@ -962,9 +970,9 @@ export const useChatStore = defineStore('chat', () => {
         : []),
       // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text.
       ...(drawsCards(sessionId) ? await createDrawCardTool(toolCards.replyCardFrequency) : []),
-      // A reply card and a recipe card name their icons from a search, so the model never guesses an icon name. The search
-      // comes with either tool.
-      ...(drawsCards(sessionId) || ownerOnly ? await createSearchIconsTool() : []),
+      // A reply card and a recipe card name their icons from a search, so the model never guesses an icon name. Both
+      // draw in the owner's own conversation, so the search comes with it.
+      ...(ownerOnly ? await createSearchIconsTool() : []),
       ...(asksQuestions(sessionId) ? await createAskQuestionsTool() : []),
       // The cards of the usable recipes draw the parts that their steps show, and the model sends events to the cards
       // that are already in the chat, in the owner's own chat.
@@ -2052,14 +2060,16 @@ export const useChatStore = defineStore('chat', () => {
     }
     const recipeScope = scoped ? undefined : recipeScopeFor(payload, extra)
     const sendKey = JSON.stringify([payload.sessionId, payload.messageId])
-    // The model reads the question of each decision that the message invoked, as the message stores it. Its answer counts
-    // while the recipe asks that question still.
-    for (const invocation of extra.invoked ?? []) {
+    // The model reads the question of each decision that this message and the earlier messages invoked, as the messages
+    // store it. An answer counts while the recipe asks that question still. The record of the conversation also keeps
+    // the questions that the recipe tool and earlier answers gave.
+    const invoked = [...(chatSession.getSessionMessagesIfLoaded(payload.sessionId) ?? []).flatMap(message => message.role === 'user' ? invocationsOf(message) : []), ...extra.invoked ?? []]
+    for (const invocation of invoked) {
       if (invocation.kind !== 'decision')
         continue
       const recipe = recipeScope?.decisions().find(entry => entry.id === invocation.recipeId)
       if (recipe?.decision && isEqual(toRaw(recipe.decision.question), invocation.question))
-        showDecision(sendKey, recipe)
+        showDecision(payload.sessionId, recipe)
     }
 
     signal.throwIfAborted()
@@ -2185,19 +2195,18 @@ export const useChatStore = defineStore('chat', () => {
             ? await createUseRecipeTool({
                 startable: recipeScope.startable,
                 recipes: () => recipes.recipes,
-                start: (recipe, task) => startRecipe(recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }),
+                start: (recipe, task) => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }, 'tool'),
                 load: recipe => manualOf(recipe, recipes.usable),
-                show: recipe => showDecision(sendKey, recipe),
-                startedByMessage: recipe => sendRecipes.get(sendKey)?.starts.get(recipe.id) ?? false,
+                show: recipe => showDecision(payload.sessionId, recipe),
               })
             : []),
           ...(decisions.length
             ? await createJudgeRecipeTool({
                 current: () => recipeScope?.decisions() ?? [],
-                shown: recipeId => sendRecipes.get(sendKey)?.shown.get(recipeId),
-                show: recipe => showDecision(sendKey, recipe),
+                shown: recipeId => shownDecisions.get(payload.sessionId)?.get(recipeId),
+                show: recipe => showDecision(payload.sessionId, recipe),
                 recipes: () => recipes.usable,
-                start: recipe => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }),
+                start: recipe => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }, 'message'),
                 load: recipe => manualOf(recipe, recipes.usable),
               })
             : []),
@@ -2236,9 +2245,9 @@ export const useChatStore = defineStore('chat', () => {
       // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
       const card = cardOfTurn(payload.sessionId, messageId)
       for (const recipe of invoked.filter(isBackgroundRecipe))
-        void startForMessage(key, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
+        void startForMessage(key, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card }, 'message')
     }).catch(() => {})
-    void request.done.finally(() => sendRecipes.delete(key)).catch(() => {})
+    void request.done.finally(() => sendStarts.delete(key)).catch(() => {})
 
     return request
   }

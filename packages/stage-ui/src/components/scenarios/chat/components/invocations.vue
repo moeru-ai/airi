@@ -24,7 +24,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
-const KEY = 'stage.chat.invoked-skill'
+const KEY = 'stage.chat.invoked-recipe'
 
 /**
  * The answers of a decision with what each one means, in the words of the owner.
@@ -76,6 +76,10 @@ function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['q
           <ToolCallScrollArea>
             <p :class="['m-0 whitespace-pre-wrap break-words']">
               {{ entry.instructions }}
+            </p>
+            <!-- What the host read from the code of the cards comes with the manual, so it shows under it. -->
+            <p v-if="entry.reference" :class="['m-0 mt-2 whitespace-pre-wrap break-words', 'text-neutral-500 dark:text-neutral-400']">
+              {{ entry.reference }}
             </p>
           </ToolCallScrollArea>
         </div>

@@ -105,9 +105,13 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   })
 
   const open = computed(() => items.value.length > 0 && dismissed.value !== draft.value)
-  // The highlight goes back to the first row when the code word or the need of a pick changes. Each source compares on
-  // its own, so the text after the code word keeps the row that the owner moved to.
-  watch([() => typed.value?.word, unresolved], () => active.value = 0)
+  // A new list keeps the highlight on the row that the owner moved to, found by its recipe and code word, so Enter and
+  // Tab pick a row that the menu shows. A list without that row starts at its first row.
+  watch(items, (next, previous) => {
+    const row = previous[active.value]
+    const index = row ? next.findIndex(entry => entry.recipe.id === row.recipe.id && entry.word === row.word) : -1
+    active.value = index >= 0 ? index : 0
+  })
 
   function move(step: number) {
     const count = items.value.length

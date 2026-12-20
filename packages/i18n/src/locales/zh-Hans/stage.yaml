@@ -340,7 +340,7 @@ chat:
     refused: 配方没能开始。
   command-menu:
     label: 配方
-  invoked-skill:
+  invoked-recipe:
     steps: '用了配方 {name}'
     background: '已交给配方 {name}'
     decision: '用了配方 {name}'

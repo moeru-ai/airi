@@ -1,154 +1,70 @@
 <script setup lang="ts">
-import type { CommandMenuRow } from '../composables/use-command-menu'
+import type { ChatComposerController } from '../composables/use-chat-composer'
 
-import { AnimatedContent, menuItemClasses } from '@proj-airi/ui'
-import { useActiveElement } from '@vueuse/core'
-import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
-import { computed, ref, useId, useTemplateRef, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed, useId, useTemplateRef } from 'vue'
 
-import { RECIPE_ICONS } from '../../../../tools/icons'
+import CommandMenuPopover from './command-menu-popover.vue'
+
+import { useCommandMenu } from '../composables/use-command-menu'
 
 /**
- * The `/` menu above a chat composer. The slot is the composer field, which keeps the focus: the menu is a list that
- * the keys of the field move through (see `useCommandMenu`), and a press on a row picks it without taking the focus.
- * It opens above the field, with the surface and the motion of the other composer menus.
+ * The `/` menu of a chat composer: the rows of `useCommandMenu` for the draft of `composer`, above the composer field
+ * in the slot. Every composer wires it the same way:
+ *
+ * - The field binds `attrs`, so assistive technology reads it as the combobox of the menu.
+ * - The field passes each key to `keydown` first. It returns true for a key that the menu took, for example Enter on a
+ *   row, so the composer skips its own handling of that key.
+ * - The send of the composer calls `holdSend` first. It returns true when the send waits for a pick of the owner, and
+ *   the menu then shows the recipes that share the code word.
  */
 const props = defineProps<{
-  open: boolean
-  items: readonly CommandMenuRow[]
-  /** The row that Enter picks. */
-  active: number
-}>()
-
-const emit = defineEmits<{
-  pick: [index: number]
-  hover: [index: number]
+  composer: Pick<ChatComposerController<never>, 'draft' | 'command'>
 }>()
 
 defineSlots<{
   /** The composer field that the menu opens above. */
-  default: () => unknown
+  default: (props: { attrs: Record<string, string | undefined>, keydown: (event: KeyboardEvent) => boolean }) => unknown
 }>()
 
-/** The rows that the menu shows at once. A longer list scrolls. */
-const VISIBLE_ROWS = 8
-
-const { t } = useI18n()
+const { open, items, active, pick, holdSend, onKeydown } = useCommandMenu(props.composer)
 const listId = useId()
-const list = useTemplateRef<HTMLElement>('list')
-const anchor = useTemplateRef<{ $el?: Element }>('anchor')
-const activeElement = useActiveElement()
-/**
- * Whether the composer field has the focus. The menu floats above the page, so it shows only then: a view that covers
- * the field, such as the list of conversations, takes the focus, and the menu goes with it.
- */
-const fieldFocused = computed(() => {
-  const field = anchor.value?.$el
-  return field instanceof Element && activeElement.value instanceof Element && field.contains(activeElement.value)
-})
-/** The row under the pointer. It is in view already, so a move to it scrolls nothing. */
-let hovered: number | undefined
-/** The height of the first `VISIBLE_ROWS` rows in pixels, measured from the rows, or `undefined` while the list is shorter. */
-const rowsHeight = ref<number>()
+const popover = useTemplateRef<InstanceType<typeof CommandMenuPopover>>('popover')
 
-// Measure after each render and before the paint, so the menu never shows a frame at its full length. The list mounts
-// again on each open, so its mount measures too. A closed menu has no list and keeps the last height.
-watch([() => props.items, list], () => {
-  const rows = list.value?.children
-  if (!rows)
-    return
-  if (rows.length <= VISIBLE_ROWS) {
-    rowsHeight.value = undefined
-    return
-  }
-  const first = rows[0] as HTMLElement
-  const last = rows[VISIBLE_ROWS - 1] as HTMLElement
-  rowsHeight.value = last.offsetTop + last.offsetHeight - first.offsetTop
-}, { flush: 'post' })
+const attrs = computed(() => ({
+  'role': 'combobox',
+  'aria-autocomplete': 'list',
+  'aria-expanded': open.value ? 'true' : 'false',
+  'aria-controls': open.value ? listId : undefined,
+  'aria-activedescendant': open.value && items.value.length ? `${listId}-${active.value}` : undefined,
+}))
 
-// Arrow keys move the active row, so keep it in view.
-watch(() => props.active, (index) => {
-  if (index !== hovered)
-    list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
-}, { flush: 'post' })
-
-/** A row by its code word and the name of its recipe. Two rows with one key look the same. */
-const rowKeyOf = (row: CommandMenuRow) => `${row.word}\u0000${row.recipe.name.trim()}`
-
-/** How many rows share each key, counted once for each list of rows. */
-const keyCounts = computed(() => {
-  const counts = new Map<string, number>()
-  for (const row of props.items)
-    counts.set(rowKeyOf(row), (counts.get(rowKeyOf(row)) ?? 0) + 1)
-  return counts
-})
-
-/** Whether another row has the same code word and the same name, so only the purpose tells the two apart. */
-function hasTwin(row: CommandMenuRow) {
-  return (keyCounts.value.get(rowKeyOf(row)) ?? 0) > 1
+/** A press on a row writes the recipe into the draft. The field keeps the focus, so the owner types on. */
+function pickRow(index: number) {
+  pick(index)
+  popover.value?.focusField()
 }
 
-function hover(index: number) {
-  hovered = index
-  emit('hover', index)
-}
+defineExpose({
+  /** Stops a send that waits for a pick, and gives the focus back to the field, where the menu shows the recipes. */
+  holdSend() {
+    const held = holdSend()
+    if (held)
+      popover.value?.focusField()
+    return held
+  },
+})
 </script>
 
 <template>
-  <PopoverRoot :open="props.open && fieldFocused">
-    <PopoverAnchor ref="anchor" as-child>
-      <slot />
-    </PopoverAnchor>
-    <PopoverPortal>
-      <!-- The field keeps the focus, and the draft decides when the menu closes, so the popover takes no focus and ignores outside presses. -->
-      <PopoverContent
-        side="top"
-        align="start"
-        :side-offset="6"
-        :collision-padding="8"
-        :class="[
-          'z-[10000] w-[min(22rem,calc(100vw-1rem))] rounded-xl border p-1 shadow-lg outline-none backdrop-blur-md',
-          'border-neutral-100/80 bg-neutral-100/80 text-neutral-700',
-          'dark:border-neutral-800/60 dark:bg-neutral-800/80 dark:text-neutral-100',
-        ]"
-        @open-auto-focus.prevent
-        @close-auto-focus.prevent
-        @interact-outside.prevent
-        @escape-key-down.prevent
-      >
-        <AnimatedContent>
-          <!-- The list scrolls past `VISIBLE_ROWS`, and never grows past the room above the field. The 0.5rem is the padding of the popover. -->
-          <div
-            :id="listId"
-            ref="list"
-            role="listbox"
-            :aria-label="t('stage.chat.command-menu.label')"
-            :class="['flex flex-col overflow-y-auto']"
-            :style="{ maxHeight: 'calc(var(--reka-popover-content-available-height) - 0.5rem)', height: rowsHeight === undefined ? undefined : `${rowsHeight}px` }"
-          >
-            <div
-              v-for="(row, index) in props.items"
-              :id="`${listId}-${index}`"
-              :key="`${row.recipe.id}:${row.word}`"
-              role="option"
-              :aria-selected="index === props.active"
-              :data-highlighted="index === props.active ? '' : undefined"
-              :class="menuItemClasses"
-              @pointerdown.prevent
-              @pointermove="hover(index)"
-              @click="emit('pick', index)"
-            >
-              <span :class="[RECIPE_ICONS[row.recipe.decision ? 'decision' : 'instructions'], 'size-4.5 shrink-0', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
-              <span :class="['min-w-0 flex flex-col', 'gap-1']">
-                <span :class="['truncate font-medium']">/{{ row.word }}</span>
-                <span :class="['truncate', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ row.recipe.name }}</span>
-                <span v-if="hasTwin(row)" :class="['truncate', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ row.recipe.description }}</span>
-              </span>
-            </div>
-          </div>
-        </AnimatedContent>
-      </PopoverContent>
-    </PopoverPortal>
-  </PopoverRoot>
+  <CommandMenuPopover
+    ref="popover"
+    :open="open"
+    :items="items"
+    :active="active"
+    :list-id="listId"
+    @pick="pickRow"
+    @hover="index => active = index"
+  >
+    <slot :attrs="attrs" :keydown="onKeydown" />
+  </CommandMenuPopover>
 </template>

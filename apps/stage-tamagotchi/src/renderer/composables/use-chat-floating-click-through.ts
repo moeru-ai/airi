@@ -45,11 +45,10 @@ function isPaintedAt(target: Element, fadingRoot?: Element) {
 export const handJitter = 8
 
 /**
- * An open dialog, menu, or list of choices such as the `/` menu of the composer, by
- * its ARIA role. It takes the whole window, so an outside click reaches it
- * instead of passing to the app below.
+ * An open dialog or menu, by its ARIA role. It takes the whole window, so an
+ * outside click reaches it and closes it instead of passing to the app below.
  */
-const openOverlaySelector = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+const openOverlaySelector = '[role="dialog"], [role="alertdialog"], [role="menu"]'
 
 /**
  * Closes the open dialogs and menus of the page.

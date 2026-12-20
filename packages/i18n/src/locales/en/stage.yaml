@@ -335,7 +335,7 @@ chat:
     refused: The recipe could not start.
   command-menu:
     label: Recipes
-  invoked-skill:
+  invoked-recipe:
     steps: 'Used recipe {name}'
     background: 'Handed to recipe {name}'
     decision: 'Used recipe {name}'

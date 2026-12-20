@@ -6,7 +6,7 @@ import type { CommandMenuRow } from '../composables/use-command-menu'
 import { Input } from '@proj-airi/ui'
 import { ref } from 'vue'
 
-import ChatCommandMenu from './command-menu.vue'
+import CommandMenuPopover from './command-menu-popover.vue'
 
 function recipe(id: string, name: string, description: string, keywords: string[]): Recipe {
   return { id, name, description, instructions: 'Follow the steps.', keywords, source: 'user', enabled: true, approved: true }
@@ -60,7 +60,7 @@ function moved(active: number, count: number, event: KeyboardEvent) {
       title="Code words while typing"
     >
       <div :class="['pt-64']">
-        <ChatCommandMenu
+        <CommandMenuPopover
           :open="true"
           :items="typingRows"
           :active="typingActive"
@@ -72,7 +72,7 @@ function moved(active: number, count: number, event: KeyboardEvent) {
             placeholder="Focus the field to open the menu"
             @keydown="(event: KeyboardEvent) => typingActive = moved(typingActive, typingRows.length, event)"
           />
-        </ChatCommandMenu>
+        </CommandMenuPopover>
       </div>
     </Variant>
 
@@ -81,7 +81,7 @@ function moved(active: number, count: number, event: KeyboardEvent) {
       title="Shared code word and name"
     >
       <div :class="['pt-40']">
-        <ChatCommandMenu
+        <CommandMenuPopover
           :open="true"
           :items="sharedRows"
           :active="sharedActive"
@@ -93,7 +93,7 @@ function moved(active: number, count: number, event: KeyboardEvent) {
             placeholder="Focus the field to open the menu"
             @keydown="(event: KeyboardEvent) => sharedActive = moved(sharedActive, sharedRows.length, event)"
           />
-        </ChatCommandMenu>
+        </CommandMenuPopover>
       </div>
     </Variant>
   </Story>

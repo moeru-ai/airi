@@ -284,8 +284,13 @@ const STARTS_WITH_CODE_WORD_CHAR = new RegExp(`^${CODE_WORD_CLASS}`, 'u')
  */
 export function leadingNameOf(text: string, names: readonly string[]): string | undefined {
   const rest = text.trimStart().toLowerCase()
+  // A lower case letter can be longer than its upper case one, for example "İ", so the text and the name are cut at the
+  // length of the lower case name.
   return names
-    .filter(name => name.trim() && rest.startsWith(name.trim().toLowerCase()) && !STARTS_WITH_CODE_WORD_CHAR.test(rest.slice(name.trim().length)))
+    .filter((name) => {
+      const lower = name.trim().toLowerCase()
+      return lower && rest.startsWith(lower) && !STARTS_WITH_CODE_WORD_CHAR.test(rest.slice(lower.length))
+    })
     .sort((left, right) => right.trim().length - left.trim().length)[0]
 }
 

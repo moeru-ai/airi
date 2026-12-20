@@ -58,7 +58,7 @@ export interface CardPartView {
  * code or the purpose of its recipe changed while it waited for the owner, or the event came for a missed time, which
  * makes no call.
  */
-export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed'
+export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed' | 'request'
 
 /** A change of the part: its state and its text, and the change of its timers (see `CardTimersChange`). */
 export interface CardPartChange extends CardTimersChange {
@@ -458,7 +458,8 @@ export class CardPartRuntime {
       const report = calls && effects.report && await this.take(spend, 'report') ? effects.report : undefined
       // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
       const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: await this.take(spend, 'ask') } : undefined
-      const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: await this.take(spend, 'fetch') } : undefined
+      // A request that the host does not send takes no share, and the card gets its refusal.
+      const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: !effects.fetch.refused && await this.take(spend, 'fetch') } : undefined
       // What the press still allows goes on to the timer and the calls of the event, and the ledger keeps it for them.
       let handOn: CardBudget | undefined
       if ('id' in spend)
@@ -527,7 +528,7 @@ export class CardPartRuntime {
         if (taken)
           this.addUse(change, requests, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
         else
-          refusals.push(() => this.refuse(request.name, 'limit', fromTimer, false, work))
+          refusals.push(() => this.refuse(request.name, request.refused ? 'request' : 'limit', fromTimer, false, work))
       }
       if (handOn && (change.holds?.length || change.calls?.length))
         change.budget = handOn

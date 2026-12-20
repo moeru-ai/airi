@@ -23,6 +23,10 @@ const KEY = 'stage.chat.recipe-tool-call'
       <p :class="['m-0 whitespace-pre-wrap break-words']">
         {{ props.outcome.instructions }}
       </p>
+      <!-- What the host read from the code of the cards comes with the manual, so it shows under it. -->
+      <p v-if="props.outcome.cards" :class="['m-0 mt-2 whitespace-pre-wrap break-words', 'text-neutral-500 dark:text-neutral-400']">
+        {{ props.outcome.cards }}
+      </p>
     </ToolCallScrollArea>
     <dl v-else-if="props.outcome.status === 'started'" :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3']">
       <dt :class="['text-neutral-500 dark:text-neutral-400']">

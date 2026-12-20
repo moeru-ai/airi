@@ -8,7 +8,7 @@ import { tool } from '@xsai/text'
 import { array, description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
-import { JUDGE_RECIPE_TOOL_NAME, judgmentSkillText, parseJson } from './judge-recipe'
+import { JUDGE_RECIPE_TOOL_NAME, judgmentText, parseJson } from './judge-recipe'
 
 export const USE_RECIPE_TOOL_NAME = 'builtIn_useRecipe'
 
@@ -25,7 +25,7 @@ export type UseRecipeResult
     | { status: 'pending' | 'disabled' | 'unknown' | 'refused', name: string, usable: string[], reason?: string }
 
 /** How the host starts a background recipe. Only the host makes the run exist. */
-export type StartRecipe = (recipe: Recipe, task: string) => Promise<{ status: 'started' } | { status: 'refused', reason: string }>
+export type StartRecipe = (recipe: Recipe, task: string) => Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }>
 
 const useRecipeParameters = strictObject({
   recipe: pipe(string(), minLength(1), maxLength(80), description('The id of the recipe, as the recipe list gives it.')),
@@ -110,17 +110,15 @@ interface CreateUseRecipeToolOptions {
   startable: () => readonly Recipe[]
   /** Reads all recipes at call time, so a proposal or a recipe that is off gets its reason. */
   recipes: () => readonly Recipe[]
-  /** Starts a background recipe in its own session. */
+  /**
+   * Starts a background recipe in its own session. It gives `running` when the code word or an answer of this message
+   * started the recipe already, so the task never runs twice for one message.
+   */
   start: StartRecipe
   /** Loads the manual of a recipe for this run (see `recipeManualOf`). */
   load: (recipe: Recipe) => Promise<RecipeManual>
   /** Records that the model reads the question of a decision now, so the judgment tool takes an answer to it. */
   show: (recipe: Recipe) => void
-  /**
-   * Whether the command of this turn started the recipe. It resolves after that start ends.
-   * A second start runs the same task again, and each run sends its own notice.
-   */
-  startedByMessage?: (recipe: Recipe) => Promise<boolean> | boolean
 }
 
 /** Creates the tool that uses a recipe. The call shows in the chat. */
@@ -143,19 +141,19 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
           return JSON.stringify(resolved)
         if (resolved.decision) {
           options.show(resolved)
-          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: judgmentSkillText(resolved) } satisfies UseRecipeResult)
+          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: judgmentText(resolved) } satisfies UseRecipeResult)
         }
         if (!resolved.background) {
           const manual = await options.load(resolved)
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: manual.instructions, ...(manual.reference ? { cards: manual.reference } : {}) } satisfies UseRecipeResult)
         }
-        if (await options.startedByMessage?.(resolved))
-          return JSON.stringify({ status: 'refused', name: resolved.name, usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' } satisfies UseRecipeResult)
         const task = parsed.output.task.trim()
         const started = await options.start(resolved, task)
-        const result: UseRecipeResult = started.status === 'refused'
-          ? { status: 'refused', name: resolved.name, usable: [], reason: started.reason }
-          : { status: 'started', name: resolved.name, task }
+        let result: UseRecipeResult = { status: 'started', name: resolved.name, task }
+        if (started.status === 'refused')
+          result = { status: 'refused', name: resolved.name, usable: [], reason: started.reason }
+        else if (started.status === 'running')
+          result = { status: 'refused', name: resolved.name, usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' }
         return JSON.stringify(result)
       },
     }),

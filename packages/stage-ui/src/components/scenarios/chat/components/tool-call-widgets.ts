@@ -35,7 +35,7 @@ function recipeNameOf(call: { recipe: string, name: string }) {
 const ENTITY_SHOWN: ToolResultCoverage = { entityId: true, state: true, name: true }
 
 /** The title shows the state and the name of a recipe call. The widget shows the fields of each outcome. */
-const RECIPE_SHOWN: ToolResultCoverage = { status: true, name: true, instructions: true, task: true, usable: true, reason: true }
+const RECIPE_SHOWN: ToolResultCoverage = { status: true, name: true, instructions: true, cards: true, task: true, usable: true, reason: true }
 /** The title shows the state and the name of a judgment. The widget shows the answer, what follows, or why the call went wrong. */
 const JUDGMENT_SHOWN: ToolResultCoverage = { status: true, name: true, answer: true, follow: true, reason: true }
 /** `next` tells the character the same step that `follow` shows. */

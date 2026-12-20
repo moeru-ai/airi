@@ -108,7 +108,7 @@ describe('recipe proposal tool', () => {
   it('explains what is missing instead of saving an incomplete recipe', async () => {
     const nulls = { instructions: null, keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
     expect(problemsOf((await proposeWith({ ...nulls, name: 'Empty', description: '', style: 'instructions' })).result)).toEqual(['Recipe not saved: An instructions recipe needs instructions.'])
-    expect(problemsOf((await proposeWith({ ...nulls, name: 'Odd', description: '', style: 'decision', keywords: ['ok'], question: 'Yes?', answerType: 'noul', answers: [{ meaning: 'a', action: 'reply', hint: null }, { meaning: 'b', action: 'reply', hint: null }, { meaning: 'c', action: 'reply', hint: null }] })).result))
+    expect(problemsOf((await proposeWith({ ...nulls, name: 'Odd', description: '', style: 'decision', keywords: ['ok'], question: 'Yes?', answerType: 'noul', answers: [{ meaning: 'a', action: 'reply', hint: null, recipe: null }, { meaning: 'b', action: 'reply', hint: null, recipe: null }, { meaning: 'c', action: 'reply', hint: null, recipe: null }] })).result))
       .toEqual(['Recipe not saved: A yes-or-no decision needs exactly two answers, yes first.'])
     // A model once sent the string "null" and left fields out. A bare schema error made it retry nine times.
     const broken = await proposeWith({ ...nulls, name: 'Broken', description: '', style: 'instructions', instructions: 'Say hi.', answerType: 'null', question: undefined })
@@ -128,8 +128,8 @@ describe('recipe proposal tool', () => {
       question: 'How does the owner seem?',
       answerType: 'choice',
       answers: [
-        { meaning: 'Tired', action: 'hint', hint: 'Keep it short.' },
-        { meaning: 'Fine', action: 'reply', hint: null },
+        { meaning: 'Tired', action: 'hint', hint: 'Keep it short.', recipe: null },
+        { meaning: 'Fine', action: 'reply', hint: null, recipe: null },
       ],
       background: false,
       module: null,

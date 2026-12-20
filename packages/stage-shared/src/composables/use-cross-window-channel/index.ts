@@ -9,8 +9,9 @@ import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
  * `onMounted` of the component whose setup creates the store first, and its listener goes when that component unmounts.
  * The store then misses every later message of the other windows, for example a recipe that Settings saved.
  *
- * - `data`: the last message of another window. A window never gets its own messages.
- * - `post`: sends a message to the other windows.
+ * - `data`: the last message of another channel of the name, in another window or in this one. A channel never gets
+ *   its own messages.
+ * - `post`: sends a message to the other channels of the name.
  *
  * A runtime without windows, such as a Node test, opens no channel, as VueUse does. The stores of two tests in one
  * process would otherwise get each other's messages.

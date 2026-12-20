@@ -6,7 +6,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useCommandMenu, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -99,14 +99,7 @@ const authStore = useAuthStore()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, holdSend: holdCommandSend, onKeydown: commandMenuKeydown } = useCommandMenu(composer)
-const messageInputField = useTemplateRef<{ $el?: HTMLElement }>('message-input')
-
-/** A tap on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
-function pickCommand(index: number) {
-  pickCommandRow(index)
-  messageInputField.value?.$el?.focus?.()
-}
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useChatInterruption({
   sessionId: activeSessionId,
   generating: isActiveSessionSending,
@@ -319,12 +312,10 @@ async function handleSubmit() {
 }
 
 /**
- * The keys of the message field. The open `/` menu takes its keys first, so one key never picks a row and sends. An
- * Enter that the menu leaves submits as the field does on its own: without Shift, and `handleSubmit` sends on a desktop only.
+ * The keys of the message field that the `/` menu leaves. An Enter submits as the field does on its own: without Shift,
+ * and `handleSubmit` sends on a desktop only.
  */
 function handleMessageKeydown(event: KeyboardEvent) {
-  if (commandMenuKeydown(event))
-    return
   if (event.code === 'Enter' && !event.shiftKey) {
     event.preventDefault()
     void handleSubmit()
@@ -332,12 +323,9 @@ function handleMessageKeydown(event: KeyboardEvent) {
 }
 
 async function handleSend() {
-  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose. The
-  // field takes the focus back, where the menu shows those recipes.
-  if (holdCommandSend()) {
-    messageInputField.value?.$el?.focus?.()
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
     return
-  }
 
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceRecording.value || pendingImages.value || !chatReady.value || chatArchived.value)
@@ -632,9 +620,10 @@ onUnmounted(() => {
           <div :class="['flex items-end']">
             <!-- The recording status and the walkie-talkie bar cover the text here. The microphone stays beside it. -->
             <div ref="voiceSurface" :class="['relative min-w-0 flex flex-1 rounded-[1lh]']">
-              <ChatCommandMenu :open="commandMenuOpen" :items="commandMenuItems" :active="commandMenuActive" @pick="pickCommand" @hover="index => commandMenuActive = index">
+              <!-- The open `/` menu takes its keys first, so one key never picks a row and sends. -->
+              <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="composer">
                 <BasicTextarea
-                  ref="message-input"
+                  v-bind="attrs"
                   v-model="messageInput"
                   :submit-on-enter="false"
                   autocomplete="off"
@@ -655,7 +644,7 @@ onUnmounted(() => {
                     voiceCovering && 'invisible',
                   ]"
                   default-height="1lh"
-                  @keydown="handleMessageKeydown"
+                  @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageKeydown(event)"
                   @paste-file="addFiles"
                   @compositionstart="isComposing = true"
                   @compositionend="isComposing = false"

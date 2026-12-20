@@ -13,7 +13,7 @@ import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, useCommandMenu, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -250,13 +250,7 @@ const {
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
-const { open: commandMenuOpen, items: commandMenuItems, active: commandMenuActive, pick: pickCommandRow, holdSend: holdCommandSend, onKeydown: commandMenuKeydown } = useCommandMenu(composer)
-
-/** A press on a row of the `/` menu writes the recipe into the draft. The field keeps the focus, so the owner types on. */
-function pickCommand(index: number) {
-  pickCommandRow(index)
-  messageInputField.value?.$el?.focus?.()
-}
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
@@ -288,12 +282,9 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 })
 
 async function handleSend() {
-  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose. The
-  // field takes the focus back, where the menu shows those recipes.
-  if (holdCommandSend()) {
-    messageInputField.value?.$el?.focus?.()
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
     return
-  }
 
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
@@ -322,9 +313,6 @@ function handleManualAttach() {
 }
 
 function handleMessageInputKeydown(event: KeyboardEvent) {
-  // The open `/` menu takes its keys first, so Enter picks a row instead of sending.
-  if (commandMenuKeydown(event))
-    return
   if (isComposing.value || event.key !== 'Enter')
     return
 
@@ -714,9 +702,11 @@ defineExpose({
             :target="replyTarget"
             @cancel="handleCancelReply"
           />
-          <ChatCommandMenu :open="commandMenuOpen" :items="commandMenuItems" :active="commandMenuActive" @pick="pickCommand" @hover="index => commandMenuActive = index">
+          <!-- The open `/` menu takes its keys first, so Enter picks a row instead of sending. -->
+          <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="composer">
             <BasicTextarea
               ref="message-input"
+              v-bind="attrs"
               v-model="messageInput"
               :submit-on-enter="false"
               :readonly="voiceActive"
@@ -734,7 +724,7 @@ defineExpose({
               ]"
               @compositionstart="isComposing = true"
               @compositionend="isComposing = false"
-              @keydown="handleMessageInputKeydown"
+              @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageInputKeydown(event)"
               @paste-file="handleFilePaste"
             />
           </ChatCommandMenu>

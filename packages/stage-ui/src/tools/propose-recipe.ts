@@ -139,7 +139,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- Change parts of the code with moduleEdits. Each find is text that occurs exactly once in the code now, and replace takes its place. Give module only to write the whole code again.',
   '- A timer that waits keeps running after the change, and its next event runs the new code with the state and the `value` that the old code left. So the new code also reads the old shape of the state and of each timer value.',
   '- cards and permissions replace the whole list when you give them.',
-  '- An answer of a decision can lead to another recipe, which the owner sets in Settings. It reads as `reply`, and it keeps that recipe while its action stays `reply`.',
+  '- An answer of a decision can lead to another recipe. It reads as the action `recipe` with the id of that recipe. Keep it with its answer, move it to another answer, or drop it. Only the owner adds a new one, in Settings.',
   '- An approved recipe runs on as it is until the owner approves the change. Its parts in the chat take the new cards then.',
   '- The owner can also ask for changes on the card. Then the recipe waits as it is, and you change it the same way, with only those changes.',
   'The call shows the recipe on a card and waits for the owner\'s approval. The result tells you the decision. The proposal lives as long as its card: when the card ends without an approval, the proposal goes.',
@@ -170,8 +170,9 @@ export function composeRecipeProposalPrompt() {
 // Strict function calling needs every property in `required`. A value that does not apply is null.
 const answerSchema = strictObject({
   meaning: pipe(string(), minLength(1), maxLength(200), description('What this answer means.')),
-  action: pipe(picklist(['reply', 'stay-quiet', 'hint']), description('What happens on this answer: reply as usual, read without replying, or add a hint to the reply.')),
+  action: pipe(picklist(['reply', 'stay-quiet', 'hint', 'recipe']), description('What happens on this answer: reply as usual, read without replying, add a hint to the reply, or go on to another recipe. Only a recipe that this decision leads to already can be the target.')),
   hint: nullable(pipe(string(), maxLength(300), description('The hint text for the hint action. Null otherwise.'))),
+  recipe: nullable(pipe(string(), maxLength(80), description('For the recipe action: the id of the recipe that the answer leads to. Null otherwise.'))),
 })
 
 const cardSchema = strictObject({
@@ -209,20 +210,30 @@ const proposeRecipeParameters = strictObject({
 })
 
 /** The action of an answer. An answer that replies as usual has none. */
-function toAction(answer: { action: 'reply' | 'stay-quiet' | 'hint', hint: string | null }): DecisionAction | undefined {
+function toAction(answer: InferOutput<typeof answerSchema>): DecisionAction | undefined {
   if (answer.action === 'hint')
     return { kind: 'hint', text: answer.hint?.trim() ?? '' }
+  if (answer.action === 'recipe')
+    return { kind: 'recipe', recipeId: answer.recipe?.trim() ?? '' }
   return answer.action === 'stay-quiet' ? { kind: 'stay-quiet' } : undefined
+}
+
+/**
+ * The recipes that the answers of a decision lead to now. Only the owner adds such a target in Settings, so a change of
+ * the model keeps, moves, or drops one of these, and adds none.
+ */
+function targetsOf(recipe: Recipe | undefined) {
+  return new Set(Object.values(recipe?.decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))
 }
 
 /**
  * Builds the recipe that the tool input describes.
  * Returns an error text when a style misses what it needs, so the model can fix its call.
  */
-function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
+function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, targets: ReadonlySet<string>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
   const keywords = uniq(input.keywords?.map(commandWordOf).filter(Boolean) ?? [])
   if (input.style === 'decision')
-    return decisionRecipeFromInput(input, keywords)
+    return decisionRecipeFromInput(input, keywords, targets)
   // The recipes page knows a recipe whose runs the model decides by these steps, so only the host writes them.
   if (input.decides && input.instructions?.trim())
     return 'decides and instructions exclude each other. Give instructions null when decides is true, or decides false with a manual.'
@@ -257,7 +268,7 @@ function cardsFromInput(input: InferOutput<typeof proposeRecipeParameters>): Rec
 }
 
 /** Builds a decision recipe. Its answer keys are true and false, or option names. */
-function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, keywords: string[]): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
+function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, keywords: string[], targets: ReadonlySet<string>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
   const answers = input.answers ?? []
   const type = input.answerType ?? 'noul'
   if (!input.question?.trim() || answers.length < 2)
@@ -266,6 +277,8 @@ function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParamete
     return 'A yes-or-no decision needs exactly two answers, yes first.'
   if (answers.some(answer => answer.action === 'hint' && !answer.hint?.trim()))
     return 'A hint answer needs hint text.'
+  if (answers.some(answer => answer.action === 'recipe' && !targets.has(answer.recipe?.trim() ?? '')))
+    return `A recipe answer leads only to a recipe that this decision leads to already${targets.size ? `: ${[...targets].join(', ')}` : ', and this one leads to none'}. The owner adds a new one in Settings. Use reply, stay-quiet, or hint.`
 
   const keys = answers.map((_answer, index) => type === 'noul' ? (index === 0 ? 'true' : 'false') : `option_${index + 1}`)
   const instructions = input.question.trim()
@@ -345,8 +358,9 @@ function inputOf(recipe: Recipe): ProposalInput {
         const action = decision.actions[key]
         return {
           meaning,
-          action: action?.kind === 'hint' ? 'hint' as const : action?.kind === 'stay-quiet' ? 'stay-quiet' as const : 'reply' as const,
+          action: action?.kind ?? 'reply',
           hint: action?.kind === 'hint' ? action.text : null,
+          recipe: action?.kind === 'recipe' ? action.recipeId : null,
         }
       })
     : null
@@ -506,23 +520,6 @@ async function losesStorageOf(before: string | undefined, after: string | undefi
 }
 
 /**
- * Restores the answers of a decision that the input of the tool cannot say. An answer can lead to another recipe, which
- * only the owner sets in Settings, and the input reads such an answer as a plain reply. An answer that the change leaves
- * a reply keeps the recipe that it led to, also when the change words its meaning anew. The answers keep their order,
- * which is how the criteria of the question name them.
- */
-function keepDecisionActions(draft: Recipe, input: ProposalInput, recipe: RecipeContent) {
-  if (!draft.decision || !recipe.decision || draft.decision.question.type !== recipe.decision.question.type)
-    return
-  const keys = Object.keys(recipe.decision.question.criteria)
-  keys.forEach((key, index) => {
-    const before = draft.decision!.actions[key]
-    if (before?.kind === 'recipe' && input.answers?.[index]?.action === 'reply')
-      recipe.decision!.actions[key] = before
-  })
-}
-
-/**
  * Creates the tools that let a conversation run save a recipe the owner asked for, and read and change a recipe that
  * exists. The caller offers them only to owner-private runs. Each proposal and each change shows on an approval card
  * and waits for the owner.
@@ -564,11 +561,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           input.instructions = null
         if (draft && parsed.output.instructions !== null && parsed.output.decides === null)
           input.decides = false
-        const recipe = recipeFromInput(input)
+        const recipe = recipeFromInput(input, targetsOf(draft))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
-        if (draft)
-          keepDecisionActions(draft, input, recipe)
         const cards = cardsFromInput(input)
         if (typeof cards === 'string')
           return approvalProblems([`Recipe not saved: ${cards}`])

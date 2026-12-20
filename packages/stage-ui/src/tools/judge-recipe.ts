@@ -56,7 +56,7 @@ const judgeResultSchema = union([
  * The skill text of a decision recipe: its question and its answers, and nothing about what each answer leads to.
  * The character judges without seeing the consequences, and the tool result feeds the next step.
  */
-export function judgmentSkillText(recipe: Recipe) {
+export function judgmentText(recipe: Recipe) {
   const question = recipe.decision?.question
   if (!question)
     return recipe.instructions.trim()
@@ -145,7 +145,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
           return REPLY_AS_USUAL
         if (target.decision) {
           options.show(target)
-          return { next: `Next, ${judgmentSkillText(target)}`, follow: { kind: 'recipe', name: target.name, mode: 'decision' } }
+          return { next: `Next, ${judgmentText(target)}`, follow: { kind: 'recipe', name: target.name, mode: 'decision' } }
         }
         if (target.background) {
           const started = await options.start(target)
@@ -184,7 +184,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         const read = options.shown(recipe.id)
         if (!read || !isEqual(read, recipe.decision)) {
           options.show(recipe)
-          return JSON.stringify({ status: 'invalid', reason: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentSkillText(recipe)}` } satisfies JudgeResult)
+          return JSON.stringify({ status: 'invalid', reason: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentText(recipe)}` } satisfies JudgeResult)
         }
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')

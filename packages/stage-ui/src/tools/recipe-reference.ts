@@ -1,4 +1,4 @@
-import type { Recipe } from '@proj-airi/core-agent'
+import type { Recipe, RecipeCard } from '@proj-airi/core-agent'
 
 import type { StoredRecipeValue } from '../libs/bubble-cards/card-storage'
 
@@ -28,7 +28,7 @@ export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe
   if (!recipe.module || !recipe.cards?.length)
     return { instructions: recipe.instructions.trim() }
   const toolNames = (await recipeToolNamesOf(registered)).get(recipe.id)
-  const reference = await recipeReferenceOf(recipe, load, toolNames)
+  const reference = await recipeReferenceOf(recipe, recipe.cards, load, toolNames)
   return { instructions: recipe.instructions.trim(), ...(reference ? { reference } : {}) }
 }
 
@@ -36,15 +36,13 @@ export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe
  * The part of a recipe that the host writes from its module, for the character that uses the recipe: each card with
  * its kind, its example, and the actions that it lists on the example, the tools of the module, and whether the cards
  * keep a storage. The manual of the recipe says what these mean. This part comes from the code, so it never drifts from
- * it, and the character never guesses a field, an event, or a tool. A recipe without cards gives an empty text.
+ * it, and the character never guesses a field, an event, or a tool.
  *
  * `load` reads the storage of the recipe for the actions. It runs before the module loads, so no await comes between
  * taking the script and reading it. `toolNames` holds the names that the run gives the tools of the module, by their
  * names in `tools`.
  */
-async function recipeReferenceOf(recipe: Recipe, load: () => Promise<StoredRecipeValue | undefined>, toolNames: ReadonlyMap<string, string> | undefined): Promise<string> {
-  if (!recipe.module || !recipe.cards?.length)
-    return ''
+async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], load: () => Promise<StoredRecipeValue | undefined>, toolNames: ReadonlyMap<string, string> | undefined): Promise<string> {
   let record: StoredRecipeValue | undefined
   let script: Awaited<ReturnType<typeof recipeScriptOf>>
   try {
@@ -57,7 +55,7 @@ async function recipeReferenceOf(recipe: Recipe, load: () => Promise<StoredRecip
 
   const storage = storedFor(script, record)
   const lines = ['The host read these from the code of the recipe:']
-  for (const card of recipe.cards) {
+  for (const card of cards) {
     lines.push(`- Card "${card.name}", kind \`${recipeCardKind(recipe.id, card.name)}\`. Example data: ${JSON.stringify(card.example.data)}. Example text: ${card.example.text}`)
     const { problems, advice, actions } = readCardNow(script, card.name, card.example.data, null, storage)
     if (!actions.length) {

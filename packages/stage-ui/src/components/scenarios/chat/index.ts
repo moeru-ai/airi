@@ -44,7 +44,6 @@ export type { ChatComposerCommand, ChatComposerController, ChatComposerSubmissio
 export { isChatHistoryAtTail } from './composables/use-chat-history-scroll'
 export { useChatImages } from './composables/use-chat-images'
 export type { ChatImageAttachment } from './composables/use-chat-images'
-export { useCommandMenu } from './composables/use-command-menu'
 export { chatOwnerSendKey } from './composables/use-reply-actions'
 export type { ChatOwnerSend } from './composables/use-reply-actions'
 export { useStartVoiceCall } from './composables/use-start-voice-call'
