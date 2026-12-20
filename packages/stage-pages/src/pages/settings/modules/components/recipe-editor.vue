@@ -15,7 +15,7 @@ import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/compo
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
-import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
+import { recipeContentOf, recipeLabelOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
@@ -334,7 +334,7 @@ const actionOptions = computed(() => [
   { label: t(`${KEY}.decision.action.hint`), value: 'hint' },
   { label: t(`${KEY}.decision.action.recipe`), value: 'recipe' },
 ])
-const recipeOptions = computed(() => props.targets.filter(target => target.id !== props.recipe?.id).map(target => ({ label: target.name, value: target.id })))
+const recipeOptions = computed(() => props.targets.filter(target => target.id !== props.recipe?.id).map(target => ({ label: recipeLabelOf(target, props.targets), value: target.id })))
 
 function answerLabel(index: number) {
   if (form.questionType === 'noul')

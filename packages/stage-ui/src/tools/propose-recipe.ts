@@ -14,7 +14,7 @@ import { toJsonSchema } from 'xsschema'
 import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
-import { changedKeys, decisionTargetsOf } from '../libs/recipe-content'
+import { changedKeys, decisionTargetsOf, recipeLabelOf } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
@@ -420,9 +420,11 @@ function partsOf(keys: readonly RecipeContentKey[]) {
  * that leads to another recipe names it.
  */
 function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: string) => string, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean, losesStorage: boolean }): ApprovalRequest {
+  // A code word of an older version can lack its `/`, so the card shows each one as the owner types it.
+  const words = uniq(recipe.keywords.map(commandWordOf).filter(Boolean))
   const meta: ApprovalText[] = [
     { textKey: recipe.decision ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
-    ...(recipe.keywords.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: recipe.keywords } } }] : []),
+    ...(words.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: words } } }] : []),
     ...(recipe.background ? [{ textKey: 'stage.chat.reply-approval.recipe.background' }] : []),
   ]
   const actionText = (action: DecisionAction | undefined): ApprovalText => {
@@ -515,7 +517,12 @@ async function losesStorageOf(before: string | undefined, after: string | undefi
 export async function createProposeRecipeTool(options: CreateProposeRecipeToolOptions): Promise<ExecutableTool[]> {
   const parameters = await toJsonSchema(proposeRecipeParameters) as JSONSchema7
   const listed = options.recipes().filter(recipe => !recipe.replaces).map(recipe => `${recipe.name} (${recipe.id})`)
-  const nameOf = (id: string) => options.recipes().find(recipe => recipe.id === id)?.name ?? id
+  // A target is a recipe that runs, so a change that waits is none, and its name tells no recipe apart.
+  const nameOf = (id: string) => {
+    const targets = options.recipes().filter(recipe => !recipe.replaces)
+    const target = targets.find(recipe => recipe.id === id)
+    return target ? recipeLabelOf(target, targets) : id
+  }
 
   return [
     tool({
@@ -542,9 +549,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const input = draft ? changedInput(inputOf(draft), parsed.output) : parsed.output
         if (typeof input === 'string')
           return approvalProblems([`Recipe not saved: ${input}`])
-        // The answers lead to the targets that the owner set: the ones of the recipe as the owner approved it, and the ones
-        // that the owner added to the change that waits. A target that the waiting change dropped stays open to this one.
-        const recipe = recipeFromInput(input, new Set([...decisionTargetsOf(target?.decision), ...draft?.ownerTargets ?? []]))
+        // Only the owner adds a target. The recipe and the change that waits hold only targets that the owner set, in
+        // Settings or as an earlier change kept them, so an answer leads to one of those, and a change that keeps its
+        // answers keeps its targets. The approval card names each target, and an approval writes what it showed.
+        const recipe = recipeFromInput(input, new Set([...decisionTargetsOf(target?.decision), ...decisionTargetsOf(draft?.decision)]))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
         const cards = cardsFromInput(input)

@@ -719,8 +719,10 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const noticeTurn = notice ? turns.find(turn => turn.type === 'user') : undefined
       if (notice && noticeTurn?.type === 'user')
         noticeTurn.notice = { ...notice }
-      // An invocation joins its message as the owner's own instruction.
-      const invoked = message.role === 'user' ? invocationsOf(message) : []
+      // An invocation joins its message as the owner's own instruction. A decision that a message of an earlier version
+      // stored has no recipe id: its text names the judgment tool in the form of that version, and an answer to it cannot
+      // be checked, so the request leaves it out, and the model reads the words of the owner alone.
+      const invoked = message.role === 'user' ? invocationsOf(message).filter(entry => entry.kind !== 'decision' || entry.recipeId) : []
       if (invoked.length) {
         const userTurn = turns.find(turn => turn.type === 'user')
         if (userTurn?.type === 'user')

@@ -72,8 +72,27 @@ export function capabilityOf(recipe: Recipe, kind: RecipePermission['kind'], rec
 
 /**
  * The ids of the recipes that the answers of a decision lead to. Only the owner adds such a target, in Settings, so a
- * change of the model and its approval keep to the targets of the recipe and the `ownerTargets` of the change.
+ * change of the model keeps to the targets that the recipe and its waiting change hold.
  */
 export function decisionTargetsOf(decision: RecipeDecision | undefined): Set<string> {
   return new Set(Object.values(decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))
+}
+
+/**
+ * How the owner tells a recipe apart where a decision leads to it: on the approval card and in the target menu of the
+ * edit page. A name that another recipe of `recipes` has gets the purpose after it, and the id when the purpose is the
+ * same too, because the approval writes the target by its id.
+ *
+ * @example
+ * recipeLabelOf({ id: 'a', name: 'Check', description: 'Checks the weather.' }, [{ id: 'a', name: 'Check', description: 'Checks the weather.' }, { id: 'b', name: 'Check', description: 'Counts to five.' }])
+ * // => 'Check · Checks the weather.'
+ */
+export function recipeLabelOf(recipe: Pick<Recipe, 'id' | 'name' | 'description'>, recipes: readonly Pick<Recipe, 'id' | 'name' | 'description'>[]): string {
+  const name = recipe.name.trim()
+  const named = recipes.filter(other => other.id !== recipe.id && other.name.trim() === name)
+  if (!named.length)
+    return name
+  const purpose = recipe.description.trim()
+  const label = purpose ? `${name} · ${purpose}` : name
+  return named.some(other => other.description.trim() === purpose) ? `${label} · ${recipe.id}` : label
 }

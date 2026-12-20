@@ -152,11 +152,6 @@ export interface Recipe {
    * change changed since then, so an edit of the owner meanwhile stays.
    */
   base?: RecipeContent
-  /**
-   * The recipes that the owner added as targets of the decision of this change, on the edit page. Only the owner adds a
-   * target, so an approval writes these and the targets of the recipe now, and no other target.
-   */
-  ownerTargets?: string[]
 }
 
 /** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */
