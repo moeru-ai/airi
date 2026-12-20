@@ -269,7 +269,9 @@ const UNREADABLE_EARLIER_IMAGE = 'The user attached an image here earlier. The v
  *
  * `history` is what the requests of the send carry, after a retry or the context window cut it, so a question that the
  * cut removes leaves the record, and a restart or a copy of the history keeps the record with the messages. A message
- * without stored actions gives none, so its question goes back to the model once.
+ * without stored actions gives none, so its question goes back to the model once. A request carries the tool results of
+ * a reply only with its generation transcript (see `buildContext` of the runtime), so a reply without one gives none
+ * either: one that stopped before it stored the transcript, or one that came from another device without it.
  */
 function decisionsRead(history: readonly ChatHistoryItem[]) {
   const read = new Map<string, RecipeDecision>()
@@ -280,7 +282,7 @@ function decisionsRead(history: readonly ChatHistoryItem[]) {
           read.set(invocation.recipeId, decisionCopy({ question: invocation.question, actions: invocation.actions }))
       }
     }
-    else if (message.role === 'assistant') {
+    else if (message.role === 'assistant' && message.generationTranscript) {
       for (const result of message.tool_results ?? []) {
         for (const [recipeId, decision] of Object.entries(result.decisions ?? {}))
           read.set(recipeId, decisionCopy(decision))

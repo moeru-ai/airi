@@ -3,7 +3,7 @@ import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
 import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { DecisionAction, Recipe, RecipeAddResult, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
@@ -44,11 +44,11 @@ const props = defineProps<{
    * resolves.
    */
   onChange?: (fields: RecipeChanges, shownModule: string | undefined, grants: readonly RecipeGrant[]) => Promise<RecipeEditResult>
+  /** Adds a new recipe with every field. The form stays with its edits when the result says `name-taken`. */
+  onSave?: (fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) => Promise<RecipeAddResult>
 }>()
 
 const emit = defineEmits<{
-  /** A new recipe gives every field. */
-  (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
   /** The owner approves the version that the form shows, a proposal or a new version. */
@@ -477,8 +477,14 @@ async function save() {
   if (!canSave.value || saving.value)
     return
   if (!props.recipe) {
+    saving.value = true
+    const result = await props.onSave?.({ ...contentOf(), ...lanesOf() }).finally(() => {
+      saving.value = false
+    })
+    // Another recipe took the name after the form checked it. The store read it, so the form shows the conflict.
+    if (result === 'name-taken')
+      return
     added = true
-    emit('save', { ...contentOf(), ...lanesOf() })
     drafts.delete(draftKey)
     return
   }

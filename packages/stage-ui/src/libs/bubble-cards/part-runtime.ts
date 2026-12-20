@@ -87,13 +87,9 @@ export interface CardCallStart {
 /**
  * What the host did with a change. `stopped` names the other members of the chains that a stop removed, whose card hears
  * their stop. `works` names the work of each call of the change, in order, and is empty when the work of the event left
- * the ledger first. `timers` says whether a timer of the part was set or removed. `problem` says why the change did not
- * apply, for example timers that did not start. Undefined means that the part is gone or that another context runs the
- * cards now.
- */
-/**
- * What the host kept of a change: the members of the chains that a stop removed, the work of each call, whether the
- * timers changed, and the uses whose questions it wrote for the owner (`waits`). A problem keeps nothing.
+ * the ledger first. `timers` says whether a timer of the part was set or removed. `waits` names the uses whose questions
+ * the change wrote for the owner. `problem` says why the change did not apply, for example timers that did not start,
+ * and then the host keeps nothing. Undefined means that the part is gone or that another context runs the cards now.
  */
 export type CardApplied = { stopped: string[], works: string[], timers?: boolean, waits?: Array<{ kind: CardHeldKind, name: string }> } | { problem: string } | undefined
 

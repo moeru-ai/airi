@@ -391,7 +391,7 @@ it('lets the recipe tool start a background recipe when the code word start fail
   expect(taskRecipeIds(sessions, parent)).toHaveLength(1)
 })
 
-// Two recipes can share a name. The guard follows the recipe ID that the code word started.
+// The guard follows the recipe ID that the code word started.
 it('starts a background recipe that the tool names by id beside the one that the code word started', async () => {
   let weatherId = ''
   const call = replyWithRecipeCall(() => weatherId)

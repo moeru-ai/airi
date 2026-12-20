@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -17,7 +17,7 @@ import { RECIPES_FEED } from '../libs/account-sync/document-feed'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
+export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -83,10 +83,15 @@ export const useRecipesStore = defineStore('recipes', () => {
     post(ids)
   }
 
-  /** Adds a recipe at the end of the list. */
-  async function insert(recipe: Recipe) {
-    await recipesRepo.add([recipe], Date.now())
-    await publish([recipe.id])
+  /** Adds a recipe at the end of the list. See `recipesRepo.add` for a name that another recipe has. */
+  async function insert(recipe: Recipe): Promise<RecipeAddResult> {
+    const result = await recipesRepo.add([recipe], Date.now())
+    // A taken name changes nothing, and the read shows the page the recipe that has it.
+    if (result === 'name-taken')
+      await load()
+    else
+      await publish([recipe.id])
+    return result
   }
 
   /**
@@ -111,7 +116,7 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /** Adds an owner recipe. The owner wrote it, so it starts approved. */
   async function add(recipe: Omit<Recipe, 'id' | 'source' | 'approved'>) {
-    await insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true })
+    return insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true })
   }
 
   /**
@@ -131,7 +136,10 @@ export const useRecipesStore = defineStore('recipes', () => {
    */
   async function update(id: string, fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined, grants: readonly RecipeGrant[] = []): Promise<RecipeEditResult> {
     const result = await recipesRepo.edit(id, fields, shownModule, grants, Date.now())
-    if (result !== 'gone')
+    // A taken name changes nothing, and the read shows the page the recipe that has it.
+    if (result === 'name-taken')
+      await load()
+    else if (result !== 'gone')
       await publish([id])
     return result
   }

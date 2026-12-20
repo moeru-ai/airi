@@ -485,7 +485,7 @@ interface CreateProposeRecipeToolOptions {
 }
 
 const readRecipeParameters = strictObject({
-  name: pipe(string(), minLength(1), maxLength(80), description('The id of the recipe, or its name when no other recipe has it.')),
+  name: pipe(string(), minLength(1), description('The id of the recipe, or its name.')),
 })
 
 /**
@@ -621,10 +621,14 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         else if (decidedElsewhere === undefined && !replaced && accepted === undefined && proposal.source === 'model')
           await options.discard(proposal.id)
         if (accepted === 'stale' || accepted === 'gone' || accepted === 'name-taken') {
+          // A change whose recipe the owner removed takes no new change by that id, so only a new proposal can follow it.
+          const orphaned = proposal.replaces !== undefined && !options.recipes().some(recipe => recipe.id === proposal.replaces)
           const problem = {
             'stale': `The owner approved, but the recipe "${proposal.name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`,
             'gone': `The owner approved, but the recipe "${proposal.name}" is gone, so nothing is saved.`,
-            'name-taken': `The owner approved, but another recipe took the name "${proposal.name}" after the card showed it, so nothing is saved. Propose the recipe "${subject}" again with another name.`,
+            'name-taken': orphaned
+              ? `The owner approved, but the owner removed the recipe of this change meanwhile, and another recipe has the name "${proposal.name}" now, so nothing is saved. Propose a new recipe with another name.`
+              : `The owner approved, but another recipe took the name "${proposal.name}" after the card showed it, so nothing is saved. Propose the recipe "${subject}" again with another name.`,
           }[accepted]
           return JSON.stringify({ status: 'problems', problems: [problem] })
         }

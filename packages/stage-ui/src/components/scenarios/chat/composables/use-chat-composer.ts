@@ -68,8 +68,8 @@ export interface ChatComposerController<TAttachment> {
   attachments: ShallowRef<TAttachment[]>
   draft: ShallowRef<string>
   /**
-   * The recipe that the owner picked in the `/` menu. Several recipes can share a code word and even a name, so the
-   * pick, not the text, names the recipe. An edit of the text that the pick wrote clears it.
+   * The recipe that the owner picked in the `/` menu. Several recipes can share a code word, so the pick binds the
+   * recipe by its id. An edit of the text that the pick wrote clears it.
    */
   command: ShallowRef<ChatComposerCommand | undefined>
   /** A submit while it is true is ignored, so the Enter that ends a composition sends nothing. */

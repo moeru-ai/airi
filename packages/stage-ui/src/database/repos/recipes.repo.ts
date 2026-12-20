@@ -35,11 +35,22 @@ export interface SyncedRecipeChanges {
   copies: Array<{ of: string, record: RecipeRecord }>
 }
 
-/** What an approval did: it moved the recipe, the recipe is gone, or another write changed the record after its card showed. */
+/** What an add did: it stored every recipe, or a recipe of the owner has a name that another recipe has, and nothing changed. */
+export type RecipeAddResult = 'added' | 'name-taken'
+
+/**
+ * What an approval did. `accepted`: the recipe runs with it. `gone`: the record that waits is gone. `stale`: another write
+ * changed the record after its card showed. `name-taken`: another recipe has the new name. After `stale` and
+ * `name-taken` the record still waits, and a new change of its recipe goes into it. A change whose recipe is gone takes
+ * no new change, so a new proposal replaces it.
+ */
 export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale' | 'name-taken'
 
-/** What a save of the edit page did: it saved every field, it saved all but the session lanes, or the recipe is gone. */
-export type RecipeEditResult = 'saved' | 'lanes-left' | 'gone'
+/**
+ * What a save of the edit page did: it saved every field, it saved all but the session lanes, the recipe is gone, or
+ * another recipe has the new name and nothing changed.
+ */
+export type RecipeEditResult = 'saved' | 'lanes-left' | 'gone' | 'name-taken'
 
 function sameCode(one: string | undefined, other: string | undefined) {
   return (one ?? '') === (other ?? '')
@@ -141,17 +152,18 @@ export const recipesRepo = {
    * Gives each recipe a name that no other recipe has, in one write (see `sharedNamesOf`). The pages, the tools, and an
    * approval keep names apart, but names also come from the account sync, a conflict copy that keeps the name of its
    * source, a restored backup, and an app of an earlier version, so the store runs this on each load with the records
-   * that it read. Only a shared name in them starts the write, which reads the records again. Resolves to whether a
-   * record changed.
+   * that it read. Only a shared name in them starts the write, which reads the records again. Resolves to whether `read`
+   * had a shared name, so the store reads again: another window can write the new names first, and then this write
+   * finds nothing to change.
    */
   async renameSharedNames(read: readonly StoredRecipe[], updatedAt: number) {
     if (!sharedNamesOf(read).length)
       return false
-    return write(async () => {
+    await write(async () => {
       const renames = sharedNamesOf(await storedRecipes())
       await Promise.all(renames.map(({ record, name }) => records.setItemRaw<RecipeRecord>(record.id, plain({ ...record, recipe: { ...record.recipe, name }, updatedAt }))))
-      return renames.length > 0
     })
+    return true
   },
   /**
    * The ids of the removed recipes and the time of each removal. The account sync sends a removal only for these
@@ -190,10 +202,17 @@ export const recipesRepo = {
       return rejected
     })
   },
-  /** Adds recipes after every stored one, in the given order. */
-  async add(recipes: Recipe[], createdAt: number) {
-    await write(async () => {
-      const last = (await storedRecipes()).reduce((max, record) => 'deleted' in record ? max : Math.max(max, record.order), 0)
+  /**
+   * Adds recipes after every stored one, in the given order, in one write. A recipe of the owner takes its name here, so
+   * when another recipe has it, nothing is stored. A proposal and an imported recipe take their name when the owner
+   * approves them (see `accept`).
+   */
+  async add(recipes: Recipe[], createdAt: number): Promise<RecipeAddResult> {
+    return write(async () => {
+      const stored = await storedRecipes()
+      if (recipes.some(recipe => recipe.source === 'user' && nameHolderOf(stored, recipe.name, recipe.id)))
+        return 'name-taken'
+      const last = stored.reduce((max, record) => 'deleted' in record ? max : Math.max(max, record.order), 0)
       await Promise.all(recipes.map((recipe, index) => records.setItemRaw<RecipeRecord>(recipe.id, plain({
         id: recipe.id,
         recipe,
@@ -201,6 +220,7 @@ export const recipesRepo = {
         createdAt,
         updatedAt: createdAt,
       }))))
+      return 'added'
     })
   },
   /**
@@ -222,15 +242,20 @@ export const recipesRepo = {
    * showed with the code `shownModule`, so they hold only when the recipe keeps that code. Otherwise every other field
    * saves, the lanes follow `lanesFor`, and the result says `lanes-left`, so the owner sets them on the code that the
    * recipe has. The switches in `grants` set the capabilities that the page showed (see `withGrants`). A removed recipe
-   * stays removed, and the result says `gone`.
+   * stays removed, and the result says `gone`. When another recipe has the new name, nothing changes, and the result says
+   * `name-taken`.
    */
   async edit(id: string, fields: Partial<Omit<Recipe, 'permissions'>>, shownModule: string | undefined, grants: readonly RecipeGrant[], updatedAt: number): Promise<RecipeEditResult> {
     return write(async () => {
-      const stored = await records.getItemRaw<StoredRecipe>(id)
+      const all = await storedRecipes()
+      const stored = all.find(record => record.id === id)
       if (!stored || 'deleted' in stored)
         return 'gone'
       const { keepsSessionMode, ...rest } = fields
       const next: Recipe = { ...stored.recipe, ...rest }
+      // A change that waits carries the name of its recipe, so that recipe has the name of the change and takes no conflict.
+      if (next.name !== stored.recipe.name && nameHolderOf(all, next.name, stored.recipe.replaces ?? id))
+        return 'name-taken'
       withGrants(next, grants)
       const sets = 'keepsSessionMode' in fields
       const holds = sets && sameCode(shownModule, next.module)

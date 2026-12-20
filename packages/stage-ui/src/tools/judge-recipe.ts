@@ -31,6 +31,7 @@ export type JudgeFollow
 /**
  * What the tool returns. The chat renders it, and the character reads `next` as its next step.
  * - `judged`: the answer that the character chose, and the next step that code chose for it.
+ * - `reread`: the question changed since the character read it, so `next` gives the question of now to answer again.
  * - `invalid`: what the call got wrong, so the character can fix it.
  */
 export type JudgeResult
