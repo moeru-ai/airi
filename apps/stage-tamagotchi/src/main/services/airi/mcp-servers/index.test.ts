@@ -1411,7 +1411,7 @@ describe('createMcpManager', () => {
     })
     expect(clientMocks.callTool).not.toHaveBeenCalled()
     const request = actions.registerRequest({ ...attribution, text: 'Run the fixture.' }, 71)
-    const tools = await resolveLlmTools({ builtInTools: [], debugTools: [], sparkCommandTools: [], webSearchTools: [], activeTools: await createMcpTools({
+    const tools = await resolveLlmTools({ builtInTools: [], sparkCommandTools: [], webSearchTools: [], activeTools: await createMcpTools({
       listTools: manager.listTools,
       callTool: (payload, options) => manager.callTool({ ...payload, requestId: request.id, attribution: options?.attribution }, 71, options?.signal),
     }, { direct: await manager.listTools() }), attribution })
