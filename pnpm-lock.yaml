@@ -660,6 +660,9 @@ catalogs:
     '@xsai/text-chat':
       specifier: 1.0.0-beta.15
       version: 1.0.0-beta.15
+    '@xsai/text-messages':
+      specifier: 1.0.0-beta.15
+      version: 1.0.0-beta.15
     '@xsai/text-responses':
       specifier: 1.0.0-beta.15
       version: 1.0.0-beta.15
@@ -1639,7 +1642,7 @@ importers:
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
@@ -2235,7 +2238,7 @@ importers:
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
@@ -2647,7 +2650,7 @@ importers:
         version: 0.1.3(@xsai/generate-transcription@0.5.1)
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
@@ -3071,7 +3074,7 @@ importers:
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
@@ -3645,7 +3648,7 @@ importers:
         version: 0.1.12(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -4155,7 +4158,7 @@ importers:
         version: link:../stream-kit
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -4544,10 +4547,10 @@ importers:
         version: 0.3.0(electron@43.8.4(supports-color@10.2.2))(onnxruntime-web@1.27.0)(web-worker@1.5.0)
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-ext/providers-data':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15))
+        version: 1.0.0-beta.15(@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15))
       '@xsai-transformers/shared':
         specifier: 'catalog:'
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
@@ -4567,6 +4570,9 @@ importers:
         specifier: 'catalog:'
         version: 1.0.0-beta.15
       '@xsai/text-chat':
+        specifier: 'catalog:'
+        version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
+      '@xsai/text-messages':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
       '@xsai/text-responses':
@@ -4806,7 +4812,7 @@ importers:
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -4942,7 +4948,7 @@ importers:
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -5271,7 +5277,7 @@ importers:
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
         version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
@@ -6418,7 +6424,7 @@ importers:
         version: 6.0.8(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.46(typescript@6.0.3))
       '@xsai-ext/providers':
         specifier: 'catalog:'
-        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+        version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai/text':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -14429,6 +14435,12 @@ packages:
 
   '@xsai/text-chat@1.0.0-beta.15':
     resolution: {integrity: sha512-bvRubyh2dT43L4DPXLayqsLZIsTEQOYnfjqocYXPAMjy5R95rclEdM8Sknd7L4DpQtZ9/v+DJMpkTCI6dfZ5hg==}
+    engines: {node: '>=26'}
+    peerDependencies:
+      '@xsai/text': 1.0.0-beta.15
+
+  '@xsai/text-messages@1.0.0-beta.15':
+    resolution: {integrity: sha512-oc6svg6GA/oeZgxEXFYTmBweP/OZJdJveMEoyiHxGgdFpdGBBYsRMaNA5XS5ANSJSy+oYmeqn688S2v1Dpt5tA==}
     engines: {node: '>=26'}
     peerDependencies:
       '@xsai/text': 1.0.0-beta.15
@@ -29929,9 +29941,9 @@ snapshots:
     dependencies:
       '@xsai/shared': 0.5.0-beta.8
 
-  '@xsai-ext/providers-data@1.0.0-beta.15(@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15))':
+  '@xsai-ext/providers-data@1.0.0-beta.15(@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15))':
     optionalDependencies:
-      '@xsai-ext/providers': 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
+      '@xsai-ext/providers': 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
 
   '@xsai-ext/providers@0.4.4':
     dependencies:
@@ -29945,7 +29957,7 @@ snapshots:
     dependencies:
       '@xsai/shared': 0.5.1
 
-  '@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)':
+  '@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)':
     dependencies:
       '@xsai/shared': 1.0.0-beta.15
     optionalDependencies:
@@ -29954,6 +29966,7 @@ snapshots:
       '@xsai/model': 1.0.0-beta.15
       '@xsai/text': 1.0.0-beta.15
       '@xsai/text-chat': 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
+      '@xsai/text-messages': 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
       '@xsai/text-responses': 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
 
   '@xsai-ext/responses@0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)':
@@ -30087,6 +30100,11 @@ snapshots:
       '@xsai/shared-stream': 0.5.1
 
   '@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15)':
+    dependencies:
+      '@xsai/shared': 1.0.0-beta.15
+      '@xsai/text': 1.0.0-beta.15
+
+  '@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15)':
     dependencies:
       '@xsai/shared': 1.0.0-beta.15
       '@xsai/text': 1.0.0-beta.15

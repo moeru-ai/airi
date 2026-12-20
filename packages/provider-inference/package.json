@@ -55,6 +55,7 @@
     "@xsai/shared": "catalog:",
     "@xsai/text": "catalog:",
     "@xsai/text-chat": "catalog:",
+    "@xsai/text-messages": "catalog:",
     "@xsai/text-responses": "catalog:",
     "clustr": "catalog:",
     "es-toolkit": "catalog:",

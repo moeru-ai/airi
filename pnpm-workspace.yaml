@@ -296,6 +296,7 @@ catalog:
   '@xsai/shared': 1.0.0-beta.15
   '@xsai/text': 1.0.0-beta.15
   '@xsai/text-chat': 1.0.0-beta.15
+  '@xsai/text-messages': 1.0.0-beta.15
   '@xsai/text-responses': 1.0.0-beta.15
   alien-signals: ^3.2.1
   animejs: ^4.5.0

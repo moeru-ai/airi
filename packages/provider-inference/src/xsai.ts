@@ -21,6 +21,7 @@ import { speech, transcriptions, transcriptionsNonStreaming } from '@xsai/audio'
 import { embeddings } from '@xsai/embed'
 import { models } from '@xsai/model'
 import { chat } from '@xsai/text-chat'
+import { messages } from '@xsai/text-messages'
 import { responses } from '@xsai/text-responses'
 
 import { reasoningFields } from './reasoning'
@@ -29,7 +30,7 @@ export const xsaiProtocols = {
   embed: { embeddings },
   models,
   speech: { speech },
-  text: { chat, responses },
+  text: { chat, messages, responses },
   transcription: { transcriptions: transcriptionsNonStreaming },
 } as const satisfies ProtocolAdapters
 
@@ -39,7 +40,7 @@ export interface CatalogProviderOptions {
   extraBody?: Record<string, unknown>
   fetch?: HttpOptions['fetch']
   headers?: Record<string, string>
-  protocol?: 'chat-completions' | 'responses'
+  protocol?: GenerationRequest['protocol']
   /** The thinking controls of the provider. Without them, a requested choice has no effect. */
   reasoning?: ChatReasoningCapability
   /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
@@ -81,7 +82,7 @@ export function createCatalogProvider(
     variables: options.variables,
   })
 
-  const resolveBaseURL = (protocol: 'chat' | 'responses', model: string): string | URL => {
+  const resolveBaseURL = (protocol: 'chat' | 'messages' | 'responses', model: string): string | URL => {
     if (options.baseURL)
       return options.baseURL
     try {
@@ -97,7 +98,7 @@ export function createCatalogProvider(
 
   const generation = (model: string, chatOptions?: ChatRequestOptions): GenerationRequest => {
     const protocol = options.protocol ?? 'chat-completions'
-    const wireProtocol = protocol === 'responses' ? 'responses' : 'chat'
+    const wireProtocol = protocol === 'chat-completions' ? 'chat' : protocol
     const baseURL = resolveBaseURL(wireProtocol, model)
     const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
     const languageModel = bound.text(model, { protocol: wireProtocol, extraBody })
@@ -121,7 +122,7 @@ export function createCatalogProvider(
     return {
       config,
       model: languageModel,
-      protocol: 'chat-completions',
+      protocol,
     }
   }
 

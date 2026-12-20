@@ -7,7 +7,7 @@ export type ResolvedStep = Awaited<ReturnType<NonNullable<StreamOptions['resolve
 
 /** Builds a compatibility-cache key from the same configuration used by the request. */
 export function modelKey(model: string, { protocol, config }: GenerationRequest): string {
-  return `${protocol === 'responses' ? 'responses:' : ''}${config.baseURL}-${model}`
+  return `${protocol === 'chat-completions' ? '' : `${protocol}:`}${config.baseURL}-${model}`
 }
 
 /** Applies a caller override before the learned tool compatibility for this exact model request. */

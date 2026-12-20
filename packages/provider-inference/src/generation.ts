@@ -9,6 +9,7 @@ interface GenerationProtocolDefinition {
 export const generationProtocolDefinitions = {
   'chat-completions': { label: 'Chat Completions' },
   'responses': { label: 'Responses API' },
+  'messages': { label: 'Messages API' },
 } as const satisfies Record<GenerationRequest['protocol'], GenerationProtocolDefinition>
 
 /** Builds selector options in the order declared by a provider capability. */
@@ -24,6 +25,12 @@ export const openAIProtocols = {
   supportedProtocols: ['responses', 'chat-completions'],
   defaultProtocol: 'responses',
   nativeTools: { responses: ['web-search'] },
+} as const satisfies GenerationCapabilities
+
+/** Claude answers on its own Messages API. A gateway that serves only Chat Completions can keep that protocol. */
+export const anthropicProtocols = {
+  supportedProtocols: ['messages', 'chat-completions'],
+  defaultProtocol: 'messages',
 } as const satisfies GenerationCapabilities
 
 export const compatibleProtocols = {

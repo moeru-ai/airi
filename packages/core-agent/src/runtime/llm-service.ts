@@ -11,6 +11,7 @@ import { NetworkFailure } from './failure'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
 import { streamResponses } from './responses'
+import { streamTextProtocol } from './text-stream'
 
 export { modelKey } from './request-context'
 
@@ -122,15 +123,17 @@ async function streamOnce({
         tools,
         initialStep,
       })
-    : streamChatCompletions({
-        request,
-        conversation,
-        scope,
-        options,
-        tools,
-        initialStep,
-        supportsContentArray: contentArraySupported,
-      })
+    : request.protocol === 'chat-completions'
+      ? streamChatCompletions({
+          request,
+          conversation,
+          scope,
+          options,
+          tools,
+          initialStep,
+          supportsContentArray: contentArraySupported,
+        })
+      : streamTextProtocol({ request, conversation, scope, options, tools, initialStep, supportsContentArray: true })
 
   const reader = streamResult.stream.getReader()
   try {

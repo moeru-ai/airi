@@ -23,6 +23,7 @@ export type ResponsesConfig = GenerationRequestConfig
 export type GenerationRequest
   = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
     | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
+    | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {

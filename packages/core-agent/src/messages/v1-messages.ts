@@ -1,3 +1,4 @@
+import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type {
   AssistantMessageContent,
   Message,
@@ -22,7 +23,7 @@ function toAudioDataUrl(data: string, format: 'wav' | 'mp3'): string {
 
 function toV1UserPart(
   segment: MessageSegment,
-  protocol: 'chat-completions' | 'responses',
+  protocol: GenerationRequest['protocol'],
   supportsContentArray: boolean,
 ): UserMessageContent | undefined {
   switch (segment.type) {
@@ -53,7 +54,7 @@ function toV1UserPart(
 
 function toV1ToolResultOutput(
   segments: InputSegment[],
-  protocol: 'chat-completions' | 'responses',
+  protocol: GenerationRequest['protocol'],
   supportsContentArray: boolean,
 ): string | ToolResultPartContent[] {
   if (!supportsContentArray || segments.every(segment => segment.type === 'text'))
@@ -124,7 +125,7 @@ function flattenV1Message(message: Message): Message {
 
 function renderV1Entry(
   message: ProjectionEntry,
-  protocol: 'chat-completions' | 'responses',
+  protocol: GenerationRequest['protocol'],
   supportsContentArray: boolean,
 ): Message[] {
   const result: Message[] = []
@@ -221,7 +222,7 @@ function renderV1Entry(
 export function conversationToV1Messages(
   conversation: Conversation,
   options: {
-    protocol: 'chat-completions' | 'responses'
+    protocol: GenerationRequest['protocol']
     supportsContentArray?: boolean
     scope?: string
   },

@@ -1,3 +1,4 @@
+import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type { Message, StepResult, ToolResultPartContent } from '@xsai/text'
 import type { ResponsesAnnotation } from '@xsai/text-responses'
 
@@ -144,7 +145,7 @@ function recordRound(
  * Owns step boundaries and produces a turn only after all model and tool steps settle.
  */
 export function createGeneration(input: {
-  protocol: 'chat-completions' | 'responses'
+  protocol: GenerationRequest['protocol']
   turnId?: string
   runId?: string
   model: string
