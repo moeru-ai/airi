@@ -1,3 +1,5 @@
+import type { ChatInvokedRecipe } from '../types/chat'
+
 /** A yes-or-no question. */
 interface NoulQuestion {
   type: 'noul'
@@ -30,7 +32,8 @@ export type DecisionAction
 
 /**
  * A decision: one question about the owner's message, and the action of each answer.
- * A keyword of its recipe invokes it like any skill. The character picks one answer, and code picks what follows.
+ * The character uses it when the description of its recipe fits, and the owner starts it with a code word. The character
+ * picks one answer, and code picks what follows.
  */
 export interface RecipeDecision {
   question: DecisionQuestion
@@ -96,9 +99,13 @@ export interface Recipe {
   description: string
   /** The steps that the conversation or a background run follows. A decision recipe has none. */
   instructions: string
-  /** A decision recipe asks this after its keyword appears in the owner's message, instead of giving steps. */
+  /** A decision recipe asks this before a reply, instead of giving steps. */
   decision?: RecipeDecision
-  /** Words in the owner's message that invoke the recipe. Without one, only the conversation run chooses it. */
+  /**
+   * The code words of the recipe: commands that the owner types at the start of a message, and the composer completes
+   * them. Each one has the standard form of `commandWordOf`. A word of an older version reads in that form too. Without
+   * code words, only the conversation run chooses the recipe.
+   */
   keywords: string[]
   /** Who brought the recipe. An imported recipe came from a recipe file, and it waits for approval like a proposal. */
   source: 'user' | 'model' | 'imported'
@@ -153,15 +160,34 @@ export type RecipeHostLane = 'terminal' | 'computer_use'
 /** The fields that say what a recipe does, without its id, source, switch, and approval. */
 export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
 
-/**
- * Instructions that let the model decide what each run does, from the recipe's purpose.
- * A model proposal writes them when the owner wants the model to decide each run, and Settings recognize them to show that choice. The runtime treats them as plain instructions.
- */
-export const MODEL_DECIDES_STEPS = 'Decide what this run does from the recipe\'s purpose and what you know now, and use your tools to do it.'
-
 /** Recipes that can run now: enabled and authorized. */
 export function usableRecipes(recipes: readonly Recipe[]) {
   return recipes.filter(recipe => recipe.enabled && recipe.approved)
+}
+
+/**
+ * Whether a conversation can start a recipe: it has a manual with steps, or a question. The composer menu, the code
+ * words of a message, and the recipe tool read this one rule.
+ */
+export function isStartableRecipe(recipe: Pick<Recipe, 'instructions' | 'decision'>) {
+  return recipe.instructions.trim().length > 0 || Boolean(recipe.decision)
+}
+
+/**
+ * The recipe that a tool call names: the one with that id, or else the only one with that name. Names ignore letter case
+ * and outer spaces. A name that two recipes share names none, so a call never reaches a recipe by list order.
+ *
+ * @example
+ * calledRecipeOf([{ id: 'user:a', name: 'Check' }, { id: 'user:b', name: 'check' }], 'Check')
+ * // => undefined
+ */
+export function calledRecipeOf<T extends Pick<Recipe, 'id' | 'name'>>(recipes: readonly T[], key: string): T | undefined {
+  const wanted = key.trim()
+  const byId = recipes.find(recipe => recipe.id === wanted)
+  if (byId)
+    return byId
+  const named = recipes.filter(recipe => recipe.name.trim().toLowerCase() === wanted.toLowerCase())
+  return named.length === 1 ? named[0] : undefined
 }
 
 /** Whether a recipe runs in its own session. */
@@ -169,10 +195,185 @@ export function isBackgroundRecipe(recipe: Recipe) {
   return recipe.background === true
 }
 
-/** Usable recipes whose keyword appears in the text. Matching ignores letter case. */
-export function matchKeywordRecipes(recipes: readonly Recipe[], text: string) {
-  const lower = text.toLowerCase()
-  return usableRecipes(recipes).filter(recipe => recipe.keywords.some(keyword => keyword.trim() && lower.includes(keyword.trim().toLowerCase())))
+const NO_INVOCATIONS: readonly ChatInvokedRecipe[] = Object.freeze([])
+
+/**
+ * The recipes that the owner invoked with a message. A message stored before `invoked` keeps them in `skills`.
+ *
+ * @example
+ * invocationsOf({ skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
+ * // => [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }]
+ */
+export function invocationsOf(message: { invoked?: readonly ChatInvokedRecipe[], skills?: readonly ChatInvokedRecipe[] }): readonly ChatInvokedRecipe[] {
+  return message.invoked ?? message.skills ?? NO_INVOCATIONS
+}
+
+/** A character that a code word holds after its slash: a letter or a number of any script, its mark, `-`, or `_`. */
+const CODE_WORD_CLASS = String.raw`[\p{L}\p{N}\p{M}_-]`
+const CODE_WORD_CHAR = new RegExp(CODE_WORD_CLASS, 'u')
+/** A `/` at the start of a text and the code word characters after it. The `u` flag reads each code point whole. */
+const LEADING_COMMAND = new RegExp(String.raw`^\/(${CODE_WORD_CLASS}*)`, 'u')
+
+/**
+ * A code word in its standard form: `/` and letters, numbers, `-`, or `_`. A word without a slash gets one. Spaces
+ * become `-`, and other characters drop, so a word of an older version still works. A word with nothing left gives an
+ * empty text.
+ *
+ * @example
+ * commandWordOf('五子棋')
+ * // => '/五子棋'
+ * commandWordOf('color palette')
+ * // => '/color-palette'
+ */
+export function commandWordOf(word: string): string {
+  const body = word.trim().replace(/^\/+/, '').replace(/\s+/g, '-')
+  const kept = [...body].filter(char => CODE_WORD_CHAR.test(char)).join('').replace(/-{2,}/g, '-').replace(/^-|-$/g, '')
+  return kept ? `/${kept}` : ''
+}
+
+/**
+ * The code words of a recipe as the owner types them: each in its standard form (see `commandWordOf`), in the order of
+ * `keywords`, without a word that keeps nothing, and once each. Letter case does not count, as for a match, so the first
+ * form stays. A stored list keeps what an older version or a recipe file wrote, and every reader shows it through this.
+ *
+ * @example
+ * commandWordsOf(['color palette', 'color-palette', '🎨', 'Swatch', 'swatch'])
+ * // => ['/color-palette', '/Swatch']
+ */
+export function commandWordsOf(keywords: readonly string[]): string[] {
+  const seen = new Set<string>()
+  return keywords.map(commandWordOf).filter((word) => {
+    const key = word.toLowerCase()
+    if (!word || seen.has(key))
+      return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * A code word in its standard form without the slash, as the owner types it after `/`. The `/` menu, the edit page, and
+ * a recipe that the model reads for a change show this form. A word with nothing left gives an empty text.
+ *
+ * @example
+ * bareCommandWordOf('/五子棋')
+ * // => '五子棋'
+ * bareCommandWordOf('color palette')
+ * // => 'color-palette'
+ */
+export function bareCommandWordOf(word: string): string {
+  return commandWordOf(word).slice(1)
+}
+
+/**
+ * The command at the start of a text: the code word characters that follow its `/`, as typed, and the text after them.
+ * The code word ends at the first character that no code word holds, such as a space or a comma, so `/player` holds
+ * `player` and never `play`. The composer menu and the host read this one boundary. A text without a leading `/` gives
+ * `undefined`, and a lone `/` gives an empty word.
+ *
+ * @example
+ * commandOf('/五子棋，来一局')
+ * // => { word: '五子棋', rest: '，来一局' }
+ */
+export function commandOf(text: string): { word: string, rest: string } | undefined {
+  const match = LEADING_COMMAND.exec(text)
+  return match ? { word: match[1]!, rest: text.slice(match[0].length) } : undefined
+}
+
+/**
+ * The recipes whose code word a message of the owner starts with. A code word later in the message, for example in a
+ * pasted text, starts nothing. Matching ignores letter case. Recipes can share a code word, so the result can hold more
+ * than one, and the caller picks: the composer menu binds one recipe, and the host never picks one by list order.
+ *
+ * @example
+ * commandRecipesOf([{ keywords: ['五子棋'] }], '/五子棋，来一局')
+ * // => [{ keywords: ['五子棋'] }]
+ */
+export function commandRecipesOf<T extends Pick<Recipe, 'keywords'>>(recipes: readonly T[], text: string): T[] {
+  const typed = commandOf(text.trimStart())?.word.toLowerCase()
+  if (!typed)
+    return []
+  return recipes.filter(recipe => recipe.keywords.some(word => commandWordOf(word).toLowerCase() === `/${typed}`))
+}
+
+/** Whether a text starts with a character that a code word holds, read by code point. */
+const STARTS_WITH_CODE_WORD_CHAR = new RegExp(`^${CODE_WORD_CLASS}`, 'u')
+
+/**
+ * Where the start of a text ends that reads as `lower` in lower case, or `undefined` when the text starts otherwise.
+ * Lower case can change the length of a letter, for example "İ" becomes "i̇", so the end is an index of the text itself.
+ */
+function lowerPrefixEnd(text: string, lower: string): number | undefined {
+  if (!lower)
+    return undefined
+  let end = 0
+  // Each step adds one code point. The lower case of the start only grows, so the first start that is as long as
+  // `lower` decides.
+  for (const char of text) {
+    end += char.length
+    const start = text.slice(0, end).toLowerCase()
+    if (start.length >= lower.length)
+      return start === lower ? end : undefined
+  }
+  return undefined
+}
+
+/**
+ * The name that a text starts with, among some names, and the text after it: the longest name that ends where a code
+ * word ends, at the end of the text or at a character that no code word holds, such as a space. Spaces before it and
+ * letter case do not count. The host, the `/` menu, and the composer read a name after a code word with this one rule.
+ * `rest` is the text of the owner after the name, so a writer that replaces the name keeps the rest as it was typed.
+ *
+ * @example
+ * leadingNameOf(' Gomoku Pro, go', ['Gomoku', 'Gomoku Pro'])
+ * // => { name: 'Gomoku Pro', rest: ', go' }
+ * leadingNameOf('Researching', ['Research'])
+ * // => undefined
+ */
+export function leadingNameOf(text: string, names: readonly string[]): { name: string, rest: string } | undefined {
+  const trimmed = text.trimStart()
+  let found: { name: string, rest: string } | undefined
+  for (const name of names) {
+    const end = lowerPrefixEnd(trimmed, name.trim().toLowerCase())
+    if (end !== undefined && !STARTS_WITH_CODE_WORD_CHAR.test(trimmed.slice(end)) && (!found || name.trim().length > found.name.trim().length))
+      found = { name, rest: trimmed.slice(end) }
+  }
+  return found
+}
+
+/**
+ * The recipe that a message of the owner starts with its code word, from one pass over `recipes`:
+ * - With `recipeId`, which a pick of the owner gives, the recipe with that id while the code word is one of its own.
+ *   Otherwise none, so no other recipe takes its place.
+ * - Without it, the only recipe with that code word, or, when recipes share it, the one whose name follows it (see
+ *   `leadingNameOf`), for example `/gomoku Gomoku Pro, go`. Without a name that one recipe has, a shared code word
+ *   starts none, so list order never picks for the owner.
+ *
+ * @example
+ * commandRecipeOf([{ id: 'a', name: 'Gomoku', keywords: ['gomoku'] }, { id: 'b', name: 'Gomoku Pro', keywords: ['gomoku'] }], '/gomoku Gomoku Pro, go')
+ * // => { id: 'b', name: 'Gomoku Pro', keywords: ['gomoku'] }
+ */
+export function commandRecipeOf<T extends Pick<Recipe, 'id' | 'name' | 'keywords'>>(recipes: readonly T[], text: string, recipeId?: string): T | undefined {
+  return selectCommandRecipe(commandRecipesOf(recipes, text), text, recipeId)
+}
+
+/**
+ * The recipe that a message of the owner starts, among `matched`, the recipes whose code word starts the message (see
+ * `commandRecipesOf`). It follows the rule of `commandRecipeOf` without another pass over all recipes, so a caller that
+ * has the matches already, such as the `/` menu, reads them once.
+ *
+ * @example
+ * selectCommandRecipe([{ id: 'a', name: 'Gomoku' }, { id: 'b', name: 'Gomoku Pro' }], '/gomoku Gomoku Pro, go')
+ * // => { id: 'b', name: 'Gomoku Pro' }
+ */
+export function selectCommandRecipe<T extends Pick<Recipe, 'id' | 'name'>>(matched: readonly T[], text: string, recipeId?: string): T | undefined {
+  if (recipeId !== undefined)
+    return matched.find(recipe => recipe.id === recipeId)
+  if (matched.length <= 1)
+    return matched[0]
+  const name = leadingNameOf(commandOf(text.trimStart())?.rest ?? '', matched.map(recipe => recipe.name))?.name
+  const named = name ? matched.filter(recipe => recipe.name.trim().toLowerCase() === name.trim().toLowerCase()) : []
+  return named.length === 1 ? named[0] : undefined
 }
 
 /** One answer that the character can give: the id that it answers with, the action key, and what the answer means. */

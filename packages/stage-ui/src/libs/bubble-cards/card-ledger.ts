@@ -327,15 +327,18 @@ export function pruneBudgets(ledger: CardLedger) {
  * A stop of the card from outside the chain of the stopped timer stops that chain. A stop from the chain itself leaves
  * it on, for example an alarm that stops itself and sets a snooze with the answer of its ask. A timer that the card
  * sets or stops takes the place of a question about a timer of its name. It returns the other members of the chains
- * that a stop removed, whose card hears their stop.
+ * that a stop removed, whose card hears their stop, and whether a timer of the part or a question about one changed.
  */
-export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTimersChange, snapshot: CardPartSnapshot, sets: boolean): string[] {
+export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTimersChange, snapshot: CardPartSnapshot, sets: boolean): { stopped: string[], changed: boolean } {
   if (change.ended) {
     removePart(ledger, place)
-    return []
+    return { stopped: [], changed: true }
   }
   const ofPart = inPart(place)
   const stopped: string[] = []
+  // Whether a timer of the part is set, or a stop removed one or a question about one. A stop of a name with neither
+  // changes nothing.
+  let changed = false
   if (sets)
     keepBudget(ledger, change.budget)
   for (const [name, timer] of Object.entries(change.timers ?? {})) {
@@ -345,18 +348,25 @@ export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTi
       continue
     // The chain is read before the questions about the name go, because a question can name the chain.
     const chain = !timer && change.stop ? (current?.chain ?? chainOfName(ledger, place, name)) : undefined
-    ledger.questions = (ledger.questions ?? []).filter(record => !ofPart(record) || record.use.kind !== 'timers' || record.event !== name)
+    const questions = ledger.questions ?? []
+    ledger.questions = questions.filter(record => !ofPart(record) || record.use.kind !== 'timers' || record.event !== name)
+    if (ledger.questions.length < questions.length)
+      changed = true
     if (timer) {
       const entry: CardTimerEntry = { ...placeOf(place), name, ...timer, ...snapshot, ...(current?.missed !== undefined ? { missed: current.missed } : {}) }
       ledger.entries = [...ledger.entries.filter(record => record !== current), entry]
+      changed = true
       continue
     }
-    ledger.entries = ledger.entries.filter(record => record !== current)
+    if (current) {
+      ledger.entries = ledger.entries.filter(record => record !== current)
+      changed = true
+    }
     if (chain && chain !== change.stop?.from)
       stopped.push(...removeChain(ledger, place, chain).filter(member => member !== name))
   }
   keepSnapshot(ledger, place, snapshot)
-  return [...new Set(stopped)]
+  return { stopped: [...new Set(stopped)], changed: changed || stopped.length > 0 }
 }
 
 /** Keeps the snapshot of a part on its records. */

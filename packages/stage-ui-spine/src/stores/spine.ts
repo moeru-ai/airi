@@ -1,5 +1,5 @@
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { useModelScopedSetting } from '@proj-airi/stage-shared/storage'
-import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
@@ -51,9 +51,7 @@ export interface SpineOneShotAnimation {
 }
 
 export const useSpine = defineStore('spine', () => {
-  const { post, data } = useBroadcastChannel<BroadcastChannelEvents, BroadcastChannelEvents>({
-    name: 'airi-stores-stage-ui-spine',
-  })
+  const { post, data } = useCrossWindowChannel<BroadcastChannelEvents>('airi-stores-stage-ui-spine')
   const shouldUpdateViewHooks = ref(new Set<() => void>())
 
   const onShouldUpdateView = (hook: () => void) => {

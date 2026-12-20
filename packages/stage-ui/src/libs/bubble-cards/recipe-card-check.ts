@@ -20,6 +20,12 @@ function changes(next: unknown, before: unknown) {
  */
 const MAX_CHECKED_EVENTS = 64
 
+/**
+ * The effects whose answer comes back to the card as an event. An ended card takes no events, so the same event cannot
+ * also end it.
+ */
+const ANSWERED_EFFECTS = [['ask', 'an ask'], ['fetch', 'a fetch'], ['open', 'an open'], ['save', 'a save with a name'], ['wake', 'a wake']] as const
+
 /** The events that the elements of a card send, made up in the shapes that the host sends, so the check can run `on`. */
 function eventsOf(node: CardNode, events: CardEvent[] = []): CardEvent[] {
   if (typeof node === 'string')
@@ -103,13 +109,14 @@ export interface RecipeCardCheck {
  *
  * With `advice`, the check runs for a part that a recipe shows. The findings that a recipe can meet only by a change of
  * its code go to `advice` instead of the problems, because an approved recipe still draws and needs a change, not a
- * stop: a key that is no effect, an action whose example changes nothing, a repeating timer without `timers` or `every`,
- * and a timer whose stop leaves the state as it is.
+ * stop: a key that is no effect, an action whose example changes nothing, an end beside an effect whose answer comes
+ * back, a repeating timer without `timers` or `every`, and a timer whose stop leaves the state as it is.
  *
  * `notes` takes the note that the check left events unchecked, which never keeps a recipe from saving. Without it, the
- * note goes to `advice`.
+ * note goes to `advice`. `elements` takes the problems of the elements that a view returns, besides the problems, so the
+ * caller can give the rules of the elements with them.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], notes?: string[], stored?: unknown } = {}): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], notes?: string[], elements?: string[], stored?: unknown } = {}): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
@@ -124,7 +131,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         continue
       }
       const reading = readCardNode(view.value, 'check')
-      problems.push(...reading.problems.map(problem => `Card "${card.name}": ${problem}`))
+      const elementProblems = reading.problems.map(problem => `Card "${card.name}": ${problem}`)
+      problems.push(...elementProblems)
+      options.elements?.push(...elementProblems)
       // An unknown icon draws nothing, so the card would show an empty square in its head.
       for (const icon of reading.node ? iconsOf(reading.node) : []) {
         if (!await hasTablerIcon(icon))
@@ -190,6 +199,10 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           const sent = 'value' in event ? `with its example ${JSON.stringify(event.value)}` : 'without a value'
           proposalOnly.push(`Card "${card.name}": the action "${event.name}" ${sent} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take it, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
         }
+        const ends = outcome.effects?.end ? outcome.effects : undefined
+        const answered = ends ? ANSWERED_EFFECTS.filter(([key]) => key === 'save' ? ends.save?.name : key === 'wake' ? ends.wake && !('stop' in ends.wake) : ends[key]) : []
+        if (answered.length)
+          proposalOnly.push(`Card "${card.name}": \`on\` returns \`end\` with ${answered.map(([, label]) => label).join(' and ')} on "${event.name}", and an ended card takes no events, so the answer never comes back. Return it without \`end\`, and end the card in the event that brings the answer.`)
         if (outcome.effects?.store)
           stored = outcome.effects.store.value
         if (!action && phase === 'move')

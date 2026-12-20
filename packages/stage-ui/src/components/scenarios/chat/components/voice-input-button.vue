@@ -200,12 +200,13 @@ watch(() => !!pendingMessage.value, value => emit('pendingChange', value), { imm
  * Sends the waiting voice message with the composer text in one user message.
  * `none` means that no voice message waits, so the host sends its composer as usual.
  * The host clears its text only on `sent`. On `failed` the text and the recording stay for a retry.
+ * `recipeId` is the recipe that the owner picked in the `/` menu for the code word of the text.
  */
-async function sendPending(text: string): Promise<'none' | VoiceComposerSend> {
+async function sendPending(text: string, recipeId?: string): Promise<'none' | VoiceComposerSend> {
   const message = pendingMessage.value
   if (!message)
     return 'none'
-  return voice.send(message.id, text)
+  return voice.send(message.id, text, recipeId)
 }
 
 defineExpose({ sendPending })

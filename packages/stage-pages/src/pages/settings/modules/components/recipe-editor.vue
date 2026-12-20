@@ -3,10 +3,11 @@ import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
 import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { DecisionAction, Recipe, RecipeAddResult, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
+import { bareCommandWordOf, commandWordsOf } from '@proj-airi/core-agent'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
@@ -14,7 +15,7 @@ import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/compo
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
-import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
+import { recipeContentOf, recipeWithName } from '@proj-airi/stage-ui/libs/recipe-content'
 import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
@@ -43,11 +44,11 @@ const props = defineProps<{
    * resolves.
    */
   onChange?: (fields: RecipeChanges, shownModule: string | undefined, grants: readonly RecipeGrant[]) => Promise<RecipeEditResult>
+  /** Adds a new recipe with every field. The form stays with its edits when the result says `name-taken`. */
+  onSave?: (fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) => Promise<RecipeAddResult>
 }>()
 
 const emit = defineEmits<{
-  /** A new recipe gives every field. */
-  (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
   /** The owner approves the version that the form shows, a proposal or a new version. */
@@ -114,11 +115,13 @@ function rowsFrom(decision: NonNullable<Recipe['decision']>): AnswerRow[] {
 /** The form of a stored recipe, or of a new one. It is also the baseline that tells whether the form changed. */
 function formOf(recipe: Recipe | undefined): RecipeForm {
   const decision = recipe?.decision
+  const words = commandWordsOf(recipe?.keywords ?? [])
   return {
     name: recipe?.name ?? '',
     description: recipe?.description ?? '',
     instructions: recipe?.instructions ?? '',
-    keywords: recipe?.keywords.length ? [...recipe.keywords] : [''],
+    // The field shows `/` outside the box, so each row holds the code word in its standard form without the slash.
+    keywords: words.length ? words.map(bareCommandWordOf) : [''],
     background: recipe?.background ?? false,
     module: recipe?.module ?? '',
     cards: (recipe?.cards ?? []).map(card => ({ name: card.name, exampleData: JSON.stringify(card.example.data, null, 2), exampleText: card.example.text })),
@@ -322,7 +325,8 @@ function setQuestionType(type: RecipeForm['questionType']) {
   form.answers = [emptyRow(), emptyRow()]
 }
 
-const words = computed(() => form.keywords.map(word => word.trim()).filter(Boolean))
+/** The code words in their standard form, as the recipe stores them. */
+const words = computed(() => commandWordsOf(form.keywords))
 
 const questionTypeOptions = computed(() => (['noul', 'choice'] as const).map(type => ({ label: t(`${KEY}.decision.type.${type}`), value: type })))
 const actionOptions = computed(() => [
@@ -381,15 +385,20 @@ function nameTaken(index: number) {
   return Boolean(name) && form.cards.some((other, otherIndex) => otherIndex !== index && other.name.trim() === name)
 }
 
+/**
+ * Whether another recipe has the name of the form. No two recipes share a name. A change that waits takes the name for
+ * the recipe that it changes.
+ */
+const recipeNameTaken = computed(() => Boolean(recipeWithName(form.name, recipesStore.recipes, props.recipe?.replaces ?? props.recipe?.id)))
+
 const canSave = computed(() => {
-  if (!form.name.trim())
+  if (!form.name.trim() || recipeNameTaken.value)
     return false
   // Both styles of recipe can bring code and cards, so the cards of both must read.
   if (!form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData)))
     return false
-  // A decision runs only after one of its keywords matches, so it needs keywords.
   if (props.type === 'decision') {
-    return Boolean(form.question.trim()) && words.value.length > 0
+    return Boolean(form.question.trim())
       && form.answers.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
   return Boolean(form.instructions.trim())
@@ -468,8 +477,14 @@ async function save() {
   if (!canSave.value || saving.value)
     return
   if (!props.recipe) {
+    saving.value = true
+    const result = await props.onSave?.({ ...contentOf(), ...lanesOf() }).finally(() => {
+      saving.value = false
+    })
+    // Another recipe took the name after the form checked it. The store read it, so the form shows the conflict.
+    if (result === 'name-taken')
+      return
     added = true
-    emit('save', { ...contentOf(), ...lanesOf() })
     drafts.delete(draftKey)
     return
   }
@@ -545,9 +560,12 @@ function discard() {
     <div :class="['grid items-start', 'gap-x-8 gap-y-4', 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]', hasCode ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]']">
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
         <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />
+        <p v-if="recipeNameTaken" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.add.name_taken`) }}
+        </p>
         <FieldInput v-model="form.description" :label="t(`${KEY}.add.description`)" />
         <template v-if="type === 'instructions'">
-          <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
+          <FieldValues v-model="form.keywords" value-prefix="/" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
               <span :class="['text-wrap']">{{ t(`${KEY}.add.keywords.description`) }}</span>
             </template>
@@ -586,7 +604,7 @@ function discard() {
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
         <FieldCheckbox v-if="type === 'instructions'" v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
         <template v-else>
-          <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
+          <FieldValues v-model="form.keywords" value-prefix="/" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
               <span :class="['text-wrap']">{{ t(`${KEY}.decision.keywords`) }}</span>
             </template>

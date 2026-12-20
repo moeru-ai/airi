@@ -8,7 +8,7 @@ import type { SparkNotifyPerformanceResult, SparkNotifyReactionOptions } from '.
 import { errorMessageFrom } from '@moeru/std'
 import { encodeBase64 } from '@moeru/std/base64'
 import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
-import { useBroadcastChannel } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { Mutex } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -94,7 +94,7 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
     resolve: (result: { reaction: string, performance?: SparkNotifyPerformanceResult }) => Promise<void> | void
     timeout?: ReturnType<typeof setTimeout>
   }>()
-  const { post: postSparkNotifyBridgeMessage, data: incomingSparkNotifyBridgeMessage } = useBroadcastChannel<SparkNotifyBridgeMessage, SparkNotifyBridgeMessage>({ name: SPARK_NOTIFY_BRIDGE_CHANNEL_NAME })
+  const { post: postSparkNotifyBridgeMessage, data: incomingSparkNotifyBridgeMessage } = useCrossWindowChannel<SparkNotifyBridgeMessage>(SPARK_NOTIFY_BRIDGE_CHANNEL_NAME)
 
   const disposeHookFns = ref<Array<() => void>>([])
   // Remote stream data belongs to this renderer only. Keeping its visibility

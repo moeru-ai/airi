@@ -4,8 +4,8 @@ import type { SyncKind } from '../libs/account-sync/engine'
 import type { AccountFilesChange } from '../libs/account-sync/file-changes'
 
 import { errorMessageFrom } from '@moeru/std'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { mmdMotionFiles, provideMMDMotionFileSync, useMMD } from '@proj-airi/stage-ui-mmd/stores/mmd'
-import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, watch } from 'vue'
 
@@ -108,7 +108,7 @@ export const useAccountFilesStore = defineStore('account-files', () => {
   onScopeDispose(() => provideMMDMotionFileSync(undefined))
 
   // The stage loads a motion again when its file arrives, for example after its list arrived with the settings.
-  const { data: filesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
+  const { data: filesChange } = useCrossWindowChannel<AccountFilesChange>(ACCOUNT_FILES_CHANNEL)
   watch(filesChange, (change) => {
     if (change?.kind === 'mmd-motion')
       useMMD().motionFilesChanged()

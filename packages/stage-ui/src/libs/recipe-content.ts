@@ -1,4 +1,4 @@
-import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipeDecision, RecipePermission } from '@proj-airi/core-agent'
 
 import { isEqual } from 'es-toolkit'
 
@@ -68,4 +68,77 @@ export function capabilityOf(recipe: Recipe, kind: RecipePermission['kind'], rec
   const replaced = !recipe.approved && recipe.replaces ? recipes.find(entry => entry.id === recipe.replaces && entry.approved) : undefined
   const granted = [recipe, replaced].some(holder => holder?.permissions?.some(entry => entry.kind === kind && entry.purpose === declared.purpose && entry.allowed))
   return granted ? 'allowed' : 'ask'
+}
+
+/**
+ * The ids of the recipes that the answers of a decision lead to. Only the owner adds such a target, in Settings, so a
+ * change of the model keeps to the targets that the recipe and its waiting change hold.
+ */
+export function decisionTargetsOf(decision: RecipeDecision | undefined): Set<string> {
+  return new Set(Object.values(decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))
+}
+
+/** A name as two recipes cannot share it: without outer spaces and letter case, as a tool call finds a recipe by name. */
+export function recipeNameKeyOf(name: string) {
+  return name.trim().toLowerCase()
+}
+
+/**
+ * The other recipe of `recipes` that has the name `name`, if one has it. No two recipes share a name, so the owner and
+ * the model tell them apart by it. A change that waits on a recipe (`replaces`) carries the name of that recipe, so only
+ * recipes count. `self` is the id of the recipe that takes the name.
+ */
+export function recipeWithName<T extends Pick<Recipe, 'id' | 'name' | 'replaces'>>(name: string, recipes: readonly T[], self?: string): T | undefined {
+  const key = recipeNameKeyOf(name)
+  return recipes.find(recipe => !recipe.replaces && recipe.id !== self && recipeNameKeyOf(recipe.name) === key)
+}
+
+/**
+ * The names of the recipes of `recipes`, as `uniqueRecipeName` compares them. A change that waits on a recipe
+ * (`replaces`) carries the name of that recipe, so only recipes count.
+ */
+export function recipeNamesOf(recipes: readonly Pick<Recipe, 'name' | 'replaces'>[]): Set<string> {
+  return new Set(recipes.filter(recipe => !recipe.replaces).map(recipe => recipeNameKeyOf(recipe.name)))
+}
+
+/**
+ * The name `name`, or the first of `name 2`, `name 3`, and so on that is not in `taken` (see `recipeNamesOf`). It names
+ * a recipe that comes in with a name that another recipe has, for example from a recipe file.
+ *
+ * @example
+ * uniqueRecipeName('Water', recipeNamesOf([{ name: 'Water' }, { name: 'water 2' }]))
+ * // => 'Water 3'
+ */
+export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): string {
+  const base = name.trim()
+  let candidate = base
+  for (let count = 2; taken.has(recipeNameKeyOf(candidate)); count++)
+    candidate = `${base} ${count}`
+  return candidate
+}
+
+/**
+ * The new name of each recipe of `recipes` whose name an earlier recipe of the list has, by recipe id. The first recipe
+ * of a name keeps it. Every name of the list stays taken, so a recipe named `Water 2` keeps its name, and a later
+ * `Water` takes `Water 3`.
+ *
+ * @example
+ * sharedRecipeNamesOf([{ id: 'a', name: 'Water' }, { id: 'b', name: 'water' }, { id: 'c', name: 'Water 2' }])
+ * // => Map { 'b' => 'water 3' }
+ */
+export function sharedRecipeNamesOf(recipes: readonly Pick<Recipe, 'id' | 'name' | 'replaces'>[]): Map<string, string> {
+  const taken = recipeNamesOf(recipes)
+  const kept = new Set<string>()
+  const renames = new Map<string, string>()
+  for (const recipe of recipes) {
+    const key = recipeNameKeyOf(recipe.name)
+    if (!kept.has(key)) {
+      kept.add(key)
+      continue
+    }
+    const name = uniqueRecipeName(recipe.name, taken)
+    taken.add(recipeNameKeyOf(name))
+    renames.set(recipe.id, name)
+  }
+  return renames
 }

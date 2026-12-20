@@ -86,16 +86,16 @@ describe('chat orchestrator host options', () => {
     expect(harness.prompt()).toContain('main question')
   })
 
-  // Like a slash command, an invoked skill joins the owner's message and stays there for later requests.
-  it('stores invoked skills with the user message and keeps their steps in later prompts', async () => {
+  // A recipe that the owner starts with `/` joins the owner's message and stays there for later requests.
+  it('stores invoked recipes with the user message and keeps their steps in later prompts', async () => {
     const harness = createHarness()
 
-    await harness.runtime.ingest('/focus plan my day', { model: 'test', chatProvider: provider, skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
+    await harness.runtime.ingest('/focus plan my day', { model: 'test', chatProvider: provider, invoked: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
     await harness.runtime.ingest('and then?', { model: 'test', chatProvider: provider })
 
-    expect(harness.messages['session-1']?.[0]).toMatchObject({ role: 'user', content: '/focus plan my day', skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
+    expect(harness.messages['session-1']?.[0]).toMatchObject({ role: 'user', content: '/focus plan my day', invoked: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
     expect(harness.prompt(0)).toContain('Give one next step.')
-    expect(harness.prompt(1)).toContain('[The owner used the skill \\"Focus\\".')
+    expect(harness.prompt(1)).toContain('[The owner used the recipe \\"Focus\\".')
   })
 
   it('stores no reply for an empty answer, but keeps a notice reply that only called a tool', async () => {

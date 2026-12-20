@@ -312,6 +312,7 @@ chat:
   judgment:
     running: '正在判断 {name}'
     judged: '判断 {name}'
+    reread: '重新出题 {name}'
     invalid: '判断没成功 {name}'
   judgment-tool-call:
     answer: 答案
@@ -322,6 +323,7 @@ chat:
     recipe-steps: '用配方 {name}'
     recipe-decision: '接着判断 {name}'
     recipe-background: '交给配方 {name}'
+    reread: 角色没读过这一版题目，已把题目重新给它。
   recipe:
     using: '正在用配方 {name}'
     loaded: '用了配方 {name}'
@@ -338,7 +340,9 @@ chat:
     disabled: 这个配方已经关闭。
     unknown: 没有叫这个名字的配方。
     refused: 配方没能开始。
-  invoked-skill:
+  command-menu:
+    label: 配方
+  invoked-recipe:
     steps: '用了配方 {name}'
     background: '已交给配方 {name}'
     decision: '用了配方 {name}'

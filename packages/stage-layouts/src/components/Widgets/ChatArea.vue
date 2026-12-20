@@ -2,7 +2,7 @@
 import type { ChatComposerController, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
 
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -43,6 +43,7 @@ const { attachments, removeAttachment, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
@@ -79,12 +80,16 @@ const composerActionButtonClass = [
 ]
 
 async function handleSend() {
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
+    return
+
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceRecording.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceButton.value?.sendPending(messageInput.value)
+  const voice = await voiceButton.value?.sendPending(messageInput.value, props.composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -218,22 +223,26 @@ watch(replyTarget, async (target) => {
       <div ref="voiceAttachment" :class="['px-2 pt-2 empty:hidden']" />
 
       <input ref="imageInput" type="file" :accept="imageAccept" multiple :class="['hidden']" @change="selectFiles">
-      <BasicTextarea
-        v-model="messageInput"
-        :submit-on-enter="false"
-        :placeholder="t('stage.message')"
-        :class="[
-          'max-h-[300px] min-h-[82px] w-full px-3 pb-12 pt-2.5 font-medium outline-none',
-          'bg-transparent text-primary-600 dark:text-primary-100',
-          'placeholder:text-primary-500 dark:placeholder:text-primary-200',
-          'transition-all duration-250 ease-in-out placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out',
-          themeColorsHueDynamic && 'transition-colors-none placeholder:transition-colors-none',
-        ]"
-        @keydown="handleMessageInputKeydown"
-        @paste-file="addFiles"
-        @compositionstart="isComposing = true"
-        @compositionend="isComposing = false"
-      />
+      <!-- The open `/` menu takes its keys first, so Enter picks a row instead of sending. -->
+      <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="props.composer">
+        <BasicTextarea
+          v-bind="attrs"
+          v-model="messageInput"
+          :submit-on-enter="false"
+          :placeholder="t('stage.message')"
+          :class="[
+            'max-h-[300px] min-h-[82px] w-full px-3 pb-12 pt-2.5 font-medium outline-none',
+            'bg-transparent text-primary-600 dark:text-primary-100',
+            'placeholder:text-primary-500 dark:placeholder:text-primary-200',
+            'transition-all duration-250 ease-in-out placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out',
+            themeColorsHueDynamic && 'transition-colors-none placeholder:transition-colors-none',
+          ]"
+          @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageInputKeydown(event)"
+          @paste-file="addFiles"
+          @compositionstart="isComposing = true"
+          @compositionend="isComposing = false"
+        />
+      </ChatCommandMenu>
 
       <!-- The toolbar inside the composer, like the desktop app: add menu, recording status, microphone, and send. -->
       <div :class="['absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1.5']">

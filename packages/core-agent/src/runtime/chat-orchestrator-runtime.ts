@@ -4,8 +4,9 @@ import type { AgentContextPort } from '../contracts/context-port'
 import type { AgentLLMPort } from '../contracts/llm-port'
 import type { AgentForegroundStreamPort } from '../contracts/stream-port'
 import type { AssistantTurn, Conversation, Turn } from '../messages/types'
-import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, CommonContentPart, ContextMessage, Message, StreamingAssistantMessage, ToolMessage } from '../types/chat'
+import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedRecipe, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, CommonContentPart, ContextMessage, Message, StreamingAssistantMessage, ToolMessage } from '../types/chat'
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
+import type { RecipeDecision } from './recipe'
 
 import { createQueue } from '@proj-airi/stream-kit'
 
@@ -14,6 +15,7 @@ import { formatTimePrefix } from '../messages/datetime-prefix'
 import { renderConversationPreview } from '../messages/preview'
 import { createChatHooks } from './agent-hooks'
 import { useLlmmarkerParser } from './llm-marker-parser'
+import { invocationsOf } from './recipe'
 import { categorizeResponse, createStreamingCategorizer } from './response-categoriser'
 
 const REASONING_UI_FLUSH_CHUNK_SIZE = 24
@@ -197,8 +199,23 @@ export interface ChatOrchestratorSendOptions {
   background?: boolean
   /** The send answers an external scene, for example a Discord channel. Its reply returns as text and never speaks on the host. */
   scene?: boolean
-  /** Skills that the owner invoked with this message. They are stored with it. */
-  skills?: readonly ChatInvokedSkill[]
+  /** The recipes that the owner invoked with this message. They are stored with it. */
+  invoked?: readonly ChatInvokedRecipe[]
+  /** The recipe that the code word of this message named, stored with it (see `commandRecipeId` of a stored message). */
+  commandRecipeId?: string
+  /**
+   * The decisions of recipes whose questions the result of a tool call shows, by the id of the call. The runtime stores
+   * them with the result (see `decisions` of a stored tool result), so a later send reads which version the model saw.
+   */
+  decisionsShownBy?: (toolCallId: string) => Record<string, RecipeDecision> | undefined
+  /** Receives the conversation of each model request of this send (see `StreamOptions.readRequest`). */
+  readRequest?: StreamOptions['readRequest']
+  /**
+   * Receives the stored messages that the model requests of this send carry, this message included, after the context
+   * window cut them. It runs before the first model request. The host reads from them what the model saw, for example
+   * the decisions that a message invoked.
+   */
+  readHistory?: (history: readonly ChatHistoryItem[]) => void
   /**
    * The text is a notice for the conversation, not owner speech, for example a finished background task.
    * It is stored as a user message marked as a notice, so no request reads it as owner speech.
@@ -702,11 +719,14 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const noticeTurn = notice ? turns.find(turn => turn.type === 'user') : undefined
       if (notice && noticeTurn?.type === 'user')
         noticeTurn.notice = { ...notice }
-      // An invoked skill joins its message as the owner's own instruction, like a slash command.
-      if (message.role === 'user' && message.skills?.length) {
+      // An invocation joins its message as the owner's own instruction. A decision that a message of an earlier version
+      // stored has no recipe id: its text names the judgment tool in the form of that version, and an answer to it cannot
+      // be checked, so the request leaves it out, and the model reads the words of the owner alone.
+      const invoked = message.role === 'user' ? invocationsOf(message).filter(entry => entry.kind !== 'decision' || entry.recipeId) : []
+      if (invoked.length) {
         const userTurn = turns.find(turn => turn.type === 'user')
         if (userTurn?.type === 'user')
-          userTurn.content.push(...message.skills.map(skill => ({ type: 'text' as const, text: `\n\n[The owner used the skill "${skill.name}". Follow its steps in this reply and in later replies while they fit.]\n${skill.instructions}` })))
+          userTurn.content.push(...invoked.map(entry => ({ type: 'text' as const, text: `\n\n[The owner used the recipe "${entry.name}". Follow its steps in this reply and in later replies while they fit.]\n${[entry.instructions, 'reference' in entry ? entry.reference : undefined].filter(Boolean).join('\n\n')}` })))
       }
       return turns
     })
@@ -973,7 +993,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         id: roundId,
         ...(replyToMessageId ? { replyToMessageId } : {}),
         ...(options.toolReferences?.length ? { tools: options.toolReferences } : {}),
-        ...(options.skills?.length ? { skills: options.skills.map(skill => ({ ...skill })) } : {}),
+        ...(options.invoked?.length ? { invoked: options.invoked.map(entry => ({ ...entry })) } : {}),
+        ...(options.commandRecipeId ? { commandRecipeId: options.commandRecipeId } : {}),
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
         ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
@@ -1116,7 +1137,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             }
 
             if (ctx.data.type === 'tool-call-result') {
-              buildingMessage.tool_results.push(ctx.data)
+              const decisions = options.decisionsShownBy?.(ctx.data.id)
+              buildingMessage.tool_results.push(decisions ? { ...ctx.data, decisions } : ctx.data)
               updateStream(sessionId, buildingMessage)
               return
             }
@@ -1142,6 +1164,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             deps.getSystemPrompt ? sessionMessagesForSend.filter(message => message.role !== 'system') : sessionMessagesForSend,
             deps.getContextWindow?.(sessionId),
           )
+      options.readHistory?.(history)
       const context = buildContext(history, scope)
       // The stored notice ends the history. Only this request tells the model that it can stay quiet about it.
       if (options.notice) {
@@ -1221,6 +1244,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(scope ? { contextDispatch: { scope: scope.id, routeTag: scope.routeTag, assertCurrent: scope.assertCurrent, onEffectPossible: scope.onEffectPossible } } : {}),
         providerId: activeProvider,
         onLocalToolStart: options.onLocalToolStart,
+        readRequest: options.readRequest,
         // A resolved prompt replaces the composed system message, so it must carry the same supplement.
         resolveStep: resolveOwnerStep
           ? async () => {

@@ -1,7 +1,7 @@
 import type { ContextUpdate, MetadataEventSource, WebSocketEventInputs } from '@proj-airi/server-shared/types'
 
 import type { AssistantTurn, UserTurn } from '../messages/types'
-import type { DecisionQuestion } from '../runtime/recipe'
+import type { DecisionAction, DecisionQuestion, RecipeDecision } from '../runtime/recipe'
 
 export interface TextContentPart {
   type: 'text'
@@ -245,6 +245,11 @@ export interface ChatAssistantMessage extends AssistantMessage {
     id: string
     isError?: boolean
     result?: string | CommonContentPart[]
+    /**
+     * The decisions of recipes whose questions this result shows, by recipe, with the actions of their answers. Only the
+     * host reads them, to know which version of a question the model saw in a later request. No request carries them.
+     */
+    decisions?: Record<string, RecipeDecision>
   }[]
   /**
    * Exact provider messages that xsAI added for this assistant turn.
@@ -321,8 +326,19 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
   replyToMessageId?: string
   /** Tools selected for this message. The runtime rebuilds executors from these names. */
   tools?: ChatToolReference[]
-  /** Skills that the owner invoked with this message. Their steps stay with it, so later requests keep following them. */
-  skills?: ChatInvokedSkill[]
+  /** The recipes that the owner invoked with this message. They stay with it, so later requests keep following them. */
+  invoked?: ChatInvokedRecipe[]
+  /**
+   * The id of the recipe that the code word of this message named: a pick of the owner, or the recipe that the text
+   * named. It stays when the recipe did not start, for example because the owner turned it off. A retry names this
+   * recipe again, so another recipe with the code word never takes its place. `invoked` holds only what started.
+   */
+  commandRecipeId?: string
+  /**
+   * The recipes that the owner invoked with this message, in the field that messages stored before `invoked` keep.
+   * `invocationsOf` reads both. New messages store `invoked`.
+   */
+  skills?: ChatInvokedRecipe[]
   /**
    * Set on a stored notice: text for the conversation that the owner did not write, for example a finished background task.
    * Requests mark it as a notice, so the model never reads it as owner speech.
@@ -342,14 +358,17 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
 }
 
 /**
- * One skill that the owner invoked with a message. The model reads `instructions`. The chat shows the skill on the message.
- * - `steps`: the skill gave its steps to the conversation.
- * - `background`: the skill runs the message as a task in its own session.
- * - `decision`: the skill asks the model a question, and the answer picks what follows.
+ * One recipe that the owner invoked with a message, with one of its code words. The model reads `instructions`, and the
+ * chat shows the recipe on the message. `recipeId` names the recipe, so a retry of the message starts the same one.
+ * - `steps`: the recipe gave its manual to the conversation. `reference` is what the host read from the code of its cards.
+ * - `background`: the recipe runs the message as a task in its own session.
+ * - `decision`: the recipe asks the model a question, and the answer picks what follows. `actions` are the actions of
+ *   its answers when the message invoked it, so the host takes a later answer only while the recipe keeps both.
  */
-export type ChatInvokedSkill
-  = | { kind: 'steps' | 'background', name: string, instructions: string }
-    | { kind: 'decision', name: string, instructions: string, question: DecisionQuestion }
+export type ChatInvokedRecipe
+  = | { kind: 'steps', recipeId?: string, name: string, instructions: string, reference?: string }
+    | { kind: 'background', recipeId?: string, name: string, instructions: string }
+    | { kind: 'decision', recipeId?: string, name: string, instructions: string, question: DecisionQuestion, actions?: Record<string, DecisionAction> }
 
 export interface ChatStreamEventContext {
   /** Session ownership travels with the event across concurrent turns and renderer transports. */

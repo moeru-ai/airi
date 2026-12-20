@@ -1,11 +1,11 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
-import { usableRecipes } from '@proj-airi/core-agent'
-import { useBroadcastChannel } from '@vueuse/core'
+import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -17,7 +17,7 @@ import { RECIPES_FEED } from '../libs/account-sync/document-feed'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
+export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -38,21 +38,29 @@ export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
   /** The removed recipes and the time of each removal. Only the account sync reads them. */
   let removed = new Map<string, number>()
-  const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
+  const { data: changed, post } = useCrossWindowChannel<string[]>('airi:recipes')
   let pendingLoad: Promise<void> = Promise.resolve()
 
   const recipes = computed(() => records.value.map(record => record.recipe))
   const usable = computed(() => usableRecipes(recipes.value))
   /**
+   * The usable recipes that a conversation can start (see `isStartableRecipe`). The `/` menu, the code words of a
+   * message, and the recipe tool read this list, and the host narrows it for each turn.
+   */
+  const startable = computed(() => usable.value.filter(isStartableRecipe))
+  /**
    * The recipes that an answer of a decision can lead to: each one with steps or a decision. A change that waits is no
    * target, because an approval moves it into its recipe and its id goes.
    */
-  const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && (recipe.instructions.trim() || recipe.decision)))
+  const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && isStartableRecipe(recipe)))
 
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
-      const [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
+      let [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
+      // No two recipes share a name, also when the account sync or a restored backup brought one (see `renameSharedNames`).
+      if (await recipesRepo.renameSharedNames(live, Date.now()))
+        live = await recipesRepo.list()
       // A new array starts the account sync again, so keep the array when nothing changed.
       if (!isEqual(live, records.value))
         records.value = live
@@ -75,10 +83,19 @@ export const useRecipesStore = defineStore('recipes', () => {
     post(ids)
   }
 
-  /** Adds a recipe at the end of the list. */
-  async function insert(recipe: Recipe) {
-    await recipesRepo.add([recipe], Date.now())
+  /**
+   * Adds a recipe at the end of the list. Resolves to the recipe as stored, or `undefined` when another recipe has its
+   * name. See `recipesRepo.add`.
+   */
+  async function insert(recipe: Recipe, options?: { freeNames?: boolean }): Promise<Recipe | undefined> {
+    const result = await recipesRepo.add([recipe], Date.now(), options)
+    // A taken name changes nothing, and the read shows the page the recipe that has it.
+    if (result === 'name-taken') {
+      await load()
+      return undefined
+    }
     await publish([recipe.id])
+    return result[0]
   }
 
   /**
@@ -102,18 +119,17 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /** Adds an owner recipe. The owner wrote it, so it starts approved. */
-  async function add(recipe: Omit<Recipe, 'id' | 'source' | 'approved'>) {
-    await insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true })
+  async function add(recipe: Omit<Recipe, 'id' | 'source' | 'approved'>): Promise<RecipeAddResult> {
+    return await insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true }) ? 'added' : 'name-taken'
   }
 
   /**
    * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
-   * unapproved and disabled until the owner reviews it.
+   * unapproved and disabled until the owner reviews it. A recipe from a file takes the next free name, for example
+   * `Water 2`. A proposal keeps its name, and resolves to `undefined` when another recipe has it.
    */
   async function propose(recipe: RecipeFields, source: 'model' | 'imported') {
-    const proposal: Recipe = { ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }
-    await insert(proposal)
-    return proposal
+    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }, { freeNames: source === 'imported' })
   }
 
   /**
@@ -123,7 +139,10 @@ export const useRecipesStore = defineStore('recipes', () => {
    */
   async function update(id: string, fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined, grants: readonly RecipeGrant[] = []): Promise<RecipeEditResult> {
     const result = await recipesRepo.edit(id, fields, shownModule, grants, Date.now())
-    if (result !== 'gone')
+    // A taken name changes nothing, and the read shows the page the recipe that has it.
+    if (result === 'name-taken')
+      await load()
+    else if (result !== 'gone')
       await publish([id])
     return result
   }
@@ -131,10 +150,14 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Stores a change that the model proposes to a recipe, with only the fields that the change changes. It waits
    * unapproved until the owner decides. See `recipesRepo.proposeChange` for where it goes. Resolves to the record that
-   * took it, or `undefined` when the recipe is gone.
+   * took it, `undefined` when the recipe is gone, or `name-taken` when another recipe has the new name.
    */
-  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<Recipe | undefined> {
+  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<Recipe | undefined | 'name-taken'> {
     const record = await recipesRepo.proposeChange(targetId, fields, `model:${nanoid()}`, Date.now())
+    if (record === 'name-taken') {
+      await load()
+      return record
+    }
     if (!record)
       return undefined
     await publish([record.id])
@@ -157,7 +180,7 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /** The listeners of the decisions of the owner, in this window. Other windows hear them over the channel. */
   const deciders = new Set<(id: string, approved: boolean) => void>()
-  const { data: decided, post: postDecision } = useBroadcastChannel<{ id: string, approved: boolean }, { id: string, approved: boolean }>({ name: 'airi:recipe-decisions' })
+  const { data: decided, post: postDecision } = useCrossWindowChannel<{ id: string, approved: boolean }>('airi:recipe-decisions')
   watch(decided, (decision) => {
     if (decision)
       deciders.forEach(listener => listener(decision.id, decision.approved))
@@ -196,6 +219,18 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** Removes a recipe, with what its cards stored for every account. */
   async function remove(id: string) {
     await recipesRepo.remove([id], Date.now())
+    await useRecipeStorageStore().removeRecipe(id)
+    await publish([id])
+    announce(id, false)
+  }
+
+  /**
+   * Removes a recipe of the model that still waits for approval, when no call of the chat took it. A recipe that the
+   * owner approved meanwhile stays, with what its cards stored. See `recipesRepo.discard`.
+   */
+  async function discard(id: string) {
+    if (!await recipesRepo.discard(id, Date.now()))
+      return
     await useRecipeStorageStore().removeRecipe(id)
     await publish([id])
     announce(id, false)
@@ -267,6 +302,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   return {
     recipes,
     usable,
+    startable,
     decisionTargets,
     ready,
     load,
@@ -280,6 +316,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     update,
     setPermissionAllowed,
     remove,
+    discard,
     resetState,
     accountSyncCollection,
   }

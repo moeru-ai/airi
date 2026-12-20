@@ -338,19 +338,16 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
       await controls.command({ type: 'cancel', requestId: recording.id }).catch(() => {})
   }
 
-  /**
-   * Sends a pending voice message, or sends a failed one again. `text` goes into the same user message.
-   * Returns whether the chat accepted it. A failure is reported through `onError` and keeps the message pending.
-   */
   /** Voice messages whose send runs now. A second send of one of them, for example a double Enter, does nothing. */
   const sending = new Set<string>()
 
-  async function send(id: string, text?: string): Promise<VoiceComposerSend> {
+  /** Sends a pending voice message, or a failed one again. `text` and the recipe of a pick go into the same user message. */
+  async function send(id: string, text?: string, recipeId?: string): Promise<VoiceComposerSend> {
     if (sending.has(id))
       return 'busy'
     sending.add(id)
     try {
-      await controls.messageCommand({ type: 'send', id, ...(text?.trim() ? { text } : {}) })
+      await controls.messageCommand({ type: 'send', id, ...(text?.trim() ? { text, ...(recipeId ? { recipeId } : {}) } : {}) })
       options.onSent?.()
       return 'sent'
     }

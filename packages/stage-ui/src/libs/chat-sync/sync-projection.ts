@@ -76,8 +76,12 @@ export function messageExtraOf(message: AccountSyncableMessage): Record<string, 
     if (assistant.proactive)
       extra.proactive = assistant.proactive
   }
-  else if (message.notice) {
-    extra.notice = message.notice
+  else {
+    if (message.notice)
+      extra.notice = message.notice
+    // The recipe that the code word of the message named, so a retry on another device names the same one.
+    if (message.commandRecipeId)
+      extra.commandRecipeId = message.commandRecipeId
   }
 
   if (Object.keys(extra).length === 0)
@@ -175,8 +179,12 @@ export function remoteMessageToLocal(remote: SyncMessage, attachmentRefs: Readon
     if (extra.proactive && typeof extra.proactive === 'object')
       assistant.proactive = extra.proactive as ChatAssistantMessage['proactive']
   }
-  else if (local.role === 'user' && extra.notice && typeof extra.notice === 'object') {
-    local.notice = extra.notice as typeof local.notice
+  else if (local.role === 'user') {
+    if (extra.notice && typeof extra.notice === 'object')
+      local.notice = extra.notice as typeof local.notice
+    // A retry starts this recipe only while it is on and has the code word of the message (see `commandRecipeOf`).
+    if (typeof extra.commandRecipeId === 'string' && extra.commandRecipeId)
+      local.commandRecipeId = extra.commandRecipeId
   }
   return local
 }

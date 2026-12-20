@@ -6,7 +6,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -99,6 +99,7 @@ const authStore = useAuthStore()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useChatInterruption({
   sessionId: activeSessionId,
   generating: isActiveSessionSending,
@@ -310,13 +311,28 @@ async function handleSubmit() {
   }
 }
 
+/**
+ * The keys of the message field that the `/` menu leaves. An Enter submits as the field does on its own: without Shift,
+ * and `handleSubmit` sends on a desktop only.
+ */
+function handleMessageKeydown(event: KeyboardEvent) {
+  if (event.code === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    void handleSubmit()
+  }
+}
+
 async function handleSend() {
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
+    return
+
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceRecording.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceInput.value?.sendPending(messageInput.value)
+  const voice = await voiceInput.value?.sendPending(messageInput.value, composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -604,31 +620,36 @@ onUnmounted(() => {
           <div :class="['flex items-end']">
             <!-- The recording status and the walkie-talkie bar cover the text here. The microphone stays beside it. -->
             <div ref="voiceSurface" :class="['relative min-w-0 flex flex-1 rounded-[1lh]']">
-              <BasicTextarea
-                v-model="messageInput"
-                autocomplete="off"
-                autocapitalize="off"
-                autocorrect="off"
-                :spellcheck="false"
-                :placeholder="t('stage.message')"
-                :class="[
-                  'font-cute',
-                  'max-h-[10lh] min-h-[calc(1lh+4px+4px)] min-w-0 flex-1 resize-none overflow-y-scroll scrollbar-none',
-                  // The 2px margins center one line of text against the 36px microphone in the bubble.
-                  'my-0.5 border-2 border-solid border-transparent bg-transparent py-0.5 pl-4 pr-1 outline-none',
-                  'text-neutral-500 dark:text-neutral-100',
-                  'transition-colors duration-250 ease-in-out hover:text-neutral-600 dark:hover:text-neutral-200',
-                  'placeholder:text-[14px] placeholder:vertical-middle placeholder:leading-6 placeholder:text-neutral-400',
-                  'placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out placeholder:hover:text-neutral-500 dark:placeholder:text-neutral-500 dark:placeholder:hover:text-neutral-400',
-                  themeColorsHueDynamic ? 'transition-colors-none placeholder:transition-colors-none' : undefined,
-                  voiceCovering && 'invisible',
-                ]"
-                default-height="1lh"
-                @submit="handleSubmit"
-                @paste-file="addFiles"
-                @compositionstart="isComposing = true"
-                @compositionend="isComposing = false"
-              />
+              <!-- The open `/` menu takes its keys first, so one key never picks a row and sends. -->
+              <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="composer">
+                <BasicTextarea
+                  v-bind="attrs"
+                  v-model="messageInput"
+                  :submit-on-enter="false"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  :spellcheck="false"
+                  :placeholder="t('stage.message')"
+                  :class="[
+                    'font-cute',
+                    'max-h-[10lh] min-h-[calc(1lh+4px+4px)] min-w-0 flex-1 resize-none overflow-y-scroll scrollbar-none',
+                    // The 2px margins center one line of text against the 36px microphone in the bubble.
+                    'my-0.5 border-2 border-solid border-transparent bg-transparent py-0.5 pl-4 pr-1 outline-none',
+                    'text-neutral-500 dark:text-neutral-100',
+                    'transition-colors duration-250 ease-in-out hover:text-neutral-600 dark:hover:text-neutral-200',
+                    'placeholder:text-[14px] placeholder:vertical-middle placeholder:leading-6 placeholder:text-neutral-400',
+                    'placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out placeholder:hover:text-neutral-500 dark:placeholder:text-neutral-500 dark:placeholder:hover:text-neutral-400',
+                    themeColorsHueDynamic ? 'transition-colors-none placeholder:transition-colors-none' : undefined,
+                    voiceCovering && 'invisible',
+                  ]"
+                  default-height="1lh"
+                  @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageKeydown(event)"
+                  @paste-file="addFiles"
+                  @compositionstart="isComposing = true"
+                  @compositionend="isComposing = false"
+                />
+              </ChatCommandMenu>
             </div>
             <!-- A call listens already, so the microphone becomes the mute button of the call. -->
             <BasicButton

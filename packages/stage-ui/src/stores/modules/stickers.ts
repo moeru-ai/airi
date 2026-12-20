@@ -1,8 +1,8 @@
 import type { StickerEntry } from '../../types/sticker'
 
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
-import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
@@ -32,7 +32,7 @@ export const useStickersStore = defineStore('stickers', () => {
   const overrides = ref<StickerEntry[]>([])
   const customArtwork = ref<Record<string, string>>({})
   const error = ref(false)
-  const { data, post } = useBroadcastChannel({ name: 'airi:sticker-library' })
+  const { data, post } = useCrossWindowChannel<{ id: string }>('airi:sticker-library')
   let disposed = false
   let pendingLoad = Promise.resolve()
 

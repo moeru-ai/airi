@@ -1365,6 +1365,7 @@ pages:
         new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
         approve_unsaved: Save or discard your edits first, then approve.
         approve_stale: '{name} just changed. Approve it again.'
+        approve_name_taken: Another recipe is also named {name}. Rename this one, then approve.
         save_failed: The recipe did not save. Try again.
         edit_conflict: Another window or a chat just changed these fields. Save replaces those changes.
         remove_confirm: Click again to delete
@@ -1398,11 +1399,12 @@ pages:
         remove: Remove
         add:
           name: Name
+          name_taken: Another recipe has this name.
           description: When to use it
           instructions: What to do
           keywords:
             label: Code words
-            description: Say a code word, and the character uses this recipe.
+            description: Type / and a code word at the start of a message to start this recipe.
           submit: Add
         decision:
           question: Question
@@ -1423,13 +1425,13 @@ pages:
             recipe: Use another recipe next
           hint_text: Note to keep in mind
           target_recipe: Recipe
-          keywords: The character judges only after you say a code word.
-          note: After a code word, the character reads the conversation, picks one answer, and acts on it.
+          keywords: Type / and a code word at the start of a message to start this recipe.
+          note: To judge, the character picks one answer from the messages that it can see, and runs the action of that answer.
           'yes': 'Yes'
           'no': 'No'
         entry:
           title: Recipes
-          description: The character's skills, the cards that they draw, the cues that start them, and the proposals that wait for you.
+          description: The character's recipes, the cards that they draw, the cues that start them, and the proposals that wait for you.
         add_button: Add recipe
         import_button: Import recipe
         export: Export
@@ -1488,10 +1490,10 @@ pages:
         types:
           instructions:
             title: Instructions
-            description: Steps that the character uses when they fit, or when you say a code word.
+            description: A set of steps. The character uses it when it applies. You can also start it with / and a code word at the start of a message.
           decision:
             title: Decision
-            description: After a code word, the character answers a question before it replies. Each answer leads to its own action.
+            description: A question to answer before a reply, with an action for each answer. The character uses it when it applies. You can also start it with / and a code word at the start of a message.
         styles:
           instructions: Instructions
           decision: Decision
@@ -1505,7 +1507,6 @@ pages:
           label: Run in the background
           description: For tasks that take time, such as research. It works in the background and brings the result back.
           tag: Background
-        model_flow: The character decides what each run does
     memory-short-term:
       description: Short-term memory specific settings and management
       title: Short-Term Memory

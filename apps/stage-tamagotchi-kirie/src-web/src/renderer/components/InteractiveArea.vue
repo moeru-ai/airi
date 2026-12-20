@@ -11,7 +11,7 @@ import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -112,6 +112,7 @@ const composer = useChatComposer<ChatImageAttachment>({
   send: submission => sendToChat({
     sessionId: submission.sessionId,
     text: submission.text,
+    recipeId: submission.recipeId,
     replyToMessageId: submission.replyToMessageId,
     attachments: submission.attachments.map(attachment => ({
       type: attachment.type,
@@ -133,6 +134,7 @@ const {
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { t } = useI18n()
 const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
@@ -166,12 +168,16 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 })
 
 async function handleSend() {
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
+    return
+
   // The draft stays in the composer while the setup callout or the archived callout is shown.
   if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceButton.value?.sendPending(messageInput.value)
+  const voice = await voiceButton.value?.sendPending(messageInput.value, composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -305,9 +311,11 @@ async function snapshotDraft(): Promise<ChatDraftHandover | undefined> {
     return undefined
 
   const reply = replyTarget.value
+  const picked = composer.command.value
   return {
     sessionId: activeSessionId.value,
     text: messageInput.value,
+    ...(picked ? { command: { ...picked } } : {}),
     // The history hands out reactive message proxies, which cannot cross IPC.
     replyTarget: reply && { label: reply.label, message: structuredClone(toRaw(reply.message)) },
     attachments: attachments.value.map(attachment => ({
@@ -342,6 +350,8 @@ async function restoreDraft(draft: ChatDraftHandover): Promise<boolean> {
   // The carried content must stay in sight, so a folded composer opens.
   composerFolded.value = false
   messageInput.value = draft.text
+  // The pick names its recipe for the text that it wrote, so it comes with the text.
+  composer.command.value = draft.command
   if (draft.replyTarget)
     selectReply(draft.replyTarget)
   composer.addAttachments(...draft.attachments.map(attachment => ({
@@ -520,23 +530,27 @@ defineExpose({
             :target="replyTarget"
             @cancel="handleCancelReply"
           />
-          <BasicTextarea
-            v-model="messageInput"
-            :submit-on-enter="false"
-            :readonly="voiceActive"
-            :placeholder="t('stage.message')"
-            :class="[
-              'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
-              'max-h-[10lh]',
-              props.floating ? 'min-h-[2lh] py-2' : 'min-h-[1lh] py-1',
-              'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
-              'transition-colors duration-200 ease-out motion-reduce:transition-none',
-            ]"
-            @compositionstart="isComposing = true"
-            @compositionend="isComposing = false"
-            @keydown="handleMessageInputKeydown"
-            @paste-file="handleFilePaste"
-          />
+          <!-- The open `/` menu takes its keys first, so Enter picks a row instead of sending. -->
+          <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="composer">
+            <BasicTextarea
+              v-bind="attrs"
+              v-model="messageInput"
+              :submit-on-enter="false"
+              :readonly="voiceActive"
+              :placeholder="t('stage.message')"
+              :class="[
+                'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
+                'max-h-[10lh]',
+                props.floating ? 'min-h-[2lh] py-2' : 'min-h-[1lh] py-1',
+                'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
+                'transition-colors duration-200 ease-out motion-reduce:transition-none',
+              ]"
+              @compositionstart="isComposing = true"
+              @compositionend="isComposing = false"
+              @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageInputKeydown(event)"
+              @paste-file="handleFilePaste"
+            />
+          </ChatCommandMenu>
         </div>
         <div data-testid="chat-composer-actions" :class="['flex shrink-0 items-center gap-1 pt-1']">
           <GhostButton

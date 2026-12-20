@@ -40,6 +40,11 @@ export interface StreamOptions {
    */
   maxSteps?: number
   /**
+   * Receives the conversation that a model request carries, after the host prepared it, before the request goes out.
+   * It runs for every model request of a send, so the host reads which results of tools the model sees now.
+   */
+  readRequest?: (conversation: Conversation) => void
+  /**
    * Adapts the conversation to the provider request that the runtime resolved.
    *
    * It runs before every provider request, including tool continuations, after `resolveStep`.

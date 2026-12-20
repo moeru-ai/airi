@@ -15,14 +15,13 @@ describe('chat prompt recipe', () => {
     expect(content).not.toContain('eg: $ x^3 $')
     expect(content.endsWith('You are AIRI.')).toBe(true)
   })
-  // A recipe runs in its own session, so its steps join that session's prefix and never the conversation's.
+  // A recipe runs in its own session. Its manual comes with the task message, so the prefix stays the same for each run.
   it('describes a task recipe space', () => {
     const recipe = { id: 'user:look', name: 'Look', description: '', instructions: 'Read the screen slot.', keywords: [], source: 'user' as const, enabled: true, approved: true }
 
     expect(composeRecipeSpacePrompt(recipe)).toContain('Your reply is the recipe\'s result')
-    expect(composeRecipeSpacePrompt(recipe)).toContain('Recipe steps:\nRead the screen slot.')
-    // The steps can leave each run to the model, so they come after the recipe's purpose.
+    expect(composeRecipeSpacePrompt(recipe)).not.toContain('Read the screen slot.')
     expect(composeRecipeSpacePrompt({ ...recipe, description: 'Checks on the owner late at night.' }))
-      .toContain('Purpose: Checks on the owner late at night.\nRecipe steps:\nRead the screen slot.')
+      .toContain('Purpose: Checks on the owner late at night.')
   })
 })

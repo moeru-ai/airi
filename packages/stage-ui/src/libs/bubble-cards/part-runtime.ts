@@ -4,6 +4,7 @@ import type { CardBudget, CardCall, CardHeldKind, CardQuestion, CardSource, Card
 import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
 
 import { millisecondsInMinute } from 'date-fns/constants'
+import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 
 import { sourceOf } from './card-ledger'
@@ -54,10 +55,10 @@ export interface CardPartView {
 
 /**
  * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, the
- * code or the purpose of its recipe changed while it waited for the owner, or the event came for a missed time, which
- * makes no call.
+ * code or the purpose of its recipe changed while it waited for the owner, the event came for a missed time, which
+ * makes no call, or the host does not send a fetch in that shape, for example with the method `PUT`.
  */
-export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed'
+export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed' | 'request'
 
 /** A change of the part: its state and its text, and the change of its timers (see `CardTimersChange`). */
 export interface CardPartChange extends CardTimersChange {
@@ -86,10 +87,11 @@ export interface CardCallStart {
 /**
  * What the host did with a change. `stopped` names the other members of the chains that a stop removed, whose card hears
  * their stop. `works` names the work of each call of the change, in order, and is empty when the work of the event left
- * the ledger first. `problem` says why the change did not apply, for example timers that did not start. Undefined means
- * that the part is gone or that another context runs the cards now.
+ * the ledger first. `timers` says whether a timer of the part was set or removed. `waits` names the uses whose questions
+ * the change wrote for the owner. `problem` says why the change did not apply, for example timers that did not start,
+ * and then the host keeps nothing. Undefined means that the part is gone or that another context runs the cards now.
  */
-export type CardApplied = { stopped: string[], works: string[] } | { problem: string } | undefined
+export type CardApplied = { stopped: string[], works: string[], timers?: boolean, waits?: Array<{ kind: CardHeldKind, name: string }> } | { problem: string } | undefined
 
 /** A use that waits for the owner, as the runtime gives it to its host. The host keeps it with what the question shows. */
 export interface CardHeld {
@@ -111,12 +113,14 @@ type RunStep = CommittedEvent | { handedOver: true } | { problem: string } | { p
 /** An event whose change the host applied, with what runs after the storage step: its calls, refusals, and effects. */
 interface CommittedEvent {
   effects: CardEffects
-  applied: { stopped: string[], works: string[] }
+  applied: Exclude<CardApplied, { problem: string } | undefined>
   change: CardPartChange
   requests: CallRequest[]
   refusals: Array<() => Promise<unknown>>
   update: CardEffects['update']
   text: string
+  /** Whether the event changed what the host keeps of the card: its state, its text, its storage, its timers, or its end. */
+  changed: boolean
   report: string | undefined
   listed: ReturnType<CardScript['explainActions']> | undefined
   missed: boolean
@@ -192,6 +196,11 @@ export interface CardModelEffects {
   report?: string
   /** The effects that need a press of the owner. The event changed nothing, so the owner presses it on the card. */
   press?: Array<'send' | 'open' | 'save'>
+  /**
+   * The uses of the event that wait for the owner, by capability and event, for example a timer that repeats. Each one
+   * runs only after the owner approves it on the card.
+   */
+  waits?: Array<{ kind: CardHeldKind, name: string }>
 }
 
 /**
@@ -454,7 +463,8 @@ export class CardPartRuntime {
       const report = calls && effects.report && await this.take(spend, 'report') ? effects.report : undefined
       // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
       const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: await this.take(spend, 'ask') } : undefined
-      const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: await this.take(spend, 'fetch') } : undefined
+      // A request that the host does not send takes no share, and the card gets its refusal.
+      const fetchCall = !quiet && !missed && !effects.end && effects.fetch ? { request: effects.fetch, taken: !effects.fetch.refused && await this.take(spend, 'fetch') } : undefined
       // What the press still allows goes on to the timer and the calls of the event, and the ledger keeps it for them.
       let handOn: CardBudget | undefined
       if ('id' in spend)
@@ -523,7 +533,7 @@ export class CardPartRuntime {
         if (taken)
           this.addUse(change, requests, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
         else
-          refusals.push(() => this.refuse(request.name, 'limit', fromTimer, false, work))
+          refusals.push(() => this.refuse(request.name, request.refused ? 'request' : 'limit', fromTimer, false, work))
       }
       if (handOn && (change.holds?.length || change.calls?.length))
         change.budget = handOn
@@ -538,8 +548,14 @@ export class CardPartRuntime {
         return { result: { handedOver: true } }
       if ('problem' in applied)
         return { result: { problem: applied.problem } }
+      // A script can return its state as it was, for example from a branch that takes every other event, so an update
+      // alone does not change the card, and a stop of a timer that is not there changes nothing. The model reads this as
+      // whether its event changed what the card keeps.
+      const changed = Boolean(change.ended) || Boolean(applied.timers)
+        || (update !== undefined && (!isEqual(update.state, state) || text !== part.text))
+        || (change.store !== undefined && !isEqual(change.store.value, stored))
       // Every origin keeps the storage, an event of the model included.
-      return { result: { effects, applied, change, requests, refusals, update, text, report, listed, missed, toModel }, store: effects.store }
+      return { result: { effects, applied, change, requests, refusals, update, text, changed, report, listed, missed, toModel }, store: effects.store }
     })
     if ('handedOver' in step)
       return HANDED_OVER
@@ -547,13 +563,13 @@ export class CardPartRuntime {
       return { status: 'problem', problem: step.problem }
     if ('press' in step)
       return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press: step.press } }) }
-    const { effects, applied, change, requests, refusals, update, text, report, listed, missed, toModel } = step
+    const { effects, applied, change, requests, refusals, text, changed, report, listed, missed, toModel } = step
     // A stop that ended a chain also removed its other members, and the card hears their stop after this event.
     for (const name of applied.stopped)
       later.push(this.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true }))
     this.startCalls(change, applied.works, requests)
     if (handedOver())
-      return { status: 'done', changed: Boolean(update) || Boolean(change.ended), text }
+      return { status: 'done', changed, text }
     later.push(...refusals.map(refuse => refuse()))
 
     // The end of an activity is the moment that a card reports most, so the report goes out before the part closes. A
@@ -570,6 +586,9 @@ export class CardPartRuntime {
         model.ask = { prompt: effects.ask.prompt, name: effects.ask.name ?? 'answer' }
       if (effects.report)
         model.report = effects.report
+      // Only a question that the ledger kept waits, so the list comes from the change that the host applied.
+      if (applied.waits?.length)
+        model.waits = applied.waits
     }
 
     // The last press of a card can end it and give a file or a message at once, for example "Finish and export".
@@ -594,7 +613,7 @@ export class CardPartRuntime {
     }
     const done: CardDispatchResult = {
       status: 'done',
-      changed: Boolean(update) || Boolean(change.ended),
+      changed,
       text,
       hand: Object.keys(hand).length ? hand : undefined,
       model: Object.keys(model).length ? model : undefined,
