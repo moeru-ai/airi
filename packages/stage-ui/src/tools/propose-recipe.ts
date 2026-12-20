@@ -471,9 +471,7 @@ function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: st
           params: { meaning, does: actionText(decision.actions[key]) },
         })),
       }
-    : recipe.decides
-      ? { inset: true, details: [{ textKey: 'settings.pages.modules.memory-long-term.recipes.model_flow' }] }
-      : { inset: true, body: recipe.instructions }
+    : { inset: true, body: recipe.instructions }
   return {
     kind: 'recipe',
     subject,
