@@ -115,8 +115,8 @@ interface CreateJudgeRecipeToolOptions {
    * the model read.
    */
   shown: (recipeId: string) => RecipeDecision | undefined
-  /** Records that the result of this call shows the decision of a recipe, which the next model request reads. */
-  show: (recipe: Recipe) => void
+  /** Records that the result of the call `callId` shows the decision of a recipe, which the next model request reads. */
+  show: (recipe: Recipe, callId: string) => void
   /**
    * The usable recipes that an answer can lead to, read when the answer comes, so a recipe that the owner turned off
    * during the reply never starts.
@@ -136,8 +136,8 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
 
   const REPLY_AS_USUAL = { next: 'Reply as usual.', follow: { kind: 'reply' } } as const
 
-  /** The next step of an answer, for the character and for the chat. Only code chooses it. */
-  async function nextStep(action: DecisionAction | undefined): Promise<{ next: string, follow: JudgeFollow }> {
+  /** The next step of an answer of the call `callId`, for the character and for the chat. Only code chooses it. */
+  async function nextStep(action: DecisionAction | undefined, callId: string): Promise<{ next: string, follow: JudgeFollow }> {
     switch (action?.kind) {
       case 'stay-quiet':
         return { next: 'Do not reply to this message. End this turn with no text.', follow: { kind: 'stay-quiet' } }
@@ -148,7 +148,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         if (!target)
           return REPLY_AS_USUAL
         if (target.decision) {
-          options.show(target)
+          options.show(target, callId)
           return { next: `Next, ${judgmentText(target)}`, follow: { kind: 'recipe', name: target.name, mode: 'decision' } }
         }
         if (target.background) {
@@ -175,7 +175,8 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
       ].join('\n'),
       inputSchema: parameters,
       strict: true,
-      execute: async (rawInput) => {
+      execute: async (rawInput, executeOptions) => {
+        const callId = executeOptions?.callId ?? ''
         const parsed = safeParse(judgeParameters, rawInput)
         if (!parsed.success)
           return JSON.stringify({ status: 'invalid', reason: `The input does not match the schema.\n${summarize(parsed.issues)}` } satisfies JudgeResult)
@@ -187,13 +188,13 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         // the owner changed since, goes back to it first, so an old answer never leads to a new action.
         const read = options.shown(recipe.id)
         if (!read || !isEqual(read, recipe.decision)) {
-          options.show(recipe)
+          options.show(recipe, callId)
           return JSON.stringify({ status: 'reread', name: recipe.name, next: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentText(recipe)}` } satisfies JudgeResult)
         }
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')
           return JSON.stringify({ status: 'invalid', reason: judged } satisfies JudgeResult)
-        return JSON.stringify({ status: 'judged', name: recipe.name, answer: judged.option.meaning, ...await nextStep(judged.action) } satisfies JudgeResult)
+        return JSON.stringify({ status: 'judged', name: recipe.name, answer: judged.option.meaning, ...await nextStep(judged.action, callId) } satisfies JudgeResult)
       },
     }),
   ]

@@ -65,8 +65,8 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
 
   /** Whether the draft starts with a code word that several recipes share, and neither its text nor a pick names one. */
   const unresolved = computed(() => exact.value.length > 1
-    && !commandRecipeOf(startable.value, draft.value)
-    && !exact.value.some(recipe => recipe.id === bound.value?.recipeId))
+    && !exact.value.some(recipe => recipe.id === bound.value?.recipeId)
+    && !commandRecipeOf(exact.value, draft.value))
 
   /** The code words of a recipe in their standard form, without the slash. */
   const wordsOf = (recipe: Recipe) => uniq(recipe.keywords.map(bareCommandWordOf).filter(Boolean))
@@ -136,11 +136,12 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     const row = items.value[index]
     if (!row)
       return
-    const name = isShared(row.word) ? row.recipe.name.trim() : undefined
+    const sharing = commandRecipesOf(startable.value, `/${row.word}`)
+    const name = sharing.length > 1 ? row.recipe.name.trim() : undefined
     let rest = typed.value?.rest ?? ''
     // A whole name of a recipe with this code word goes, so the pick writes one name. A word that only starts like a
     // name is text of the owner and stays.
-    const named = leadingNameOf(rest, commandRecipesOf(startable.value, `/${row.word}`).map(recipe => recipe.name))
+    const named = leadingNameOf(rest, sharing.map(recipe => recipe.name))
     if (named)
       rest = named.rest
     draft.value = `/${row.word}${name ? ` ${name}` : ''}${rest || ' '}`

@@ -118,10 +118,10 @@ interface CreateUseRecipeToolOptions {
   /** Loads the manual of a recipe for this run (see `recipeManualOf`). */
   load: (recipe: Recipe) => Promise<RecipeManual>
   /**
-   * Records that the result of this call shows the question of a decision, so the judgment tool takes an answer to it
-   * from the next model request.
+   * Records that the result of the call `callId` shows the question of a decision, so the judgment tool takes an answer
+   * to it from the next model request.
    */
-  show: (recipe: Recipe) => void
+  show: (recipe: Recipe, callId: string) => void
 }
 
 /** Creates the tool that uses a recipe. The call shows in the chat. */
@@ -135,7 +135,7 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
       description: describeRecipesForRun(options.startable(), options.recipes()),
       inputSchema: parameters,
       strict: true,
-      execute: async (rawInput) => {
+      execute: async (rawInput, executeOptions) => {
         const parsed = safeParse(useRecipeParameters, rawInput)
         if (!parsed.success)
           return JSON.stringify({ status: 'unknown', name: '', usable: options.startable().map(entry => entry.name) } satisfies UseRecipeResult)
@@ -143,7 +143,7 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
         if ('status' in resolved)
           return JSON.stringify(resolved)
         if (resolved.decision) {
-          options.show(resolved)
+          options.show(resolved, executeOptions?.callId ?? '')
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: judgmentText(resolved) } satisfies UseRecipeResult)
         }
         if (!resolved.background) {

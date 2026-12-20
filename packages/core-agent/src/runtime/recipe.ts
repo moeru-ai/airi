@@ -333,16 +333,21 @@ export function leadingNameOf(text: string, names: readonly string[]): { name: s
 }
 
 /**
- * The recipe that a message of the owner starts with its code word: the only recipe with that code word, or, when
- * recipes share it, the one whose name follows it (see `leadingNameOf`), for example `/gomoku Gomoku Pro, go`. Without
- * a name that one recipe has, a shared code word starts none, so list order never picks for the owner.
+ * The recipe that a message of the owner starts with its code word, from one pass over `recipes`:
+ * - With `recipeId`, which a pick of the owner gives, the recipe with that id while the code word is one of its own.
+ *   Otherwise none, so no other recipe takes its place.
+ * - Without it, the only recipe with that code word, or, when recipes share it, the one whose name follows it (see
+ *   `leadingNameOf`), for example `/gomoku Gomoku Pro, go`. Without a name that one recipe has, a shared code word
+ *   starts none, so list order never picks for the owner.
  *
  * @example
- * commandRecipeOf([{ name: 'Gomoku', keywords: ['gomoku'] }, { name: 'Gomoku Pro', keywords: ['gomoku'] }], '/gomoku Gomoku Pro, go')
- * // => { name: 'Gomoku Pro', keywords: ['gomoku'] }
+ * commandRecipeOf([{ id: 'a', name: 'Gomoku', keywords: ['gomoku'] }, { id: 'b', name: 'Gomoku Pro', keywords: ['gomoku'] }], '/gomoku Gomoku Pro, go')
+ * // => { id: 'b', name: 'Gomoku Pro', keywords: ['gomoku'] }
  */
-export function commandRecipeOf<T extends Pick<Recipe, 'name' | 'keywords'>>(recipes: readonly T[], text: string): T | undefined {
+export function commandRecipeOf<T extends Pick<Recipe, 'id' | 'name' | 'keywords'>>(recipes: readonly T[], text: string, recipeId?: string): T | undefined {
   const matched = commandRecipesOf(recipes, text)
+  if (recipeId !== undefined)
+    return matched.find(recipe => recipe.id === recipeId)
   if (matched.length <= 1)
     return matched[0]
   const name = leadingNameOf(commandOf(text.trimStart())?.rest ?? '', matched.map(recipe => recipe.name))?.name

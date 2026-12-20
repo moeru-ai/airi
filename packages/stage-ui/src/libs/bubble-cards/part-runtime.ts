@@ -196,6 +196,11 @@ export interface CardModelEffects {
   report?: string
   /** The effects that need a press of the owner. The event changed nothing, so the owner presses it on the card. */
   press?: Array<'send' | 'open' | 'save'>
+  /**
+   * The uses of the event that wait for the owner, by capability and event, for example a timer that repeats. Each one
+   * runs only after the owner approves it on the card.
+   */
+  waits?: Array<{ kind: CardHeldKind, name: string }>
 }
 
 /**
@@ -581,6 +586,8 @@ export class CardPartRuntime {
         model.ask = { prompt: effects.ask.prompt, name: effects.ask.name ?? 'answer' }
       if (effects.report)
         model.report = effects.report
+      if (change.holds?.length)
+        model.waits = change.holds.map(held => ({ kind: held.use.kind, name: held.event }))
     }
 
     // The last press of a card can end it and give a file or a message at once, for example "Finish and export".

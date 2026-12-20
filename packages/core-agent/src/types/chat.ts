@@ -1,7 +1,7 @@
 import type { ContextUpdate, MetadataEventSource, WebSocketEventInputs } from '@proj-airi/server-shared/types'
 
 import type { AssistantTurn, UserTurn } from '../messages/types'
-import type { DecisionAction, DecisionQuestion } from '../runtime/recipe'
+import type { DecisionAction, DecisionQuestion, RecipeDecision } from '../runtime/recipe'
 
 export interface TextContentPart {
   type: 'text'
@@ -245,6 +245,11 @@ export interface ChatAssistantMessage extends AssistantMessage {
     id: string
     isError?: boolean
     result?: string | CommonContentPart[]
+    /**
+     * The decisions of recipes whose questions this result shows, by recipe, with the actions of their answers. Only the
+     * host reads them, to know which version of a question the model saw in a later request. No request carries them.
+     */
+    decisions?: Record<string, RecipeDecision>
   }[]
   /**
    * Exact provider messages that xsAI added for this assistant turn.

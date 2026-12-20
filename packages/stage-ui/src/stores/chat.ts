@@ -14,7 +14,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, commandRecipesOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -271,8 +271,10 @@ function decisionCopy(decision: RecipeDecision): RecipeDecision {
 }
 
 /**
- * The decisions whose questions a send carries to the model, by recipe, as plain copies. Each message of `history` that
- * invoked a decision stores its question and its actions, and a later message replaces the version of an earlier one.
+ * The decisions whose questions a send carries to the model, by recipe, as plain copies. A message of the owner that
+ * invoked a decision with a code word stores its question and its actions, and so does the result of a tool call that
+ * showed one (see `decisions` of a stored tool result). They count in the order of `history`, so a later version of a
+ * recipe replaces an earlier one, whichever way it came.
  *
  * `history` is what the requests of the send carry, after a retry or the context window cut it, so a question that the
  * cut removes leaves the record, and a restart or a copy of the history keeps the record with the messages. A message
@@ -281,11 +283,17 @@ function decisionCopy(decision: RecipeDecision): RecipeDecision {
 function decisionsRead(history: readonly ChatHistoryItem[]) {
   const read = new Map<string, RecipeDecision>()
   for (const message of history) {
-    if (message.role !== 'user')
-      continue
-    for (const invocation of invocationsOf(message)) {
-      if (invocation.kind === 'decision' && invocation.recipeId && invocation.actions)
-        read.set(invocation.recipeId, decisionCopy({ question: invocation.question, actions: invocation.actions }))
+    if (message.role === 'user') {
+      for (const invocation of invocationsOf(message)) {
+        if (invocation.kind === 'decision' && invocation.recipeId && invocation.actions)
+          read.set(invocation.recipeId, decisionCopy({ question: invocation.question, actions: invocation.actions }))
+      }
+    }
+    else if (message.role === 'assistant') {
+      for (const result of message.tool_results ?? []) {
+        for (const [recipeId, decision] of Object.entries(result.decisions ?? {}))
+          read.set(recipeId, decisionCopy(decision))
+      }
     }
   }
   return read
@@ -731,13 +739,19 @@ export const useChatStore = defineStore('chat', () => {
       starts = new Map()
       sendStarts.set(key, starts)
     }
-    // A start that comes while an earlier one runs waits for it, so two starts of one message never both run.
-    for (const earlier of starts.get(recipe.id) ?? []) {
-      if ((by === 'message' || earlier.by === 'message') && await earlier.started)
+    // Each start joins the list before it waits, so a start that comes while an earlier one waits finds it and waits
+    // for it too. Two starts of one message then never both run, also when the tools call at the same time.
+    const earlier = starts.get(recipe.id) ?? []
+    const outcome = Promise.withResolvers<boolean>()
+    starts.set(recipe.id, [...earlier, { by, started: outcome.promise }])
+    for (const start of earlier) {
+      if ((by === 'message' || start.by === 'message') && await start.started) {
+        outcome.resolve(false)
         return { status: 'running' }
+      }
     }
     const started = startRecipe(recipe, request)
-    starts.set(recipe.id, [...starts.get(recipe.id) ?? [], { by, started: started.then(result => result.status === 'started', () => false) }])
+    void started.then(result => outcome.resolve(result.status === 'started'), () => outcome.resolve(false))
     return started
   }
 
@@ -837,9 +851,8 @@ export const useChatStore = defineStore('chat', () => {
   function commandOfSend(payload: ChatSendPayload, extra: HostSendOptions): { recipeId?: string, recipes: Recipe[] } {
     if (extra.notice || !startsRecipesByCommand(payload.sessionId))
       return { recipes: [] }
-    const recipeId = payload.recipeId ?? commandRecipeOf(recipes.startable, payload.text)?.id
-    const named = recipeId ? commandRecipesOf(recipes.startable, payload.text).find(recipe => recipe.id === recipeId) : undefined
-    return { recipeId, recipes: named ? [named] : [] }
+    const named = commandRecipeOf(recipes.startable, payload.text, payload.recipeId)
+    return { recipeId: payload.recipeId ?? named?.id, recipes: named ? [named] : [] }
   }
 
   /**
@@ -2078,7 +2091,15 @@ export const useChatStore = defineStore('chat', () => {
     // same step as its question goes back to the model, and the tools of one request read one record.
     let shownDecisions = new Map<string, RecipeDecision>()
     const showing = new Map<string, RecipeDecision>()
-    const showDecision = (recipe: Recipe) => recipe.decision && showing.set(recipe.id, decisionCopy(recipe.decision))
+    // The result of each call keeps the versions that it showed, so a later send reads them from the history.
+    const shownByCall = new Map<string, Record<string, RecipeDecision>>()
+    const showDecision = (recipe: Recipe, callId: string) => {
+      if (!recipe.decision)
+        return
+      const decision = decisionCopy(recipe.decision)
+      showing.set(recipe.id, decision)
+      shownByCall.set(callId, { ...shownByCall.get(callId), [recipe.id]: decision })
+    }
 
     signal.throwIfAborted()
 
@@ -2182,6 +2203,7 @@ export const useChatStore = defineStore('chat', () => {
       readHistory: (history) => {
         shownDecisions = decisionsRead(history)
       },
+      decisionsShownBy: callId => shownByCall.get(callId),
       signal,
       model: modelId,
       chatProvider,

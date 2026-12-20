@@ -6,6 +6,7 @@ import type { AgentForegroundStreamPort } from '../contracts/stream-port'
 import type { AssistantTurn, Conversation, Turn } from '../messages/types'
 import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedRecipe, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, CommonContentPart, ContextMessage, Message, StreamingAssistantMessage, ToolMessage } from '../types/chat'
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
+import type { RecipeDecision } from './recipe'
 
 import { createQueue } from '@proj-airi/stream-kit'
 
@@ -202,6 +203,11 @@ export interface ChatOrchestratorSendOptions {
   invoked?: readonly ChatInvokedRecipe[]
   /** The recipe that the code word of this message named, stored with it (see `commandRecipeId` of a stored message). */
   commandRecipeId?: string
+  /**
+   * The decisions of recipes whose questions the result of a tool call shows, by the id of the call. The runtime stores
+   * them with the result (see `decisions` of a stored tool result), so a later send reads which version the model saw.
+   */
+  decisionsShownBy?: (toolCallId: string) => Record<string, RecipeDecision> | undefined
   /**
    * Receives the stored messages that the model requests of this send carry, this message included, after the context
    * window cut them. It runs before the first model request. The host reads from them what the model saw, for example
@@ -1127,7 +1133,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             }
 
             if (ctx.data.type === 'tool-call-result') {
-              buildingMessage.tool_results.push(ctx.data)
+              const decisions = options.decisionsShownBy?.(ctx.data.id)
+              buildingMessage.tool_results.push(decisions ? { ...ctx.data, decisions } : ctx.data)
               updateStream(sessionId, buildingMessage)
               return
             }
