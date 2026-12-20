@@ -1398,6 +1398,7 @@ pages:
         remove: Remove
         add:
           name: Name
+          name_taken: Another recipe has this name.
           description: When to use it
           instructions: What to do
           keywords:

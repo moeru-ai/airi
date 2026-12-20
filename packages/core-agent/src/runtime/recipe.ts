@@ -232,6 +232,26 @@ export function commandWordOf(word: string): string {
 }
 
 /**
+ * The code words of a recipe as the owner types them: each in its standard form (see `commandWordOf`), in the order of
+ * `keywords`, without a word that keeps nothing, and once each. Letter case does not count, as for a match, so the first
+ * form stays. A stored list keeps what an older version or a recipe file wrote, and every reader shows it through this.
+ *
+ * @example
+ * commandWordsOf(['color palette', 'color-palette', '🎨', 'Swatch', 'swatch'])
+ * // => ['/color-palette', '/Swatch']
+ */
+export function commandWordsOf(keywords: readonly string[]): string[] {
+  const seen = new Set<string>()
+  return keywords.map(commandWordOf).filter((word) => {
+    const key = word.toLowerCase()
+    if (!word || seen.has(key))
+      return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
  * A code word in its standard form without the slash, as the owner types it after `/`. The `/` menu, the edit page, and
  * a recipe that the model reads for a change show this form. A word with nothing left gives an empty text.
  *

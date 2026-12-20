@@ -27,6 +27,10 @@ export const recipesRepo = {
   async listRemoved() {
     return new Map<string, number>()
   },
+  /** The tests give each recipe its own name, so no record needs another one. */
+  async renameSharedNames() {
+    return false
+  },
   async clear() {
     records.clear()
   },

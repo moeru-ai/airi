@@ -3,7 +3,7 @@ import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-ag
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
-import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf } from '../../libs/recipe-content'
+import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf, recipeWithName, uniqueRecipeName } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -111,6 +111,27 @@ async function storedRecipes() {
   return (await listRawItems<StoredRecipe>(records, '')).map(([, record]) => record)
 }
 
+/**
+ * The recipes of `stored` that share a name with a recipe that came before them, each with the next free name (see
+ * `uniqueRecipeName`). The first recipe of a name keeps it: the one made first, then the one first in the list. A change
+ * that waits carries the name of its recipe, so it is no recipe here.
+ */
+function sharedNamesOf(stored: readonly StoredRecipe[]) {
+  const live = stored
+    .filter((record): record is RecipeRecord => !('deleted' in record) && !record.recipe.replaces)
+    .sort((left, right) => left.createdAt - right.createdAt || left.order - right.order || left.id.localeCompare(right.id))
+  const names = live.map(record => ({ id: record.id, name: record.recipe.name }))
+  const renames: Array<{ record: RecipeRecord, name: string }> = []
+  live.forEach((record, index) => {
+    const entry = names[index]!
+    if (!recipeWithName(entry.name, names.slice(0, index)))
+      return
+    entry.name = uniqueRecipeName(entry.name, names, record.id)
+    renames.push({ record, name: entry.name })
+  })
+  return renames
+}
+
 /** The recipes on this device, one record for each recipe, keyed by the recipe id. */
 export const recipesRepo = {
   /** The recipes that are not removed, in list order. */
@@ -118,6 +139,20 @@ export const recipesRepo = {
     return (await storedRecipes())
       .filter((record): record is RecipeRecord => !('deleted' in record))
       .sort((left, right) => left.order - right.order)
+  },
+  /**
+   * Gives each recipe a name that no other recipe has, in one write (see `sharedNamesOf`). The pages and the tools keep
+   * names apart, but names also come from the account sync, a conflict copy that keeps the name of its source, a restored
+   * backup, and an app of an earlier version, so the store runs this on each load. Resolves to whether a record changed.
+   */
+  async renameSharedNames(updatedAt: number) {
+    if (!sharedNamesOf(await storedRecipes()).length)
+      return false
+    return write(async () => {
+      const renames = sharedNamesOf(await storedRecipes())
+      await Promise.all(renames.map(({ record, name }) => records.setItemRaw<RecipeRecord>(record.id, plain({ ...record, recipe: { ...record.recipe, name }, updatedAt }))))
+      return renames.length > 0
+    })
   },
   /**
    * The ids of the removed recipes and the time of each removal. The account sync sends a removal only for these

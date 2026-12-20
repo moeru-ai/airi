@@ -7,7 +7,7 @@ import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGran
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
-import { bareCommandWordOf, commandWordOf } from '@proj-airi/core-agent'
+import { bareCommandWordOf, commandWordsOf } from '@proj-airi/core-agent'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
@@ -15,14 +15,14 @@ import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/compo
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
-import { recipeContentOf, recipeLabelOf } from '@proj-airi/stage-ui/libs/recipe-content'
+import { recipeContentOf, recipeWithName } from '@proj-airi/stage-ui/libs/recipe-content'
 import { timerRepeats, useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormatDistance } from 'date-fns'
-import { cloneDeep, isEqual, uniq } from 'es-toolkit'
+import { cloneDeep, isEqual } from 'es-toolkit'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
@@ -115,12 +115,13 @@ function rowsFrom(decision: NonNullable<Recipe['decision']>): AnswerRow[] {
 /** The form of a stored recipe, or of a new one. It is also the baseline that tells whether the form changed. */
 function formOf(recipe: Recipe | undefined): RecipeForm {
   const decision = recipe?.decision
+  const words = commandWordsOf(recipe?.keywords ?? [])
   return {
     name: recipe?.name ?? '',
     description: recipe?.description ?? '',
     instructions: recipe?.instructions ?? '',
     // The field shows `/` outside the box, so each row holds the code word in its standard form without the slash.
-    keywords: recipe?.keywords.length ? recipe.keywords.map(bareCommandWordOf) : [''],
+    keywords: words.length ? words.map(bareCommandWordOf) : [''],
     background: recipe?.background ?? false,
     module: recipe?.module ?? '',
     cards: (recipe?.cards ?? []).map(card => ({ name: card.name, exampleData: JSON.stringify(card.example.data, null, 2), exampleText: card.example.text })),
@@ -325,7 +326,7 @@ function setQuestionType(type: RecipeForm['questionType']) {
 }
 
 /** The code words in their standard form, as the recipe stores them. */
-const words = computed(() => uniq(form.keywords.map(commandWordOf).filter(Boolean)))
+const words = computed(() => commandWordsOf(form.keywords))
 
 const questionTypeOptions = computed(() => (['noul', 'choice'] as const).map(type => ({ label: t(`${KEY}.decision.type.${type}`), value: type })))
 const actionOptions = computed(() => [
@@ -334,7 +335,7 @@ const actionOptions = computed(() => [
   { label: t(`${KEY}.decision.action.hint`), value: 'hint' },
   { label: t(`${KEY}.decision.action.recipe`), value: 'recipe' },
 ])
-const recipeOptions = computed(() => props.targets.filter(target => target.id !== props.recipe?.id).map(target => ({ label: recipeLabelOf(target, props.targets), value: target.id })))
+const recipeOptions = computed(() => props.targets.filter(target => target.id !== props.recipe?.id).map(target => ({ label: target.name, value: target.id })))
 
 function answerLabel(index: number) {
   if (form.questionType === 'noul')
@@ -384,8 +385,14 @@ function nameTaken(index: number) {
   return Boolean(name) && form.cards.some((other, otherIndex) => otherIndex !== index && other.name.trim() === name)
 }
 
+/**
+ * Whether another recipe has the name of the form. No two recipes share a name. A change that waits takes the name for
+ * the recipe that it changes.
+ */
+const recipeNameTaken = computed(() => Boolean(recipeWithName(form.name, recipesStore.recipes, props.recipe?.replaces ?? props.recipe?.id)))
+
 const canSave = computed(() => {
-  if (!form.name.trim())
+  if (!form.name.trim() || recipeNameTaken.value)
     return false
   // Both styles of recipe can bring code and cards, so the cards of both must read.
   if (!form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData)))
@@ -547,6 +554,9 @@ function discard() {
     <div :class="['grid items-start', 'gap-x-8 gap-y-4', 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]', hasCode ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]']">
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
         <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />
+        <p v-if="recipeNameTaken" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.add.name_taken`) }}
+        </p>
         <FieldInput v-model="form.description" :label="t(`${KEY}.add.description`)" />
         <template v-if="type === 'instructions'">
           <FieldValues v-model="form.keywords" value-prefix="/" :required="false" :label="t(`${KEY}.add.keywords.label`)">

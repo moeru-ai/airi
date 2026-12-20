@@ -1319,6 +1319,7 @@ pages:
         remove: 删除
         add:
           name: 名称
+          name_taken: 已有同名配方。
           description: 什么时候用
           instructions: 怎么做
           keywords:

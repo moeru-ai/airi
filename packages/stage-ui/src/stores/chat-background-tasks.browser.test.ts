@@ -392,12 +392,12 @@ it('lets the recipe tool start a background recipe when the code word start fail
 })
 
 // Two recipes can share a name. The guard follows the recipe ID that the code word started.
-it('starts a background recipe that shares its name with the one that the code word started', async () => {
+it('starts a background recipe that the tool names by id beside the one that the code word started', async () => {
   let weatherId = ''
   const call = replyWithRecipeCall(() => weatherId)
   const { chat, sessions, recipes } = await setupChat(call.reply)
   await recipes.add({ name: 'Check', description: 'Checks the weather.', instructions: 'Check the weather.', keywords: [], background: true, enabled: true })
-  await recipes.add({ name: 'Check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['/quick-check'], background: true, enabled: true })
+  await recipes.add({ name: 'Count', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['/quick-check'], background: true, enabled: true })
   const weather = recipes.recipes.find(recipe => recipe.instructions === 'Check the weather.')!
   const count = recipes.recipes.find(recipe => recipe.instructions === 'Count to five.')!
   weatherId = weather.id

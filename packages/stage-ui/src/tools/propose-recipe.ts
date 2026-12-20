@@ -5,16 +5,15 @@ import type { InferOutput } from 'valibot'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { bareCommandWordOf, calledRecipeOf, commandWordOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { bareCommandWordOf, calledRecipeOf, commandWordsOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
-import { uniq } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
 import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
-import { changedKeys, decisionTargetsOf, recipeLabelOf } from '../libs/recipe-content'
+import { changedKeys, decisionTargetsOf, recipeWithName } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
@@ -64,6 +63,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'Give the cards what the use needs: a timer for a time, a reminder, or a routine. A storage for what the owner builds up or sets and expects to find again, such as a log, progress, mistakes to practice again, a layout, or settings. A part that you show again starts with no state, also in the same chat, so all of that lives in the storage. An ask for your turn or your judgment. A report for each end or result. Actions, so the owner can work the card in words.',
   'This rule holds for a text from another app as for a request in words, also when the text itself shows no cards.',
   'When the owner wants something to use in the chat, a recipe card is the way. Never give the owner code to save and run somewhere else.',
+  'A decision recipe has no manual, so each card of it that you work defines `actions`. An answer that sends an event that no action lists names the event and the shape of its value in its hint, which you read after you answer.',
   'Only a card of a recipe takes presses, drags, and pinches in the chat and keeps a state. A reply card shows one snapshot, and an image tool and the artistry widgets only show a picture, so they cannot do this.',
   '',
   'Each card is a card script: `cards.<name>` in `module`, a JavaScript module that runs in QuickJS. The script draws the card itself, with elements of HTML and SVG. The module has this shape:',
@@ -171,7 +171,7 @@ export function composeRecipeProposalPrompt() {
 const answerSchema = strictObject({
   meaning: pipe(string(), minLength(1), maxLength(200), description('What this answer means.')),
   action: pipe(picklist(['reply', 'stay-quiet', 'hint', 'recipe']), description('What happens on this answer: reply as usual, read without replying, add a hint to the reply, or go on to another recipe. Only a recipe that the owner set for this decision can be the target.')),
-  hint: nullable(pipe(string(), maxLength(300), description('The hint text for the hint action. Null otherwise.'))),
+  hint: nullable(pipe(string(), maxLength(300), description('The hint text for the hint action. Null otherwise. For an event of a card that lists no action for it, the hint names the event and the shape of its value.'))),
   recipe: nullable(pipe(string(), maxLength(80), description('For the recipe action: the id of the recipe that the answer leads to. Null otherwise.'))),
 })
 
@@ -222,7 +222,7 @@ function toAction(answer: InferOutput<typeof answerSchema>): DecisionAction | un
  * Returns an error text when a style misses what it needs, so the model can fix its call.
  */
 function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, targets: ReadonlySet<string>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
-  const keywords = uniq(input.keywords?.map(commandWordOf).filter(Boolean) ?? [])
+  const keywords = commandWordsOf(input.keywords ?? [])
   if (input.style === 'decision')
     return decisionRecipeFromInput(input, keywords, targets)
   const instructions = input.instructions?.trim() ?? ''
@@ -360,7 +360,7 @@ function inputOf(recipe: Recipe): ProposalInput {
     style: decision ? 'decision' : 'instructions',
     instructions: decision ? null : recipe.instructions,
     // The tool takes a code word without the slash, so a read gives it back that way.
-    keywords: recipe.keywords.map(bareCommandWordOf),
+    keywords: commandWordsOf(recipe.keywords).map(bareCommandWordOf),
     question: decision?.question.instructions ?? null,
     answerType: decision?.question.type ?? null,
     answers,
@@ -371,24 +371,9 @@ function inputOf(recipe: Recipe): ProposalInput {
   }
 }
 
-/**
- * The recipe that the model names: by its id, or by its name when one recipe has it. A change that waits answers to the
- * id of its recipe. Two recipes can share a name, so a shared name gives the list of the recipes that have it, and the
- * model names one of them by its id.
- */
-function recipeNamed(recipes: readonly Recipe[], key: string): Recipe | Recipe[] | undefined {
-  const listed = recipes.filter(recipe => !recipe.replaces)
-  const recipe = calledRecipeOf(listed, key)
-  if (recipe)
-    return recipe
-  const wanted = key.trim().toLowerCase()
-  const shared = listed.filter(entry => entry.name.trim().toLowerCase() === wanted)
-  return shared.length ? shared : undefined
-}
-
-/** The problem of a name that more than one recipe has. */
-function sharedNameProblem(key: string, shared: readonly Recipe[]) {
-  return `${shared.length} recipes are named "${key.trim()}": ${shared.map(recipe => `${recipe.name} (id ${recipe.id})`).join(', ')}. Name the one that you mean by its id.`
+/** The recipe that the model names, by its id or by its name. A change that waits answers to the id of its recipe. */
+function recipeNamed(recipes: readonly Recipe[], key: string): Recipe | undefined {
+  return calledRecipeOf(recipes.filter(recipe => !recipe.replaces), key)
 }
 
 /** The draft that a change applies to: the change that waits on an approved recipe, or else the recipe. */
@@ -421,7 +406,7 @@ function partsOf(keys: readonly RecipeContentKey[]) {
  */
 function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: string) => string, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean, losesStorage: boolean }): ApprovalRequest {
   // A code word of an older version can lack its `/`, so the card shows each one as the owner types it.
-  const words = uniq(recipe.keywords.map(commandWordOf).filter(Boolean))
+  const words = commandWordsOf(recipe.keywords)
   const meta: ApprovalText[] = [
     { textKey: recipe.decision ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
     ...(words.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: words } } }] : []),
@@ -517,12 +502,7 @@ async function losesStorageOf(before: string | undefined, after: string | undefi
 export async function createProposeRecipeTool(options: CreateProposeRecipeToolOptions): Promise<ExecutableTool[]> {
   const parameters = await toJsonSchema(proposeRecipeParameters) as JSONSchema7
   const listed = options.recipes().filter(recipe => !recipe.replaces).map(recipe => `${recipe.name} (${recipe.id})`)
-  // A target is a recipe that runs, so a change that waits is none, and its name tells no recipe apart.
-  const nameOf = (id: string) => {
-    const targets = options.recipes().filter(recipe => !recipe.replaces)
-    const target = targets.find(recipe => recipe.id === id)
-    return target ? recipeLabelOf(target, targets) : id
-  }
+  const nameOf = (id: string) => options.recipes().find(recipe => recipe.id === id && !recipe.replaces)?.name ?? id
 
   return [
     tool({
@@ -539,8 +519,6 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           return approvalProblems([`Recipe not saved: the input does not match the schema. Every field is required, with null when it does not apply.\n${summarize(parsed.issues)}`])
         const read = options.recipes()
         const target = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
-        if (Array.isArray(target))
-          return approvalProblems([`Recipe not saved: ${sharedNameProblem(parsed.output.recipe!, target)}`])
         if (parsed.output.recipe !== null && !target)
           return approvalProblems([`Recipe not saved: no recipe has the id or the name "${parsed.output.recipe}". The recipes: ${listed.join(', ') || 'none'}.`])
         if (!target && parsed.output.moduleEdits)
@@ -555,6 +533,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const recipe = recipeFromInput(input, new Set([...decisionTargetsOf(target?.decision), ...decisionTargetsOf(draft?.decision)]))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
+        // No two recipes share a name, so the owner and the model tell them apart by it.
+        const holder = recipeWithName(recipe.name, read, target?.id)
+        if (holder)
+          return approvalProblems([`Recipe not saved: the recipe "${holder.name}" (id ${holder.id}) has this name. Give this recipe another name, or change that recipe with recipe set to its id.`])
         const cards = cardsFromInput(input)
         if (typeof cards === 'string')
           return approvalProblems([`Recipe not saved: ${cards}`])
@@ -663,8 +645,6 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const parsed = safeParse(readRecipeParameters, rawInput)
         const read = options.recipes()
         const recipe = parsed.success ? recipeNamed(read, parsed.output.name) : undefined
-        if (Array.isArray(recipe))
-          return JSON.stringify({ status: 'problems', problems: [sharedNameProblem(parsed.success ? parsed.output.name : '', recipe)] })
         if (!recipe)
           return JSON.stringify({ status: 'problems', problems: [`No recipe has the id or the name "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
         const draft = draftOf(read, recipe)

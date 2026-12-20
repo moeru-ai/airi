@@ -78,21 +78,33 @@ export function decisionTargetsOf(decision: RecipeDecision | undefined): Set<str
   return new Set(Object.values(decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))
 }
 
+/** A name as two recipes cannot share it: without outer spaces and letter case, as a tool call finds a recipe by name. */
+function nameKeyOf(name: string) {
+  return name.trim().toLowerCase()
+}
+
 /**
- * How the owner tells a recipe apart where a decision leads to it: on the approval card and in the target menu of the
- * edit page. A name that another recipe of `recipes` has gets the purpose after it, and the id when the purpose is the
- * same too, because the approval writes the target by its id.
+ * The other recipe of `recipes` that has the name `name`, if one has it. No two recipes share a name, so the owner and
+ * the model tell them apart by it. A change that waits on a recipe (`replaces`) carries the name of that recipe, so only
+ * recipes count. `self` is the id of the recipe that takes the name.
+ */
+export function recipeWithName<T extends Pick<Recipe, 'id' | 'name' | 'replaces'>>(name: string, recipes: readonly T[], self?: string): T | undefined {
+  const key = nameKeyOf(name)
+  return recipes.find(recipe => !recipe.replaces && recipe.id !== self && nameKeyOf(recipe.name) === key)
+}
+
+/**
+ * The name `name`, or the first of `name 2`, `name 3`, and so on that no recipe of `recipes` has. It names a recipe that
+ * comes in with a name that another recipe has, for example from a recipe file.
  *
  * @example
- * recipeLabelOf({ id: 'a', name: 'Check', description: 'Checks the weather.' }, [{ id: 'a', name: 'Check', description: 'Checks the weather.' }, { id: 'b', name: 'Check', description: 'Counts to five.' }])
- * // => 'Check · Checks the weather.'
+ * uniqueRecipeName('Water', [{ id: 'a', name: 'Water' }, { id: 'b', name: 'Water 2' }])
+ * // => 'Water 3'
  */
-export function recipeLabelOf(recipe: Pick<Recipe, 'id' | 'name' | 'description'>, recipes: readonly Pick<Recipe, 'id' | 'name' | 'description'>[]): string {
-  const name = recipe.name.trim()
-  const named = recipes.filter(other => other.id !== recipe.id && other.name.trim() === name)
-  if (!named.length)
-    return name
-  const purpose = recipe.description.trim()
-  const label = purpose ? `${name} · ${purpose}` : name
-  return named.some(other => other.description.trim() === purpose) ? `${label} · ${recipe.id}` : label
+export function uniqueRecipeName(name: string, recipes: readonly Pick<Recipe, 'id' | 'name' | 'replaces'>[], self?: string): string {
+  const base = name.trim()
+  let candidate = base
+  for (let count = 2; recipeWithName(candidate, recipes, self); count++)
+    candidate = `${base} ${count}`
+  return candidate
 }

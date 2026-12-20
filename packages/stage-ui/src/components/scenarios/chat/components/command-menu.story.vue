@@ -19,8 +19,8 @@ const recipes = shallowRef<readonly Recipe[]>([
   recipe('user:gomoku', 'Gomoku', 'Play gomoku with the character on a 15 by 15 board.', ['/gomoku', '/play']),
   recipe('user:chess', 'Chess', 'Play chess with the character.', ['/chess', '/play']),
   recipe('user:water', 'Water log', 'Log each glass of water and show the total of today.', ['/water']),
-  recipe('user:board-a', 'Board game', 'Plays on a small board for a quick round.', ['/board']),
-  recipe('user:board-b', 'Board game', 'Plays on a large board and keeps the score of each round.', ['/board']),
+  recipe('user:board-a', 'Quick board', 'Plays on a small board for a quick round.', ['/board']),
+  recipe('user:board-b', 'Board league', 'Plays on a large board and keeps the score of each round.', ['/board']),
 ])
 
 /** The owner types a code word: the code words that match, best first. */
@@ -28,7 +28,7 @@ const typingComposer = { draft: shallowRef('/p'), command: shallowRef<ChatCompos
 const typingDraft = typingComposer.draft
 const { open: typingOpen, items: typingItems, active: typingActive, choose: typingChoose, pick: typingPick, onKeydown: typingKeydown } = useCommandMenu(typingComposer, recipes)
 
-/** Two recipes share a code word and a name, so each row shows its description, and a pick names one. */
+/** Two recipes share a code word, so the menu lists both, and a pick writes the name of one after the code word. */
 const sharedComposer = { draft: shallowRef('/board '), command: shallowRef<ChatComposerCommand>() }
 const sharedDraft = sharedComposer.draft
 const { open: sharedOpen, items: sharedItems, active: sharedActive, choose: sharedChoose, pick: sharedPick, onKeydown: sharedKeydown } = useCommandMenu(sharedComposer, recipes)
@@ -66,8 +66,8 @@ const { open: sharedOpen, items: sharedItems, active: sharedActive, choose: shar
     </Variant>
 
     <Variant
-      id="shared-name"
-      title="Shared code word and name"
+      id="shared-word"
+      title="Shared code word"
     >
       <div :class="['pt-40']">
         <CommandMenuPopover

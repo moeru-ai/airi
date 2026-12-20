@@ -77,22 +77,6 @@ watch(() => props.active, (index) => {
   movedByPointer = false
 }, { flush: 'post' })
 
-/** A row by its code word and the name of its recipe. Two rows with one key look the same. */
-const rowKeyOf = (row: CommandMenuRow) => `${row.word}\u0000${row.recipe.name.trim()}`
-
-/** How many rows share each key, counted once for each list of rows. */
-const keyCounts = computed(() => {
-  const counts = new Map<string, number>()
-  for (const row of props.items)
-    counts.set(rowKeyOf(row), (counts.get(rowKeyOf(row)) ?? 0) + 1)
-  return counts
-})
-
-/** Whether another row has the same code word and the same name, so only the purpose tells the two apart. */
-function hasTwin(row: CommandMenuRow) {
-  return (keyCounts.value.get(rowKeyOf(row)) ?? 0) > 1
-}
-
 function hover(index: number) {
   if (index === props.active)
     return
@@ -160,7 +144,6 @@ defineExpose({
               <span :class="['min-w-0 flex flex-col', 'gap-1']">
                 <span :class="['truncate font-medium']">/{{ row.word }}</span>
                 <span :class="['truncate', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ row.recipe.name }}</span>
-                <span v-if="hasTwin(row)" :class="['truncate', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ row.recipe.description }}</span>
               </span>
             </div>
           </div>

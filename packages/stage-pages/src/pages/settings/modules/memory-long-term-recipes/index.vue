@@ -2,12 +2,12 @@
 import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
-import { commandWordOf } from '@proj-airi/core-agent'
+import { commandWordsOf } from '@proj-airi/core-agent'
 import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
-import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
+import { recipeContentOf, uniqueRecipeName } from '@proj-airi/stage-ui/libs/recipe-content'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
@@ -106,9 +106,12 @@ function metaOf(recipe: Recipe) {
   parts.push(t(`${KEY}.sources.${recipe.source}`))
   if (recipe.background)
     parts.push(t(`${KEY}.background.tag`))
-  if (recipe.keywords.length) {
-    const extra = recipe.keywords.length - KEYWORDS_SHOWN
-    parts.push(t(`${KEY}.keywords_summary`, { words: recipe.keywords.slice(0, KEYWORDS_SHOWN).map(commandWordOf).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
+  // The list counts and shows the code words that the owner can type, so a repeat or an empty word of an older version
+  // shows as nothing.
+  const words = commandWordsOf(recipe.keywords)
+  if (words.length) {
+    const extra = words.length - KEYWORDS_SHOWN
+    parts.push(t(`${KEY}.keywords_summary`, { words: words.slice(0, KEYWORDS_SHOWN).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
   }
   return parts.join(' · ')
 }
@@ -242,8 +245,10 @@ recipeFiles.onChange(async (files) => {
     toast.error(t(`${KEY}.import_invalid`))
     return
   }
-  await recipesStore.propose(recipe, 'imported')
-  toast.success(t(`${KEY}.import_done`, { name: recipe.name }))
+  // No two recipes share a name, so a file whose recipe has the name of another one comes in as `name 2`.
+  const named = { ...recipe, name: uniqueRecipeName(recipe.name, recipesStore.recipes) }
+  await recipesStore.propose(named, 'imported')
+  toast.success(t(`${KEY}.import_done`, { name: named.name }))
 })
 
 function exportRecipe(recipe: Recipe) {
