@@ -11,7 +11,8 @@ import { useCommandMenu } from '../composables/use-command-menu'
  * The `/` menu of a chat composer: the rows of `useCommandMenu` for the draft of `composer`, above the composer field
  * in the slot. Every composer wires it the same way:
  *
- * - The field binds `attrs`, so assistive technology reads it as the combobox of the menu.
+ * - The field binds `attrs`, so assistive technology reads the menu as the list that the field controls, with its
+ *   active row. The field stays a text box: a `textarea` takes no `combobox` role, and its text spans lines.
  * - The field passes each key to `keydown` first. It returns true for a key that the menu took, for example Enter on a
  *   row, so the composer skips its own handling of that key.
  * - The send of the composer calls `holdSend` first. It returns true when the send waits for a pick of the owner, and
@@ -31,9 +32,8 @@ const listId = useId()
 const popover = useTemplateRef<InstanceType<typeof CommandMenuPopover>>('popover')
 
 const attrs = computed(() => ({
-  'role': 'combobox',
   'aria-autocomplete': 'list',
-  'aria-expanded': open.value ? 'true' : 'false',
+  'aria-haspopup': 'listbox',
   'aria-controls': open.value ? listId : undefined,
   'aria-activedescendant': open.value && items.value.length ? `${listId}-${active.value}` : undefined,
 }))
