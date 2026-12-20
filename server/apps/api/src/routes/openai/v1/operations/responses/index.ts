@@ -8,7 +8,7 @@ import type { V1RouteDeps } from '../../types'
 import { useLogger } from '@guiiai/logg'
 import { errorMessageFrom } from '@moeru/std'
 import { ApiError, createBadGatewayError } from '@proj-airi/backend-shared/http'
-import { EventSourceParserStream } from '@xsai/shared-stream'
+import { EventSourceParserStream } from '@xsai/shared'
 import { array, integer, looseObject, minValue, nullable, number, optional, picklist, pipe, regex, safeParse, string, unknown } from 'valibot'
 
 import { extractUsageFromBody } from '../../../../../services/domain/generation-usage'

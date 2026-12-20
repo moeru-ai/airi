@@ -4,6 +4,7 @@ import type { TraceEvent } from '@proj-airi/stage-shared'
 import type { StreamEvent } from './ai/chat-llm/llm'
 
 import { defaultPerfTracer, exportCsv as exportCsvFile } from '@proj-airi/stage-shared'
+import { chat } from '@xsai/text-chat'
 import { defineStore, storeToRefs } from 'pinia'
 import { ref } from 'vue'
 
@@ -330,6 +331,7 @@ export const useMarkdownStressStore = defineStore('markdownStress', () => {
     const mockProvider: GenerationProvider = {
       generation: model => ({
         protocol: 'chat-completions',
+        model: chat({ baseURL: 'mock://markdown-stress/', apiKey: '', model }),
         config: { baseURL: 'mock://markdown-stress/', apiKey: '', model },
       }),
     }

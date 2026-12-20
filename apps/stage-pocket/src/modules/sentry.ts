@@ -14,6 +14,7 @@ export function createSentryAdapter({ isEnabled, beforeSend }: ErrorReportingAda
   init({
     ...sharedSentryOptions,
     dsn: SENTRY_PROJECTS.mobile.dsn,
+    sampleRate: SENTRY_PROJECTS.mobile.sampleRate,
     environment: import.meta.env.MODE,
     beforeSend,
     enableNative: isEnabled(),

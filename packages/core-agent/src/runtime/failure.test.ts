@@ -1,4 +1,4 @@
-import { APICallError } from '@xsai/shared'
+import { HttpError, XSAIError } from '@xsai/shared'
 import { describe, expect, it } from 'vitest'
 
 import { ContextAdmissionError } from '../messages/context-token-usage'
@@ -7,10 +7,11 @@ import { ChatSetupError, classifyFailure, NetworkFailure } from './failure'
 
 describe('classifyFailure', () => {
   it('tags each failure by where it was thrown', () => {
-    const upstream = new APICallError('Remote sent 413 response: {}', { response: new Response('{}', { status: 413 }), responseBody: '{}' })
+    const upstream = new HttpError({ body: '{}', headers: new Headers(), status: 413 })
     expect(classifyFailure(upstream)).toEqual({ origin: 'upstream', status: 413 })
     expect(classifyFailure(new ChatSetupError('No chat provider'))).toEqual({ origin: 'setup' })
     expect(classifyFailure(new NetworkFailure(new TypeError('Failed to fetch')))).toEqual({ origin: 'network' })
+    expect(classifyFailure(new XSAIError('network-error', 'Failed to fetch', { cause: new TypeError('Failed to fetch') }))).toEqual({ origin: 'network' })
     expect(classifyFailure(new DOMException('No response within 75000 ms', 'TimeoutError'))).toEqual({ origin: 'network', timeout: true })
     expect(classifyFailure(new ContextAdmissionError({ inputTokens: 10, outputReserveTokens: 0, contextWindowTokens: 5, source: 'estimated', model: 'model-a', providerId: 'live' }))).toEqual({ origin: 'agent-loop' })
     expect(classifyFailure(new DecisionStepLimitReached({ type: 'assistant', id: 't', status: 'completed', rounds: [] }, 30, 30))).toEqual({ origin: 'agent-loop' })

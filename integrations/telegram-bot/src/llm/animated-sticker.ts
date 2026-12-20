@@ -1,4 +1,3 @@
-import type { GenerateTextOptions } from '@xsai/generate-text'
 import type { Bot } from 'grammy'
 import type { Message, Sticker } from 'grammy/types'
 
@@ -13,8 +12,8 @@ import ffmpegInstaller from '@ffmpeg-installer/ffmpeg'
 import ffmpeg from 'fluent-ffmpeg'
 
 import { useLogg } from '@guiiai/logg'
-import { generateText } from '@xsai/generate-text'
-import { message } from '@xsai/utils-chat'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 
 import { findStickerDescription, recordSticker } from '../models'
 import { div, span, ul } from '../prompts/utils'
@@ -98,12 +97,14 @@ export async function interpretAnimatedSticker(bot: Bot, msg: Message, sticker: 
     const frameDescriptions = []
     for (const frame of frames) {
       try {
-        const req = {
+        const res = await generateText(chat({
           apiKey: env.LLM_VISION_API_KEY!,
           baseURL: env.LLM_VISION_API_BASE_URL!,
           model: env.LLM_VISION_MODEL!,
-          messages: message.messages(
-            message.system(div(
+          ...(env.LLM_OLLAMA_DISABLE_THINK ? { extraBody: { think: false } } : {}),
+        }), {
+          input: [
+            { role: 'system', content: div(
               span(`
                 You are a helpful assistant on visual content description work for blindness disability
                 people, when describing the sticker, describe the details as much as possible, including
@@ -121,23 +122,18 @@ export async function interpretAnimatedSticker(bot: Bot, msg: Message, sticker: 
                 ${msg.from.last_name} on Telegram, which is one of the sticker from ${sticker.set_name}
                 sticker set.
               `),
-            )),
-            message.user([message.imagePart(`data:image/png;base64,${frame.base64}`)]),
-          ),
-        } satisfies GenerateTextOptions
-        if (env.LLM_OLLAMA_DISABLE_THINK) {
-          (req as Record<string, unknown>).think = false
-        }
-
-        const res = await generateText(req)
-        res.text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
-        if (!res.text) {
+            ) },
+            { role: 'user', content: [{ type: 'image', data: `data:image/png;base64,${frame.base64}` }] },
+          ],
+        })
+        const text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
+        if (!text) {
           throw new Error('No response text')
         }
 
         frameDescriptions.push({
           frameNumber: frame.index + 1,
-          description: res.text,
+          description: text,
         })
       }
       catch (err) {
@@ -156,12 +152,16 @@ export async function interpretAnimatedSticker(bot: Bot, msg: Message, sticker: 
     // STAGE 2: Consolidate descriptions with a text-only LLM call
     logger.log('Consolidating frames')
 
-    const req = {
+    const consolidatedResult = await generateText(chat({
       apiKey: env.LLM_API_KEY!, // Using text-only LLM API
       baseURL: env.LLM_API_BASE_URL!,
       model: env.LLM_MODEL!,
-      messages: message.messages(
-        message.system(
+      ...(env.LLM_OLLAMA_DISABLE_THINK ? { extraBody: { think: false } } : {}),
+    }), {
+      input: [
+        {
+          role: 'system',
+          content:
           div(
             ul(
               span(`The representing emoji of the sticker is ${sticker.emoji}, please take the expression and emotion of such emoji into consideration (but emoji may not be accurate)`),
@@ -189,14 +189,9 @@ export async function interpretAnimatedSticker(bot: Bot, msg: Message, sticker: 
               span(`Your task is to synthesize these individual frame descriptions into a cohesive understanding of the complete animated sticker.`),
             ),
           ),
-        ),
-      ),
-    } satisfies GenerateTextOptions
-    if (env.LLM_OLLAMA_DISABLE_THINK) {
-      (req as Record<string, unknown>).think = false
-    }
-
-    const consolidatedResult = await generateText(req)
+        },
+      ],
+    })
 
     // Clean up temp files
     await fs.rm(tempDir, { recursive: true, force: true })

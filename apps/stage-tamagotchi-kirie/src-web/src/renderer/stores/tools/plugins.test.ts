@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/toolset-prompts'
@@ -62,17 +62,17 @@ describe('useTamagotchiPluginToolsStore', async () => {
     const llmToolsStore = useLlmToolsStore()
     const llmToolsetPromptsStore = useLlmToolsetPromptsStore()
     const store = useTamagotchiPluginToolsStore()
-    const toolOptions = {} as Parameters<Tool['execute']>[1]
+    const toolOptions = { callId: 'call-1' } as Parameters<ExecutableTool['execute']>[1]
 
     await store.refresh()
 
     const pluginDefinitions = llmToolsStore.tools.filter(tool => tool.id.startsWith('plugin:'))
-    const playChessTool = llmToolsStore.activeTools.find(tool => tool.function.name === 'play_chess')
+    const playChessTool = llmToolsStore.activeTools.find(tool => tool.name === 'play_chess')
 
     expect(pluginDefinitions).toEqual([
       expect.objectContaining({
         id: 'plugin:plugin-chess:play_chess',
-        function: expect.objectContaining({ name: 'play_chess' }),
+        name: 'play_chess',
       }),
     ])
     expect(JSON.stringify(llmToolsStore.$state)).not.toContain('execute')
@@ -89,13 +89,13 @@ describe('useTamagotchiPluginToolsStore', async () => {
         move: 'e2e4',
       },
     })
-    expect(executionResult).toEqual({
+    expect(executionResult).toEqual(JSON.stringify({
       ownerExtensionId: 'plugin-chess',
       name: 'play_chess',
       input: {
         move: 'e2e4',
       },
-    })
+    }))
 
     store.dispose()
 

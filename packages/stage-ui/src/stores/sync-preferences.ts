@@ -9,11 +9,12 @@ defineDeviceSetting('telemetry', 'feature-flags')
 /**
  * The kinds of data that sync to the signed-in account. Each kind has its own switch.
  *
- * - `characters`: a character and everything it owns, as one whole. That is the character cards, the chats,
- *   and the imported Live2D and VRM model files.
- * - `providers`: the provider configurations, with their API keys. They are account settings, not character data.
+ * - `characters`: a character and everything it owns, as one whole. That is the character cards, the chats, the
+ *   memories, the model settings, the imported Live2D and VRM models, the backgrounds, and the MMD motions.
+ * - `settings`: the settings of the app, the provider connections with their API keys, and the recipes. The account
+ *   stores keys sealed.
  */
-export const syncCategories = ['characters', 'providers'] as const
+export const syncCategories = ['characters', 'settings'] as const
 
 export type SyncCategory = typeof syncCategories[number]
 
@@ -22,6 +23,9 @@ export type SyncCategory = typeof syncCategories[number]
  * The order has no meaning.
  */
 const replacedCharacterKeys = ['chats', 'character-cards', 'display-models'] as const
+
+/** The switch that `settings` replaced. A device that turned it off keeps `settings` off. */
+const replacedProvidersKey = 'providers'
 
 const preferencesSchema = record(string(), boolean())
 function deserializePreferences(raw: unknown): Record<string, boolean> {
@@ -79,11 +83,18 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
     if (choice !== undefined)
       return choice
     // NOTICE:
-    // Before 2026-12, chats, character cards, and models had one switch each. `characters` replaced them.
-    // A device that turned one of them off keeps the whole character sync off, so no data that the user kept back leaves the device.
-    // Source: docs/ai/adr/2026-11-03-device-sync-switches.md, section "One switch for a character".
-    // Removal condition: two stable releases after the release that ships the `characters` switch.
+    // `characters` replaced the switches of chats, cards, and models. One of them off keeps `characters` off.
+    // So no data that the user kept back leaves the device.
+    // Source: docs/ai/adr/2026-11-03-device-sync-switches.md, "One switch for a character".
+    // Removal condition: two stable releases after the `characters` switch ships.
     if (category === 'characters' && replacedCharacterKeys.some(key => preferences.value[key] === false))
+      return false
+    // NOTICE:
+    // `settings` replaced the `providers` switch. A device that turned it off keeps `settings` off.
+    // So no key that the user kept back leaves the device.
+    // Source: docs/ai/adr/2026-12-06-account-sync.md, "Two switches".
+    // Removal condition: two stable releases after the `settings` switch ships.
+    if (category === 'settings' && preferences.value[replacedProvidersKey] === false)
       return false
     return true
   }
@@ -97,6 +108,8 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
       for (const key of replacedCharacterKeys)
         Reflect.deleteProperty(next, key)
     }
+    if (category === 'settings')
+      Reflect.deleteProperty(next, replacedProvidersKey)
     preferences.value = next
   }
 

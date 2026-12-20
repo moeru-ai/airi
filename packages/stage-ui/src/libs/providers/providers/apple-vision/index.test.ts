@@ -66,7 +66,10 @@ describe('apple vision provider', () => {
     vi.stubGlobal('window', { electron: { ipcRenderer: {} }, platform: 'darwin' })
     const provider = getGenerationProvider(await providerAppleVision.createProvider({}))
 
-    expect(provider?.generation('auto')).toEqual({ protocol: 'chat-completions', config: { model: 'system' } })
+    const result = provider?.generation('auto')
+    expect(result?.protocol).toBe('chat-completions')
+    expect(typeof result?.model).toBe('function')
+    expect(result?.config.model).toBe('system')
   })
 
   it('lists the provider only on a Mac that can load the addon', async () => {

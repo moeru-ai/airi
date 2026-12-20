@@ -275,13 +275,13 @@ describe('provider store synchronization boundary', () => {
     expect(reasoningDisabledProvider).not.toBe(baseProvider)
     expect(reasoningEnabledProvider).not.toBe(baseProvider)
     // Use a catalog model that supports both efforts; unknown models omit reasoning fields.
-    expect(reasoningDisabledProvider.generation('gpt-5.1').config).toMatchObject({ reasoning: { effort: 'none' } })
-    expect(reasoningEnabledProvider.generation('gpt-5.1').config).toMatchObject({ reasoning: { effort: 'medium', summary: 'auto' } })
-    expect(reasoningDisabledProvider.generation('any-model').config).not.toHaveProperty('reasoning')
-    expect(reasoningEnabledProvider.generation('any-model').config).not.toHaveProperty('reasoning')
+    expect(reasoningDisabledProvider.generation('gpt-5.1').config).toMatchObject({ reasoningEffort: 'none' })
+    expect(reasoningEnabledProvider.generation('gpt-5.1').config).toMatchObject({ reasoningEffort: 'medium' })
+    expect(reasoningDisabledProvider.generation('any-model').config).not.toHaveProperty('reasoningEffort')
+    expect(reasoningEnabledProvider.generation('any-model').config).not.toHaveProperty('reasoningEffort')
     if (!isGenerationProvider(baseProvider))
       throw new Error('Expected generation provider')
-    expect(baseProvider.generation('gpt-5.1').config).not.toHaveProperty('reasoning')
+    expect(baseProvider.generation('gpt-5.1').config).not.toHaveProperty('reasoningEffort')
   })
 
   // https://github.com/moeru-ai/airi/pull/2471#discussion_r3948440504

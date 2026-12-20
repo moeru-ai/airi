@@ -2,7 +2,7 @@ import { env } from 'node:process'
 
 import pLimit from 'p-limit'
 
-import { embed } from '@xsai/embed'
+import { embed, embeddings } from '@xsai/embed'
 import { eq, isNull } from 'drizzle-orm'
 import { chunk } from 'es-toolkit'
 
@@ -59,10 +59,11 @@ async function main() {
     await limit(async () => {
       const embedPromises = batch.map(async (message) => {
         try {
-          const embeddingRes = await embed({
+          const embeddingRes = await embed(embeddings({
             baseURL: env.EMBEDDING_API_BASE_URL!,
             apiKey: env.EMBEDDING_API_KEY!,
             model: env.EMBEDDING_MODEL!,
+          }), {
             input: message.content,
           })
 

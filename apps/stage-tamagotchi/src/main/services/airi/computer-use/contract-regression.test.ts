@@ -283,7 +283,7 @@ describe('f-Contract-1: Production Host Execution Result Contract Regression', (
     let rendererError: Error | undefined
     const execPromise = executeTool(
       { argv: [...action.argv] },
-      { attribution: action.attribution, actionId: action.id, abortSignal: abortController.signal },
+      { attribution: action.attribution, actionId: action.id, signal: abortController.signal },
     )
 
     await inFlightPromise
@@ -483,7 +483,7 @@ describe('f-Contract-1: Production Host Execution Result Contract Regression', (
     const abortController = new AbortController()
     const action1Promise = executeTool(
       { argv: [...action.argv] },
-      { attribution: action.attribution, actionId: action.id, abortSignal: abortController.signal },
+      { attribution: action.attribution, actionId: action.id, signal: abortController.signal },
     ).catch(err => err as Error)
 
     await action1StartedPromise
@@ -645,7 +645,7 @@ describe('f-Contract-1: Production Host Execution Result Contract Regression', (
     try {
       await executeTool(
         { argv: [...action.argv] },
-        { attribution: action.attribution, actionId: action.id, abortSignal: abortController.signal },
+        { attribution: action.attribution, actionId: action.id, signal: abortController.signal },
       )
     }
     catch (err) {
@@ -758,7 +758,7 @@ describe('f-Contract-1: Production Host Execution Result Contract Regression', (
 
       await executeTool(
         { argv: [...action.argv] },
-        { attribution: action.attribution, actionId: action.id, abortSignal: longLivedController.signal },
+        { attribution: action.attribution, actionId: action.id, signal: longLivedController.signal },
       )
 
       expect(external.execute).toHaveBeenCalledTimes(1)
@@ -921,7 +921,7 @@ describe('f-Contract-1: Production Host Execution Result Contract Regression', (
 
     const action1Promise = executeTool(
       { argv: [...action1.argv] },
-      { attribution: action1.attribution, actionId: action1.id, abortSignal: abortController.signal },
+      { attribution: action1.attribution, actionId: action1.id, signal: abortController.signal },
     ).catch(err => err as Error)
 
     await action1EnteredPromise
@@ -1085,7 +1085,7 @@ describe('f-Contract-1: Production Host Execution Result Contract Regression', (
 
     const action1Promise = executeTool(
       { argv: [...action1.argv] },
-      { attribution: action1.attribution, actionId: action1.id, abortSignal: abortController.signal },
+      { attribution: action1.attribution, actionId: action1.id, signal: abortController.signal },
     ).catch(err => err as Error)
 
     await action1EnteredPromise

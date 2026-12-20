@@ -5,7 +5,7 @@ import { noContent, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
-import { DeleteDisplayModelQuerySchema, DisplayModelIdSchema, parseDisplayModelInput, RenameDisplayModelSchema, ReserveDisplayModelUploadSchema } from '../../services/domain/display-models'
+import { CompleteDisplayModelPreviewSchema, DeleteDisplayModelQuerySchema, DisplayModelIdSchema, parseDisplayModelInput, RenameDisplayModelSchema, ReserveDisplayModelPreviewSchema, ReserveDisplayModelUploadSchema } from '../../services/domain/display-models'
 import { readJsonBody } from '../../services/domain/field-sync'
 
 /** Private display model sync routes, mounted at `/api/v1/display-models`. */
@@ -30,6 +30,23 @@ export function createDisplayModelRoutes(service: DisplayModelService) {
     .post('/:id/download', async (c) => {
       const id = parseDisplayModelInput(DisplayModelIdSchema, c.req.param('id'))
       return ok(c, await service.createDownload(c.get('user')!.id, id))
+    })
+
+    .post('/:id/preview/uploads', async (c) => {
+      const id = parseDisplayModelInput(DisplayModelIdSchema, c.req.param('id'))
+      const input = parseDisplayModelInput(ReserveDisplayModelPreviewSchema, await readJsonBody(c.req))
+      return ok(c, await service.reservePreview(c.get('user')!.id, id, input))
+    })
+
+    .post('/:id/preview/uploads/:uploadId/complete', async (c) => {
+      const id = parseDisplayModelInput(DisplayModelIdSchema, c.req.param('id'))
+      const input = parseDisplayModelInput(CompleteDisplayModelPreviewSchema, await readJsonBody(c.req))
+      return ok(c, await service.completePreview(c.get('user')!.id, id, c.req.param('uploadId'), input))
+    })
+
+    .post('/:id/preview/download', async (c) => {
+      const id = parseDisplayModelInput(DisplayModelIdSchema, c.req.param('id'))
+      return ok(c, await service.createPreviewDownload(c.get('user')!.id, id))
     })
 
     .patch('/:id', async (c) => {

@@ -1,9 +1,9 @@
 import type { Conversation, GenerationRound } from '@proj-airi/core-agent'
-import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import type { McpToolDescriptor } from './mcp'
 
 import { ConversationCompact, conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { describe, expect, it, vi } from 'vitest'
 
 import { resolveLlmTools } from '../stores/ai/chat-llm/tool-resolver'
@@ -74,8 +74,8 @@ describe('catalog history projection', () => {
       activeTools: await createMcpTools({ listTools: async () => descriptors, callTool }, { direct: descriptors, proxy: 'active' }),
       attribution: { sessionId: 'fixture-session', turnId: 'fixture-turn' },
     })
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch = async (request: Request) => {
+      requests.push(JSON.parse(await request.clone().text()))
       const index = requests.length
       const name = index === 1 ? 'builtIn_mcpListTools' : 'terminal_exec'
       const args = JSON.stringify(index === 1
@@ -85,15 +85,13 @@ describe('catalog history projection', () => {
         ? [{ type: 'function_call', call_id: `call-${index}`, name, arguments: args }]
         : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Stopped on uncertainty.' }] }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } }]
         : [{ choices: [{ index: 0, delta: index < 3
             ? { tool_calls: [{ index: 0, id: `call-${index}`, type: 'function', function: { name, arguments: args } }] }
             : { content: 'Stopped on uncertainty.' }, finish_reason: index < 3 ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createOpenAICompatibleProvider({ baseURL: 'https://example.com/v1/', fetch, protocol })
     let completed: Conversation | undefined
     await streamFrom({ model: 'fixture-model', chatProvider, conversation: { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Use the fixture and stop on unknown results.' }] }] }, options: {
       tools,
@@ -159,7 +157,7 @@ describe('catalog history projection', () => {
     unrelated.id = 'run/1'
     unrelated.toolInvocations[0].name = 'another-tool'
     if (unrelated.continuation?.protocol === 'chat-completions') {
-      unrelated.continuation.data.unshift({ role: 'assistant', content: 'Opaque provider narrative.', refusal: 'Native refusal text.' })
+      ;(unrelated.continuation.data as unknown[]).unshift({ role: 'assistant', content: 'Opaque provider narrative.', refusal: 'Native refusal text.' })
     }
     assistant.rounds.push(unrelated)
     conversation.turns.push({ type: 'user', id: 'next', content: [{ type: 'text', text: 'Next.' }] })

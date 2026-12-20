@@ -1,5 +1,6 @@
 import type { Conversation } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
+import type { ExecutableTool } from '@xsai/text'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
@@ -7,6 +8,7 @@ import type { LlmStreamOptions } from './ai/chat-llm/llm'
 import en from '@proj-airi/i18n/locales/en'
 
 import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { chat as createChatModel } from '@xsai/text-chat'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -30,7 +32,7 @@ import { useRecipesStore } from './recipes'
 const pinias: ReturnType<typeof createPinia>[] = []
 
 const provider: GenerationProvider = {
-  generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+  generation: model => ({ protocol: 'chat-completions', model: createChatModel({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
 }
 
 /**
@@ -207,20 +209,28 @@ it.each([
   const names = ['computer_use', 'computer_use_read_image', 'unrelated_tool']
   useLlmToolsStore(pinia).addTools(...names.map(name => ({
     id: `fixture:${name}`,
-    type: 'function' as const,
-    function: { name, description: 'Controlled read-only fixture.', parameters: { type: 'object' as const, properties: {} } },
+    name,
+    description: 'Controlled read-only fixture.',
+    inputSchema: { schema: { type: 'object' as const, properties: {} } },
     requiresExplicitSelection: true,
     execute,
   })))
   const requests: Array<{ tools?: Array<{ function: { name: string } }> }> = []
-  const recordingProvider: GenerationProvider = { generation: model => ({ protocol: 'chat-completions', config: {
-    model,
-    baseURL: 'https://example.com/v1/',
-    fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-      requests.push(JSON.parse(String(init?.body)))
-      return new Response('data: {"choices":[{"index":0,"delta":{"content":"Observed."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+  const recordingProvider: GenerationProvider = { generation: model => ({
+    protocol: 'chat-completions',
+    model: createChatModel({
+      model,
+      baseURL: 'https://example.com/v1/',
+      fetch: async (request: Request) => {
+        requests.push(await request.json() as { tools?: Array<{ function: { name: string } }> })
+        return new Response('data: {"choices":[{"index":0,"delta":{"content":"Observed."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+      },
+    }),
+    config: {
+      model,
+      baseURL: 'https://example.com/v1/',
     },
-  } }) }
+  }) }
   vi.mocked(useLLM(pinia).stream).mockImplementation(async (model, _provider, conversation, options) => {
     const resolveStep = options?.resolveStep
     await stream(model, recordingProvider, conversation, {
@@ -337,8 +347,8 @@ function replyWithRecipeCall(name: () => string) {
     reply: async (prompt: string, options?: LlmStreamOptions) => {
       if (result === undefined && prompt.includes('It runs in the background for this message')) {
         const tools = typeof options?.tools === 'function' ? await options.tools() : options?.tools
-        const useRecipe = tools?.find(tool => tool.function.name === USE_RECIPE_TOOL_NAME)
-        result = String(await useRecipe!.execute({ recipe: name(), task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
+        const useRecipe = tools?.find(tool => tool.name === USE_RECIPE_TOOL_NAME) as ExecutableTool | undefined
+        result = String(await useRecipe!.execute({ recipe: name(), task: 'Tell a story about the sea.' }, { callId: 'call' }))
       }
       return 'done'
     },
@@ -409,8 +419,9 @@ it('runs a recipe with every registered tool', async () => {
   toolsetPrompts.registerToolsetPrompts('mcp-tools', [{ id: 'agent-execution', content: MCP_AGENT_EXECUTION_PROMPT }])
   useLlmToolsStore(pinia).addTools({
     id: 'computer-use',
-    type: 'function',
-    function: { name: 'computer_use', description: 'Controls the desktop.', parameters: { type: 'object', properties: {} } },
+    name: 'computer_use',
+    description: 'Controls the desktop.',
+    inputSchema: { schema: { type: 'object', properties: {} } },
     requiresExplicitSelection: true,
     execute: async () => 'ok',
   })
@@ -453,31 +464,38 @@ it.each([
     observations++
     if (prefix === 'in-flight' && observations === 4)
       await releaseFourthTool.promise
-    return [{ type: 'image_url' as const, image_url: { url: `data:image/png;base64,${'A'.repeat(100000)}` } }, { type: 'text' as const, text: `Observation ${observations}. Read-only receipt.` }]
+    return [{ type: 'image' as const, data: `data:image/png;base64,${'A'.repeat(100000)}` }, { type: 'text' as const, text: `Observation ${observations}. Read-only receipt.` }]
   })
-  useLlmToolsStore(pinia).addTools({ id: 'fixture-read', type: 'function', function: { name: 'fixture_read', parameters: { type: 'object', properties: {} } }, execute: observer })
-  const recordingProvider: GenerationProvider = { generation: model => ({ protocol: 'chat-completions', config: {
-    model,
-    baseURL: 'https://example.com/v1/',
-    fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body))
-      const summary = String(body.messages[0]?.content).startsWith('Summarize earlier observations')
-      requests.push({ summary, body })
-      if (summary) {
-        summaryRequests++
-      }
-      else {
-        foregroundRequests++
-        if (mode === 'background' && foregroundRequests === 6)
-          await releaseForeground.promise
-      }
-      const callsTool = !summary && foregroundRequests < 5
-      const chunk = { choices: [{ index: 0, delta: callsTool
-        ? { tool_calls: [{ index: 0, id: `observe-${foregroundRequests}`, type: 'function', function: { name: 'fixture_read', arguments: '{}' } }] }
-        : { content: summary ? (changed && summaryRequests > 1 ? replacement : note) : 'Observed the fixture.' }, finish_reason: callsTool ? 'tool_calls' : 'stop' }] }
-      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+  useLlmToolsStore(pinia).addTools({ id: 'fixture-read', name: 'fixture_read', inputSchema: { schema: { type: 'object', properties: {} } }, execute: observer })
+  const recordingProvider: GenerationProvider = { generation: model => ({
+    protocol: 'chat-completions',
+    model: createChatModel({
+      model,
+      baseURL: 'https://example.com/v1/',
+      fetch: async (request: Request) => {
+        const body = await request.json() as { messages: Array<{ role: string, content?: unknown }>, tools?: Array<{ function: { name: string } }> }
+        const summary = String(body.messages[0]?.content).startsWith('Summarize earlier observations')
+        requests.push({ summary, body })
+        if (summary) {
+          summaryRequests++
+        }
+        else {
+          foregroundRequests++
+          if (mode === 'background' && foregroundRequests === 6)
+            await releaseForeground.promise
+        }
+        const callsTool = !summary && foregroundRequests < 5
+        const chunk = { choices: [{ index: 0, delta: callsTool
+          ? { tool_calls: [{ index: 0, id: `observe-${foregroundRequests}`, type: 'function', function: { name: 'fixture_read', arguments: '{}' } }] }
+          : { content: summary ? (changed && summaryRequests > 1 ? replacement : note) : 'Observed the fixture.' }, finish_reason: callsTool ? 'tool_calls' : 'stop' }] }
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+      },
+    }),
+    config: {
+      model,
+      baseURL: 'https://example.com/v1/',
     },
-  } }) }
+  }) }
   vi.mocked(useLLM(pinia).stream).mockImplementation(async (model, _provider, conversation, options) => {
     const resolveStep = options?.resolveStep
     await stream(model, recordingProvider, conversation, {

@@ -1,8 +1,100 @@
 import type { ContextUpdate, MetadataEventSource, WebSocketEventInputs } from '@proj-airi/server-shared/types'
-import type { AssistantMessage, CommonContentPart, CompletionToolCall, Message, SystemMessage, ToolMessage, UserMessage } from '@xsai/shared-chat'
 
 import type { AssistantTurn, UserTurn } from '../messages/types'
 import type { DecisionQuestion } from '../runtime/recipe'
+
+export interface TextContentPart {
+  type: 'text'
+  text: string
+}
+
+export interface ImageContentPart {
+  type: 'image_url'
+  image_url: {
+    url: string
+    detail?: 'auto' | 'low' | 'high'
+  }
+}
+
+export interface InputAudioContentPart {
+  type: 'input_audio'
+  input_audio: {
+    data: string
+    format: 'wav' | 'mp3'
+  }
+}
+
+export interface FileContentPart {
+  type: 'file'
+  file: {
+    file_data?: string
+    file_id?: string
+    filename?: string
+  }
+}
+
+export type CommonContentPart
+  = | TextContentPart
+    | ImageContentPart
+    | InputAudioContentPart
+    | FileContentPart
+
+export interface RefusalContentPart {
+  type: 'refusal'
+  refusal: string
+}
+
+export interface CompletionToolCall {
+  toolCallType: 'function'
+  toolCallId: string
+  toolName: string
+  args: string
+}
+
+export interface ChatToolCall {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+export interface SystemMessage {
+  role: 'system'
+  content: string | TextContentPart[]
+  name?: string
+}
+
+export interface DeveloperMessage {
+  role: 'developer'
+  content: string | TextContentPart[]
+  name?: string
+}
+
+export interface UserMessage {
+  role: 'user'
+  content: string | CommonContentPart[]
+  name?: string
+}
+
+export interface AssistantMessage {
+  role: 'assistant'
+  content?: string | Array<TextContentPart | RefusalContentPart> | null
+  refusal?: string | null
+  name?: string
+  tool_calls?: ChatToolCall[]
+  reasoning?: string
+  reasoning_content?: string
+}
+
+export interface ToolMessage {
+  role: 'tool'
+  tool_call_id: string
+  content: string | CommonContentPart[]
+}
+
+export type Message = SystemMessage | DeveloperMessage | UserMessage | AssistantMessage | ToolMessage
 
 export interface ChatSlicesText {
   type: 'text'

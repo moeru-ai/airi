@@ -1,7 +1,7 @@
 import type { ChatSlicesCard, ToolContent } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { array, description, literal, nullable, object, parseJson, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -115,18 +115,19 @@ function replyCardRules() {
  * The card is part of one answer. A call that draws becomes a card of the reply, with its text for places that cannot
  * draw it. A call without a program returns the rules, so the rules reach the model only when it draws a card.
  */
-export async function createDrawCardTool(frequency: ReplyCardFrequency): Promise<Tool[]> {
-  const parameters = await toJsonSchema(drawCardParameters)
+export async function createDrawCardTool(frequency: ReplyCardFrequency): Promise<ExecutableTool[]> {
+  const parameters = await toJsonSchema(drawCardParameters) as JSONSchema7
 
   return [
-    rawTool({
+    tool({
       name: DRAW_CARD_TOOL_NAME,
       description: [
         `Shows a card inside your reply. ${whenToDraw(frequency)} A reply can hold several cards, one for each subject. Still say the answer itself in your reply text.`,
         'On your first card in this conversation, call it with an empty program: it returns how to write one. Then call it again with the program and its text.',
         'The owner sees only a card that draws. When the result lists problems, fix them and call again.',
       ].join('\n'),
-      parameters,
+      inputSchema: parameters,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(drawCardParameters, rawInput)
         const program = parsed.success ? parsed.output.program.trim() : ''

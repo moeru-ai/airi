@@ -5,10 +5,10 @@ import type { ProviderMetadata, ProviderValidationPlan } from '../../libs/provid
 import type { ChatRequestOptions, ModelInfo, ProviderDefinition, ProviderInstance, ProviderValidationResult, VoiceInfo } from '../../libs/providers/types'
 
 import { errorMessageFrom } from '@moeru/std'
-import { getGenerationProvider, withReasoning } from '@proj-airi/provider-inference'
+import { getGenerationProvider, listDiscoveredModels, withReasoning } from '@proj-airi/provider-inference'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
-import { listModels } from '@xsai/model'
+import { models } from '@xsai/model'
 import { uniqBy } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
@@ -716,7 +716,7 @@ export const useProviderStore = defineStore('provider', () => {
       }
 
       if (isModelProvider(provider))
-        return { models: normalizeProviderModels(providerId, await listModels(provider.model())) }
+        return { models: normalizeProviderModels(providerId, await listDiscoveredModels(provider.model())) }
 
       const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : ''
       const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : ''
@@ -724,10 +724,10 @@ export const useProviderStore = defineStore('provider', () => {
         return { models: [] }
 
       return {
-        models: normalizeProviderModels(providerId, await listModels({
+        models: normalizeProviderModels(providerId, await listDiscoveredModels(models({
           baseURL: baseUrl,
           ...(apiKey ? { apiKey } : {}),
-        })),
+        }))),
       }
     }
     finally {

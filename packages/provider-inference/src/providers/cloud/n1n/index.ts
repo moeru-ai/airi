@@ -1,8 +1,8 @@
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const n1nConfigSchema = z.object({
@@ -41,7 +41,10 @@ export const providerN1N = defineProvider<N1NConfig, 'n1n'>({
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey || '', config.baseUrl)
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey || '',
+      baseURL: config.baseUrl ?? 'https://api.n1n.ai/v1',
+    })
   },
 
   validationRequiredWhen(config) {

@@ -23,6 +23,11 @@ export const userProviderConfigs = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
     deletedAt: timestamp('deleted_at'),
+    /**
+     * When the row moved into the `providers` setting document. The setting document is the only copy from then on,
+     * and the row stays unchanged for a rollback. See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`.
+     */
+    migratedAt: timestamp('migrated_at'),
   },
   table => [
     uniqueIndex('user_provider_configs_owner_instance_uidx').on(table.ownerId, table.instanceId),

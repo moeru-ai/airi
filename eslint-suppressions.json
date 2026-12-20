@@ -151,7 +151,7 @@
   },
   "integrations/minecraft/src/cognitive/conscious/llm-agent.ts": {
     "ts/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "integrations/minecraft/src/cognitive/conscious/llmlogic.ts": {
@@ -344,16 +344,6 @@
       "count": 13
     }
   },
-  "packages/provider-inference/src/providers/cloud/anthropic/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/provider-inference/src/providers/cloud/azure-openai/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 7
-    }
-  },
   "packages/provider-inference/src/validators/openai-compatible.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -421,27 +411,22 @@
   },
   "packages/stage-pages/src/pages/settings/providers/transcription/aliyun-nls-transcription.vue": {
     "ts/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/stage-pages/src/pages/settings/providers/transcription/comet-api-transcription.vue": {
     "ts/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "packages/stage-pages/src/pages/settings/providers/transcription/mimo-audio-transcription.vue": {
-    "ts/no-explicit-any": {
       "count": 2
     }
   },
-  "packages/stage-pages/src/pages/settings/providers/transcription/openai-audio-transcription.vue": {
+  "packages/stage-pages/src/pages/settings/providers/transcription/mimo-audio-transcription.vue": {
     "ts/no-explicit-any": {
       "count": 1
     }
   },
   "packages/stage-pages/src/pages/settings/providers/transcription/openai-compatible-audio-transcription.vue": {
     "ts/no-explicit-any": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/stage-pages/src/pages/settings/providers/vision/[providerId].vue": {
@@ -647,11 +632,6 @@
   "packages/stage-ui/src/stores/modules/gaming-minecraft.ts": {
     "ts/no-explicit-any": {
       "count": 6
-    }
-  },
-  "packages/stage-ui/src/stores/modules/speech.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
     }
   },
   "packages/stage-ui/src/utils/stream.ts": {

@@ -1,7 +1,11 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
+import type { Fetch } from '@xsai/shared'
 
 import type { TaskCompactJournal } from '../messages/task-scoped-compact'
 
+import { tool } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { expect, it } from 'vitest'
 
 import { TaskScopedCompact } from '../messages/task-scoped-compact'
@@ -28,17 +32,17 @@ it.each(['chat-completions', 'responses'] as const)('sends the chosen task throu
   const compact = new TaskScopedCompact(() => journal, { softLimitBytes: 1, retainRounds: 1 })
   compact.setMode('synchronous')
   const requests: string[] = []
-  const fixtureFetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(String(init?.body))
+  const fixtureFetch: Fetch = async (request) => {
+    requests.push(await request.text())
     const item = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] }
     const events = protocol === 'responses'
-      ? [{ type: 'response.output_item.done', item }, { type: 'response.completed', response: { output: [item] } }]
+      ? [{ type: 'response.output_item.done', item }, { type: 'response.completed', response: { status: 'completed', output: [item] } }]
       : [{ choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }] }]
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
   }
   const provider: GenerationProvider = { generation: model => protocol === 'responses'
-    ? { protocol, webSearch: false, config: { model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch } }
-    : { protocol, config: { model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch } } }
+    ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }
+    : { protocol, model: chat({ model, baseURL: 'https://fixture.invalid/v1/', fetch: fixtureFetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } } }
   const raw = JSON.stringify(journal)
   for (const task of ['feature', 'review']) {
     compact.select(task)
@@ -62,12 +66,12 @@ it.each(['chat-completions', 'responses'] as const)('sends the chosen task throu
 
 it('rejects Responses with provider-managed tools before any task-scoped network request', async () => {
   let dispatched = false
-  const fetch: typeof globalThis.fetch = async () => {
+  const fetch: Fetch = async () => {
     dispatched = true
     return new Response()
   }
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://fixture.invalid/v1/', fetch } }),
+    generation: model => ({ protocol: 'responses', webSearch: true, model: responses({ model, baseURL: 'https://fixture.invalid/v1/', fetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }),
   }
   const conversation = { turns: [] }
   await expect(streamFrom({
@@ -84,14 +88,14 @@ it('rejects Responses with provider-managed tools before any task-scoped network
 it.each([false, true])('reports exact tool exposure at the scoped dispatch boundary (%s)', async (withTool) => {
   const wire: unknown[] = []
   const exposure: boolean[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    const payload = JSON.parse(String(init?.body))
+  const fetch: Fetch = async (request) => {
+    const payload: unknown = JSON.parse(await request.text())
     wire.push(payload)
     const body = { choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }] }
     return new Response(`data: ${JSON.stringify(body)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
   }
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://fixture.invalid/v1/', fetch } }),
+    generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://fixture.invalid/v1/', fetch }), config: { model, baseURL: 'https://fixture.invalid/v1/' } }),
   }
   await streamFrom({
     model: 'fixture',
@@ -99,7 +103,7 @@ it.each([false, true])('reports exact tool exposure at the scoped dispatch bound
     conversation: { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Task request.' }] }] },
     options: {
       contextDispatch: { scope: 'bound-task', assertCurrent: () => {}, onDispatch: (toolsAvailable) => { exposure.push(toolsAvailable) } },
-      ...(withTool ? { tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object', properties: {} } }, execute: () => 'no effect' }] } : {}),
+      ...(withTool ? { tools: [tool({ name: 'observe', inputSchema: { type: 'object', properties: {} }, execute: () => 'no effect' })] } : {}),
     },
   })
   expect(wire).toHaveLength(1)

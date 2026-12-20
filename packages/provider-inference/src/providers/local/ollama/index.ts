@@ -1,10 +1,10 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createOllama } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 type OllamaReasoningEffort = 'high' | 'low' | 'medium' | 'none'
@@ -121,27 +121,17 @@ export const providerOllama = defineProvider<OllamaConfig, 'ollama'>({
       }),
   }),
   createProvider(config) {
-    const baseProvider = createOllama('', config.baseUrl)
+    return createOpenAICompatibleProvider({
+      apiKey: '',
+      baseURL: config.baseUrl ?? 'http://localhost:11434/v1/',
+      headers: config.headers,
+      reasoningEffort: (_model: string, options?: ChatRequestOptions) => {
+        if (options?.reasoning)
+          return options.reasoning === 'enabled' ? 'medium' : 'none'
 
-    return {
-      ...baseProvider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const chatOptions = baseProvider.chat(model)
-        if (options?.reasoning) {
-          return {
-            ...chatOptions,
-            reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none',
-          }
-        }
-
-        const reasoningEffort = resolveOllamaReasoningEffort(config.thinkingMode)
-
-        if (reasoningEffort === undefined)
-          return chatOptions
-
-        return { ...chatOptions, reasoningEffort }
+        return resolveOllamaReasoningEffort(config.thinkingMode)
       },
-    }
+    })
   },
   validationRequiredWhen: () => true,
   validators: {

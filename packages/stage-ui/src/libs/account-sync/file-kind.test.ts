@@ -3,6 +3,8 @@ import type { SyncFile } from '@proj-airi/server-sdk-shared/v2'
 import type { AccountFileClient } from './file-client'
 import type { AccountFileAdapter, AccountFileDeletion, AccountFileDirectory, AccountFileStore, AccountFileTransport } from './file-kind'
 
+import { SyncChangeSetSchema } from '@proj-airi/server-sdk-shared/v2'
+import { parse } from 'valibot'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AccountSyncRequestError } from './client'
@@ -255,5 +257,20 @@ describe('createAccountFileDownloader', () => {
 
     expect(await downloader.fetchBytes('owner', 'backdrop', 'background-1', () => true)).toBeUndefined()
     expect(client.createDownload).not.toHaveBeenCalled()
+  })
+})
+
+describe('the files of a change set', () => {
+  // A new kind of file reached the feed of a client from before the kind. The client refused the whole page, so its
+  // sync stopped for every kind of data.
+  it('skips a file of a kind that the client does not know, and keeps the known files', () => {
+    const known = fileOf('background-1')
+    const changes = parse(SyncChangeSetSchema, { files: [{ ...fileOf('later-1'), kind: 'a-later-kind' }, known] })
+
+    expect(changes.files).toEqual([known])
+  })
+
+  it('still refuses a file of a known kind with a broken field', () => {
+    expect(() => parse(SyncChangeSetSchema, { files: [{ ...fileOf('background-1'), revision: 'one' }] })).toThrow()
   })
 })

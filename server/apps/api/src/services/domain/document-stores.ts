@@ -1,6 +1,7 @@
 import type { DocumentSyncCategory } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
+import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
 import type { FieldSyncStore } from './field-sync'
 
 import { createAccountRecipeService, createAccountSettingService, createAccountToolCardService } from './account-documents'
@@ -10,11 +11,11 @@ import { createCharacterMemoryService } from './character-memories'
 /** The store of each field-sync kind of data. The routes, the feed, the pushes, and the account deletion read this map. */
 export type DocumentStores = Record<DocumentSyncCategory, FieldSyncStore>
 
-export function createDocumentStores(db: Database): DocumentStores {
+export function createDocumentStores(db: Database, envelopeCrypto: EnvelopeCrypto): DocumentStores {
   return {
     'character-card': createCharacterCardService(db),
     'character-memory': createCharacterMemoryService(db),
-    'setting': createAccountSettingService(db),
+    'setting': createAccountSettingService(db, envelopeCrypto),
     'recipe': createAccountRecipeService(db),
     'tool-card': createAccountToolCardService(db),
   }

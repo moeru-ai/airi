@@ -1,10 +1,10 @@
 import type { DecisionAction, Recipe } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { RecipeManual } from './recipe-reference'
 
 import { calledRecipeOf, decisionOptions, judgeDecision } from '@proj-airi/core-agent'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { isEqual } from 'es-toolkit'
 import { description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, summarize, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
@@ -124,8 +124,8 @@ interface CreateJudgeRecipeToolOptions {
  * Creates the tool that answers the question of a decision recipe.
  * The character gives only the answer that it picks. Code returns the next step of that answer.
  */
-export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOptions): Promise<Tool[]> {
-  const parameters = await toJsonSchema(judgeParameters)
+export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOptions): Promise<ExecutableTool[]> {
+  const parameters = await toJsonSchema(judgeParameters) as JSONSchema7
 
   const REPLY_AS_USUAL = { next: 'Reply as usual.', follow: { kind: 'reply' } } as const
 
@@ -157,14 +157,15 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
   }
 
   return [
-    rawTool({
+    tool({
       name: JUDGE_RECIPE_TOOL_NAME,
       description: [
         'Answer the question of a decision recipe that the owner started or that you loaded. Judge only from the conversation.',
         'Give the id of the answer that fits. Always pick one answer: there is no unsure answer.',
         `The result tells you what to do next. Decision recipes: ${options.decisions.map(recipe => `${recipe.name} (id ${recipe.id})`).join(', ')}.`,
       ].join('\n'),
-      parameters,
+      inputSchema: parameters,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(judgeParameters, rawInput)
         if (!parsed.success)

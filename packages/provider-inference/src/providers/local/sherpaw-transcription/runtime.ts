@@ -1,5 +1,5 @@
 import type { FinishResult, Request as SherpawRequest, SherpawSpeechTransport } from '@sherpaw/xsai-transcription'
-import type { StreamTranscriptionResult } from '@xsai/stream-transcription'
+import type { TranscriptionModel } from '@xsai/audio'
 
 import type { StreamTranscriptionSnapshot } from '../../../types'
 import type { SherpawTranscriptionHost } from './index'
@@ -17,8 +17,10 @@ export interface SherpawStreamOptions {
   startSherpaw?: (options: SherpawStreamOptions) => SherpawStreamResult
 }
 
-export interface SherpawStreamResult extends Omit<StreamTranscriptionResult, 'fullStream'> {
+export interface SherpawStreamResult {
   fullStream: ReadableStream<StreamTranscriptionSnapshot>
+  text: Promise<string>
+  textStream: ReadableStream<string>
 }
 
 type RecognizerEvent = NonNullable<SherpawSpeechTransport['events']> extends ReadableStream<infer E> ? E : never
@@ -276,12 +278,15 @@ export function createProvider(config: { model: SherpawModelId }, host: SherpawT
 
   return {
     transcription(model: string, options: { abortSignal?: AbortSignal } = {}) {
-      return {
+      const transcriptionModel: TranscriptionModel = async () => {
+        throw new Error('Sherpaw transcription requires a live PCM16 audio stream. Use executeSherpawStream.')
+      }
+      return Object.assign(transcriptionModel, {
         baseURL: 'sherpaw://transcription',
         model,
         ...options,
         startSherpaw,
-      }
+      })
     },
     /**
      * Starts the model load before the first speech input, so that input does not wait for it.

@@ -224,8 +224,10 @@ model-select:
     remove: 移除
     sync:
       upload: 上传到云端
+      download: 下载到这台设备
       delete-cloud: 从云端删除
       upload-progress: '上传中 {percent}%'
+      download-progress: '下载中 {percent}%'
       status:
         local-only: 仅在本设备
         queued: 等待上传
@@ -431,10 +433,10 @@ pages:
       items:
         characters:
           title: 角色和聊天
-          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片也会同步，贴纸只保存在这台设备上。
-        providers:
-          title: 服务来源
-          description: 服务来源的配置，包括 API Key。服务器会加密保存。
+          description: 你的角色，以及它们的聊天记录、记忆和模型设置，还有你导入的 Live2D、VRM 模型、聊天背景、舞台背景图和 MMD 动作。聊天里的图片也会同步。删除的角色可以在 30 天内恢复。贴纸只保存在这台设备上。
+        settings:
+          title: 设置
+          description: 你的偏好设置、服务来源和配方。API Key 也会同步，服务器会加密保存。
     security:
       tab: 安全
       title: 安全

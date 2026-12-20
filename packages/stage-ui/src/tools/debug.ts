@@ -1,4 +1,4 @@
-import { tool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { z } from 'zod'
 
 const tools = [
@@ -6,14 +6,14 @@ const tools = [
     name: 'builtIn_debugRandomNumber',
     description: 'Generate a random number between 0 and 1',
     execute: async () => {
-      return new Promise((resolve) => {
+      return new Promise<string>((resolve) => {
         setTimeout(() => {
           resolve(Math.random().toString())
         }, 1000)
       })
     },
-    parameters: z.object({}),
+    inputSchema: z.object({}),
   }),
 ]
 
-export const debug = async () => Promise.all(tools)
+export const debug = async () => tools

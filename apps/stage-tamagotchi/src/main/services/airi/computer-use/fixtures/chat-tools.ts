@@ -1,11 +1,11 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/renderer'
-import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
+import type { ExecutableTool, ToolExecuteOptions } from '@xsai/text'
 
 import type { ComputerUseResult, InvocationAttributionPayload } from '../../../../../shared/eventa/computer-use'
 
 import { defineInvoke } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 
 import {
   COMPUTER_USE_READ_IMAGE_TOOL_NAME,
@@ -24,7 +24,7 @@ export interface ComputerUseToolExecuteOptions extends ToolExecuteOptions {
 }
 
 /** Exercises the native IPC contract from a controlled renderer context. */
-export async function computerUseTools({ context }: { context: ReturnType<typeof createContext>['context'] }): Promise<Tool[]> {
+export async function computerUseTools({ context }: { context: ReturnType<typeof createContext>['context'] }): Promise<ExecutableTool[]> {
   const run = defineInvoke(context, computerUseRun)
   const readImage = defineInvoke(context, computerUseReadImage)
   const cancelInvocation = defineInvoke(context, computerUseCancel)
@@ -32,7 +32,7 @@ export async function computerUseTools({ context }: { context: ReturnType<typeof
 
   async function bindCancellation(execution: ComputerUseToolExecuteOptions) {
     const attribution = execution.attribution
-    const signal = execution.abortSignal
+    const signal = execution.signal
     if (signal && attribution?.turnId) {
       const request = { ...attribution }
       const cancel = () => cancelInvocation({ attribution: request, reason: 'Turn was aborted' })
@@ -71,10 +71,10 @@ export async function computerUseTools({ context }: { context: ReturnType<typeof
     return attribution
   }
   return [
-    rawTool({
+    tool({
       name: COMPUTER_USE_TOOL_NAME,
       description: 'Use native AUV command help through the Electron Host. Start with argv ["invoke", "--help"]. Native observation is currently unavailable: Main has no trusted observation scope or lifecycle-bound capture contract. Window targets, titles and attribution do not grant access. Screenshot reads are also unavailable. Desktop mutations require matching Host approval. Keyboard and pointer input remain disabled. Pass each CLI argument separately. Preserve failure_details and execution uncertainty. Exit code 0 does not prove an application effect. This tool is independent of the MCP Desktop backend.',
-      parameters: {
+      inputSchema: {
         type: 'object',
         properties: {
           argv: { type: 'array', items: { type: 'string' }, description: 'AUV arguments beginning with invoke, excluding the executable name.' },
@@ -90,7 +90,7 @@ export async function computerUseTools({ context }: { context: ReturnType<typeof
         try {
           result = await run(
             { argv: rawInput.argv, actionId: execution.actionId, attribution },
-            { signal: execution.abortSignal },
+            { signal: execution.signal },
           )
         }
         catch (error) {
@@ -125,10 +125,10 @@ export async function computerUseTools({ context }: { context: ReturnType<typeof
         return JSON.stringify(result)
       },
     }),
-    rawTool({
+    tool({
       name: COMPUTER_USE_READ_IMAGE_TOOL_NAME,
       description: 'Screenshot reading is currently unavailable without trusted observation scope and capture provenance. An artifact path or attribution does not authorize access. Main rejects reads, including previously stored images.',
-      parameters: {
+      inputSchema: {
         type: 'object',
         properties: { path: { type: 'string', description: 'Absolute screenshot artifact path returned by computer_use.' } },
         required: ['path'],
@@ -140,13 +140,11 @@ export async function computerUseTools({ context }: { context: ReturnType<typeof
         const rawInput = input as { path: string }
 
         return [{
-          type: 'image_url',
-          image_url: {
-            url: await readImage({
-              path: rawInput.path,
-              attribution,
-            }, { signal: execution.abortSignal }),
-          },
+          type: 'image' as const,
+          data: await readImage({
+            path: rawInput.path,
+            attribution,
+          }, { signal: execution.signal }),
         }]
       },
     }),

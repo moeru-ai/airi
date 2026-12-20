@@ -254,8 +254,8 @@ describe('interactive area synchronized state', () => {
     await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).toBeVisible()
     await userEvent.keyboard('{Escape}')
     tools.addTools(
-      { id: 'mcp:computer_act', type: 'function', function: { name: 'computer_act', parameters: { type: 'object' } }, execute: async () => '' },
-      { id: 'mcp:computer_observe', type: 'function', function: { name: 'computer_observe', parameters: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_act', name: 'computer_act', inputSchema: { schema: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_observe', name: 'computer_observe', inputSchema: { schema: { type: 'object' } }, execute: async () => '' },
     )
     await toolButton.click()
     await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).not.toBeInTheDocument()

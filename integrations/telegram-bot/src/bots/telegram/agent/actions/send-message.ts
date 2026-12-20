@@ -1,4 +1,4 @@
-import type { GenerateTextOptions } from '@xsai/generate-text'
+import type { Message as LLMMessage } from '@xsai/text'
 import type { Message } from 'grammy/types'
 
 import type { BotContext, ChatContext } from '../../../../types'
@@ -7,8 +7,8 @@ import { env } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { sleep } from '@moeru/std'
-import { generateText } from '@xsai/generate-text'
-import { message } from '@xsai/utils-chat'
+import { generateText } from '@xsai/text'
+import { chat as createChatModel } from '@xsai/text-chat'
 import { parse } from 'best-effort-json-parser'
 import { randomInt } from 'es-toolkit'
 
@@ -78,43 +78,42 @@ export async function sendMessage(
   // from ever responding in fast-paced chats. The agent loop handles new messages naturally.
 
   const systemContent = String(await messageSplit())
-  const req = {
+  const requestMessages: LLMMessage[] = [
+    { role: 'system', content: systemContent },
+    { role: 'user', content: 'This is the input message:' },
+    { role: 'user', content: String(responseText) },
+  ]
+
+  const res = await generateText(createChatModel({
     apiKey: env.LLM_API_KEY!,
     baseURL: env.LLM_API_BASE_URL!,
     model: env.LLM_MODEL!,
-    messages: message.messages(
-      { role: 'system' as const, content: systemContent },
-      { role: 'user' as const, content: 'This is the input message:' },
-      { role: 'user' as const, content: String(responseText) },
-    ),
-    abortSignal: abortController.signal,
-  } satisfies GenerateTextOptions
-  if (env.LLM_OLLAMA_DISABLE_THINK) {
-    (req as Record<string, unknown>).think = false
-  }
-
-  const res = await generateText(req)
-  res.text = res.text
+    ...(env.LLM_OLLAMA_DISABLE_THINK ? { extraBody: { think: false } } : {}),
+  }), {
+    input: requestMessages,
+    signal: abortController.signal,
+  })
+  const text = res.text
     .replace(/<think>[\s\S]*?<\/think>/, '')
     .replace(/^```json\s*\n/, '')
     .replace(/\n```$/, '')
     .replace(/^```\s*\n/, '')
     .replace(/\n```$/, '')
     .trim()
-  if (!res.text) {
+  if (!text) {
     throw new Error('No response text')
   }
 
   logger.withFields({
     messages: responseText,
-    response: res.text,
+    response: text,
     now: new Date().toLocaleString(),
-    totalTokens: res.usage.totalTokens,
-    promptTokens: res.usage.inputTokens,
-    completion_tokens: res.usage.outputTokens,
+    totalTokens: res.totalUsage?.totalTokens,
+    promptTokens: res.totalUsage?.inputTokens,
+    completion_tokens: res.totalUsage?.outputTokens,
   }).log('Message split')
 
-  const structuredMessage = parseMayStructuredMessage(res.text)
+  const structuredMessage = parseMayStructuredMessage(text)
   if (structuredMessage == null) {
     botContext.logger.log(`Not sending message to ${chatId} - no messages to send`)
     return

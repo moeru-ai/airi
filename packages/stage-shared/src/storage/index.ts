@@ -131,6 +131,7 @@ export {
   profileSettingDefinition,
   type ProfileSettingOptions,
   type SettingDefinition,
+  type SettingEntrySync,
   type SettingsSyncGroup,
   UndeclaredSettingError,
 } from './settings-registry'

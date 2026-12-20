@@ -1,8 +1,7 @@
-import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedRecipe, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
+import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedRecipe, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Message, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
 import type { WebSocketEventInputs } from '@proj-airi/server-sdk'
 import type { TraceSpan } from '@proj-airi/trace-kit'
-import type { Message } from '@xsai/shared-chat'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { RecipeManual } from '../tools/recipe-reference'
@@ -732,7 +731,7 @@ export const useChatStore = defineStore('chat', () => {
    * The owner approved the recipe, or asked for this one run, so a recipe run uses the tools of the app.
    */
   function recipeRunTools(): ChatToolReference[] {
-    return llmToolsStore.tools.map(tool => ({ name: tool.function.name }))
+    return llmToolsStore.tools.map(tool => ({ name: tool.name }))
   }
 
   /** Whether a send answers the owner's own message in the owner's conversation: not a notice, a scene, or a task. */
@@ -1829,7 +1828,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function requiresToolSelection(name: string) {
-    return llmToolsStore.tools.findLast(tool => tool.function.name === name)?.requiresExplicitSelection === true
+    return llmToolsStore.tools.findLast(tool => tool.name === name)?.requiresExplicitSelection === true
   }
 
   function collectToolReferences(sessionId: string, selectedTools: ChatToolReference[] = []): ChatToolReference[] {

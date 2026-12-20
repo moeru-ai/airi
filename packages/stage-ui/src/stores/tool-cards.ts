@@ -231,9 +231,9 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
     const model = selection.model
     if (!providerId || !model)
       throw new Error('No chat model is configured')
-    const tool = llmTools.tools.find(entry => entry.function.name === request.toolName)
+    const tool = llmTools.tools.find(entry => entry.name === request.toolName)
     // An MCP tool runs through the proxy tool, whose description is about the proxy, so an MCP card has none.
-    const description = request.tool === request.toolName ? tool?.function.description : undefined
+    const description = request.tool === request.toolName ? tool?.description : undefined
     const agent = createToolCardAgent({
       generateText: generateText({ providerId, model }),
       validate: program => problemsOfProgram(program, { key: request.tool, data: request.data }),

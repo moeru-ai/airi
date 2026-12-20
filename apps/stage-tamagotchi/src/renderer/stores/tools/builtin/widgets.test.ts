@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { Tool } from '@xsai/text'
 import type { JsonSchema } from 'xsschema'
 
 import type { WidgetInvokers } from './widgets'
@@ -199,7 +199,7 @@ async function resolveAihubmixModel(): Promise<string> {
  */
 async function getStageWidgetsTool(): Promise<Tool> {
   const tools = await widgetsTools()
-  const stageWidgets = tools.find(tool => tool.function.name === 'stage_widgets')
+  const stageWidgets = tools.find(tool => tool.name === 'stage_widgets')
 
   if (!stageWidgets)
     throw new Error('Unable to resolve the stage_widgets tool definition.')
@@ -211,7 +211,7 @@ describe('widgets tool helpers', () => {
   describe('provider-facing schema reproduction', () => {
     it('uses a provider-safe windowSize schema for strict tool validation', async () => {
       const stageWidgetsTool = await getStageWidgetsTool()
-      const schema = stageWidgetsTool.function.parameters as JsonSchema
+      const schema = stageWidgetsTool.inputSchema.schema as unknown as JsonSchema
       const windowSize = getObjectSchema(schema.properties?.windowSize as JsonSchema | undefined)
       const windowSizeProperties = windowSize?.properties ?? {}
 

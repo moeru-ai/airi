@@ -236,8 +236,10 @@ model-select:
     remove: Remove
     sync:
       upload: Upload to cloud
+      download: Download to this device
       delete-cloud: Delete from cloud
       upload-progress: 'Uploading {percent}%'
+      download-progress: 'Downloading {percent}%'
       status:
         local-only: This device only
         queued: Waiting to upload
@@ -470,10 +472,10 @@ pages:
       items:
         characters:
           title: Characters and chats
-          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images in chats sync too. Stickers stay on this device.
-        providers:
-          title: Providers
-          description: Your provider settings, with their API keys. The server keeps them encrypted.
+          description: Your characters with their chats, memories, and model settings, the Live2D and VRM models you import, chat backgrounds, stage backgrounds, and MMD motions. Images in chats sync too. A deleted character stays restorable for 30 days. Stickers stay on this device.
+        settings:
+          title: Settings
+          description: Your preferences, providers, and recipes. API keys sync too, and the server keeps them encrypted.
     security:
       tab: Security
       title: Security

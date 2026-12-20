@@ -34,18 +34,50 @@ function projectCatalog(text: string): string {
 function projectContinuation(continuation: ProviderContinuation, calls: Set<string>): ProviderContinuation {
   // Native replay can bypass portable content. Replace only the correlated catalog result,
   // leaving reasoning, provider extensions, unrelated results and every original call intact.
-  if (continuation.protocol === 'chat-completions') {
-    return { ...continuation, data: continuation.data.map(message => message.role === 'tool' && calls.has(message.tool_call_id)
-      ? { ...message, content: typeof message.content === 'string'
-          ? projectCatalog(message.content)
-          : message.content.map(part => part.type === 'text' ? { ...part, text: projectCatalog(part.text) } : part) }
-      : message) }
+  if (continuation.version === 2) {
+    return {
+      ...continuation,
+      data: continuation.data.map((message) => {
+        if (message.role !== 'user' || typeof message.content === 'string')
+          return message
+        let changed = false
+        const content = message.content.map((part) => {
+          if (part.type !== 'tool-result' || !calls.has(part.callId))
+            return part
+          changed = true
+          return {
+            ...part,
+            output: typeof part.output === 'string'
+              ? projectCatalog(part.output)
+              : part.output.map(outputPart => outputPart.type === 'text' ? { ...outputPart, text: projectCatalog(outputPart.text) } : outputPart),
+          }
+        })
+        return changed ? { ...message, content } : message
+      }),
+    }
   }
-  return { ...continuation, data: continuation.data.map(item => item.type === 'function_call_output' && calls.has(item.call_id)
-    ? { ...item, output: typeof item.output === 'string'
-        ? projectCatalog(item.output)
-        : item.output.map(part => part.type === 'input_text' ? { ...part, text: projectCatalog(part.text) } : part) }
-    : item) }
+
+  // TODO: Remove the v0 continuation shape once stored histories have migrated.
+  if (continuation.protocol === 'chat-completions') {
+    return { ...continuation, data: continuation.data.map((message) => {
+      if (!isPlainObject(message) || message.role !== 'tool' || typeof message.tool_call_id !== 'string' || !calls.has(message.tool_call_id))
+        return message
+      return { ...message, content: typeof message.content === 'string'
+        ? projectCatalog(message.content)
+        : Array.isArray(message.content)
+          ? message.content.map(part => isPlainObject(part) && part.type === 'text' && typeof part.text === 'string' ? { ...part, text: projectCatalog(part.text) } : part)
+          : message.content }
+    }) }
+  }
+  return { ...continuation, data: continuation.data.map((item) => {
+    if (!isPlainObject(item) || item.type !== 'function_call_output' || typeof item.call_id !== 'string' || !calls.has(item.call_id))
+      return item
+    return { ...item, output: typeof item.output === 'string'
+      ? projectCatalog(item.output)
+      : Array.isArray(item.output)
+        ? item.output.map(part => isPlainObject(part) && part.type === 'input_text' && typeof part.text === 'string' ? { ...part, text: projectCatalog(part.text) } : part)
+        : item.output }
+  }) }
 }
 
 function projectRound(round: GenerationRound): GenerationRound {

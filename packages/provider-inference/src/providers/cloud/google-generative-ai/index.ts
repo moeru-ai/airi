@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createGoogleGenerativeAI } from '@xsai-ext/providers/create'
+import googleData from '@xsai-ext/providers-data/google'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const googleGenerativeConfigSchema = z.object({
@@ -44,16 +46,15 @@ export const providerGoogleGenerativeAI = defineProvider<GoogleGenerativeConfig,
     }),
   }),
   createProvider(config) {
-    const provider = createGoogleGenerativeAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
+    return createCatalogProvider(googleData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      reasoningEffort: (model: string, options?: ChatRequestOptions) => {
         if (!options?.reasoning)
-          return request
+          return undefined
 
         if (options.reasoning === 'enabled')
-          return { ...request, reasoningEffort: 'medium' }
+          return 'medium'
 
         // NOTICE:
         // Use the lowest supported effort when the user disables reasoning.
@@ -62,12 +63,12 @@ export const providerGoogleGenerativeAI = defineProvider<GoogleGenerativeConfig,
         // Remove this mapping when Google accepts `none` for these models.
         const modelId = model.toLowerCase()
         if (/gemini-3(?:\.\d+)?-pro\b/.test(modelId))
-          return { ...request, reasoningEffort: 'low' }
+          return 'low'
 
         const usesMinimalEffort = modelId.includes('gemini-2.5-pro') || modelId.includes('gemini-3')
-        return { ...request, reasoningEffort: usesMinimalEffort ? 'minimal' : 'none' }
+        return usesMinimalEffort ? 'minimal' : 'none'
       },
-    }
+    })
   },
 
   validationRequiredWhen(config) {

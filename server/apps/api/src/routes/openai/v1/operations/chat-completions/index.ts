@@ -6,7 +6,7 @@ import type { V1RouteDeps } from '../../types'
 
 import { useLogger } from '@guiiai/logg'
 import { ApiError, createBadGatewayError } from '@proj-airi/backend-shared/http'
-import { EventSourceParserStream } from '@xsai/shared-stream'
+import { EventSourceParserStream } from '@xsai/shared'
 import { array, nullish, object, safeParse, string, unknown } from 'valibot'
 
 import { extractUsageFromBody } from '../../../../../services/domain/generation-usage'

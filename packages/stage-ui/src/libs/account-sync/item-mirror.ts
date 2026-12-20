@@ -1,12 +1,12 @@
-import type { SyncChangeSet, SyncDisplayModel, SyncProvider } from '@proj-airi/server-sdk-shared/v2'
+import type { SyncChangeSet, SyncDisplayModel } from '@proj-airi/server-sdk-shared/v2'
 
 import type { SyncApplyOrigin, SyncKind, SyncRunContext } from './engine'
 
 /** A kind of account items that the feed delivers whole, one item for each id, for example display models. */
-export interface ItemFeed<Key extends 'displayModels' | 'providers', Item extends { id: string }> {
+export interface ItemFeed<Key extends 'displayModels', Item extends { id: string }> {
   /** The name of the mirror. */
   name: string
-  category: 'display-model' | 'provider'
+  category: 'display-model'
   changeSetKey: Key
   /** `true` when `incoming` is the same version as `stored` or a newer one. A push answer and a feed page can arrive in either order. */
   isNewer: (incoming: Item, stored: Item) => boolean
@@ -17,14 +17,6 @@ export const DISPLAY_MODELS_FEED: ItemFeed<'displayModels', SyncDisplayModel> = 
   category: 'display-model',
   changeSetKey: 'displayModels',
   isNewer: (incoming, stored) => incoming.revision >= stored.revision,
-}
-
-export const PROVIDERS_FEED: ItemFeed<'providers', SyncProvider> = {
-  name: 'providers',
-  category: 'provider',
-  changeSetKey: 'providers',
-  // ISO times of the server compare as strings.
-  isNewer: (incoming, stored) => incoming.updatedAt >= stored.updatedAt,
 }
 
 /**
@@ -66,7 +58,7 @@ export function mergeMirrorItems<Item extends { id: string }>(feed: Pick<ItemFee
  * - `isCurrent` returns `false` after a sign-out or an account change, so an answer of the old account never reaches
  *   the mirror of the new one.
  */
-export function createItemMirror<Key extends 'displayModels' | 'providers', Item extends { id: string }>(options: {
+export function createItemMirror<Key extends 'displayModels', Item extends { id: string }>(options: {
   feed: ItemFeed<Key, Item>
   store: ItemMirrorStore
   accountId: string
@@ -113,7 +105,7 @@ export function createItemMirror<Key extends 'displayModels' | 'providers', Item
  * The feed fills the mirror of the kind, and the feature merges the mirror with its local items in its own run.
  * The engine reads the feed to its end before `push`, so the mirror holds each item of the account then.
  */
-export function createItemMirrorKind<Key extends 'displayModels' | 'providers', Item extends { id: string }>(options: {
+export function createItemMirrorKind<Key extends 'displayModels', Item extends { id: string }>(options: {
   feed: ItemFeed<Key, Item>
   store: ItemMirrorStore
   /** The sync switch of the kind. */

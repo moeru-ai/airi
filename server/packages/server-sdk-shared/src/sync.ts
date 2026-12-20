@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import { AttachmentIdSchema, WireAttachmentSchema } from './chat'
+import { AttachmentIdSchema, ImageThumbnailSchema, WireAttachmentSchema } from './chat'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
 const IsoTimeSchema = v.pipe(v.string(), v.isoTimestamp())
@@ -205,11 +205,38 @@ export type DocumentChangeSetKey = typeof documentChangeSetKeys[DocumentSyncCate
 export const documentSyncCategories = Object.keys(documentChangeSetKeys) as DocumentSyncCategory[]
 
 /**
- * The documents of the `setting` kind. Each is one sync group of the client settings, and the user turns each group
- * on or off for a device. Secret settings, for example API keys, are not in these documents.
+ * The documents of the `setting` kind. Each is one sync group of the client settings. A secret setting, for example
+ * an API key, is a field that the client marks `secret`, and the server stores it sealed.
  */
 export const settingDocumentIds = ['preferences', 'characters', 'providers'] as const
 export type SettingDocumentId = typeof settingDocumentIds[number]
+
+/** The part of a setting field key: `/<feature>/<name>` or `/<feature>/<name>/<entry>`. */
+export const SettingFieldKeyPartSchema = v.pipe(v.string(), v.regex(/^[\w.:~-]{1,128}$/))
+
+/**
+ * Where the provider connections of an account live: one secret field for each connection in the `providers`
+ * setting document, under `/providers/configured/<connection id>`. The client setting `providers.configured` syncs
+ * each of its entries as one field. See `server/docs/ai/adr/2026-12-18-account-documents-and-files.md`.
+ */
+export const providerConnectionsSetting = {
+  documentId: 'providers',
+  fieldKeyPrefix: '/providers/configured/',
+} as const satisfies { documentId: SettingDocumentId, fieldKeyPrefix: string }
+
+/** The field key of one provider connection. */
+export function providerConnectionFieldKey(connectionId: string): string {
+  return `${providerConnectionsSetting.fieldKeyPrefix}${connectionId}`
+}
+
+/** The value of a provider connection field. `id` is the id that the client gave, the same as the last part of the key. */
+export const ProviderConnectionSchema = v.object({
+  id: SettingFieldKeyPartSchema,
+  definitionId: NonEmptyStringSchema,
+  config: v.record(v.string(), v.unknown()),
+})
+
+export type ProviderConnection = v.InferOutput<typeof ProviderConnectionSchema>
 
 /** An empty list for each kind of document, to start a change set. The return type fails to compile when a kind is missing. */
 export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocument[]> {
@@ -244,6 +271,25 @@ export const SyncFileSchema = v.object({
 export type SyncFile = v.InferOutput<typeof SyncFileSchema>
 
 /**
+ * The files of a change set. A file of a kind that this release does not know stays out, so a later kind does not stop
+ * the feed of an earlier client. A file of a known kind is still checked in full.
+ */
+const SyncFilesSchema = v.pipe(
+  v.array(v.looseObject({ kind: v.string() })),
+  v.filterItems(file => v.is(AccountFileKindSchema, file.kind)),
+  v.array(SyncFileSchema),
+)
+
+/** The preview image of a display model: its checksum and size, and a ThumbHash to draw before the image loads. */
+export const DisplayModelPreviewSchema = v.object({
+  sha256: NonEmptyStringSchema,
+  byteSize: v.number(),
+  thumbnail: v.optional(ImageThumbnailSchema),
+})
+
+export type DisplayModelPreview = v.InferOutput<typeof DisplayModelPreviewSchema>
+
+/**
  * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
  * `deletedAt` and keeps its other fields.
  */
@@ -254,6 +300,9 @@ export const SyncDisplayModelSchema = v.object({
   originalFilename: v.string(),
   byteSize: v.number(),
   sha256: NonEmptyStringSchema,
+  // The preview image in object storage, or null until a device that has the model sends one. A device signs a download
+  // with `POST /api/v1/display-models/:id/preview/download`. An API from before the field sends none.
+  preview: v.nullish(DisplayModelPreviewSchema),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,
@@ -262,25 +311,10 @@ export const SyncDisplayModelSchema = v.object({
 
 export type SyncDisplayModel = v.InferOutput<typeof SyncDisplayModelSchema>
 
-/**
- * A provider connection in the change feed, with its configuration and keys. Only the feed of its own account returns
- * it. A pushed event never carries it, so a device reads the feed for it. `id` is the id that the client gave.
- */
-export const SyncProviderSchema = v.object({
-  id: NonEmptyStringSchema,
-  definitionId: NonEmptyStringSchema,
-  config: v.record(v.string(), v.unknown()),
-  createdAt: IsoTimeSchema,
-  updatedAt: IsoTimeSchema,
-  deletedAt: v.nullable(IsoTimeSchema),
-})
-
-export type SyncProvider = v.InferOutput<typeof SyncProviderSchema>
-
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message', ...documentSyncCategories, 'file', 'display-model', 'provider'] as const
+export const syncCategories = ['chat', 'message', ...documentSyncCategories, 'file', 'display-model'] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
-export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory | 'file' | 'display-model' | 'provider'
+export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory | 'file' | 'display-model'
 
 const optionalDocuments = v.optional(v.array(SyncDocumentSchema))
 
@@ -290,9 +324,8 @@ export const SyncChangeSetSchema = v.object({
   messages: v.optional(v.array(SyncMessageSchema), []),
   // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
   ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
-  files: v.optional(v.array(SyncFileSchema)),
+  files: v.optional(SyncFilesSchema),
   displayModels: v.optional(v.array(SyncDisplayModelSchema)),
-  providers: v.optional(v.array(SyncProviderSchema)),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>

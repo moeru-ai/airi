@@ -1,8 +1,8 @@
 import type { ComposerTranslation } from 'vue-i18n'
 
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { isWebGPUSupported } from '@proj-airi/stage-shared/webgpu'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { defineProvider } from '../registry'
@@ -36,17 +36,14 @@ function normalizeBaseUrl(baseUrl: string | undefined) {
 }
 
 function createLocalAudioProvider(config: LocalAudioConfig) {
-  return createOpenAI(config.apiKey?.trim() ?? '', normalizeBaseUrl(config.baseUrl))
+  return createOpenAICompatibleProvider({
+    apiKey: config.apiKey?.trim() ?? '',
+    baseURL: normalizeBaseUrl(config.baseUrl),
+  })
 }
 
 function createLocalTranscriptionProvider(config: LocalAudioConfig) {
-  const provider = createLocalAudioProvider(config)
-  const transcription = provider.transcription.bind(provider)
-  provider.transcription = (model: string, extraOptions?: Record<string, unknown>) => ({
-    ...transcription(model),
-    ...extraOptions,
-  })
-  return provider
+  return createLocalAudioProvider(config)
 }
 
 function createLocalAudioValidators() {

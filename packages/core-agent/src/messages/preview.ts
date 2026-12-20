@@ -1,5 +1,4 @@
-import type { Message as ChatMessage } from '@xsai/shared-chat'
-
+import type { Message as ChatMessage } from '../types/chat'
 import type { Conversation, MessageSegment } from './types'
 
 import { renderSegmentText } from './render-context'

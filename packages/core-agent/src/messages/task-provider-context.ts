@@ -1,6 +1,10 @@
+import type { Message } from '@xsai/text'
+
 import type { Conversation, GenerationRound, ProviderContinuation } from './types'
 
 import * as v from 'valibot'
+
+type NativePart = Exclude<Message['content'], string>[number]
 
 interface TaskProvenance {
   sessionId: string
@@ -57,18 +61,21 @@ export function assertTaskRoundProvenance(round: GenerationRound, expected: Task
   }
   if (round.continuation) {
     checkProvenance(round.continuation, expected)
-    if (round.continuation.protocol === 'responses'
-      && round.continuation.data.some(item => !item.type || !['message', 'function_call', 'function_call_output', 'reasoning'].includes(item.type))) {
+    if (nativeParts(round.continuation).some(part => part.type === 'provider')) {
       throw new Error('This task contains a provider-managed item without a supported stateless representation')
     }
   }
 }
 
+/** Only a v2 continuation replays native data. A request projects any other round from its portable content. */
+function nativeParts(continuation: ProviderContinuation): NativePart[] {
+  if (continuation.version !== 2)
+    return []
+  return continuation.data.flatMap((message): readonly NativePart[] => typeof message.content === 'string' ? [] : message.content)
+}
+
 function validatePortable(round: GenerationRound, continuation: ProviderContinuation) {
-  const native = continuation.protocol === 'responses'
-    ? continuation.data
-    : []
-  if (native.some(item => !item.type || !['message', 'function_call', 'function_call_output', 'reasoning'].includes(item.type))
+  if (nativeParts(continuation).some(part => part.type === 'provider')
     || round.content.some(part => part.type === 'text' && part.citations?.length)
     || (!round.toolInvocations.length && !round.content.some(part => part.type !== 'tool' && (!('text' in part) || part.text.trim())))) {
     throw new Error('This task has native-only evidence that cannot be continued on a different provider route')
@@ -106,7 +113,7 @@ export function projectTaskProviderContext(source: Conversation, target: TaskPro
         return round
       const boundRoute = checkProvenance(continuation, target)
       const nativeStateless = continuation.protocol !== 'responses'
-        || !continuation.data.some(item => item.type === 'reasoning' && !item.encrypted_content)
+        || !nativeParts(continuation).some(part => part.type === 'reasoning' && !part.providerMetadata?.responses?.encryptedContent)
       if (boundRoute && nativeStateless && continuation.scope === target.scope && continuation.protocol === target.protocol)
         return round
       validatePortable(round, continuation)

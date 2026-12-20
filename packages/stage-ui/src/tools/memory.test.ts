@@ -21,9 +21,9 @@ describe('memory tools', () => {
     const bound = options()
     const tools = await createMemoryTools(bound)
     const [read, write, forget] = tools
-    const call = { messages: [], toolCallId: 'call' }
+    const call = { callId: 'call' }
 
-    expect(tools.map(tool => tool.function.name)).toEqual([READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME])
+    expect(tools.map(tool => tool.name)).toEqual([READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME])
     // One call reads or writes every entry that the turn needs.
     expect(await read!.execute({ ids: ['nickname-id', 'unknown'] }, call)).toBe('nickname-id (general): Yumeka.\nNo memory entry with id "unknown".')
     // An id changes that entry. A null id adds an entry, and the store gives it an id.
@@ -36,7 +36,7 @@ describe('memory tools', () => {
   // Strict function calling rejects a schema whose objects leave a property out of `required`.
   it('declares every write property as required, in each entry too', async () => {
     const [, write] = await createMemoryTools(options())
-    const parameters = write!.function.parameters as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
+    const parameters = write!.inputSchema.schema as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
     const item = (parameters.properties.entries as { items: typeof parameters }).items
 
     expect(parameters.required.sort()).toEqual(Object.keys(parameters.properties).sort())
@@ -86,7 +86,7 @@ describe('memory approval tools', () => {
   async function run(tool: Awaited<ReturnType<typeof approvalTools>>['share'], input: unknown, decision?: ApprovalDecision, abort?: AbortController, whileWaiting?: () => void) {
     const toolCallId = `call-${++calls}`
     let done = false
-    const running = Promise.resolve(tool.execute(input, { messages: [], toolCallId, abortSignal: abort?.signal })).finally(() => done = true)
+    const running = Promise.resolve(tool.execute(input, { callId: toolCallId, signal: abort?.signal })).finally(() => done = true)
     const answered = () => done
     // A request that fits starts to wait on its card. One that does not returns at once.
     while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')
@@ -105,7 +105,7 @@ describe('memory approval tools', () => {
 
   it('shares own entries only after the owner approves, in one request', async () => {
     const { share, bound } = await approvalTools()
-    expect(share.function.name).toBe(SHARE_MEMORY_TOOL_NAME)
+    expect(share.name).toBe(SHARE_MEMORY_TOOL_NAME)
 
     const rejected = await run(share, { ids: ['own-id'] }, { approved: false })
     expect(rejected.status).toBe('rejected')
@@ -143,7 +143,7 @@ describe('memory approval tools', () => {
 
   it('makes only the changes of general entries that the owner kept', async () => {
     const { change, bound } = await approvalTools()
-    expect(change.function.name).toBe(CHANGE_GENERAL_MEMORY_TOOL_NAME)
+    expect(change.name).toBe(CHANGE_GENERAL_MEMORY_TOOL_NAME)
 
     const input = { changes: [
       { action: 'merge', ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' },

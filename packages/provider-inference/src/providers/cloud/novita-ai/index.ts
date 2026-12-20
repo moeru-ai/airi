@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createNovita } from '@xsai-ext/providers/create'
+import novitaData from '@xsai-ext/providers-data/novita-ai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const novitaConfigSchema = z.object({
@@ -43,16 +45,26 @@ export const providerNovitaAI = defineProvider<NovitaConfig, 'novita-ai'>({
     }),
   }),
   createProvider(config) {
-    const provider = createNovita(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
+    const baseURL = config.baseUrl ?? 'https://api.novita.ai/openai/'
+    const baseProvider = createCatalogProvider(novitaData, {
+      apiKey: config.apiKey,
+      baseURL,
+    })
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      if (!options?.reasoning)
+        return baseProvider.generation(model, options)
 
-        return { ...request, enableThinking: options.reasoning === 'enabled' }
-      },
+      return createCatalogProvider(novitaData, {
+        apiKey: config.apiKey,
+        baseURL,
+        extraBody: { enable_thinking: options.reasoning === 'enabled' },
+      }).generation(model, options)
+    }
+
+    return {
+      ...baseProvider,
+      chat: generation,
+      generation,
     }
   },
 

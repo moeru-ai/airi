@@ -2,7 +2,8 @@ import { defineFieldSyncTables } from './field-sync-tables'
 
 /**
  * The settings of an account. One document for each sync group of the client, one field for each setting.
- * Secret values, for example API keys, never use these tables. They use the encrypted provider rows.
+ * A secret value, for example an API key or a provider connection, is a field with `secret`, sealed with the
+ * envelope key of the server.
  */
 export const {
   documents: accountSettings,

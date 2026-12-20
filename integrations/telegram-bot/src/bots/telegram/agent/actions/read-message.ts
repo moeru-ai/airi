@@ -7,7 +7,7 @@ import { env } from 'node:process'
 import { useLogg } from '@guiiai/logg'
 import { withRetry } from '@moeru/std'
 import { trace } from '@opentelemetry/api'
-import { embed } from '@xsai/embed'
+import { embed, embeddings } from '@xsai/embed'
 
 import { findLastNMessages, findRelevantMessages } from '../../../../models'
 import { chatMessageToOneLine, telegramMessageToOneLine } from '../../../../models/common'
@@ -49,12 +49,13 @@ export async function readMessage(
               span.setAttribute('llm.embed.messages', msg.text || msg.caption || '')
               span.setAttribute('llm.provider.api_base_url', env.EMBEDDING_API_BASE_URL!)
 
-              const res = await embed({
+              const res = await embed(embeddings({
                 baseURL: env.EMBEDDING_API_BASE_URL!,
                 apiKey: env.EMBEDDING_API_KEY!,
                 model: env.EMBEDDING_MODEL!,
+              }), {
                 input: msg.text || msg.caption || '',
-                abortSignal: abortController.signal,
+                signal: abortController.signal,
               })
 
               span.end()

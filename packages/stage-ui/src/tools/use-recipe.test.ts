@@ -31,7 +31,7 @@ function turnOf(recipes: Recipe[]) {
 async function call(recipes: Recipe[], input: unknown, start: StartRecipe = async () => ({ status: 'started' })) {
   const startSpy = vi.fn(start)
   const [tool] = await createUseRecipeTool({ ...turnOf(recipes), start: startSpy })
-  return { result: JSON.parse(String(await tool!.execute(input, { messages: [], toolCallId: 'call' }))), start: startSpy, tool: tool! }
+  return { result: JSON.parse(String(await tool!.execute(input, { callId: 'call' }))), start: startSpy, tool: tool! }
 }
 
 describe('recipe tool', () => {
@@ -39,7 +39,7 @@ describe('recipe tool', () => {
   it('loads the steps of a usable recipe, matched by name without letter case', async () => {
     const { result, start, tool } = await call([recipe({})], { recipe: 'research ', task: '' })
 
-    expect(tool.function.name).toBe(USE_RECIPE_TOOL_NAME)
+    expect(tool.name).toBe(USE_RECIPE_TOOL_NAME)
     expect(start).not.toHaveBeenCalled()
     expect(result).toEqual({ status: 'loaded', name: 'Research', instructions: 'Compare three options with prices.' })
   })
@@ -62,7 +62,7 @@ describe('recipe tool', () => {
   it('refuses a background recipe that the message already started, without starting it again', async () => {
     const start = vi.fn<StartRecipe>(async () => ({ status: 'started' }))
     const [tool] = await createUseRecipeTool({ ...turnOf([recipe({ background: true })]), start, startedByMessage: async entry => entry.id === 'user:research' })
-    const result = JSON.parse(String(await tool!.execute({ recipe: 'user:research', task: 'A 3000 yuan PC build.' }, { messages: [], toolCallId: 'call' })))
+    const result = JSON.parse(String(await tool!.execute({ recipe: 'user:research', task: 'A 3000 yuan PC build.' }, { callId: 'call' })))
 
     expect(start).not.toHaveBeenCalled()
     expect(result).toEqual({ status: 'refused', name: 'Research', usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' })
@@ -72,7 +72,7 @@ describe('recipe tool', () => {
   it('starts a background recipe when the code word start of the message failed', async () => {
     const start = vi.fn<StartRecipe>(async () => ({ status: 'started' }))
     const [tool] = await createUseRecipeTool({ ...turnOf([recipe({ background: true })]), start, startedByMessage: async () => false })
-    const result = JSON.parse(String(await tool!.execute({ recipe: 'user:research', task: 'A 3000 yuan PC build.' }, { messages: [], toolCallId: 'call' })))
+    const result = JSON.parse(String(await tool!.execute({ recipe: 'user:research', task: 'A 3000 yuan PC build.' }, { callId: 'call' })))
 
     expect(start).toHaveBeenCalledOnce()
     expect(result).toEqual({ status: 'started', name: 'Research', task: 'A 3000 yuan PC build.' })
@@ -110,7 +110,7 @@ describe('recipe tool', () => {
   // Strict function calling rejects a schema whose objects leave a property out of `required`.
   it('declares every property as required', async () => {
     const { tool } = await call([], {})
-    const parameters = tool.function.parameters as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
+    const parameters = tool.inputSchema.schema as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
 
     expect(parameters.required.sort()).toEqual(Object.keys(parameters.properties).sort())
     expect(parameters.additionalProperties).toBe(false)

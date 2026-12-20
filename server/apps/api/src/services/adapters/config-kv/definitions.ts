@@ -265,6 +265,8 @@ export const configEntrySchemas = {
   INITIAL_USER_FLUX: optional(number(), 0),
   // The change rows that one chat write can record over all member accounts of its chats. A write over it gets 413.
   SYNC_MAX_CHANGE_ROWS_PER_WRITE: optional(pipe(number(), integer(), minValue(1)), 20_000),
+  // The largest preview image of a display model, in decoded bytes. A larger preview gets 413.
+  DISPLAY_MODEL_PREVIEW_MAX_BYTES: optional(pipe(number(), safeInteger(), minValue(1)), 256 * 1024),
   // The account file directory: the largest file of each kind, and the total of ready files and open uploads.
   ACCOUNT_FILE_LIMITS: optional(object({
     quotaBytes: pipe(number(), safeInteger(), minValue(1)),
