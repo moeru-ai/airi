@@ -1,5 +1,5 @@
 import type { ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
-import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
+import type { ChatSubmitPayload } from '@proj-airi/stage-ui/stores/chat'
 
 import { useChatComposer } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -18,8 +18,8 @@ export const useStageChatComposerStore = defineStore('stage-chat-composer', () =
   const chatOrchestrator = useChatStore()
   const { activeSessionId } = storeToRefs(useChatSessionStore())
 
-  function send(payload: ChatSendPayload) {
-    return chatOrchestrator.send(payload)
+  function send(payload: ChatSubmitPayload) {
+    return chatOrchestrator.submit(payload)
   }
 
   return {
@@ -27,6 +27,7 @@ export const useStageChatComposerStore = defineStore('stage-chat-composer', () =
     composer: markRaw(useChatComposer<ChatImageAttachment>({
       activeSessionId,
       send: submission => send({
+        messageId: submission.messageId,
         sessionId: submission.sessionId,
         text: submission.text,
         recipeId: submission.recipeId,
