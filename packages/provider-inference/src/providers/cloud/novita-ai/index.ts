@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import novitaData from '@xsai-ext/providers-data/novita-ai'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,11 @@ const novitaConfigSchema = z.object({
 
 type NovitaConfig = z.input<typeof novitaConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(novitaData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ enable_thinking: enabled }),
+}
+
 export const providerNovitaAI = defineProvider<NovitaConfig, 'novita-ai'>({
   id: 'novita-ai',
   name: 'Novita',
@@ -27,7 +33,7 @@ export const providerNovitaAI = defineProvider<NovitaConfig, 'novita-ai'>({
   description: 'novita.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.novita.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:novita',
   iconColor: 'i-lobe-icons:novita-color',
 
@@ -45,27 +51,11 @@ export const providerNovitaAI = defineProvider<NovitaConfig, 'novita-ai'>({
     }),
   }),
   createProvider(config) {
-    const baseURL = config.baseUrl ?? 'https://api.novita.ai/openai/'
-    const baseProvider = createCatalogProvider(novitaData, {
+    return createCatalogProvider(novitaData, {
       apiKey: config.apiKey,
-      baseURL,
+      baseURL: config.baseUrl ?? 'https://api.novita.ai/openai/',
+      reasoning,
     })
-    const generation = (model: string, options?: ChatRequestOptions) => {
-      if (!options?.reasoning)
-        return baseProvider.generation(model, options)
-
-      return createCatalogProvider(novitaData, {
-        apiKey: config.apiKey,
-        baseURL,
-        extraBody: { enable_thinking: options.reasoning === 'enabled' },
-      }).generation(model, options)
-    }
-
-    return {
-      ...baseProvider,
-      chat: generation,
-      generation,
-    }
   },
 
   validationRequiredWhen(config) {

@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import groqData from '@xsai-ext/providers-data/groq'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,8 @@ const groqConfigSchema = z.object({
 
 type GroqConfig = z.input<typeof groqConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(groqData, { unlisted: REASONING_SWITCH }) }
+
 export const providerGroq = defineProvider<GroqConfig, 'groq'>({
   id: 'groq',
   name: 'Groq',
@@ -27,7 +30,7 @@ export const providerGroq = defineProvider<GroqConfig, 'groq'>({
   description: 'groq.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.groq.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:groq',
 
   createProviderConfig: ({ t }) => groqConfigSchema.extend({
@@ -47,8 +50,7 @@ export const providerGroq = defineProvider<GroqConfig, 'groq'>({
     return createCatalogProvider(groqData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl ?? 'https://api.groq.com/openai/v1/',
-      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
-        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      reasoning,
     })
   },
 

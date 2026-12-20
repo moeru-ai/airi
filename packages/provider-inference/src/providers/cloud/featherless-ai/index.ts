@@ -1,7 +1,8 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import { z } from 'zod'
 
+import { REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createOpenAICompatibleProvider } from '../../../xsai'
@@ -18,6 +19,11 @@ const featherlessConfigSchema = z.object({
 
 type FeatherlessConfig = z.input<typeof featherlessConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ chat_template_kwargs: { enable_thinking: enabled } }),
+}
+
 export const providerFeatherlessAI = defineProvider<FeatherlessConfig, 'featherless-ai'>({
   id: 'featherless-ai',
   name: 'Featherless.ai',
@@ -25,7 +31,7 @@ export const providerFeatherlessAI = defineProvider<FeatherlessConfig, 'featherl
   description: 'featherless.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.featherless.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:featherless-color',
 
   createProviderConfig: ({ t }) => featherlessConfigSchema.extend({
@@ -42,27 +48,11 @@ export const providerFeatherlessAI = defineProvider<FeatherlessConfig, 'featherl
     }),
   }),
   createProvider(config) {
-    const baseURL = config.baseUrl ?? 'https://api.featherless.ai/v1/'
-    const baseProvider = createOpenAICompatibleProvider({
+    return createOpenAICompatibleProvider({
       apiKey: config.apiKey,
-      baseURL,
+      baseURL: config.baseUrl ?? 'https://api.featherless.ai/v1/',
+      reasoning,
     })
-    const generation = (model: string, options?: ChatRequestOptions) => {
-      if (!options?.reasoning)
-        return baseProvider.generation(model, options)
-
-      return createOpenAICompatibleProvider({
-        apiKey: config.apiKey,
-        baseURL,
-        extraBody: { chat_template_kwargs: { enable_thinking: options.reasoning === 'enabled' } },
-      }).generation(model, options)
-    }
-
-    return {
-      ...baseProvider,
-      chat: generation,
-      generation,
-    }
   },
 
   validationRequiredWhen(config) {

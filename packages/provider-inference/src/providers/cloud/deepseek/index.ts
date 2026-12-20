@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import deepseekData from '@xsai-ext/providers-data/deepseek'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -50,6 +51,11 @@ function resolveDeepSeekThinking(modeRaw: unknown): { type: 'disabled' | 'enable
   }
 }
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(deepseekData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
+}
+
 export const providerDeepSeek = defineProvider<DeepSeekConfig, 'deepseek'>({
   id: 'deepseek',
   order: 4,
@@ -58,7 +64,7 @@ export const providerDeepSeek = defineProvider<DeepSeekConfig, 'deepseek'>({
   description: 'deepseek.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.deepseek.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:deepseek',
   iconColor: 'i-lobe-icons:deepseek-color',
 
@@ -96,31 +102,13 @@ export const providerDeepSeek = defineProvider<DeepSeekConfig, 'deepseek'>({
     }),
   }),
   createProvider(config) {
-    const baseURL = config.baseUrl ?? 'https://api.deepseek.com/'
-    const baseProvider = createCatalogProvider(deepseekData, {
+    const thinking = resolveDeepSeekThinking(config.thinkingMode)
+    return createCatalogProvider(deepseekData, {
       apiKey: config.apiKey,
-      baseURL,
+      baseURL: config.baseUrl ?? 'https://api.deepseek.com/',
+      reasoning,
+      reasoningDefault: thinking && { extraBody: { thinking } },
     })
-    const generation = (model: string, options?: ChatRequestOptions) => {
-      const thinking = options?.reasoning
-        ? { type: options.reasoning }
-        : resolveDeepSeekThinking(config.thinkingMode)
-
-      if (thinking === undefined)
-        return baseProvider.generation(model, options)
-
-      return createCatalogProvider(deepseekData, {
-        apiKey: config.apiKey,
-        baseURL,
-        extraBody: { thinking },
-      }).generation(model, options)
-    }
-
-    return {
-      ...baseProvider,
-      chat: generation,
-      generation,
-    }
   },
 
   validationRequiredWhen(config) {

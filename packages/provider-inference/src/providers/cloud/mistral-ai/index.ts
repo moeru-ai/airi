@@ -1,7 +1,10 @@
+import type { ChatReasoningCapability } from '../../../types'
+
 import mistralData from '@xsai-ext/providers-data/mistral'
 
 import { z } from 'zod'
 
+import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -18,6 +21,8 @@ const mistralConfigSchema = z.object({
 
 type MistralConfig = z.input<typeof mistralConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(mistralData) }
+
 export const providerMistralAI = defineProvider<MistralConfig, 'mistral-ai'>({
   id: 'mistral-ai',
   name: 'Mistral',
@@ -25,6 +30,7 @@ export const providerMistralAI = defineProvider<MistralConfig, 'mistral-ai'>({
   description: 'mistral.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.mistral.description'),
   tasks: ['chat'],
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:mistral',
   iconColor: 'i-lobe-icons:mistral-color',
 
@@ -45,6 +51,7 @@ export const providerMistralAI = defineProvider<MistralConfig, 'mistral-ai'>({
     return createCatalogProvider(mistralData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl ?? 'https://api.mistral.ai/v1/',
+      reasoning,
     })
   },
 

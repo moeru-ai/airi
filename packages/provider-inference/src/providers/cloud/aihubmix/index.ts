@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import aihubmixData from '@xsai-ext/providers-data/aihubmix'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,8 @@ const aihubmixConfigSchema = z.object({
 
 type AIHubMixConfig = z.input<typeof aihubmixConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(aihubmixData, { unlisted: REASONING_SWITCH }) }
+
 export const providerAIHubMix = defineProvider<AIHubMixConfig, 'aihubmix'>({
   id: 'aihubmix',
   order: 1,
@@ -28,7 +31,7 @@ export const providerAIHubMix = defineProvider<AIHubMixConfig, 'aihubmix'>({
   description: 'AIHubMix',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.aihubmix.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:aihubmix',
   iconColor: 'i-lobe-icons:aihubmix-color',
 
@@ -49,8 +52,7 @@ export const providerAIHubMix = defineProvider<AIHubMixConfig, 'aihubmix'>({
     return createCatalogProvider(aihubmixData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl ?? 'https://aihubmix.com/v1/',
-      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
-        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      reasoning,
     })
   },
 

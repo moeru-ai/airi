@@ -1,6 +1,6 @@
-import type { ChatRequestOptions } from '../../types'
+import type { ChatReasoningCapability } from '../../types'
 
-import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
+import { createOpenAICompatibleProvider, REASONING_SWITCH } from '@proj-airi/provider-inference'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { z } from 'zod'
 
@@ -19,6 +19,11 @@ const nvidiaConfigSchema = z.object({
 
 type NvidiaConfig = z.input<typeof nvidiaConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ chat_template_kwargs: { enable_thinking: enabled } }),
+}
+
 export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
   id: 'nvidia',
   name: 'NVIDIA NIM',
@@ -26,7 +31,7 @@ export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
   description: 'build.nvidia.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.nvidia.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-simple-icons:nvidia',
   isAvailableBy: isStageTamagotchi,
 
@@ -44,27 +49,11 @@ export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
     }),
   }),
   createProvider(config) {
-    const baseURL = config.baseUrl ?? 'https://integrate.api.nvidia.com/v1/'
-    const baseProvider = createOpenAICompatibleProvider({
+    return createOpenAICompatibleProvider({
       apiKey: config.apiKey,
-      baseURL,
+      baseURL: config.baseUrl ?? 'https://integrate.api.nvidia.com/v1/',
+      reasoning,
     })
-    const generation = (model: string, options?: ChatRequestOptions) => {
-      if (!options?.reasoning)
-        return baseProvider.generation(model, options)
-
-      return createOpenAICompatibleProvider({
-        apiKey: config.apiKey,
-        baseURL,
-        extraBody: { chat_template_kwargs: { enable_thinking: options.reasoning === 'enabled' } },
-      }).generation(model, options)
-    }
-
-    return {
-      ...baseProvider,
-      chat: generation,
-      generation,
-    }
   },
 
   validationRequiredWhen(config) {

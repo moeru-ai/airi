@@ -1,7 +1,8 @@
-import type { ChatRequestOptions, ModelInfo } from '../../types'
+import type { ChatReasoningCapability, ChatRequestOptions, ModelInfo } from '../../types'
 
 import { z } from 'zod'
 
+import { REASONING_SWITCH } from '../../reasoning'
 import { ProviderValidationCheck } from '../../types'
 import { createOpenAICompatibleValidators } from '../../validators'
 import { createOpenAICompatibleProvider } from '../../xsai'
@@ -35,6 +36,11 @@ interface ArkProviderDefinitionOptions<TId extends string = string> {
   models: ArkModelSpec[]
 }
 
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
+}
+
 function stripModelPrefix(modelId: string, modelPrefix: string) {
   return modelId.startsWith(modelPrefix)
     ? modelId.slice(modelPrefix.length)
@@ -64,7 +70,7 @@ export function createArkChatProviderDefinition<const TId extends string>(option
     description,
     descriptionLocalize: ({ t }) => t(descriptionKey),
     tasks: ['chat'],
-    capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+    capabilities: { chat: { reasoning } },
     icon,
     iconColor,
 
@@ -84,18 +90,9 @@ export function createArkChatProviderDefinition<const TId extends string>(option
     createProvider(config) {
       const apiKey = config.apiKey ?? ''
       const baseURL = config.baseUrl ?? defaultBaseUrl
-      const baseProvider = createOpenAICompatibleProvider({ apiKey, baseURL })
-      const generation = (model: string, requestOptions?: ChatRequestOptions) => {
-        const normalizedModel = stripModelPrefix(model, modelPrefix)
-        if (!requestOptions?.reasoning)
-          return baseProvider.generation(normalizedModel, requestOptions)
-
-        return createOpenAICompatibleProvider({
-          apiKey,
-          baseURL,
-          extraBody: { thinking: { type: requestOptions.reasoning } },
-        }).generation(normalizedModel, requestOptions)
-      }
+      const baseProvider = createOpenAICompatibleProvider({ apiKey, baseURL, reasoning })
+      const generation = (model: string, requestOptions?: ChatRequestOptions) =>
+        baseProvider.generation(stripModelPrefix(model, modelPrefix), requestOptions)
 
       return {
         ...baseProvider,

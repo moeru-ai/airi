@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import togetheraiData from '@xsai-ext/providers-data/togetherai'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,11 @@ const togetherConfigSchema = z.object({
 
 type TogetherConfig = z.input<typeof togetherConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(togetheraiData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ reasoning: { enabled } }),
+}
+
 export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>({
   id: 'together-ai',
   name: 'Together.ai',
@@ -27,7 +33,7 @@ export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>(
   description: 'together.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.together.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:together',
   iconColor: 'i-lobe-icons:together-color',
 
@@ -45,27 +51,11 @@ export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>(
     }),
   }),
   createProvider(config) {
-    const baseURL = config.baseUrl ?? 'https://api.together.xyz/v1/'
-    const baseProvider = createCatalogProvider(togetheraiData, {
+    return createCatalogProvider(togetheraiData, {
       apiKey: config.apiKey,
-      baseURL,
+      baseURL: config.baseUrl ?? 'https://api.together.xyz/v1/',
+      reasoning,
     })
-    const generation = (model: string, options?: ChatRequestOptions) => {
-      if (!options?.reasoning)
-        return baseProvider.generation(model, options)
-
-      return createCatalogProvider(togetheraiData, {
-        apiKey: config.apiKey,
-        baseURL,
-        extraBody: { reasoning: { enabled: options.reasoning === 'enabled' } },
-      }).generation(model, options)
-    }
-
-    return {
-      ...baseProvider,
-      chat: generation,
-      generation,
-    }
   },
 
   validationRequiredWhen(config) {

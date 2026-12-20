@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import fireworksData from '@xsai-ext/providers-data/fireworks-ai'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,8 @@ const fireworksConfigSchema = z.object({
 
 type FireworksConfig = z.input<typeof fireworksConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(fireworksData, { unlisted: REASONING_SWITCH }) }
+
 export const providerFireworksAI = defineProvider<FireworksConfig, 'fireworks-ai'>({
   id: 'fireworks-ai',
   name: 'Fireworks.ai',
@@ -27,7 +30,7 @@ export const providerFireworksAI = defineProvider<FireworksConfig, 'fireworks-ai
   description: 'fireworks.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.fireworks.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:fireworks',
   iconColor: 'i-lobe-icons:fireworks-color',
 
@@ -48,8 +51,7 @@ export const providerFireworksAI = defineProvider<FireworksConfig, 'fireworks-ai
     return createCatalogProvider(fireworksData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl ?? 'https://api.fireworks.ai/inference/v1/',
-      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
-        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      reasoning,
     })
   },
 
