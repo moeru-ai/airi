@@ -342,6 +342,24 @@ describe('chat session synchronization', () => {
   })
 
   // ROOT CAUSE:
+  // Every deletion moved the character to its first conversation, also when the character opened another one.
+  it('keeps the conversation that a character opens when another one is deleted', async () => {
+    const namespace = `chat-delete-other:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const store = useChatSessionStore(leaderContext.pinia)
+    await store.initialize()
+
+    const opened = await store.createSession('default')
+    const shown = await store.createSession('default', { setActive: false })
+    await store.setActiveSession(shown)
+    await store.deleteSession(shown)
+
+    expect(store.index?.characters.default?.activeSessionId).toBe(opened)
+    expect(store.activeSessionId).toBe(opened)
+  })
+
+  // ROOT CAUSE:
   // A fork had no bindings, so it read the owner's private scene from a channel history.
   it('adds imported chats through the leader without loading or selecting them', async () => {
     const namespace = `chat-import:${crypto.randomUUID()}`
