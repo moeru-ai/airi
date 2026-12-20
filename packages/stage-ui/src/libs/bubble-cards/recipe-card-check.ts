@@ -156,7 +156,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       // A wake runs with the state, the text, and the storage that the event before it kept, as it does in the chat. Its
       // event follows from a timer, and runs at the time that the timer fires.
       const start = options.stored ?? null
-      const queue: Array<{ event: CardEvent, state: unknown, stored: unknown, text?: string, action?: true, fromTimer?: number }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null, stored: start }))
+      const elementEvents = reading.node ? eventsOf(reading.node) : []
+      const queue: Array<{ event: CardEvent, state: unknown, stored: unknown, text?: string, action?: true, fromTimer?: number }> = elementEvents.map(event => ({ event, state: null, stored: start }))
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
       if ('problem' in listed) {
@@ -267,7 +268,11 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         const unknown = script.explainOn({ ...event, name: UNKNOWN_EVENT }, card.data, state, card.name, stored)
         return !('problem' in taken) && !('problem' in unknown) && isEqual(taken.effects, unknown.effects)
       }
-      if (!('problem' in listed)) {
+      // An `on` that reads no event name gives every event what an unknown one gives, and an action works there all the
+      // same. Only an `on` that tells an element or an action from an unknown event has a branch for other events.
+      const tellsNames = !('problem' in listed) && [...elementEvents, ...listed.actions.map(action => actionEvent(action, action.example))]
+        .some(event => !sameAsUnknown(event, null, start))
+      if (!('problem' in listed) && tellsNames) {
         for (const action of listed.actions) {
           if (silent.has(action.name) || !carriesValue(action.example))
             continue

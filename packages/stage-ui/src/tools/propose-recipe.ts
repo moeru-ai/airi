@@ -197,7 +197,7 @@ const proposeRecipeParameters = strictObject({
   description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. Every request carries it, and you decide from it whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
   instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision, and null when decides is true.'))),
-  decides: nullable(pipe(boolean(), description('For instructions: true when the owner wants you to decide what each run does from the purpose of the recipe. The host then writes the steps. False for a manual that you write. Null for decision.'))),
+  decides: nullable(pipe(boolean(), description('For instructions: true when the owner wants you to decide what each run does from the purpose of the recipe. The host then writes the steps. False for a manual that you write. Null for decision. In a change, true replaces the manual, and a new manual sets it to false.'))),
   keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: the words that the owner types after `/` at the start of a message to start the recipe. The composer completes them, and the host adds the `/`. Each one is short and in the language of the owner, with letters or numbers, and `-` or `_` between its parts, for example `gomoku`. Give one for each different purpose of the recipe, for example `workout` and `lose-weight` for one fitness card. Never add another one for the same purpose, such as `play-gomoku` next to `gomoku`, a synonym, or a translation. When the owner names a code word, use it as it is. Null when none.'))),
   question: nullable(pipe(string(), maxLength(400), description('For decision: the question about the latest message. Null for instructions.'))),
   answerType: nullable(pipe(picklist(['noul', 'choice']), description('For decision: noul is yes or no with exactly two answers, yes first. choice picks one answer. Null for instructions.'))),
@@ -558,6 +558,12 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const input = draft ? changedInput(inputOf(draft), parsed.output) : parsed.output
         if (typeof input === 'string')
           return approvalProblems([`Recipe not saved: ${input}`])
+        // decides and instructions give one choice: the steps that the host writes, or a manual. A change that gives one
+        // of them alone changes the choice, so the field that it leaves null does not keep the old one.
+        if (draft && parsed.output.decides === true && parsed.output.instructions === null)
+          input.instructions = null
+        if (draft && parsed.output.instructions !== null && parsed.output.decides === null)
+          input.decides = false
         const recipe = recipeFromInput(input)
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])

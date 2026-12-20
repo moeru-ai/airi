@@ -90,7 +90,8 @@ export interface CardCallStart {
  * the ledger first. `problem` says why the change did not apply, for example timers that did not start. Undefined means
  * that the part is gone or that another context runs the cards now.
  */
-export type CardApplied = { stopped: string[], works: string[] } | { problem: string } | undefined
+/** What the host kept of a change: the timers that a stop removed, the work of each call, and whether the timers of the part changed. */
+export type CardApplied = { stopped: string[], works: string[], timers?: boolean } | { problem: string } | undefined
 
 /** A use that waits for the owner, as the runtime gives it to its host. The host keeps it with what the question shows. */
 export interface CardHeld {
@@ -536,16 +537,17 @@ export class CardPartRuntime {
       if (effects.store && declared)
         change.store = { value: effects.store.value, version: declared.version }
 
-      // A script can return its state as it was, for example from a branch that takes every other event, so an update
-      // alone does not change the card. The model reads this as whether its event did anything.
-      const changed = Boolean(change.ended) || Boolean(change.timers)
-        || (update !== undefined && (!isEqual(update.state, state) || text !== part.text))
-        || (change.store !== undefined && !isEqual(change.store.value, stored))
       const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [], works: [] }
       if (!applied)
         return { result: { handedOver: true } }
       if ('problem' in applied)
         return { result: { problem: applied.problem } }
+      // A script can return its state as it was, for example from a branch that takes every other event, so an update
+      // alone does not change the card, and a stop of a timer that is not there changes nothing. The model reads this as
+      // whether its event changed what the card keeps.
+      const changed = Boolean(change.ended) || Boolean(applied.timers)
+        || (update !== undefined && (!isEqual(update.state, state) || text !== part.text))
+        || (change.store !== undefined && !isEqual(change.store.value, stored))
       // Every origin keeps the storage, an event of the model included.
       return { result: { effects, applied, change, requests, refusals, update, text, changed, report, listed, missed, toModel }, store: effects.store }
     })

@@ -26,7 +26,7 @@ const cardEventParameters = strictObject({
  * - `updated`: the event changed what the host keeps of the card: its state, its text, its storage, its timers, or its
  *   end. `text` is the text of the part now.
  * - `unchanged`: the card took the event and kept all of them as they were, for example from a branch of `on` that
- *   takes every other event.
+ *   takes every other event. Its ask, its report, and its press still come back.
  * - `waits`: the card shows in the reply that the model writes now. It takes the event when the reply ends.
  * - `read`: the card for an event without a name. Only an event of the card writes its text, so `lastText` is the text
  *   of its last event, and the actions follow the storage of now, which another chat can have changed. `ended` marks a
@@ -94,7 +94,7 @@ export async function createCardEventTool(options: {
         'Use it when the owner asks you to do something on a card, when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed.',
         'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. For a card without actions, its recipe names its events. When you act for the owner, send the actions that the card lists now. When a result holds an ask, answer it with the event that `ask.name` names, also when the card lists no action.',
         'To read a card without an event, for example after the owner used it in another chat, send the name null. Its actions then follow the card as it draws now. `lastText` is the text of its last event, which another chat can have made old.',
-        '`updated` means that the event changed the card: its state, its text, its storage, or its timers. `unchanged` means that the card kept all of them, so the event did nothing. Never say that a step is done when the result is `unchanged`.',
+        '`updated` means that the event changed what the card keeps: its state, its text, its storage, or its timers. `unchanged` means that it kept all of them, so never say that the card changed. An ask, a report, and a press come in their own fields of either result.',
         'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, and what it reports. A fetch of the event uses the call that the card makes without a press, at most once a minute.',
         'Nothing says the `line` of an answer that you send here, because your reply speaks. Say those words in your reply.',
         'An event that sends a message, opens a file, or saves a file changes nothing. `press` in the result names it, so ask the owner to press it on the card.',

@@ -68,16 +68,17 @@ export interface CardChangeUses {
  * questions for the owner, the work of its calls, and its write `part`, which waits for the chat. They apply only while the work `work` of the event is in the
  * ledger. A scheduler applies it in its turn, and the chat applies a change of the part alone with it when no scheduler
  * runs, so an end drops the records of the part in both. It returns the members of the chains that a stop removed (see
- * `applyTimers`) and the work of each call, in order, or no work when the work of the event left first.
+ * `applyTimers`), whether the timers of the part changed, and the work of each call, in order, or no work when the work
+ * of the event left first.
  */
 export function applyPartChange(ledger: CardLedger, place: CardPlace, change: CardPartChange, snapshot: CardPartSnapshot, work: string | undefined, uses: CardChangeUses, part?: CardPartWrite) {
   const alive = work === undefined || workAlive(ledger, work)
-  const stopped = applyTimers(ledger, place, change, snapshot, alive)
+  const { stopped, changed: timers } = applyTimers(ledger, place, change, snapshot, alive)
   // The write of the part waits here until the chat stored it, so a start completes a write that a quit cut off.
   if (part)
     keepPartWrite(ledger, part)
   if (!alive)
-    return { stopped, works: [] }
+    return { stopped, works: [], timers }
   for (const held of change.holds ?? []) {
     const shows = uses.shows?.[held.use.kind]
     if (shows)
@@ -90,7 +91,7 @@ export function applyPartChange(ledger: CardLedger, place: CardPlace, change: Ca
     ledger.work = [...(ledger.work ?? []), newWork(place, call.operation, { id, event: call.event, ...(call.from ? { from: call.from } : {}), ...(change.budget ? { budget: change.budget.id } : {}), context: uses.context })]
     return id
   })
-  return { stopped, works }
+  return { stopped, works, timers }
 }
 
 /**

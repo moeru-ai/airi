@@ -11,6 +11,10 @@ import { useChatStore } from '../../../../stores/chat'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useRecipesStore } from '../../../../stores/recipes'
 
+/** The empty lists of the menu. One frozen value each, so a computed list that stays empty keeps its reference. */
+const NO_RECIPES: readonly Recipe[] = Object.freeze([])
+const NO_ROWS: readonly CommandMenuRow[] = Object.freeze([])
+
 /** One row of the menu: a code word and the recipe that it starts. */
 export interface CommandMenuRow {
   recipe: Recipe
@@ -59,7 +63,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   })
 
   /** The recipes whose code word is the whole code word at the start of the draft. */
-  const exact = computed(() => typed.value?.word ? commandRecipesOf(startable.value, draft.value) : [])
+  const exact = computed(() => typed.value?.word ? commandRecipesOf(startable.value, draft.value) : NO_RECIPES)
 
   /** Whether the draft starts with a code word that several recipes share, and neither its text nor a pick names one. */
   const unresolved = computed(() => exact.value.length > 1
@@ -75,13 +79,13 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
    * holds it. After the code word, or while a send waits for a pick, the recipes that share the code word while the
    * draft names none of them, and no rows otherwise.
    */
-  const items = computed<CommandMenuRow[]>(() => {
+  const items = computed<readonly CommandMenuRow[]>(() => {
     const command = typed.value
     if (!command)
-      return []
+      return NO_ROWS
     const query = command.word.toLowerCase()
     if (command.rest || holding.value)
-      return unresolved.value ? exact.value.map(recipe => ({ recipe, word: wordsOf(recipe).find(word => word.toLowerCase() === query) ?? command.word })) : []
+      return unresolved.value ? exact.value.map(recipe => ({ recipe, word: wordsOf(recipe).find(word => word.toLowerCase() === query) ?? command.word })) : NO_ROWS
     const rankOf = ({ recipe, word }: CommandMenuRow) => {
       const lower = word.toLowerCase()
       if (lower === query)
@@ -101,7 +105,9 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   })
 
   const open = computed(() => items.value.length > 0 && dismissed.value !== draft.value)
-  watch(() => [typed.value?.word, unresolved.value], () => active.value = 0)
+  // The highlight goes back to the first row when the code word or the need of a pick changes. Each source compares on
+  // its own, so the text after the code word keeps the row that the owner moved to.
+  watch([() => typed.value?.word, unresolved], () => active.value = 0)
 
   function move(step: number) {
     const count = items.value.length
