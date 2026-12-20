@@ -32,6 +32,7 @@ A recipe holds steps that the character can use again.
 
 - A decision recipe asks one question with a yes-or-no or a choice answer. The model uses it when its description fits, and the owner starts it with one of its code words.
 - The main model answers through `builtIn_judge` in the same turn, with the id of the recipe. It sees the question and the answers, and never what each answer leads to.
+- The host records each decision whose question the model reads in a send: from a code word, from the recipe tool, and as the next question of an answer. An answer counts only for that record. A question that the model never read in the send, or one that the owner changed since, goes back to the model first.
 - A notice turn answers no message of the owner, so it judges no question, and its recipe tool loads no decision.
 - The model always picks one answer. A judgment has no confidence and no unsure answer.
 - Code runs the action of the chosen answer: reply as usual, read without replying, add a hint, or use another recipe.
@@ -39,7 +40,7 @@ A recipe holds steps that the character can use again.
 ### Automations
 
 - A recipe acts without a message of the owner through its cards. The script of a card sets its next `wake` from the clock and its state, without a model call. It calls the model only with `ask` or `report`, and its report goes to the conversation that shows the card. `2026-12-15-bubble-cards.md` describes the wakes.
-- The owner can let the model decide what each run of a recipe does. The steps of the recipe are then `MODEL_DECIDES_STEPS`, and the model works from the recipe's description.
+- The owner can let the model decide what each run of a recipe does. The steps of the recipe are then `MODEL_DECIDES_STEPS`, and the model works from the recipe's description. The model asks for it with `decides` in `builtIn_proposeRecipe`, and only the host writes these steps, because the recipes page knows the choice by them.
 - A repeat that the owner asks for becomes a proposal. The model can also propose a recipe with `builtIn_proposeRecipe`. Each proposal waits for one owner approval.
 - In the owner's own chat, the call shows the proposal on an approval card and waits. Approve saves and turns it on, and reject removes it. A proposal that nobody decided on waits in Settings.
 
@@ -47,6 +48,7 @@ A recipe holds steps that the character can use again.
 
 - Each background task runs in a new hidden session. It never resends the main conversation.
 - Tasks run at the same time, each in its own session. Owner input never waits for them.
+- A code word and the answer of a decision can lead to the same background recipe for one message. The second start finds the first and reports that the task runs. A start that failed can run again.
 - It has no voice. The session keeps its status: running, done, failed, or interrupted. The chat lists open tasks and the latest results. Only the three newest finished tasks keep their sessions, and dismissing a task deletes its session.
 - The owner can stop a running task. A stopped task reports no result and shows as interrupted. A new leader marks the running tasks of an earlier leader as interrupted.
 - When it ends, the main agent gets a notice with the whole result and decides what to say, or says nothing.

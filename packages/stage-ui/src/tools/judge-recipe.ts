@@ -1,4 +1,4 @@
-import type { DecisionAction, Recipe } from '@proj-airi/core-agent'
+import type { DecisionAction, Recipe, RecipeDecision } from '@proj-airi/core-agent'
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { RecipeManual } from './recipe-reference'
@@ -12,7 +12,7 @@ import { toJsonSchema } from 'xsschema'
 export const JUDGE_RECIPE_TOOL_NAME = 'builtIn_judge'
 
 /** How the host starts a background recipe that a judged answer leads to. */
-export type StartJudgedRecipe = (recipe: Recipe) => Promise<{ status: 'started' } | { status: 'refused', reason: string }>
+export type StartJudgedRecipe = (recipe: Recipe) => Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }>
 
 /**
  * What follows an answer, as the chat shows it. The character reads the same step as `next` text.
@@ -101,15 +101,18 @@ export function readJudgment(args: string, result: unknown): { recipe: string, n
 /** Options for the judgment tool. */
 interface CreateJudgeRecipeToolOptions {
   /**
-   * The decision recipes that this turn can judge. The host picks them for the turn, and the recipe tool of the turn
-   * loads only these. The owner starts one with a code word, and the character loads one with the recipe tool.
-   */
-  decisions: readonly Recipe[]
-  /**
-   * The decision recipes that this turn can judge now. An answer counts only while its recipe is still among them with
-   * the question that the model read, so an answer never reaches a recipe that the owner turned off or changed.
+   * The decision recipes that this turn can judge, read when the tool lists them and when an answer comes. An answer
+   * reaches only one of them, so it never reaches a recipe that the owner turned off.
    */
   current: () => readonly Recipe[]
+  /**
+   * The decision of a recipe as the model read it in this send: its question and the actions of its answers. The host
+   * records it where the model reads a question: the code word of the owner, the recipe tool, and the next question of
+   * an answer. An answer counts only for the decision that the model read.
+   */
+  shown: (recipeId: string) => RecipeDecision | undefined
+  /** Records that the model reads the decision of a recipe now. */
+  show: (recipe: Recipe) => void
   /**
    * The usable recipes that an answer can lead to, read when the answer comes, so a recipe that the owner turned off
    * during the reply never starts.
@@ -140,11 +143,13 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         const target = options.recipes().find(recipe => recipe.id === action.recipeId)
         if (!target)
           return REPLY_AS_USUAL
-        if (target.decision)
+        if (target.decision) {
+          options.show(target)
           return { next: `Next, ${judgmentSkillText(target)}`, follow: { kind: 'recipe', name: target.name, mode: 'decision' } }
+        }
         if (target.background) {
           const started = await options.start(target)
-          return started.status === 'started'
+          return started.status !== 'refused'
             ? { next: `"${target.name}" runs in the background, and its result reaches you later. Reply briefly, and do not do its task yourself.`, follow: { kind: 'recipe', name: target.name, mode: 'background' } }
             : REPLY_AS_USUAL
         }
@@ -162,7 +167,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
       description: [
         'Answer the question of a decision recipe that the owner started or that you loaded. Judge only from the conversation.',
         'Give the id of the answer that fits. Always pick one answer: there is no unsure answer.',
-        `The result tells you what to do next. Decision recipes: ${options.decisions.map(recipe => `${recipe.name} (id ${recipe.id})`).join(', ')}.`,
+        `The result tells you what to do next. Decision recipes: ${options.current().map(recipe => `${recipe.name} (id ${recipe.id})`).join(', ')}.`,
       ].join('\n'),
       inputSchema: parameters,
       strict: true,
@@ -170,12 +175,17 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         const parsed = safeParse(judgeParameters, rawInput)
         if (!parsed.success)
           return JSON.stringify({ status: 'invalid', reason: `The input does not match the schema.\n${summarize(parsed.issues)}` } satisfies JudgeResult)
-        const recipe = calledRecipeOf(options.decisions, parsed.output.recipe)
+        const decisions = options.current()
+        const recipe = calledRecipeOf(decisions, parsed.output.recipe)
         if (!recipe?.decision)
-          return JSON.stringify({ status: 'invalid', reason: `No decision recipe has that id. Decision recipes: ${options.decisions.map(entry => `${entry.name} (id ${entry.id})`).join(', ')}.` } satisfies JudgeResult)
-        const now = options.current().find(entry => entry.id === recipe.id)
-        if (!now?.decision || !isEqual(now.decision, recipe.decision))
-          return JSON.stringify({ status: 'invalid', reason: `The decision recipe "${recipe.name}" turned off or changed after this reply began, so the answer leads nowhere. Reply as usual.` } satisfies JudgeResult)
+          return JSON.stringify({ status: 'invalid', reason: `No decision recipe of this turn has that id, so the answer leads nowhere. Decision recipes: ${decisions.map(entry => `${entry.name} (id ${entry.id})`).join(', ') || 'none'}.` } satisfies JudgeResult)
+        // The answer belongs to the question that the model read. A question that it never read in this send, or one that
+        // the owner changed since, goes back to it first, so an old answer never leads to a new action.
+        const read = options.shown(recipe.id)
+        if (!read || !isEqual(read, recipe.decision)) {
+          options.show(recipe)
+          return JSON.stringify({ status: 'invalid', reason: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentSkillText(recipe)}` } satisfies JudgeResult)
+        }
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')
           return JSON.stringify({ status: 'invalid', reason: judged } satisfies JudgeResult)

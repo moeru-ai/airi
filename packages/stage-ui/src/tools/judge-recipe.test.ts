@@ -37,7 +37,9 @@ const later = recipe({
 
 async function judge(input: Record<string, unknown>) {
   const start = vi.fn(async () => ({ status: 'started' as const }))
-  const [tool] = await createJudgeRecipeTool({ decisions: [annoyed, mood, later], current: () => [annoyed, mood, later], recipes: () => [remind, research, mood, annoyed, later], start, load: async entry => ({ instructions: entry.instructions.trim() }) })
+  const decisions = [annoyed, mood, later]
+  // The model read every question of these decisions in the send.
+  const [tool] = await createJudgeRecipeTool({ current: () => decisions, shown: id => decisions.find(entry => entry.id === id)?.decision, show: vi.fn(), recipes: () => [remind, research, mood, annoyed, later], start, load: async entry => ({ instructions: entry.instructions.trim() }) })
   const result = JSON.parse(String(await tool!.execute(input, { callId: 'call' })))
   return { result, start }
 }
@@ -80,7 +82,7 @@ describe('judgment tool', () => {
 
   it('names what a call got wrong, so the character can fix it', async () => {
     expect((await judge({ recipe: 'user:annoyed', answer: 'maybe' })).result).toEqual({ status: 'invalid', reason: 'The answer must be one of: yes, no.' })
-    expect((await judge({ recipe: 'user:unknown', answer: 'yes' })).result.reason).toContain('No decision recipe has that id.')
+    expect((await judge({ recipe: 'user:unknown', answer: 'yes' })).result.reason).toContain('No decision recipe of this turn has that id')
     expect((await judge({ recipe: 'user:annoyed' })).result.reason).toContain('→ at answer')
   })
 })

@@ -38,7 +38,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'A rule for later, such as "when I say X, do Y", is a recipe whose description names X, so you use it when the owner says X. Propose it instead of saving it to memory, which holds facts about the owner.',
   'The call shows the recipe on an approval card, where the owner approves it, asks for changes, or says no. So propose instead of asking whether to make one. Ask first only when the goal is unclear.',
   'Use style "instructions" for a manual that you follow when it fits. Use style "decision" for a question that you judge before you reply, when its description fits or the owner starts it with a code word. You always pick one of its answers, and each answer leads to an action.',
-  `When the owner wants you to decide what each run does, give these instructions as they are, in English, because the recipes page reads them to show that choice: "${MODEL_DECIDES_STEPS}"`,
+  'When the owner wants you to decide what each run does, set decides to true and instructions to null. The host then writes the steps, and the recipes page shows that choice.',
   'Set background for a task that runs on its own and reports a result later, such as research. Leave it false for steps you follow in the conversation, such as a way of answering.',
   '',
   '## The manual',
@@ -157,11 +157,13 @@ export function composeRecipeProposalPrompt() {
   return [
     '',
     '',
-    `When the owner wants something to play or work with now whose state changes while it is used, such as a game, a score, a timer, or a shape to drag and try, and no recipe of yours fits, propose a recipe with cards through ${PROPOSE_RECIPE_TOOL_NAME}. Its card shows in the chat at once. Do not keep that state in text, and do not build a page or run a command for it.`,
+    'When the owner asks you to look at a text, explain it, rewrite it, or use it only this time, do that, and propose no recipe.',
     '',
-    `If the owner wants you to keep an ability or a way of working for later, propose a recipe through ${PROPOSE_RECIPE_TOOL_NAME}. The owner can ask in any words, such as add, install, or learn. The request can be a few words or a long text. A prompt written for another assistant or app is for you too. Only a request that names that app as the target is for that app. Recipes are the only place where you keep abilities. Do not save them as files or install them with commands.`,
+    `When the owner wants something to play or work with now whose state changes while it is used, such as a game, a score, a timer, or a shape to drag and try, use the card of a recipe that fits. When no recipe of yours fits, propose a recipe with cards through ${PROPOSE_RECIPE_TOOL_NAME}. Its card shows in the chat at once. Do not keep that state in text, and do not build a page or run a command for it.`,
     '',
-    'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. A text that the owner gives you to use is such an ability, in any words. When the owner only asks you to look at a text, explain it, or use it once, answer that. Propose it as a recipe. Do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
+    `When the owner wants you to keep an ability or a way of working for later, and no recipe of yours does it, propose a recipe through ${PROPOSE_RECIPE_TOOL_NAME}. The owner can ask in any words, such as add, install, or learn. The request can be a few words or a long text. A prompt written for another assistant or app is for you too: judge it by what the owner wants to do with it. Only a request to change that app is for that app. Recipes are the only place where you keep abilities. Do not save them as files or install them with commands.`,
+    '',
+    'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. Propose such an ability as a recipe, and do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
   ].join('\n')
 }
 
@@ -194,7 +196,8 @@ const proposeRecipeParameters = strictObject({
   name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner.')),
   description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. Every request carries it, and you decide from it whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
-  instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision.'))),
+  instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision, and null when decides is true.'))),
+  decides: nullable(pipe(boolean(), description('For instructions: true when the owner wants you to decide what each run does from the purpose of the recipe. The host then writes the steps. False for a manual that you write. Null for decision.'))),
   keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: the words that the owner types after `/` at the start of a message to start the recipe. The composer completes them, and the host adds the `/`. Each one is short and in the language of the owner, with letters or numbers, and `-` or `_` between its parts, for example `gomoku`. Give one for each different purpose of the recipe, for example `workout` and `lose-weight` for one fitness card. Never add another one for the same purpose, such as `play-gomoku` next to `gomoku`, a synonym, or a translation. When the owner names a code word, use it as it is. Null when none.'))),
   question: nullable(pipe(string(), maxLength(400), description('For decision: the question about the latest message. Null for instructions.'))),
   answerType: nullable(pipe(picklist(['noul', 'choice']), description('For decision: noul is yes or no with exactly two answers, yes first. choice picks one answer. Null for instructions.'))),
@@ -220,7 +223,10 @@ function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>): Om
   const keywords = uniq(input.keywords?.map(commandWordOf).filter(Boolean) ?? [])
   if (input.style === 'decision')
     return decisionRecipeFromInput(input, keywords)
-  const instructions = input.instructions?.trim() ?? ''
+  // The recipes page knows a recipe whose runs the model decides by these steps, so only the host writes them.
+  if (input.decides && input.instructions?.trim())
+    return 'decides and instructions exclude each other. Give instructions null when decides is true, or decides false with a manual.'
+  const instructions = input.decides ? MODEL_DECIDES_STEPS : input.instructions?.trim() ?? ''
   if (!instructions)
     return 'An instructions recipe needs instructions.'
   return {
@@ -350,7 +356,8 @@ function inputOf(recipe: Recipe): ProposalInput {
     name: recipe.name,
     description: recipe.description,
     style: decision ? 'decision' : 'instructions',
-    instructions: decision ? null : recipe.instructions,
+    instructions: decision || recipe.instructions === MODEL_DECIDES_STEPS ? null : recipe.instructions,
+    decides: decision ? null : recipe.instructions === MODEL_DECIDES_STEPS,
     keywords: recipe.keywords,
     question: decision?.question.instructions ?? null,
     answerType: decision?.question.type ?? null,

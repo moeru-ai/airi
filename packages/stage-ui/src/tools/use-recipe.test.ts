@@ -25,7 +25,7 @@ const empty = recipe({ id: 'user:draft', name: 'Draft', instructions: '' })
 
 /** The options of a turn of the owner: every usable recipe with steps or a question starts, and a manual is its steps. */
 function turnOf(recipes: Recipe[]) {
-  return { startable: () => usableRecipes(recipes).filter(isStartableRecipe), recipes: () => recipes, load: async (entry: Recipe) => ({ instructions: entry.instructions.trim() }) }
+  return { startable: () => usableRecipes(recipes).filter(isStartableRecipe), recipes: () => recipes, load: async (entry: Recipe) => ({ instructions: entry.instructions.trim() }), show: () => {} }
 }
 
 async function call(recipes: Recipe[], input: unknown, start: StartRecipe = async () => ({ status: 'started' })) {

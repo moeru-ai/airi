@@ -114,6 +114,8 @@ interface CreateUseRecipeToolOptions {
   start: StartRecipe
   /** Loads the manual of a recipe for this run (see `recipeManualOf`). */
   load: (recipe: Recipe) => Promise<RecipeManual>
+  /** Records that the model reads the question of a decision now, so the judgment tool takes an answer to it. */
+  show: (recipe: Recipe) => void
   /**
    * Whether the command of this turn started the recipe. It resolves after that start ends.
    * A second start runs the same task again, and each run sends its own notice.
@@ -139,8 +141,10 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
         const resolved = resolveRecipeUse(options.startable(), options.recipes(), parsed.output.recipe)
         if ('status' in resolved)
           return JSON.stringify(resolved)
-        if (resolved.decision)
+        if (resolved.decision) {
+          options.show(resolved)
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: judgmentSkillText(resolved) } satisfies UseRecipeResult)
+        }
         if (!resolved.background) {
           const manual = await options.load(resolved)
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: manual.instructions, ...(manual.reference ? { cards: manual.reference } : {}) } satisfies UseRecipeResult)
