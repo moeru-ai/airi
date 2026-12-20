@@ -312,7 +312,8 @@ In **Settings → Modules → Consciousness**, **Thinking** lists the levels tha
 The provider catalog gives the list. The choice belongs to the provider and model, and backups carry it.
 **Model default** sends no choice. The model, or the thinking mode in the provider settings, decides. The option names that default level.
 `consciousnessStore.reasoningOf(provider, model)` resolves the choices once. The settings page and each request read this result.
-A model without its own choice uses the stored Thinking switch. Off on a model that always thinks sends its lowest level.
+A model without its own choice uses the stored Thinking switch, mapped to the choices of the model. Off on a model that always thinks sends its lowest level.
+On OpenRouter, Off on a model that the live catalog marks as `mandatory` leaves the thinking to the provider.
 
 ## Message receipts
 

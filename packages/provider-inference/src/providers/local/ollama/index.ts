@@ -2,7 +2,7 @@ import type { ChatReasoningCapability, ModelReasoning } from '../../../types'
 
 import { z } from 'zod'
 
-import { REASONING_SWITCH } from '../../../reasoning'
+import { REASONING_SWITCH, resolveReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createOpenAICompatibleProvider } from '../../../xsai'
@@ -71,8 +71,9 @@ const reasoning: ChatReasoningCapability = {
     const effort = resolveOllamaReasoningEffort(config?.thinkingMode)
     if (effort === undefined)
       return choices
+    // GPT-OSS takes `none` as `low`, so Off names the lowest level there. https://docs.ollama.com/api/openai-compatibility
     if (effort === 'none')
-      return { ...choices, default: 'disabled' }
+      return { ...choices, default: resolveReasoning(choices, 'disabled') }
     return { ...choices, default: levels ? effort : 'enabled' }
   },
 }

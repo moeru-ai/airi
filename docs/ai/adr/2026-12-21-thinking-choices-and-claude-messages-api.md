@@ -29,7 +29,7 @@ Related issue: #3451.
 
 - The settings store keeps one choice for each provider and model, at the profile key `consciousness.reasoning-levels`. Backups carry it.
 - **Model default** sends no choice. The model, or the thinking mode in the provider settings, decides.
-- A model without its own choice follows the stored Thinking switch, so an existing installation keeps its requests.
+- A model without its own choice follows the stored Thinking switch. The switch maps to the choices of the model, so a request can carry other fields than on main. For example, Off on Grok 4.7 sends `low`.
 - `reasoningOf` in the consciousness store resolves the choices, the default, and the requested choice once. The settings page and each request read this one result.
 - On OpenRouter, a model that must think gets the provider default for Off.
 
@@ -37,7 +37,7 @@ Related issue: #3451.
 
 - The Anthropic provider uses the `messages` protocol by default. A gateway that serves only Chat Completions can select `chat-completions` in the provider settings.
 - A model gets levels when the catalog lists a default effort, or effort levels without a token budget. The catalog lists a token budget for Claude 4.6 and older, and Claude 4.5 rejects adaptive thinking.
-- A chosen level turns on adaptive thinking with `display: 'summarized'`, so the chat shows the thinking. A model that thinks by default asks for the summary also without a choice.
+- A chosen level turns on adaptive thinking with `display: 'summarized'`, so the chat shows the thinking. A model whose catalog lists a default effort asks for the summary also without a choice. The catalog lists no default for Claude Opus 5, Sonnet 5, and Fable 5, so their thinking text stays hidden without a choice.
 - Off sends `thinking: { type: 'disabled' }` on a model that allows it. On Chat Completions, the provider offers no levels.
 - `fitRequest` applies the catalog entry of the model. It sets the output limit, removes `strict` from tools, and replaces a forced tool choice or sampling setting that the model rejects.
 - A request leaves out the thinking of earlier turns. The API allows this outside a tool loop, and the system prompt of AIRI changes between turns.
