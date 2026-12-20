@@ -55,8 +55,8 @@ export interface CardPartView {
 
 /**
  * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, the
- * code or the purpose of its recipe changed while it waited for the owner, or the event came for a missed time, which
- * makes no call.
+ * code or the purpose of its recipe changed while it waited for the owner, the event came for a missed time, which
+ * makes no call, or the host does not send a fetch in that shape, for example with the method `PUT`.
  */
 export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed' | 'request'
 

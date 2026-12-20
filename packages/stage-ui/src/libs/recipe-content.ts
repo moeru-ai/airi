@@ -1,4 +1,4 @@
-import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipeDecision, RecipePermission } from '@proj-airi/core-agent'
 
 import { isEqual } from 'es-toolkit'
 
@@ -68,4 +68,12 @@ export function capabilityOf(recipe: Recipe, kind: RecipePermission['kind'], rec
   const replaced = !recipe.approved && recipe.replaces ? recipes.find(entry => entry.id === recipe.replaces && entry.approved) : undefined
   const granted = [recipe, replaced].some(holder => holder?.permissions?.some(entry => entry.kind === kind && entry.purpose === declared.purpose && entry.allowed))
   return granted ? 'allowed' : 'ask'
+}
+
+/**
+ * The ids of the recipes that the answers of a decision lead to. Only the owner adds such a target, in Settings, so a
+ * change of the model and its approval keep to the targets of the recipe as the owner approved it.
+ */
+export function decisionTargetsOf(decision: RecipeDecision | undefined): Set<string> {
+  return new Set(Object.values(decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))
 }

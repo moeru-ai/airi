@@ -88,14 +88,15 @@ const recordedInputSchema = object({ recipe: optional(string()), name: optional(
 
 /**
  * Reads a recorded call for the chat: the recipe that the arguments name, an id or a name, and the outcome from the
- * result. `name` is the name of the recipe when the call says it. A running call has no outcome.
+ * result. `name` is the name of the recipe when the call says it, as the recipe was named then. A running call has no
+ * outcome.
  */
 export function readJudgment(args: string, result: unknown): { recipe: string, name: string, outcome?: JudgeResult } {
   const input = safeParse(recordedInputSchema, parseJson(args))
   const outcome = safeParse(judgeResultSchema, parseJson(result))
   return {
     recipe: input.success ? input.output.recipe ?? input.output.name ?? '' : '',
-    name: outcome.success && outcome.output.status === 'judged' ? outcome.output.name : input.success ? input.output.name ?? '' : '',
+    name: outcome.success && outcome.output.status !== 'invalid' ? outcome.output.name : input.success ? input.output.name ?? '' : '',
     outcome: outcome.success ? outcome.output : undefined,
   }
 }
@@ -108,9 +109,9 @@ interface CreateJudgeRecipeToolOptions {
    */
   current: () => readonly Recipe[]
   /**
-   * The decision of a recipe as the model read it in this send: its question and the actions of its answers. The host
-   * records it where the model reads a question: the code word of the owner, the recipe tool, and the next question of
-   * an answer. An answer counts only for the decision that the model read.
+   * The decision of a recipe as the model reads it in this send: its question and the actions of its answers. The host
+   * reads it from the code words of the messages that the send carries, and records each question that the recipe tool
+   * or an answer shows in the send. An answer counts only for the decision that the model read.
    */
   shown: (recipeId: string) => RecipeDecision | undefined
   /** Records that the model reads the decision of a recipe now. */

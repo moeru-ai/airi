@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { ChatComposerController } from '../composables/use-chat-composer'
 
+import { storeToRefs } from 'pinia'
 import { computed, useId, useTemplateRef } from 'vue'
 
 import CommandMenuPopover from './command-menu-popover.vue'
 
-import { useCommandMenu } from '../composables/use-command-menu'
+import { useChatStore } from '../../../../stores/chat'
+import { useChatSessionStore } from '../../../../stores/chat/session-store'
+import { useRecipesStore } from '../../../../stores/recipes'
+import { NO_RECIPES, useCommandMenu } from '../composables/use-command-menu'
 
 /**
  * The `/` menu of a chat composer: the rows of `useCommandMenu` for the draft of `composer`, above the composer field
@@ -27,7 +31,17 @@ defineSlots<{
   default: (props: { attrs: Record<string, string | undefined>, keydown: (event: KeyboardEvent) => boolean }) => unknown
 }>()
 
-const { open, items, active, pick, holdSend, onKeydown } = useCommandMenu(props.composer)
+const { startable } = storeToRefs(useRecipesStore())
+const { activeSessionId } = storeToRefs(useChatSessionStore())
+const chat = useChatStore()
+/**
+ * The recipes whose code words the menu offers: the ones that the owner can start, in a session where the host starts
+ * recipes with code words. It runs on each key, so it reads the task working set as the chat shows it, unreadable state
+ * included, and the send reads the stored one again.
+ */
+const offered = computed(() => chat.takesCommands(activeSessionId.value) && !chat.taskContexts.enabled ? startable.value : NO_RECIPES)
+
+const { open, items, active, choose, pick, holdSend, onKeydown } = useCommandMenu(props.composer, offered)
 const listId = useId()
 const popover = useTemplateRef<InstanceType<typeof CommandMenuPopover>>('popover')
 
@@ -63,7 +77,7 @@ defineExpose({
     :active="active"
     :list-id="listId"
     @pick="pickRow"
-    @hover="index => active = index"
+    @hover="choose"
   >
     <slot :attrs="attrs" :keydown="onKeydown" />
   </CommandMenuPopover>

@@ -272,26 +272,45 @@ export function commandRecipesOf<T extends Pick<Recipe, 'keywords'>>(recipes: re
 const STARTS_WITH_CODE_WORD_CHAR = new RegExp(`^${CODE_WORD_CLASS}`, 'u')
 
 /**
- * The name that a text starts with, among some names: the longest one that ends where a code word ends, at the end of
- * the text or at a character that no code word holds, such as a space. Spaces before it and letter case do not count.
- * The host, the `/` menu, and the composer read a name after a code word with this one rule.
+ * Where the start of a text ends that reads as `lower` in lower case, or `undefined` when the text starts otherwise.
+ * Lower case can change the length of a letter, for example "İ" becomes "i̇", so the end is an index of the text itself.
+ */
+function lowerPrefixEnd(text: string, lower: string): number | undefined {
+  if (!lower)
+    return undefined
+  let end = 0
+  // Each step adds one code point. The lower case of the start only grows, so the first start that is as long as
+  // `lower` decides.
+  for (const char of text) {
+    end += char.length
+    const start = text.slice(0, end).toLowerCase()
+    if (start.length >= lower.length)
+      return start === lower ? end : undefined
+  }
+  return undefined
+}
+
+/**
+ * The name that a text starts with, among some names, and the text after it: the longest name that ends where a code
+ * word ends, at the end of the text or at a character that no code word holds, such as a space. Spaces before it and
+ * letter case do not count. The host, the `/` menu, and the composer read a name after a code word with this one rule.
+ * `rest` is the text of the owner after the name, so a writer that replaces the name keeps the rest as it was typed.
  *
  * @example
  * leadingNameOf(' Gomoku Pro, go', ['Gomoku', 'Gomoku Pro'])
- * // => 'Gomoku Pro'
+ * // => { name: 'Gomoku Pro', rest: ', go' }
  * leadingNameOf('Researching', ['Research'])
  * // => undefined
  */
-export function leadingNameOf(text: string, names: readonly string[]): string | undefined {
-  const rest = text.trimStart().toLowerCase()
-  // A lower case letter can be longer than its upper case one, for example "İ", so the text and the name are cut at the
-  // length of the lower case name.
-  return names
-    .filter((name) => {
-      const lower = name.trim().toLowerCase()
-      return lower && rest.startsWith(lower) && !STARTS_WITH_CODE_WORD_CHAR.test(rest.slice(lower.length))
-    })
-    .sort((left, right) => right.trim().length - left.trim().length)[0]
+export function leadingNameOf(text: string, names: readonly string[]): { name: string, rest: string } | undefined {
+  const trimmed = text.trimStart()
+  let found: { name: string, rest: string } | undefined
+  for (const name of names) {
+    const end = lowerPrefixEnd(trimmed, name.trim().toLowerCase())
+    if (end !== undefined && !STARTS_WITH_CODE_WORD_CHAR.test(trimmed.slice(end)) && (!found || name.trim().length > found.name.trim().length))
+      found = { name, rest: trimmed.slice(end) }
+  }
+  return found
 }
 
 /**
@@ -307,7 +326,7 @@ export function commandRecipeOf<T extends Pick<Recipe, 'name' | 'keywords'>>(rec
   const matched = commandRecipesOf(recipes, text)
   if (matched.length <= 1)
     return matched[0]
-  const name = leadingNameOf(commandOf(text.trimStart())?.rest ?? '', matched.map(recipe => recipe.name))
+  const name = leadingNameOf(commandOf(text.trimStart())?.rest ?? '', matched.map(recipe => recipe.name))?.name
   const named = name ? matched.filter(recipe => recipe.name.trim().toLowerCase() === name.trim().toLowerCase()) : []
   return named.length === 1 ? named[0] : undefined
 }

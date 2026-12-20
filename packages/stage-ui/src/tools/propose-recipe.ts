@@ -14,7 +14,7 @@ import { toJsonSchema } from 'xsschema'
 import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
-import { changedKeys } from '../libs/recipe-content'
+import { changedKeys, decisionTargetsOf } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
@@ -170,7 +170,7 @@ export function composeRecipeProposalPrompt() {
 // Strict function calling needs every property in `required`. A value that does not apply is null.
 const answerSchema = strictObject({
   meaning: pipe(string(), minLength(1), maxLength(200), description('What this answer means.')),
-  action: pipe(picklist(['reply', 'stay-quiet', 'hint', 'recipe']), description('What happens on this answer: reply as usual, read without replying, add a hint to the reply, or go on to another recipe. Only a recipe that this decision leads to already can be the target.')),
+  action: pipe(picklist(['reply', 'stay-quiet', 'hint', 'recipe']), description('What happens on this answer: reply as usual, read without replying, add a hint to the reply, or go on to another recipe. Only a recipe that the owner set for this decision can be the target.')),
   hint: nullable(pipe(string(), maxLength(300), description('The hint text for the hint action. Null otherwise.'))),
   recipe: nullable(pipe(string(), maxLength(80), description('For the recipe action: the id of the recipe that the answer leads to. Null otherwise.'))),
 })
@@ -216,14 +216,6 @@ function toAction(answer: InferOutput<typeof answerSchema>): DecisionAction | un
   if (answer.action === 'recipe')
     return { kind: 'recipe', recipeId: answer.recipe?.trim() ?? '' }
   return answer.action === 'stay-quiet' ? { kind: 'stay-quiet' } : undefined
-}
-
-/**
- * The recipes that the answers of a decision lead to now. Only the owner adds such a target in Settings, so a change of
- * the model keeps, moves, or drops one of these, and adds none.
- */
-function targetsOf(recipe: Recipe | undefined) {
-  return new Set(Object.values(recipe?.decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))
 }
 
 /**
@@ -278,7 +270,7 @@ function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParamete
   if (answers.some(answer => answer.action === 'hint' && !answer.hint?.trim()))
     return 'A hint answer needs hint text.'
   if (answers.some(answer => answer.action === 'recipe' && !targets.has(answer.recipe?.trim() ?? '')))
-    return `A recipe answer leads only to a recipe that this decision leads to already${targets.size ? `: ${[...targets].join(', ')}` : ', and this one leads to none'}. The owner adds a new one in Settings. Use reply, stay-quiet, or hint.`
+    return `A recipe answer leads only to a recipe that the owner set for this decision${targets.size ? `: ${[...targets].join(', ')}` : ', and the owner set none'}. The owner adds a new one in Settings. Use reply, stay-quiet, or hint.`
 
   const keys = answers.map((_answer, index) => type === 'noul' ? (index === 0 ? 'true' : 'false') : `option_${index + 1}`)
   const instructions = input.question.trim()
@@ -560,7 +552,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           input.instructions = null
         if (draft && parsed.output.instructions !== null && parsed.output.decides === null)
           input.decides = false
-        const recipe = recipeFromInput(input, targetsOf(draft))
+        // The answers lead to the targets of the recipe as the owner approved it. The change that waits gives the other
+        // fields, and a target that it dropped stays open to this change.
+        const recipe = recipeFromInput(input, decisionTargetsOf(target?.decision))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
         const cards = cardsFromInput(input)
@@ -584,8 +578,8 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (cardProblems.length > 0 || toolProblems.length > 0)
           return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
         const fields: RecipeContent = { ...recipe, background: recipe.background, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
-        // A change that gives no code words keeps them as stored. Their standard form would differ from an older word
-        // without `/`, and the change would then write the code words that the owner set meanwhile back.
+        // A change that gives no code words keeps them as stored. The standard form of an older word without `/` differs
+        // from the stored word, so a new form marks the code words as changed and writes back the ones of the owner.
         if (draft && parsed.output.keywords === null)
           fields.keywords = draft.keywords
         // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.

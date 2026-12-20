@@ -1,18 +1,14 @@
 import type { Recipe } from '@proj-airi/core-agent'
+import type { Ref } from 'vue'
 
 import type { ChatComposerController } from './use-chat-composer'
 
 import { commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, leadingNameOf } from '@proj-airi/core-agent'
 import { uniq } from 'es-toolkit'
-import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
-import { useChatStore } from '../../../../stores/chat'
-import { useChatSessionStore } from '../../../../stores/chat/session-store'
-import { useRecipesStore } from '../../../../stores/recipes'
-
 /** The empty lists of the menu. One frozen value each, so a computed list that stays empty keeps its reference. */
-const NO_RECIPES: readonly Recipe[] = Object.freeze([])
+export const NO_RECIPES: readonly Recipe[] = Object.freeze([])
 const NO_ROWS: readonly CommandMenuRow[] = Object.freeze([])
 
 /** One row of the menu: a code word and the recipe that it starts. */
@@ -23,8 +19,9 @@ export interface CommandMenuRow {
 }
 
 /**
- * The `/` menu of a chat composer: the code words of the recipes that the owner can start, for the draft of now, in a
- * session where the host starts recipes with code words. The menu has two states:
+ * The `/` menu of a chat composer: the code words of `startable`, for the draft of now. `ChatCommandMenu` passes the
+ * recipes that the owner can start in a session where the host starts recipes with code words, and none elsewhere. The
+ * menu has two states:
  * - While the owner types the code word after `/`, it lists the code words that match.
  * - While the draft starts with a code word that several recipes share and names none of them (see `commandRecipeOf`),
  *   it lists those recipes, and a send waits until the owner picks one. Only a pick of the owner names the recipe.
@@ -35,11 +32,8 @@ export interface CommandMenuRow {
  * The composer keeps the focus in its text field. It passes each key to `onKeydown` first, which takes the keys of the
  * menu while it is open and no input method composes, and it calls `holdSend` before a send.
  */
-export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'draft' | 'command'>) {
+export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'draft' | 'command'>, startable: Readonly<Ref<readonly Recipe[]>>) {
   const { draft, command: bound } = composer
-  const { startable } = storeToRefs(useRecipesStore())
-  const { activeSessionId } = storeToRefs(useChatSessionStore())
-  const chat = useChatStore()
   /** The draft at the moment that the owner closed the menu. The menu stays closed until the owner edits the draft. */
   const dismissed = ref<string>()
   /** Whether a send waits for a pick. The menu then lists only the recipes of the code word, until the owner edits the draft. */
@@ -51,15 +45,19 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     holding.value = false
   })
   const active = ref(0)
+  /**
+   * Whether the owner moved the highlight, with an arrow key or the pointer. A new list keeps such a row highlighted.
+   * Otherwise the highlight stays on the first row, the best match of the draft.
+   */
+  let chosen = false
 
   /**
-   * The code word at the start of the draft and the text after it, or `undefined` where no code word starts a recipe.
-   * It runs on each key, so it reads the task working set as the chat shows it, unreadable state included, and the send
-   * reads the stored one again. Spaces before the code word do not count, as for the host.
+   * The code word at the start of the draft and the text after it, or `undefined` while no recipe can start. Spaces
+   * before the code word do not count, as for the host.
    */
   const typed = computed(() => {
     const command = commandOf(draft.value.trimStart())
-    return command && chat.takesCommands(activeSessionId.value) && !chat.taskContexts.enabled ? command : undefined
+    return command && startable.value.length ? command : undefined
   })
 
   /** The recipes whose code word is the whole code word at the start of the draft. */
@@ -106,17 +104,24 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
 
   const open = computed(() => items.value.length > 0 && dismissed.value !== draft.value)
   // A new list keeps the highlight on the row that the owner moved to, found by its recipe and code word, so Enter and
-  // Tab pick a row that the menu shows. A list without that row starts at its first row.
+  // Tab pick a row that the menu shows. Without such a row, the highlight goes to the first row of the new list.
   watch(items, (next, previous) => {
-    const row = previous[active.value]
+    const row = chosen ? previous[active.value] : undefined
     const index = row ? next.findIndex(entry => entry.recipe.id === row.recipe.id && entry.word === row.word) : -1
-    active.value = index >= 0 ? index : 0
+    chosen = index >= 0
+    active.value = Math.max(index, 0)
   })
+
+  /** Highlights a row that the owner chose, for example with the pointer. */
+  function choose(index: number) {
+    active.value = index
+    chosen = true
+  }
 
   function move(step: number) {
     const count = items.value.length
     if (count)
-      active.value = (active.value + step + count) % count
+      choose((active.value + step + count) % count)
   }
 
   /** A shared code word starts no recipe alone, so a pick of it writes the recipe name after it. */
@@ -137,7 +142,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     // name is text of the owner and stays.
     const named = leadingNameOf(rest, commandRecipesOf(startable.value, `/${row.word}`).map(recipe => recipe.name))
     if (named)
-      rest = rest.trimStart().slice(named.trim().length)
+      rest = named.rest
     draft.value = `/${row.word}${name ? ` ${name}` : ''}${rest || ' '}`
     bound.value = { recipeId: row.recipe.id, word: row.word, ...(name ? { name } : {}) }
   }
@@ -153,6 +158,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     dismissed.value = undefined
     holding.value = true
     active.value = 0
+    chosen = false
     return true
   }
 
@@ -196,5 +202,5 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     return true
   }
 
-  return { open, items, active, pick, holdSend, onKeydown }
+  return { open, items, active, choose, pick, holdSend, onKeydown }
 }

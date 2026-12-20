@@ -13,8 +13,8 @@ import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
  *   its own messages.
  * - `post`: sends a message to the other channels of the name.
  *
- * A runtime without windows, such as a Node test, opens no channel, as VueUse does. The stores of two tests in one
- * process would otherwise get each other's messages.
+ * A runtime without windows, such as a Node test, opens no channel, as VueUse does. There, a channel reaches every
+ * test of the process, and the stores of one test get the messages of another.
  */
 export function useCrossWindowChannel<T>(name: string): { data: ShallowRef<T | undefined>, post: (message: T) => void } {
   const data = shallowRef<T>()

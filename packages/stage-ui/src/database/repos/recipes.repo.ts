@@ -3,7 +3,7 @@ import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-ag
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
-import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf } from '../../libs/recipe-content'
+import { changedKeys, decisionTargetsOf, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -254,7 +254,8 @@ export const recipesRepo = {
    * value of the owner. The record of the change goes, and the recipe keeps its id, switch, and source. A capability
    * keeps the grant of the owner while its kind and purpose stay the same. `shown` is the content that the owner saw
    * when approving, in a card or on a page. A record that another write changed since then stays as it is, and the
-   * result says `stale`. A grant changes no content, so it never makes the record stale.
+   * result says `stale`. A grant changes no content, so it never makes the record stale. A change of a decision that
+   * leads to a recipe that the decision of the recipe no longer leads to also says `stale`.
    */
   async accept(id: string, shown: RecipeContent, updatedAt: number): Promise<RecipeAcceptResult> {
     return write(async () => {
@@ -271,6 +272,12 @@ export const recipesRepo = {
         return 'accepted'
       }
       const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
+      // Only the owner adds a target to a decision, so a target that the owner removed since stays removed.
+      if (moved.includes('decision')) {
+        const allowed = decisionTargetsOf(target.recipe.decision)
+        if ([...decisionTargetsOf(stored.recipe.decision)].some(id => !allowed.has(id)))
+          return 'stale'
+      }
       const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, stored.recipe[key]])) }
       withLanes(next, lanesFor(target.recipe, next.module))
       if (moved.includes('permissions')) {

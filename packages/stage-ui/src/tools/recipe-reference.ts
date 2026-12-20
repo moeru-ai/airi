@@ -54,9 +54,14 @@ async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], l
     lines.push(`- Card "${card.name}", kind \`${recipeCardKind(recipe.id, card.name)}\`. Example data: ${JSON.stringify(card.example.data)}. Example text: ${card.example.text}`)
     const { problems, advice, actions } = readCardNow(script, card.name, card.example.data, null, storage)
     if (!actions.length) {
-      // A card that does not draw, or whose actions throw, lists none. The manual says so, never that it has none.
+      // A card that does not draw, or whose actions throw, lists none. The manual says so, never that it has none. A card
+      // without `actions` takes the events that its steps name (see `builtIn_cardEvent`), so the manual tells it apart
+      // from a card whose list is empty now.
       const failed = [...problems, ...advice]
-      lines.push(failed.length ? `  Its actions do not read now: ${failed.join(' ')}` : '  A new part of it lists no actions.')
+      if (failed.length)
+        lines.push(`  Its actions do not read now: ${failed.join(' ')}`)
+      else
+        lines.push(script.typeOf(['cards', card.name, 'actions']) === 'function' ? '  A new part of it lists no actions.' : '  It defines no actions.')
       continue
     }
     lines.push('  The actions of a new part of it:')
@@ -66,9 +71,9 @@ async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], l
       lines.push(`  - ${action.name}: ${action.description}${value}${example}`)
     }
   }
-  // A card lists its actions from its state, for example a move only on the turn of the owner, so the actions of a
-  // shown part decide what the character can send.
-  lines.push('- A shown part lists the actions that it takes now. When the owner asks you to work the card, send only those, with builtIn_cardEvent. When no action does what the owner asks, the owner does it on the card. Say so, and never say that you changed the card. builtIn_cardEvent says how to answer what a card asks you.')
+  // A card lists its actions from its state, for example a move only on the turn of the owner. builtIn_cardEvent says
+  // which events the character sends.
+  lines.push('- A shown part lists the actions that it takes now, which can differ from the actions of a new part.')
   if (toolNames?.size) {
     lines.push('- Tools of the recipe:')
     for (const [name, toolName] of toolNames) {
