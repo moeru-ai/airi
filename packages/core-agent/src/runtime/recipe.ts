@@ -97,17 +97,8 @@ export interface Recipe {
   name: string
   /** When the recipe fits. The conversation model reads it to choose. */
   description: string
-  /**
-   * The steps that the conversation or a background run follows. A decision recipe has none. With `decides`, they are
-   * `MODEL_DECIDES_STEPS`, which an app of an earlier version reads as plain steps.
-   */
+  /** The steps that the conversation or a background run follows. A decision recipe has none. */
   instructions: string
-  /**
-   * The model decides what each run does from the purpose of the recipe, so no manual says it. The host writes the steps
-   * then (see `MODEL_DECIDES_STEPS`). The tools, Settings, and an approval read the mode from this field, never from the
-   * text of the steps.
-   */
-  decides?: true
   /** A decision recipe asks this before a reply, instead of giving steps. */
   decision?: RecipeDecision
   /**
@@ -172,14 +163,7 @@ export interface Recipe {
 export type RecipeHostLane = 'terminal' | 'computer_use'
 
 /** The fields that say what a recipe does, without its id, source, switch, and approval. */
-export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decides' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
-
-/**
- * The steps that the host writes for a recipe with `decides`: the model decides what each run does from the recipe's
- * purpose. The runtime reads them as plain steps. A manual never has this text, because a stored recipe of an earlier
- * version says `decides` only by it (see `markModelSteps` of the recipes repo).
- */
-export const MODEL_DECIDES_STEPS = 'Decide what this run does from the recipe\'s purpose and what you know now, and use your tools to do it.'
+export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
 
 /** Recipes that can run now: enabled and authorized. */
 export function usableRecipes(recipes: readonly Recipe[]) {

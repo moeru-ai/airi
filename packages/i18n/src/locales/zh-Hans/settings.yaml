@@ -1426,7 +1426,6 @@ pages:
           label: 在后台运行
           description: 用于耗时的任务，例如查资料。完成后，结果发回对话。
           tag: 后台
-        model_flow: 每次做什么由角色决定
     memory-short-term:
       description: 短期记忆
       title: 短期记忆

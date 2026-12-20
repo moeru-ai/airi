@@ -1505,7 +1505,6 @@ pages:
           label: Run in the background
           description: For tasks that take time, such as research. It works in the background and brings the result back.
           tag: Background
-        model_flow: The character decides what each run does
     memory-short-term:
       description: Short-term memory specific settings and management
       title: Short-Term Memory

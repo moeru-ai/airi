@@ -146,16 +146,10 @@ const CONTENT_OF_FORM = {
   answers: 'decision',
 } as const satisfies Partial<Record<keyof RecipeForm, RecipeContentKey>>
 
-/** The two fields of the steps of an instructions recipe: a manual, or the mode in which the model decides each run. */
-const STEPS_KEYS: readonly RecipeContentKey[] = ['instructions', 'decides']
-
-/**
- * The content fields that differ between two forms. A change of the steps also ends the mode in which the model decides
- * each run (see `Recipe.decides`), because the steps are then a manual of the owner.
- */
+/** The content fields that differ between two forms. */
 function contentKeysBetween(before: RecipeForm, after: RecipeForm): RecipeContentKey[] {
-  const keys = Object.entries(CONTENT_OF_FORM).filter(([field]) => JSON.stringify(before[field as keyof RecipeForm]) !== JSON.stringify(after[field as keyof RecipeForm])).map(([, key]) => key)
-  return [...new Set(keys.some(key => STEPS_KEYS.includes(key)) ? [...keys, ...STEPS_KEYS] : keys)]
+  const keys = Object.entries(CONTENT_OF_FORM).filter(([field]) => JSON.stringify(before[field as keyof RecipeForm]) !== JSON.stringify(after[field as keyof RecipeForm]))
+  return [...new Set(keys.map(([, key]) => key))]
 }
 
 const draftKey = props.recipe?.id ?? `new:${props.type}`
@@ -458,14 +452,12 @@ function contentOf(): RecipeFields {
       }
     : {}
   if (props.type === 'decision') {
-    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decides: undefined, decision: decisionOf(), keywords: words.value, background: undefined, permissions, ...code }
+    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decision: decisionOf(), keywords: words.value, background: undefined, permissions, ...code }
   }
   return {
     name: form.name.trim(),
     description: form.description.trim(),
     instructions: form.instructions.trim(),
-    // The page sends this only with a change of the steps (see `contentKeysBetween`), so an untouched recipe keeps its mode.
-    decides: undefined,
     decision: undefined,
     keywords: words.value,
     background: form.background || undefined,

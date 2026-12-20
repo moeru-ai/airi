@@ -1,6 +1,5 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
@@ -134,34 +133,6 @@ export const recipesRepo = {
     return (await storedRecipes())
       .filter((record): record is RecipeRecord => !('deleted' in record))
       .sort((left, right) => left.order - right.order)
-  },
-  /**
-   * Gives `decides` to each record that says the mode only by its steps, in one write: a recipe, a change that waits, or
-   * the `base` of a change whose steps are `MODEL_DECIDES_STEPS` and which has no decision. A manual never has that text,
-   * so the record means the mode that Settings showed for it. Resolves to whether a record changed.
-   */
-  async markModelSteps(updatedAt: number) {
-    // NOTICE:
-    // An app of an earlier version stores the mode that lets the model decide each run only as these steps, and Settings
-    // read it from the text. The tools and Settings now read `decides`, so such a record has to get the field.
-    // Another device of the owner with an earlier app still writes that form, and the account sync brings it here, so the
-    // store runs this on each load, not once.
-    // Source: the proposal prompt of `builtIn_proposeRecipe` in earlier versions wrote `MODEL_DECIDES_STEPS` as the steps.
-    // Remove it when no supported app writes the mode without `decides`, and the stored recipes of the owner loaded once.
-    const unmarked = (content: RecipeContent | undefined) => content !== undefined && !content.decides && !content.decision && content.instructions === MODEL_DECIDES_STEPS
-    const marks = (record: StoredRecipe): record is RecipeRecord => !('deleted' in record) && (unmarked(record.recipe) || unmarked(record.recipe.base))
-    if (!(await storedRecipes()).some(marks))
-      return false
-    return write(async () => {
-      const marked = (await storedRecipes()).filter(marks)
-      const withDecides = <T extends RecipeContent>(content: T): T => unmarked(content) ? { ...content, decides: true } : content
-      await Promise.all(marked.map(record => records.setItemRaw<RecipeRecord>(record.id, plain({
-        ...record,
-        recipe: { ...withDecides(record.recipe), ...(record.recipe.base ? { base: withDecides(record.recipe.base) } : {}) },
-        updatedAt,
-      }))))
-      return marked.length > 0
-    })
   },
   /**
    * The ids of the removed recipes and the time of each removal. The account sync sends a removal only for these

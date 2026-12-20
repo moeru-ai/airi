@@ -102,13 +102,10 @@ function typeOf(recipe: Recipe): RecipeType {
 
 /** One line of facts: type, source, background, and the keywords. */
 function metaOf(recipe: Recipe) {
-  // A recipe whose runs the model decides has no manual, so it says that instead of a style.
-  const parts = recipe.decides ? [] : [t(`${KEY}.styles.${typeOf(recipe)}`)]
+  const parts = [t(`${KEY}.styles.${typeOf(recipe)}`)]
   parts.push(t(`${KEY}.sources.${recipe.source}`))
   if (recipe.background)
     parts.push(t(`${KEY}.background.tag`))
-  if (recipe.decides)
-    parts.push(t(`${KEY}.model_flow`))
   if (recipe.keywords.length) {
     const extra = recipe.keywords.length - KEYWORDS_SHOWN
     parts.push(t(`${KEY}.keywords_summary`, { words: recipe.keywords.slice(0, KEYWORDS_SHOWN).map(commandWordOf).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
@@ -439,7 +436,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                 </p>
               </div>
               <p v-else :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2', 'text-xs leading-relaxed whitespace-pre-wrap', 'text-neutral-700 dark:text-neutral-300']">
-                {{ recipeOf(item)!.decides ? t(`${KEY}.model_flow`) : recipeOf(item)!.instructions }}
+                {{ recipeOf(item)!.instructions }}
               </p>
             </CardBodyFold>
           </div>

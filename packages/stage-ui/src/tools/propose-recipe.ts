@@ -5,7 +5,7 @@ import type { InferOutput } from 'valibot'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { bareCommandWordOf, calledRecipeOf, commandWordOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { bareCommandWordOf, calledRecipeOf, commandWordOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
 import { uniq } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
@@ -38,7 +38,6 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'A rule for later, such as "when I say X, do Y", is a recipe whose description names X, so you use it when the owner says X. Propose it instead of saving it to memory, which holds facts about the owner.',
   'The call shows the recipe on an approval card, where the owner approves it, asks for changes, or says no. So propose instead of asking whether to make one. Ask first only when the goal is unclear.',
   'Use style "instructions" for a manual that you follow when it fits. Use style "decision" for a question that you judge before you reply, when its description fits or the owner starts it with a code word. You always pick one of its answers, and each answer leads to an action.',
-  'When the owner wants you to decide what each run does, set decides to true and instructions to null. The host then writes the steps, and the recipes page shows that choice.',
   'Set background for a task that runs on its own and reports a result later, such as research. Leave it false for steps you follow in the conversation, such as a way of answering.',
   '',
   '## The manual',
@@ -52,7 +51,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- A recipe with cards says:',
   '  - When to show each card, and what each field of its `data` means and where its value comes from.',
   '  - Which words of the owner map to which action. You change a card only with builtIn_cardEvent, so never say that you changed it without the call.',
-  '  - For a card without `actions`: each event that you send to it, with the shape of its value. You read them only here, so with decides true, which gives no manual, each card that you work defines `actions` instead.',
+  '  - For a card without `actions`: each event that you send to it, with the shape of its value. You read them only here.',
   '  - For each ask of a card: what you decide, and in what voice. The card gives the format of the answer.',
   '  - For each report: what it means, and how you answer the owner.',
   '  - What the storage keeps across chats, and which tool reads it.',
@@ -198,8 +197,7 @@ const proposeRecipeParameters = strictObject({
   name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner.')),
   description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. Every request carries it, and you decide from it whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
-  instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision, and null when decides is true.'))),
-  decides: nullable(pipe(boolean(), description('For instructions: true when the owner wants you to decide what each run does from the purpose of the recipe. The host then writes the steps. False for a manual that you write. Null for decision. In a change, true replaces the manual, and a new manual sets it to false.'))),
+  instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision.'))),
   keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: the words that the owner types after `/` at the start of a message to start the recipe. The composer completes them, and the host adds the `/`. Each one is short and in the language of the owner, with letters or numbers, and `-` or `_` between its parts, for example `gomoku`. Give one for each different purpose of the recipe, for example `workout` and `lose-weight` for one fitness card. Never add another one for the same purpose, such as `play-gomoku` next to `gomoku`, a synonym, or a translation. When the owner names a code word, use it as it is. Null when none.'))),
   question: nullable(pipe(string(), maxLength(400), description('For decision: the question about the latest message. Null for instructions.'))),
   answerType: nullable(pipe(picklist(['noul', 'choice']), description('For decision: noul is yes or no with exactly two answers, yes first. choice picks one answer. Null for instructions.'))),
@@ -219,47 +217,21 @@ function toAction(answer: InferOutput<typeof answerSchema>): DecisionAction | un
   return answer.action === 'stay-quiet' ? { kind: 'stay-quiet' } : undefined
 }
 
-/** Who writes the steps of an instructions recipe: the host, so the model decides each run, or the model in a manual. */
-type Steps = { decides: true } | { manual: string }
-
 /**
- * Reads who writes the steps from one call, once: `decides` and `instructions` give one choice between them. A change
- * that gives neither keeps the choice of `draft`. A change that gives one of them alone changes the choice, so the other
- * field that it leaves null keeps nothing. Returns a problem for the model to fix.
- */
-function stepsOf(call: Pick<ProposalInput, 'decides' | 'instructions'>, draft: Recipe | undefined): Steps | string {
-  const manual = call.instructions?.trim()
-  if (call.decides && manual)
-    return 'decides and instructions exclude each other. Give instructions null when decides is true, or decides false with a manual.'
-  if (call.decides)
-    return { decides: true }
-  // A stored recipe of an earlier version says decides only by these steps, so a manual never has them.
-  if (manual === MODEL_DECIDES_STEPS)
-    return 'These instructions are the steps that the host writes when decides is true. Set decides to true and instructions to null, or write a manual of your own.'
-  if (manual)
-    return { manual }
-  // A call without steps keeps the choice of the draft. One that turns decides off keeps the manual of the draft.
-  if (call.decides === null && draft?.decides)
-    return { decides: true }
-  const kept = draft && !draft.decides && !draft.decision ? draft.instructions.trim() : ''
-  return kept ? { manual: kept } : 'An instructions recipe needs instructions.'
-}
-
-/**
- * Builds the recipe that the tool input describes, with the steps that `steps` reads from the call.
+ * Builds the recipe that the tool input describes.
  * Returns an error text when a style misses what it needs, so the model can fix its call.
  */
-function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, steps: Steps | string, targets: ReadonlySet<string>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
+function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, targets: ReadonlySet<string>): Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'> | string {
   const keywords = uniq(input.keywords?.map(commandWordOf).filter(Boolean) ?? [])
   if (input.style === 'decision')
     return decisionRecipeFromInput(input, keywords, targets)
-  if (typeof steps === 'string')
-    return steps
+  const instructions = input.instructions?.trim() ?? ''
+  if (!instructions)
+    return 'An instructions recipe needs instructions.'
   return {
     name: input.name.trim(),
     description: input.description.trim(),
-    // The host writes the steps of decides. An app of an earlier version reads them as plain steps.
-    ...('decides' in steps ? { instructions: MODEL_DECIDES_STEPS, decides: true as const } : { instructions: steps.manual }),
+    instructions,
     keywords,
     ...(input.background ? { background: true } : {}),
   }
@@ -386,8 +358,7 @@ function inputOf(recipe: Recipe): ProposalInput {
     name: recipe.name,
     description: recipe.description,
     style: decision ? 'decision' : 'instructions',
-    instructions: decision || recipe.decides ? null : recipe.instructions,
-    decides: decision ? null : Boolean(recipe.decides),
+    instructions: decision ? null : recipe.instructions,
     // The tool takes a code word without the slash, so a read gives it back that way.
     keywords: recipe.keywords.map(bareCommandWordOf),
     question: decision?.question.instructions ?? null,
@@ -440,7 +411,7 @@ function changedInput(version: ProposalInput, input: ProposalInput): ProposalInp
 
 /** The labels on the approval card of the fields that a change changes. The steps and a decision share one label. */
 function partsOf(keys: readonly RecipeContentKey[]) {
-  const labels: Record<RecipeContentKey, string> = { name: 'name', description: 'description', instructions: 'steps', decides: 'steps', decision: 'steps', keywords: 'keywords', background: 'background', module: 'code', cards: 'cards', permissions: 'permissions' }
+  const labels: Record<RecipeContentKey, string> = { name: 'name', description: 'description', instructions: 'steps', decision: 'steps', keywords: 'keywords', background: 'background', module: 'code', cards: 'cards', permissions: 'permissions' }
   return [...new Set(keys.map(key => labels[key]))]
 }
 
@@ -573,7 +544,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           return approvalProblems([`Recipe not saved: ${input}`])
         // The answers lead to the targets that the owner set: the ones of the recipe as the owner approved it, and the ones
         // that the owner added to the change that waits. A target that the waiting change dropped stays open to this one.
-        const recipe = recipeFromInput(input, stepsOf(parsed.output, draft), new Set([...decisionTargetsOf(target?.decision), ...draft?.ownerTargets ?? []]))
+        const recipe = recipeFromInput(input, new Set([...decisionTargetsOf(target?.decision), ...draft?.ownerTargets ?? []]))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
         const cards = cardsFromInput(input)
@@ -596,7 +567,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // problem of the script names its event and its error, which the rules do not explain.
         if (cardProblems.length > 0 || toolProblems.length > 0)
           return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
-        const fields: RecipeContent = { ...recipe, background: recipe.background, decides: recipe.decides, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
+        const fields: RecipeContent = { ...recipe, background: recipe.background, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
         // A change that gives no code words keeps them as stored. The standard form of an older word without `/` differs
         // from the stored word, so a new form marks the code words as changed and writes back the ones of the owner.
         if (draft && parsed.output.keywords === null)
