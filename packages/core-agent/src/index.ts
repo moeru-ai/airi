@@ -50,7 +50,7 @@ export {
   modelKey,
   streamFrom,
 } from './runtime/llm-service'
-export { bareCommandWordOf, calledRecipeOf, commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, decisionOptions, invocationsOf, isBackgroundRecipe, isStartableRecipe, judgeDecision, leadingNameOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds, usableRecipes } from './runtime/recipe'
+export { bareCommandWordOf, calledRecipeOf, commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, decisionOptions, invocationsOf, isBackgroundRecipe, isStartableRecipe, judgeDecision, leadingNameOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds, selectCommandRecipe, usableRecipes } from './runtime/recipe'
 export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
 export {
   categorizeResponse,

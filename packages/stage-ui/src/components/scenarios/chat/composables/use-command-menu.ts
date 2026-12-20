@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 
 import type { ChatComposerController } from './use-chat-composer'
 
-import { bareCommandWordOf, commandOf, commandRecipeOf, commandRecipesOf, leadingNameOf } from '@proj-airi/core-agent'
+import { bareCommandWordOf, commandOf, commandRecipesOf, leadingNameOf, selectCommandRecipe } from '@proj-airi/core-agent'
 import { uniq } from 'es-toolkit'
 import { computed, ref, watch } from 'vue'
 
@@ -23,7 +23,7 @@ export interface CommandMenuRow {
  * recipes that the owner can start in a session where the host starts recipes with code words, and none elsewhere. The
  * menu has two states:
  * - While the owner types the code word after `/`, it lists the code words that match.
- * - While the draft starts with a code word that several recipes share and names none of them (see `commandRecipeOf`),
+ * - While the draft starts with a code word that several recipes share and names none of them (see `selectCommandRecipe`),
  *   it lists those recipes, and a send waits until the owner picks one. Only a pick of the owner names the recipe.
  *
  * A pick writes `/` and the code word into the draft, with the name of the recipe when the code word is shared, and
@@ -66,7 +66,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
   /** Whether the draft starts with a code word that several recipes share, and neither its text nor a pick names one. */
   const unresolved = computed(() => exact.value.length > 1
     && !exact.value.some(recipe => recipe.id === bound.value?.recipeId)
-    && !commandRecipeOf(exact.value, draft.value))
+    && !selectCommandRecipe(exact.value, draft.value))
 
   /** The code words of a recipe in their standard form, without the slash. */
   const wordsOf = (recipe: Recipe) => uniq(recipe.keywords.map(bareCommandWordOf).filter(Boolean))

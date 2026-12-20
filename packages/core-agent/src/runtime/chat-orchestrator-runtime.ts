@@ -208,6 +208,8 @@ export interface ChatOrchestratorSendOptions {
    * them with the result (see `decisions` of a stored tool result), so a later send reads which version the model saw.
    */
   decisionsShownBy?: (toolCallId: string) => Record<string, RecipeDecision> | undefined
+  /** Receives the conversation of each model request of this send (see `StreamOptions.readRequest`). */
+  readRequest?: StreamOptions['readRequest']
   /**
    * Receives the stored messages that the model requests of this send carry, this message included, after the context
    * window cut them. It runs before the first model request. The host reads from them what the model saw, for example
@@ -1240,6 +1242,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(scope ? { contextDispatch: { scope: scope.id, routeTag: scope.routeTag, assertCurrent: scope.assertCurrent, onEffectPossible: scope.onEffectPossible } } : {}),
         providerId: activeProvider,
         onLocalToolStart: options.onLocalToolStart,
+        readRequest: options.readRequest,
         // A resolved prompt replaces the composed system message, so it must carry the same supplement.
         resolveStep: resolveOwnerStep
           ? async () => {

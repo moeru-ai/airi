@@ -230,6 +230,10 @@ function recipeFromInput(input: InferOutput<typeof proposeRecipeParameters>, tar
   // The recipes page knows a recipe whose runs the model decides by these steps, so only the host writes them.
   if (input.decides && input.instructions?.trim())
     return 'decides and instructions exclude each other. Give instructions null when decides is true, or decides false with a manual.'
+  // The steps that the host writes for decides are how a stored recipe says that the model decides, so a manual with
+  // that text reads back as decides. A manual with other words keeps the mode that the call gave.
+  if (!input.decides && input.instructions?.trim() === MODEL_DECIDES_STEPS)
+    return 'These instructions are the steps that the host writes when decides is true. Set decides to true and instructions to null, or write a manual of your own.'
   const instructions = input.decides ? MODEL_DECIDES_STEPS : input.instructions?.trim() ?? ''
   if (!instructions)
     return 'An instructions recipe needs instructions.'

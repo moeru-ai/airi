@@ -7,6 +7,7 @@ import { calledRecipeOf, decisionOptions, judgeDecision } from '@proj-airi/core-
 import { tool } from '@xsai/text'
 import { isEqual } from 'es-toolkit'
 import { description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, summarize, union } from 'valibot'
+import { toRaw } from 'vue'
 import { toJsonSchema } from 'xsschema'
 
 export const JUDGE_RECIPE_TOOL_NAME = 'builtIn_judge'
@@ -70,6 +71,25 @@ export function judgmentText(recipe: Recipe) {
   ].join('\n')
 }
 
+/**
+ * A plain copy of the decision of a recipe: the question and the actions, as the recipe list or a stored message holds
+ * them. Each field leaves its reactive proxy first, because `structuredClone` cannot copy a proxy, also one inside a
+ * plain object.
+ */
+export function decisionCopy(decision: RecipeDecision): RecipeDecision {
+  return { question: structuredClone(toRaw(decision.question)), actions: structuredClone(toRaw(decision.actions)) }
+}
+
+/**
+ * Asks the question of a decision recipe: the text that the model reads, and the version that the host records for it.
+ * Both come from one copy of `decision`, so a record always matches the text that the model read. The code word, the
+ * recipe tool, the next question of an answer, and a question asked again all ask through it.
+ */
+export function askedQuestionOf(recipe: Recipe, decision: RecipeDecision): { text: string, decision: RecipeDecision } {
+  const copy = decisionCopy(decision)
+  return { text: judgmentText({ ...recipe, decision: copy }), decision: copy }
+}
+
 /** Reads a recorded tool argument or result. Text is parsed as JSON, and text that is not JSON has no value. */
 export function parseJson(value: unknown): unknown {
   if (typeof value !== 'string')
@@ -115,8 +135,11 @@ interface CreateJudgeRecipeToolOptions {
    * the model read.
    */
   shown: (recipeId: string) => RecipeDecision | undefined
-  /** Records that the result of the call `callId` shows the decision of a recipe, which the next model request reads. */
-  show: (recipe: Recipe, callId: string) => void
+  /**
+   * Records that the result of the call `callId` shows `decision` of the recipe `recipeId` (see `askedQuestionOf`). It
+   * counts once a model request carries that result.
+   */
+  show: (recipeId: string, decision: RecipeDecision, callId: string) => void
   /**
    * The usable recipes that an answer can lead to, read when the answer comes, so a recipe that the owner turned off
    * during the reply never starts.
@@ -148,8 +171,9 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         if (!target)
           return REPLY_AS_USUAL
         if (target.decision) {
-          options.show(target, callId)
-          return { next: `Next, ${judgmentText(target)}`, follow: { kind: 'recipe', name: target.name, mode: 'decision' } }
+          const asked = askedQuestionOf(target, target.decision)
+          options.show(target.id, asked.decision, callId)
+          return { next: `Next, ${asked.text}`, follow: { kind: 'recipe', name: target.name, mode: 'decision' } }
         }
         if (target.background) {
           const started = await options.start(target)
@@ -188,8 +212,9 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         // the owner changed since, goes back to it first, so an old answer never leads to a new action.
         const read = options.shown(recipe.id)
         if (!read || !isEqual(read, recipe.decision)) {
-          options.show(recipe, callId)
-          return JSON.stringify({ status: 'reread', name: recipe.name, next: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentText(recipe)}` } satisfies JudgeResult)
+          const asked = askedQuestionOf(recipe, recipe.decision)
+          options.show(recipe.id, asked.decision, callId)
+          return JSON.stringify({ status: 'reread', name: recipe.name, next: `Read the question of "${recipe.name}" as it is now, and answer it again: ${asked.text}` } satisfies JudgeResult)
         }
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')

@@ -91,7 +91,11 @@ export interface CardCallStart {
  * apply, for example timers that did not start. Undefined means that the part is gone or that another context runs the
  * cards now.
  */
-export type CardApplied = { stopped: string[], works: string[], timers?: boolean } | { problem: string } | undefined
+/**
+ * What the host kept of a change: the members of the chains that a stop removed, the work of each call, whether the
+ * timers changed, and the uses whose questions it wrote for the owner (`waits`). A problem keeps nothing.
+ */
+export type CardApplied = { stopped: string[], works: string[], timers?: boolean, waits?: Array<{ kind: CardHeldKind, name: string }> } | { problem: string } | undefined
 
 /** A use that waits for the owner, as the runtime gives it to its host. The host keeps it with what the question shows. */
 export interface CardHeld {
@@ -113,7 +117,7 @@ type RunStep = CommittedEvent | { handedOver: true } | { problem: string } | { p
 /** An event whose change the host applied, with what runs after the storage step: its calls, refusals, and effects. */
 interface CommittedEvent {
   effects: CardEffects
-  applied: { stopped: string[], works: string[] }
+  applied: Exclude<CardApplied, { problem: string } | undefined>
   change: CardPartChange
   requests: CallRequest[]
   refusals: Array<() => Promise<unknown>>
@@ -586,8 +590,9 @@ export class CardPartRuntime {
         model.ask = { prompt: effects.ask.prompt, name: effects.ask.name ?? 'answer' }
       if (effects.report)
         model.report = effects.report
-      if (change.holds?.length)
-        model.waits = change.holds.map(held => ({ kind: held.use.kind, name: held.event }))
+      // Only a question that the ledger kept waits, so the list comes from the change that the host applied.
+      if (applied.waits?.length)
+        model.waits = applied.waits
     }
 
     // The last press of a card can end it and give a file or a message at once, for example "Finish and export".

@@ -345,7 +345,19 @@ export function leadingNameOf(text: string, names: readonly string[]): { name: s
  * // => { id: 'b', name: 'Gomoku Pro', keywords: ['gomoku'] }
  */
 export function commandRecipeOf<T extends Pick<Recipe, 'id' | 'name' | 'keywords'>>(recipes: readonly T[], text: string, recipeId?: string): T | undefined {
-  const matched = commandRecipesOf(recipes, text)
+  return selectCommandRecipe(commandRecipesOf(recipes, text), text, recipeId)
+}
+
+/**
+ * The recipe that a message of the owner starts, among `matched`, the recipes whose code word starts the message (see
+ * `commandRecipesOf`). It follows the rule of `commandRecipeOf` without another pass over all recipes, so a caller that
+ * has the matches already, such as the `/` menu, reads them once.
+ *
+ * @example
+ * selectCommandRecipe([{ id: 'a', name: 'Gomoku' }, { id: 'b', name: 'Gomoku Pro' }], '/gomoku Gomoku Pro, go')
+ * // => { id: 'b', name: 'Gomoku Pro' }
+ */
+export function selectCommandRecipe<T extends Pick<Recipe, 'id' | 'name'>>(matched: readonly T[], text: string, recipeId?: string): T | undefined {
   if (recipeId !== undefined)
     return matched.find(recipe => recipe.id === recipeId)
   if (matched.length <= 1)

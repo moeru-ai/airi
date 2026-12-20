@@ -55,7 +55,7 @@ import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt
 import { createCardEventTool } from '../tools/card-event'
 import { createTimerTools, LIST_TIMERS_TOOL_NAME, listTimersContent } from '../tools/card-timers'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
-import { createJudgeRecipeTool, judgmentText } from '../tools/judge-recipe'
+import { askedQuestionOf, createJudgeRecipeTool, decisionCopy } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { composeRecipeProposalPrompt, createProposeRecipeTool, dropUnheldProposals, releaseProposals } from '../tools/propose-recipe'
@@ -260,15 +260,6 @@ const STORED_TOOL_IMAGE = 'A tool image was left out of the history.'
 
 /** Stands in for an earlier image whose read failed with the current vision selection. */
 const UNREADABLE_EARLIER_IMAGE = 'The user attached an image here earlier. The vision model failed to read it.'
-
-/**
- * A plain copy of the decision of a recipe: the question and the actions, as the recipe list or a stored message holds
- * them. Each field leaves its reactive proxy first, because `structuredClone` cannot copy a proxy, also one inside a
- * plain object.
- */
-function decisionCopy(decision: RecipeDecision): RecipeDecision {
-  return { question: structuredClone(toRaw(decision.question)), actions: structuredClone(toRaw(decision.actions)) }
-}
 
 /**
  * The decisions whose questions a send carries to the model, by recipe, as plain copies. A message of the owner that
@@ -523,13 +514,6 @@ export const useChatStore = defineStore('chat', () => {
   /** Turns that a voice message without speech removed. Their cancellation is not reported as a send error. */
   const droppedTurns = new Set<string>()
   /**
-   * The background recipes that one send of the owner's conversation started, by the key of the send and the recipe,
-   * until the send ends. Each start says where it came from and resolves to whether it started. Every start of a send
-   * goes through `startForMessage`, which reads them.
-   */
-  const sendStarts = new Map<string, Map<string, Array<{ by: 'message' | 'tool', started: Promise<boolean> }>>>()
-
-  /**
    * The registered recipes of a task's own session: its recipe alone. Each version of a recipe keeps one list, so the
    * manual and the tools of its task name the tools once (see `recipeToolNamesOf`), and a changed recipe gets a new list.
    */
@@ -726,6 +710,13 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * The background recipes that one send started, by recipe. `startSend` makes one for each send, and the code word and
+   * the tools of the send hold it, so it ends with the send. Each start says where it came from and resolves to whether
+   * it started.
+   */
+  type SendStarts = Map<string, Array<{ by: 'message' | 'tool', started: Promise<boolean> }>>
+
+  /**
    * Starts a background recipe for the message of a send. Every start of a send comes here: the code word and the answer
    * of a decision start the task of the message (`message`), and the recipe tool starts a task that the model writes
    * (`tool`).
@@ -733,12 +724,7 @@ export const useChatStore = defineStore('chat', () => {
    * - A start of the tool finds only an earlier start of the message, so the model can run several tasks of its own.
    * A start that failed runs again.
    */
-  async function startForMessage(key: string, recipe: Recipe, request: BackgroundTaskRequest, by: 'message' | 'tool'): Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }> {
-    let starts = sendStarts.get(key)
-    if (!starts) {
-      starts = new Map()
-      sendStarts.set(key, starts)
-    }
+  async function startForMessage(starts: SendStarts, recipe: Recipe, request: BackgroundTaskRequest, by: 'message' | 'tool'): Promise<{ status: 'started' | 'running' } | { status: 'refused', reason: string }> {
     // Each start joins the list before it waits, so a start that comes while an earlier one waits finds it and waits
     // for it too. Two starts of one message then never both run, also when the tools call at the same time.
     const earlier = starts.get(recipe.id) ?? []
@@ -889,9 +875,11 @@ export const useChatStore = defineStore('chat', () => {
     if (!invoked.length)
       return undefined
     return Promise.all(invoked.map(async (recipe): Promise<ChatInvokedRecipe> => {
-      if (recipe.decision)
-        // The stored message keeps its own copy of the question and its actions.
-        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: judgmentText(recipe), ...decisionCopy(recipe.decision) }
+      if (recipe.decision) {
+        // The stored message keeps the version that its text asks (see `askedQuestionOf`).
+        const asked = askedQuestionOf(recipe, recipe.decision)
+        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: asked.text, ...asked.decision }
+      }
       if (isBackgroundRecipe(recipe))
         return { kind: 'background', recipeId: recipe.id, name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
       return { kind: 'steps', recipeId: recipe.id, name: recipe.name, ...await manualOf(recipe, recipes.usable) }
@@ -1357,7 +1345,9 @@ export const useChatStore = defineStore('chat', () => {
           if (!sessionId) {
             if (tokenBudget.contextWindowTokens)
               assertRetainedContextFits(await measureTokens(projected))
-            return await fitServiceRequestSize(projected, target)
+            const fitted = await fitServiceRequestSize(projected, target)
+            options?.readRequest?.(fitted)
+            return fitted
           }
           let compact = task ? taskCompacts.get(sessionId)?.compact : conversationCompacts.get(sessionId)
           if (task && taskCompacts.get(sessionId)?.id !== task.id) {
@@ -1460,6 +1450,7 @@ export const useChatStore = defineStore('chat', () => {
             },
           })
           measuredSteps++
+          options?.readRequest?.(foreground)
           return foreground
         },
         describeToolImage,
@@ -2075,7 +2066,7 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Freeze request settings before asynchronous provider and session startup.
    */
-  async function prepareSend(payload: ChatSendPayload & { messageId: string }, signal: AbortSignal, voice: boolean, extra: HostSendOptions = {}, scoped = false): Promise<ChatOrchestratorSendOptions> {
+  async function prepareSend(payload: ChatSendPayload & { messageId: string }, signal: AbortSignal, voice: boolean, starts: SendStarts, extra: HostSendOptions = {}, scoped = false): Promise<ChatOrchestratorSendOptions> {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
     await taskContext.assertMode(payload.sessionId, scoped)
@@ -2084,21 +2075,20 @@ export const useChatStore = defineStore('chat', () => {
       await assertTaskMediaInput(payload.attachments, { sessionId: payload.sessionId, audioTranscriptPending: payload.audioTranscriptPending, signal })
     }
     const recipeScope = scoped ? undefined : recipeScopeFor(payload, extra)
-    const sendKey = JSON.stringify([payload.sessionId, payload.messageId])
     // The judgment tool takes an answer only for a question that a model request of this send carried. The messages that
     // the requests carry give the first ones (see `readHistory` and `decisionsRead`). A question that a tool shows waits
-    // in `showing` until the next request, which carries the result of the tool (see `resolveStep`). So an answer in the
-    // same step as its question goes back to the model, and the tools of one request read one record.
+    // by its call until a request carries the result of that call (see `readRequest`). So an answer in the same step as
+    // its question goes back to the model, and the tools of one request read one record.
     let shownDecisions = new Map<string, RecipeDecision>()
-    const showing = new Map<string, RecipeDecision>()
-    // The result of each call keeps the versions that it showed, so a later send reads them from the history.
-    const shownByCall = new Map<string, Record<string, RecipeDecision>>()
-    const showDecision = (recipe: Recipe, callId: string) => {
-      if (!recipe.decision)
-        return
-      const decision = decisionCopy(recipe.decision)
-      showing.set(recipe.id, decision)
-      shownByCall.set(callId, { ...shownByCall.get(callId), [recipe.id]: decision })
+    /** The questions of the calls of this send whose results no request carried yet, by the id of the call. */
+    const unread = new Map<string, Map<string, RecipeDecision>>()
+    /** The questions of the calls of this send whose results are not stored yet, by the id of the call. */
+    const unstored = new Map<string, Record<string, RecipeDecision>>()
+    const showDecision = (recipeId: string, decision: RecipeDecision, callId: string) => {
+      const ofCall = unread.get(callId) ?? new Map<string, RecipeDecision>()
+      ofCall.set(recipeId, decision)
+      unread.set(callId, ofCall)
+      unstored.set(callId, { ...unstored.get(callId), [recipeId]: decision })
     }
 
     signal.throwIfAborted()
@@ -2162,12 +2152,8 @@ export const useChatStore = defineStore('chat', () => {
     /**
      * Reads the session character's current consciousness settings and prompt before each model request.
      * A tool step that edits the character changes the next request. Card selection does not.
-     * The questions that the tools of the last step showed count from here, because this request carries their results.
      */
     const resolveStep = async () => {
-      for (const [recipeId, decision] of showing)
-        shownDecisions.set(recipeId, decision)
-      showing.clear()
       const stepResolved = runtimeConfig.resolveForCharacter(characterId)
       if (!stepResolved)
         throw new ChatSetupError('The target session has no character')
@@ -2203,7 +2189,28 @@ export const useChatStore = defineStore('chat', () => {
       readHistory: (history) => {
         shownDecisions = decisionsRead(history)
       },
-      decisionsShownBy: callId => shownByCall.get(callId),
+      // A provider can give a later step a call id that an earlier step used, so each result takes the questions of its
+      // own call, and the next call with that id starts empty.
+      decisionsShownBy: (callId) => {
+        const shown = unstored.get(callId)
+        unstored.delete(callId)
+        return shown
+      },
+      // The reply of this send ends the conversation of each request. A question counts once the result of its call is
+      // there, in the order of the calls.
+      readRequest: (conversation) => {
+        const reply = conversation.turns.at(-1)
+        if (reply?.type !== 'assistant')
+          return
+        for (const call of reply.rounds.flatMap(round => round.toolInvocations)) {
+          const shown = call.execution.status === 'succeeded' ? unread.get(call.callId) : undefined
+          if (!shown)
+            continue
+          for (const [recipeId, decision] of shown)
+            shownDecisions.set(recipeId, decision)
+          unread.delete(call.callId)
+        }
+      },
       signal,
       model: modelId,
       chatProvider,
@@ -2232,7 +2239,7 @@ export const useChatStore = defineStore('chat', () => {
             ? await createUseRecipeTool({
                 startable: recipeScope.startable,
                 recipes: () => recipes.recipes,
-                start: (recipe, task) => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }, 'tool'),
+                start: (recipe, task) => startForMessage(starts, recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }, 'tool'),
                 load: recipe => manualOf(recipe, recipes.usable),
                 show: showDecision,
               })
@@ -2243,7 +2250,7 @@ export const useChatStore = defineStore('chat', () => {
                 shown: recipeId => shownDecisions.get(recipeId),
                 show: showDecision,
                 recipes: () => recipes.usable,
-                start: recipe => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }, 'message'),
+                start: recipe => startForMessage(starts, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }, 'message'),
                 load: recipe => manualOf(recipe, recipes.usable),
               })
             : []),
@@ -2264,6 +2271,7 @@ export const useChatStore = defineStore('chat', () => {
 
     const abort = new AbortController()
     const task = retryHistoryWrites.has(payload.sessionId) ? undefined : taskContext.capture(payload.sessionId)
+    const starts: SendStarts = new Map()
     let invoked: Recipe[] = []
     let commandRecipeId: string | undefined
     const request = trackForegroundSend(key, payload.sessionId, payload.text, abort, async () => {
@@ -2279,16 +2287,15 @@ export const useChatStore = defineStore('chat', () => {
           commandRecipeId = command.recipeId
         }
       }
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
     }, abort.signal, task)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
       // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
       const card = cardOfTurn(payload.sessionId, messageId)
       for (const recipe of invoked.filter(isBackgroundRecipe))
-        void startForMessage(key, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card }, 'message')
+        void startForMessage(starts, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card }, 'message')
     }).catch(() => {})
-    void request.done.finally(() => sendStarts.delete(key)).catch(() => {})
 
     return request
   }

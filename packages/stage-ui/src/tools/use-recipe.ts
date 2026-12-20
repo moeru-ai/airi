@@ -1,4 +1,4 @@
-import type { Recipe } from '@proj-airi/core-agent'
+import type { Recipe, RecipeDecision } from '@proj-airi/core-agent'
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { RecipeManual } from './recipe-reference'
@@ -8,7 +8,7 @@ import { tool } from '@xsai/text'
 import { array, description, literal, maxLength, minLength, object, optional, picklist, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
-import { JUDGE_RECIPE_TOOL_NAME, judgmentText, parseJson } from './judge-recipe'
+import { askedQuestionOf, JUDGE_RECIPE_TOOL_NAME, parseJson } from './judge-recipe'
 
 export const USE_RECIPE_TOOL_NAME = 'builtIn_useRecipe'
 
@@ -118,10 +118,10 @@ interface CreateUseRecipeToolOptions {
   /** Loads the manual of a recipe for this run (see `recipeManualOf`). */
   load: (recipe: Recipe) => Promise<RecipeManual>
   /**
-   * Records that the result of the call `callId` shows the question of a decision, so the judgment tool takes an answer
-   * to it from the next model request.
+   * Records that the result of the call `callId` shows `decision` of the recipe `recipeId` (see `askedQuestionOf`), so
+   * the judgment tool takes an answer to it once a model request carries that result.
    */
-  show: (recipe: Recipe, callId: string) => void
+  show: (recipeId: string, decision: RecipeDecision, callId: string) => void
 }
 
 /** Creates the tool that uses a recipe. The call shows in the chat. */
@@ -143,8 +143,9 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
         if ('status' in resolved)
           return JSON.stringify(resolved)
         if (resolved.decision) {
-          options.show(resolved, executeOptions?.callId ?? '')
-          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: judgmentText(resolved) } satisfies UseRecipeResult)
+          const asked = askedQuestionOf(resolved, resolved.decision)
+          options.show(resolved.id, asked.decision, executeOptions?.callId ?? '')
+          return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: asked.text } satisfies UseRecipeResult)
         }
         if (!resolved.background) {
           const manual = await options.load(resolved)
