@@ -41,7 +41,8 @@ A recipe holds steps that the character can use again.
 ### Automations
 
 - A recipe acts without a message of the owner through its cards. The script of a card sets its next `wake` from the clock and its state, without a model call. It calls the model only with `ask` or `report`, and its report goes to the conversation that shows the card. `2026-12-15-bubble-cards.md` describes the wakes.
-- The owner can let the model decide what each run of a recipe does. The steps of the recipe are then `MODEL_DECIDES_STEPS`, and the model works from the recipe's description. The model asks for it with `decides` in `builtIn_proposeRecipe`, and only the host writes these steps, because the recipes page knows the choice by them.
+- The owner can let the model decide what each run of a recipe does. The recipe then keeps `decides`, and the model works from the recipe's description. The tools, the recipes page, the edit page, and an approval read the mode from `decides`, never from the text of the steps. The model asks for it with `decides` in `builtIn_proposeRecipe`, and the owner sets it on the edit page. The host writes the steps then, `MODEL_DECIDES_STEPS`, which an app of an earlier version reads as plain steps. A manual never has that text.
+- An app of an earlier version stored the mode only as these steps. Each load of the recipes gives `decides` to such a record, because another device of the owner can still sync that form.
 - A repeat that the owner asks for becomes a proposal. The model can also propose a recipe with `builtIn_proposeRecipe`. Each proposal waits for one owner approval.
 - In the owner's own chat, the call shows the proposal on an approval card and waits. Approve saves and turns it on, and reject removes it. A proposal that nobody decided on waits in Settings.
 

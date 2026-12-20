@@ -2,7 +2,7 @@
 import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
-import { commandWordOf, MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
+import { commandWordOf } from '@proj-airi/core-agent'
 import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
@@ -102,12 +102,12 @@ function typeOf(recipe: Recipe): RecipeType {
 
 /** One line of facts: type, source, background, and the keywords. */
 function metaOf(recipe: Recipe) {
-  // A recipe whose runs the model decides has preset instructions, so it says that instead of a style.
-  const parts = recipe.instructions === MODEL_DECIDES_STEPS ? [] : [t(`${KEY}.styles.${typeOf(recipe)}`)]
+  // A recipe whose runs the model decides has no manual, so it says that instead of a style.
+  const parts = recipe.decides ? [] : [t(`${KEY}.styles.${typeOf(recipe)}`)]
   parts.push(t(`${KEY}.sources.${recipe.source}`))
   if (recipe.background)
     parts.push(t(`${KEY}.background.tag`))
-  if (recipe.instructions === MODEL_DECIDES_STEPS)
+  if (recipe.decides)
     parts.push(t(`${KEY}.model_flow`))
   if (recipe.keywords.length) {
     const extra = recipe.keywords.length - KEYWORDS_SHOWN
@@ -439,7 +439,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                 </p>
               </div>
               <p v-else :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2', 'text-xs leading-relaxed whitespace-pre-wrap', 'text-neutral-700 dark:text-neutral-300']">
-                {{ recipeOf(item)!.instructions === MODEL_DECIDES_STEPS ? t(`${KEY}.model_flow`) : recipeOf(item)!.instructions }}
+                {{ recipeOf(item)!.decides ? t(`${KEY}.model_flow`) : recipeOf(item)!.instructions }}
               </p>
             </CardBodyFold>
           </div>

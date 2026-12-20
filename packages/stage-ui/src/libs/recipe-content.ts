@@ -6,7 +6,7 @@ import { isEqual } from 'es-toolkit'
  * The keys of the fields that say what a recipe does. A change that the character proposes moves some of them, and the
  * store writes only those, so a field that the change leaves keeps what the owner wrote meanwhile.
  */
-export const RECIPE_CONTENT_KEYS = ['name', 'description', 'instructions', 'decision', 'keywords', 'background', 'module', 'cards', 'permissions'] as const satisfies ReadonlyArray<keyof RecipeContent>
+export const RECIPE_CONTENT_KEYS = ['name', 'description', 'instructions', 'decides', 'decision', 'keywords', 'background', 'module', 'cards', 'permissions'] as const satisfies ReadonlyArray<keyof RecipeContent>
 
 export type RecipeContentKey = typeof RECIPE_CONTENT_KEYS[number]
 
@@ -15,6 +15,7 @@ const comparable: { [Key in RecipeContentKey]: (fields: Partial<RecipeContent>) 
   name: fields => fields.name,
   description: fields => fields.description,
   instructions: fields => fields.instructions ?? '',
+  decides: fields => Boolean(fields.decides),
   decision: fields => fields.decision,
   keywords: fields => fields.keywords ?? [],
   background: fields => Boolean(fields.background),
@@ -44,8 +45,8 @@ export function changedKeys(before: Partial<RecipeContent>, after: Partial<Recip
  * An approval compares this copy of what the owner saw with the stored record.
  */
 export function recipeContentOf(recipe: RecipeContent): RecipeContent {
-  const { name, description, instructions, decision, keywords, background, module, cards, permissions } = recipe
-  return { name, description, instructions, decision, keywords, background, module, cards, permissions }
+  const { name, description, instructions, decides, decision, keywords, background, module, cards, permissions } = recipe
+  return { name, description, instructions, decides, decision, keywords, background, module, cards, permissions }
 }
 
 /**

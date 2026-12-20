@@ -6,7 +6,10 @@ import type { DecisionAction, Recipe, RecipePermission } from '@proj-airi/stage-
 export interface RecipeForm {
   name: string
   description: string
+  /** The manual. A recipe whose runs the model decides keeps none here, and the store writes the host steps for it. */
   instructions: string
+  /** Whether the model decides what each run does from the purpose of the recipe, without a manual. */
+  decides: boolean
   /** One keyword per row. A form without keywords starts with one empty row. */
   keywords: string[]
   background: boolean

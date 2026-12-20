@@ -57,6 +57,8 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
+      // A record of an earlier version gets the field of its mode before any window reads it (see `markModelSteps`).
+      await recipesRepo.markModelSteps(Date.now())
       const [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
       // A new array starts the account sync again, so keep the array when nothing changed.
       if (!isEqual(live, records.value))

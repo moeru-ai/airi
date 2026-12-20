@@ -7,7 +7,7 @@ import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGran
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
-import { bareCommandWordOf, commandWordOf } from '@proj-airi/core-agent'
+import { bareCommandWordOf, commandWordOf, MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
@@ -118,7 +118,9 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
   return {
     name: recipe?.name ?? '',
     description: recipe?.description ?? '',
-    instructions: recipe?.instructions ?? '',
+    // A recipe whose runs the model decides has the host steps, which are no manual of the owner.
+    instructions: recipe?.decides ? '' : recipe?.instructions ?? '',
+    decides: Boolean(recipe?.decides),
     // The field shows `/` outside the box, so each row holds the code word in its standard form without the slash.
     keywords: recipe?.keywords.length ? recipe.keywords.map(bareCommandWordOf) : [''],
     background: recipe?.background ?? false,
@@ -137,6 +139,7 @@ const CONTENT_OF_FORM = {
   name: 'name',
   description: 'description',
   instructions: 'instructions',
+  decides: 'decides',
   keywords: 'keywords',
   background: 'background',
   module: 'module',
@@ -146,10 +149,16 @@ const CONTENT_OF_FORM = {
   answers: 'decision',
 } as const satisfies Partial<Record<keyof RecipeForm, RecipeContentKey>>
 
-/** The content fields that differ between two forms. */
+/** The two fields of the steps of an instructions recipe: a manual, or the mode in which the model decides each run. */
+const STEPS_KEYS: readonly RecipeContentKey[] = ['instructions', 'decides']
+
+/**
+ * The content fields that differ between two forms. The steps and their mode change together, because the mode decides
+ * which steps the store writes.
+ */
 function contentKeysBetween(before: RecipeForm, after: RecipeForm): RecipeContentKey[] {
-  const keys = Object.entries(CONTENT_OF_FORM).filter(([field]) => JSON.stringify(before[field as keyof RecipeForm]) !== JSON.stringify(after[field as keyof RecipeForm]))
-  return [...new Set(keys.map(([, key]) => key))]
+  const keys = Object.entries(CONTENT_OF_FORM).filter(([field]) => JSON.stringify(before[field as keyof RecipeForm]) !== JSON.stringify(after[field as keyof RecipeForm])).map(([, key]) => key)
+  return [...new Set(keys.some(key => STEPS_KEYS.includes(key)) ? [...keys, ...STEPS_KEYS] : keys)]
 }
 
 const draftKey = props.recipe?.id ?? `new:${props.type}`
@@ -394,7 +403,7 @@ const canSave = computed(() => {
     return Boolean(form.question.trim())
       && form.answers.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
-  return Boolean(form.instructions.trim())
+  return form.decides || Boolean(form.instructions.trim())
 })
 
 /**
@@ -452,12 +461,14 @@ function contentOf(): RecipeFields {
       }
     : {}
   if (props.type === 'decision') {
-    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decision: decisionOf(), keywords: words.value, background: undefined, permissions, ...code }
+    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decides: undefined, decision: decisionOf(), keywords: words.value, background: undefined, permissions, ...code }
   }
   return {
     name: form.name.trim(),
     description: form.description.trim(),
-    instructions: form.instructions.trim(),
+    // The host writes the steps of a recipe whose runs the model decides. An app of an earlier version reads them as steps.
+    instructions: form.decides ? MODEL_DECIDES_STEPS : form.instructions.trim(),
+    decides: form.decides || undefined,
     decision: undefined,
     keywords: words.value,
     background: form.background || undefined,
@@ -562,7 +573,9 @@ function discard() {
       </div>
 
       <div :class="['flex flex-col', 'gap-4', hasCode ? 'lg:col-start-1' : 'lg:col-start-2 lg:row-start-1 lg:row-span-2']">
-        <FieldTextArea v-if="type === 'instructions'" v-model="form.instructions" :rows="hasCode ? 6 : 16" :required="false" :label="t(`${KEY}.add.instructions`)" textarea-class="!text-wrap" />
+        <template v-if="type === 'instructions'">
+          <FieldTextArea v-if="!form.decides" v-model="form.instructions" :rows="hasCode ? 6 : 16" :required="false" :label="t(`${KEY}.add.instructions`)" textarea-class="!text-wrap" />
+        </template>
         <template v-else>
           <ol :class="['flex flex-col', 'gap-3']">
             <li
@@ -586,7 +599,10 @@ function discard() {
       </div>
 
       <div :class="['flex flex-col', 'gap-4', 'lg:col-start-1']">
-        <FieldCheckbox v-if="type === 'instructions'" v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
+        <template v-if="type === 'instructions'">
+          <FieldCheckbox v-model="form.decides" :label="t(`${KEY}.model_flow`)" />
+          <FieldCheckbox v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
+        </template>
         <template v-else>
           <FieldValues v-model="form.keywords" value-prefix="/" :required="false" :label="t(`${KEY}.add.keywords.label`)">
             <template #description>
