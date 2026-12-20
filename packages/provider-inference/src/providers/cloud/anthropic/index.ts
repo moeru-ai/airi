@@ -14,6 +14,7 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { retryWrittenCalls } from './text-call-retry'
 
 const anthropicConfigSchema = z.object({
   api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
@@ -184,12 +185,11 @@ function createAnthropic(config: AnthropicConfig) {
     const request = provider.generation(model)
     // The Chat Completions endpoint ignores the effort and returns no thinking, so a request there names neither.
     if (request.protocol !== 'messages')
-      return request
+      return { ...request, model: modelOptions => retryWrittenCalls(async () => request.model(modelOptions)) }
     const choice = options && resolveReasoning(reasoning.of(model, config), options.reasoning)
     const level = choice !== undefined && choice !== 'disabled' && choice !== 'enabled' ? choice : undefined
     const thinking = thinkingOf(model, choice)
-    const fitted: LanguageModel = async (modelOptions) => {
-      const fittedOptions = fitRequest(model, modelOptions)
+    const send = async (fittedOptions: LanguageModelOptions) => {
       try {
         return await request.model(fittedOptions)
       }
@@ -201,6 +201,7 @@ function createAnthropic(config: AnthropicConfig) {
         return await request.model(retry)
       }
     }
+    const fitted: LanguageModel = modelOptions => retryWrittenCalls(() => send(fitRequest(model, modelOptions)))
     return {
       ...request,
       config: {
