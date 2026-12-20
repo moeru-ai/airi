@@ -1,9 +1,10 @@
-import type { ChatRequestOptions, ModelInfo } from '../../../types'
+import type { ChatReasoningCapability, ModelInfo } from '../../../types'
 
 import azureData from '@xsai-ext/providers-data/azure'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
@@ -16,6 +17,8 @@ const azureAIFoundryConfigSchema = z.object({
 
 type AzureAIFoundryConfig = z.input<typeof azureAIFoundryConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(azureData, { unlisted: REASONING_SWITCH }) }
+
 export const providerAzureAIFoundry = defineProvider<AzureAIFoundryConfig, 'azure-ai-foundry'>({
   id: 'azure-ai-foundry',
   order: 17,
@@ -24,7 +27,7 @@ export const providerAzureAIFoundry = defineProvider<AzureAIFoundryConfig, 'azur
   description: 'azure.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.azure-ai-foundry.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:microsoft',
 
   createProviderConfig: ({ t }) => azureAIFoundryConfigSchema.extend({
@@ -54,8 +57,7 @@ export const providerAzureAIFoundry = defineProvider<AzureAIFoundryConfig, 'azur
   createProvider(config) {
     return createCatalogProvider(azureData, {
       apiKey: config.apiKey.trim(),
-      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
-        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      reasoning,
       variables: { AZURE_RESOURCE_NAME: config.resourceName.trim() },
     })
   },

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
-import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
+import type { ChatSubmitPayload } from '@proj-airi/stage-ui/stores/chat'
 import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
@@ -197,8 +197,8 @@ const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGa
 const approval = useSessionApproval(activeSessionId)
 
 /** Sends a message of the owner with the tools of the desktop chat. The composer and the actions of a reply use it. */
-function sendToChat(payload: ChatSendPayload) {
-  return chatStore.send({ ...payload, tools: artistryToolReferences })
+function sendToChat(payload: ChatSubmitPayload) {
+  return chatStore.submit({ ...payload, tools: artistryToolReferences })
 }
 provide(chatOwnerSendKey, sendToChat)
 

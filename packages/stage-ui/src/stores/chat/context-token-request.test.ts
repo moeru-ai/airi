@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { selectContextTokenCounter } from './context-token-request'
 
-function request(protocol: GenerationRequest['protocol'], baseURL = 'https://api.example.com/v1'): GenerationRequest {
+function request(protocol: Parameters<typeof createOpenAICompatibleProvider>[0]['protocol'], baseURL = 'https://api.example.com/v1'): GenerationRequest {
   return createOpenAICompatibleProvider({ apiKey: 'test-key', baseURL, protocol }).generation('gpt-test')
 }
 

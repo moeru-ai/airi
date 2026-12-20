@@ -23,6 +23,7 @@ export type ResponsesConfig = GenerationRequestConfig
 export type GenerationRequest
   = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
     | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
+    | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {
@@ -436,17 +437,37 @@ export interface ProviderDefinition<TConfig = Record<string, unknown>, TId exten
   }
 }
 
-/** Reasoning modes that AIRI can request from a chat provider. */
-export type ChatReasoningMode = 'disabled' | 'enabled'
+/**
+ * How much a model thinks before it answers: `disabled`, `enabled` for a model that has only a switch, or a level that
+ * the model lists, for example `low` or `max`. One level name can mean a different depth on each model.
+ */
+export type ChatReasoningChoice = 'disabled' | 'enabled' | (string & {})
+
+/** The thinking that one model offers. */
+export interface ModelReasoning {
+  /** The choices from the least to the most thinking. A model without a known control has none. */
+  choices: readonly ChatReasoningChoice[]
+  /** What the model does when a request names no choice. Undefined when the catalog does not tell. */
+  default?: ChatReasoningChoice
+}
 
 /** User-selected options that a provider applies to one chat request. */
 export interface ChatRequestOptions {
-  /** Requested reasoning mode. */
-  reasoning: ChatReasoningMode
+  /** The requested thinking. A provider replaces a choice that the model does not have. See `resolveReasoning`. */
+  reasoning: ChatReasoningChoice
 }
 
-/** Describes the reasoning controls that AIRI implements for a provider. */
+/** The thinking controls that AIRI implements for a provider. */
 export interface ChatReasoningCapability {
-  /** Modes that AIRI can pass to the provider. */
-  modes: readonly ChatReasoningMode[]
+  /**
+   * Stage passes the saved provider config, so the settings page lists only the choices that a request with that config
+   * carries, and names the default that the config sets.
+   */
+  of: (model: string, config?: Readonly<Record<string, unknown>>) => ModelReasoning
+  /**
+   * The request fields that turn thinking on or off, for a provider with a field of its own.
+   *
+   * @default the effort `medium` or `none`
+   */
+  switchBody?: (enabled: boolean) => Record<string, unknown>
 }

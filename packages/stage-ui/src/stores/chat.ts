@@ -21,6 +21,7 @@ import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
+import { until } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
@@ -148,6 +149,9 @@ export interface ChatSendPayload {
    */
   recipeId?: string
 }
+
+/** A message of the owner to store. Its id lets the caller find the stored message and its reply. */
+export type ChatSubmitPayload = ChatSendPayload & { messageId: string }
 
 /** What starts a background recipe: the conversation that gets its result, its task, and the card that started it, if one did. */
 interface BackgroundTaskRequest {
@@ -577,7 +581,7 @@ export const useChatStore = defineStore('chat', () => {
       // A notice that a card started keeps that card, and so does a notice that continues a turn of a card, for example the
       // result of a command that the owner approved there. The Host then reads what the owner allowed for that recipe.
       const sentByCard = notice.sentByCard ?? (source?.role === 'user' ? source.sentByCard : undefined)
-      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source }, ...(sentByCard ? { sentByCard: { ...sentByCard } } : {}) })
+      const request = startSend({ sessionId, text: notice.text, messageId, tools }, { notice: { source: notice.source }, ...(sentByCard ? { sentByCard: { ...sentByCard } } : {}) })
       const cancel = () => {
         void cancelTurn({ sessionId, turnId: messageId })
       }
@@ -666,7 +670,7 @@ export const useChatStore = defineStore('chat', () => {
       // A stop can land while the status write settles. The send registers in the same step as this check, so any later stop aborts it.
       if (chatSession.sessionMetas[sessionId]?.task?.status !== 'running')
         return
-      await startSend({ sessionId, text: request.task, tools: request.tools }, false, { background: true, invoked: [{ kind: 'steps', recipeId: recipe.id, name: recipe.name, ...request.manual }] }).done
+      await startSend({ sessionId, text: request.task, tools: request.tools }, { background: true, invoked: [{ kind: 'steps', recipeId: recipe.id, name: recipe.name, ...request.manual }] }).done
       const reply = chatSession.getSessionMessagesIfLoaded(sessionId)?.findLast(message => message.role === 'assistant')
       const text = reply ? extractMessageText(reply).trim() : ''
       // A run with nothing to say, for example because its steps told it to stop, ends without a notice.
@@ -2068,7 +2072,7 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Freeze request settings before asynchronous provider and session startup.
    */
-  async function prepareSend(payload: ChatSendPayload & { messageId: string }, signal: AbortSignal, voice: boolean, starts: SendStarts, extra: HostSendOptions = {}, scoped = false): Promise<ChatOrchestratorSendOptions> {
+  async function prepareSend(payload: ChatSubmitPayload, signal: AbortSignal, starts: SendStarts, extra: HostSendOptions = {}, scoped = false): Promise<ChatOrchestratorSendOptions> {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
     await taskContext.assertMode(payload.sessionId, scoped)
@@ -2111,6 +2115,7 @@ export const useChatStore = defineStore('chat', () => {
 
     const temperature = payload.temperature ?? resolvedTemperature
     const topP = payload.topP ?? resolvedTopP
+    const voice = payload.inputMode !== undefined && payload.inputMode !== 'text_input'
     const controlEvents = voice && !scoped ? chatSession.sessionMetas[payload.sessionId]?.controlEvents : undefined
     const supplements = scoped ? [] : [llmToolsetPromptsStore.activeToolsetPrompt]
 
@@ -2219,7 +2224,7 @@ export const useChatStore = defineStore('chat', () => {
       messageId: payload.messageId,
       attachments: await storeChatAttachments(payload.attachments, payload.sessionId),
       input: payload.input,
-      inputMode: payload.inputMode ?? (voice ? 'voice_dictation' : undefined),
+      inputMode: payload.inputMode,
       replyToMessageId: payload.replyToMessageId,
       toolReferences: payload.tools,
       // A session with scene bindings answers other people, so its reply never speaks on the host.
@@ -2261,7 +2266,7 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function startSend(payload: ChatSendPayload, voice = false, extra: HostSendOptions = {}): ReturnType<typeof runtime.submit> {
+  function startSend(payload: ChatSendPayload, extra: HostSendOptions = {}): ReturnType<typeof runtime.submit> {
     const messageId = payload.messageId ?? nanoid()
     // The card that wrote the text reaches the runtime one way, in the options of the send. A press of a card names it in
     // the payload, and a report and a retry name it in the options.
@@ -2289,7 +2294,7 @@ export const useChatStore = defineStore('chat', () => {
           commandRecipeId = command.recipeId
         }
       }
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
+      return prepareSend({ ...payload, messageId }, abort.signal, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
     }, abort.signal, task)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
@@ -2307,7 +2312,7 @@ export const useChatStore = defineStore('chat', () => {
     const readMessageCount = () => chatSession.getSessionMessages(sessionId).length
     const retryWrite = retryHistoryWrites.get(sessionId)
     const messageCount = retryWrite ? retryWrite.released.then(readMessageCount) : readMessageCount()
-    await startSend(payload, false, extra).done
+    await startSend(payload, extra).done
     const completedMessages = chatSession.getSessionMessagesIfLoaded(sessionId)
     if (!completedMessages)
       throw new Error('Chat session was removed before send completed')
@@ -2318,8 +2323,14 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** Returns the storage receipt while generation continues in the elected leader. */
-  async function submit(payload: ChatSendPayload & { messageId: string }) {
+  /**
+   * Stores a message of the owner and returns its receipt. The reply runs on in the window that plays speech, for as long
+   * as the model needs, and a reply that fails leaves its error in the chat.
+   *
+   * A message that the chat did not store rejects. The chat shows that error too, except for a refusal before the turn
+   * starts (see {@link isSendErrorHandled}).
+   */
+  async function submit(payload: ChatSubmitPayload) {
     try {
       if (payload.audioTranscriptPending && taskContext.isEnabled(payload.sessionId))
         throw new TaskContextError('voice-transcript', 'Task voice input requires a completed transcript')
@@ -2328,17 +2339,41 @@ export const useChatStore = defineStore('chat', () => {
       const key = JSON.stringify([payload.sessionId, payload.messageId])
       if (payload.audioTranscriptPending && !liveTranscripts.has(key))
         liveTranscripts.set(key, Promise.withResolvers<void>())
-      const request = startSend(payload, true)
-      void request.done.catch((error) => {
-        if (!droppedTurns.has(key))
-          appendSendError(payload.sessionId, error)
-      })
-
-      return await request.accepted
+      const request = startSend(payload)
+      const failure = request.done.then(() => undefined, error => droppedTurns.has(key) ? error : appendSendError(payload.sessionId, error))
+      try {
+        return await request.accepted
+      }
+      catch (error) {
+        // A turn that fails ends with the same error, so the caller gets the one that the chat shows.
+        throw await failure ?? error
+      }
     }
     catch (error) {
       throw localizeTaskError(error)
     }
+  }
+
+  /**
+   * Waits until the turn of a stored message ends. Returns its finished reply or its error message, or undefined when
+   * the turn stored neither, for example when the owner stopped it. The wait reads the synchronized state, so it takes
+   * as long as the reply in every window.
+   */
+  async function replyOf(receipt: { sessionId: string, messageId: string }) {
+    await until(() => activeTurns.value.some(turn => turn.turnId === receipt.messageId)).toBe(false)
+    // This call to the leader returns after the changes of the turn, so this window has the reply then.
+    await chatSession.loadSession(receipt.sessionId)
+    const messages = chatSession.getSessionMessages(receipt.sessionId)
+    const index = messages.findIndex(message => message.id === receipt.messageId)
+    if (index < 0)
+      return undefined
+    // The turn holds the messages up to the next message of the owner. A finished reply carries the record of the turn
+    // under the turn id, which is the id of the stored message. A reply that broke off keeps its text in the chat
+    // without that record, and the error after it tells how the turn ended.
+    const next = messages.findIndex((message, at) => at > index && message.role === 'user')
+    const turn = messages.slice(index + 1, next < 0 ? undefined : next)
+    return turn.find(message => message.role === 'assistant' && message.generationTranscript?.id === receipt.messageId)
+      ?? turn.find(message => message.role === 'error')
   }
 
   /** Cancels one identified generation through the elected leader. */
@@ -2427,7 +2462,7 @@ export const useChatStore = defineStore('chat', () => {
         ...(commandRecipeId ? { recipeId: commandRecipeId } : {}),
         replyToMessageId: sourceMessage?.replyToMessageId,
         tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
-      }, false, {
+      }, {
         ...(sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {}),
         ...(sourceMessage?.sentByCard ? { sentByCard: { ...sourceMessage.sentByCard } } : {}),
       })
@@ -2679,6 +2714,7 @@ export const useChatStore = defineStore('chat', () => {
     deleteSessions,
     ingest,
     ingestOnFork,
+    replyOf,
     rerunToolCall,
     retry,
     send,

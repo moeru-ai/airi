@@ -1045,8 +1045,21 @@ pages:
             title: 模型选项
             thinking:
               label: 思考
+              description: 模型回复前思考的程度。思考越多，回复越慢，费用越高。
               required-description: 此模型必须启用思考。
               provider-default-description: AIRI 未提供此模型的推理设置，将使用 OpenRouter 的默认设置。
+              no-control-description: AIRI 未提供此模型的思考设置。
+              options:
+                default: 模型默认
+                default-with-level: 模型默认（{level}）
+                disabled: 关闭
+                enabled: 开启
+                minimal: 最少
+                low: 低
+                medium: 中
+                high: 高
+                xhigh: 很高
+                max: 最高
       title: 意识
     description: 思维，视觉，言语综合，游戏等
     gaming-factorio:

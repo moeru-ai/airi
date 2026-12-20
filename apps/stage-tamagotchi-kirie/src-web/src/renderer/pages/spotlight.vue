@@ -6,6 +6,7 @@ import { extractMessageText } from '@proj-airi/stage-ui/libs/chat-sync/wire-mess
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useWindowFocus } from '@vueuse/core'
+import { nanoid } from 'nanoid'
 import { shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -49,13 +50,15 @@ async function handleSend() {
 
   try {
     await hideSpotlightWindow()
-    const result = await chatStore.send({
+    const reply = await chatStore.replyOf(await chatStore.submit({
+      messageId: nanoid(),
       sessionId: chatSession.activeSessionId,
       text,
       tools: artistryToolReferences,
-    })
-    const assistant = result.messages.findLast(message => message.role === 'assistant')
-    const visibleText = assistant ? extractMessageText(assistant) : ''
+    }))
+    const visibleText = reply ? extractMessageText(reply) : ''
+    if (reply?.role === 'error')
+      throw new Error(visibleText)
     if (!visibleText.trim())
       throw new Error('Spotlight returned an empty response')
 

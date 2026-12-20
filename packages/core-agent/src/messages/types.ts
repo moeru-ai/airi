@@ -1,3 +1,4 @@
+import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type { FinishReason, Message, Usage } from '@xsai/text'
 
 /**
@@ -167,7 +168,7 @@ export interface SegmentToolResult {
  */
 // TODO: Remove v0 continuation fallback once stored histories have migrated.
 export type ProviderContinuation
-  = | { protocol: 'chat-completions' | 'responses', version: 2, scope: string, data: Message[] }
+  = | { protocol: GenerationRequest['protocol'], version: 2, scope: string, data: Message[] }
     | { protocol: 'chat-completions' | 'responses', version?: undefined, scope: string, data: unknown[] }
 
 /**

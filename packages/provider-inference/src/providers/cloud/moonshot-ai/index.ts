@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import moonshotaiData from '@xsai-ext/providers-data/moonshotai'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,11 @@ const moonshotConfigSchema = z.object({
 
 type MoonshotConfig = z.input<typeof moonshotConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(moonshotaiData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
+}
+
 export const providerMoonshotAI = defineProvider<MoonshotConfig, 'moonshot-ai'>({
   id: 'moonshot-ai',
   name: 'Moonshot AI',
@@ -27,7 +33,7 @@ export const providerMoonshotAI = defineProvider<MoonshotConfig, 'moonshot-ai'>(
   description: 'moonshot.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.moonshot.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:moonshot',
 
   createProviderConfig: ({ t }) => moonshotConfigSchema.extend({
@@ -44,27 +50,11 @@ export const providerMoonshotAI = defineProvider<MoonshotConfig, 'moonshot-ai'>(
     }),
   }),
   createProvider(config) {
-    const baseURL = config.baseUrl ?? 'https://api.moonshot.ai/v1/'
-    const baseProvider = createCatalogProvider(moonshotaiData, {
+    return createCatalogProvider(moonshotaiData, {
       apiKey: config.apiKey,
-      baseURL,
+      baseURL: config.baseUrl ?? 'https://api.moonshot.ai/v1/',
+      reasoning,
     })
-    const generation = (model: string, options?: ChatRequestOptions) => {
-      if (!options?.reasoning)
-        return baseProvider.generation(model, options)
-
-      return createCatalogProvider(moonshotaiData, {
-        apiKey: config.apiKey,
-        baseURL,
-        extraBody: { thinking: { type: options.reasoning } },
-      }).generation(model, options)
-    }
-
-    return {
-      ...baseProvider,
-      chat: generation,
-      generation,
-    }
   },
 
   validationRequiredWhen(config) {

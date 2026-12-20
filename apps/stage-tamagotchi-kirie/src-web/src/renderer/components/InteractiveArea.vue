@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
-import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
+import type { ChatSubmitPayload } from '@proj-airi/stage-ui/stores/chat'
 import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
@@ -102,14 +102,15 @@ const openSettings = useHostEventaInvoke(electronOpenSettings)
 const { startLogin } = useHostAuth()
 
 /** Sends a message of the owner with the tools of this chat. The composer and the actions of a reply use it. */
-function sendToChat(payload: ChatSendPayload) {
-  return chatStore.send({ ...payload, tools: requestTools.value })
+function sendToChat(payload: ChatSubmitPayload) {
+  return chatStore.submit({ ...payload, tools: requestTools.value })
 }
 provide(chatOwnerSendKey, sendToChat)
 
 const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
   send: submission => sendToChat({
+    messageId: submission.messageId,
     sessionId: submission.sessionId,
     text: submission.text,
     recipeId: submission.recipeId,

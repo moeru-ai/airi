@@ -1070,9 +1070,8 @@ export const useProviderStore = defineStore('provider', () => {
     const provider = getGenerationProvider(await getProviderInstance(providerId))
     if (!provider)
       throw new Error(`Provider ${providerId} does not support generation`)
-    const reasoning = findProviderDefinition(providerId)?.capabilities?.chat?.reasoning
-    const requestOptions = options && reasoning?.modes.includes(options.reasoning) ? options : undefined
-    return withReasoning(provider, requestOptions)
+    const hasControls = findProviderDefinition(providerId)?.capabilities?.chat?.reasoning !== undefined
+    return withReasoning(provider, hasControls ? options : undefined)
   }
 
   /** Releases this renderer's transport; each window owns its own instance cache. */

@@ -76,7 +76,7 @@ export interface StreamTextProtocolResult {
 }
 
 /**
- * Runs one xsAI v1 `streamText` session for either Chat Completions or Responses.
+ * Runs one xsAI v1 `streamText` session for the protocol of the request.
  * Uses v1 `prepareStep` directly without mutating request options.
  */
 export function streamTextProtocol(input: {

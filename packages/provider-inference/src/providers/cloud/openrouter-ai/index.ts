@@ -1,10 +1,11 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import openrouterData from '@xsai-ext/providers-data/openrouter'
 
 import { z } from 'zod'
 
 import { listModelCatalog } from '../../../model-catalog'
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -26,6 +27,8 @@ const openRouterConfigSchema = z.object({
 
 type OpenRouterConfig = z.input<typeof openRouterConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(openrouterData, { unlisted: REASONING_SWITCH }) }
+
 export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter-ai'>({
   id: 'openrouter-ai',
   order: 0,
@@ -34,7 +37,7 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
   description: 'openrouter.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.openrouter.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:openrouter',
 
   createProviderConfig: ({ t }) => openRouterConfigSchema.extend({
@@ -55,8 +58,7 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
       headers: OPENROUTER_ATTRIBUTION_HEADERS,
-      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
-        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      reasoning,
     })
   },
 

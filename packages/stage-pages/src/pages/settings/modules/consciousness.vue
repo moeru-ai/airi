@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ChatReasoningChoice } from '@proj-airi/provider-inference'
+
 import { RadioCardManySelect, RadioCardSimple } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
@@ -6,9 +8,9 @@ import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consci
 import { useConsciousnessSettingsStore } from '@proj-airi/stage-ui/stores/modules/consciousness-settings'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { Alert, FieldCheckbox, FieldRange, SettingsCard } from '@proj-airi/ui'
+import { Alert, FieldCheckbox, FieldRange, FieldSelect, SettingsCard } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -21,7 +23,7 @@ const consciousnessStore = useConsciousnessStore()
 const consciousnessSettingsStore = useConsciousnessSettingsStore()
 const { configuredProviders } = storeToRefs(providerStore)
 const { moduleChatProvidersMetadata } = storeToRefs(providersStore)
-const { reasoning, temperatureEnabled, topPEnabled } = storeToRefs(consciousnessSettingsStore)
+const { temperatureEnabled, topPEnabled } = storeToRefs(consciousnessSettingsStore)
 const {
   activeProvider,
   activeModel,
@@ -63,8 +65,37 @@ async function handleDeleteProvider(providerId: string) {
   await providersStore.deleteProvider(providerId)
 }
 
-async function updateReasoning(value: boolean) {
-  await consciousnessSettingsStore.setReasoning(value)
+/** The levels that have a name of their own. Another level that a provider lists shows as it is. */
+const NAMED_LEVELS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+function choiceLabel(choice: ChatReasoningChoice) {
+  if (choice === 'disabled' || choice === 'enabled' || NAMED_LEVELS.has(choice))
+    return t(`settings.pages.modules.consciousness.sections.section.model-options.thinking.options.${choice}`)
+  return choice
+}
+
+/** The thinking of the selected model, as each request of it carries it. */
+const reasoning = computed(() => consciousnessStore.reasoningOf(activeProvider.value, activeModel.value))
+
+/** The choice that requests of the selected model carry. A request without a choice shows as the default. */
+const shownReasoning = computed(() => reasoning.value.requested ?? 'default')
+
+const reasoningOptions = computed(() => {
+  const byDefault = reasoning.value.default
+  return [
+    {
+      label: byDefault
+        ? t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.default-with-level', { level: choiceLabel(byDefault) })
+        : t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.default'),
+      value: 'default',
+    },
+    ...reasoning.value.choices.map(choice => ({ label: choiceLabel(choice), value: choice })),
+  ]
+})
+
+async function updateReasoning(value: string | undefined) {
+  if (value)
+    await consciousnessSettingsStore.setReasoningLevel(activeProvider.value, activeModel.value, value)
 }
 
 async function updateTemperatureEnabled(value: boolean) {
@@ -301,12 +332,25 @@ async function updateTopPEnabled(value: boolean) {
           {{ t('settings.pages.modules.consciousness.sections.section.model-options.thinking.provider-default-description') }}
         </span>
       </div>
-      <FieldCheckbox
+      <div
+        v-else-if="!reasoning.choices.length"
+        :class="['flex', 'flex-col', 'gap-1']"
+      >
+        <span class="text-sm font-medium">
+          {{ t('settings.pages.modules.consciousness.sections.section.model-options.thinking.label') }}
+        </span>
+        <span :class="['text-xs', 'text-neutral-500', 'dark:text-neutral-400']">
+          {{ t('settings.pages.modules.consciousness.sections.section.model-options.thinking.no-control-description') }}
+        </span>
+      </div>
+      <FieldSelect
         v-else
-        :model-value="reasoning || activeModelRequiresReasoning"
+        :model-value="shownReasoning"
         :label="t('settings.pages.modules.consciousness.sections.section.model-options.thinking.label')"
-        :description="activeModelRequiresReasoning ? t('settings.pages.modules.consciousness.sections.section.model-options.thinking.required-description') : undefined"
-        :disabled="activeModelRequiresReasoning"
+        :description="activeModelRequiresReasoning
+          ? t('settings.pages.modules.consciousness.sections.section.model-options.thinking.required-description')
+          : t('settings.pages.modules.consciousness.sections.section.model-options.thinking.description')"
+        :options="reasoningOptions"
         @update:model-value="updateReasoning"
       />
     </section>

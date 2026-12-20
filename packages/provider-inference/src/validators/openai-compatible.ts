@@ -147,12 +147,14 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
 
     const generation = getGenerationProvider(provider)?.generation(normalizedModel)
     try {
-      if (generation?.protocol === 'responses') {
+      // The probe goes to the protocol that chat uses. A protocol other than Chat Completions goes through the model of
+      // the provider, so it keeps the endpoint, the headers, and the request rules of that protocol.
+      if (generation && generation.protocol !== 'chat-completions') {
         await generateText(generation.model, {
           input: 'ping',
           headers: additionalHeaders,
           maxOutputTokens: 16,
-          providerOptions: { responses: { store: false } },
+          ...(generation.protocol === 'responses' ? { providerOptions: { responses: { store: false } } } : {}),
         })
         return { connectivityOk: true, chatOk: true }
       }

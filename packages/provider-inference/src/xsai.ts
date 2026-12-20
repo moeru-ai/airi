@@ -3,10 +3,11 @@ import type { SpeechModel, TranscriptionModel } from '@xsai/audio'
 import type { EmbeddingModel } from '@xsai/embed'
 import type { ModelCatalog } from '@xsai/model'
 import type { HttpOptions } from '@xsai/shared'
-import type { LanguageModelOptions } from '@xsai/text'
 
+import type { ReasoningFields } from './reasoning'
 import type {
   ChatProvider,
+  ChatReasoningCapability,
   ChatRequestOptions,
   EmbedProvider,
   GenerationRequest,
@@ -20,13 +21,16 @@ import { speech, transcriptions, transcriptionsNonStreaming } from '@xsai/audio'
 import { embeddings } from '@xsai/embed'
 import { models } from '@xsai/model'
 import { chat } from '@xsai/text-chat'
+import { messages } from '@xsai/text-messages'
 import { responses } from '@xsai/text-responses'
+
+import { reasoningFields } from './reasoning'
 
 export const xsaiProtocols = {
   embed: { embeddings },
   models,
   speech: { speech },
-  text: { chat, responses },
+  text: { chat, messages, responses },
   transcription: { transcriptions: transcriptionsNonStreaming },
 } as const satisfies ProtocolAdapters
 
@@ -36,10 +40,30 @@ export interface CatalogProviderOptions {
   extraBody?: Record<string, unknown>
   fetch?: HttpOptions['fetch']
   headers?: Record<string, string>
-  protocol?: 'chat-completions' | 'responses'
-  reasoningEffort?: (model: string, options?: ChatRequestOptions) => LanguageModelOptions['reasoningEffort'] | undefined
+  protocol?: GenerationRequest['protocol']
+  /** The thinking controls of the provider. Without them, a requested choice has no effect. */
+  reasoning?: ChatReasoningCapability
+  /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
+  reasoningDefault?: ReasoningFields
   variables?: Record<string, string>
   webSearch?: (baseURL: string | URL) => boolean
+}
+
+/**
+ * A request with a choice takes the fields of that choice. A request without one takes the default of the provider, for
+ * example the thinking mode of its settings. The extra body of the provider and of the choice merge, so neither drops
+ * the other.
+ */
+function fieldsOf(
+  options: Pick<CatalogProviderOptions, 'extraBody' | 'reasoning' | 'reasoningDefault'>,
+  model: string,
+  chatOptions: ChatRequestOptions | undefined,
+): ReasoningFields {
+  const fields = chatOptions ? reasoningFields(options.reasoning, model, chatOptions.reasoning) : options.reasoningDefault
+  return {
+    ...fields,
+    extraBody: options.extraBody || fields?.extraBody ? { ...options.extraBody, ...fields?.extraBody } : undefined,
+  }
 }
 
 /**
@@ -62,7 +86,7 @@ export function createCatalogProvider(
     variables: options.variables,
   })
 
-  const resolveBaseURL = (protocol: 'chat' | 'responses', model: string): string | URL => {
+  const resolveBaseURL = (protocol: 'chat' | 'messages' | 'responses', model: string): string | URL => {
     if (options.baseURL)
       return options.baseURL
     try {
@@ -78,10 +102,10 @@ export function createCatalogProvider(
 
   const generation = (model: string, chatOptions?: ChatRequestOptions): GenerationRequest => {
     const protocol = options.protocol ?? 'chat-completions'
-    const wireProtocol = protocol === 'responses' ? 'responses' : 'chat'
+    const wireProtocol = protocol === 'chat-completions' ? 'chat' : protocol
     const baseURL = resolveBaseURL(wireProtocol, model)
-    const reasoningEffort = options.reasoningEffort?.(model, chatOptions)
-    const languageModel = bound.text(model, { protocol: wireProtocol })
+    const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
+    const languageModel = bound.text(model, { protocol: wireProtocol, extraBody })
     const config = {
       apiKey: options.apiKey,
       baseURL,
@@ -102,7 +126,7 @@ export function createCatalogProvider(
     return {
       config,
       model: languageModel,
-      protocol: 'chat-completions',
+      protocol,
     }
   }
 
@@ -123,7 +147,10 @@ export interface OpenAICompatibleProviderOptions {
   fetch?: HttpOptions['fetch']
   headers?: Record<string, string>
   protocol?: 'chat-completions' | 'responses'
-  reasoningEffort?: (model: string, options?: ChatRequestOptions) => LanguageModelOptions['reasoningEffort'] | undefined
+  /** The thinking controls of the provider. Without them, a requested choice has no effect. */
+  reasoning?: ChatReasoningCapability
+  /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */
+  reasoningDefault?: ReasoningFields
   streamingTranscription?: boolean
   webSearch?: (baseURL: string | URL) => boolean
 }
@@ -138,15 +165,15 @@ export function createOpenAICompatibleProvider(
 } {
   const generation = (model: string, chatOptions?: ChatRequestOptions): GenerationRequest => {
     const protocol = options.protocol ?? 'chat-completions'
+    const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
     const httpOptions: HttpOptions = {
       apiKey: options.apiKey,
       baseURL: options.baseURL,
-      extraBody: options.extraBody,
+      extraBody,
       fetch: options.fetch,
       headers: options.headers,
       model,
     }
-    const reasoningEffort = options.reasoningEffort?.(model, chatOptions)
     const config = {
       apiKey: options.apiKey,
       baseURL: options.baseURL,

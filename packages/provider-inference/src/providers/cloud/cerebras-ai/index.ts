@@ -1,9 +1,10 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import cerebrasData from '@xsai-ext/providers-data/cerebras'
 
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -20,6 +21,8 @@ const cerebrasConfigSchema = z.object({
 
 type CerebrasConfig = z.input<typeof cerebrasConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(cerebrasData, { unlisted: REASONING_SWITCH }) }
+
 export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>({
   id: 'cerebras-ai',
   name: 'Cerebras',
@@ -27,7 +30,7 @@ export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>(
   description: 'cerebras.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.cerebras.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:cerebras',
   iconColor: 'i-lobe-icons:cerebras-color',
 
@@ -48,8 +51,7 @@ export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>(
     return createCatalogProvider(cerebrasData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl ?? 'https://api.cerebras.ai/v1/',
-      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
-        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      reasoning,
     })
   },
 

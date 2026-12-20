@@ -1,4 +1,4 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
 import openaiData from '@xsai-ext/providers-data/openai'
 
@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import { generationProtocolOptions, openAIProtocols, supportsOpenAIWebSearchEndpoint } from '../../../generation'
 import { listModelCatalog } from '../../../model-catalog'
+import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
@@ -24,6 +25,8 @@ const configSchema = z.object({
 
 type Config = z.input<typeof configSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(openaiData) }
+
 export const providerOpenAI = defineProvider<Config, 'openai'>({
   id: 'openai',
   order: 5,
@@ -32,7 +35,7 @@ export const providerOpenAI = defineProvider<Config, 'openai'>({
   description: 'OpenAI',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.openai.description'),
   tasks: ['chat'],
-  capabilities: { chat: { generation: openAIProtocols, reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { generation: openAIProtocols, reasoning } },
   icon: 'i-lobe-icons:openai',
 
   createProviderConfig: ({ t, config }) => configSchema.extend({
@@ -65,13 +68,7 @@ export const providerOpenAI = defineProvider<Config, 'openai'>({
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
       protocol: config.api ?? openAIProtocols.defaultProtocol,
-      reasoningEffort(model: string, options?: ChatRequestOptions) {
-        if (!options?.reasoning)
-          return undefined
-        const efforts = openaiData.models[model as keyof typeof openaiData.models]?.capabilities?.reasoning?.effort
-        const effort = options.reasoning === 'enabled' ? 'medium' : 'none'
-        return Array.isArray(efforts) && efforts.includes(effort) ? effort : undefined
-      },
+      reasoning,
       webSearch: baseURL => config.webSearch === true && supportsOpenAIWebSearchEndpoint(baseURL),
     })
   },

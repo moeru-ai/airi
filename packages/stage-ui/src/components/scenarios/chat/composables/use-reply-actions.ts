@@ -1,20 +1,21 @@
 import type { InjectionKey, MaybeRefOrGetter } from 'vue'
 
-import type { ChatSendPayload } from '../../../../stores/chat'
+import type { ChatSubmitPayload } from '../../../../stores/chat'
 import type { ChatHistoryItem } from '../../../../types/chat'
 
 import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
-import { computed, inject, shallowReactive, toValue, watch } from 'vue'
+import { computed, inject, shallowReactive, toValue } from 'vue'
 
 import { useChatStore } from '../../../../stores/chat'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 
 /**
  * How a chat view sends a message of the owner. The view that shows the chat provides the function that its composer
- * uses, so a message from a reply gets the same tools and the same error handling as a typed one.
+ * uses, so a message from a reply gets the same tools and the same error handling as a typed one. It resolves once the
+ * chat stores the message.
  */
-export type ChatOwnerSend = (payload: Pick<ChatSendPayload, 'sessionId' | 'text' | 'sentByCard'> & { messageId: string }) => Promise<unknown>
+export type ChatOwnerSend = (payload: Pick<ChatSubmitPayload, 'sessionId' | 'text' | 'sentByCard' | 'messageId'>) => Promise<unknown>
 
 // NOTICE:
 // The key comes from the global symbol registry, so every copy of this module gives the same key.
@@ -67,33 +68,27 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>,
 
   /**
    * Sends a message of the owner. Resolves the session of the message once the chat stores it, while the reply to it
-   * still streams, or undefined when the chat did not take it. The send of the view reports a failed reply in the chat.
+   * still streams, or undefined when the chat did not take it.
    */
   async function send(text: string) {
     const sessionId = replySessionId.value
     if (locked.value || !ownerSend || !text.trim())
       return undefined
     const replyId = toValue(messageId)
-    const id = nanoid()
-    const stored = () => sessions.getSessionMessages(sessionId).some(message => message.id === id)
-    // The send of the view resolves when the whole reply ends, so the message counts as sent once the chat stores it.
-    // The send reports its own failure, so this one only ends the wait.
-    const turn = ownerSend({ sessionId, text: text.trim(), messageId: id }).then(() => {}, () => {})
-    let stopWatch = () => {}
     if (replyId !== undefined)
       sendingReplies.add(replyId)
     try {
-      await new Promise<void>((resolve) => {
-        stopWatch = watch(stored, isStored => isStored && resolve())
-        void turn.then(resolve)
-      })
+      await ownerSend({ sessionId, text: text.trim(), messageId: nanoid() })
+      return sessionId
+    }
+    catch {
+      // The send of the view reports its own failure in the chat.
+      return undefined
     }
     finally {
-      stopWatch()
       if (replyId !== undefined)
         sendingReplies.delete(replyId)
     }
-    return stored() ? sessionId : undefined
   }
 
   return { locked, send }
