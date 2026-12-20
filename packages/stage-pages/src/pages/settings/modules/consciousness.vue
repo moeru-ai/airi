@@ -198,7 +198,7 @@ async function updateTopPEnabled(value: boolean) {
     <div v-if="activeProvider && supportsModelListing">
       <div flex="~ col gap-4">
         <div>
-          <h2 class="text-lg md:text-2xl">
+          <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
             {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
           </h2>
           <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400">

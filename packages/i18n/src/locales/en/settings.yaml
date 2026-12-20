@@ -1551,6 +1551,7 @@ pages:
       sections:
         section:
           playground:
+            default-text: Hello! This is a test of the voice.
             buttons:
               stop:
                 label: Stop
@@ -1564,6 +1565,7 @@ pages:
             loading: Loading Voice Packs...
             title: Voice Pack
           provider-voice-selection:
+            no_providers_configured_description: Click here to set up a speech provider
             cost_multiplier: Uses {multiplier}× Flux
             load_error: Cannot load voices
             streaming_model_description: Low-latency streaming speech
@@ -1591,6 +1593,15 @@ pages:
             show_more: Show more
             title: Provider
           voice-settings:
+            title: Voice
+            current-voice: 'Current voice:'
+            ssml:
+              label: Use SSML
+              description: Send each reply as SSML with the voice and the pitch. A provider without SSML gets plain text.
+            voice-name:
+              label: Voice name
+              description: Enter the name of a voice of this provider.
+              placeholder: For example, alloy or echo
             input-ssml:
               placeholder: Enter SSML text...
             use-ssml:

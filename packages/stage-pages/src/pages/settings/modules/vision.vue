@@ -257,7 +257,7 @@ function formatRelativeTime(timestamp: number | null) {
     <SettingsCard v-if="selectedProvider && supportsModelListing">
       <div :class="['flex', 'flex-col', 'gap-4']">
         <div>
-          <h2 :class="['text-lg', 'md:text-2xl']">
+          <h2 :class="['text-lg', 'text-neutral-500', 'md:text-2xl', 'dark:text-neutral-400']">
             {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
           </h2>
           <div :class="['text-neutral-400', 'dark:text-neutral-400']">

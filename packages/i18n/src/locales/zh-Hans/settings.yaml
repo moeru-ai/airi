@@ -1457,6 +1457,7 @@ pages:
       sections:
         section:
           playground:
+            default-text: 你好，这是一段测试语音。
             buttons:
               stop:
                 label: 停止
@@ -1470,6 +1471,7 @@ pages:
             loading: 正在加载语音包...
             title: 语音包
           provider-voice-selection:
+            no_providers_configured_description: 点击这里设置语音服务来源
             cost_multiplier: 消耗 {multiplier} 倍 Flux 电量
             load_error: 无法加载音色
             streaming_model_description: 低延迟流式语音合成
@@ -1494,6 +1496,15 @@ pages:
             show_more: 显示更多
             title: 选择语音合成服务来源
           voice-settings:
+            title: 声线
+            current-voice: 当前声线：
+            ssml:
+              label: 使用 SSML
+              description: 把每条回复连同声线和音高包成 SSML 发送。服务来源不支持 SSML 时发送纯文本。
+            voice-name:
+              label: 声线名称
+              description: 输入这个服务来源的声线名称。
+              placeholder: 例如 alloy 或 echo
             input-ssml:
               placeholder: 请输入 SSML 文本
             use-ssml:
