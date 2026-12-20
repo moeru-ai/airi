@@ -1,10 +1,11 @@
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
+import type { InferIssue } from 'valibot'
 
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 import type { ApprovalRequest, ApprovalText } from './approval'
 
 import { tool } from '@xsai/text'
-import { array, description, maxLength, minLength, nullable, picklist, pipe, safeParse, strictObject, string } from 'valibot'
+import { array, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
 import { approvalProblems, approvalSettled, keptUnits, requestApproval } from './approval'
@@ -30,12 +31,32 @@ const BODY_LIMIT = 2000
 // Strict function calling needs every property in `required`, in nested objects too, so a new entry gives a null id.
 const entrySchema = strictObject({
   id: pipe(nullable(string()), description('The id of the entry to change, as the memory index shows it. Null for a new entry.')),
-  description: pipe(string(), maxLength(DESCRIPTION_LIMIT), description('One line for the index. When the fact fits in one line, write the fact itself. Otherwise write when the fact matters.')),
-  body: pipe(string(), minLength(1), maxLength(BODY_LIMIT), description('The fact itself, with what makes it true or when it was said.')),
+  description: pipe(string(), minLength(1), maxLength(DESCRIPTION_LIMIT), regex(/\S/), description('One line for the index. When the fact fits in one line, write the fact itself. Otherwise write when the fact matters.')),
+  body: pipe(string(), minLength(1), maxLength(BODY_LIMIT), regex(/\S/), description('The fact itself, with what makes it true or when it was said.')),
 })
 const writeParameters = strictObject({
   entries: pipe(array(entrySchema), minLength(1), description('Every fact to save in this turn, one entry per fact.')),
 })
+
+function writeProblem(issue: InferIssue<typeof writeParameters>) {
+  if (issue.path && issue.path[0].key !== 'entries')
+    return 'Remove unexpected top-level fields.'
+
+  const index = issue.path?.[1]?.key
+  if (typeof index !== 'number')
+    return 'Give an entries array with at least one memory.'
+
+  const entry = `Entry ${index + 1}`
+  const field = issue.path?.[2]?.key
+  if (field === 'id')
+    return `${entry} needs an id to update a memory or null to add one.`
+  if (field === 'description' || field === 'body') {
+    if (issue.type === 'max_length')
+      return `${entry} exceeds the ${field} limit of ${issue.requirement} characters.`
+    return `${entry} needs a nonblank ${field}.`
+  }
+  return `${entry} must contain only id, description, and body.`
+}
 
 /** Sharing takes the ids of the character's own entries, all of them in one call, so the owner decides once. */
 const shareParameters = strictObject({
@@ -106,9 +127,9 @@ export async function createMemoryTools(options: CreateMemoryToolsOptions): Prom
       inputSchema: await toJsonSchema(writeParameters) as JSONSchema7,
       strict: true,
       execute: async (rawInput) => {
-        const parsed = safeParse(writeParameters, rawInput)
+        const parsed = safeParse(writeParameters, rawInput, { abortEarly: true })
         if (!parsed.success)
-          return 'Memory not saved: each entry needs an id or null, and a body.'
+          return `No memories saved. ${writeProblem(parsed.issues[0])}`
         const lines: string[] = []
         for (const input of parsed.output.entries) {
           const entry = await options.write({ id: input.id ?? undefined, description: input.description, body: input.body })
