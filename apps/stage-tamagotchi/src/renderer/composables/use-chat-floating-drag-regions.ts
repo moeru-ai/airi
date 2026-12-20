@@ -52,6 +52,8 @@ export function useChatFloatingDragRegions(options: {
   let press: { event: PointerEvent, part: HTMLElement } | undefined
   /** Whether a region moves the window now. */
   let dragging = false
+  let capturedElement: HTMLElement | undefined
+  let capturedPointerId: number | undefined
   let swallowClick = false
 
   useEventListener(options.root, 'pointerdown', (event: PointerEvent) => {
@@ -69,6 +71,8 @@ export function useChatFloatingDragRegions(options: {
       return
     }
     options.start(event, region)
+    capturedElement = region
+    capturedPointerId = event.pointerId
     dragging = true
   })
 
@@ -84,6 +88,8 @@ export function useChatFloatingDragRegions(options: {
     if (!part.isConnected || event.buttons === 0)
       return
     options.start(pressEvent, part)
+    capturedElement = part
+    capturedPointerId = pressEvent.pointerId
     dragging = true
     grabbing.value = true
     swallowClick = true
@@ -102,10 +108,18 @@ export function useChatFloatingDragRegions(options: {
     if (!dragging)
       return
     dragging = false
+    capturedElement = undefined
+    capturedPointerId = undefined
     grabbing.value = false
     options.end()
   }
-  useEventListener(options.root, 'lostpointercapture', endDrag)
+  // A touch press gives implicit capture to the inner target. Taking capture on
+  // the outer region or island fires a bubbling lostpointercapture on that child.
+  useEventListener(options.root, 'lostpointercapture', (event: PointerEvent) => {
+    if (event.target !== capturedElement || event.pointerId !== capturedPointerId)
+      return
+    endDrag()
+  })
   useEventListener(window, 'pointerup', endDrag)
   useEventListener(window, 'pointercancel', endDrag)
   useEventListener(window, 'blur', endDrag)
