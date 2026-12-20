@@ -158,7 +158,7 @@ export async function createTimerTools(options: {
         `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks.`,
         'The other timers of its chain, the timers that its events and their answers set, stop with it. The list names them in `stopsWith`, and `alsoStopped` names them after the stop.',
         'Its card gets the event of each timer with { stopped: true }.',
-        '`card` says what the card did: `notified` when it shows the stop, also later in an archived chat, `gone` when its chat is deleted, and `failed` when its script failed on the stop.',
+        '`card` says what the host knows of the card: `notified` when the card took the stop as an event, also later in an archived chat, `gone` when its chat is deleted, and `failed` when its script failed on the stop. The script of the card decides what it shows after the stop, so read the card with builtIn_cardEvent and the name null before you say what it shows.',
       ].join(' '),
       parameters: await toJsonSchema(stopTimerParameters),
       execute: async (rawInput) => {

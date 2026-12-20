@@ -216,13 +216,15 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
   }
   const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined
   if (typeof request === 'object' && request !== null && textOf(request.url) && textOf(request.name)) {
-    effects.fetch = {
-      url: request.url as string,
-      name: request.name as string,
-      method: request.method === 'POST' ? 'POST' : 'GET',
-      body: typeof request.body === 'string' ? request.body : undefined,
-      type: textOf(request.type) as string | undefined,
-    }
+    const name = request.name as string
+    // The host sends only these requests. Another one drops with a note, so the card never gets the answer of a request
+    // that it did not make.
+    if (request.method !== undefined && request.method !== 'GET' && request.method !== 'POST')
+      notes.push(`The fetch "${name}" drops: \`method\` is "GET" or "POST".`)
+    else if (request.body !== undefined && (typeof request.body !== 'string' || request.method !== 'POST'))
+      notes.push(`The fetch "${name}" drops: \`body\` is text that only a POST sends, for example \`JSON.stringify(value)\` with the type "application/json".`)
+    else
+      effects.fetch = { url: request.url as string, name, method: request.method === 'POST' ? 'POST' : 'GET', body: request.body as string | undefined, type: textOf(request.type) as string | undefined }
   }
   const open = raw.open as { name?: unknown, accept?: unknown } | undefined
   if (typeof open === 'object' && open !== null && textOf(open.name))

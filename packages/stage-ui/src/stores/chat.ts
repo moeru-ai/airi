@@ -907,9 +907,11 @@ export const useChatStore = defineStore('chat', () => {
             }),
           })
         : []),
-      // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text. A card names its icons
-      // from a search, so the model never guesses an icon name.
-      ...(drawsCards(sessionId) ? [...await createDrawCardTool(toolCards.replyCardFrequency), ...await createSearchIconsTool()] : []),
+      // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text.
+      ...(drawsCards(sessionId) ? await createDrawCardTool(toolCards.replyCardFrequency) : []),
+      // A reply card and a recipe card name their icons from a search, so the model never guesses an icon name. The search
+      // comes with either tool.
+      ...(drawsCards(sessionId) || ownerOnly ? await createSearchIconsTool() : []),
       ...(asksQuestions(sessionId) ? await createAskQuestionsTool() : []),
       // The cards of the usable recipes draw the parts that their steps show, and the model sends events to the cards
       // that are already in the chat, in the owner's own chat.

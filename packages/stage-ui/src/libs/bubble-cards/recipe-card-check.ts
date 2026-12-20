@@ -2,6 +2,7 @@ import type { CardNode } from './card-node'
 import type { CardAction, CardEvent, CardScript, CardStorageDeclaration } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isEqual } from 'es-toolkit'
 
 import { recipeToolName, recipeToolPrefix, TOOL_NAME_MAX } from '../../tools/recipe-tools'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
@@ -19,6 +20,20 @@ function changes(next: unknown, before: unknown) {
  * check. Each action that `actions` lists runs, because the list is finite and the model sends each one.
  */
 const MAX_CHECKED_EVENTS = 64
+
+/** An event name that no element or action has, so `on` reads it as an event that the card does not take. */
+const UNKNOWN_EVENT = '\u0000'
+
+/**
+ * The effects whose answer comes back to the card as an event. An ended card takes no events, so the same event cannot
+ * also end it.
+ */
+const ANSWERED_EFFECTS = [['ask', 'an ask'], ['fetch', 'a fetch'], ['open', 'an open'], ['save', 'a save with a name'], ['wake', 'a wake']] as const
+
+/** Whether the example of an action gives `on` something to read, so an `on` that takes the action changes the card. */
+function carriesValue(value: unknown) {
+  return value !== undefined && value !== null && (typeof value !== 'object' || Object.keys(value).length !== 0)
+}
 
 /** The events that the elements of a card send, made up in the shapes that the host sends, so the check can run `on`. */
 function eventsOf(node: CardNode, events: CardEvent[] = []): CardEvent[] {
@@ -103,13 +118,15 @@ export interface RecipeCardCheck {
  *
  * With `advice`, the check runs for a part that a recipe shows. The findings that a recipe can meet only by a change of
  * its code go to `advice` instead of the problems, because an approved recipe still draws and needs a change, not a
- * stop: a key that is no effect, an action whose example changes nothing, a repeating timer without `timers` or `every`,
- * and a timer whose stop leaves the state as it is.
+ * stop: a key that is no effect, an action whose example changes nothing or that `on` does not take, an end beside an
+ * effect whose answer comes back, a repeating timer without `timers` or `every`, and a timer whose stop leaves the state as
+ * it is.
  *
  * `notes` takes the note that the check left events unchecked, which never keeps a recipe from saving. Without it, the
- * note goes to `advice`.
+ * note goes to `advice`. `elements` takes the problems of the elements that a view returns, besides the problems, so the
+ * caller can give the rules of the elements with them.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], notes?: string[], stored?: unknown } = {}): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], notes?: string[], elements?: string[], stored?: unknown } = {}): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
@@ -124,7 +141,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         continue
       }
       const reading = readCardNode(view.value, 'check')
-      problems.push(...reading.problems.map(problem => `Card "${card.name}": ${problem}`))
+      const elementProblems = reading.problems.map(problem => `Card "${card.name}": ${problem}`)
+      problems.push(...elementProblems)
+      options.elements?.push(...elementProblems)
       // An unknown icon draws nothing, so the card would show an empty square in its head.
       for (const icon of reading.node ? iconsOf(reading.node) : []) {
         if (!await hasTablerIcon(icon))
@@ -156,6 +175,10 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       }
       // The end of a drag or a pinch runs on the state and the storage that its move left, as the hand sends it.
       const moved = new Map<string, { state: unknown, stored: unknown }>()
+      // The states and the storage that the events left, where the actions run again after the loop.
+      const reached: Array<{ state: unknown, stored: unknown }> = [{ state: null, stored: start }]
+      // The actions that return nothing, which the loop names already.
+      const silent = new Set<string>()
       // The events of the elements and the timers that the check ran, and whether it left some unchecked.
       let checked = 0
       let unchecked = false
@@ -187,11 +210,18 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         // An action runs when the owner asks the character in words. An action that its own example leaves without an
         // effect is one that `on` does not take, so the character presses it and nothing happens.
         if (action && !outcome.effects) {
+          silent.add(event.name)
           const sent = 'value' in event ? `with its example ${JSON.stringify(event.value)}` : 'without a value'
           proposalOnly.push(`Card "${card.name}": the action "${event.name}" ${sent} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take it, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
         }
+        const ends = outcome.effects?.end ? outcome.effects : undefined
+        const answered = ends ? ANSWERED_EFFECTS.filter(([key]) => key === 'save' ? ends.save?.name : key === 'wake' ? ends.wake && !('stop' in ends.wake) : ends[key]) : []
+        if (answered.length)
+          proposalOnly.push(`Card "${card.name}": \`on\` returns \`end\` with ${answered.map(([, label]) => label).join(' and ')} on "${event.name}", and an ended card takes no events, so the answer never comes back. Return it without \`end\`, and end the card in the event that brings the answer.`)
         if (outcome.effects?.store)
           stored = outcome.effects.store.value
+        if (outcome.effects?.update && !reached.some(entry => isEqual(entry.state, outcome.effects!.update!.state) && isEqual(entry.stored, stored)))
+          reached.push({ state: outcome.effects.update.state, stored })
         if (!action && phase === 'move')
           moved.set(event.name, { state: outcome.effects?.update ? outcome.effects.update.state : state, stored })
         // The runtime counts a timer as repeating by what the card does: a wake with `every`, or a wake that the event of
@@ -227,6 +257,23 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
             else if (!stop.effects?.end && !changes(stop.effects?.update && stop.effects.update.state, running) && !changes(stop.effects?.update?.text, shown) && !changes(stop.effects?.store && stop.effects.store.value, stored))
               proposalOnly.push(`Card "${card.name}": the event "${wake.name}" with the value \`{ stopped: true }\` leaves the state, the text, and the storage as they are, so the card still shows the timer after the owner stops it in the list of timers. Read \`event.value\` first, and update the state, the text, or the storage when it holds \`stopped\` or \`refused\`.`)
           }
+        }
+      }
+      // A branch of `on` for every other event also answers an action that `on` does not take. Such an action gives what
+      // an unknown event gives in every state that the check reached, with its example and without a value. A branch of
+      // its own reads the value.
+      const sameAsUnknown = (event: CardEvent, state: unknown, stored: unknown) => {
+        const taken = script.explainOn(event, card.data, state, card.name, stored)
+        const unknown = script.explainOn({ ...event, name: UNKNOWN_EVENT }, card.data, state, card.name, stored)
+        return !('problem' in taken) && !('problem' in unknown) && isEqual(taken.effects, unknown.effects)
+      }
+      if (!('problem' in listed)) {
+        for (const action of listed.actions) {
+          if (silent.has(action.name) || !carriesValue(action.example))
+            continue
+          const ignored = reached.every(({ state, stored }) => sameAsUnknown(actionEvent(action, action.example), state, stored) && sameAsUnknown({ name: action.name }, state, stored))
+          if (ignored)
+            proposalOnly.push(`Card "${card.name}": the action "${action.name}" with its example ${JSON.stringify(action.example)} gives what an event that the card does not take gives, in every state that the check reached, so \`on\` does not take it. Give \`on\` a branch for "${action.name}" that reads the fields of \`event.value\` that its parameters declare.`)
         }
       }
       // The limit ends chains of events that set each other off. Events that it leaves are no problem of the card, so the

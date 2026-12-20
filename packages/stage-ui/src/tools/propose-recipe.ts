@@ -5,9 +5,9 @@ import type { InferOutput } from 'valibot'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { commandWordOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { calledRecipeOf, commandWordOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
-import { isEqual, uniq } from 'es-toolkit'
+import { uniq } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -61,7 +61,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '## Cards',
   '',
   'A recipe needs cards when the owner adds, checks, moves, or picks things, or looks at a state that changes, for example a checklist, a log, a timer, a quiz, a guide that the owner steps through, a calculator, or a game. Without a card, the owner reads the state as text and types each action. Give such a recipe its module and its cards in the same call, and keep in the manual what you do around them.',
-  'Give the cards what the use needs: a timer for a time, a reminder, or a routine. A storage for what lasts across chats, such as a history, a streak, or progress. A log or a record that the owner adds to over days always lives in the storage, so a new chat and a new part read it. An ask for your turn or your judgment. A report for each end or result. Actions, so the owner can work the card in words.',
+  'Give the cards what the use needs: a timer for a time, a reminder, or a routine. A storage for what the owner builds up or sets and expects to find again, such as a log, progress, mistakes to practice again, a layout, or settings. A part that you show again starts with no state, also in the same chat, so all of that lives in the storage. An ask for your turn or your judgment. A report for each end or result. Actions, so the owner can work the card in words.',
   'This rule holds for a text from another app as for a request in words, also when the text itself shows no cards.',
   'When the owner wants something to use in the chat, a recipe card is the way. Never give the owner code to save and run somewhere else.',
   'Only a card of a recipe takes presses, drags, and pinches in the chat and keeps a state. A reply card shows one snapshot, and an image tool and the artistry widgets only show a picture, so they cannot do this.',
@@ -70,27 +70,32 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '',
   '```js',
   'export const cards = {',
-  '  \'card-name\': {',
+  '  counter: {',
   '    view(data, state) {',
+  '      const count = state ? state.count : 0',
   '      return h(\'div\', { style: { display: \'grid\', gap: 8 } },',
-  '        h(\'p\', { style: { color: \'var(--muted)\' } }, \'Some text\'),',
-  '        h(\'button\', { onPress: \'next\', value: 1 }, \'Next\'))',
+  '        h(\'p\', { style: { color: \'var(--muted)\' } }, \'Count: \' + count),',
+  '        h(\'button\', { onPress: \'add\', value: { count: 1 } }, \'Add one\'))',
   '    },',
   '    on(event, data, state) {',
-  '      return { update: { state: newState, text: \'The part as plain text\' } }',
+  '      const count = (state ? state.count : 0) + event.value.count',
+  '      return { update: { state: { count }, text: \'Count: \' + count } }',
+  '    },',
+  '    actions(data, state) {',
+  '      return [{ name: \'add\', description: \'Add to the count\', parameters: { type: \'object\', properties: { count: { type: \'integer\' } }, required: [\'count\'] }, example: { count: 2 } }]',
   '    },',
   '  },',
   '}',
   '```',
   '',
   '- `view(data, state, stored)` returns the elements of the card. `data` is the data of the part. `state` is what `on` kept, or null before the first event. `stored` is the storage of the recipe, below.',
-  '- `on(event, data, state, stored)` takes the events of the elements and returns an object with any of these effects at once, or nothing:',
+  '- `on(event, data, state, stored)` takes the events of the elements and of the actions, and returns an object with any of these effects at once, or nothing:',
   '  - `update: { state, text }` keeps a new state and the part as plain text. Without `text`, the part keeps its text. During a drag or a pinch, the card shows each new state at once and stores the last one at the end.',
   '  - `text` is all that you read of the part later in the conversation, and all that copy shows. So each update writes in `text` what matters in the state now: for a game, the position or the last moves and whose turn it is, for a list, its items and their marks, for a count, the numbers. A text such as "Your turn" or "Selected" leaves you blind to what the owner did.',
   '  - `store: value` keeps a value for the whole recipe beyond this part, for example a history of results, a best score, or a streak. Every card of the recipe reads it as `stored`, in every chat, so a new part starts from it. The value replaces the old one and holds at most 256 KB of JSON. What belongs to this part only stays in `state`.',
   '  - `ask: { prompt, name }` asks you, the character, from inside the card, for example for your move in a game with the owner. Your answer comes back to the same card as the event `{ name, value }`, or `{ name: "answer", value }` without a name. Give each kind of question of a card its own name. The value is the parsed JSON when you answer in JSON, `{ refused: true, reason }` when the ask does not run, or `{ error }`. Ask for JSON when the card needs fields. When the card asks you outside your turn and the JSON of your answer has a `line`, you say that line with your voice, so ask for a `line` only for words that you say to the owner. When you answer the ask in your turn with `builtIn_cardEvent`, nothing says the `line`, so you say those words in your reply. Show in the state that you are thinking while the ask runs. An ask needs the capability "model" in `permissions`.',
   '  - `report: text` tells the conversation one line in the name of the card, and you answer it there. Every card that has an end or a result reports it.',
-  '  - `end: true` ends the activity of the card, for example when a game is over. The card keeps its look and takes no more events. Until then the card takes events, also when newer cards of its kind come.',
+  '  - `end: true` ends the activity of the card, for example when a game is over. The card keeps its look and takes no more events. Until then the card takes events, also when newer cards of its kind come. An ask, a fetch, an open, a save with a name, and a wake each answer with an event, so the event that returns `end` returns none of them. To end after an answer, ask first, and return `end` in the event of the answer.',
   '  - `wake: { after, name, value }` sets a timer that sends the card the event `{ name, value }` after `after` milliseconds, at least 1000, for example for the end of a timer. `wake: { at, name, value }` sends it at the time `at`, in milliseconds since the epoch: compute it with `Date`. A card keeps one timer of each name, and a new one replaces it. `wake: { name, stop: true }` stops the timer of the name, and `end` stops all of them. A stop from an event that does not follow from that timer also stops the timers that its events and their answers set.',
   '  - A timer that comes again sets only its next time, with `every`: the words for when it comes, in the language of the owner, for example `every: "weekdays at 06:00"`. Give `every` each time the card sets that timer, also the first time, so the card asks the owner once, when the timer is set, and the list of timers shows these words. In the event of the timer, compute the next time with `Date`, or with `dates` for another time zone or calendar, and return the same wake again. So the script decides which days count, for example the work days of the owner or a birthday. A timer that comes again needs the capability "timers".',
   '  - A card runs nothing before its first event, so set the first time of a timer in an event that comes: a press on the card, or an action that you send with `builtIn_cardEvent` right after you show the card, for example `start`. A timer that only its own event sets never starts.',
@@ -98,26 +103,27 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '  - A timer goes on while the card is off the screen, after a restart, and after its chat is archived or deleted. When the card is gone, a new card of the same kind shows in the chat that you use now, with the same `data`, state, and text, and takes the event.',
   '  - When a timer comes more than a minute late, because the app was closed or the device slept, its event carries `event.missed`, the time that it missed. Only `event.missed` tells a miss. A missed time is not made up: that event makes no ask, fetch, or report and shows no emotion, and its ask or fetch comes back as `{ refused: true, reason: "missed" }`. Use it to update the card and set the next time.',
   '  - Every timer belongs to a card, so a reminder is a small card too, for example its time and a button that stops it. When the owner stops a timer outside the card, the card gets the event `{ name, value: { stopped: true } }`. To show time that passes, use `redraw` and no wake on each second.',
-  '  - `fetch: { url, name, method, body, type }` loads from the network. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A fetch needs the capability "network".',
+  '  - `fetch: { url, name, method, body, type }` loads from the network. `method` is "GET", the default, or "POST". `body` is text that only a POST sends, for example `JSON.stringify(value)` with `type: "application/json"`. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A response over 256 KB comes back cut, as text, with `truncated: true`. A fetch needs the capability "network".',
   '  - `open: { name, accept }` lets the owner pick a file. Its text comes back as the event `{ name, value: { name, type, text } }`. `save: { fileName, text, type, name }` gives the owner a file to save, and with `name` the event `{ name, value: { fileName } }` comes back after it. Both need the capability "files".',
   '  - `send: text` sends a message as if the owner wrote it. Use it only when the owner wants to say that text.',
   `  - \`act: { emotion }\` shows your feeling on you, the character beside the chat. \`emotion\` is one of ${EMOTION_VALUES.join(', ')}.`,
   '  - A press of the owner allows one ask, one fetch, and one report in the events that follow it, its answers and its wakes. Without a press, a card makes each of them at most once a minute, for example a fetch on an hourly wake. A call over that comes back as `{ refused: true, reason: "limit" }`, and the event that brings a refusal makes no call. An emotion needs no share. `send`, `open`, and `save` work only on a press.',
   '  - An event from `builtIn_cardEvent` works as a press of the owner. Its ask and its report come back to you in the result, and you answer the ask with the event that it names. Its `fetch` uses the call that the card makes without a press, at most once a minute. An event that returns `send`, `open`, or `save` changes nothing, and the owner presses it on the card. For a card that you show in the same reply, the result is only `waits`, and its ask and its report go out after the reply.',
-  '- `actions(data, state, stored)` lists what you can do on the card when the owner asks you, by voice or in text. It returns a list of `{ name, description, parameters, example }`, in the shape of a tool: `name` is the event that `on` gets, `parameters` is the JSON Schema of the value, and `example` is a value that the check sends. `on` gets the value in the shape that `parameters` declares, so for an object it reads the fields, for example `event.value.count`. Name what the owner means, for example `drink` with a count, `rotate` with degrees, or `move` with squares, also for a control that the hand drags, and let `on` turn the value into the state. List only what the card takes now, for example a move only on the turn of the owner. Every card that the owner works by hand lists its actions.',
-  '- A recipe has a storage only when its module exports `storage = { version: 1 }`. Without it, `stored` is null and `store` drops. Declare it only when a card must remember across parts. When a change gives the stored value a new shape, raise `version` and export `storage.migrate(value, fromVersion)`, which returns the old value in the new shape. Without migrate, the cards lose what they stored, and the approval card tells the owner. When the shape stays, keep the version.',
+  '- `actions(data, state, stored)` lists what you can do on the card when the owner asks you, by voice or in text. It returns a list of `{ name, description, parameters, example }`, in the shape of a tool: `name` is the event that `on` gets, `parameters` is the JSON Schema of the value, and `example` is a value that the check sends. `on` gets the value in the shape that `parameters` declares, so for an object it reads the fields, for example `event.value.count`. A button or a field that does what an action does sends its value in the same shape, as `add` does in the example, so one branch of `on` takes both. The value carries all that `on` needs, and `on` never reads it from a field that the owner types into. Name what the owner means, for example `drink` with a count, `rotate` with degrees, or `move` with squares, also for a control that the hand drags, and let `on` turn the value into the state. List only what the card takes now, for example a move only on the turn of the owner. Every card that the owner works by hand lists its actions.',
+  '- A recipe has a storage only when its module exports `storage = { version: 1 }`. Without it, `stored` is null and `store` drops. Declare it when the owner expects to find something again in a new part, as "Cards" says. What only one activity holds, such as the board of one game, stays in `state`. When a change gives the stored value a new shape, raise `version` and export `storage.migrate(value, fromVersion)`, which returns the old value in the new shape. Without migrate, the cards lose what they stored, and the approval card tells the owner. When the shape stays, keep the version.',
   '- The script keeps the state and runs any logic in JavaScript, for example the rules of a game or the math of a drawing. It reaches nothing outside its card except through these effects.',
+  '- Write the module as a .js file reads. A regular expression has one backslash before each escape, for example `/^\\d{2}:\\d{2}$/`, because `/\\\\d/` matches a backslash.',
   '- QuickJS has no `Intl`. `dates.parts(at, { timeZone, calendar })` gives `{ year, month, day, hour, minute, second, weekday, leap }` of a moment in a time zone, for example "Asia/Tokyo", and in a calendar: "chinese" for the Chinese lunar calendar or "dangi" for the Korean one, where `leap` marks a leap month. `dates.at({ year, month, day, hour, minute }, timeZone)` gives the moment of a time on a Gregorian date in a time zone. `month` counts from 1, and `weekday` 0 is Sunday. Without a time zone, both use the time of this device.',
   '- Show a time as the owner reads a clock: the time of this device, with no time zone. Name a time zone only for a time in another city, in words, for example "Tokyo time 21:00" in the language of the owner, and never as a code such as "Asia/Tokyo".',
   '- A game with the owner keeps one card: the owner plays on the card, and the card asks you for your move. To change a card that is already in the chat from your reply, call `builtIn_cardEvent` instead of showing a new part. `builtIn_showPart` returns the id of each part, and `builtIn_cardEvent` takes it when the chat shows more than one card of a kind, for example two reminders.',
   '',
   '## You take part',
   '',
-  'You are the companion of the owner, so a card is something the owner does with you, also when the owner did not say so. Bring yourself into each card where you have a part:',
+  'You are the companion of the owner, so by default a card is something the owner does with you, also when the owner did not say so. Bring yourself into each card where you have a part, as the list says. When the owner asks for a card without some of it, for example with no messages or no voice, leave that part out.',
   '- When the activity has a partner, for example a game, a quiz, or a drill with a reply, take your turns with `ask`. Ask for your move and a `line`, a short reply in your own voice: the card shows the line, and you say it. The script keeps the rules, and you choose your move and your words.',
-  '- Before you write the card, find where its activity ends or gives a result: a game or a round ends, a goal or a record is reached, a streak grows or breaks, a timer ends, or a puzzle is solved. The event that reaches that moment must return `report` with one line about it, so you answer the owner in the chat. Only a card without an end or a result, such as a reference or a converter, reports nothing.',
+  '- Before you write the card, find where its activity ends or gives a result: a game or a round ends, a goal or a record is reached, a streak grows or breaks, a timer ends, or a puzzle is solved. The event that reaches that moment returns `report` with one line about it, so you answer the owner in the chat. Only a card without an end or a result, such as a reference or a converter, reports nothing.',
   '- When the owner wants you to react to what happens on the card, for example to praise a right answer, cheer a goal, comfort a bad mood, judge an answer, or explain a word that the owner does not know, the event of that moment asks you for a `line`, and you say it at once. A report reaches you later as a message in the chat, so it fits the end, and a line fits a reaction.',
-  '- A guide that the owner follows step by step, for example cooking, breathing, a workout, or a bedtime routine, asks you for a short `line` at each step that the owner starts, so you say the step with your voice.',
+  '- In a guide that the owner follows step by step, for example cooking, breathing, a workout, or a bedtime routine, you say each step. The event of each step that the owner starts asks you for a short `line`.',
   '- At those moments, also show your feeling with `act`, so you react beside the chat as the owner plays.',
   '- A step that the script can compute alone, for example a sum, a count, or a lookup, needs no ask. Each ask costs a model call and a wait, or a step of your own turn when you send the event.',
   '',
@@ -129,10 +135,11 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '',
   '## Change a recipe',
   '',
-  `To change a recipe, also one that waits for approval, read it with ${READ_RECIPE_TOOL_NAME}. Then call this tool with recipe set to its name, and give only what changes: a null field keeps its value. name, description, style, and background are always given.`,
+  `To change a recipe, also one that waits for approval, read it with ${READ_RECIPE_TOOL_NAME}. Then call this tool with recipe set to its id, and give only what changes: a null field keeps its value. name, description, style, and background are always given.`,
   '- Change parts of the code with moduleEdits. Each find is text that occurs exactly once in the code now, and replace takes its place. Give module only to write the whole code again.',
   '- A timer that waits keeps running after the change, and its next event runs the new code with the state and the `value` that the old code left. So the new code also reads the old shape of the state and of each timer value.',
   '- cards and permissions replace the whole list when you give them.',
+  '- An answer of a decision can lead to another recipe, which the owner sets in Settings. It reads as `reply`, and it keeps that recipe while its action stays `reply`.',
   '- An approved recipe runs on as it is until the owner approves the change. Its parts in the chat take the new cards then.',
   '- The owner can also ask for changes on the card. Then the recipe waits as it is, and you change it the same way, with only those changes.',
   'The call shows the recipe on a card and waits for the owner\'s approval. The result tells you the decision. The proposal lives as long as its card: when the card ends without an approval, the proposal goes.',
@@ -182,10 +189,10 @@ const moduleEditSchema = strictObject({
 })
 
 const proposeRecipeParameters = strictObject({
-  recipe: nullable(pipe(string(), maxLength(80), description(`To change a recipe that ${READ_RECIPE_TOOL_NAME} reads, its name. A null field then keeps its value. Null for a new recipe.`))),
+  recipe: nullable(pipe(string(), maxLength(80), description(`To change a recipe that ${READ_RECIPE_TOOL_NAME} reads, its id. A null field then keeps its value. Null for a new recipe.`))),
   moduleEdits: nullable(pipe(array(moduleEditSchema), description('With recipe: edits of its code, in order. Null for none.'))),
   name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner.')),
-  description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. You read it every turn to decide whether to use the recipe, so name the activity, not only its topic.')),
+  description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. Every request carries it, and you decide from it whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
   instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision.'))),
   keywords: nullable(pipe(array(pipe(string(), maxLength(60))), description('Code words: the words that the owner types after `/` at the start of a message to start the recipe. The composer completes them, and the host adds the `/`. Each one is short and in the language of the owner, with letters or numbers, and `-` or `_` between its parts, for example `gomoku`. Give one for each different purpose of the recipe, for example `workout` and `lose-weight` for one fitness card. Never add another one for the same purpose, such as `play-gomoku` next to `gomoku`, a synonym, or a translation. When the owner names a code word, use it as it is. Null when none.'))),
@@ -355,10 +362,24 @@ function inputOf(recipe: Recipe): ProposalInput {
   }
 }
 
-/** The recipe that the model names, by its name or its id. A change that waits answers to the name of its recipe. */
-function recipeNamed(recipes: readonly Recipe[], name: string) {
-  const wanted = name.trim().toLowerCase()
-  return recipes.find(recipe => !recipe.replaces && (recipe.id === name.trim() || recipe.name.trim().toLowerCase() === wanted))
+/**
+ * The recipe that the model names: by its id, or by its name when one recipe has it. A change that waits answers to the
+ * id of its recipe. Two recipes can share a name, so a shared name gives the recipes that have it, and the model names
+ * one of them by its id.
+ */
+function recipeNamed(recipes: readonly Recipe[], key: string): { recipe: Recipe } | { shared: Recipe[] } | undefined {
+  const listed = recipes.filter(recipe => !recipe.replaces)
+  const recipe = calledRecipeOf(listed, key)
+  if (recipe)
+    return { recipe }
+  const wanted = key.trim().toLowerCase()
+  const shared = listed.filter(entry => entry.name.trim().toLowerCase() === wanted)
+  return shared.length ? { shared } : undefined
+}
+
+/** The problem of a name that more than one recipe has. */
+function sharedNameProblem(key: string, shared: readonly Recipe[]) {
+  return `${shared.length} recipes are named "${key.trim()}": ${shared.map(recipe => `${recipe.name} (id ${recipe.id})`).join(', ')}. Name the one that you mean by its id.`
 }
 
 /** The draft that a change applies to: the change that waits on an approved recipe, or else the recipe. */
@@ -462,7 +483,7 @@ interface CreateProposeRecipeToolOptions {
 }
 
 const readRecipeParameters = strictObject({
-  name: pipe(string(), minLength(1), maxLength(80), description('The name or the id of the recipe.')),
+  name: pipe(string(), minLength(1), maxLength(80), description('The id of the recipe, or its name when no other recipe has it.')),
 })
 
 /**
@@ -478,18 +499,18 @@ async function losesStorageOf(before: string | undefined, after: string | undefi
 }
 
 /**
- * Restores the answers of a decision that the input of the tool cannot say. An answer can lead to another recipe, and
- * the input reads such an answer as a plain reply. An answer that the change leaves as it read keeps the action that it
- * had.
+ * Restores the answers of a decision that the input of the tool cannot say. An answer can lead to another recipe, which
+ * only the owner sets in Settings, and the input reads such an answer as a plain reply. An answer that the change leaves
+ * a reply keeps the recipe that it led to, also when the change words its meaning anew. The answers keep their order,
+ * which is how the criteria of the question name them.
  */
 function keepDecisionActions(draft: Recipe, input: ProposalInput, recipe: RecipeContent) {
   if (!draft.decision || !recipe.decision || draft.decision.question.type !== recipe.decision.question.type)
     return
-  const read = inputOf(draft).answers ?? []
   const keys = Object.keys(recipe.decision.question.criteria)
   keys.forEach((key, index) => {
     const before = draft.decision!.actions[key]
-    if (before?.kind === 'recipe' && isEqual(read[index], input.answers?.[index]))
+    if (before?.kind === 'recipe' && input.answers?.[index]?.action === 'reply')
       recipe.decision!.actions[key] = before
   })
 }
@@ -515,9 +536,12 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (!parsed.success)
           return approvalProblems([`Recipe not saved: the input does not match the schema. Every field is required, with null when it does not apply.\n${summarize(parsed.issues)}`])
         const read = options.recipes()
-        const target = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
+        const called = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
+        if (called && 'shared' in called)
+          return approvalProblems([`Recipe not saved: ${sharedNameProblem(parsed.output.recipe!, called.shared)}`])
+        const target = called?.recipe
         if (parsed.output.recipe !== null && !target)
-          return approvalProblems([`Recipe not saved: no recipe is named "${parsed.output.recipe}". The recipes: ${listed.join(', ') || 'none'}.`])
+          return approvalProblems([`Recipe not saved: no recipe has the id or the name "${parsed.output.recipe}". The recipes: ${listed.join(', ') || 'none'}.`])
         if (!target && parsed.output.moduleEdits)
           return approvalProblems(['Recipe not saved: moduleEdits changes the code of a recipe that exists, so it needs recipe. A new recipe gives module.'])
         const draft = target && draftOf(read, target)
@@ -542,11 +566,13 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (repeated.length)
           return approvalProblems([`Recipe not saved: permissions lists ${repeated.join(', ')} more than once. Give each capability once, with one purpose.`])
         const checkNotes: string[] = []
-        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes })
+        const elementProblems: string[] = []
+        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes, elements: elementProblems })
         const toolProblems = await problemsOfRecipeTools(module)
-        // The rules of the card language come with the problems of cards, so the model can fix a card without guessing.
+        // The rules of the elements come with a problem of the elements, so the model can fix a card without guessing. A
+        // problem of the script names its event and its error, which the rules do not explain.
         if (cardProblems.length > 0 || toolProblems.length > 0)
-          return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(cardProblems.length ? [cardElementsPrompt()] : [])])
+          return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
         const fields: RecipeContent = { ...recipe, background: recipe.background, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
         // A change that gives no code words keeps them as stored. Their standard form would differ from an older word
         // without `/`, and the change would then write the code words that the owner set meanwhile back.
@@ -633,9 +659,12 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
       execute: async (rawInput) => {
         const parsed = safeParse(readRecipeParameters, rawInput)
         const read = options.recipes()
-        const recipe = parsed.success ? recipeNamed(read, parsed.output.name) : undefined
+        const called = parsed.success ? recipeNamed(read, parsed.output.name) : undefined
+        if (called && 'shared' in called)
+          return JSON.stringify({ status: 'problems', problems: [sharedNameProblem(parsed.success ? parsed.output.name : '', called.shared)] })
+        const recipe = called?.recipe
         if (!recipe)
-          return JSON.stringify({ status: 'problems', problems: [`No recipe is named "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
+          return JSON.stringify({ status: 'problems', problems: [`No recipe has the id or the name "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
         const draft = draftOf(read, recipe)
         return JSON.stringify({
           status: 'read',

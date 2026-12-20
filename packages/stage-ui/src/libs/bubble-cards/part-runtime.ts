@@ -4,6 +4,7 @@ import type { CardBudget, CardCall, CardHeldKind, CardQuestion, CardSource, Card
 import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
 
 import { millisecondsInMinute } from 'date-fns/constants'
+import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 
 import { sourceOf } from './card-ledger'
@@ -117,6 +118,8 @@ interface CommittedEvent {
   refusals: Array<() => Promise<unknown>>
   update: CardEffects['update']
   text: string
+  /** Whether the event changed what the host keeps of the card: its state, its text, its storage, its timers, or its end. */
+  changed: boolean
   report: string | undefined
   listed: ReturnType<CardScript['explainActions']> | undefined
   missed: boolean
@@ -533,13 +536,18 @@ export class CardPartRuntime {
       if (effects.store && declared)
         change.store = { value: effects.store.value, version: declared.version }
 
+      // A script can return its state as it was, for example from a branch that takes every other event, so an update
+      // alone does not change the card. The model reads this as whether its event did anything.
+      const changed = Boolean(change.ended) || Boolean(change.timers)
+        || (update !== undefined && (!isEqual(update.state, state) || text !== part.text))
+        || (change.store !== undefined && !isEqual(change.store.value, stored))
       const applied = Object.keys(change).length ? await this.host.apply(change, work) : { stopped: [], works: [] }
       if (!applied)
         return { result: { handedOver: true } }
       if ('problem' in applied)
         return { result: { problem: applied.problem } }
       // Every origin keeps the storage, an event of the model included.
-      return { result: { effects, applied, change, requests, refusals, update, text, report, listed, missed, toModel }, store: effects.store }
+      return { result: { effects, applied, change, requests, refusals, update, text, changed, report, listed, missed, toModel }, store: effects.store }
     })
     if ('handedOver' in step)
       return HANDED_OVER
@@ -547,13 +555,13 @@ export class CardPartRuntime {
       return { status: 'problem', problem: step.problem }
     if ('press' in step)
       return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press: step.press } }) }
-    const { effects, applied, change, requests, refusals, update, text, report, listed, missed, toModel } = step
+    const { effects, applied, change, requests, refusals, text, changed, report, listed, missed, toModel } = step
     // A stop that ended a chain also removed its other members, and the card hears their stop after this event.
     for (const name of applied.stopped)
       later.push(this.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true }))
     this.startCalls(change, applied.works, requests)
     if (handedOver())
-      return { status: 'done', changed: Boolean(update) || Boolean(change.ended), text }
+      return { status: 'done', changed, text }
     later.push(...refusals.map(refuse => refuse()))
 
     // The end of an activity is the moment that a card reports most, so the report goes out before the part closes. A
@@ -594,7 +602,7 @@ export class CardPartRuntime {
     }
     const done: CardDispatchResult = {
       status: 'done',
-      changed: Boolean(update) || Boolean(change.ended),
+      changed,
       text,
       hand: Object.keys(hand).length ? hand : undefined,
       model: Object.keys(model).length ? model : undefined,

@@ -271,7 +271,8 @@ interface CardAction {
 ```
 
 - `actions` returns the actions that the part takes now, for example a move only on the turn of the owner. The results of `builtIn_showPart` and `builtIn_cardEvent` list them for the part as it is then, so the model reads them where it acts.
-- `builtIn_cardEvent` with the name null reads a card as it is now, with its text and its actions, and sends no event. The model reads it when the card changed without an event of its own, for example after the owner used the storage in another chat.
+- `builtIn_cardEvent` with the name null reads a card and sends no event. Its actions follow the card as it draws now. Only an event of the card writes its text, so the result gives it as `lastText`, the text of its last event. The model reads it when the card changed without an event of its own, for example after the owner used the storage in another chat.
+- The result of an event says `updated` only when the event changed what the host keeps of the card: its state, its text, its storage, its timers, or its end. A script that returns its state as it was gets `unchanged`, so the model never reports a step that did nothing.
 - A part draws and lists its actions with the same data, state, and storage. `builtIn_showPart` reads a new part with the storage of its recipe. Actions that fail to list go to `advice`, and the part still shows.
 - An action names what the owner means: `rotate` with degrees, `pick` with a color, `cell` with a square. `on` turns the value into the state, also for a control that the hand drags, so the model never sends pixels.
 - `on` gets an action as it gets any event, and checks the value against the state.
