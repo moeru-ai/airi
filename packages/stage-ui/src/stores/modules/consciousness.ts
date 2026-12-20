@@ -6,7 +6,7 @@ import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
 
 import { useProviderStore } from '../providers/provider'
-import { useConsciousnessSettingsStore } from './consciousness-settings'
+import { reasoningSettingOf, useConsciousnessSettingsStore } from './consciousness-settings'
 
 // The settings that this module reads and writes.
 defineProfileSetting('consciousness', 'active-provider', { syncGroup: 'preferences' })
@@ -134,24 +134,25 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   }
 
   /**
-   * Resolves a provider with the reasoning mode shared by every Consciousness input path.
+   * Resolves a provider with the thinking that the owner chose for the model, for every Consciousness input path.
    *
    * `model` is the model of the request. A chat turn passes the model of the session character,
    * which can differ from the selection of this store.
    */
   async function getChatProviderInstance(provider: string, model: string) {
-    const requestModel = providersStore.getModelsForProvider(provider).find(candidate => candidate.id === model)
-    const useProviderReasoningDefault = isOpenRouterProvider(provider)
-      && (!requestModel || requestModel.reasoning?.mandatory === true)
-
-    // OpenRouter applies the model default when reasoning is mandatory or the catalog does not list the model.
-    if (useProviderReasoningDefault) {
+    const setting = reasoningSettingOf(settingsStore, provider, model)
+    if (setting === 'default')
       return providersStore.getChatProviderInstance(provider)
+
+    // OpenRouter applies the model default to a model that its live catalog does not list, and to a model that must
+    // think when thinking is off.
+    if (isOpenRouterProvider(provider)) {
+      const requestModel = providersStore.getModelsForProvider(provider).find(candidate => candidate.id === model)
+      if (!requestModel || (requestModel.reasoning?.mandatory === true && setting === 'disabled'))
+        return providersStore.getChatProviderInstance(provider)
     }
 
-    return providersStore.getChatProviderInstance(provider, {
-      reasoning: settingsStore.reasoning ? 'enabled' : 'disabled',
-    })
+    return providersStore.getChatProviderInstance(provider, { reasoning: setting })
   }
 
   const configured = computed(() => {

@@ -3,6 +3,8 @@ import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
 
+import { reasoningLevelsSchema } from '../stores/modules/consciousness-settings'
+
 const memoryEntrySchema = v.strictObject({
   id: v.pipe(v.string(), v.minLength(1)),
   description: v.string(),
@@ -158,7 +160,13 @@ export const moduleSettingsSchemas = {
     temperature: finiteNumber,
     topP: finiteNumber,
   }),
-  consciousnessSettings: v.strictObject({ reasoning: v.boolean(), temperatureEnabled: v.boolean(), topPEnabled: v.boolean() }),
+  consciousnessSettings: v.strictObject({
+    reasoning: v.boolean(),
+    // A file from before the levels has none, and every model then follows `reasoning`.
+    reasoningLevels: v.optional(reasoningLevelsSchema, () => ({})),
+    temperatureEnabled: v.boolean(),
+    topPEnabled: v.boolean(),
+  }),
   webSearch: v.strictObject({ enabled: v.boolean(), apiKey: v.string() }),
   discord: v.strictObject({ enabled: v.boolean(), token: v.string() }),
   factorio: v.strictObject({ enabled: v.boolean(), serverAddress: v.string(), serverPort: v.nullable(finiteNumber), username: v.string() }),
