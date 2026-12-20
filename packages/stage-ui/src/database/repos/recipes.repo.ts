@@ -3,7 +3,7 @@ import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-ag
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
-import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf, recipeWithName, sharedRecipeNamesOf } from '../../libs/recipe-content'
+import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -35,7 +35,7 @@ export interface SyncedRecipeChanges {
   copies: Array<{ of: string, record: RecipeRecord }>
 }
 
-/** What an add did: it stored every recipe, or a recipe of the owner has a name that another recipe has, and nothing changed. */
+/** What an add of the owner did: it stored the recipe, or another recipe has its name and nothing changed. */
 export type RecipeAddResult = 'added' | 'name-taken'
 
 /**
@@ -203,24 +203,32 @@ export const recipesRepo = {
     })
   },
   /**
-   * Adds recipes after every stored one, in the given order, in one write. A recipe of the owner takes its name here, so
-   * when another recipe has it, nothing is stored. A proposal and an imported recipe take their name when the owner
-   * approves them (see `accept`).
+   * Adds recipes after every stored one, in the given order, in one write. Each recipe takes its name here, against the
+   * stored records and the recipes before it: when another recipe has the name, nothing is stored and the result says
+   * `name-taken`. With `freeNames`, a recipe takes the next free name instead (see `uniqueRecipeName`), as a recipe
+   * file does. Resolves to the recipes as stored.
    */
-  async add(recipes: Recipe[], createdAt: number): Promise<RecipeAddResult> {
+  async add(recipes: Recipe[], createdAt: number, options: { freeNames?: boolean } = {}): Promise<Recipe[] | 'name-taken'> {
     return write(async () => {
       const stored = await storedRecipes()
-      if (recipes.some(recipe => recipe.source === 'user' && nameHolderOf(stored, recipe.name, recipe.id)))
-        return 'name-taken'
+      const taken = recipeNamesOf(stored.flatMap(record => 'deleted' in record ? [] : [record.recipe]))
+      const named: Recipe[] = []
+      for (const recipe of recipes) {
+        const name = options.freeNames ? uniqueRecipeName(recipe.name, taken) : recipe.name
+        if (taken.has(recipeNameKeyOf(name)))
+          return 'name-taken'
+        taken.add(recipeNameKeyOf(name))
+        named.push({ ...recipe, name })
+      }
       const last = stored.reduce((max, record) => 'deleted' in record ? max : Math.max(max, record.order), 0)
-      await Promise.all(recipes.map((recipe, index) => records.setItemRaw<RecipeRecord>(recipe.id, plain({
+      await Promise.all(named.map((recipe, index) => records.setItemRaw<RecipeRecord>(recipe.id, plain({
         id: recipe.id,
         recipe,
         order: last + 1 + index,
         createdAt,
         updatedAt: createdAt,
       }))))
-      return 'added'
+      return named
     })
   },
   /**
@@ -285,10 +293,11 @@ export const recipesRepo = {
    * they read before. A recipe that waits for approval takes the change in place. An approved recipe runs on as it is:
    * the change goes into the record that waits beside it, or into a new record `id` that names the recipe in `replaces`
    * and keeps in `base` the fields of the recipe when the change began. Only the fields in `fields` change, so a field
-   * that the change leaves keeps what the owner wrote meanwhile. Resolves to the record that took the change, or
-   * `undefined` when the recipe is gone.
+   * that the change leaves keeps what the owner wrote meanwhile. Resolves to the record that took the change,
+   * `undefined` when the recipe is gone, or `name-taken` when a recipe that waits for approval takes a name that another
+   * recipe has, and then nothing changes.
    */
-  async proposeChange(targetId: string, fields: Partial<RecipeContent>, id: string, updatedAt: number): Promise<RecipeRecord | undefined> {
+  async proposeChange(targetId: string, fields: Partial<RecipeContent>, id: string, updatedAt: number): Promise<RecipeRecord | undefined | 'name-taken'> {
     return write(async () => {
       const live = (await storedRecipes()).filter((record): record is RecipeRecord => !('deleted' in record))
       const target = live.find(record => record.id === targetId)
@@ -297,6 +306,10 @@ export const recipesRepo = {
       const waiting = target.recipe.approved ? live.find(record => record.recipe.replaces === targetId) : target
       if (waiting) {
         const next = plain({ ...waiting, recipe: { ...waiting.recipe, ...fields }, updatedAt })
+        // A recipe that waits for its first approval has its name already, so a new name takes the check of an edit. A
+        // change of an approved recipe carries the name of that recipe, and its approval checks the name.
+        if (!next.recipe.replaces && next.recipe.name !== waiting.recipe.name && nameHolderOf(live, next.recipe.name, waiting.id))
+          return 'name-taken'
         await records.setItemRaw<RecipeRecord>(waiting.id, next)
         return next
       }

@@ -83,15 +83,19 @@ export const useRecipesStore = defineStore('recipes', () => {
     post(ids)
   }
 
-  /** Adds a recipe at the end of the list. See `recipesRepo.add` for a name that another recipe has. */
-  async function insert(recipe: Recipe): Promise<RecipeAddResult> {
-    const result = await recipesRepo.add([recipe], Date.now())
+  /**
+   * Adds a recipe at the end of the list. Resolves to the recipe as stored, or `undefined` when another recipe has its
+   * name. See `recipesRepo.add`.
+   */
+  async function insert(recipe: Recipe, options?: { freeNames?: boolean }): Promise<Recipe | undefined> {
+    const result = await recipesRepo.add([recipe], Date.now(), options)
     // A taken name changes nothing, and the read shows the page the recipe that has it.
-    if (result === 'name-taken')
+    if (result === 'name-taken') {
       await load()
-    else
-      await publish([recipe.id])
-    return result
+      return undefined
+    }
+    await publish([recipe.id])
+    return result[0]
   }
 
   /**
@@ -115,18 +119,17 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /** Adds an owner recipe. The owner wrote it, so it starts approved. */
-  async function add(recipe: Omit<Recipe, 'id' | 'source' | 'approved'>) {
-    return insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true })
+  async function add(recipe: Omit<Recipe, 'id' | 'source' | 'approved'>): Promise<RecipeAddResult> {
+    return await insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true }) ? 'added' : 'name-taken'
   }
 
   /**
    * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
-   * unapproved and disabled until the owner reviews it.
+   * unapproved and disabled until the owner reviews it. A recipe from a file takes the next free name, for example
+   * `Water 2`. A proposal keeps its name, and resolves to `undefined` when another recipe has it.
    */
   async function propose(recipe: RecipeFields, source: 'model' | 'imported') {
-    const proposal: Recipe = { ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }
-    await insert(proposal)
-    return proposal
+    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }, { freeNames: source === 'imported' })
   }
 
   /**
@@ -147,10 +150,14 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Stores a change that the model proposes to a recipe, with only the fields that the change changes. It waits
    * unapproved until the owner decides. See `recipesRepo.proposeChange` for where it goes. Resolves to the record that
-   * took it, or `undefined` when the recipe is gone.
+   * took it, `undefined` when the recipe is gone, or `name-taken` when another recipe has the new name.
    */
-  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<Recipe | undefined> {
+  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<Recipe | undefined | 'name-taken'> {
     const record = await recipesRepo.proposeChange(targetId, fields, `model:${nanoid()}`, Date.now())
+    if (record === 'name-taken') {
+      await load()
+      return record
+    }
     if (!record)
       return undefined
     await publish([record.id])

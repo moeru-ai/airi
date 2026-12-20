@@ -463,13 +463,17 @@ interface CreateProposeRecipeToolOptions {
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
   recipes: () => readonly Recipe[]
-  /** Stores the proposal unapproved, so Settings lists it while the owner decides. */
-  propose: (recipe: RecipeContent) => Promise<Recipe>
+  /**
+   * Stores the proposal unapproved, so Settings lists it while the owner decides. Resolves to `undefined` when another
+   * recipe has its name, and then nothing is stored.
+   */
+  propose: (recipe: RecipeContent) => Promise<Recipe | undefined>
   /**
    * Stores the fields that a change changes, in the recipe that waits or beside the approved one, in one write. Resolves
-   * to the record that took them, or `undefined` when the recipe is gone.
+   * to the record that took them, `undefined` when the recipe is gone, or `name-taken` when another recipe has the new
+   * name, and then nothing changes.
    */
-  proposeChange: (targetId: string, fields: Partial<RecipeContent>) => Promise<Recipe | undefined>
+  proposeChange: (targetId: string, fields: Partial<RecipeContent>) => Promise<Recipe | undefined | 'name-taken'>
   /**
    * Approves the proposal or the change and turns the recipe on, after the owner allowed it on the card. `shown` is what
    * the card showed. A record whose content differs from it stays, and the result says `stale`.
@@ -574,15 +578,22 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const keys = draft ? changedKeys(draft, fields) : []
         if (draft && keys.length === 0)
           return approvalProblems([`Recipe not saved: the change leaves the recipe "${draft.name}" as it is.`])
+        // Another window can give the name to another recipe after the check above, and the write checks it again.
+        const nameTaken = `Recipe not saved: another recipe took the name "${fields.name}" meanwhile. Give this recipe another name.`
         let proposal: Recipe
         if (target) {
           const written = await options.proposeChange(target.id, Object.fromEntries(keys.map(key => [key, fields[key]])))
+          if (written === 'name-taken')
+            return approvalProblems([nameTaken])
           if (!written)
             return approvalProblems([`Recipe not saved: the recipe "${target.name}" is gone.`])
           proposal = written
         }
         else {
-          proposal = await options.propose(fields)
+          const written = await options.propose(fields)
+          if (!written)
+            return approvalProblems([nameTaken])
+          proposal = written
         }
         // The record decides which card is live, so a call of another conversation that wrote the same record meanwhile
         // ends its card now. An approval of that card would find another version anyway.

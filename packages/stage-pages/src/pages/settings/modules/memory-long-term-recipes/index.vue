@@ -7,7 +7,7 @@ import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/sta
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
-import { recipeContentOf, recipeNamesOf, uniqueRecipeName } from '@proj-airi/stage-ui/libs/recipe-content'
+import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
@@ -248,9 +248,9 @@ recipeFiles.onChange(async (files) => {
     return
   }
   // No two recipes share a name, so a file whose recipe has the name of another one comes in as `name 2`.
-  const named = { ...recipe, name: uniqueRecipeName(recipe.name, recipeNamesOf(recipesStore.recipes)) }
-  await recipesStore.propose(named, 'imported')
-  toast.success(t(`${KEY}.import_done`, { name: named.name }))
+  const proposal = await recipesStore.propose(recipe, 'imported')
+  if (proposal)
+    toast.success(t(`${KEY}.import_done`, { name: proposal.name }))
 })
 
 function exportRecipe(recipe: Recipe) {

@@ -32,7 +32,7 @@ describe('recipes store', () => {
   // A model proposal waits for the owner. After one approval it runs without asking again.
   it('keeps a model proposal unusable until the owner approves and enables it', async () => {
     const recipes = createStore()
-    const proposal = await recipes.propose({ name: 'Game night', description: 'Starts a game.', instructions: 'Open the game.', keywords: ['想玩粥了'] }, 'model')
+    const proposal = (await recipes.propose({ name: 'Game night', description: 'Starts a game.', instructions: 'Open the game.', keywords: ['想玩粥了'] }, 'model'))!
     expect(recipes.usable.some(recipe => recipe.id === proposal.id)).toBe(false)
 
     await recipes.approve(proposal.id)
@@ -51,7 +51,7 @@ describe('recipes store', () => {
   // Editing changes what a recipe does, never who wrote it or whether the owner approved it.
   it('edits a recipe and keeps its source, switch, and approval', async () => {
     const recipes = createStore()
-    const proposal = await recipes.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model')
+    const proposal = (await recipes.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model'))!
 
     await recipes.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, undefined)
 

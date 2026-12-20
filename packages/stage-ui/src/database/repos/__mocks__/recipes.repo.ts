@@ -12,7 +12,7 @@ export const recipesRepo = {
   async add(recipes: Recipe[], createdAt: number) {
     const last = Math.max(0, ...[...records.values()].map(record => record.order))
     recipes.forEach((recipe, index) => records.set(recipe.id, { id: recipe.id, recipe, order: last + 1 + index, createdAt, updatedAt: createdAt }))
-    return 'added' as const
+    return recipes
   },
   async change(id: string, fields: Partial<Recipe>, updatedAt: number) {
     const stored = records.get(id)

@@ -71,7 +71,9 @@ async function reject() {
  */
 async function save(fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>, shownModule: string | undefined, grants: readonly RecipeGrant[]) {
   const result = await recipesStore.update(recipeId.value, fields, shownModule, grants)
-  trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
+  // Only a save that wrote counts: a recipe that is gone and a name that another recipe has write nothing.
+  if (result === 'saved' || result === 'lanes-left')
+    trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
   return result
 }
 </script>
