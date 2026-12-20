@@ -35,10 +35,7 @@ function loadLevels(): ReasoningLevels {
   return stored.success ? stored.output : {}
 }
 
-/**
- * The thinking of a model. A model without a choice of its own follows the Thinking switch, the setting for every
- * model that came before the levels.
- */
+/** The Thinking switch stays the fallback, so an installation from before the levels keeps its requests. */
 export function reasoningSettingOf(settings: { reasoning: boolean, reasoningLevels: ReasoningLevels }, provider: string, model: string): ReasoningSetting {
   return settings.reasoningLevels[provider]?.[model] ?? (settings.reasoning ? 'enabled' : 'disabled')
 }

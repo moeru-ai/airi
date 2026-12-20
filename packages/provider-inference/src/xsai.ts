@@ -49,7 +49,11 @@ export interface CatalogProviderOptions {
   webSearch?: (baseURL: string | URL) => boolean
 }
 
-/** Adds the fields of the requested thinking to the fields that every request of the provider carries. */
+/**
+ * A request with a choice takes the fields of that choice. A request without one takes the default of the provider, for
+ * example the thinking mode of its settings. The extra body of the provider and of the choice merge, so neither drops
+ * the other.
+ */
 function fieldsOf(
   options: Pick<CatalogProviderOptions, 'extraBody' | 'reasoning' | 'reasoningDefault'>,
   model: string,

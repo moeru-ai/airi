@@ -27,6 +27,7 @@ const anthropicConfigSchema = z.object({
 
 type AnthropicConfig = z.input<typeof anthropicConfigSchema>
 
+/** The snapshot types its models by their ids. As a generic catalog, a model id that it does not list reads as undefined. */
 const catalog: Provider = anthropicData
 
 /**
@@ -126,20 +127,23 @@ const BOUND_ELSEWHERE = 'The block is bound to a different conversation'
  * thinking. With thinking off, the request keeps the error.
  */
 function dropUnboundThinking(options: LanguageModelOptions): LanguageModelOptions | undefined {
-  const messages = options.providerOptions?.messages
-  if (messages?.thinking?.type !== 'adaptive')
+  if (options.providerOptions?.messages?.thinking?.type !== 'adaptive')
     return undefined
   // NOTICE:
   // The thinking type of @xsai/text-messages has no `block_binding`, and the adapter sends `thinking` as given.
-  // This value is not an object literal at the typed field, so the extra key passes the type check.
-  // Source: MessagesThinkingConfig in @xsai/text-messages 1.0.0-beta.15, and the prefix check page linked above.
-  // Removal condition: the adapter types `block_binding`, then write it inline.
-  const thinking = { ...messages.thinking, block_binding: { prefix_mismatch_behavior: 'drop_block' } }
+  // A spread value at the typed field passes the type check with the extra key.
+  // Source: MessagesThinkingConfig in @xsai/text-messages 1.0.0-beta.15.
+  // Removal condition: the adapter types `block_binding`.
+  const thinking = { ...options.providerOptions.messages.thinking, block_binding: { prefix_mismatch_behavior: 'drop_block' } }
   return {
     ...options,
     providerOptions: {
       ...options.providerOptions,
-      messages: { ...messages, betas: [...(messages.betas ?? []), 'thinking-binding-controls-2026-08-01'], thinking },
+      messages: {
+        ...options.providerOptions.messages,
+        betas: [...(options.providerOptions.messages.betas ?? []), 'thinking-binding-controls-2026-08-01'],
+        thinking,
+      },
     },
   }
 }
@@ -155,14 +159,13 @@ function dropUnboundThinking(options: LanguageModelOptions): LanguageModelOption
  */
 function fitRequest(model: string, options: LanguageModelOptions): LanguageModelOptions {
   const entry = catalog.models[model]
-  const choices = entry?.routes.messages?.capabilities?.tools?.choice
   const forced = options.toolChoice === 'required' ? 'required' : typeof options.toolChoice === 'object' ? 'tool' : undefined
   return {
     ...options,
     input: typeof options.input === 'string' ? options.input : dropEarlierThinking(options.input.map(repairToolCalls)),
     maxOutputTokens: options.maxOutputTokens ?? entry?.limit?.output ?? SHARED_OUTPUT_LIMIT,
     temperature: entry?.capabilities?.temperature === false ? undefined : options.temperature,
-    toolChoice: forced && choices && !choices.includes(forced) ? 'auto' : options.toolChoice,
+    toolChoice: forced && entry?.routes.messages?.capabilities?.tools?.choice?.includes(forced) === false ? 'auto' : options.toolChoice,
     tools: options.tools?.map(({ strict: _strict, ...tool }) => tool),
     topP: entry?.capabilities?.top_p === false ? undefined : options.topP,
   }
@@ -243,9 +246,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
       placeholderLocalized: t('settings.pages.providers.catalog.edit.config.common.fields.field.base-url.placeholder'),
     }),
   }),
-  createProvider(config) {
-    return createAnthropic(config)
-  },
+  createProvider: createAnthropic,
 
   extraMethods: {
     listModels: async () => ([

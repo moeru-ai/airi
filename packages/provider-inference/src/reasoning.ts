@@ -15,9 +15,8 @@ export interface ReasoningFields {
   reasoningEffort?: LanguageModelOptions['reasoningEffort']
 }
 
-function levelsOf(reasoning: ModelReasoning) {
-  return reasoning.choices.filter(choice => choice !== 'disabled' && choice !== 'enabled')
-}
+/** The thinking that the snapshot lists for one model. */
+type CatalogThinking = NonNullable<NonNullable<Provider['models'][string]['capabilities']>['reasoning']>
 
 /**
  * Reads the choices of each model from an `@xsai-ext/providers-data` snapshot. The snapshot lists the levels of a model
@@ -37,22 +36,23 @@ export function catalogReasoning(catalog: Provider, options: {
     const listed = catalog.models[model]
     if (!listed)
       return options.unlisted ?? NO_REASONING
-    const reasoning = listed.capabilities?.reasoning
-    if (!reasoning?.supported)
-      return NO_REASONING
+    return listed.capabilities?.reasoning?.supported ? choicesOf(listed.capabilities.reasoning, options.budgetLevels) : NO_REASONING
+  }
+}
 
-    // Groq lists `default` as a level. A request without a choice means the same.
-    const levels = reasoning.effort?.filter(level => level !== 'none' && level !== 'default')
-      ?? (reasoning.budget ? options.budgetLevels : undefined)
-      ?? []
-    const turnsOff = reasoning.toggle === true || reasoning.effort?.includes('none') === true
-    return {
-      choices: [
-        ...turnsOff ? ['disabled'] : [],
-        ...levels.length === 0 && reasoning.toggle ? ['enabled'] : levels,
-      ],
-      default: defaultOf(reasoning.default),
-    }
+/** The choices of a model that the snapshot lists with thinking. */
+function choicesOf(reasoning: CatalogThinking, budgetLevels: readonly string[] | undefined): ModelReasoning {
+  // Groq lists `default` as a level. A request without a choice means the same.
+  const levels = reasoning.effort?.filter(level => level !== 'none' && level !== 'default')
+    ?? (reasoning.budget ? budgetLevels : undefined)
+    ?? []
+  const turnsOff = reasoning.toggle === true || reasoning.effort?.includes('none') === true
+  return {
+    choices: [
+      ...turnsOff ? ['disabled'] : [],
+      ...levels.length === 0 && reasoning.toggle ? ['enabled'] : levels,
+    ],
+    default: defaultOf(reasoning.default),
   }
 }
 
@@ -68,20 +68,14 @@ function defaultOf(value: unknown): ChatReasoningChoice | undefined {
 }
 
 /**
- * Finds the choice of a model that comes closest to a requested one.
- *
- * - A model that always thinks answers `disabled` with its lowest level.
- * - `enabled` asks a model with levels for `medium`, or for `high` when it has no `medium`.
- * - A level that the model does not list gives undefined, so the model uses its default.
- *
- * @example
- * resolveReasoning({ choices: ['low', 'high', 'max'] }, 'disabled')
- * // => 'low'
+ * Finds the choice of a model that comes closest to a requested one. Off takes the lowest level on a model that always
+ * thinks, because a request with Off fails there. A level that the model does not list gives undefined, so the
+ * request names no choice and the model uses its default.
  */
 export function resolveReasoning(reasoning: ModelReasoning, requested: ChatReasoningChoice | undefined): ChatReasoningChoice | undefined {
   if (requested === undefined || reasoning.choices.includes(requested))
     return requested
-  const levels = levelsOf(reasoning)
+  const levels = reasoning.choices.filter(choice => choice !== 'disabled' && choice !== 'enabled')
   if (requested === 'disabled')
     return levels[0]
   if (requested === 'enabled')
