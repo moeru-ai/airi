@@ -18,10 +18,8 @@ export interface RecipeManual {
 }
 
 /**
- * Loads the manual of a recipe for a run. Every way to start a recipe reads it: a code word of the owner, the recipe
- * tool, an answer of a decision, and a background task. `registered` holds the recipes whose tools the run registers,
- * in their order, so the manual names the tools that the run has (see `recipeToolNamesOf`). `load` reads the storage of
- * the recipe.
+ * Loads the manual of a recipe for a run. `registered` must be the list that the run registers tools from, in its order,
+ * because that list names the tools (see `recipeToolNamesOf`), and the manual names the tools that the run has.
  */
 export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe[], load: () => Promise<StoredRecipeValue | undefined>): Promise<RecipeManual> {
   // Only a recipe with cards has a part that the host reads from its code.
@@ -33,10 +31,7 @@ export async function recipeManualOf(recipe: Recipe, registered: readonly Recipe
 }
 
 /**
- * The part of a recipe that the host writes from its module, for the character that uses the recipe: each card with
- * its kind, its example, and the actions that it lists on the example, the tools of the module, and whether the cards
- * keep a storage. The manual of the recipe says what these mean. This part comes from the code, so it never drifts from
- * it, and the character never guesses a field, an event, or a tool.
+ * The part of a manual that the host reads from the code of the recipe, so it never drifts from the code.
  *
  * `load` reads the storage of the recipe for the actions. It runs before the module loads, so no await comes between
  * taking the script and reading it. `toolNames` holds the names that the run gives the tools of the module, by their

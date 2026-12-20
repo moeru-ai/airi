@@ -23,10 +23,7 @@ const HomeAssistantListSchema = pipe(string(), parseJson(), looseObject({ count:
 const HomeAssistantStateSchema = pipe(string(), parseJson(), looseObject({ ...HomeAssistantEntitySchema.entries, attributes: record(string(), unknown()) }))
 const HomeAssistantChangedSchema = pipe(string(), parseJson(), looseObject({ changed: array(HomeAssistantEntitySchema) }))
 
-/**
- * The name of the recipe that a recipe call names. A call names its recipe by id, and its result gives the name. While
- * the call runs, the recipe list gives the name of that id. A call that gave a name shows it.
- */
+/** A running call names its recipe by id only, so the recipe list gives the name until the result does. */
 function recipeNameOf(call: { recipe: string, name: string }) {
   return call.name || useRecipesStore().recipes.find(recipe => recipe.id === call.recipe)?.name || call.recipe
 }

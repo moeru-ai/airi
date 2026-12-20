@@ -119,7 +119,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
       active.value = (active.value + step + count) % count
   }
 
-  /** Whether more than one recipe that the owner can start has this code word. */
+  /** A shared code word starts no recipe alone, so a pick of it writes the recipe name after it. */
   const isShared = (word: string) => commandRecipesOf(startable.value, `/${word}`).length > 1
 
   /**
@@ -140,10 +140,6 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
       rest = rest.trimStart().slice(named.trim().length)
     draft.value = `/${row.word}${name ? ` ${name}` : ''}${rest || ' '}`
     bound.value = { recipeId: row.recipe.id, word: row.word, ...(name ? { name } : {}) }
-  }
-
-  function dismiss() {
-    dismissed.value = draft.value
   }
 
   /**
@@ -190,7 +186,8 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
         break
       }
       case 'Escape':
-        dismiss()
+        // The menu stays closed for this draft, and opens again when the owner edits it.
+        dismissed.value = draft.value
         break
       default:
         return false
@@ -199,5 +196,5 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     return true
   }
 
-  return { open, items, active, pick, dismiss, holdSend, onKeydown }
+  return { open, items, active, pick, holdSend, onKeydown }
 }

@@ -385,17 +385,17 @@ function inputOf(recipe: Recipe): ProposalInput {
 
 /**
  * The recipe that the model names: by its id, or by its name when one recipe has it. A change that waits answers to the
- * id of its recipe. Two recipes can share a name, so a shared name gives the recipes that have it, and the model names
- * one of them by its id.
+ * id of its recipe. Two recipes can share a name, so a shared name gives the list of the recipes that have it, and the
+ * model names one of them by its id.
  */
-function recipeNamed(recipes: readonly Recipe[], key: string): { recipe: Recipe } | { shared: Recipe[] } | undefined {
+function recipeNamed(recipes: readonly Recipe[], key: string): Recipe | Recipe[] | undefined {
   const listed = recipes.filter(recipe => !recipe.replaces)
   const recipe = calledRecipeOf(listed, key)
   if (recipe)
-    return { recipe }
+    return recipe
   const wanted = key.trim().toLowerCase()
   const shared = listed.filter(entry => entry.name.trim().toLowerCase() === wanted)
-  return shared.length ? { shared } : undefined
+  return shared.length ? shared : undefined
 }
 
 /** The problem of a name that more than one recipe has. */
@@ -543,10 +543,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (!parsed.success)
           return approvalProblems([`Recipe not saved: the input does not match the schema. Every field is required, with null when it does not apply.\n${summarize(parsed.issues)}`])
         const read = options.recipes()
-        const called = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
-        if (called && 'shared' in called)
-          return approvalProblems([`Recipe not saved: ${sharedNameProblem(parsed.output.recipe!, called.shared)}`])
-        const target = called?.recipe
+        const target = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
+        if (Array.isArray(target))
+          return approvalProblems([`Recipe not saved: ${sharedNameProblem(parsed.output.recipe!, target)}`])
         if (parsed.output.recipe !== null && !target)
           return approvalProblems([`Recipe not saved: no recipe has the id or the name "${parsed.output.recipe}". The recipes: ${listed.join(', ') || 'none'}.`])
         if (!target && parsed.output.moduleEdits)
@@ -671,10 +670,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
       execute: async (rawInput) => {
         const parsed = safeParse(readRecipeParameters, rawInput)
         const read = options.recipes()
-        const called = parsed.success ? recipeNamed(read, parsed.output.name) : undefined
-        if (called && 'shared' in called)
-          return JSON.stringify({ status: 'problems', problems: [sharedNameProblem(parsed.success ? parsed.output.name : '', called.shared)] })
-        const recipe = called?.recipe
+        const recipe = parsed.success ? recipeNamed(read, parsed.output.name) : undefined
+        if (Array.isArray(recipe))
+          return JSON.stringify({ status: 'problems', problems: [sharedNameProblem(parsed.success ? parsed.output.name : '', recipe)] })
         if (!recipe)
           return JSON.stringify({ status: 'problems', problems: [`No recipe has the id or the name "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
         const draft = draftOf(read, recipe)
