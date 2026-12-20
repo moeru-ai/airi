@@ -27,6 +27,10 @@ export const recipesRepo = {
   async listRemoved() {
     return new Map<string, number>()
   },
+  /** The tests store no recipe of an earlier version, so no record needs the field of its mode. */
+  async markModelSteps() {
+    return false
+  },
   async clear() {
     records.clear()
   },
