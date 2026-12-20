@@ -497,16 +497,19 @@ export const useChatStore = defineStore('chat', () => {
    */
   const shownDecisions = new Map<string, Map<string, RecipeDecision>>()
 
-  /** Records that the model reads the decision of a recipe in a conversation. The record keeps its own copy. */
-  function showDecision(sessionId: string, recipe: Recipe) {
-    if (!recipe.decision)
-      return
+  /**
+   * Records that the model reads a decision of a recipe in a conversation: the decision of the recipe now, or the version
+   * that a message stores. The record keeps its own copy. `missing` records it only when the conversation has no record
+   * of the recipe yet, so an older message never replaces a newer question.
+   */
+  function showDecision(sessionId: string, recipeId: string, decision: RecipeDecision, missing = false) {
     let shown = shownDecisions.get(sessionId)
     if (!shown) {
       shown = new Map()
       shownDecisions.set(sessionId, shown)
     }
-    shown.set(recipe.id, structuredClone(toRaw(recipe.decision)))
+    if (!missing || !shown.has(recipeId))
+      shown.set(recipeId, structuredClone(toRaw(decision)))
   }
 
   /**
@@ -866,7 +869,7 @@ export const useChatStore = defineStore('chat', () => {
     return Promise.all(invoked.map(async (recipe): Promise<ChatInvokedRecipe> => {
       if (recipe.decision)
         // The stored message keeps its own copy of the question. A reactive recipe would also fail `structuredClone`.
-        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: judgmentText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
+        return { kind: 'decision', recipeId: recipe.id, name: recipe.name, instructions: judgmentText(recipe), question: structuredClone(toRaw(recipe.decision.question)), actions: structuredClone(toRaw(recipe.decision.actions)) }
       if (isBackgroundRecipe(recipe))
         return { kind: 'background', recipeId: recipe.id, name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
       return { kind: 'steps', recipeId: recipe.id, name: recipe.name, ...await manualOf(recipe, recipes.usable) }
@@ -2060,16 +2063,15 @@ export const useChatStore = defineStore('chat', () => {
     }
     const recipeScope = scoped ? undefined : recipeScopeFor(payload, extra)
     const sendKey = JSON.stringify([payload.sessionId, payload.messageId])
-    // The model reads the question of each decision that this message and the earlier messages invoked, as the messages
-    // store it. An answer counts while the recipe asks that question still. The record of the conversation also keeps
-    // the questions that the recipe tool and earlier answers gave.
-    const invoked = [...(chatSession.getSessionMessagesIfLoaded(payload.sessionId) ?? []).flatMap(message => message.role === 'user' ? invocationsOf(message) : []), ...extra.invoked ?? []]
-    for (const invocation of invoked) {
-      if (invocation.kind !== 'decision')
-        continue
-      const recipe = recipeScope?.decisions().find(entry => entry.id === invocation.recipeId)
-      if (recipe?.decision && isEqual(toRaw(recipe.decision.question), invocation.question))
-        showDecision(payload.sessionId, recipe)
+    // The model reads each decision that a message invoked, in the version that the message stores with its question and
+    // its actions. An earlier message fills the record only where it has no entry yet, for example after a restart, and
+    // this message replaces the entry. An answer counts while the recipe asks the recorded version still. A message
+    // without stored actions records nothing, so its question goes back to the model once.
+    const earlier = (chatSession.getSessionMessagesIfLoaded(payload.sessionId) ?? []).filter(message => message.role === 'user' && message.id !== payload.messageId)
+    const versions = [...earlier.flatMap(message => invocationsOf(message).map(invocation => ({ invocation, missing: true }))), ...(extra.invoked ?? []).map(invocation => ({ invocation, missing: false }))]
+    for (const { invocation, missing } of versions) {
+      if (invocation.kind === 'decision' && invocation.recipeId && invocation.actions)
+        showDecision(payload.sessionId, invocation.recipeId, { question: invocation.question, actions: invocation.actions }, missing)
     }
 
     signal.throwIfAborted()
@@ -2197,14 +2199,14 @@ export const useChatStore = defineStore('chat', () => {
                 recipes: () => recipes.recipes,
                 start: (recipe, task) => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task, sentByCard: card() }, 'tool'),
                 load: recipe => manualOf(recipe, recipes.usable),
-                show: recipe => showDecision(payload.sessionId, recipe),
+                show: recipe => recipe.decision && showDecision(payload.sessionId, recipe.id, recipe.decision),
               })
             : []),
           ...(decisions.length
             ? await createJudgeRecipeTool({
                 current: () => recipeScope?.decisions() ?? [],
                 shown: recipeId => shownDecisions.get(payload.sessionId)?.get(recipeId),
-                show: recipe => showDecision(payload.sessionId, recipe),
+                show: recipe => recipe.decision && showDecision(payload.sessionId, recipe.id, recipe.decision),
                 recipes: () => recipes.usable,
                 start: recipe => startForMessage(sendKey, recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card()), sentByCard: card() }, 'message'),
                 load: recipe => manualOf(recipe, recipes.usable),

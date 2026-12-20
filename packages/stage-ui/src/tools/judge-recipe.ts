@@ -34,6 +34,7 @@ export type JudgeFollow
  */
 export type JudgeResult
   = | { status: 'judged', name: string, answer: string, next: string, follow: JudgeFollow }
+    | { status: 'reread', name: string, next: string }
     | { status: 'invalid', reason: string }
 
 const judgeParameters = strictObject({
@@ -49,11 +50,12 @@ const judgeFollowSchema = union([
 
 const judgeResultSchema = union([
   object({ status: literal('judged'), name: string(), answer: string(), next: string(), follow: judgeFollowSchema }),
+  object({ status: literal('reread'), name: string(), next: string() }),
   object({ status: literal('invalid'), reason: string() }),
 ])
 
 /**
- * The skill text of a decision recipe: its question and its answers, and nothing about what each answer leads to.
+ * The text of a decision recipe for the model: its question and its answers, and nothing about what each answer leads to.
  * The character judges without seeing the consequences, and the tool result feeds the next step.
  */
 export function judgmentText(recipe: Recipe) {
@@ -184,7 +186,7 @@ export async function createJudgeRecipeTool(options: CreateJudgeRecipeToolOption
         const read = options.shown(recipe.id)
         if (!read || !isEqual(read, recipe.decision)) {
           options.show(recipe)
-          return JSON.stringify({ status: 'invalid', reason: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentText(recipe)}` } satisfies JudgeResult)
+          return JSON.stringify({ status: 'reread', name: recipe.name, next: `Read the question of "${recipe.name}" as it is now, and answer it again: ${judgmentText(recipe)}` } satisfies JudgeResult)
         }
         const judged = judgeDecision(recipe.decision, parsed.output.answer)
         if (typeof judged === 'string')

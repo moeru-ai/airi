@@ -5,7 +5,7 @@ import { decisionOptions } from '@proj-airi/core-agent'
 import { useI18n } from 'vue-i18n'
 
 import HitPill from './hit-pill.vue'
-import ToolCallScrollArea from './tool-call-scroll-area.vue'
+import RecipeManual from './recipe-manual.vue'
 
 import { RECIPE_ICONS } from '../../../../tools/icons'
 
@@ -73,15 +73,7 @@ function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['q
           {{ t(`${KEY}.steps`, { name: entry.name }) }}
         </template>
         <div :class="['rounded-lg px-2.5 py-2 text-xs', 'bg-white/75 dark:bg-neutral-800/60']">
-          <ToolCallScrollArea>
-            <p :class="['m-0 whitespace-pre-wrap break-words']">
-              {{ entry.instructions }}
-            </p>
-            <!-- What the host read from the code of the cards comes with the manual, so it shows under it. -->
-            <p v-if="entry.reference" :class="['m-0 mt-2 whitespace-pre-wrap break-words', 'text-neutral-500 dark:text-neutral-400']">
-              {{ entry.reference }}
-            </p>
-          </ToolCallScrollArea>
+          <RecipeManual :instructions="entry.instructions" :reference="entry.reference" />
         </div>
       </HitPill>
     </template>

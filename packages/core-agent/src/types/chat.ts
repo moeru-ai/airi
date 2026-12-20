@@ -1,7 +1,7 @@
 import type { ContextUpdate, MetadataEventSource, WebSocketEventInputs } from '@proj-airi/server-shared/types'
 
 import type { AssistantTurn, UserTurn } from '../messages/types'
-import type { DecisionQuestion } from '../runtime/recipe'
+import type { DecisionAction, DecisionQuestion } from '../runtime/recipe'
 
 export interface TextContentPart {
   type: 'text'
@@ -351,12 +351,13 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
  * chat shows the recipe on the message. `recipeId` names the recipe, so a retry of the message starts the same one.
  * - `steps`: the recipe gave its manual to the conversation. `reference` is what the host read from the code of its cards.
  * - `background`: the recipe runs the message as a task in its own session.
- * - `decision`: the recipe asks the model a question, and the answer picks what follows.
+ * - `decision`: the recipe asks the model a question, and the answer picks what follows. `actions` are the actions of
+ *   its answers when the message invoked it, so the host takes a later answer only while the recipe keeps both.
  */
 export type ChatInvokedRecipe
   = | { kind: 'steps', recipeId?: string, name: string, instructions: string, reference?: string }
     | { kind: 'background', recipeId?: string, name: string, instructions: string }
-    | { kind: 'decision', recipeId?: string, name: string, instructions: string, question: DecisionQuestion }
+    | { kind: 'decision', recipeId?: string, name: string, instructions: string, question: DecisionQuestion, actions?: Record<string, DecisionAction> }
 
 export interface ChatStreamEventContext {
   /** Session ownership travels with the event across concurrent turns and renderer transports. */
