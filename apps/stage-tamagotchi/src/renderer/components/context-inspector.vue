@@ -108,7 +108,7 @@ function toggleSection(id: string) {
       <GhostButton
         size="unset"
         data-testid="context-inspector-toggle"
-        :class="['h-9 gap-1 px-1.5']"
+        :class="['size-9']"
         :aria-label="t('tamagotchi.stage.chat-window.context-inspector.open')"
         :title="t('tamagotchi.stage.chat-window.context-inspector.open')"
       >
@@ -116,19 +116,12 @@ function toggleSection(id: string) {
           v-if="windowUsage"
           aria-hidden="true"
           :class="[
-            'context-ring size-4 shrink-0',
+            'context-ring size-5 shrink-0 rounded-full',
             windowUsage.over ? 'text-amber-600 dark:text-amber-400' : 'text-primary-500',
           ]"
           :style="{ '--context-fill': `${windowUsage.bar}%` }"
         />
         <span v-else :class="['i-solar:pie-chart-2-bold-duotone size-5 shrink-0']" />
-        <span
-          v-if="windowUsage"
-          :class="[
-            'text-xs tabular-nums',
-            windowUsage.over ? 'text-amber-600 dark:text-amber-400' : '',
-          ]"
-        >{{ windowUsage.label }}%</span>
       </GhostButton>
     </template>
 
