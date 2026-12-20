@@ -1365,6 +1365,7 @@ pages:
         new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
         approve_unsaved: Save or discard your edits first, then approve.
         approve_stale: '{name} just changed. Approve it again.'
+        approve_name_taken: Another recipe is also named {name}. Rename this one, then approve.
         save_failed: The recipe did not save. Try again.
         edit_conflict: Another window or a chat just changed these fields. Save replaces those changes.
         remove_confirm: Click again to delete

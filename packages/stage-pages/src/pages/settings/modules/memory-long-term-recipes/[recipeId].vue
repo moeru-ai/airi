@@ -45,6 +45,10 @@ async function approve(shown: RecipeFields) {
     toast.error(t(`${KEY}.approve_stale`, { name: current.name }))
     return
   }
+  if (result === 'name-taken') {
+    toast.error(t(`${KEY}.approve_name_taken`, { name: shown.name }))
+    return
+  }
   if (result === 'accepted' && current.replaces)
     void router.replace(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}`)
 }

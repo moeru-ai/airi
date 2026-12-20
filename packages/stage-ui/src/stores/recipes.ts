@@ -57,9 +57,10 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
+      let [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
       // No two recipes share a name, also when the account sync or a restored backup brought one (see `renameSharedNames`).
-      await recipesRepo.renameSharedNames(Date.now())
-      const [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
+      if (await recipesRepo.renameSharedNames(live, Date.now()))
+        live = await recipesRepo.list()
       // A new array starts the account sync again, so keep the array when nothing changed.
       if (!isEqual(live, records.value))
         records.value = live

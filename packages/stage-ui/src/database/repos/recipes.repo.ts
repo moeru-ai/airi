@@ -3,7 +3,7 @@ import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-ag
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
-import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf, recipeWithName, uniqueRecipeName } from '../../libs/recipe-content'
+import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf, recipeWithName, sharedRecipeNamesOf } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -36,7 +36,7 @@ export interface SyncedRecipeChanges {
 }
 
 /** What an approval did: it moved the recipe, the recipe is gone, or another write changed the record after its card showed. */
-export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale'
+export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale' | 'name-taken'
 
 /** What a save of the edit page did: it saved every field, it saved all but the session lanes, or the recipe is gone. */
 export type RecipeEditResult = 'saved' | 'lanes-left' | 'gone'
@@ -112,24 +112,21 @@ async function storedRecipes() {
 }
 
 /**
- * The recipes of `stored` that share a name with a recipe that came before them, each with the next free name (see
- * `uniqueRecipeName`). The first recipe of a name keeps it: the one made first, then the one first in the list. A change
- * that waits carries the name of its recipe, so it is no recipe here.
+ * The recipes of `stored` that share a name with a recipe that came before them, each with its new name (see
+ * `sharedRecipeNamesOf`). The first recipe of a name keeps it: the one made first, then the one first in the list. A
+ * change that waits carries the name of its recipe, so it is no recipe here.
  */
 function sharedNamesOf(stored: readonly StoredRecipe[]) {
   const live = stored
     .filter((record): record is RecipeRecord => !('deleted' in record) && !record.recipe.replaces)
     .sort((left, right) => left.createdAt - right.createdAt || left.order - right.order || left.id.localeCompare(right.id))
-  const names = live.map(record => ({ id: record.id, name: record.recipe.name }))
-  const renames: Array<{ record: RecipeRecord, name: string }> = []
-  live.forEach((record, index) => {
-    const entry = names[index]!
-    if (!recipeWithName(entry.name, names.slice(0, index)))
-      return
-    entry.name = uniqueRecipeName(entry.name, names, record.id)
-    renames.push({ record, name: entry.name })
-  })
-  return renames
+  const renames = sharedRecipeNamesOf(live.map(record => record.recipe))
+  return live.flatMap(record => renames.has(record.recipe.id) ? [{ record, name: renames.get(record.recipe.id)! }] : [])
+}
+
+/** The recipe of `stored` other than `self` that has the name `name` (see `recipeWithName`). */
+function nameHolderOf(stored: readonly StoredRecipe[], name: string, self: string) {
+  return recipeWithName(name, stored.flatMap(record => 'deleted' in record ? [] : [record.recipe]), self)
 }
 
 /** The recipes on this device, one record for each recipe, keyed by the recipe id. */
@@ -141,12 +138,14 @@ export const recipesRepo = {
       .sort((left, right) => left.order - right.order)
   },
   /**
-   * Gives each recipe a name that no other recipe has, in one write (see `sharedNamesOf`). The pages and the tools keep
-   * names apart, but names also come from the account sync, a conflict copy that keeps the name of its source, a restored
-   * backup, and an app of an earlier version, so the store runs this on each load. Resolves to whether a record changed.
+   * Gives each recipe a name that no other recipe has, in one write (see `sharedNamesOf`). The pages, the tools, and an
+   * approval keep names apart, but names also come from the account sync, a conflict copy that keeps the name of its
+   * source, a restored backup, and an app of an earlier version, so the store runs this on each load with the records
+   * that it read. Only a shared name in them starts the write, which reads the records again. Resolves to whether a
+   * record changed.
    */
-  async renameSharedNames(updatedAt: number) {
-    if (!sharedNamesOf(await storedRecipes()).length)
+  async renameSharedNames(read: readonly StoredRecipe[], updatedAt: number) {
+    if (!sharedNamesOf(read).length)
       return false
     return write(async () => {
       const renames = sharedNamesOf(await storedRecipes())
@@ -289,24 +288,31 @@ export const recipesRepo = {
    * value of the owner. The record of the change goes, and the recipe keeps its id, switch, and source. A capability
    * keeps the grant of the owner while its kind and purpose stay the same. `shown` is the content that the owner saw
    * when approving, in a card or on a page. A record that another write changed since then stays as it is, and the
-   * result says `stale`. A grant changes no content, so it never makes the record stale.
+   * result says `stale`. A grant changes no content, so it never makes the record stale. When another recipe took the new
+   * name meanwhile, for example on the edit page, the record also stays as it is, and the result says `name-taken`.
    */
   async accept(id: string, shown: RecipeContent, updatedAt: number): Promise<RecipeAcceptResult> {
     return write(async () => {
-      const stored = await records.getItemRaw<StoredRecipe>(id)
+      const all = await storedRecipes()
+      const stored = all.find(record => record.id === id)
       if (!stored || 'deleted' in stored)
         return 'gone'
       if (changedKeys(shown, stored.recipe).length > 0)
         return 'stale'
-      const target = stored.recipe.replaces ? await records.getItemRaw<StoredRecipe>(stored.recipe.replaces) : undefined
+      const target = stored.recipe.replaces ? all.find(record => record.id === stored.recipe.replaces) : undefined
       if (!target || 'deleted' in target) {
         // A proposal, or a change whose recipe the owner removed meanwhile, becomes a recipe of its own.
+        if (nameHolderOf(all, stored.recipe.name, id))
+          return 'name-taken'
         const { replaces: _replaces, base: _base, ...recipe } = stored.recipe
         await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }))
         return 'accepted'
       }
       const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
       const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, stored.recipe[key]])) }
+      // A change that keeps the name keeps a name that the recipe has, so only a new name can be taken.
+      if (next.name !== target.recipe.name && nameHolderOf(all, next.name, target.id))
+        return 'name-taken'
       withLanes(next, lanesFor(target.recipe, next.module))
       if (moved.includes('permissions')) {
         const granted = new Set(target.recipe.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))

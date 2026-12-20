@@ -1286,6 +1286,7 @@ pages:
         new_version_note: 这是待批准的新版本。批准后将替换当前配方。
         approve_unsaved: 先保存或放弃修改，再批准。
         approve_stale: 「{name}」刚刚更新了，请重新批准。
+        approve_name_taken: 已存在同名配方「{name}」，请改名后重试。
         save_failed: 保存失败，请重试。
         edit_conflict: 其他窗口或聊天刚改过这些字段，保存会覆盖它们。
         remove_confirm: 再点一次删除

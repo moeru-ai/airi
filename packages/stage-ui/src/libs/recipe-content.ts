@@ -94,17 +94,51 @@ export function recipeWithName<T extends Pick<Recipe, 'id' | 'name' | 'replaces'
 }
 
 /**
- * The name `name`, or the first of `name 2`, `name 3`, and so on that no recipe of `recipes` has. It names a recipe that
- * comes in with a name that another recipe has, for example from a recipe file.
+ * The names of the recipes of `recipes`, as `uniqueRecipeName` compares them. A change that waits on a recipe
+ * (`replaces`) carries the name of that recipe, so only recipes count.
+ */
+export function recipeNamesOf(recipes: readonly Pick<Recipe, 'name' | 'replaces'>[]): Set<string> {
+  return new Set(recipes.filter(recipe => !recipe.replaces).map(recipe => nameKeyOf(recipe.name)))
+}
+
+/**
+ * The name `name`, or the first of `name 2`, `name 3`, and so on that is not in `taken` (see `recipeNamesOf`). It names
+ * a recipe that comes in with a name that another recipe has, for example from a recipe file.
  *
  * @example
- * uniqueRecipeName('Water', [{ id: 'a', name: 'Water' }, { id: 'b', name: 'Water 2' }])
+ * uniqueRecipeName('Water', recipeNamesOf([{ name: 'Water' }, { name: 'water 2' }]))
  * // => 'Water 3'
  */
-export function uniqueRecipeName(name: string, recipes: readonly Pick<Recipe, 'id' | 'name' | 'replaces'>[], self?: string): string {
+export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): string {
   const base = name.trim()
   let candidate = base
-  for (let count = 2; recipeWithName(candidate, recipes, self); count++)
+  for (let count = 2; taken.has(nameKeyOf(candidate)); count++)
     candidate = `${base} ${count}`
   return candidate
+}
+
+/**
+ * The new name of each recipe of `recipes` whose name an earlier recipe of the list has, by recipe id. The first recipe
+ * of a name keeps it. Every name of the list stays taken, so a recipe named `Water 2` keeps its name, and a later
+ * `Water` takes `Water 3`.
+ *
+ * @example
+ * sharedRecipeNamesOf([{ id: 'a', name: 'Water' }, { id: 'b', name: 'water' }, { id: 'c', name: 'Water 2' }])
+ * // => Map { 'b' => 'water 3' }
+ */
+export function sharedRecipeNamesOf(recipes: readonly Pick<Recipe, 'id' | 'name' | 'replaces'>[]): Map<string, string> {
+  const taken = recipeNamesOf(recipes)
+  const kept = new Set<string>()
+  const renames = new Map<string, string>()
+  for (const recipe of recipes) {
+    const key = nameKeyOf(recipe.name)
+    if (!kept.has(key)) {
+      kept.add(key)
+      continue
+    }
+    const name = uniqueRecipeName(recipe.name, taken)
+    taken.add(nameKeyOf(name))
+    renames.set(recipe.id, name)
+  }
+  return renames
 }

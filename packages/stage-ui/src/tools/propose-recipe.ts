@@ -19,6 +19,12 @@ import { approvalProblems, approvalSettled, approvalStates, decideApproval, requ
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 export const READ_RECIPE_TOOL_NAME = 'builtIn_readRecipe'
 
+/**
+ * The longest name that the tool gives a recipe. A change can keep a longer name that the recipe has, for example from a
+ * recipe file or with a number that a shared name got, so the check runs on a new name only.
+ */
+const NEW_NAME_MAX_LENGTH = 80
+
 /** What each capability lets the code of a recipe do. The prompt and the schema of a permission both read it. */
 const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
   model: 'a card asks you through the effect ask',
@@ -194,7 +200,7 @@ const moduleEditSchema = strictObject({
 const proposeRecipeParameters = strictObject({
   recipe: nullable(pipe(string(), maxLength(80), description(`To change a recipe that ${READ_RECIPE_TOOL_NAME} reads, its id. A null field then keeps its value. Null for a new recipe.`))),
   moduleEdits: nullable(pipe(array(moduleEditSchema), description('With recipe: edits of its code, in order. Null for none.'))),
-  name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner.')),
+  name: pipe(string(), minLength(1), description(`The name of the recipe, as the owner sees it in the list. Short and specific, in the language of the owner. A new name has ${NEW_NAME_MAX_LENGTH} characters at most.`)),
   description: pipe(string(), maxLength(1024), description('When to use the recipe, in one to three sentences in the language of the owner. Start with what it does. Then name the situations and the words of the owner that call for it later, for example "I drank a glass" for a water log, not the words that ask you to make it. Every request carries it, and you decide from it whether to use the recipe, so name the activity, not only its topic.')),
   style: pipe(picklist(['instructions', 'decision']), description('instructions: a manual that you follow. decision: one question that you answer before you reply, when the recipe fits.')),
   instructions: nullable(pipe(string(), description('For instructions: the manual that you read when you use the recipe, as "The manual" says. Null for decision.'))),
@@ -468,7 +474,7 @@ interface CreateProposeRecipeToolOptions {
    * Approves the proposal or the change and turns the recipe on, after the owner allowed it on the card. `shown` is what
    * the card showed. A record whose content differs from it stays, and the result says `stale`.
    */
-  approve: (id: string, shown: RecipeContent) => Promise<'accepted' | 'gone' | 'stale'>
+  approve: (id: string, shown: RecipeContent) => Promise<'accepted' | 'gone' | 'stale' | 'name-taken'>
   /** Removes the proposal or the change, after the owner said no on the card. */
   discard: (id: string) => Promise<void>
   /**
@@ -533,6 +539,8 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const recipe = recipeFromInput(input, new Set([...decisionTargetsOf(target?.decision), ...decisionTargetsOf(draft?.decision)]))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
+        if (recipe.name.length > NEW_NAME_MAX_LENGTH && recipe.name !== target?.name && recipe.name !== draft?.name)
+          return approvalProblems([`Recipe not saved: the name has ${recipe.name.length} characters. A new name has ${NEW_NAME_MAX_LENGTH} at most.`])
         // No two recipes share a name, so the owner and the model tell them apart by it.
         const holder = recipeWithName(recipe.name, read, target?.id)
         if (holder)
@@ -602,23 +610,23 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
             liveCalls.delete(proposal.id)
         })
         const replaced = replacedCalls.delete(toolCallId)
-        let accepted: 'accepted' | 'gone' | 'stale' | undefined
+        let accepted: 'accepted' | 'gone' | 'stale' | 'name-taken' | undefined
         if (decidedElsewhere === undefined && decision?.approved)
           accepted = await options.approve(proposal.id, proposal)
         // The proposal lives as long as its request. A request for changes and a stale approval keep it until this turn
         // ends, for the next call. A decision in Settings already settled it, a newer call owns a replaced one, and an
         // imported recipe stays.
-        if (decision?.feedback || accepted === 'stale')
+        if (decision?.feedback || accepted === 'stale' || accepted === 'name-taken')
           keptProposals.set(proposal.id, { turnId: options.turnId, discard: options.discard })
         else if (decidedElsewhere === undefined && !replaced && accepted === undefined && proposal.source === 'model')
           await options.discard(proposal.id)
-        if (accepted === 'stale' || accepted === 'gone') {
-          return JSON.stringify({
-            status: 'problems',
-            problems: [accepted === 'stale'
-              ? `The owner approved, but the recipe "${proposal.name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`
-              : `The owner approved, but the recipe "${proposal.name}" is gone, so nothing is saved.`],
-          })
+        if (accepted === 'stale' || accepted === 'gone' || accepted === 'name-taken') {
+          const problem = {
+            'stale': `The owner approved, but the recipe "${proposal.name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`,
+            'gone': `The owner approved, but the recipe "${proposal.name}" is gone, so nothing is saved.`,
+            'name-taken': `The owner approved, but another recipe took the name "${proposal.name}" after the card showed it, so nothing is saved. Propose the recipe "${subject}" again with another name.`,
+          }[accepted]
+          return JSON.stringify({ status: 'problems', problems: [problem] })
         }
         return approvalSettled(
           toolCallId,
