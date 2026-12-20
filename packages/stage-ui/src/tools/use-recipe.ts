@@ -117,7 +117,10 @@ interface CreateUseRecipeToolOptions {
   start: StartRecipe
   /** Loads the manual of a recipe for this run (see `recipeManualOf`). */
   load: (recipe: Recipe) => Promise<RecipeManual>
-  /** Records that the model reads the question of a decision now, so the judgment tool takes an answer to it. */
+  /**
+   * Records that the result of this call shows the question of a decision, so the judgment tool takes an answer to it
+   * from the next model request.
+   */
   show: (recipe: Recipe) => void
 }
 

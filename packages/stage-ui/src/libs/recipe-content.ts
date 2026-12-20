@@ -72,7 +72,7 @@ export function capabilityOf(recipe: Recipe, kind: RecipePermission['kind'], rec
 
 /**
  * The ids of the recipes that the answers of a decision lead to. Only the owner adds such a target, in Settings, so a
- * change of the model and its approval keep to the targets of the recipe as the owner approved it.
+ * change of the model and its approval keep to the targets of the recipe and the `ownerTargets` of the change.
  */
 export function decisionTargetsOf(decision: RecipeDecision | undefined): Set<string> {
   return new Set(Object.values(decision?.actions ?? {}).flatMap(action => action?.kind === 'recipe' ? [action.recipeId] : []))

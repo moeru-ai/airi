@@ -5,7 +5,7 @@ import type { InferOutput } from 'valibot'
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { calledRecipeOf, commandWordOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { bareCommandWordOf, calledRecipeOf, commandWordOf, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
 import { uniq } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
@@ -52,6 +52,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- A recipe with cards says:',
   '  - When to show each card, and what each field of its `data` means and where its value comes from.',
   '  - Which words of the owner map to which action. You change a card only with builtIn_cardEvent, so never say that you changed it without the call.',
+  '  - For a card without `actions`: each event that you send to it, with the shape of its value. You read them only here.',
   '  - For each ask of a card: what you decide, and in what voice. The card gives the format of the answer.',
   '  - For each report: what it means, and how you answer the owner.',
   '  - What the storage keeps across chats, and which tool reads it.',
@@ -364,7 +365,8 @@ function inputOf(recipe: Recipe): ProposalInput {
     style: decision ? 'decision' : 'instructions',
     instructions: decision || recipe.instructions === MODEL_DECIDES_STEPS ? null : recipe.instructions,
     decides: decision ? null : recipe.instructions === MODEL_DECIDES_STEPS,
-    keywords: recipe.keywords,
+    // The tool takes a code word without the slash, so a read gives it back that way.
+    keywords: recipe.keywords.map(bareCommandWordOf),
     question: decision?.question.instructions ?? null,
     answerType: decision?.question.type ?? null,
     answers,
@@ -552,9 +554,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           input.instructions = null
         if (draft && parsed.output.instructions !== null && parsed.output.decides === null)
           input.decides = false
-        // The answers lead to the targets of the recipe as the owner approved it. The change that waits gives the other
-        // fields, and a target that it dropped stays open to this change.
-        const recipe = recipeFromInput(input, decisionTargetsOf(target?.decision))
+        // The answers lead to the targets that the owner set: the ones of the recipe as the owner approved it, and the ones
+        // that the owner added to the change that waits. A target that the waiting change dropped stays open to this one.
+        const recipe = recipeFromInput(input, new Set([...decisionTargetsOf(target?.decision), ...draft?.ownerTargets ?? []]))
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
         const cards = cardsFromInput(input)

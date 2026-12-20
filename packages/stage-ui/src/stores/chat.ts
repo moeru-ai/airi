@@ -271,25 +271,23 @@ function decisionCopy(decision: RecipeDecision): RecipeDecision {
 }
 
 /**
- * The decisions whose questions the model reads in a send, by recipe, as plain copies. Each message of `history` that
+ * The decisions whose questions a send carries to the model, by recipe, as plain copies. Each message of `history` that
  * invoked a decision stores its question and its actions, and a later message replaces the version of an earlier one.
- * `invoked`, which the message of the send gives, comes last. The send then adds each question that a tool shows in it.
  *
- * Only the history that goes to the model counts. A retry cuts the history before its send, so a question that the cut
- * removes leaves the record, and a restart or a copy of the history keeps the record with the messages. A message
+ * `history` is what the requests of the send carry, after a retry or the context window cut it, so a question that the
+ * cut removes leaves the record, and a restart or a copy of the history keeps the record with the messages. A message
  * without stored actions gives none, so its question goes back to the model once.
  */
-function decisionsRead(history: readonly ChatHistoryItem[], invoked: readonly ChatInvokedRecipe[] | undefined) {
+function decisionsRead(history: readonly ChatHistoryItem[]) {
   const read = new Map<string, RecipeDecision>()
-  const take = (invocation: ChatInvokedRecipe) => {
-    if (invocation.kind === 'decision' && invocation.recipeId && invocation.actions)
-      read.set(invocation.recipeId, decisionCopy({ question: invocation.question, actions: invocation.actions }))
-  }
   for (const message of history) {
-    if (message.role === 'user')
-      invocationsOf(message).forEach(take)
+    if (message.role !== 'user')
+      continue
+    for (const invocation of invocationsOf(message)) {
+      if (invocation.kind === 'decision' && invocation.recipeId && invocation.actions)
+        read.set(invocation.recipeId, decisionCopy({ question: invocation.question, actions: invocation.actions }))
+    }
   }
-  invoked?.forEach(take)
   return read
 }
 
@@ -2074,12 +2072,13 @@ export const useChatStore = defineStore('chat', () => {
     }
     const recipeScope = scoped ? undefined : recipeScopeFor(payload, extra)
     const sendKey = JSON.stringify([payload.sessionId, payload.messageId])
-    // The judgment tool takes an answer only for a question in the context of this send (see `decisionsRead`). The
-    // messages after this one are not in it.
-    const history = chatSession.getSessionMessagesIfLoaded(payload.sessionId) ?? []
-    const own = history.findIndex(message => message.id === payload.messageId)
-    const shownDecisions = decisionsRead(own >= 0 ? history.slice(0, own) : history, extra.invoked)
-    const showDecision = (recipe: Recipe) => recipe.decision && shownDecisions.set(recipe.id, decisionCopy(recipe.decision))
+    // The judgment tool takes an answer only for a question that a model request of this send carried. The messages that
+    // the requests carry give the first ones (see `readHistory` and `decisionsRead`). A question that a tool shows waits
+    // in `showing` until the next request, which carries the result of the tool (see `resolveStep`). So an answer in the
+    // same step as its question goes back to the model, and the tools of one request read one record.
+    let shownDecisions = new Map<string, RecipeDecision>()
+    const showing = new Map<string, RecipeDecision>()
+    const showDecision = (recipe: Recipe) => recipe.decision && showing.set(recipe.id, decisionCopy(recipe.decision))
 
     signal.throwIfAborted()
 
@@ -2142,8 +2141,12 @@ export const useChatStore = defineStore('chat', () => {
     /**
      * Reads the session character's current consciousness settings and prompt before each model request.
      * A tool step that edits the character changes the next request. Card selection does not.
+     * The questions that the tools of the last step showed count from here, because this request carries their results.
      */
     const resolveStep = async () => {
+      for (const [recipeId, decision] of showing)
+        shownDecisions.set(recipeId, decision)
+      showing.clear()
       const stepResolved = runtimeConfig.resolveForCharacter(characterId)
       if (!stepResolved)
         throw new ChatSetupError('The target session has no character')
@@ -2176,6 +2179,9 @@ export const useChatStore = defineStore('chat', () => {
       contextWindowTokens: selectedModel?.contextLength,
       modelMaxOutputTokens: selectedModel?.metadata?.maxOutput,
       resolveStep,
+      readHistory: (history) => {
+        shownDecisions = decisionsRead(history)
+      },
       signal,
       model: modelId,
       chatProvider,

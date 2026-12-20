@@ -78,6 +78,21 @@ function withGrants(recipe: Recipe, grants: readonly RecipeGrant[]) {
   return grants.every(grant => recipe.permissions?.some(sameAs(grant)))
 }
 
+/**
+ * Adds to `ownerTargets` of a change that waits each target that the owner added to its decision on the edit page, with
+ * `before` as the change before the edit. A target that the change carried from the recipe stays out, so the approval
+ * writes it only while the recipe still leads to it. A target that the decision no longer has leaves the list.
+ */
+function withOwnerTargets(change: Recipe, before: Recipe) {
+  const targets = decisionTargetsOf(change.decision)
+  const earlier = decisionTargetsOf(before.decision)
+  const owned = [...new Set([...before.ownerTargets ?? [], ...[...targets].filter(id => !earlier.has(id))])].filter(id => targets.has(id))
+  if (owned.length)
+    change.ownerTargets = owned
+  else
+    delete change.ownerTargets
+}
+
 /** Sets the session lanes of `recipe`. A recipe without lanes keeps no field for them. */
 function withLanes(recipe: Recipe, lanes: Recipe['keepsSessionMode']) {
   if (lanes?.length)
@@ -188,7 +203,8 @@ export const recipesRepo = {
    * showed with the code `shownModule`, so they hold only when the recipe keeps that code. Otherwise every other field
    * saves, the lanes follow `lanesFor`, and the result says `lanes-left`, so the owner sets them on the code that the
    * recipe has. The switches in `grants` set the capabilities that the page showed (see `withGrants`). A removed recipe
-   * stays removed, and the result says `gone`.
+   * stays removed, and the result says `gone`. On a change that waits, a target that the owner adds to its decision
+   * joins `ownerTargets`, so the approval writes it.
    */
   async edit(id: string, fields: Partial<Omit<Recipe, 'permissions'>>, shownModule: string | undefined, grants: readonly RecipeGrant[], updatedAt: number): Promise<RecipeEditResult> {
     return write(async () => {
@@ -197,6 +213,8 @@ export const recipesRepo = {
         return 'gone'
       const { keepsSessionMode, ...rest } = fields
       const next: Recipe = { ...stored.recipe, ...rest }
+      if (next.replaces && 'decision' in fields)
+        withOwnerTargets(next, stored.recipe)
       withGrants(next, grants)
       const sets = 'keepsSessionMode' in fields
       const holds = sets && sameCode(shownModule, next.module)
@@ -254,8 +272,9 @@ export const recipesRepo = {
    * value of the owner. The record of the change goes, and the recipe keeps its id, switch, and source. A capability
    * keeps the grant of the owner while its kind and purpose stay the same. `shown` is the content that the owner saw
    * when approving, in a card or on a page. A record that another write changed since then stays as it is, and the
-   * result says `stale`. A grant changes no content, so it never makes the record stale. A change of a decision that
-   * leads to a recipe that the decision of the recipe no longer leads to also says `stale`.
+   * result says `stale`. A grant changes no content, so it never makes the record stale. A change of a decision also
+   * says `stale` when it leads to a recipe that neither the recipe now nor the owner on the change leads to, for example
+   * a target that the owner removed from the recipe meanwhile.
    */
   async accept(id: string, shown: RecipeContent, updatedAt: number): Promise<RecipeAcceptResult> {
     return write(async () => {
@@ -267,14 +286,14 @@ export const recipesRepo = {
       const target = stored.recipe.replaces ? await records.getItemRaw<StoredRecipe>(stored.recipe.replaces) : undefined
       if (!target || 'deleted' in target) {
         // A proposal, or a change whose recipe the owner removed meanwhile, becomes a recipe of its own.
-        const { replaces: _replaces, base: _base, ...recipe } = stored.recipe
+        const { replaces: _replaces, base: _base, ownerTargets: _ownerTargets, ...recipe } = stored.recipe
         await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }))
         return 'accepted'
       }
       const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
       // Only the owner adds a target to a decision, so a target that the owner removed since stays removed.
       if (moved.includes('decision')) {
-        const allowed = decisionTargetsOf(target.recipe.decision)
+        const allowed = new Set([...decisionTargetsOf(target.recipe.decision), ...stored.recipe.ownerTargets ?? []])
         if ([...decisionTargetsOf(stored.recipe.decision)].some(id => !allowed.has(id)))
           return 'stale'
       }

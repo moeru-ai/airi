@@ -109,12 +109,13 @@ interface CreateJudgeRecipeToolOptions {
    */
   current: () => readonly Recipe[]
   /**
-   * The decision of a recipe as the model reads it in this send: its question and the actions of its answers. The host
-   * reads it from the code words of the messages that the send carries, and records each question that the recipe tool
-   * or an answer shows in the send. An answer counts only for the decision that the model read.
+   * The decision of a recipe as the model read it in this send: its question and the actions of its answers. The host
+   * reads it from the code words of the messages that the send carries. A question that the recipe tool or an answer
+   * shows counts from the next model request, which carries that result. An answer counts only for the decision that
+   * the model read.
    */
   shown: (recipeId: string) => RecipeDecision | undefined
-  /** Records that the model reads the decision of a recipe now. */
+  /** Records that the result of this call shows the decision of a recipe, which the next model request reads. */
   show: (recipe: Recipe) => void
   /**
    * The usable recipes that an answer can lead to, read when the answer comes, so a recipe that the owner turned off

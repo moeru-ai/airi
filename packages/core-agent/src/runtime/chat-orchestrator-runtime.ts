@@ -201,6 +201,12 @@ export interface ChatOrchestratorSendOptions {
   /** The recipes that the owner invoked with this message. They are stored with it. */
   invoked?: readonly ChatInvokedRecipe[]
   /**
+   * Receives the stored messages that the model requests of this send carry, this message included, after the context
+   * window cut them. It runs before the first model request. The host reads from them what the model saw, for example
+   * the decisions that a message invoked.
+   */
+  readHistory?: (history: readonly ChatHistoryItem[]) => void
+  /**
    * The text is a notice for the conversation, not owner speech, for example a finished background task.
    * It is stored as a user message marked as a notice, so no request reads it as owner speech.
    * The reply is stored as a proactive message, and the run can stay quiet.
@@ -1144,6 +1150,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             deps.getSystemPrompt ? sessionMessagesForSend.filter(message => message.role !== 'system') : sessionMessagesForSend,
             deps.getContextWindow?.(sessionId),
           )
+      options.readHistory?.(history)
       const context = buildContext(history, scope)
       // The stored notice ends the history. Only this request tells the model that it can stay quiet about it.
       if (options.notice) {

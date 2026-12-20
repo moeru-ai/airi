@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 
 import type { ChatComposerController } from './use-chat-composer'
 
-import { commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, leadingNameOf } from '@proj-airi/core-agent'
+import { bareCommandWordOf, commandOf, commandRecipeOf, commandRecipesOf, leadingNameOf } from '@proj-airi/core-agent'
 import { uniq } from 'es-toolkit'
 import { computed, ref, watch } from 'vue'
 
@@ -69,7 +69,7 @@ export function useCommandMenu(composer: Pick<ChatComposerController<never>, 'dr
     && !exact.value.some(recipe => recipe.id === bound.value?.recipeId))
 
   /** The code words of a recipe in their standard form, without the slash. */
-  const wordsOf = (recipe: Recipe) => uniq(recipe.keywords.map(word => commandWordOf(word).slice(1)).filter(Boolean))
+  const wordsOf = (recipe: Recipe) => uniq(recipe.keywords.map(bareCommandWordOf).filter(Boolean))
 
   /**
    * The rows of the menu. While the owner types the code word, the code words that match, best first: the typed code

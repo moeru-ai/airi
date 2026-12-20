@@ -7,7 +7,7 @@ import type { DecisionAction, Recipe, RecipeEditResult, RecipeFields, RecipeGran
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
-import { commandWordOf } from '@proj-airi/core-agent'
+import { bareCommandWordOf, commandWordOf } from '@proj-airi/core-agent'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
@@ -120,7 +120,7 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
     description: recipe?.description ?? '',
     instructions: recipe?.instructions ?? '',
     // The field shows `/` outside the box, so each row holds the code word in its standard form without the slash.
-    keywords: recipe?.keywords.length ? recipe.keywords.map(word => commandWordOf(word).slice(1)) : [''],
+    keywords: recipe?.keywords.length ? recipe.keywords.map(bareCommandWordOf) : [''],
     background: recipe?.background ?? false,
     module: recipe?.module ?? '',
     cards: (recipe?.cards ?? []).map(card => ({ name: card.name, exampleData: JSON.stringify(card.example.data, null, 2), exampleText: card.example.text })),

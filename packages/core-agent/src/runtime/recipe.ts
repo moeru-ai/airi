@@ -152,6 +152,11 @@ export interface Recipe {
    * change changed since then, so an edit of the owner meanwhile stays.
    */
   base?: RecipeContent
+  /**
+   * The recipes that the owner added as targets of the decision of this change, on the edit page. Only the owner adds a
+   * target, so an approval writes these and the targets of the recipe now, and no other target.
+   */
+  ownerTargets?: string[]
 }
 
 /** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */
@@ -235,6 +240,20 @@ export function commandWordOf(word: string): string {
   const body = word.trim().replace(/^\/+/, '').replace(/\s+/g, '-')
   const kept = [...body].filter(char => CODE_WORD_CHAR.test(char)).join('').replace(/-{2,}/g, '-').replace(/^-|-$/g, '')
   return kept ? `/${kept}` : ''
+}
+
+/**
+ * A code word in its standard form without the slash, as the owner types it after `/`. The `/` menu, the edit page, and
+ * a recipe that the model reads for a change show this form. A word with nothing left gives an empty text.
+ *
+ * @example
+ * bareCommandWordOf('/五子棋')
+ * // => '五子棋'
+ * bareCommandWordOf('color palette')
+ * // => 'color-palette'
+ */
+export function bareCommandWordOf(word: string): string {
+  return commandWordOf(word).slice(1)
 }
 
 /**
