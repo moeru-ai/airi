@@ -243,6 +243,7 @@ useChatHistoryScroll({
 useChatHistoryTopFade({
   container: chatHistoryRef,
   fadeRatio: topFadeRatio,
+  fadePixels: computed(() => props.headInset),
 })
 
 function emitCopyMessage(message: ChatHistoryItem, index: number) {
