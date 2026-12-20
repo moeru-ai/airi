@@ -71,7 +71,7 @@ describe('recipes store', () => {
   it('keeps every field of changes that overlap, and never brings a removed recipe back', async () => {
     const chat = createStore()
     const settings = createStore()
-    const proposal = await chat.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model')
+    const proposal = (await chat.propose({ name: 'Summaries', description: 'Recaps.', instructions: 'List goals.', keywords: [] }, 'model'))!
 
     await Promise.all([
       settings.update(proposal.id, { name: 'Recap', description: 'When the owner asks.', instructions: 'List goals and decisions.', keywords: ['总结'] }, undefined),
