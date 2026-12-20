@@ -2,11 +2,12 @@ import type { BackgroundOption } from '@proj-airi/stage-ui/components'
 import type { AccountFilesChange } from '@proj-airi/stage-ui/stores/account-files'
 import type { Ref, ShallowRef } from 'vue'
 
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { listRawItems, storage } from '@proj-airi/stage-ui/database/storage'
 import { ACCOUNT_FILES_CHANNEL, useAccountFilesStore } from '@proj-airi/stage-ui/stores/account-files'
 import { BACKDROP_ID_PREFIX } from '@proj-airi/stage-ui/stores/account-files/backdrops'
-import { useBroadcastChannel, useObjectUrl } from '@vueuse/core'
+import { useObjectUrl } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { computed, markRaw, onScopeDispose, ref, shallowRef, watch } from 'vue'
@@ -257,7 +258,7 @@ export const useBackgroundStore = defineStore('background', () => {
   void loadFromIndexedDb()
 
   // The account sync added, renamed, or removed an image, or its bytes arrived.
-  const { data: accountFilesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
+  const { data: accountFilesChange } = useCrossWindowChannel<AccountFilesChange>(ACCOUNT_FILES_CHANNEL)
   watch(accountFilesChange, (change) => {
     if (change?.kind === 'backdrop')
       void loadFromIndexedDb()

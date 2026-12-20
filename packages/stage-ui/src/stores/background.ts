@@ -1,6 +1,6 @@
 import type { AccountFilesChange } from './account-files'
 
-import { useBroadcastChannel } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { prefixStorage } from 'unstorage'
@@ -208,14 +208,14 @@ export const useBackgroundStore = defineStore('background-entries', () => {
   }
 
   // Cross-window synchronization
-  const { data: syncSignal, post: broadcastSync } = useBroadcastChannel({ name: 'airi:background-sync' })
+  const { data: syncSignal, post: broadcastSync } = useCrossWindowChannel<number>('airi:background-sync')
 
   watch(syncSignal, () => {
     initializeStore()
   })
 
   // The account sync added, renamed, or removed a background, or its bytes arrived.
-  const { data: accountFilesChange } = useBroadcastChannel<AccountFilesChange, AccountFilesChange>({ name: ACCOUNT_FILES_CHANNEL })
+  const { data: accountFilesChange } = useCrossWindowChannel<AccountFilesChange>(ACCOUNT_FILES_CHANNEL)
   watch(accountFilesChange, (change) => {
     if (change?.kind === 'background')
       initializeStore()

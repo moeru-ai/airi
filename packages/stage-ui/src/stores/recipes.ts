@@ -5,7 +5,7 @@ import type { DocumentCollection } from '../libs/account-sync/document-collectio
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
-import { useBroadcastChannel } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -38,7 +38,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
   /** The removed recipes and the time of each removal. Only the account sync reads them. */
   let removed = new Map<string, number>()
-  const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
+  const { data: changed, post } = useCrossWindowChannel<string[]>('airi:recipes')
   let pendingLoad: Promise<void> = Promise.resolve()
 
   const recipes = computed(() => records.value.map(record => record.recipe))
@@ -162,7 +162,7 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   /** The listeners of the decisions of the owner, in this window. Other windows hear them over the channel. */
   const deciders = new Set<(id: string, approved: boolean) => void>()
-  const { data: decided, post: postDecision } = useBroadcastChannel<{ id: string, approved: boolean }, { id: string, approved: boolean }>({ name: 'airi:recipe-decisions' })
+  const { data: decided, post: postDecision } = useCrossWindowChannel<{ id: string, approved: boolean }>('airi:recipe-decisions')
   watch(decided, (decision) => {
     if (decision)
       deciders.forEach(listener => listener(decision.id, decision.approved))
