@@ -147,7 +147,7 @@ docs:
     open: 显示上下文
     close: 隐藏上下文
     title: 上下文用量
-    empty: 这个会话还没有向模型发送过请求。
+    empty: 发送下一条消息后，这里会显示用量。
     bytes: 序列化大小
     bytes-note: 彩条显示发给模型的数据量。
     text: 文本

@@ -3,6 +3,7 @@ import type { ContextProjectionGroupKind } from '@proj-airi/stage-ui/stores/devt
 
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { contextWindowFill, describeContextTokenReadings, groupProjectionSections, useContextPromptProjectionStore } from '@proj-airi/stage-ui/stores/devtools/context-observability'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { DropdownMenu, GhostButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, shallowRef } from 'vue'
@@ -11,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const { lastPromptProjection } = storeToRefs(useContextPromptProjectionStore())
 const { activeSessionId } = storeToRefs(useChatSessionStore())
+const providerStore = useProviderStore()
 const expandedKind = shallowRef<ContextProjectionGroupKind>()
 const expandedSectionId = shallowRef<string>()
 
@@ -35,8 +37,18 @@ const breakdown = computed(() => projection.value?.breakdown)
 const groups = computed(() => breakdown.value ? groupProjectionSections(breakdown.value) : [])
 
 const measuredInputTokens = computed(() => projection.value?.measuredUsage?.source === 'unavailable' ? undefined : projection.value?.measuredUsage?.inputTokens)
+/**
+ * The context window of the model of the last request. A request that left before the model list loaded has none, so the
+ * loaded list gives it.
+ */
+const contextWindowTokens = computed(() => {
+  const request = projection.value?.request
+  if (!request?.providerId || request.contextWindowTokens)
+    return request?.contextWindowTokens
+  return providerStore.getModelsForProvider(request.providerId).find(model => model.id === request.model)?.contextLength
+})
 const windowUsage = computed(() => contextWindowFill(
-  projection.value?.request?.contextWindowTokens,
+  contextWindowTokens.value,
   projection.value?.reportedUsage?.inputTokens,
   measuredInputTokens.value,
 ))
@@ -179,13 +191,13 @@ function toggleSection(id: string) {
               {{ t('tamagotchi.stage.chat-window.context-inspector.usage-unavailable') }}
             </p>
             <p
-              v-if="projection.request?.contextWindowTokens && windowUsage"
+              v-if="contextWindowTokens && windowUsage"
               data-testid="context-window"
               :class="['text-xs tabular-nums text-neutral-500 dark:text-neutral-400']"
             >
               <span data-testid="context-reported-input">{{ tokenFormat.format(projection.reportedUsage?.inputTokens ?? measuredInputTokens ?? 0) }}</span>
               /
-              {{ tokenFormat.format(projection.request.contextWindowTokens) }}
+              {{ tokenFormat.format(contextWindowTokens) }}
               {{ t('tamagotchi.stage.chat-window.context-inspector.tokens') }}
             </p>
             <p

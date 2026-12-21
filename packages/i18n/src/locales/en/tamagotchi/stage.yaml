@@ -148,7 +148,7 @@ docs:
     open: Show context
     close: Hide context
     title: Context usage
-    empty: This chat has not sent a model request yet.
+    empty: The usage shows here after the next message.
     bytes: Serialized size
     bytes-note: The bar shows the size of the data sent to the model.
     text: Text
