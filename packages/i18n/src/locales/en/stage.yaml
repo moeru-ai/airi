@@ -788,3 +788,6 @@ about:
 journal-preview:
   download: Download image
   close: Close
+godot:
+  title: Godot stage (experimental)
+  running: The character shows in the window of the Godot stage.

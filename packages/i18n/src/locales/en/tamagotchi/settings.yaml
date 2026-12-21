@@ -21,6 +21,7 @@ spotlight:
     unknown: Unknown error
     prefix: 'Something went wrong: {message}'
     shortcutRegistrationFailed: 'Something went wrong: failed to register Spotlight shortcut.'
+  placeholder: Ask AIRI…
 pages:
   connection:
     apply-error:

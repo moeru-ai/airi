@@ -789,3 +789,6 @@ about:
 journal-preview:
   download: 下载图片
   close: 关闭
+godot:
+  title: Godot 舞台（实验性）
+  running: 角色显示在 Godot 舞台的窗口里。

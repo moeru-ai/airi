@@ -21,6 +21,7 @@ spotlight:
     unknown: 未知错误
     prefix: '出错啦：{message}'
     shortcutRegistrationFailed: '出错啦：快捷键注册失败'
+  placeholder: 问问 AIRI…
 pages:
   connection:
     apply-error:
