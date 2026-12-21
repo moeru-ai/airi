@@ -7,6 +7,12 @@ export const appLoadedEvent = defineEvent<{
   version: string
 }>('app_loaded')
 
+export const companionSessionEndedEvent = defineEvent<{
+  platform: AnalyticsSurface
+  duration_sec: number
+  end_reason: 'unload' | 'recovered'
+}>('companion_session_ended')
+
 export const analyticsSettingChangedEvent = defineEvent<{
   setting_name: 'analytics_enabled'
   previous_value: boolean

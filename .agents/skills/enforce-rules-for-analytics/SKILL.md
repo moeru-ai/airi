@@ -50,6 +50,7 @@ Do not add analytics events silently. After you implement a user-facing feature,
 
 - Name events in lowercase `snake_case` using the `object_action` format, for example `announcement_viewed` or `payment_completed`.
 - Deduplicate client view events per open session so polling and re-renders emit one record.
+- Keep SDK auto-capture bounded: capture initial page load only on Web/Mobile (`capture_pageview: true`), disable `$pageview` on multi-window Desktop (`capture_pageview: false`), and call `initializeAnalytics()` only in the single lifecycle-owning main window (`leadership === 'leader-only'`) while secondary windows call `connectAnalytics()`.
 - Deduplicate server anchor events with a stable `eventId` so webhook retries emit one record.
 - Do not add analytics events for bug fixes, copy or style updates, or internal refactors with unchanged behavior.
 - During routine audits, remove custom events that no dashboard queried in the last 90 days. Update or remove downstream queries when you retire an event.

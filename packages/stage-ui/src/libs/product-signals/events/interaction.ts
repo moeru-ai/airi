@@ -1,17 +1,11 @@
-import type { ControlsIslandAction } from './controls-island'
-
-import { getStage } from '@proj-airi/stage-shared'
-
 import { useSettingsAnalytics } from '../../../stores/settings/analytics'
 import { enableAnalytics, getAnalytics, isAnalyticsAvailableInBuild } from '../index'
-import { controlsIslandActionEvent } from './controls-island'
 import { mcpServerUpdatedEvent } from './mcp'
 import { updateCheckClickedEvent, updateInstallClickedEvent } from './update'
 
 /** User interaction events emitted by the shared tracking directive. */
 export type TrackButtonEvent
-  = | { name: 'controls_island_action', action: ControlsIslandAction }
-    | { name: 'update_check_clicked', channel: string }
+  = | { name: 'update_check_clicked', channel: string }
     | { name: 'update_install_clicked', channel: string, version?: string }
     | { name: 'mcp_server_updated', action: 'add' | 'remove' }
 
@@ -29,15 +23,6 @@ export function captureTrackButtonEvent(event: TrackButtonEvent): void {
   const analytics = getAnalytics()
 
   switch (event.name) {
-    case 'controls_island_action':
-      analytics.emit(
-        controlsIslandActionEvent,
-        { action: event.action, environment: getStage() },
-        event.action === 'refresh_window' || event.action === 'close_app'
-          ? { beforeNavigation: true }
-          : undefined,
-      )
-      return
     case 'update_check_clicked':
       analytics.emit(updateCheckClickedEvent, { channel: event.channel })
       return
