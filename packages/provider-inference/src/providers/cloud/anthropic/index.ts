@@ -108,21 +108,22 @@ function turnStartOf(input: readonly Message[]) {
 /** Each breakpoint keeps its entry for the default five minutes of the API. */
 const CACHE_CONTROL: MessagesCacheControl = Object.freeze({ type: 'ephemeral' })
 
-function isText(part: { type: string }): part is TextPart {
-  return part.type === 'text'
+/** Only a text part takes a breakpoint, and the API answers a breakpoint on empty text with an error. */
+function takesBreakpoint(part: { text?: unknown, type: string }): part is TextPart {
+  return part.type === 'text' && typeof part.text === 'string' && part.text.trim() !== ''
 }
 
 /**
- * A copy of the message with a breakpoint on its last text part, or undefined without a text part. Only text parts take
- * one. The context of core-agent gives the same parts to each step of a turn, so the breakpoint goes on a copy.
+ * A copy of the message with a breakpoint on its last text that is not empty, or undefined without such text. The
+ * context of core-agent gives the same parts to each step of a turn, so the breakpoint goes on a copy.
  */
 function withBreakpoint(message: Message): Message | undefined {
-  if (typeof message.content !== 'string' && !message.content.some(isText))
+  if (typeof message.content === 'string' ? message.content.trim() === '' : !message.content.some(takesBreakpoint))
     return undefined
   const marked = structuredClone(message)
   if (typeof marked.content === 'string')
     marked.content = [{ text: marked.content, type: 'text' }]
-  const part = marked.content.findLast(isText)
+  const part = marked.content.findLast(takesBreakpoint)
   if (part)
     part.providerMetadata = { ...part.providerMetadata, messages: { ...part.providerMetadata?.messages, cacheControl: CACHE_CONTROL } }
   return marked

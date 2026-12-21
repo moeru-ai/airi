@@ -85,6 +85,18 @@ describe('providerAnthropic prompt caching', () => {
     expect(input).toEqual(before)
   })
 
+  it('puts no breakpoint on empty text, which the API rejects', async () => {
+    const body = await requestBodyOf([
+      { role: 'system', content: [{ type: 'text', text: 'You are Iru.' }, { type: 'text', text: '' }] },
+      { role: 'user', content: 'Hello' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Hi there' }] },
+      { role: 'assistant', content: [{ type: 'text', text: ' ' }] },
+      { role: 'user', content: 'How are you?' },
+    ])
+
+    expect(breakpointsOf(body)).toEqual(['You are Iru.', 'Hi there'])
+  })
+
   it('puts no history breakpoint inside the first turn', async () => {
     const body = await requestBodyOf([
       { role: 'system', content: 'You are Iru.' },
