@@ -504,6 +504,37 @@ it('backs up disabled memories and revisions without copying chat quotes into a 
   expect(memory.allEntries).toEqual([{ ...current, history: [previous] }])
 })
 
+it('restores model thinking levels alongside paused memories and reads backups without levels', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
+  const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
+  await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
+  const memory = useMemoryStore(pinia)
+  const settings = useConsciousnessSettingsStore(pinia)
+  cleanups.push(() => memoryRepo.clear())
+  const entry = { id: 'meeting', description: 'Meeting', body: 'Monday', disabled: true, updatedAt: 2 }
+  await memory.restoreState({ enabled: true, entries: [entry] })
+  await settings.setReasoningLevel('fixture', 'model', 'high')
+  const exporter = maintenance.createModuleSettingsExportAdapter()
+  const file = new File([await exporter.encode(await exporter.read())], 'modules.json')
+  const importer = maintenance.createModuleSettingsImportAdapter()
+  await settings.resetState()
+  await importData(importer, file)
+  expect(settings.reasoningLevels).toEqual({ fixture: { model: 'high' } })
+  expect(memory.disabledEntries).toEqual([entry])
+
+  const data = await exporter.read()
+  const { reasoning, temperatureEnabled, topPEnabled } = data.consciousnessSettings
+  const earlier = await importer.validate({
+    format: 'airi-module-settings',
+    version: 1,
+    data: { ...data, consciousnessSettings: { reasoning, temperatureEnabled, topPEnabled } },
+  })
+  await importer.apply(earlier)
+  expect(settings.reasoningLevels).toEqual({})
+  expect(settings.reasoning).toBe(reasoning)
+  expect(memory.disabledEntries).toEqual([entry])
+})
+
 it('persists restored consciousness policies', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
@@ -556,11 +587,14 @@ it.each(['discord', 'memory'] as const)('keeps active memories when %s persisten
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
   const memory = useMemoryStore(pinia)
   const current = { id: 'meeting', description: 'Meeting', body: 'Monday', updatedAt: 2 }
+  const settings = useConsciousnessSettingsStore(pinia)
+  await settings.setReasoningLevel('fixture', 'model', 'low')
   const older = { ...current, body: 'Friday', updatedAt: 1, disabled: true }
   cleanups.push(() => memoryRepo.clear())
   await memory.restoreState({ enabled: true, entries: [current] })
   const exporter = maintenance.createModuleSettingsExportAdapter()
   const target = await exporter.read()
+  target.consciousnessSettings.reasoningLevels = { fixture: { model: 'high' } }
   target.memory = { enabled: false, entries: [older, { ...older, id: 'extra' }] }
   const file = new File([await exporter.encode(target)], 'modules.json')
   const error = new Error('Cannot save settings')
@@ -570,6 +604,7 @@ it.each(['discord', 'memory'] as const)('keeps active memories when %s persisten
     vi.spyOn(documentSyncRepo, 'removeStates').mockRejectedValueOnce(error)
 
   await expect(importData(maintenance.createModuleSettingsImportAdapter(), file)).rejects.toThrow(error.message)
+  expect(settings.reasoningLevels).toEqual({ fixture: { model: 'low' } })
   expect(memory.enabled).toBe(true)
   expect(memory.allEntries).toEqual([current])
   expect(await memoryRepo.list()).toEqual([current])

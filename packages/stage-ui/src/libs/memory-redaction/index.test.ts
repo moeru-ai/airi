@@ -446,6 +446,39 @@ describe('memory redaction', () => {
     expect(JSON.stringify(selected)).not.toContain('六千')
   })
 
+  it.each(['chat-completions', 'responses', 'messages'] as const)('masks tool receipts and drops stale %s continuations without changing the original', (protocol) => {
+    const receipt = 'budget (yours): 预算五千元'
+    const message: ChatHistoryItem = {
+      ...note,
+      content: 'OK',
+      tool_results: [{ id: 'read', result: receipt }],
+      generationTranscript: {
+        id: 'turn',
+        type: 'assistant',
+        status: 'completed',
+        rounds: [{
+          id: 'round',
+          content: [{ type: 'text', text: 'OK' }],
+          toolInvocations: [],
+          projectionIssues: [],
+          continuation: { protocol, version: 2, scope: 'owner', data: [{ role: 'assistant', content: [{ type: 'text', text: receipt }] }] },
+        }],
+      },
+    }
+    const input = session([message])
+    const [masked] = maskMemoryMessages(input.messages, input, [current])
+    const [erased] = planMemoryRedactions(current, [input], false).applyExact()[0].after
+    for (const projected of [masked, erased]) {
+      if (projected.role !== 'assistant')
+        throw new Error('Unexpected message role.')
+      expect(projected.generationTranscript?.rounds[0].continuation).toBeUndefined()
+      expect(JSON.stringify(projected)).not.toContain('五千元')
+      expect(projected.tool_results[0].id).toBe('read')
+    }
+    expect(message.generationTranscript?.rounds[0].continuation?.protocol).toBe(protocol)
+    expect(message.tool_results[0].result).toBe(receipt)
+  })
+
   it('preserves JSON and neighboring calls in slices, replay history and native requests', () => {
     const args = JSON.stringify({ entries: [
       { id: null, description: '图纸预算', body: '预算五千元' },
