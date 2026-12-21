@@ -211,6 +211,7 @@ analytics:
     privacyLink: 隐私政策
     onboardingHint: 您可以稍后在「设置」>「系统」>「通用」中关闭使用数据及崩溃分析。
     settingsHint: 您可以随时关闭使用数据及崩溃分析。
+    privacyEnd: 。
   toggle:
     title: 允许收集使用数据及崩溃分析
     description: 关闭任何非必要使用数据及崩溃分析的采集与上传
@@ -2793,7 +2794,7 @@ pages:
             off: 否
             language: 语言
             continuous: 连续识别
-            interim-results: 临时结果
+            interim-results: 中间结果
         intro:
           title: 浏览器内置的免费语音识别
           description: Web Speech API 免费且内置于浏览器，无需 API 密钥或外部服务。它使用浏览器自带的语音识别能力。

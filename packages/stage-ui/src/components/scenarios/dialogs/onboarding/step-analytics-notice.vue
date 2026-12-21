@@ -47,7 +47,7 @@ const { privacyPolicyUrl } = useAnalytics()
               :class="['underline', 'decoration-dotted']"
             >
               {{ t('settings.analytics.notice.privacyLink') }}
-            </a>
+            </a>{{ t('settings.analytics.notice.privacyEnd') }}
           </p>
           <p>{{ t('settings.analytics.notice.onboardingHint') }}</p>
         </div>

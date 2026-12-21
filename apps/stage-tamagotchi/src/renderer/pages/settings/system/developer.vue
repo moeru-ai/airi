@@ -194,7 +194,6 @@ const openEditor = useElectronEventaInvoke(electronOpenEditor)
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:code-bold-duotone"
     :text="t('tamagotchi.settings.devtools.pages.markdown-stress.title')"
-    :description="t('tamagotchi.settings.devtools.pages.markdown-stress.description')"
     @click="() => openDevtoolsWindow({ key: 'markdown-stress', route: '/devtools/markdown-stress' })"
   >
     {{ t('settings.pages.page.developers.open-devtools.button') }}
@@ -203,7 +202,6 @@ const openEditor = useElectronEventaInvoke(electronOpenEditor)
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:chart-2-bold-duotone"
     :text="t('tamagotchi.settings.devtools.pages.io-tracer.title')"
-    :description="t('tamagotchi.settings.devtools.pages.io-tracer.description')"
     @click="() => openDevtoolsWindow({ key: 'io-tracer', route: '/devtools/io-tracer', width: 1600, height: 900 })"
   >
     {{ t('settings.pages.page.developers.open-devtools.button') }}

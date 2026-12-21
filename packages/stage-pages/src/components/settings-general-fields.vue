@@ -111,7 +111,7 @@ const languages = computed(() => {
               :class="['underline', 'decoration-dotted']"
             >
               {{ t('settings.analytics.notice.privacyLink') }}
-            </a>
+            </a>{{ t('settings.analytics.notice.privacyEnd') }}
           </p>
           <p>
             {{ showAnalyticsSettings ? t('settings.analytics.notice.settingsHint') : t('settings.analytics.disabled.title') }}

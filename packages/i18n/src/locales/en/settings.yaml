@@ -220,6 +220,7 @@ analytics:
     privacyLink: privacy policy
     onboardingHint: You can turn analytics and error reports off later in Settings > System > General.
     settingsHint: You can turn analytics and error reports off at any time.
+    privacyEnd: .
   toggle:
     title: Enable usage analytics and error reports
     description: Turn this off to stop sending usage analytics and error reports.
