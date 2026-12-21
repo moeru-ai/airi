@@ -31,29 +31,8 @@
     {
       "path": ".",
       "code": "unused-key",
-      "key": "settings.pages.scene.background_image.title",
-      "message": "\"settings.pages.scene.background_image.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "settings.pages.scene.beta_label",
-      "message": "\"settings.pages.scene.beta_label\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
       "key": "settings.pages.scene.gallery.delete_confirm",
       "message": "\"settings.pages.scene.gallery.delete_confirm\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "settings.pages.scene.tip.label",
-      "message": "\"settings.pages.scene.tip.label\" is not used.",
       "count": 1
     },
     {
@@ -510,6 +489,20 @@
       "code": "unused-key",
       "key": "settings.dialogs.onboarding.accountId",
       "message": "\"settings.dialogs.onboarding.accountId\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.dialogs.onboarding.apiKeyHelp",
+      "message": "\"settings.dialogs.onboarding.apiKeyHelp\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.dialogs.onboarding.baseUrlHelp",
+      "message": "\"settings.dialogs.onboarding.baseUrlHelp\" is not used.",
       "count": 1
     },
     {
@@ -2293,6 +2286,13 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
+      "key": "tamagotchi.settings.devtools.pages.io-tracer.description",
+      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
+      "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.io-tracer.recording.description",
       "message": "\"tamagotchi.settings.devtools.pages.io-tracer.recording.description\" is not used.",
       "count": 1
@@ -2638,6 +2638,13 @@
       "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.values.run",
       "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.values.run\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.devtools.pages.markdown-stress.description",
+      "message": "\"tamagotchi.settings.devtools.pages.markdown-stress.description\" is not used.",
       "count": 1
     },
     {
