@@ -2301,6 +2301,9 @@ pages:
             part5: >-
               如果您确实需要使用此提供程序，则需要一个专用的代理后端，例如在
             part6: 上运行的Serverless Function，或者一些绕过 CORS 的服务，以绕过 CORS 限制。
+      anthropic-compatible:
+        description: Anthropic 兼容 API
+        title: Anthropic 兼容 API
       cloudflare-workers-ai:
         description: Cloudflare.com
         fields:

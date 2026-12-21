@@ -2428,6 +2428,9 @@ pages:
               If you do need to use this provider, you will need a dedicated
               proxy backend like a Serverless Function running on
             part6: or some CORS bypassing services to bypass the CORS restrictions.
+      anthropic-compatible:
+        description: Anthropic Compatible
+        title: Anthropic Compatible
       cloudflare-workers-ai:
         description: cloudflare.com
         fields:
