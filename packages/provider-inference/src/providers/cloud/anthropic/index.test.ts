@@ -71,6 +71,20 @@ describe('providerAnthropic prompt caching', () => {
     expect(breakpointsOf(body)).toEqual(['You are Iru.', 'Checking'])
   })
 
+  it('leaves the parts of the input unchanged, because the next step of the turn sends them again', async () => {
+    const input: Message[] = [
+      { role: 'system', content: [{ type: 'text', text: 'You are Iru.' }] },
+      { role: 'user', content: 'Hello' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Hi there' }] },
+      { role: 'user', content: 'How are you?' },
+    ]
+    const before = structuredClone(input)
+
+    await requestBodyOf(input)
+
+    expect(input).toEqual(before)
+  })
+
   it('puts no history breakpoint inside the first turn', async () => {
     const body = await requestBodyOf([
       { role: 'system', content: 'You are Iru.' },

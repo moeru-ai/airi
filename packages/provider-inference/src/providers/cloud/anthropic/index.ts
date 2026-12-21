@@ -112,32 +112,20 @@ function isText(part: { type: string }): part is TextPart {
   return part.type === 'text'
 }
 
-/** The content with a breakpoint on its last text part, or undefined without a text part. Only text parts take one. */
-function withBreakpoint<T extends { type: string }>(content: readonly T[] | string): Array<T | TextPart> | undefined {
-  const parts: ReadonlyArray<T | TextPart> = typeof content === 'string' ? [{ text: content, type: 'text' }] : content
-  const last = parts.findLastIndex(isText)
-  if (last < 0)
+/**
+ * A copy of the message with a breakpoint on its last text part, or undefined without a text part. Only text parts take
+ * one. The context of core-agent gives the same parts to each step of a turn, so the breakpoint goes on a copy.
+ */
+function withBreakpoint(message: Message): Message | undefined {
+  if (typeof message.content !== 'string' && !message.content.some(isText))
     return undefined
-  return parts.map((part, index) => index === last && isText(part)
-    ? { ...part, providerMetadata: { ...part.providerMetadata, messages: { ...part.providerMetadata?.messages, cacheControl: CACHE_CONTROL } } }
-    : part)
-}
-
-function messageWithBreakpoint(message: Message): Message | undefined {
-  switch (message.role) {
-    case 'assistant': {
-      const content = withBreakpoint(message.content)
-      return content && { ...message, content }
-    }
-    case 'system': {
-      const content = withBreakpoint(message.content)
-      return content && { ...message, content }
-    }
-    case 'user': {
-      const content = withBreakpoint(message.content)
-      return content && { ...message, content }
-    }
-  }
+  const marked = structuredClone(message)
+  if (typeof marked.content === 'string')
+    marked.content = [{ text: marked.content, type: 'text' }]
+  const part = marked.content.findLast(isText)
+  if (part)
+    part.providerMetadata = { ...part.providerMetadata, messages: { ...part.providerMetadata?.messages, cacheControl: CACHE_CONTROL } }
+  return marked
 }
 
 /**
@@ -154,12 +142,12 @@ function markCacheBreakpoints(input: Message[]): Message[] {
   const marked = [...input]
   const firstTurn = input.findIndex(message => message.role !== 'system')
   const systemEnd = (firstTurn < 0 ? input.length : firstTurn) - 1
-  const system = systemEnd >= 0 ? messageWithBreakpoint(input[systemEnd]) : undefined
+  const system = systemEnd >= 0 ? withBreakpoint(input[systemEnd]) : undefined
   if (system)
     marked[systemEnd] = system
   // A message without text, for example a reply that only calls tools, takes no breakpoint. An earlier message closes a shorter prefix.
   for (let index = turnStartOf(input) - 1; index > systemEnd; index--) {
-    const message = messageWithBreakpoint(input[index])
+    const message = withBreakpoint(input[index])
     if (message) {
       marked[index] = message
       break
