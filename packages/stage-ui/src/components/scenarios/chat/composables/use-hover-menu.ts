@@ -19,8 +19,10 @@ export interface UseHoverMenuOptions {
 /**
  * Opens a menu on a trigger that keeps its own click, such as a send or record button.
  *
- * The trigger and the menu content both report pointer enter and leave. The menu opens after a hover delay, or at once
- * through `openNow` for a right-click or a key. It closes shortly after the pointer leaves both.
+ * The trigger reports pointer moves and leaves, and the menu content reports pointer enters and leaves. The menu opens
+ * after a hover delay, or at once through `openNow` for a right-click or a key. It closes shortly after the pointer
+ * leaves both. A trigger that appears under a still pointer opens nothing until the pointer moves. For example, a press
+ * on the stop button leaves the send button under the pointer.
  *
  * Use when:
  * - A composer button acts on click and offers its settings on hover
@@ -36,7 +38,8 @@ export function useHoverMenu(options: UseHoverMenuOptions = {}) {
 
   function enter() {
     closing.stop()
-    if (!open.value)
+    // Each move over the trigger calls this, and the delay counts from the first one.
+    if (!open.value && !opening.isPending.value)
       opening.start()
   }
 
@@ -60,7 +63,7 @@ export function useHoverMenu(options: UseHoverMenuOptions = {}) {
 
   return {
     open,
-    /** Bind to pointerenter of the trigger and of the menu content. */
+    /** Bind to pointermove of the trigger and to pointerenter of the menu content. */
     enter,
     /** Bind to pointerleave of the trigger and of the menu content. */
     leave,

@@ -21,6 +21,7 @@ spotlight:
     unknown: Unknown error
     prefix: 'Something went wrong: {message}'
     shortcutRegistrationFailed: 'Something went wrong: failed to register Spotlight shortcut.'
+  placeholder: Ask AIRI…
 pages:
   connection:
     apply-error:
@@ -83,6 +84,7 @@ devtools:
   pages:
     context-flow:
       title: Context Flow
+      description: Inspect incoming context updates and outgoing chat stream events
     presence-bubble:
       title: Presence Bubble
       description: Drive the bubble above the character and watch it in the main window
@@ -593,6 +595,31 @@ devtools:
         description: Save trace records as JSON Lines in the app data folder so coding agents can analyze them. Files older than seven days are removed.
     widgets-calling:
       title: Widget Calling
+      description: Spawn overlay widgets and test component props
+    displays:
+      title: Displays
+      description: Visualize connected displays and cursor position
+    relative-mouse:
+      title: Relative Mouse
+      description: Get mouse position relative to the window
+    beat-sync:
+      title: Beat Sync Visualizer
+      description: Plot V-motion targets, trajectory, and scalar Y/Z over time
+    plugin-host:
+      title: Plugin Host Debug
+      description: Inspect discovered/enabled/loaded plugins and control load/unload lifecycle
+    updater:
+      title: Updater
+      description: Inspect updater state, explicit feed overrides, and install actions
+    screen-capture:
+      title: Screen Capture
+      description: Capture a screen or a window as video, audio, or both
+    vision-capture:
+      title: Vision Capture
+      description: Capture a screen frame and inspect the output payload
+    global-shortcut:
+      title: Global Shortcut
+      description: Register/unregister global shortcuts and watch trigger events fire
 
 screen-capture:
   permissions-prompt:

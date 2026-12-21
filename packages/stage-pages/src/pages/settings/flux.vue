@@ -211,7 +211,7 @@ async function handleBuy(stripePriceId: string) {
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-6 min-h-full p-4']">
+  <div :class="['flex flex-col gap-6 min-h-full']">
     <!-- Message banner -->
     <Alert
       v-if="message"

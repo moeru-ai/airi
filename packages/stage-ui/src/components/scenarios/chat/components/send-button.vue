@@ -27,7 +27,7 @@ const sendModes: ChatSendMode[] = ['enter', 'ctrl-enter', 'double-enter']
 </script>
 
 <template>
-  <div :class="['relative shrink-0']" @pointerenter="menu.enter()" @pointerleave="menu.leave()">
+  <div :class="['relative shrink-0']" @pointermove="menu.enter()" @pointerleave="menu.leave()">
     <BasicButton
       size="unset"
       type="button"

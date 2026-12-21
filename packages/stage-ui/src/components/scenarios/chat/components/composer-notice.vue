@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BasicButton, IconButton } from '@proj-airi/ui'
+import { BasicButton, IconButton, TransitionVertical } from '@proj-airi/ui'
 import { RouterLink } from 'vue-router'
 
 export type ChatComposerNoticeTone = 'primary' | 'neutral' | 'warning'
@@ -65,14 +65,14 @@ const toneDismissHoverClasses: Record<ChatComposerNoticeTone, string> = {
 </script>
 
 <template>
-  <Transition name="fade">
+  <TransitionVertical>
     <div
       v-if="props.visible"
       role="status"
       aria-live="polite"
       :data-testid="props.noticeTestId"
       :class="[
-        'flex items-center justify-between gap-2 rounded-full px-3 py-1.5 text-xs shadow-sm backdrop-blur-md',
+        'mb-1 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 text-xs shadow-sm backdrop-blur-md',
         ...toneSurfaceClasses[props.tone],
       ]"
     >
@@ -160,5 +160,5 @@ const toneDismissHoverClasses: Record<ChatComposerNoticeTone, string> = {
         </IconButton>
       </span>
     </div>
-  </Transition>
+  </TransitionVertical>
 </template>

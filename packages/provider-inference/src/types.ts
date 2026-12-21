@@ -364,6 +364,13 @@ export interface ProviderDefinition<TConfig = Record<string, unknown>, TId exten
    * @default false
    */
   validationRequiredWhen?: (config: TConfig) => MaybePromise<boolean>
+  /**
+   * An endpoint of this provider can serve no model list. It then answers 404 to the list request, or lists nothing, and
+   * the settings ask for a model name.
+   *
+   * @default false
+   */
+  modelListOptional?: boolean
   validators?: {
     validateConfig?: Array<(contextOptions: ProviderContext) => MaybePromise<ProviderConfigValidator<TConfig>>>
     validateProvider?: Array<(contextOptions: ProviderContext) => MaybePromise<ProviderRuntimeValidator<TConfig>>>

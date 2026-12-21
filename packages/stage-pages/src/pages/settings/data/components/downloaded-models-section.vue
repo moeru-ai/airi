@@ -87,8 +87,8 @@ onMounted(refresh)
 <template>
   <div :class="['border-2 border-neutral-200/50 rounded-xl bg-white/70 p-4 shadow-sm', 'dark:border-neutral-800/60 dark:bg-neutral-900/60']">
     <div :class="['flex flex-col gap-3']">
-      <div :class="['flex flex-wrap items-start justify-between gap-3']">
-        <div :class="['flex flex-col gap-1']">
+      <div :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+        <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
           <div :class="['text-lg font-medium']">
             {{ t('settings.pages.data.sections.model-downloads.title') }}
           </div>
@@ -96,7 +96,7 @@ onMounted(refresh)
             {{ t('settings.pages.data.sections.model-downloads.description') }}
           </p>
         </div>
-        <div :class="['flex flex-wrap items-center gap-2']">
+        <div :class="['ml-auto flex flex-wrap items-center gap-2']">
           <DataTransferActions
             accept="application/zip,.zip"
             :data-area="t('settings.pages.data.sections.model-downloads.title')"

@@ -14,6 +14,7 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { retryWrittenCalls } from './text-call-retry'
 
 const anthropicConfigSchema = z.object({
   api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
@@ -172,9 +173,15 @@ function fitRequest(model: string, options: LanguageModelOptions): LanguageModel
   }
 }
 
+/** Sends a request. One that offers tools also catches a call that Claude writes as text. */
+function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<LanguageModel>) {
+  const tools = options.toolChoice === 'none' ? [] : options.tools?.flatMap(tool => 'name' in tool ? [tool.name] : []) ?? []
+  return tools.length ? retryWrittenCalls(async () => send(), tools) : send()
+}
+
 /**
- * Builds a provider that fits each Messages request to the Claude catalog. A model that the catalog does not list goes
- * to the base URL of the config with the shared output limit, so a proxy can serve its own model ids.
+ * Builds a provider that fits each Messages request to the Claude catalog. A proxy can serve model IDs of its own. A
+ * model that the catalog does not list goes to the base URL of the config, with the shared output limit.
  */
 export function createAnthropic(config: Partial<AnthropicConfig>) {
   const provider = createCatalogProvider(catalog, {
@@ -189,12 +196,11 @@ export function createAnthropic(config: Partial<AnthropicConfig>) {
     const request = provider.generation(model)
     // The Chat Completions endpoint ignores the effort and returns no thinking, so a request there names neither.
     if (request.protocol !== 'messages')
-      return request
+      return { ...request, model: modelOptions => sendWithTools(modelOptions, async () => request.model(modelOptions)) }
     const choice = options && resolveReasoning(anthropicReasoning.of(model, config), options.reasoning)
     const level = choice !== undefined && choice !== 'disabled' && choice !== 'enabled' ? choice : undefined
     const thinking = thinkingOf(model, choice)
-    const fitted: LanguageModel = async (modelOptions) => {
-      const fittedOptions = fitRequest(model, modelOptions)
+    const send = async (fittedOptions: LanguageModelOptions) => {
       try {
         return await request.model(fittedOptions)
       }
@@ -206,6 +212,7 @@ export function createAnthropic(config: Partial<AnthropicConfig>) {
         return await request.model(retry)
       }
     }
+    const fitted: LanguageModel = modelOptions => sendWithTools(modelOptions, () => send(fitRequest(model, modelOptions)))
     return {
       ...request,
       config: {
@@ -254,33 +261,33 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   createProvider: createAnthropic,
 
   extraMethods: {
-    listModels: async () => ([
+    listModels: async (_config, _provider, contextOptions) => ([
       {
         id: 'claude-haiku-5-5',
         name: 'Claude Haiku 5.5',
         provider: 'anthropic',
-        description: 'Fastest and lowest-cost Claude model',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.haiku.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-sonnet-5-5',
         name: 'Claude Sonnet 5.5',
         provider: 'anthropic',
-        description: 'Balance of speed and capability for everyday chat and agents',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-opus-5-5',
         name: 'Claude Opus 5.5',
         provider: 'anthropic',
-        description: 'Strong model for complex reasoning, coding, and agents',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.opus.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-fable-5-2',
         name: 'Claude Fable 5.2',
         provider: 'anthropic',
-        description: 'Most capable widely released Claude model, at a higher price',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.fable.description'),
         contextLength: 1_000_000,
       },
     ] satisfies ModelInfo[]),

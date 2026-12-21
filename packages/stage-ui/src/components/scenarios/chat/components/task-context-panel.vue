@@ -104,7 +104,7 @@ async function turnOff() {
   <details
     v-if="props.state.available"
     :class="[
-      'mb-2 max-h-[45dvh] overflow-y-auto rounded-2xl p-2 text-xs',
+      'mb-3 max-h-[45dvh] overflow-y-auto rounded-2xl p-2 text-xs',
       'bg-neutral-50 text-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
     ]"
     data-testid="task-context-panel"

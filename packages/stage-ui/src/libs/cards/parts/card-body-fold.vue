@@ -24,6 +24,8 @@ const props = defineProps<{
   foldedHeight?: number
   /** The most height in pixels that a body shown in full takes, in place of ten lines. A longer body scrolls inside it. */
   shownHeight?: number
+  /** Starts with the body shown in full, for text that the owner reads before a decision. */
+  startsOpen?: boolean
 }>()
 
 const { t } = useI18n()
@@ -38,7 +40,7 @@ const body = useTemplateRef<HTMLElement>('body')
 const content = useTemplateRef<HTMLElement>('content')
 /** The full height, the line height, and the folded and shown heights of a body that folds, in pixels. */
 const fold = ref<{ full: number, line: number, folded: number, shown: number }>()
-const open = ref(false)
+const open = ref(props.startsOpen)
 /** Whether a body shown in full has text above or below its scrolled view. */
 const cut = ref<{ top: boolean, bottom: boolean }>()
 

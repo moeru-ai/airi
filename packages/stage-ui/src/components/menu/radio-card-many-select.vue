@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { Alert } from '@proj-airi/ui'
-import { computed, ref } from 'vue'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import RadioCardDetail from './radio-card-detail.vue'
+
+import { scrollRowTo } from '../../utils/scroll-row-to'
 
 interface Item {
   id: string
@@ -144,6 +147,26 @@ const layout = computed(() => {
   }
 })
 
+/**
+ * The collapsed list is one row that scrolls sideways, so the selected item can sit outside it. The row scrolls to the
+ * selected item when it renders and when it collapses, before the frame paints, and slides to a later selection.
+ */
+const grid = useTemplateRef<HTMLElement>('grid')
+const reducedMotion = usePreferredReducedMotion()
+let placed = false
+watch([modelValue, isListExpanded, grid], () => {
+  const row = grid.value
+  if (!row || isListExpanded.value) {
+    placed = false
+    return
+  }
+  const selected = [...row.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(input => input.value === modelValue.value)?.closest('label')
+  if (!selected)
+    return
+  scrollRowTo(row, selected, placed && reducedMotion.value !== 'reduce' ? 'smooth' : 'instant')
+  placed = true
+}, { flush: 'post' })
+
 function updateCustomValue(value: string) {
   customValue.value = value
   emit('update:customValue', value)
@@ -200,6 +223,7 @@ function updateCustomValue(value: string) {
         <!-- Scroll container wraps the grid to avoid display:grid + flex-1 overflow rendering bugs -->
         <div :class="layout.scrollContainer">
           <div
+            ref="grid"
             :class="layout.grid"
             class="transition-all duration-200 ease-in-out"
             :style="{ '--cols': props.columns }"

@@ -278,7 +278,6 @@ export const providerAppleSpeechTranscription = defineProvider<AppleSpeechConfig
       id: 'apple-speech',
       name: 'Apple Speech',
       provider: APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID,
-      description: 'On-device Apple Speech transcription',
     }],
   },
 })

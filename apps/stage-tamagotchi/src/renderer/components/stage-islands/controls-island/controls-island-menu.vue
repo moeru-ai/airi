@@ -56,7 +56,8 @@ const quitApp = useElectronEventaInvoke(electronAppQuit)
 const requestNotice = useElectronEventaInvoke(noticeWindowEventa.openWindow)
 
 // Account: one row at the top, as an app menu shows who is signed in. The main window owns sign-in.
-const { isAuthenticated, user } = storeToRefs(useAuthStore())
+const authStore = useAuthStore()
+const { isAuthenticated, user } = storeToRefs(authStore)
 // The Flux line follows the shared rule: the Capacitor percent for a subscriber, otherwise the Flux balance.
 const { subscribed, low, valueLabel: fluxValue, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 
@@ -181,7 +182,11 @@ function quit() {
 
 // The menu window mounts the menu with its first request, so the menu can mount already open.
 watch(open, (opened) => {
-  if (!opened) {
+  if (opened) {
+    // A reply uses Flux, and this window gets no event for it. Each open reads the balance again.
+    void authStore.updateCredits()
+  }
+  else {
     notificationsOpen.value = false
     checkInOpen.value = false
   }

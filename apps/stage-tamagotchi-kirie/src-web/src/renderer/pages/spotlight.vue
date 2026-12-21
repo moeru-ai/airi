@@ -14,7 +14,6 @@ import { artistryToolReferences } from '../stores/tools'
 
 const messageInput = shallowRef('')
 const isComposing = shallowRef(false)
-const sending = shallowRef(false)
 const inputRef = useTemplateRef<HTMLInputElement>('inputRef')
 
 const chatStore = useChatStore()
@@ -25,19 +24,17 @@ const { t } = useI18n()
 
 function focusMessageInput() {
   window.focus()
-  inputRef.value?.focus()
+  inputRef.value?.select()
 }
 
+// The window hides when it loses focus. A text that was not sent stays, selected, so typing replaces it.
 watch(useWindowFocus(), (focused) => {
-  if (!focused) {
-    messageInput.value = ''
-    return
-  }
-  requestAnimationFrame(focusMessageInput)
+  if (focused)
+    requestAnimationFrame(focusMessageInput)
 }, { immediate: true })
 
 async function handleSend() {
-  if (isComposing.value || sending.value)
+  if (isComposing.value)
     return
 
   const text = messageInput.value.trim()
@@ -45,7 +42,6 @@ async function handleSend() {
     return
 
   messageInput.value = ''
-  sending.value = true
   trackSpotlightUsed()
 
   try {
@@ -68,9 +64,6 @@ async function handleSend() {
     await showResultNotification(t('tamagotchi.settings.spotlight.errors.prefix', {
       message: errorMessageFrom(error) ?? t('tamagotchi.settings.spotlight.errors.unknown'),
     }))
-  }
-  finally {
-    sending.value = false
   }
 }
 
@@ -110,10 +103,9 @@ function handleKeydown(event: KeyboardEvent) {
       <input
         ref="inputRef"
         v-model="messageInput"
-        :disabled="sending"
         autofocus
         type="text"
-        placeholder="Ask AIRI…"
+        :placeholder="t('tamagotchi.settings.spotlight.placeholder')"
         :class="[
           'relative z-1',
           'w-full bg-transparent',

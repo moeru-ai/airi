@@ -34,7 +34,7 @@ const voice = computed({
 })
 
 // Playground state
-const testText = ref(props.defaultText || 'Hello! This is a test of the voice synthesis.')
+const testText = ref(props.defaultText || t('settings.pages.modules.speech.sections.section.playground.default-text'))
 const isGenerating = ref(false)
 const audioUrl = ref('')
 const errorMessage = ref('')
@@ -127,8 +127,8 @@ defineExpose({
     <div flex="~ col gap-4">
       <FieldInput
         v-model="voice"
-        label="Voice"
-        description="Enter the voice ID for your OpenAI-compatible API"
+        :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
+        :description="t('settings.pages.modules.speech.sections.section.playground.voice-id-description')"
         placeholder="alloy"
       />
       <FieldCheckbox

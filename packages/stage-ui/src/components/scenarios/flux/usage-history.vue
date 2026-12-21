@@ -54,6 +54,24 @@ function fetchAuditHistory() {
     void execute()
 }
 
+/**
+ * What a record is for, in the language of the owner. The API writes a code or an English line into `description` and
+ * names the origin in `metadata.source`. A record of another origin, for example a compensation that a person wrote,
+ * shows its line as it is.
+ */
+function detailOf(record: AuditRecord): string {
+  const metadata = record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata) ? record.metadata : undefined
+  switch (metadata?.source) {
+    case 'usage.settlement': return t('settings.pages.flux.audit.details.usage')
+    case 'capacitor.refill': return t('settings.pages.flux.audit.details.capacitor-refill')
+    case 'capacitor.quota_cap': return t('settings.pages.flux.audit.details.capacitor-cap')
+    case 'daily_checkin':
+      if (typeof metadata.day === 'string')
+        return t('settings.pages.flux.audit.details.daily-check-in', { date: intlFormat(parseISO(metadata.day), { dateStyle: 'medium' }, { locale: locale.value }) })
+  }
+  return record.type === 'initial' ? t('settings.pages.flux.audit.details.initial') : record.description
+}
+
 function describeMetadata(record: AuditRecord): string {
   const metadata = record.metadata
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata))
@@ -126,7 +144,7 @@ onMounted(fetchAuditHistory)
               </span>
             </td>
             <td :class="['px-4 py-3']">
-              <span>{{ record.description }}</span>
+              <span>{{ detailOf(record) }}</span>
               <span v-if="describeMetadata(record)" :class="['ml-1 text-xs text-neutral-400']">
                 ({{ describeMetadata(record) }})
               </span>
@@ -159,7 +177,7 @@ onMounted(fetchAuditHistory)
           </span>
         </div>
         <div :class="['text-sm text-neutral-600 dark:text-neutral-300 truncate']">
-          {{ record.description }}
+          {{ detailOf(record) }}
           <span v-if="describeMetadata(record)" :class="['ml-1 text-xs text-neutral-400']">
             ({{ describeMetadata(record) }})
           </span>

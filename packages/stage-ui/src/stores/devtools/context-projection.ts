@@ -21,8 +21,11 @@ export interface ContextProjectionSection {
   imageBytes: number
   /** `textBytes + imageBytes` for this slice. */
   totalBytes: number
-  /** Expandable text. Inline image payloads are replaced so the preview stays text. */
-  preview: string
+  /**
+   * Expandable text. Inline image payloads are replaced so the preview stays text. Absent in a stored composition,
+   * which keeps no text of the chat.
+   */
+  preview?: string
 }
 
 /**

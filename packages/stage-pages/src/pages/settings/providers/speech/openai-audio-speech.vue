@@ -127,11 +127,11 @@ watch(model, async () => {
       <!-- Model selection -->
       <FieldCombobox
         v-model="model"
-        label="Model"
-        description="Select the TTS model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
         :options="providerModels.map(m => ({ value: m.id, label: m.name }))"
         :disabled="isLoadingModels || providerModels.length === 0"
-        placeholder="Select a model..."
+        :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
       />
       <!-- Speed control - common to most providers -->
       <FieldRange
@@ -148,7 +148,6 @@ watch(model, async () => {
         :available-voices="availableVoices"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        default-text="Hello! This is a test of the OpenAI Speech."
       />
     </template>
   </SpeechProviderSettings>

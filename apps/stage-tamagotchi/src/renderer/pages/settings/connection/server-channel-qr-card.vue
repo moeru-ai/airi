@@ -104,11 +104,11 @@ watch(appliedConfig, () => {
         ]"
         @click="handleToggleExpanded(!slotProps.visible, slotProps.setVisible)"
       >
-        <div :class="['min-w-0 flex flex-col gap-1']">
-          <div :class="['text-sm font-medium text-neutral-900 dark:text-neutral-100']">
+        <div :class="['min-w-0 flex flex-col']">
+          <div :class="['text-sm font-medium']">
             {{ t('settings.pages.connection.qr.title') }}
           </div>
-          <p :class="['m-0 text-xs leading-5 text-neutral-500 dark:text-neutral-400']">
+          <p :class="['m-0 text-xs text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.connection.qr.description') }}
           </p>
         </div>

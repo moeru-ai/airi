@@ -21,6 +21,9 @@ const configSchema = z.object({
 
 type Config = z.input<typeof configSchema>
 
+/** A proxy can serve only `/v1/messages`. */
+const modelListOptional = true
+
 /** The window of the app is a browser, and the Anthropic API serves a browser only with this header. */
 const BROWSER_ACCESS_HEADERS = Object.freeze({ 'anthropic-dangerous-direct-browser-access': 'true' })
 
@@ -72,6 +75,7 @@ export const providerAnthropicCompatible = defineProvider<Config, 'anthropic-com
     }
   },
 
+  modelListOptional,
   // A keyless endpoint, for example a local proxy, needs only a base URL.
   validationRequiredWhen(config) {
     return !!config.baseUrl?.trim()
@@ -81,6 +85,7 @@ export const providerAnthropicCompatible = defineProvider<Config, 'anthropic-com
       checks: [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ModelList, ProviderValidationCheck.ChatCompletions],
       additionalHeaders: BROWSER_ACCESS_HEADERS,
       skipApiKeyCheck: true,
+      modelListOptional,
     }),
   },
 })

@@ -125,7 +125,7 @@ describe('useChatHistoryScroll', () => {
     await flushReactivity()
     scrollToTail.mockClear()
 
-    currentContainer.firstElementChild?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+    currentContainer.firstElementChild?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
     replaceMessageItems(currentContainer, 3)
     messages.value = [...messages.value, { id: 'assistant-2' }]
     await flushReactivity()

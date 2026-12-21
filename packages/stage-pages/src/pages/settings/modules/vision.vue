@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RadioCardManySelect, RadioCardSimple } from '@proj-airi/stage-ui/components'
+import { RadioCardManySelect, RadioCardSimple, ScrollRow } from '@proj-airi/stage-ui/components'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useVisionActivityStore, useVisionProcessingStore, useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
@@ -130,8 +130,8 @@ function formatRelativeTime(timestamp: number | null) {
           </div>
         </div>
         <div :class="['max-w-full']">
-          <fieldset
-            :class="['flex', 'min-w-0', 'flex-row', 'gap-4', 'overflow-x-auto', 'scroll-smooth']"
+          <ScrollRow
+            as="fieldset"
             role="radiogroup"
           >
             <RadioCardSimple
@@ -221,7 +221,7 @@ function formatRelativeTime(timestamp: number | null) {
                 :style="{ 'background-size': '10px 10px', 'mask-image': 'linear-gradient(165deg, white 30%, transparent 50%)' }"
               />
             </RouterLink>
-          </fieldset>
+          </ScrollRow>
           <div v-if="moduleVisionProvidersMetadata.length === 0">
             <RouterLink
               to="/settings/providers#vision"
@@ -257,7 +257,7 @@ function formatRelativeTime(timestamp: number | null) {
     <SettingsCard v-if="selectedProvider && supportsModelListing">
       <div :class="['flex', 'flex-col', 'gap-4']">
         <div>
-          <h2 :class="['text-lg', 'md:text-2xl']">
+          <h2 :class="['text-lg', 'text-neutral-500', 'md:text-2xl', 'dark:text-neutral-400']">
             {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
           </h2>
           <div :class="['text-neutral-400', 'dark:text-neutral-400']">

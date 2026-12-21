@@ -19,7 +19,7 @@ const computedDescription = computed(() => {
   if (props.description)
     return props.description
   if (props.providerName)
-    return `API Key for ${props.providerName}`
+    return t('settings.pages.providers.common.fields.field.api-key.description-for', { provider: props.providerName })
   return t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.description')
 })
 </script>
