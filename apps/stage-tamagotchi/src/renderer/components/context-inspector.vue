@@ -46,7 +46,7 @@ const projection = computed(() => {
  */
 const storedRequest = computed(() => {
   for (const message of messages.value.toReversed()) {
-    const round = message.role === 'assistant' ? message.generationTranscript?.rounds.at(-1) : undefined
+    const round = message.role === 'assistant' ? message.generationTranscript?.rounds.findLast(({ modelCall }) => modelCall?.usage) : undefined
     if (!round?.modelCall?.usage)
       continue
     // A reply without the field names its provider only in the scope of its continuation.

@@ -1,33 +1,42 @@
 import type { TextEvent } from '@xsai/text'
 
 /**
- * Whether a text block starts with a call of one of the tools of the request. The result is undefined while the text is
- * too short to tell.
- *
- * Claude sometimes writes a tool call into its text instead of a tool use block. Such a call never runs, and the chat
- * keeps an empty reply from it. Text that only looks alike, for example another tag or an unknown tool, is an answer.
- * https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#tool-calls-or-xml-tags-appear-in-the-text-output
+ * Whether the start of a text block fits a call of one of the tools of the request.
  *
  * @example
- * isWrittenCall('<invoke name="search">', ['search']) // => true
- * isWrittenCall('<invoker>', ['search']) // => false
- * isWrittenCall('<inv', ['search']) // => undefined
+ * startsLikeCall('<inv', ['search']) // => true
+ * startsLikeCall('<invoke name="search">', ['search']) // => true
+ * startsLikeCall('<invoker>', ['search']) // => false
  */
-function isWrittenCall(text: string, tools: readonly string[]): boolean | undefined {
+function startsLikeCall(text: string, tools: readonly string[]) {
   const start = text.trimStart().replace(/^<function_calls>\s*/, '')
   const name = /^<invoke\s+name="([^"]*)"/.exec(start)?.[1]
   if (name !== undefined)
     return tools.includes(name)
-  const canBecomeCall = ['<function_calls>', '<invoke '].some(tag => tag.startsWith(start))
+  return ['<function_calls>', '<invoke '].some(tag => tag.startsWith(start))
     || /^<invoke\s+[a-z]*(?:="?[^\s">]*)?$/.test(start)
-  return canBecomeCall ? undefined : false
+}
+
+/**
+ * Whether a finished text block, which started like a call, is a call from its first tag to its last.
+ *
+ * Claude sometimes writes a tool call into its text instead of a tool use block. Such a call never runs, and the chat
+ * keeps an empty reply from it. A call without its end, or with other text after it, can be an answer about XML.
+ * https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#tool-calls-or-xml-tags-appear-in-the-text-output
+ *
+ * @example
+ * isWrittenCall('<invoke name="search"></invoke>') // => true
+ * isWrittenCall('<invoke name="search"') // => false
+ */
+function isWrittenCall(text: string) {
+  return text.trim().replace(/\s*<\/function_calls>$/, '').endsWith('</invoke>')
 }
 
 /**
  * Keeps tool calls that Claude writes into its text out of the chat.
  *
- * Each text block waits until its start tells whether it is a written call, and then streams. A block of plain text
- * passes at its first characters.
+ * A text block that starts like a call waits for its end, which tells whether it is one. A block of plain text passes at
+ * its first characters.
  *
  * A written call in a reply that showed nothing yet sends the request again, at most `retries` times. Such a retry
  * repeats nothing in the chat. A written call after shown content, or after the last retry, fails the reply. The chat
@@ -75,10 +84,10 @@ export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextE
         let verdict: boolean | undefined
         if (value.type === 'text.delta' && value.index === judged.index) {
           judged.text += value.delta
-          verdict = isWrittenCall(judged.text, tools)
+          verdict = startsLikeCall(judged.text, tools) ? undefined : false
         }
         else if (value.type === 'content.end' && value.index === judged.index) {
-          verdict = isWrittenCall(judged.text, tools) ?? false
+          verdict = isWrittenCall(judged.text)
         }
         if (verdict === false) {
           judged = undefined

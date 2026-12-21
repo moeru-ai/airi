@@ -72,6 +72,8 @@ export const providerAnthropicCompatible = defineProvider<Config, 'anthropic-com
     }
   },
 
+  // A proxy can serve only `/v1/messages`.
+  modelListOptional: true,
   // A keyless endpoint, for example a local proxy, needs only a base URL.
   validationRequiredWhen(config) {
     return !!config.baseUrl?.trim()
@@ -81,7 +83,6 @@ export const providerAnthropicCompatible = defineProvider<Config, 'anthropic-com
       checks: [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ModelList, ProviderValidationCheck.ChatCompletions],
       additionalHeaders: BROWSER_ACCESS_HEADERS,
       skipApiKeyCheck: true,
-      // A proxy can serve only `/v1/messages`.
       modelListOptional: true,
     }),
   },
