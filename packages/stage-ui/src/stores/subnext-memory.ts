@@ -69,6 +69,7 @@ export const useSubnextMemoryStore = defineStore('subnext-memory', () => {
   }
 
   function checkConnection() {
+    disconnect()
     return request(connection => connection.ready())
   }
 
@@ -81,12 +82,24 @@ export const useSubnextMemoryStore = defineStore('subnext-memory', () => {
     }))))
   }
 
-  async function recall(query: string, persona: string) {
-    return JSON.stringify(await request(connection => connection.recall({ persona, query, budgetTokens: 2048, budgetBytes: 8192 })))
+  function recall(query: string, persona: string, budget: { budgetTokens: number, budgetBytes: number }) {
+    const normalizedPersona = persona.trim() || null
+    return request(connection => connection.recall({
+      persona: normalizedPersona,
+      query,
+      budgetTokens: budget.budgetTokens,
+      budgetBytes: budget.budgetBytes,
+    }))
   }
 
   function explain(nodeId: string, persona: string, scope: 'own' | 'general') {
-    return request(connection => connection.explain({ nodeId, persona, scope }))
+    const normalizedPersona = persona.trim() || null
+    if (scope === 'own') {
+      if (!normalizedPersona)
+        return Promise.reject(new Error('Own-scope explanations require a character persona.'))
+      return request(connection => connection.explain({ nodeId, persona: normalizedPersona, scope }))
+    }
+    return request(connection => connection.explain({ nodeId, persona: normalizedPersona, scope }))
   }
 
   function resetState() {

@@ -89,4 +89,23 @@ describe('full native Subnext integration', () => {
     cleanups.push(async () => rejected.dispose())
     await expect(rejected.recall(request)).rejects.toThrow('authentication failed')
   })
+
+  it('supports general-only recall and explain without a character persona', async () => {
+    const server = new SubnextServer({ executable, dataDirectory: await fixture(), token, port: 0, origins: ['https://example.com'] })
+    cleanups.push(() => server.close())
+    const port = await server.ready()
+    const client = new SubnextClient({ url: `ws://127.0.0.1:${port}`, token, profileId: 'profile' })
+    cleanups.push(async () => client.dispose())
+    await client.synchronize([source, { ...source, id: 'general', scope: null, text: 'The favorite drink is cocoa.' }])
+    const generalOnly = await client.recall({ ...request, persona: null })
+    expect(generalOnly.hits.length).toBeGreaterThan(0)
+    expect(generalOnly.hits.every(hit => hit.id === 'general' && hit.scope === 'general')).toBe(true)
+    const generalHit = generalOnly.hits[0]!
+    expect(await client.explain({ persona: null, scope: 'general', nodeId: generalHit.nodeId })).toContain('cocoa')
+    await expect(client.explain({ persona: null, scope: 'own', nodeId: generalHit.nodeId } as never)).rejects.toThrow()
+  })
+
+  it('rejects IPv6 loopback URLs that the IPv4-only server does not bind', () => {
+    expect(() => new SubnextClient({ url: 'ws://[::1]:4467', token, profileId: 'profile' })).toThrow('Use ws://127.0.0.1, ws://localhost, or a wss:// WebSocket URL.')
+  })
 })

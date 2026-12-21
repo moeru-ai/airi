@@ -122,12 +122,15 @@ export class SubnextRuntime {
 
   recall(profile: string, request: RecallRequest): Promise<RecallResult> {
     return this.serialize(async () => {
+      const scopes: Array<string | null> = request.persona ? [request.persona, null] : [null]
+      const budgetTokens = Math.floor(request.budgetTokens / scopes.length)
+      const budgetBytes = Math.floor((request.budgetBytes - 1024) / scopes.length)
       const hits: RecallResult['hits'] = []
-      for (const scope of [request.persona, null]) {
+      for (const scope of scopes) {
         const result = parse(array(evidenceSchema), await this.command(profile, scope, 'recall', {
           query: request.query,
-          budgetTokens: Math.floor(request.budgetTokens / 2),
-          budgetBytes: Math.floor((request.budgetBytes - 1024) / 2),
+          budgetTokens,
+          budgetBytes,
         }))
         hits.push(...result.map((hit: Evidence) => ({ ...hit, scope: scope === null ? 'general' as const : 'own' as const })))
       }
@@ -136,7 +139,9 @@ export class SubnextRuntime {
     })
   }
 
-  explain(profile: string, persona: string, scope: 'own' | 'general', nodeId: string): Promise<string> {
+  explain(profile: string, persona: string | null, scope: 'own' | 'general', nodeId: string): Promise<string> {
+    if (scope === 'own' && !persona)
+      return Promise.reject(new Error('Own-scope explanations require a character persona.'))
     return this.serialize(async () => parse(string(), await this.command(profile, scope === 'own' ? persona : null, 'explain', { nodeId })))
   }
 

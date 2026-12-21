@@ -1,6 +1,5 @@
 import type { MemorySyncSnapshot } from '../database/repos/memory.repo'
 import type { DocumentSyncClient } from '../libs/document-sync'
-import type { MemoryCatalogFilter } from '../libs/memory-context'
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -17,7 +16,7 @@ import { CHARACTER_MEMORIES_FEED, createMirroredDocumentClient } from '../libs/a
 import { authedFetch } from '../libs/auth-fetch'
 import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
 import { ACCOUNT_SYNC_FLAG, MEMORY_SYNC_FLAG } from '../libs/feature-flags'
-import { memoryCatalogFor, memoryIndexFor, searchMemoryEntries } from '../libs/memory-context'
+import { memoryIndexFor, searchMemoryEntries } from '../libs/memory-context'
 import { deletedMemoryDocuments, memoryChangesOf, splitMemories } from '../libs/memory-sync'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
@@ -37,22 +36,9 @@ const SYNC_STATE_NAME = 'character-memories'
 const SYNC_LOCK_NAME = 'airi:memory-sync'
 
 /**
- * Long-term memory as a small index and one entry per fact, kept by the character itself.
- * IndexedDB keeps the entries. After each change, the other windows read them again.
- *
- * Use when:
- * - A run reads the index or an entry, writes or forgets a fact, or Settings lists the memories by card.
- *
- * Expects:
- * - Callers pass the character card of the run. It reads its own memories and the general ones.
- * - Only the owner makes a memory general or changes a general one, in Settings or on an approval card. A run writes
- *   and forgets only its own card's memories.
- *
- * Returns:
- * - Whether memory is on, entries, `ready` for the first read, the index for a card, and actions that change entries.
- *
- * A signed-in device syncs the entries to the account under the `characters` switch. Every window can start a run.
- * A Web Lock keeps one run at a time for all windows.
+ * IndexedDB keeps long-term memory entries, and other windows reload them after each write.
+ * Only the owner creates or edits general entries; character runs write and forget only their own card's entries.
+ * Signed-in devices sync entries under the `characters` switch, serialized across windows by a Web Lock.
  */
 export const useMemoryStore = defineStore('memory', () => {
   const enabled = useProfileSetting<boolean>('memory.enabled', true)
@@ -119,20 +105,10 @@ export const useMemoryStore = defineStore('memory', () => {
         return 'Native memory returns one bounded working set. Refine the query instead of requesting an offset page.'
       return navigator.locks.request('airi:subnext-memory', async () => {
         await subnext.synchronize(await memoryRepo.list())
-        return subnext.recall(query, personaId)
+        return JSON.stringify(await subnext.recall(query, personaId, { budgetTokens: 2048, budgetBytes: 8192 }))
       })
     }
     return searchMemoryEntries(entries.value, personaId, query, offset)
-  }
-
-  /** The complete local catalog remains browsable when native search supplies the working set. */
-  function catalog(personaId: string, filter: MemoryCatalogFilter) {
-    return memoryCatalogFor(entries.value, personaId, filter)
-  }
-
-  /** Returns the native graph's audit path. Historical values in an explanation are not current facts. */
-  function explain(nodeId: string, personaId: string, scope: 'own' | 'general') {
-    return subnext.explain(nodeId, personaId, scope)
   }
 
   /** Reads an entry that the persona can see by its id: one of its own, or a general one. */
@@ -334,8 +310,6 @@ export const useMemoryStore = defineStore('memory', () => {
     ready,
     indexFor,
     search,
-    catalog,
-    explain,
     nativeRecall: computed(() => subnext.active),
     synchronizeNative,
     read,

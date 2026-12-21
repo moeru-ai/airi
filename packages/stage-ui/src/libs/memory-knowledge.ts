@@ -19,7 +19,6 @@ export const knowledgeInputSchema = strictObject({
   evidence: text(1000),
 })
 
-/** A retrospective lesson records an observed failure and the evidence for its correction. */
 export const lessonInputSchema = strictObject({
   ...metadata,
   kind: literal('lesson'),
@@ -93,7 +92,6 @@ export function memorySearchText(entry: MemoryEntry) {
   return [knowledge.kind, knowledge.topic, ...knowledge.tags, ...content, knowledge.evidence].join('\n')
 }
 
-/** Returns a new array ordered by category, topic, importance, last change, and id. Sources stay untouched. */
 export function sortedMemoryEntries(entries: readonly MemoryEntry[]) {
   const priorities = { high: 2, normal: 1, low: 0 }
   return entries.map(entry => ({ entry, knowledge: memoryKnowledgeOf(entry) })).sort((a, b) => {

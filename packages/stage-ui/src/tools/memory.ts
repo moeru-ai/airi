@@ -59,7 +59,6 @@ const listParameters = strictObject({
   tags: pipe(array(pipe(string(), minLength(1), maxLength(40))), maxLength(6), description('All these tags must match. Empty tags match every entry.')),
   offset: offsetSchema,
 })
-/** Forgetting an entry takes only its id. */
 const forgetParameters = strictObject({ id: idSchema })
 /** The longest index line of an entry. */
 const DESCRIPTION_LIMIT = 150

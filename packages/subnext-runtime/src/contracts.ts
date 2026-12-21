@@ -1,7 +1,7 @@
 import type { InferOutput } from 'valibot'
 
 import { defineInvokeEventa } from '@moeru/eventa'
-import { array, finite, integer, literal, maxLength, maxValue, minLength, minValue, nullable, number, picklist, pipe, regex, strictObject, string } from 'valibot'
+import { array, finite, integer, literal, maxLength, maxValue, minLength, minValue, nullable, number, picklist, pipe, regex, strictObject, string, union } from 'valibot'
 
 const identifier = pipe(string(), minLength(1), maxLength(256))
 const scopeIdentifier = pipe(string(), minLength(1), maxLength(64), regex(/^[\w-]+$/iu))
@@ -18,13 +18,16 @@ export type MemorySource = InferOutput<typeof sourceSchema>
 export const synchronizeSchema = strictObject({ sources: pipe(array(sourceSchema), maxLength(10_000)) })
 export const authenticateSchema = strictObject({ token: pipe(string(), minLength(32), maxLength(512)), profileId: scopeIdentifier })
 export const recallSchema = strictObject({
-  persona: scopeIdentifier,
+  persona: nullable(scopeIdentifier),
   query: pipe(string(), minLength(1), maxLength(4000)),
   budgetTokens: pipe(count, minValue(128), maxValue(4096)),
   budgetBytes: pipe(count, minValue(2048), maxValue(65_536)),
 })
 export type RecallRequest = InferOutput<typeof recallSchema>
-export const explainSchema = strictObject({ persona: scopeIdentifier, scope: picklist(['own', 'general']), nodeId: identifier })
+export const explainSchema = union([
+  strictObject({ persona: scopeIdentifier, scope: literal('own'), nodeId: identifier }),
+  strictObject({ persona: nullable(scopeIdentifier), scope: literal('general'), nodeId: identifier }),
+])
 export type ExplainRequest = InferOutput<typeof explainSchema>
 
 const provenanceSchema = strictObject({

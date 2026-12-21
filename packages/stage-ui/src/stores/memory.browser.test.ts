@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { memoryRepo } from '../database/repos/memory.repo'
 import { storage } from '../database/storage'
+import { memoryCatalogFor } from '../libs/memory-context'
 import { encodeMemoryKnowledge, memoryKnowledgeOf } from '../libs/memory-knowledge'
 import { useMemoryStore } from './memory'
 
@@ -200,16 +201,16 @@ describe('memory store', () => {
     const filter = { kind: 'lesson' as const, topic: 'planning', tags: ['CALENDAR'], offset: 0 }
 
     expect(memoryKnowledgeOf(restarted.read(saved.id, 'airi')!)).toMatchObject({ ...lesson, origin })
-    expect(JSON.parse(restarted.catalog('airi', filter)).hits).toEqual([expect.objectContaining({ id: saved.id, kind: 'lesson', importance: 'high' })])
-    expect(JSON.parse(restarted.catalog('other', filter)).total).toBe(0)
+    expect(JSON.parse(memoryCatalogFor(restarted.entries, 'airi', filter)).hits).toEqual([expect.objectContaining({ id: saved.id, kind: 'lesson', importance: 'high' })])
+    expect(JSON.parse(memoryCatalogFor(restarted.entries, 'other', filter)).total).toBe(0)
     expect(JSON.parse(await restarted.search('time zone', 'airi', 0)).hits[0]).toMatchObject({ knowledge: { kind: 'lesson', correction: lesson.correction } })
 
     await memory.write({ id: saved.id, description: 'Confirm the named time zone', body: encodeMemoryKnowledge({ ...lesson, correction: 'Confirm the named time zone before conversion.' }, origin) }, 'airi')
     await vi.waitFor(() => expect(memoryKnowledgeOf(restarted.read(saved.id, 'airi')!)?.kind).toBe('lesson'))
     await vi.waitFor(() => expect(restarted.read(saved.id, 'airi')?.body).toContain('before conversion'))
-    expect(JSON.parse(restarted.catalog('airi', filter)).total).toBe(1)
+    expect(JSON.parse(memoryCatalogFor(restarted.entries, 'airi', filter)).total).toBe(1)
     await memory.forget(saved.id, 'airi')
-    await vi.waitFor(() => expect(JSON.parse(restarted.catalog('airi', filter)).total).toBe(0))
+    await vi.waitFor(() => expect(JSON.parse(memoryCatalogFor(restarted.entries, 'airi', filter)).total).toBe(0))
     expect(await memoryRepo.list()).toEqual([])
   })
 

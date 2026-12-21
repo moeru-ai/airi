@@ -4,7 +4,7 @@ import { defineInvoke } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/websocket/native'
 import { array, parse } from 'valibot'
 
-import { authenticate, explain, recall, recallResultSchema, statusSchema, synchronize } from './contracts'
+import { authenticate, explain, explainSchema, recall, recallResultSchema, statusSchema, synchronize } from './contracts'
 
 /**
  * One browser or Electron window's authenticated connection to a local Subnext host.
@@ -17,8 +17,8 @@ export class SubnextClient {
 
   constructor(options: { url: string, token: string, profileId: string }) {
     const url = new URL(options.url)
-    if (url.protocol !== 'wss:' && (url.protocol !== 'ws:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
-      throw new Error('Use a loopback WebSocket URL or a secure WebSocket URL.')
+    if (url.protocol !== 'wss:' && (url.protocol !== 'ws:' || !['localhost', '127.0.0.1'].includes(url.hostname)))
+      throw new Error('Use ws://127.0.0.1, ws://localhost, or a wss:// WebSocket URL.')
     if (url.username || url.password || url.search || url.hash)
       throw new Error('The memory service URL cannot contain credentials, a query, or a fragment.')
     this.socket = new WebSocket(url)
@@ -67,8 +67,9 @@ export class SubnextClient {
   }
 
   async explain(input: ExplainRequest) {
+    const validated = parse(explainSchema, input)
     await this.connected
-    return defineInvoke(this.context, explain)(input, { signal: AbortSignal.timeout(60_000) })
+    return defineInvoke(this.context, explain)(validated, { signal: AbortSignal.timeout(60_000) })
   }
 
   dispose() {
