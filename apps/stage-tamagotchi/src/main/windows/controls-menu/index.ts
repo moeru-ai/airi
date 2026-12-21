@@ -85,7 +85,7 @@ export function setupControlsMenuWindowManager(params: {
       icon,
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
       // As the main window, a panel shows above the fullscreen Space of another app, so the menu opens beside the
       // character there instead of moving the user to another Space.
