@@ -233,6 +233,7 @@ useChatHistoryScroll({
   items: renderedItems,
   messages: renderMessages,
   getKey: getChatHistoryItemKey,
+  isOwn: message => message.role === 'user' && !message.notice,
   scrollToTail,
   cancelScrollToTail,
   tailInset,
