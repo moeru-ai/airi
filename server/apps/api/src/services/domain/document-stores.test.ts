@@ -44,6 +44,28 @@ describe('document stores', () => {
     expect(changes.characterCards).toEqual([])
   })
 
+  it('keeps disabled memory out of socket payloads and feeds for devices without lifecycle support', async () => {
+    const stores = createDocumentStores(db, envelopeCrypto)
+    const feed = createSyncFeedService(db, createChatService(db), documentFeedSources(documentKinds(stores)))
+    const memory = stores['character-memory']
+    const events: SyncChangesEvent[] = []
+    memory.onSyncPush(push => events.push(push.event))
+    const value = { body: 'Monday', description: 'Deadline', updatedAt: 1 }
+    await memory.push('owner', 'card', [{ key: '/m', baseRevision: 0, value }])
+    const first = await feed.readChanges('owner', { since: 0, legacyMemoryClient: true })
+    expect(first.changes.characterMemories).toHaveLength(1)
+    expect(events[0]?.changes?.characterMemories).toHaveLength(1)
+
+    await memory.push('owner', 'card', [{ key: '/m', baseRevision: 1, value: { ...value, disabled: true } }])
+    await stores.setting.push('owner', 'preferences', [{ key: '/theme', baseRevision: 0, value: 'dark' }])
+    const older = await feed.readChanges('owner', { since: first.cursor, legacyMemoryClient: true })
+    const current = await feed.readChanges('owner', { since: first.cursor, legacyMemoryClient: false })
+    expect(events[1]?.changes).toBeUndefined()
+    expect(older.changes.characterMemories).toEqual([])
+    expect(older.changes.settings).toHaveLength(1)
+    expect(current.changes.characterMemories).toHaveLength(1)
+  })
+
   it('keeps the changes of two devices to two settings of one group', async () => {
     const { setting } = createDocumentStores(db, envelopeCrypto)
     await setting.push('owner', 'preferences', [{ key: '/general/language', baseRevision: 0, value: 'en' }])

@@ -2,6 +2,18 @@ import { boolean, foreignKey, integer, pgTable, primaryKey, text, timestamp } fr
 
 import { jsonValue } from '../libs/json-value'
 
+/** Erased keys follow the owner across card moves. An offline device can hold a key longer than a snapshot survives. */
+export const characterMemoryErasures = pgTable(
+  'character_memory_erasures',
+  {
+    ownerId: text('owner_id').notNull(),
+    key: text('key').notNull(),
+  },
+  table => [
+    primaryKey({ name: 'character_memory_erasures_pk', columns: [table.ownerId, table.key] }),
+  ],
+)
+
 /**
  * The long-term memories of a user, synchronized between devices.
  *

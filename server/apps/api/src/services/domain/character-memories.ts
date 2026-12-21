@@ -5,7 +5,7 @@ import { createBadRequestError } from '@proj-airi/backend-shared/http'
 
 import * as v from 'valibot'
 
-import { characterMemories, characterMemoryFields } from '../../schemas/character-memories'
+import { characterMemories, characterMemoryErasures, characterMemoryFields } from '../../schemas/character-memories'
 import { createFieldSyncStore } from './field-sync'
 
 /** The document of the memories that belong to no character card. Card ids are nanoids, which never contain `~`. */
@@ -13,6 +13,17 @@ export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
 
 /** `/<memory id>`. The client mints a UUID for each memory. */
 const MEMORY_KEY_PATTERN = /^\/[\w-]{1,64}$/
+
+const erasureRequest = v.strictObject({
+  ids: v.pipe(v.array(v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/))), v.minLength(1), v.maxLength(1000), v.check(ids => new Set(ids).size === ids.length)),
+})
+
+function parseErasedKeys(body: unknown) {
+  const result = v.safeParse(erasureRequest, body)
+  if (!result.success)
+    throw createBadRequestError('Invalid memory IDs', 'INVALID_REQUEST')
+  return result.output.ids.map(id => `/${id}`)
+}
 
 /** The longest text of one memory. Aligned with imported fact chunking in `stage-ui` `chat-migration.ts`. */
 const MAX_MEMORY_TEXT = 64 * 1024
@@ -23,7 +34,10 @@ const memorySchema = v.strictObject({
   /** The day when the owner said the fact. An import from another AI app sets it. */
   date: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
   updatedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  disabled: v.optional(v.boolean()),
 })
+
+const disabledMemory = v.object({ disabled: v.literal(true) })
 
 function assertMemoryFields(fields: PushedField[]) {
   const invalid = fields
@@ -52,6 +66,12 @@ const MEMORY_HISTORY_MAX_BYTES = 32 * 1024 * 1024
 export function createCharacterMemoryService(db: Database) {
   return createFieldSyncStore(db, { documents: characterMemories, fields: characterMemoryFields }, {
     validate: assertMemoryFields,
+    erasures: {
+      table: characterMemoryErasures,
+      parseKeys: parseErasedKeys,
+      idOf: key => key.slice(1),
+      requiresLifecycle: fields => fields.some(field => !('removed' in field) && v.is(disabledMemory, field.value)),
+    },
     sync: { category: 'character-memory' },
     limits: MEMORY_LIMITS,
     history: {

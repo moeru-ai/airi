@@ -316,6 +316,13 @@
       "when": 1797664388511,
       "tag": "0044_account_setting_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797839810961,
+      "tag": "0045_character_memory_erasures",
+      "breakpoints": true
     }
   ]
 }

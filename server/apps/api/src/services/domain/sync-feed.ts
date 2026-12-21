@@ -34,6 +34,8 @@ export interface ReadFeedOptions {
   limit?: number
   /** Leaves out the other kinds of data. */
   categories?: readonly SyncCategory[]
+  /** A client without memory lifecycle support cannot receive protected memory documents. */
+  legacyMemoryClient?: boolean
 }
 
 /** The keys of `SyncChangeSet` that a source fills. Chats and messages have their own reads. */
@@ -48,7 +50,7 @@ export interface FeedSource<K extends FeedSourceKey = FeedSourceKey> {
   category: Exclude<SyncCategory, 'chat' | 'message'>
   changeSetKey: K
   /** The items with these ids, deleted items too. It runs in the transaction of the feed read. */
-  readItems: (tx: Transaction, ownerId: string, ids: string[]) => Promise<FeedSourceItem<K>[]>
+  readItems: (tx: Transaction, ownerId: string, ids: string[], legacyMemoryClient?: boolean) => Promise<FeedSourceItem<K>[]>
   /** Gives each item without a change row one. A kind whose every write records a row leaves it out. */
   backfillChanges?: (tx: Transaction, ownerId: string) => Promise<void>
   /** Runs before the transaction of the feed read, for example to move older data of the account into the kind. */
@@ -60,7 +62,7 @@ export function documentFeedSources(kinds: readonly { category: DocumentSyncCate
   return kinds.map(({ category, store }) => ({
     category,
     changeSetKey: documentChangeSetKeys[category],
-    readItems: (tx, ownerId, ids) => store.readSyncDocuments(tx, ownerId, ids),
+    readItems: (tx, ownerId, ids, legacyMemoryClient) => store.readSyncDocuments(tx, ownerId, ids, legacyMemoryClient),
     backfillChanges: (tx, ownerId) => store.backfillChanges(tx, ownerId),
     prepare: ownerId => store.prepare(ownerId),
   }))
@@ -179,7 +181,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
             const ids = batch.filter(row => row.category === category).map(row => row.entityId)
             if (ids.length === 0)
               continue
-            const items: { id: string }[] = await source.readItems(tx, userId, ids)
+            const items: { id: string }[] = await source.readItems(tx, userId, ids, options.legacyMemoryClient)
             itemsByCategory.set(category, new Map(items.map(item => [item.id, item])))
           }
 
