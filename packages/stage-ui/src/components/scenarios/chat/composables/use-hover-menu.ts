@@ -21,8 +21,8 @@ export interface UseHoverMenuOptions {
  *
  * The trigger reports pointer moves and leaves, and the menu content reports pointer enters and leaves. The menu opens
  * after a hover delay, or at once through `openNow` for a right-click or a key. It closes shortly after the pointer
- * leaves both. A trigger that appears under a still pointer, for example a send button that replaces the stop button
- * under the click, opens nothing until the pointer moves.
+ * leaves both. A trigger that appears under a still pointer opens nothing until the pointer moves. For example, a press
+ * on the stop button leaves the send button under the pointer.
  *
  * Use when:
  * - A composer button acts on click and offers its settings on hover

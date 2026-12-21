@@ -180,8 +180,8 @@ function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<Lan
 }
 
 /**
- * Builds a provider that fits each Messages request to the Claude catalog. A model that the catalog does not list goes
- * to the base URL of the config with the shared output limit, so a proxy can serve its own model ids.
+ * Builds a provider that fits each Messages request to the Claude catalog. A proxy can serve model IDs of its own. A
+ * model that the catalog does not list goes to the base URL of the config, with the shared output limit.
  */
 export function createAnthropic(config: Partial<AnthropicConfig>) {
   const provider = createCatalogProvider(catalog, {

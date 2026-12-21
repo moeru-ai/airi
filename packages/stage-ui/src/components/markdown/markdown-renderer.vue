@@ -87,9 +87,9 @@ watch(() => [props.content, props.streaming], processContent, { immediate: true 
 
 /*
   NOTICE:
-  The stroke makes bold Chinese text visible. ChillRoundM, the Chinese font of the chat, has one weight, and the bold
-  that the browser derives from it has 1.12 times the ink of the regular text. This width gives 1.35 times, the ratio of
-  a drawn semibold (PingFang SC 600). Remove the stroke when the font gets a bold weight.
+  The stroke makes bold Chinese text visible. ChillRoundM, the Chinese font of the chat, has one weight. The bold that the
+  browser derives from it has 1.12 times the ink of the regular text. This width gives 1.35 times, the ratio of a drawn
+  semibold (PingFang SC 600). Remove the stroke when the font gets a bold weight.
 */
 .markdown-content:not(.prose) :deep(:is(strong, h1, h2, h3, h4, h5, h6)) {
   -webkit-text-stroke: 0.02em currentColor;

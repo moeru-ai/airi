@@ -1,7 +1,7 @@
 /**
  * Scrolls a sideways row just far enough to show one of its items in full. An item in view moves nothing.
  *
- * `scrollIntoView` also scrolls the page around the row, so a page that opens would jump to the row.
+ * `scrollIntoView` also scrolls the page around the row. A page that opens with it jumps to the row.
  *
  * @param row The row that scrolls.
  * @param item The item to show.

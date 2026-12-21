@@ -45,9 +45,10 @@ export const LIST_ITEM_TRANSITION = {
  * Slides the items of a keyed list from their old places to their new places when the order of the keys changes.
  *
  * Only a change of the order starts a move, so an update of item data moves nothing. A move starts from the place where
- * the item is at that moment, also in the middle of a move. An item that leaves keeps its place while it fades:
- * bind `holdLeavingItem` to the `before-leave` event of the `TransitionGroup`, with `LIST_ROW_TRANSITION`, or with
- * `LIST_ITEM_TRANSITION` for items side by side.
+ * the item is at that moment, also in the middle of a move.
+ *
+ * To keep the place of a leaving item while it fades, bind `holdLeavingItem` to `before-leave` of the `TransitionGroup`.
+ * Rows use `LIST_ROW_TRANSITION`, and items side by side use `LIST_ITEM_TRANSITION`.
  *
  * NOTICE:
  * Items move by the Web Animations API, not by the move classes of `TransitionGroup`.

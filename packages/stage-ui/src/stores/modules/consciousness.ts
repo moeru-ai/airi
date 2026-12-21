@@ -141,14 +141,15 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   }
 
   /**
-   * The models of a provider. Every list is empty when the app starts, so the first read loads the list. A chat request
-   * takes the context window and the image input of its model from it. After a failed load, a settings page loads again.
+   * The models of a provider. Every list is empty when the app starts, so the first read loads the list. The first read
+   * after a change of the address loads it again. A chat request takes the context window and the image input of its model
+   * from the list. After a failed load, a settings page loads again.
    */
   async function getModelsForProvider(provider: string) {
     if (!providersStore.supportsModelListing(provider))
       return []
 
-    const status = providersStore.providerRuntimeState[provider]?.modelStatus ?? 'idle'
+    const status = providersStore.modelListStatus(provider)
     if (status === 'idle' || status === 'loading')
       await loadModelsForProvider(provider)
     return providersStore.getModelsForProvider(provider)

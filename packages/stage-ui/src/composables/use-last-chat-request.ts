@@ -120,7 +120,10 @@ export function useLastChatRequest() {
   }, { immediate: true })
 
   return computed<LastChatRequest | undefined>(() => {
-    const listed = listingProviderId.value && providerStore.getModelsForProvider(listingProviderId.value).find(model => model.id === request.value?.model)
+    // Until the list of the current address is ready, the panel shows the token count only.
+    const listed = listingProviderId.value && providerStore.modelListStatus(listingProviderId.value) === 'ready'
+      ? providerStore.getModelsForProvider(listingProviderId.value).find(model => model.id === request.value?.model)
+      : undefined
     return request.value && listed ? { ...request.value, contextWindowTokens: listed.contextLength } : request.value
   })
 }

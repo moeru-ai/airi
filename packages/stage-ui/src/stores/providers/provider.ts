@@ -68,6 +68,8 @@ export interface ProviderRuntimeState {
   /** When the recent checks finished, oldest first. The developer tools read it to measure how often checks run. */
   validationTimes?: number[]
   models: ModelInfo[]
+  /** The base URL that the last finished load of `models` asked. The provider can use another one since. */
+  modelsBaseUrl?: unknown
   defaultModel: string | null
   modelStatus: 'idle' | 'loading' | 'ready' | 'error'
   modelError: string | null
@@ -334,13 +336,18 @@ export const useProviderStore = defineStore('provider', () => {
     return findProviderDefinition(providerId) !== undefined
   }
 
+  /** The status of the model list at the address that the provider uses now. A list from another address counts as idle. */
+  function modelListStatus(providerId: string) {
+    const state = providerRuntimeState.value[providerId]
+    return state && state.modelsBaseUrl === providerCredentials.value[providerId]?.baseUrl ? state.modelStatus : 'idle'
+  }
+
   /**
    * Whether a settings page offers the models of the provider as a list. An endpoint whose list is optional can answer
    * without one. Then the user types the model name.
    */
   function offersModelList(providerId: string) {
-    const state = providerRuntimeState.value[providerId]
-    const listsNone = state?.modelStatus === 'ready' && state.models.length === 0
+    const listsNone = modelListStatus(providerId) === 'ready' && getModelsForProvider(providerId).length === 0
       && findProviderDefinition(providerId)?.modelListOptional
     return !listsNone && supportsModelListing(providerId)
   }
@@ -913,6 +920,7 @@ export const useProviderStore = defineStore('provider', () => {
           [providerId]: {
             ...currentRuntimeState,
             models: normalizedModels,
+            modelsBaseUrl: config?.baseUrl,
             defaultModel: catalog.defaultModel ?? null,
             modelStatus: 'ready',
             modelError: null,
@@ -936,6 +944,7 @@ export const useProviderStore = defineStore('provider', () => {
           ...providerRuntimeState.value,
           [providerId]: {
             ...currentRuntimeState,
+            modelsBaseUrl: config?.baseUrl,
             modelStatus: 'error',
             modelError: errorMessageFrom(error) ?? 'Unknown error',
           },
@@ -1272,6 +1281,7 @@ export const useProviderStore = defineStore('provider', () => {
     recordUnfinishedConfig,
     hasManualProviderValidators,
     supportsModelListing,
+    modelListStatus,
     offersModelList,
     getTranscriptionFeatures,
     initializeProvider,
