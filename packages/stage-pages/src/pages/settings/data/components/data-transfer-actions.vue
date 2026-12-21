@@ -114,11 +114,12 @@ async function importFile(event: Event) {
 <template>
   <div :class="['flex flex-col items-start gap-2']">
     <div :class="['flex flex-wrap items-center gap-2']">
-      <Button v-if="onExport" :size="size" :disabled="busy || preparedExport !== undefined" @click="exportFile">
-        {{ t('settings.pages.data.actions.export_area', { dataArea }) }}
+      <!-- The row names the data, so only the accessible name repeats it. -->
+      <Button v-if="onExport" :size="size" :disabled="busy || preparedExport !== undefined" :aria-label="t('settings.pages.data.actions.export_area', { dataArea })" @click="exportFile">
+        {{ t('settings.pages.data.actions.export') }}
       </Button>
-      <Button v-if="onImport" :size="size" :disabled="busy" @click="openImportPicker">
-        {{ t('settings.pages.data.actions.import_area', { dataArea }) }}
+      <Button v-if="onImport" :size="size" :disabled="busy" :aria-label="t('settings.pages.data.actions.import_area', { dataArea })" @click="openImportPicker">
+        {{ t('settings.pages.data.actions.import') }}
       </Button>
     </div>
 

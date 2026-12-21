@@ -21,7 +21,7 @@ async function triggerOpenDesktopUserDataFolder() {
 </script>
 
 <template>
-  <div :class="['border-2 border-neutral-200/50 rounded-xl bg-white/70 p-4 shadow-sm', 'dark:border-neutral-800/60 dark:bg-neutral-900/60']">
+  <div :class="['rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900']">
     <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
       <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
         <div :class="['text-lg font-medium']">

@@ -38,13 +38,13 @@ async function deleteAll() {
 </script>
 
 <template>
-  <div :class="['border-2 border-red-300/10 rounded-xl bg-red-50/80 p-4 shadow-sm', 'dark:border-red-500/10 dark:bg-red-500/10']">
+  <div :class="['rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900']">
     <div :class="['flex flex-col gap-3']">
       <div>
         <div :class="['text-lg text-red-600 font-semibold dark:text-red-300']">
           {{ t('settings.pages.data.sections.danger.title') }}
         </div>
-        <p :class="['text-sm text-red-600/80 dark:text-red-200/80']">
+        <p :class="['text-sm text-neutral-600 dark:text-neutral-400']">
           {{ t('settings.pages.data.sections.danger.description') }}
         </p>
       </div>
@@ -53,14 +53,14 @@ async function deleteAll() {
         <div :class="['grid gap-5']">
           <div :class="['grid grid-cols-1 items-start gap-2 md:grid-cols-[minmax(0,1fr)_auto]']">
             <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
-              <div :class="['text-sm text-red-700 font-medium dark:text-red-200']">
+              <div :class="['text-sm font-medium']">
                 {{ t('settings.pages.data.sections.providers.title') }}
               </div>
-              <p :class="['text-xs text-red-700/80 dark:text-red-200/80']">
+              <p :class="['text-xs text-neutral-600 dark:text-neutral-400']">
                 {{ t('settings.pages.data.sections.providers.description') }}
               </p>
             </div>
-            <div :class="['flex flex-col items-start gap-2']">
+            <div :class="['flex flex-col items-start gap-2 md:items-end']">
               <DoubleCheckButton @confirm="resetProviders">
                 {{ t('settings.pages.data.sections.providers.reset') }}
                 <template #confirm>
@@ -75,14 +75,14 @@ async function deleteAll() {
 
           <div :class="['grid grid-cols-1 items-start gap-2 md:grid-cols-[minmax(0,1fr)_auto]']">
             <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
-              <div :class="['text-sm text-red-700 font-medium dark:text-red-200']">
+              <div :class="['text-sm font-medium']">
                 {{ t('settings.pages.data.sections.all.title') }}
               </div>
-              <p :class="['text-xs text-red-700/80 dark:text-red-200/80']">
+              <p :class="['text-xs text-neutral-600 dark:text-neutral-400']">
                 {{ t('settings.pages.data.sections.all.description') }}
               </p>
             </div>
-            <div :class="['flex flex-col items-start gap-2']">
+            <div :class="['flex flex-col items-start gap-2 md:items-end']">
               <DoubleCheckButton @confirm="deleteAll">
                 {{ t('settings.pages.data.sections.all.delete') }}
                 <template #confirm>

@@ -6,7 +6,7 @@ import { storeToRefs } from 'pinia'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger, EditableArea, EditableEditTrigger, EditableInput, EditablePreview, EditableRoot, EditableSubmitTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
-import { DisplayModelFormat, useDisplayModelsStore } from '../../../../stores/display-models'
+import { displayModelFormatNames, useDisplayModelsStore } from '../../../../stores/display-models'
 
 const props = withDefaults(defineProps<{
   model: ListedDisplayModel
@@ -27,17 +27,6 @@ const { t } = useI18n()
 // keeps stays referenced, because it can download again.
 async function handleRemoveModel(model: { id: string }) {
   await displayModelStore.removeDisplayModel(model.id)
-}
-
-const mapFormatRenderer: Record<DisplayModelFormat, string> = {
-  [DisplayModelFormat.Live2dZip]: 'Live2D',
-  [DisplayModelFormat.Live2dDirectory]: 'Live2D',
-  [DisplayModelFormat.VRM]: 'VRM',
-  [DisplayModelFormat.SpineZip]: 'Spine',
-  [DisplayModelFormat.TachieZip]: 'Tachie',
-  [DisplayModelFormat.PMXDirectory]: 'MMD',
-  [DisplayModelFormat.PMXZip]: 'MMD',
-  [DisplayModelFormat.PMD]: 'MMD',
 }
 </script>
 
@@ -202,7 +191,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         </EditableRoot>
         <div flex items-center gap-1 text="neutral-400 dark:neutral-600">
           <div i-solar:tag-horizontal-bold />
-          <div>{{ mapFormatRenderer[model.format] }}</div>
+          <div>{{ displayModelFormatNames[model.format] }}</div>
         </div>
         <slot name="details" />
         <div v-if="syncStatuses[model.id]" flex items-center gap-1 text="xs neutral-400 dark:neutral-600">

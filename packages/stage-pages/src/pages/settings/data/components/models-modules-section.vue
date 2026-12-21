@@ -8,7 +8,7 @@ import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDataMaintenance } from '@proj-airi/stage-ui/composables/use-data-maintenance'
 import { exportData, importData } from '@proj-airi/stage-ui/libs/data-transfer'
 import { createDisplayModelExportAdapter, createDisplayModelImportAdapter } from '@proj-airi/stage-ui/services/data-transfer/display-models'
-import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { displayModelFormatNames, useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
 import { DoubleCheckButton } from '@proj-airi/ui'
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -76,7 +76,7 @@ async function resetModules() {
 </script>
 
 <template>
-  <div :class="['border-2 border-neutral-200/50 rounded-xl bg-white/70 p-4 shadow-sm', 'dark:border-neutral-800/60 dark:bg-neutral-900/60']">
+  <div :class="['rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900']">
     <div :class="['flex flex-col gap-3']">
       <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
         <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
@@ -110,11 +110,11 @@ async function resetModules() {
         <div
           v-for="model in importedModels"
           :key="model.id"
-          :class="['flex flex-wrap items-center justify-between gap-3 rounded-lg bg-neutral-100/70 px-3 py-2', 'dark:bg-neutral-800/60']"
+          :class="['flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-3 py-2', 'dark:bg-neutral-800/60']"
         >
           <div :class="['flex flex-col gap-1']">
             <span :class="['text-sm font-medium']">{{ model.name }}</span>
-            <span :class="['text-xs text-neutral-500']">{{ model.format }}</span>
+            <span :class="['text-xs text-neutral-500']">{{ displayModelFormatNames[model.format] }}</span>
           </div>
           <DataTransferActions
             accept="application/zip,.zip"
@@ -125,35 +125,37 @@ async function resetModules() {
           />
         </div>
       </div>
+    </div>
+  </div>
 
-      <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
-        <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
-          <div :class="['text-lg font-medium']">
-            {{ t('settings.pages.data.sections.modules.title') }}
-          </div>
-          <p :class="['text-sm text-neutral-600 dark:text-neutral-400']">
-            {{ t('settings.pages.data.sections.modules.description') }}
-          </p>
+  <div :class="['rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900']">
+    <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
+      <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
+        <div :class="['text-lg font-medium']">
+          {{ t('settings.pages.data.sections.modules.title') }}
         </div>
-        <div :class="['flex flex-col items-end gap-2']">
-          <DataTransferActions
-            accept="application/json,.json"
-            :file-name="moduleFileName"
-            :data-area="t('settings.pages.data.sections.modules.title')"
-            :on-export="exportModuleSettings"
-            :on-import="importModuleSettings"
-            @status="emit('status', $event)"
-          />
-          <DoubleCheckButton color="orange" @confirm="resetModules">
-            {{ t('settings.pages.data.sections.modules.reset') }}
-            <template #confirm>
-              {{ t('settings.pages.data.confirmations.yes') }}
-            </template>
-            <template #cancel>
-              {{ t('settings.pages.card.cancel') }}
-            </template>
-          </DoubleCheckButton>
-        </div>
+        <p :class="['text-sm text-neutral-600 dark:text-neutral-400']">
+          {{ t('settings.pages.data.sections.modules.description') }}
+        </p>
+      </div>
+      <div :class="['flex flex-col items-end gap-2']">
+        <DataTransferActions
+          accept="application/json,.json"
+          :file-name="moduleFileName"
+          :data-area="t('settings.pages.data.sections.modules.title')"
+          :on-export="exportModuleSettings"
+          :on-import="importModuleSettings"
+          @status="emit('status', $event)"
+        />
+        <DoubleCheckButton color="orange" @confirm="resetModules">
+          {{ t('settings.pages.data.sections.modules.reset') }}
+          <template #confirm>
+            {{ t('settings.pages.data.confirmations.yes') }}
+          </template>
+          <template #cancel>
+            {{ t('settings.pages.card.cancel') }}
+          </template>
+        </DoubleCheckButton>
       </div>
     </div>
   </div>

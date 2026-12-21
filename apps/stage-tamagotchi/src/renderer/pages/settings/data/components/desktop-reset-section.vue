@@ -46,18 +46,18 @@ async function handleCenterMainWindow() {
 </script>
 
 <template>
-  <div :class="['border-2 border-amber-300/10 rounded-xl bg-amber-50/80 p-4 shadow-sm', 'dark:border-amber-500/10 dark:bg-amber-500/10']">
+  <div :class="['rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900']">
     <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
       <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
-        <div :class="['text-lg text-amber-700 font-medium dark:text-amber-200']">
+        <div :class="['text-lg font-medium']">
           {{ t('settings.pages.data.sections.desktop.title') }}
         </div>
-        <p :class="['text-sm text-amber-700/80 dark:text-amber-200/80']">
+        <p :class="['text-sm text-neutral-600 dark:text-neutral-400']">
           {{ t('settings.pages.data.sections.desktop.description') }}
         </p>
       </div>
-      <div :class="['flex flex-col items-start gap-2']">
-        <Button icon="i-solar:target-linear" color="orange" variant="primary" @click="handleCenterMainWindow">
+      <div :class="['flex flex-col items-start gap-2 md:items-end']">
+        <Button icon="i-solar:target-linear" @click="handleCenterMainWindow">
           {{ t('settings.pages.data.sections.desktop.center') }}
         </Button>
         <DoubleCheckButton color="orange" @confirm="resetDesktopState">

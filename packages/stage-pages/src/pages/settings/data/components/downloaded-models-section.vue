@@ -85,7 +85,7 @@ onMounted(refresh)
 </script>
 
 <template>
-  <div :class="['border-2 border-neutral-200/50 rounded-xl bg-white/70 p-4 shadow-sm', 'dark:border-neutral-800/60 dark:bg-neutral-900/60']">
+  <div :class="['rounded-xl bg-neutral-50 p-4 dark:bg-neutral-900']">
     <div :class="['flex flex-col gap-3']">
       <div :class="['flex flex-wrap items-start justify-between gap-3']">
         <div :class="['flex flex-col gap-1']">
@@ -121,7 +121,7 @@ onMounted(refresh)
         v-for="model in downloads"
         :key="model.id"
         :data-settings-search="downloadedModelSearchKey(model.id)"
-        :class="['flex flex-wrap items-center justify-between gap-3 rounded-lg bg-neutral-100/70 px-3 py-2', 'dark:bg-neutral-800/60']"
+        :class="['flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-3 py-2', 'dark:bg-neutral-800/60']"
       >
         <div :class="['flex flex-col gap-1']">
           <span :class="['text-sm font-medium']">{{ model.name }}</span>
