@@ -74,7 +74,6 @@ vi.mock('../../database/repos/chat-sessions.repo', () => ({
     saveSession: (id: string, rec: ChatSessionRecord) => saveSessionMock(id, rec),
     deleteSession: (id: string) => deleteSessionRepoMock(id),
     releaseAssets: (id: string, ids: Iterable<string>) => releaseAssetsMock(id, ids),
-    deleteContextComposition: vi.fn().mockResolvedValue(undefined),
     getOutbox: (uid: string) => getOutboxMock(uid),
     enqueueOutbox: vi.fn().mockResolvedValue(undefined),
     dequeueOutbox: vi.fn().mockResolvedValue(undefined),

@@ -307,16 +307,20 @@ function toggleSection(id: string) {
                   :data-kind="section.kind"
                   :data-title="section.title"
                 >
-                  <button
-                    type="button"
+                  <!-- A stored request keeps the sizes without the text, so its rows have nothing to unfold. -->
+                  <component
+                    :is="section.preview === undefined ? 'div' : 'button'"
+                    :type="section.preview === undefined ? undefined : 'button'"
                     data-testid="context-section-expand"
-                    :aria-expanded="expandedSectionId === section.id"
+                    :aria-expanded="section.preview === undefined ? undefined : expandedSectionId === section.id"
                     :class="[
                       'flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left',
-                      'hover:bg-neutral-100 dark:hover:bg-neutral-700/70',
-                      'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+                      section.preview === undefined ? '' : [
+                        'hover:bg-neutral-100 dark:hover:bg-neutral-700/70',
+                        'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+                      ],
                     ]"
-                    @click="toggleSection(section.id)"
+                    @click="section.preview === undefined || toggleSection(section.id)"
                   >
                     <span :class="['min-w-0 flex-1 truncate text-xs text-neutral-600 dark:text-neutral-300']">
                       {{ section.title }}
@@ -324,10 +328,10 @@ function toggleSection(id: string) {
                     <span :class="['shrink-0 text-xs tabular-nums text-neutral-500']">
                       {{ formatBytes(section.totalBytes) }}
                     </span>
-                  </button>
+                  </component>
                   <TransitionVertical :duration="edgeDuration">
                     <div
-                      v-if="expandedSectionId === section.id"
+                      v-if="section.preview !== undefined && expandedSectionId === section.id"
                       :class="['mb-1 flex flex-col gap-1 px-2']"
                     >
                       <div :class="['grid grid-cols-2 gap-2 text-xs tabular-nums text-neutral-500']">

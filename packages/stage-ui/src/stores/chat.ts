@@ -1460,6 +1460,7 @@ export const useChatStore = defineStore('chat', () => {
           latestComposition = contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(foreground), {
             model: target.model,
             providerId: target.providerId,
+            endpoint: String(target.request.config.baseURL),
             contextWindowTokens: target.contextWindowTokens,
             modelMaxOutputTokens: target.modelMaxOutputTokens,
             requestedOutputTokens: target.requestedOutputTokens,
@@ -1482,10 +1483,8 @@ export const useChatStore = defineStore('chat', () => {
             const usage = round.modelCall?.usage
             if (usage && contextObservability.lastPromptProjection?.measuredUsage?.capturedAt === latestComposition.measuredUsage?.capturedAt)
               contextObservability.recordReportedUsage(sessionId, { ...usage, source: 'reported' })
-            // It is stored before the reply, so a window that sees the new round also finds its composition. A request
-            // with exact references leaves no copy of them, because the owner can revoke them.
-            if (!task)
-              await storeContextComposition(sessionId, { ...latestComposition, roundId: round.id })
+            // It is stored before the reply, so a window that sees the new round also finds its composition.
+            await storeContextComposition(sessionId, { ...latestComposition, roundId: round.id })
           }
           await options?.onGeneratedTurn?.(turn)
         },

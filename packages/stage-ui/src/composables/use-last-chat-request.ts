@@ -13,7 +13,7 @@ import { useProviderConfigStore } from '../stores/providers/config'
 import { useProviderStore } from '../stores/providers/provider'
 
 /** One model request with its size. */
-export interface LastChatRequest extends Partial<Pick<PromptProjectionRequest, 'model' | 'providerId' | 'contextWindowTokens'>>, Partial<RequestComposition> {
+export interface LastChatRequest extends Partial<Pick<PromptProjectionRequest, 'model' | 'providerId' | 'endpoint' | 'contextWindowTokens'>>, Partial<RequestComposition> {
   /** The input tokens that the provider reported. Absent while the request runs, and for a provider that reports none. */
   reportedInputTokens?: number
 }
@@ -59,7 +59,7 @@ export function useLastChatRequest() {
       composition.value = stored ?? undefined
   }, { immediate: true })
 
-  const request = computed<LastChatRequest & { endpoint?: string } | undefined>(() => {
+  const request = computed<LastChatRequest | undefined>(() => {
     if (projection.value) {
       const { request, breakdown, measuredUsage, reportedUsage } = projection.value
       return { ...request, breakdown, measuredUsage, reportedInputTokens: reportedUsage?.inputTokens }
@@ -88,7 +88,7 @@ export function useLastChatRequest() {
     return undefined
   })
 
-  async function usesEndpoint(providerId: string, model: string, endpoint: string | undefined) {
+  async function usesEndpoint(providerId: string, model: string, endpoint: string) {
     try {
       const provider = await consciousnessStore.getChatProviderInstance(providerId, model)
       return String(provider.generation(model).config.baseURL) === endpoint
@@ -105,18 +105,15 @@ export function useLastChatRequest() {
     () => request.value?.contextWindowTokens ? undefined : request.value?.providerId,
     () => request.value?.model,
     () => request.value?.endpoint,
-    () => !!projection.value,
     () => request.value?.providerId && providerConfigStore.getProviderConfig(request.value.providerId)?.baseUrl,
-  ], async ([providerId, model, endpoint, isLive], _previous, onCleanup) => {
+  ], async ([providerId, model, endpoint], _previous, onCleanup) => {
     let isCurrent = true
     onCleanup(() => isCurrent = false)
     listingProviderId.value = undefined
-    if (!providerId || !model)
+    if (!providerId || !model || !endpoint)
       return
     // A provider keeps its ID when its address changes, and a model of the same name can have another window there.
-    if (!isLive && !await usesEndpoint(providerId, model, endpoint))
-      return
-    if (!isCurrent)
+    if (!await usesEndpoint(providerId, model, endpoint) || !isCurrent)
       return
     listingProviderId.value = providerId
     void consciousnessStore.getModelsForProvider(providerId)

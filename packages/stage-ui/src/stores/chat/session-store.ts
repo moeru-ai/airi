@@ -616,7 +616,6 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     recordMessageDeletions(payload.sessionId, currentMessages, nextMessages)
     setSessionMessages(payload.sessionId, nextMessages)
     await releaseRemovedAssets(payload.sessionId, currentMessages, nextMessages)
-    await enqueuePersist(() => chatSessionsRepo.deleteContextComposition(payload.sessionId))
   }
 
   /**
@@ -2475,7 +2474,6 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     replaceSessionMessages(sessionId, [], { persist: false })
     await persistSession(sessionId)
     await releaseRemovedAssets(sessionId, previous, [])
-    await enqueuePersist(() => chatSessionsRepo.deleteContextComposition(sessionId))
   }
 
   function getAllSessions() {

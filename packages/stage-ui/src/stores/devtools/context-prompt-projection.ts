@@ -22,6 +22,8 @@ export { contextWindowFill, describeContextTokenReadings, groupProjectionSection
 export interface PromptProjectionRequest {
   model: string
   providerId?: string
+  /** The base URL of the request. The provider can point to another one later. */
+  endpoint?: string
   /** Present only when the model catalog reported a positive context window. */
   contextWindowTokens?: number
   modelMaxOutputTokens?: number
@@ -67,6 +69,7 @@ export interface PromptUsageComparison {
 export interface ProviderProjectionCapture {
   model: string
   providerId?: string
+  endpoint?: string
   contextWindowTokens?: number
   modelMaxOutputTokens?: number
   requestedOutputTokens?: number
@@ -110,6 +113,7 @@ function projectionRequest(details: ProviderProjectionCapture): PromptProjection
   return {
     model: details.model,
     providerId: details.providerId,
+    endpoint: details.endpoint,
     contextWindowTokens,
     modelMaxOutputTokens,
     requestedOutputTokens,

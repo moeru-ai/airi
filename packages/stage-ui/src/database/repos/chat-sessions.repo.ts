@@ -3,6 +3,7 @@ import type { RequestComposition } from '../../stores/devtools/context-prompt-pr
 import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
 
 import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
+import { omit } from 'es-toolkit'
 
 import * as v from 'valibot'
 
@@ -26,9 +27,8 @@ export interface ChatTaskScopeMarker {
 }
 
 /**
- * What the last request of a chat held. The context panel reads it when the live projection is gone, for example after
- * a restart. It quotes the messages and the system prompt. So it stays on this device, and a deletion of the chat or of
- * one of its messages deletes it.
+ * What the last request of a chat held, by name and size. The context panel reads it when the live projection is gone,
+ * for example after a restart. It stays on this device.
  */
 export interface ChatContextComposition extends RequestComposition {
   /** The round of the reply that the request made. A composition whose round is not the last one is out of date. */
@@ -85,12 +85,10 @@ export const chatSessionsRepo = {
     return await storage.getItemRaw<ChatContextComposition>(contextCompositionKey(sessionId))
   },
 
+  /** Leaves out the text of each section. A copy of it here can outlive a deleted message, a memory, or a revoked reference. */
   async saveContextComposition(sessionId: string, composition: ChatContextComposition) {
-    await storage.setItemRaw(contextCompositionKey(sessionId), composition)
-  },
-
-  async deleteContextComposition(sessionId: string) {
-    await storage.removeItem(contextCompositionKey(sessionId))
+    const sections = composition.breakdown.sections.map(section => omit(section, ['preview']))
+    await storage.setItemRaw(contextCompositionKey(sessionId), { ...composition, breakdown: { ...composition.breakdown, sections } })
   },
 
   async getIndex(userId: string) {
@@ -182,7 +180,7 @@ export const chatSessionsRepo = {
     }
     await storage.removeItem(recordKey)
     await storage.removeItem(taskScopeKey(sessionId))
-    await this.deleteContextComposition(sessionId)
+    await storage.removeItem(contextCompositionKey(sessionId))
     ownedAssets.delete(sessionId)
     await chatAssetsRepo.releaseOwner(sessionId)
   },

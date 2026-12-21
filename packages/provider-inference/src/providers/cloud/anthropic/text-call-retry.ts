@@ -1,5 +1,12 @@
 import type { TextEvent } from '@xsai/text'
 
+// NOTICE:
+// Claude can write a tool call into its text instead of a tool use block. The call never runs, and the chat keeps an
+// empty reply from it.
+// Anthropic documents this for Claude Opus 5 with thinking disabled. Claude Opus 5.5 also sent such replies to AIRI.
+// Source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5#running-with-thinking-disabled
+// Remove this module when the supported Claude models no longer write calls into their text.
+
 /**
  * Whether the start of a text block fits a call of one of the tools of the request.
  *
@@ -20,16 +27,17 @@ function startsLikeCall(text: string, tools: readonly string[]) {
 /**
  * Whether a finished text block, which started like a call, is a call from its first tag to its last.
  *
- * Claude sometimes writes a tool call into its text instead of a tool use block. Such a call never runs, and the chat
- * keeps an empty reply from it. A call without its end, or with other text after it, can be an answer about XML.
- * https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#tool-calls-or-xml-tags-appear-in-the-text-output
+ * Several calls can follow each other. A call without its end, or a block with other text beside the calls, can be an
+ * answer about XML.
  *
  * @example
  * isWrittenCall('<invoke name="search"></invoke>') // => true
  * isWrittenCall('<invoke name="search"') // => false
+ * isWrittenCall('<invoke name="search"></invoke> Then: <invoke name="search"></invoke>') // => false
  */
 function isWrittenCall(text: string) {
-  return text.trim().replace(/\s*<\/function_calls>$/, '').endsWith('</invoke>')
+  const beside = text.replaceAll(/<invoke\s+name="[^"]*"\s*>(?:\s*<parameter\s[^>]*>(?:(?!<\/parameter>)[\s\S])*<\/parameter>)*\s*<\/invoke>/g, '')
+  return beside !== text && /^\s*(?:<function_calls>\s*<\/function_calls>\s*)?$/.test(beside)
 }
 
 /**
@@ -44,6 +52,7 @@ function isWrittenCall(text: string) {
  *
  * @param send Sends the request.
  * @param tools The names of the tools that the request offers.
+ * @param retries Each retry costs the tokens of a whole request, so a model that repeats the call stops soon. @default 2
  */
 export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextEvent>>, tools: readonly string[], retries = 2): Promise<ReadableStream<TextEvent>> {
   let reader = (await send()).getReader()
