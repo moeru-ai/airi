@@ -77,8 +77,8 @@ pages:
       sections:
         section:
           use-window-mouse:
-            title: 窗口光标
-            description: 显示主进程为窗口报告的光标位置
+            title: useElectronWindowMouse
+            description: 测试 Electron 窗口鼠标位置
 devtools:
   title: 开发者选项
   pages:
@@ -232,6 +232,9 @@ devtools:
     editor:
       title: AIRI 编辑器
       description: 打开独立的 AIRI 编辑器窗口
+      button: 打开编辑器
+    lag-visualizer:
+      title: Lag 可视化
     live2d-motion:
       title: Live2D 动作控制
       description: 控制 Live2D 的眼睛、头部和身体动作。
@@ -321,10 +324,6 @@ devtools:
           next-track: 选择下一轨道
         timeline-label: 动作时间轴
         timeline-help: 拖动标尺定位播放位置，滚轮缩放，拖动轨道的空白处平移。双击选中的曲线添加控制点，双击控制点删除它。每个视线目标关键帧会持续到下一个关键帧。
-        playhead: 播放头
-        resize-labels: 调整轨道名称栏的宽度
-        timeline-items: 叠加层和关键帧
-        keyframe-item: '{time} 处的关键帧，值为 {value}'
         overlay-count: '{count} 个叠加层'
         controls:
           add: 添加
@@ -346,6 +345,10 @@ devtools:
           bodyZ: 身体 Z
           mouthForm: 嘴形
           mouthOpen: 张嘴程度
+        playhead: 播放头
+        resize-labels: 调整轨道名称栏的宽度
+        timeline-items: 叠加层和关键帧
+        keyframe-item: '{time} 处的关键帧，值为 {value}'
       var:
         title: VAR 待机动作生成器
         description: 拟合已录制的动作，再生成新的待机序列。
@@ -579,10 +582,10 @@ devtools:
         running: 运行中
         idle: 空闲
         records: '{count} 条记录'
-        tokens: '{count} 个 token'
         late: '{count} 条迟到'
         reordered: '{count} 条乱序'
         reordered-description: 时钟换算后排到了起因之前的记录数。
+        tokens: '{count} 个 token'
       collection:
         title: 在内存中保留最近的 IO Trace
         description: 保留最近 30 分钟、最多 16 MB 的追踪记录，打开 IO 追踪时也能看到之前发生的事件。
@@ -591,31 +594,31 @@ devtools:
         description: 把追踪记录以 JSON Lines 保存在应用数据目录，供 Agent 分析。七天前的文件会被自动删除。
     widgets-calling:
       title: 小组件调用
-      description: 打开悬浮小组件，测试组件参数
+      description: 生成悬浮小组件并测试组件 props
     displays:
       title: 显示器
-      description: 显示已连接的显示器和光标位置
+      description: 可视化已连接的显示器和光标位置
     relative-mouse:
-      title: 相对光标位置
-      description: 显示光标相对窗口的位置
+      title: 相对鼠标位置
+      description: 获取鼠标相对窗口的位置
     beat-sync:
-      title: 节拍同步可视化
-      description: 绘制动作目标、轨迹以及 Y、Z 数值随时间的变化
+      title: Beat Sync 可视化
+      description: 绘制 V-motion 目标、轨迹和 Y/Z 标量随时间的变化
     plugin-host:
-      title: 插件宿主调试
-      description: 查看应用找到的插件，加载或卸载它们
+      title: Plugin Host 调试
+      description: 检查已发现、已启用和已加载的插件，并控制加载和卸载
     updater:
-      title: 更新程序
-      description: 查看更新状态、指定其他更新源、执行安装
+      title: 更新器
+      description: 检查更新器状态、feed 覆盖和安装操作
     screen-capture:
       title: 屏幕捕获
-      description: 把屏幕或窗口捕获为视频、音频，或两者一起
+      description: 将屏幕或窗口捕获为视频、音频，或两者
     vision-capture:
       title: 视觉捕获
-      description: 捕获一帧屏幕画面并检查输出数据
+      description: 捕获一帧屏幕画面并检查输出 payload
     global-shortcut:
       title: 全局快捷键
-      description: 注册全局快捷键并观察触发事件
+      description: 注册或注销全局快捷键，并观察触发事件
 screen-capture:
   permissions-prompt:
     title: 屏幕捕获

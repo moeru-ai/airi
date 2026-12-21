@@ -194,7 +194,7 @@ function quit() {
 watch(open, (opened) => {
   if (opened) {
     trackControlsIslandAction({ action: 'open_menu' })
-    // A reply uses Flux without telling this window, so each open reads the balance again.
+    // A reply uses Flux, and this window gets no event for it. Each open reads the balance again.
     void authStore.updateCredits()
   }
   else {

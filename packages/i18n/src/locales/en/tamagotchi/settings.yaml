@@ -77,8 +77,8 @@ pages:
       sections:
         section:
           use-window-mouse:
-            title: Window Mouse
-            description: Show the cursor position that the main process reports for the window
+            title: useWindowMouse Tool
+            description: Test the Electron window cursor position
 devtools:
   title: Developer
   pages:
@@ -232,6 +232,9 @@ devtools:
     editor:
       title: AIRI Editor
       description: Open the standalone AIRI Editor window
+      button: Open Editor
+    lag-visualizer:
+      title: Lag Visualizer
     live2d-motion:
       title: Live2D Motion Control
       description: Control Live2D eye, head, and body motion.
@@ -592,22 +595,22 @@ devtools:
         description: Save trace records as JSON Lines in the app data folder so coding agents can analyze them. Files older than seven days are removed.
     widgets-calling:
       title: Widget Calling
-      description: Open overlay widgets and test the props of their components
+      description: Spawn overlay widgets and test component props
     displays:
       title: Displays
-      description: Show the connected displays and the cursor position
+      description: Visualize connected displays and cursor position
     relative-mouse:
       title: Relative Mouse
-      description: Show the cursor position relative to the window
+      description: Get mouse position relative to the window
     beat-sync:
       title: Beat Sync Visualizer
-      description: Plot the motion targets, the trajectory, and the Y and Z values over time
+      description: Plot V-motion targets, trajectory, and scalar Y/Z over time
     plugin-host:
       title: Plugin Host Debug
-      description: Inspect the plugins that the app found, and load or unload them
+      description: Inspect discovered/enabled/loaded plugins and control load/unload lifecycle
     updater:
       title: Updater
-      description: Inspect the update state, set another update feed, and run the installation
+      description: Inspect updater state, explicit feed overrides, and install actions
     screen-capture:
       title: Screen Capture
       description: Capture a screen or a window as video, audio, or both
@@ -616,7 +619,7 @@ devtools:
       description: Capture a screen frame and inspect the output payload
     global-shortcut:
       title: Global Shortcut
-      description: Register global shortcuts and watch their events
+      description: Register/unregister global shortcuts and watch trigger events fire
 
 screen-capture:
   permissions-prompt:

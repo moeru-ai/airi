@@ -82,10 +82,10 @@ function remove(id: string) {
     <div :class="['flex flex-wrap items-start justify-between gap-3']">
       <div :class="['min-w-60 flex flex-1 flex-col gap-0.5', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
         <p :class="['m-0']">
-          {{ t('settings.pages.scene.intro') }}
+          {{ t('settings.pages.scene.beta_description') }}
         </p>
         <p :class="['m-0 text-xs']">
-          {{ t('settings.pages.scene.square-tip') }}
+          {{ t('settings.pages.scene.tip.description') }}
         </p>
       </div>
       <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->

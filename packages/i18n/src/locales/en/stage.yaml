@@ -777,17 +777,17 @@ announcements:
   error: Could not load announcements.
   retry: Try again
 about:
-  build: Build
+  build: Application build information
   version: Version
   branch: Branch
   commit: Commit
   built-on: Built on
-  links: Links
+  links: About
   home: Home
   documentation: Documentation
 journal-preview:
   download: Download image
   close: Close
 godot:
-  title: Godot stage (experimental)
-  running: The character shows in the window of the Godot stage.
+  title: Godot Stage (Experimental)
+  running: The Godot stage is running.

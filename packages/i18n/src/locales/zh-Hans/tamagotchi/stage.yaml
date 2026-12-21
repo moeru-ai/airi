@@ -147,7 +147,7 @@ docs:
     open: 显示上下文
     close: 隐藏上下文
     title: 上下文用量
-    empty: 发送下一条消息后，这里会显示用量。
+    empty: 发送消息后显示上下文用量。
     bytes: 序列化大小
     bytes-note: 彩条显示发给模型的数据量。
     text: 文本
@@ -449,6 +449,6 @@ weather-tool-call:
     snow: 雪
     extreme-snow: 大雪
     thunderstorm: 雷暴
-loading: 正在加载……
+loading: 加载中...
 caption:
   drag: 拖动以移动

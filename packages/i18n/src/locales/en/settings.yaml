@@ -194,7 +194,7 @@ dialogs:
     last-submitted-preview: Last Submitted Payload Preview
   validation-details:
     title: Validation details
-    empty: No check failed.
+    empty: No failed checks.
     close: Close
 language:
   title: Language
@@ -254,8 +254,8 @@ model-select:
         failed: Sync failed
     confirm: Confirm
     options: Options for {name}
-    name: Model name
-    loading: Loading models…
+    name: Model Name...
+    loading: Loading display models...
     no-preview: Preview unavailable
   live2d-report:
     title: Before import
@@ -393,7 +393,7 @@ live2d:
     shadow: Drop shadow
     reset-parameters: Reset to default parameters
     groups:
-      head: Head rotation
+      head: Head Rotation
       eyes: Eyes
       eyebrows: Eyebrows
       mouth: Mouth
@@ -403,24 +403,24 @@ live2d:
       angle-x: Angle X
       angle-y: Angle Y
       angle-z: Angle Z
-      left-eye-open: Left eye opening
-      right-eye-open: Right eye opening
-      left-eye-smile: Left eye smile
-      right-eye-smile: Right eye smile
-      left-eyebrow-lr: Left eyebrow, left and right
-      right-eyebrow-lr: Right eyebrow, left and right
-      left-eyebrow-y: Left eyebrow, up and down
-      right-eyebrow-y: Right eyebrow, up and down
-      left-eyebrow-angle: Left eyebrow angle
-      right-eyebrow-angle: Right eyebrow angle
-      left-eyebrow-form: Left eyebrow shape
-      right-eyebrow-form: Right eyebrow shape
-      mouth-open: Mouth opening
-      mouth-form: Mouth shape
-      cheek: Blush
-      body-angle-x: Body angle X
-      body-angle-y: Body angle Y
-      body-angle-z: Body angle Z
+      left-eye-open: Left Eye Open/Close
+      right-eye-open: Right Eye Open/Close
+      left-eye-smile: Left Eye Smiling
+      right-eye-smile: Right Eye Smiling
+      left-eyebrow-lr: Left eyebrow Left/Right
+      right-eyebrow-lr: Right eyebrow Left/Right
+      left-eyebrow-y: Left Eyebrow Y
+      right-eyebrow-y: Right Eyebrow Y
+      left-eyebrow-angle: Left Eyebrow Angle
+      right-eyebrow-angle: Right Eyebrow Angle
+      left-eyebrow-form: Left Eyebrow Form
+      right-eyebrow-form: Right Eyebrow Form
+      mouth-open: Mouth Open/Close
+      mouth-form: Mouth Form
+      cheek: Cheek
+      body-angle-x: Body rotation X
+      body-angle-y: Body rotation Y
+      body-angle-z: Body rotation Z
       breath: Breath
   clear-model-cache: Clear model cache
   expressions:
@@ -1049,7 +1049,7 @@ pages:
             warmup:
               description: Whether to warm up before detecting beats for better accuracy.
               label: Warmup
-          reset: Reset parameters
+          reset: Reset settings
     artistry:
       title: Artistry
       description: Image generation, scene background and drawing.
@@ -1287,7 +1287,7 @@ pages:
           provider-selection:
             description: Select the suitable speech recognition provider
             no_providers_configured_description: Click here to set up a transcription provider
-            manual_model_description: Enter the transcription model, for example whisper-1 or gpt-4o-transcribe.
+            manual_model_description: Enter the transcription model to use, for example whisper-1 or gpt-4o-transcribe
           microphone:
             title: Microphone
             error: The microphone is not available
@@ -1367,28 +1367,28 @@ pages:
             title: Hearing playground
             transcribing: Transcribing…
             transcription-failed: Transcription failed.
-            input-level: Input level
-            speech-probability: Speech probability
+            input-level: Input Level
+            speech-probability: Probability of Speech
             speech: Speech
             silence: Silence
-            speaking: Speaking
+            speaking: Speaking Detected
             detection-threshold:
               label: Detection threshold
-              description: A sound above this value counts as speech.
+              description: Adjust the threshold for speech detection
             end-pause:
-              label: Pause before the end
-              description: Silence for this long ends the speech.
+              label: Pause Before Stop
+              description: How long silence must last before speech is considered finished
             detection:
-              volume: Detected by volume
-              model: Detected by the model
+              volume: Volume Based
+              model: Model Based
               use-model:
-                label: Detect speech with a model
-                description: A voice activity detection model finds speech more accurately than the volume.
-              loading: Loading the model…
+                label: Model Based
+                description: Use a model to detect speech
+              loading: Loading...
               ready: The model is ready.
-              probability: 'Speech probability: {value}'
+              probability: 'Probability: {value}'
             activity:
-              title: Voice activity
+              title: Voice Activity
               subtitle: Last 2 seconds
           confidence-threshold:
             title: Confidence Threshold
@@ -1615,14 +1615,14 @@ pages:
       sections:
         section:
           playground:
-            default-text: Hello! This is a test of the voice.
             buttons:
               stop:
                 label: Stop
             select-voice:
               loading: Loading model...
               required: Please select a voice
-            voice-id-description: The ID of a voice on your server.
+            default-text: Hello! This is a test of the voice synthesis.
+            voice-id-description: Enter the voice ID for your OpenAI-compatible API
           voice-pack:
             description: Select a curated voice for the active character
             empty: No Voice Packs available
@@ -1630,7 +1630,6 @@ pages:
             loading: Loading Voice Packs...
             title: Voice Pack
           provider-voice-selection:
-            no_providers_configured_description: Click here to set up a speech provider
             cost_multiplier: Uses {multiplier}× Flux
             load_error: Cannot load voices
             streaming_model_description: Low-latency streaming speech
@@ -1657,21 +1656,22 @@ pages:
             show_less: Show less
             show_more: Show more
             title: Provider
+            no_providers_configured_description: Click here to set up a speech provider
           voice-settings:
-            title: Voice
-            current-voice: 'Current voice:'
-            ssml:
-              label: Use SSML
-              description: Send each reply as SSML with the voice and the pitch. A provider without SSML gets plain text.
-            voice-name:
-              label: Voice name
-              description: Enter the name of a voice of this provider.
-              placeholder: For example, alloy or echo
             input-ssml:
               placeholder: Enter SSML text...
             use-ssml:
               description: Enable to input raw SSML instead of plain text
               label: Use Custom SSML
+            title: Voice Configuration
+            current-voice: 'Current voice:'
+            ssml:
+              label: Enable SSML
+              description: Enable Speech Synthesis Markup Language for more control over speech output
+            voice-name:
+              label: Voice Name
+              description: Enter the voice name for your custom voice
+              placeholder: Enter the voice name, for example alloy or echo
       title: Speech
     title: Modules
     vision:
@@ -2362,8 +2362,8 @@ pages:
       fields:
         field:
           api-key:
-            label: API Key
-            description-for: The API key of your {provider} account.
+            label: API Key Input
+            description-for: API Key for {provider}
       section:
         advanced:
           fields:
@@ -2554,13 +2554,13 @@ pages:
               label: Volume
             model:
               label: Model
-              speech-description: The model that turns text into speech.
-              transcription-description: The model that turns speech into text.
-              placeholder: Select a model
+              speech-description: Select the TTS model to use for speech generation
+              transcription-description: Select the transcription model to use
+              placeholder: Select a model...
             temperature:
               label: Temperature
-              description: A lower value makes the speech more predictable. A higher value adds more variety.
-        unavailable: This provider is not available.
+              description: Controls randomness in speech generation. Lower values make speech more predictable. Higher values make it more creative.
+        unavailable: Provider is not available.
       voicevox:
         description: voicevox.hiroshiba.jp
         title: VOICEVOX
@@ -2779,13 +2779,13 @@ pages:
           field:
             resource-name:
               label: Resource name
-              description: The NAME in your endpoint, https://NAME.services.ai.azure.com.
+              description: Prefix used in https://<prefix>.services.ai.azure.com
             model-id:
               label: Model ID
-              description: The ID of the model in Azure AI Foundry.
+              description: Model ID on Azure AI Foundry
             api-version:
               label: API version
-              description: The version of the Azure API, for example 2025-04-01-preview.
+              description: API version for snapshot of the models
       minimax:
         description: minimaxi.com
         title: MiniMax
@@ -2819,13 +2819,13 @@ pages:
               label: Style prompt
               label-optional: Style prompt (optional)
               label-voice-design: Voice design prompt
-              description: Describe how the text is spoken. Leave it empty for a neutral voice.
-              description-clone: Describe how the cloned voice speaks. Leave it empty to only clone the voice.
-              description-design: Describe the new voice. The model needs this prompt and uses no preset voice.
-              placeholder: For example, calm and slow, with a warm tone
+              description: Describe the delivery in natural language. Leave it empty for a neutral delivery.
+              description-clone: Describe the delivery in natural language. Leave it empty for pure voice cloning.
+              description-design: Describe the voice in natural language. MiMo voice design requires this prompt and does not use a preset voice.
+              placeholder: Describe the tone, pacing, emotion, and delivery style...
             voice-sample:
               label: Voice sample (data URI)
-              description: Paste an mp3 or wav sample of up to 10 MB as data:MIME_TYPE;base64,BASE64_AUDIO.
+              description: Paste the base64 voice sample as data:{'{'}MIME_TYPE{'}'};base64,$BASE64_AUDIO. MiMo supports mp3 and wav samples up to 10 MB.
       mistral:
         description: mistral.ai
         title: Mistral
@@ -2943,25 +2943,25 @@ pages:
           select-device: Select an audio input device to start the test.
           error-title: Transcription error
           streaming-mode: 'Streaming mode: the transcription shows in real time while you speak.'
-          title: Speech recognition test
-          description: The test uses the Web Speech API, also when Hearing uses a different provider.
+          title: Speech-to-Text Test
+          description: Test Web Speech API transcription with your selected audio device.
           input-device:
-            label: Microphone
-            description: The microphone for the test.
-            placeholder: Select a microphone
-          start: Start test
-          stop: Stop test
-          transcribing: Transcribing…
-          result: Result
-          live-text: Live text
-          final-text: Final text
-          empty: No text yet. Start the test, then speak.
+            label: Audio Input Device
+            description: Select the audio input device for testing
+            placeholder: Select an audio input device
+          start: Start Speech-to-Text Test
+          stop: Stop Test
+          transcribing: Transcribing...
+          result: Transcription Result
+          live-text: 'Current transcription (streaming):'
+          final-text: 'Final transcription:'
+          empty: No transcription yet. Click "Start Speech-to-Text Test" and speak into your microphone.
           info:
             provider: Provider
             mode: Mode
-            streaming: Streaming
-            on: On
-            off: Off
+            streaming: Streaming (real-time)
+            on: Yes
+            off: No
         intro:
           title: Free speech recognition in the browser
           description: The Web Speech API is free and built into the browser. It needs no API key and no external service. It uses the speech recognition of your browser.
@@ -2973,14 +2973,14 @@ pages:
         fields:
           field:
             language:
-              label: Recognition language
-              description: The language that you speak.
+              label: Recognition Language
+              description: Select the language for speech recognition
             continuous:
-              label: Keep listening
-              description: Listens until you stop it. When this is off, listening ends after each phrase.
+              label: Continuous Recognition
+              description: Keep listening continuously instead of stopping after each phrase
             interim-results:
-              label: Show interim text
-              description: Shows the text while you speak, before it is final.
+              label: Show Interim Results
+              description: Display partial recognition results in real-time as you speak
       prompt-api:
         description: With the Prompt API, you can send natural language requests to the foundation model in Chrome.
         title: Prompt API
@@ -3003,25 +3003,25 @@ pages:
         fields:
           field:
             model:
-              description: All of these models have the same voices.
+              description: Select the streaming TTS model. All models share the same voice catalog.
       aliyun-nls-transcription:
         fields:
           field:
             app-key:
-              placeholder: Enter the App Key
+              placeholder: Enter the AppKey
             region:
               label: Region
         playground:
-          start: Start live transcription
-          streaming: Transcribing live…
+          start: Start Realtime Transcription
+          streaming: Streaming...
           stop: Stop
-          abort: Abort
+          abort: Abort Session
           recording: Recording
           connected: Connected
           transcripts: Transcripts
-          partial: In progress
-          empty: No text yet. Start the transcription, then speak.
-          awaiting-final: Waiting for the final text…
+          partial: Partial
+          empty: Waiting for audio...
+          awaiting-final: Awaiting final result...
     title: Providers
   connection:
     description: Configure WebSocket server connection
@@ -3229,8 +3229,8 @@ pages:
                 session:
                   waiting-for-kits: 'Waits for Kits: {kitIds}'
               use-magic-keys:
-                title: Keyboard Shortcuts
-                description: Show the keys that the page receives while you press them
+                title: useMagicKeys Tool
+                description: Test shortcuts
                 empty: Press any key.
               audio-record:
                 title: Audio Record
@@ -3352,6 +3352,9 @@ pages:
   scene:
     title: Scenes
     description: Customize the virtual environment for your characters.
+    beta_description: Each character specifies its own preferred background
+      from this gallery. Setting it here will set it as the default for the
+      currently active character.
     background_image:
       no_background: No background active for this character. Upload a square or
         landscape image for best results.
@@ -3368,10 +3371,10 @@ pages:
       use: Use {name}
       delete-again: Delete now
       builtin:
-        cozy-tea-corner: Cozy tea corner
-        cute-streaming-room: Cute streaming room
-    intro: The background of the active character on the stage. Each character keeps its own choice.
-    square-tip: A square image also fills a tall window, with its center in view.
+        cozy-tea-corner: Cozy tea corner in pastel hues
+        cute-streaming-room: Cute streaming room with pastel decor
+    tip:
+      description: In portrait mode, the stage shows the center of a square image.
 search:
   placeholder: Search settings
   empty: 'No settings match "{query}".'
@@ -3444,8 +3447,8 @@ vrm:
           camera: Camera
           mouse: Mouse
           disabled: Disabled
-    position: Model position
-    tips-title: Tip
+    position: Model Position
+    tips-title: Tips
   switch-to-vrm:
     title: Switch to Live2D Avatar?
     change-to-vrm: Click here to switch to the Live2D avatar setting
@@ -3456,19 +3459,19 @@ vrm:
     skybox-intensity: SkyBox Intensity
     skybox-specular-mix: Specular Mix
   light:
-    directional-rotation-x: Directional light rotation X
-    directional-rotation-y: Directional light rotation Y
-    directional-color: Directional light color
-    directional-intensity: Directional light intensity
-    ambient-intensity: Ambient light intensity
-    ambient-color: Ambient light color
-    hemisphere-intensity: Hemisphere light intensity
-    hemisphere-sky-color: Hemisphere sky color
-    hemisphere-ground-color: Hemisphere ground color
+    directional-rotation-x: Directional Light Rotation - X
+    directional-rotation-y: Directional Light Rotation - Y
+    directional-color: Directional Light Color
+    directional-intensity: Directional Light Intensity
+    ambient-intensity: Ambient Light Intensity
+    ambient-color: Ambient Light Color
+    hemisphere-intensity: Hemisphere Light Intensity
+    hemisphere-sky-color: Hemisphere Sky Color
+    hemisphere-ground-color: Hemisphere Ground Color
   environment:
     title: Environment
-    hemisphere: Hemisphere light
-    skybox: Skybox
+    hemisphere: Hemisphere
+    skybox: SkyBox
 spine:
   title: Spine Settings
   scale-and-position:
@@ -3508,7 +3511,7 @@ mmd:
     x: X
     'y': 'Y'
     rotation: Rotation
-    camera-fov: Camera field of view
+    camera-fov: Camera FOV
   theme-color-from-model:
     title: Extract colors from model
     button-extract:
@@ -3551,16 +3554,16 @@ mmd:
       Adjust the opacity of individual model parts (face, hair, clothing,
       accessories). Set a part to 0 to hide it.
   light:
-    directional-x: Directional light X
-    directional-y: Directional light Y
-    directional-z: Directional light Z
-    directional-color: Directional light color
-    directional-intensity: Directional light intensity
-    ambient-intensity: Ambient light intensity
-    ambient-color: Ambient light color
+    directional-x: Directional Light - X
+    directional-y: Directional Light - Y
+    directional-z: Directional Light - Z
+    directional-color: Directional Light Color
+    directional-intensity: Directional Light Intensity
+    ambient-intensity: Ambient Light Intensity
+    ambient-color: Ambient Light Color
   render:
-    albedo-glow: Self glow
-    scale: Render scale
+    albedo-glow: Albedo Glow
+    scale: Render Scale
 tachie:
   title: Tachie Settings
   archive-description: Tachie models use .tachie.zip archives containing emotion-named images.
@@ -3581,17 +3584,17 @@ tachie:
     status: 'Status: {status}'
     critical-issues: Critical issues
     warnings: Warnings
-    title: Tachie model report
+    title: Tachie Model Audit Report
     close: Close
     cancel: Cancel
-    confirm: Import
-    confirm-anyway: Import anyway
-    emotions: Emotions
-    canvas: Canvas
-    unknown: Unknown
-    detected: Found
+    confirm: Confirm Import
+    confirm-anyway: Import Anyway
+    emotions: 'Emotions:'
+    canvas: 'Canvas:'
+    unknown: Unavailable
+    detected: 'Detected:'
     none: None
-    ignored: 'Ignored files: {names}'
+    ignored: 'Ignored: {names}'
 websocket-secure-enabled:
   title: Serve as Secure WebSocket (WSS)
   description: >-
@@ -3607,17 +3610,17 @@ streamer-mode:
   title: Streamer mode
   description: Hide microphone and sign-in indicators on the character window.
 godot:
-  title: Godot stage (experimental)
-  view: Godot view
-  no-model: Select a VRM model to adjust the view.
-  no-snapshot: The Godot stage did not send its view yet.
+  title: Godot Stage (Experimental)
+  view: Godot View
+  no-model: Select a VRM model before adjusting Godot stage view controls.
+  no-snapshot: The Godot stage did not send its view.
   revision: Revision {revision} · {reason}
   camera:
     x: Camera X
     y: Camera Y
     z: Camera Z
-    yaw: Camera yaw
-    pitch: Camera pitch
-    fov: Camera field of view
-  switch-to: Switch to the Godot stage (experimental)
-  switch-back: Return to the built-in stage
+    yaw: Camera Yaw
+    pitch: Camera Pitch
+    fov: Camera FOV
+  switch-to: Switch to Godot Stage (Experimental)
+  switch-back: Back to Built-in Stage

@@ -188,7 +188,7 @@ const openEditor = useElectronEventaInvoke(electronOpenEditor)
     :description="t('tamagotchi.settings.devtools.pages.editor.description')"
     @click="openEditor()"
   >
-    {{ t('settings.pages.page.developers.open-devtools.button') }}
+    {{ t('tamagotchi.settings.devtools.pages.editor.button') }}
   </ButtonBar>
   <ButtonBar
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
@@ -233,8 +233,7 @@ const openEditor = useElectronEventaInvoke(electronOpenEditor)
   <ButtonBar
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:chart-square-bold-duotone"
-    :text="t('tamagotchi.settings.devtools.pages.performance-visualizer.title')"
-    :description="t('tamagotchi.settings.devtools.pages.performance-visualizer.description')"
+    :text="t('tamagotchi.settings.devtools.pages.lag-visualizer.title')"
     @click="() => router.push('/devtools/performance-visualizer')"
   >
     {{ t('settings.pages.page.developers.open-devtools.button') }}
