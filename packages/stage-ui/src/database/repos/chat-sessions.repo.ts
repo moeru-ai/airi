@@ -1,4 +1,5 @@
 import type { TaskContextOwner } from '../../libs/task-context-storage'
+import type { RequestComposition } from '../../stores/devtools/context-prompt-projection'
 import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
 
 import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
@@ -14,6 +15,7 @@ import { chatAssetsRepo } from './chat-assets.repo'
 const tombstoneKey = (userId: string) => `local:chat/tombstones/${userId}`
 const outboxKey = (userId: string) => `local:chat/outbox/${userId}`
 const taskScopeKey = (sessionId: string) => `local:chat/task-scope/${sessionId}`
+const contextCompositionKey = (sessionId: string) => `local:chat/context-composition/${sessionId}`
 
 /** Device-local send policy, independently durable from the optional UI sidecar and index snapshots. */
 export interface ChatTaskScopeMarker {
@@ -21,6 +23,16 @@ export interface ChatTaskScopeMarker {
   key: string
   incarnation: string
   enabled: boolean
+}
+
+/**
+ * What the last request of a chat held. The context panel reads it when the live projection is gone, for example after
+ * a restart. It quotes the messages and the system prompt. So it stays on this device, and a deletion of the chat or of
+ * one of its messages deletes it.
+ */
+export interface ChatContextComposition extends RequestComposition {
+  /** The round of the reply that the request made. A composition whose round is not the last one is out of date. */
+  roundId: string
 }
 
 /**
@@ -67,6 +79,18 @@ export const chatSessionsRepo = {
 
   async saveTaskScope(sessionId: string, marker: ChatTaskScopeMarker) {
     await storage.setItemRaw(taskScopeKey(sessionId), marker)
+  },
+
+  async getContextComposition(sessionId: string) {
+    return await storage.getItemRaw<ChatContextComposition>(contextCompositionKey(sessionId))
+  },
+
+  async saveContextComposition(sessionId: string, composition: ChatContextComposition) {
+    await storage.setItemRaw(contextCompositionKey(sessionId), composition)
+  },
+
+  async deleteContextComposition(sessionId: string) {
+    await storage.removeItem(contextCompositionKey(sessionId))
   },
 
   async getIndex(userId: string) {
@@ -158,6 +182,7 @@ export const chatSessionsRepo = {
     }
     await storage.removeItem(recordKey)
     await storage.removeItem(taskScopeKey(sessionId))
+    await this.deleteContextComposition(sessionId)
     ownedAssets.delete(sessionId)
     await chatAssetsRepo.releaseOwner(sessionId)
   },

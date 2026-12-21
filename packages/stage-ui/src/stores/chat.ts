@@ -4,11 +4,13 @@ import type { WebSocketEventInputs } from '@proj-airi/server-sdk'
 import type { TraceSpan } from '@proj-airi/trace-kit'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
+import type { ChatContextComposition } from '../database/repos/chat-sessions.repo'
 import type { RecipeManual } from '../tools/recipe-reference'
 import type { ChatHistoryItem, ChatToolReference } from '../types/chat'
 import type { ChatSessionTaskStatus, StoredVoiceInterruption } from '../types/chat-session'
 import type { DeleteChatMessagePayload } from './chat/session-store'
 import type { TaskContextRequest } from './chat/task-contexts'
+import type { RequestComposition } from './devtools/context-prompt-projection'
 import type { ToolCallRerunPayload } from './tool-call-rerun'
 
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
@@ -999,6 +1001,19 @@ export const useChatStore = defineStore('chat', () => {
     ]
   }
 
+  /** Keeps the composition of the last request of a chat for the context panel. A failed write does not fail the reply. */
+  async function storeContextComposition(sessionId: string, composition: ChatContextComposition) {
+    // A chat that the owner deleted during the reply gets no record.
+    if (!chatSession.sessionMetas[sessionId])
+      return
+    try {
+      await chatSessionsRepo.saveContextComposition(sessionId, composition)
+    }
+    catch (error) {
+      console.warn('[Chat] The composition of the last request was not saved.', error)
+    }
+  }
+
   async function streamWithStageAdapters(
     model: string,
     chatProvider: GenerationProvider,
@@ -1209,7 +1224,7 @@ export const useChatStore = defineStore('chat', () => {
 
     const providerMessages = renderConversationPreview(initialProjection)
     const sessionId = options?.requestCorrelation?.conversationId
-    let latestMeasuredProjection: typeof contextObservability.lastPromptProjection
+    let latestComposition: RequestComposition | undefined
     let measuredSteps = 0
     if (sessionId) {
       contextObservability.captureProviderPromptProjection(sessionId, providerMessages, {
@@ -1442,7 +1457,7 @@ export const useChatStore = defineStore('chat', () => {
           }
           const estimated = estimateTokens(prepared)
           const foreground = includeExact(prepared)
-          latestMeasuredProjection = contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(foreground), {
+          latestComposition = contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(foreground), {
             model: target.model,
             providerId: target.providerId,
             contextWindowTokens: target.contextWindowTokens,
@@ -1461,10 +1476,16 @@ export const useChatStore = defineStore('chat', () => {
         },
         describeToolImage,
         onGeneratedTurn: async (turn) => {
-          const usage = turn.rounds.at(-1)?.modelCall?.usage
-          if (sessionId && usage && measuredSteps === turn.rounds.length
-            && latestMeasuredProjection && latestMeasuredProjection === contextObservability.lastPromptProjection) {
-            contextObservability.recordReportedUsage(sessionId, { ...usage, source: 'reported' })
+          const round = turn.rounds.at(-1)
+          // With another number of requests than rounds, the last request is not the one that made the last round.
+          if (sessionId && round && latestComposition && measuredSteps === turn.rounds.length) {
+            const usage = round.modelCall?.usage
+            if (usage && contextObservability.lastPromptProjection?.measuredUsage?.capturedAt === latestComposition.measuredUsage?.capturedAt)
+              contextObservability.recordReportedUsage(sessionId, { ...usage, source: 'reported' })
+            // It is stored before the reply, so a window that sees the new round also finds its composition. A request
+            // with exact references leaves no copy of them, because the owner can revoke them.
+            if (!task)
+              await storeContextComposition(sessionId, { ...latestComposition, roundId: round.id })
           }
           await options?.onGeneratedTurn?.(turn)
         },

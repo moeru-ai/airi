@@ -21,6 +21,7 @@ import { useSyncPreferencesStore } from '../sync-preferences'
 vi.mock('../../database/repos/chat-sessions.repo', () => ({
   chatSessionsRepo: {
     addTombstone: vi.fn().mockResolvedValue(undefined),
+    deleteContextComposition: vi.fn().mockResolvedValue(undefined),
     deleteSession: vi.fn().mockResolvedValue(undefined),
     dequeueOutbox: vi.fn().mockResolvedValue(undefined),
     dropOutboxForSession: vi.fn().mockResolvedValue(undefined),

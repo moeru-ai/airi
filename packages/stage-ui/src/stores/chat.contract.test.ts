@@ -131,7 +131,7 @@ vi.mock('./chat/context-store', () => ({
 // IndexedDB is a browser boundary. Browser tests exercise the real sticker and recipe repositories.
 vi.mock('../database/repos/chat-assets.repo')
 vi.mock('../database/repos/chat-sessions.repo', () => ({
-  chatSessionsRepo: { getTaskScope: vi.fn(async () => null) },
+  chatSessionsRepo: { getTaskScope: vi.fn(async () => null), saveContextComposition: vi.fn(async () => {}) },
 }))
 vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')

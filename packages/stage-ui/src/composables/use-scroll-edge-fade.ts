@@ -23,11 +23,13 @@ export const SCROLL_EDGE_FADE_LENGTH = 20
  *
  * @param scroller The scroll container.
  * @param axis The direction of the scroll.
+ * @param content The element that holds the content. Pass it when the content changes its size without a change of its
+ * nodes, for example while a part of it folds.
  * @example
  * const fadeStyle = useScrollEdgeFade(scroller)
  * // The template binds `fadeStyle` as the style of the scroller, beside the mask class.
  */
-export function useScrollEdgeFade(scroller: Readonly<Ref<HTMLElement | null | undefined>>, axis: 'x' | 'y' = 'y') {
+export function useScrollEdgeFade(scroller: Readonly<Ref<HTMLElement | null | undefined>>, axis: 'x' | 'y' = 'y', content?: Readonly<Ref<HTMLElement | null | undefined>>) {
   const fade = reactive({ before: 0, after: 0 })
 
   function measure() {
@@ -42,7 +44,7 @@ export function useScrollEdgeFade(scroller: Readonly<Ref<HTMLElement | null | un
   }
 
   useEventListener(scroller, 'scroll', measure, { passive: true })
-  useResizeObserver(scroller, measure)
+  useResizeObserver(content ? [scroller, content] : scroller, measure)
   useMutationObserver(scroller, measure, { childList: true, subtree: true, characterData: true })
 
   return computed(() => axis === 'x'

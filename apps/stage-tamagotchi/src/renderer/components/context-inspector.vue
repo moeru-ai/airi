@@ -1,23 +1,26 @@
 <script setup lang="ts">
 import type { ContextProjectionGroupKind } from '@proj-airi/stage-ui/stores/devtools/context-observability'
 
-import { continuationProviderId } from '@proj-airi/core-agent'
-import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
-import { contextWindowFill, describeContextTokenReadings, groupProjectionSections, useContextPromptProjectionStore } from '@proj-airi/stage-ui/stores/devtools/context-observability'
+import { ChatToolCallScrollArea } from '@proj-airi/stage-ui/components'
+import { useLastChatRequest } from '@proj-airi/stage-ui/composables/use-last-chat-request'
+import { SCROLL_EDGE_FADE_LENGTH, useScrollEdgeFade } from '@proj-airi/stage-ui/composables/use-scroll-edge-fade'
+import { contextWindowFill, describeContextTokenReadings, groupProjectionSections } from '@proj-airi/stage-ui/stores/devtools/context-observability'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { DropdownMenu, GhostButton } from '@proj-airi/ui'
-import { storeToRefs } from 'pinia'
-import { computed, shallowRef, watch } from 'vue'
+import { DropdownMenu, GhostButton, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-const { lastPromptProjection } = storeToRefs(useContextPromptProjectionStore())
-const { activeSessionId, messages } = storeToRefs(useChatSessionStore())
+const request = useLastChatRequest()
 const consciousnessStore = useConsciousnessStore()
 const providerStore = useProviderStore()
 const expandedKind = shallowRef<ContextProjectionGroupKind>()
 const expandedSectionId = shallowRef<string>()
+const reducedMotion = usePreferredReducedMotion()
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
+const fadeStyle = useScrollEdgeFade(useTemplateRef<HTMLElement>('scroller'), 'y', useTemplateRef<HTMLElement>('sections'))
 
 const kindTone: Record<ContextProjectionGroupKind, string> = {
   'system-context': 'bg-neutral-400',
@@ -28,47 +31,20 @@ const kindTone: Record<ContextProjectionGroupKind, string> = {
   'framing': 'bg-neutral-500',
 }
 
-function listedModel(providerId: string, modelId: string) {
-  return providerStore.getModelsForProvider(providerId).find(model => model.id === modelId)
-}
-
-const projection = computed(() => {
-  const current = lastPromptProjection.value
-  if (!current?.providerCaptured || current.sessionId !== activeSessionId.value)
-    return undefined
-  return current
-})
-
-/**
- * The last request of this chat with reported tokens, from its stored replies. The projection has only the last request
- * of the app, and a restart clears it. So this one fills the ring for every other chat and after a restart, without the
- * composition of the request.
- */
-const storedRequest = computed(() => {
-  for (const message of messages.value.toReversed()) {
-    const round = message.role === 'assistant' ? message.generationTranscript?.rounds.findLast(({ modelCall }) => modelCall?.usage) : undefined
-    if (!round?.modelCall?.usage)
-      continue
-    // A reply without the field names its provider only in the scope of its continuation.
-    const providerId = round.modelCall.providerId ?? (round.continuation && continuationProviderId(round.continuation.scope))
-    return { ...round.modelCall, providerId, inputTokens: round.modelCall.usage.inputTokens }
-  }
-  return undefined
-})
-const request = computed(() => projection.value ? projection.value.request : storedRequest.value)
 // The model list gives the context window that a request does not have. The list of a provider that chats no longer use
 // is not loaded.
 watch(() => request.value?.contextWindowTokens ? undefined : request.value?.providerId, (providerId) => {
   if (providerId)
     void consciousnessStore.getModelsForProvider(providerId)
 }, { immediate: true })
-const reportedInputTokens = computed(() => projection.value ? projection.value.reportedUsage?.inputTokens : storedRequest.value?.inputTokens)
 
-const breakdown = computed(() => projection.value?.breakdown)
+const breakdown = computed(() => request.value?.breakdown)
+const measuredUsage = computed(() => request.value?.measuredUsage)
+const reportedInputTokens = computed(() => request.value?.reportedInputTokens)
 
 const groups = computed(() => breakdown.value ? groupProjectionSections(breakdown.value) : [])
 
-const measuredInputTokens = computed(() => projection.value?.measuredUsage?.source === 'unavailable' ? undefined : projection.value?.measuredUsage?.inputTokens)
+const measuredInputTokens = computed(() => measuredUsage.value?.source === 'unavailable' ? undefined : measuredUsage.value?.inputTokens)
 /**
  * The context window of the model of the last request. A request that left before the model list loaded has none, so the
  * loaded list gives it.
@@ -76,7 +52,7 @@ const measuredInputTokens = computed(() => projection.value?.measuredUsage?.sour
 const contextWindowTokens = computed(() => {
   if (!request.value?.providerId || request.value.contextWindowTokens)
     return request.value?.contextWindowTokens
-  return listedModel(request.value.providerId, request.value.model)?.contextLength
+  return providerStore.getModelsForProvider(request.value.providerId).find(model => model.id === request.value?.model)?.contextLength
 })
 const windowUsage = computed(() => contextWindowFill(
   contextWindowTokens.value,
@@ -97,10 +73,10 @@ const triggerLabel = computed(() => [t('tamagotchi.stage.chat-window.context-ins
 const usedTokens = computed(() => reportedInputTokens.value ?? measuredInputTokens.value)
 
 const tokenReadings = computed(() => describeContextTokenReadings({
-  measuredInputTokens: projection.value?.measuredUsage?.inputTokens,
-  measuredSource: projection.value?.measuredUsage?.source,
-  estimateTokens: projection.value?.measuredUsage?.estimateTokens,
-  reportedInputTokens: projection.value?.reportedUsage?.inputTokens,
+  measuredInputTokens: measuredUsage.value?.inputTokens,
+  measuredSource: measuredUsage.value?.source,
+  estimateTokens: measuredUsage.value?.estimateTokens,
+  reportedInputTokens: reportedInputTokens.value,
 }))
 
 /** Width of the filled composition track. Uses reported window fill when it exists. */
@@ -194,7 +170,7 @@ function toggleSection(id: string) {
           </p>
         </div>
 
-        <p v-if="!projection && !storedRequest" data-testid="context-inspector-empty" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+        <p v-if="!request" data-testid="context-inspector-empty" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
           {{ t('tamagotchi.stage.chat-window.context-inspector.empty') }}
         </p>
 
@@ -305,94 +281,106 @@ function toggleSection(id: string) {
         </template>
       </div>
 
-      <ol
+      <div
         v-if="groups.length > 0"
-        data-testid="context-sections"
-        :class="['flex min-h-0 flex-col overflow-y-auto px-1 pb-1']"
+        ref="scroller"
+        :class="[
+          'min-h-0 overflow-y-auto',
+          'mask-[linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%_-_var(--fade-bottom)),transparent)]',
+        ]"
+        :style="[fadeStyle, { scrollPaddingBlock: `${SCROLL_EDGE_FADE_LENGTH}px` }]"
       >
-        <li
-          v-for="group in groups"
-          :key="group.kind"
-          :data-kind="group.kind"
-          :data-title="kindLabel(group.kind)"
-        >
-          <button
-            type="button"
-            data-testid="context-group-expand"
-            :aria-expanded="expandedKind === group.kind"
-            :class="[
-              'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left',
-              'hover:bg-neutral-100 dark:hover:bg-neutral-700/70',
-              'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-            ]"
-            @click="toggleKind(group.kind)"
+        <ol ref="sections" data-testid="context-sections" :class="['flex flex-col px-1 pb-1']">
+          <li
+            v-for="group in groups"
+            :key="group.kind"
+            :data-kind="group.kind"
+            :data-title="kindLabel(group.kind)"
           >
-            <span :class="[kindTone[group.kind], 'size-2.5 shrink-0 rounded-sm']" />
-            <span :class="['min-w-0 flex-1 truncate text-sm']">{{ kindLabel(group.kind) }}</span>
-            <span data-testid="context-section-share" :class="['shrink-0 text-xs tabular-nums text-neutral-500']">
-              {{ formatBytes(group.totalBytes) }}
-            </span>
-          </button>
-
-          <ol
-            v-if="expandedKind === group.kind && group.sections.length > 0"
-            :class="['mb-1 ml-3 flex flex-col pl-1']"
-          >
-            <li
-              v-for="section in group.sections"
-              :key="section.id"
-              :data-kind="section.kind"
-              :data-title="section.title"
+            <button
+              type="button"
+              data-testid="context-group-expand"
+              :aria-expanded="expandedKind === group.kind"
+              :class="[
+                'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left',
+                'hover:bg-neutral-100 dark:hover:bg-neutral-700/70',
+                'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+              ]"
+              @click="toggleKind(group.kind)"
             >
-              <button
-                type="button"
-                data-testid="context-section-expand"
-                :aria-expanded="expandedSectionId === section.id"
-                :class="[
-                  'flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left',
-                  'hover:bg-neutral-100 dark:hover:bg-neutral-700/70',
-                  'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-                ]"
-                @click="toggleSection(section.id)"
+              <span :class="[kindTone[group.kind], 'size-2.5 shrink-0 rounded-sm']" />
+              <span :class="['min-w-0 flex-1 truncate text-sm']">{{ kindLabel(group.kind) }}</span>
+              <span data-testid="context-section-share" :class="['shrink-0 text-xs tabular-nums text-neutral-500']">
+                {{ formatBytes(group.totalBytes) }}
+              </span>
+            </button>
+
+            <TransitionVertical :duration="edgeDuration">
+              <ol
+                v-if="expandedKind === group.kind && group.sections.length > 0"
+                :class="['mb-1 ml-3 flex flex-col pl-1']"
               >
-                <span :class="['min-w-0 flex-1 truncate text-xs text-neutral-600 dark:text-neutral-300']">
-                  {{ section.title }}
-                </span>
-                <span :class="['shrink-0 text-xs tabular-nums text-neutral-500']">
-                  {{ formatBytes(section.totalBytes) }}
-                </span>
-              </button>
-              <div
-                v-if="expandedSectionId === section.id"
-                :class="['mb-1 flex flex-col gap-1 px-2']"
+                <li
+                  v-for="section in group.sections"
+                  :key="section.id"
+                  :data-kind="section.kind"
+                  :data-title="section.title"
+                >
+                  <button
+                    type="button"
+                    data-testid="context-section-expand"
+                    :aria-expanded="expandedSectionId === section.id"
+                    :class="[
+                      'flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left',
+                      'hover:bg-neutral-100 dark:hover:bg-neutral-700/70',
+                      'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+                    ]"
+                    @click="toggleSection(section.id)"
+                  >
+                    <span :class="['min-w-0 flex-1 truncate text-xs text-neutral-600 dark:text-neutral-300']">
+                      {{ section.title }}
+                    </span>
+                    <span :class="['shrink-0 text-xs tabular-nums text-neutral-500']">
+                      {{ formatBytes(section.totalBytes) }}
+                    </span>
+                  </button>
+                  <TransitionVertical :duration="edgeDuration">
+                    <div
+                      v-if="expandedSectionId === section.id"
+                      :class="['mb-1 flex flex-col gap-1 px-2']"
+                    >
+                      <div :class="['grid grid-cols-2 gap-2 text-xs tabular-nums text-neutral-500']">
+                        <p data-testid="context-section-text">
+                          {{ t('tamagotchi.stage.chat-window.context-inspector.text') }}
+                          {{ formatBytes(section.textBytes) }}
+                        </p>
+                        <p data-testid="context-section-image">
+                          {{ t('tamagotchi.stage.chat-window.context-inspector.images') }}
+                          {{ formatBytes(section.imageBytes) }}
+                        </p>
+                      </div>
+                      <ChatToolCallScrollArea :class="['max-h-40! shrink-0']">
+                        <pre
+                          data-testid="context-section-preview"
+                          data-expanded="true"
+                          :class="['whitespace-pre-wrap break-all text-xs text-neutral-600 dark:text-neutral-300']"
+                        >{{ section.preview }}</pre>
+                      </ChatToolCallScrollArea>
+                    </div>
+                  </TransitionVertical>
+                </li>
+              </ol>
+              <p
+                v-else-if="expandedKind === group.kind && group.kind === 'framing'"
+                data-testid="context-framing-share"
+                :class="['px-2 pb-1 text-xs text-neutral-500']"
               >
-                <div :class="['grid grid-cols-2 gap-2 text-xs tabular-nums text-neutral-500']">
-                  <p data-testid="context-section-text">
-                    {{ t('tamagotchi.stage.chat-window.context-inspector.text') }}
-                    {{ formatBytes(section.textBytes) }}
-                  </p>
-                  <p data-testid="context-section-image">
-                    {{ t('tamagotchi.stage.chat-window.context-inspector.images') }}
-                    {{ formatBytes(section.imageBytes) }}
-                  </p>
-                </div>
-                <pre
-                  data-testid="context-section-preview"
-                  data-expanded="true"
-                  :class="['max-h-40 overflow-y-auto whitespace-pre-wrap break-all text-xs text-neutral-600 dark:text-neutral-300']"
-                >{{ section.preview }}</pre>
-              </div>
-            </li>
-          </ol>
-          <p
-            v-else-if="expandedKind === group.kind && group.kind === 'framing'"
-            data-testid="context-framing-share"
-            :class="['px-2 pb-1 text-xs text-neutral-500']"
-          >
-            {{ formatShare(group.totalBytes, breakdown?.totalBytes ?? 0) }}
-          </p>
-        </li>
-      </ol>
+                {{ formatShare(group.totalBytes, breakdown?.totalBytes ?? 0) }}
+              </p>
+            </TransitionVertical>
+          </li>
+        </ol>
+      </div>
     </div>
   </DropdownMenu>
 </template>
