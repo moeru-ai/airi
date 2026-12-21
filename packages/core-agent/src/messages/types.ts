@@ -66,7 +66,14 @@ export type RoundContent = SegmentText | SegmentRefusal | ContextSegment | { typ
 export interface GenerationRound {
   id: string
   /** Absent for imported history whose original model invocation is not known. */
-  modelCall?: { model: string, finishReason?: FinishReason, usage?: Usage }
+  modelCall?: {
+    model: string
+    providerId?: string
+    /** The context window of the model at the call. Chat reads it with `usage` after a restart, before a model list loads. */
+    contextWindowTokens?: number
+    finishReason?: FinishReason
+    usage?: Usage
+  }
   content: RoundContent[]
   /** Model decisions are stored separately from their later execution results. */
   modelDecisions?: ModelDecisionRecord[]

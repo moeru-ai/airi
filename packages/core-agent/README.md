@@ -92,7 +92,7 @@ When the limit is exceeded, the newest `ceil(limit * 0.9)` turns remain. The ret
 The runtime scans backward through the needed turns instead of rebuilding an index for all saved history on each send.
 An omitted limit or `-1` keeps all history. `0` sends only the current input and system messages. Saved chat records stay intact.
 
-After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records model usage, its finish reason, tool invocations, and native continuation data. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
+After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records its model call, tool invocations, and native continuation data. The model call has the provider, the context window, the usage, and the finish reason. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
 
 The generated turn contains settled rounds. It is stored under the existing `generationTranscript` history key. A step-limited turn keeps `stopReason: { type: 'step-limit', maxSteps, completedSteps }`. Its provider projection adds `goalState: 'not-verified'`. Continuation does not treat the checkpoint as a completed task. Live deltas still use the existing stream event contract. An interrupted execution does not store a generated turn. If it produced visible output, local Chat history preserves that output with `interrupted: true` so the user can read and retry it.
 

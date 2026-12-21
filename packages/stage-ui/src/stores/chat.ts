@@ -480,6 +480,8 @@ export const useChatStore = defineStore('chat', () => {
     useAccountSyncStore().start()
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
     if (syncedPinia.isLeader()) {
+      // The usage that stored replies show needs the context window of their model, before the first message.
+      void consciousnessStore.getModelsForProvider(activeProvider.value)
       await interruptOrphanedTasks()
       // A character deleted 7 days ago goes for good now, with its chats and memories. The purge needs the sessions loaded.
       void useTrashStore().purgeExpired()

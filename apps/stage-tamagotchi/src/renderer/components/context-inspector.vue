@@ -3,6 +3,7 @@ import type { ContextProjectionGroupKind } from '@proj-airi/stage-ui/stores/devt
 
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { contextWindowFill, describeContextTokenReadings, groupProjectionSections, useContextPromptProjectionStore } from '@proj-airi/stage-ui/stores/devtools/context-observability'
+import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { DropdownMenu, GhostButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
@@ -11,7 +12,8 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const { lastPromptProjection } = storeToRefs(useContextPromptProjectionStore())
-const { activeSessionId } = storeToRefs(useChatSessionStore())
+const { activeSessionId, messages } = storeToRefs(useChatSessionStore())
+const { activeProvider } = storeToRefs(useConsciousnessStore())
 const providerStore = useProviderStore()
 const expandedKind = shallowRef<ContextProjectionGroupKind>()
 const expandedSectionId = shallowRef<string>()
@@ -25,12 +27,35 @@ const kindTone: Record<ContextProjectionGroupKind, string> = {
   'framing': 'bg-neutral-500',
 }
 
+function listedModel(providerId: string, modelId: string) {
+  return providerStore.getModelsForProvider(providerId).find(model => model.id === modelId)
+}
+
 const projection = computed(() => {
   const current = lastPromptProjection.value
   if (!current?.providerCaptured || current.sessionId !== activeSessionId.value)
     return undefined
   return current
 })
+
+/**
+ * The last request of this chat with reported tokens, from its stored replies. The projection has only the last request
+ * of the app, and a restart clears it. So this one fills the ring for every other chat and after a restart, without the
+ * composition of the request.
+ */
+const storedRequest = computed(() => {
+  for (const message of messages.value.toReversed()) {
+    const call = message.role === 'assistant' ? message.generationTranscript?.rounds.at(-1)?.modelCall : undefined
+    if (!call?.usage)
+      continue
+    // A reply that was stored without its provider gets the selected one, but only if that one lists the model.
+    const providerId = call.providerId ?? (listedModel(activeProvider.value, call.model) ? activeProvider.value : undefined)
+    return { ...call, providerId, inputTokens: call.usage.inputTokens }
+  }
+  return undefined
+})
+const request = computed(() => projection.value ? projection.value.request : storedRequest.value)
+const reportedInputTokens = computed(() => projection.value ? projection.value.reportedUsage?.inputTokens : storedRequest.value?.inputTokens)
 
 const breakdown = computed(() => projection.value?.breakdown)
 
@@ -42,14 +67,13 @@ const measuredInputTokens = computed(() => projection.value?.measuredUsage?.sour
  * loaded list gives it.
  */
 const contextWindowTokens = computed(() => {
-  const request = projection.value?.request
-  if (!request?.providerId || request.contextWindowTokens)
-    return request?.contextWindowTokens
-  return providerStore.getModelsForProvider(request.providerId).find(model => model.id === request.model)?.contextLength
+  if (!request.value?.providerId || request.value.contextWindowTokens)
+    return request.value?.contextWindowTokens
+  return listedModel(request.value.providerId, request.value.model)?.contextLength
 })
 const windowUsage = computed(() => contextWindowFill(
   contextWindowTokens.value,
-  projection.value?.reportedUsage?.inputTokens,
+  reportedInputTokens.value,
   measuredInputTokens.value,
 ))
 
@@ -63,7 +87,7 @@ const windowLabel = computed(() => windowUsage.value && t(
 const triggerLabel = computed(() => [t('tamagotchi.stage.chat-window.context-inspector.open'), windowLabel.value].filter(Boolean).join(' · '))
 
 /** The tokens of the last request, reported by the provider or else counted here. */
-const usedTokens = computed(() => projection.value?.reportedUsage?.inputTokens ?? measuredInputTokens.value)
+const usedTokens = computed(() => reportedInputTokens.value ?? measuredInputTokens.value)
 
 const tokenReadings = computed(() => describeContextTokenReadings({
   measuredInputTokens: projection.value?.measuredUsage?.inputTokens,
@@ -154,16 +178,16 @@ function toggleSection(id: string) {
             {{ t('tamagotchi.stage.chat-window.context-inspector.title') }}
           </p>
           <p
-            v-if="projection?.request?.model"
+            v-if="request?.model"
             data-testid="context-model"
             :class="['max-w-[55%] truncate text-xs text-neutral-500 dark:text-neutral-400']"
           >
-            {{ projection.request.model }}
-            <span v-if="projection.request.providerId" data-testid="context-provider">· {{ projection.request.providerId }}</span>
+            {{ request.model }}
+            <span v-if="request.providerId" data-testid="context-provider">· {{ request.providerId }}</span>
           </p>
         </div>
 
-        <p v-if="!projection" data-testid="context-inspector-empty" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+        <p v-if="!projection && !storedRequest" data-testid="context-inspector-empty" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
           {{ t('tamagotchi.stage.chat-window.context-inspector.empty') }}
         </p>
 
@@ -197,17 +221,17 @@ function toggleSection(id: string) {
               data-testid="context-window"
               :class="['text-xs tabular-nums text-neutral-500 dark:text-neutral-400']"
             >
-              <span data-testid="context-reported-input">{{ tokenFormat.format(projection.reportedUsage?.inputTokens ?? measuredInputTokens ?? 0) }}</span>
+              <span data-testid="context-reported-input">{{ tokenFormat.format(usedTokens ?? 0) }}</span>
               /
               {{ tokenFormat.format(contextWindowTokens) }}
               {{ t('tamagotchi.stage.chat-window.context-inspector.tokens') }}
             </p>
             <p
-              v-else
+              v-else-if="breakdown"
               data-testid="context-serialized-bytes"
               :class="['text-xs tabular-nums text-neutral-500 dark:text-neutral-400']"
             >
-              {{ formatBytes(breakdown?.totalBytes ?? 0) }}
+              {{ formatBytes(breakdown.totalBytes) }}
             </p>
           </div>
 
@@ -265,9 +289,9 @@ function toggleSection(id: string) {
             {{ t('tamagotchi.stage.chat-window.context-inspector.reading-delta', { count: tokenReadings.deltaTokens }) }}
           </p>
 
-          <p data-testid="context-bytes-note" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          <p v-if="breakdown" data-testid="context-bytes-note" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
             {{ t('tamagotchi.stage.chat-window.context-inspector.bytes-note') }}
-            <span v-if="breakdown" data-testid="context-reported-usage" :class="['tabular-nums']">
+            <span data-testid="context-reported-usage" :class="['tabular-nums']">
               · {{ formatBytes(breakdown.totalBytes) }}
             </span>
           </p>
