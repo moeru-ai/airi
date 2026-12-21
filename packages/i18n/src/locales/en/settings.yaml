@@ -2539,6 +2539,9 @@ pages:
             description: Strong model for complex reasoning, coding, and agents
           fable:
             description: Most capable widely released Claude model, at a higher price
+      anthropic-compatible:
+        description: Anthropic Compatible
+        title: Anthropic Compatible
       cloudflare-workers-ai:
         description: cloudflare.com
         fields:

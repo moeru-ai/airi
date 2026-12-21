@@ -55,7 +55,8 @@ function takesLevels(model: string) {
 const NO_CHOICES: ModelReasoning = Object.freeze({ choices: [] })
 
 const levelsOf = catalogReasoning(catalog)
-const reasoning: ChatReasoningCapability = {
+/** The thinking controls of Claude models. Other endpoints that serve Claude, such as the Anthropic Compatible provider, share them. */
+export const anthropicReasoning: ChatReasoningCapability = {
   of: (model, config) => (config?.api ?? anthropicProtocols.defaultProtocol) === 'messages' && takesLevels(model) ? levelsOf(model) : NO_CHOICES,
 }
 
@@ -178,7 +179,11 @@ function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<Lan
   return tools.length ? retryWrittenCalls(async () => send(), tools) : send()
 }
 
-function createAnthropic(config: AnthropicConfig) {
+/**
+ * Builds a provider that fits each Messages request to the Claude catalog. A model that the catalog does not list goes
+ * to the base URL of the config with the shared output limit, so a proxy can serve its own model ids.
+ */
+export function createAnthropic(config: Partial<AnthropicConfig>) {
   const provider = createCatalogProvider(catalog, {
     apiKey: config.apiKey,
     baseURL: config.baseUrl ?? 'https://api.anthropic.com/v1/',
@@ -192,7 +197,7 @@ function createAnthropic(config: AnthropicConfig) {
     // The Chat Completions endpoint ignores the effort and returns no thinking, so a request there names neither.
     if (request.protocol !== 'messages')
       return { ...request, model: modelOptions => sendWithTools(modelOptions, async () => request.model(modelOptions)) }
-    const choice = options && resolveReasoning(reasoning.of(model, config), options.reasoning)
+    const choice = options && resolveReasoning(anthropicReasoning.of(model, config), options.reasoning)
     const level = choice !== undefined && choice !== 'disabled' && choice !== 'enabled' ? choice : undefined
     const thinking = thinkingOf(model, choice)
     const send = async (fittedOptions: LanguageModelOptions) => {
@@ -230,7 +235,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   description: 'anthropic.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.anthropic.description'),
   tasks: ['chat'],
-  capabilities: { chat: { generation: anthropicProtocols, reasoning } },
+  capabilities: { chat: { generation: anthropicProtocols, reasoning: anthropicReasoning } },
   icon: 'i-lobe-icons:claude',
   iconColor: 'i-lobe-icons:claude-color',
 

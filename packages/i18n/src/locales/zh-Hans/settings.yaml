@@ -2457,6 +2457,9 @@ pages:
             description: 擅长复杂推理、编程和智能体
           fable:
             description: 公开发布的 Claude 模型中能力最强，价格也更高
+      anthropic-compatible:
+        description: Anthropic 兼容 API
+        title: Anthropic 兼容 API
       cloudflare-workers-ai:
         description: Cloudflare.com
         fields:
