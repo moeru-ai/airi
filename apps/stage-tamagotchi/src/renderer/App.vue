@@ -313,7 +313,13 @@ function createFullStageRuntime() {
 
   return {
     async initialize() {
-      initializeAnalytics()
+      // Only the synced-leader main window owns the app lifecycle (`app_loaded`, `character_switched`,
+      // and companion session duration). Secondary full-runtime windows (Settings, Widgets) only sync
+      // consent and identity so opening a sub-window never duplicates startup events.
+      if (windowContext.leadership === 'leader-only')
+        initializeAnalytics()
+      else
+        connectAnalytics()
       const profilesStore = useProfilesStore()
       await authStore.initialize()
       if (authStore.isAuthenticated && authStore.isSessionVerified) {

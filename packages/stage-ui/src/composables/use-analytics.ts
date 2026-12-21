@@ -1,6 +1,5 @@
 import type { ChatSource } from '@proj-airi/chat-importers'
 
-import type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 import type { AnalyticsSurface } from '../libs/product-signals/surface'
 
 import { computed } from 'vue'
@@ -34,8 +33,6 @@ export type MemoryApprovalDecision = 'approved' | 'partially_approved' | 'reject
 export type MemoryManagedAction = 'added' | 'updated' | 'deleted' | 'made_general' | 'toggled'
 export type DesktopApprovalLane = 'terminal' | 'computer_use'
 export type ReplyCardInteractionType = 'reply_card' | 'reply_choices'
-/** Stable, low-cardinality actions emitted by the Electron controls island. */
-export type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 
 /**
  * Full stage vocabulary of the cross-surface `oauth_callback_failed` event.
@@ -487,10 +484,6 @@ export function useAnalytics() {
 
   // ─── Desktop (Electron / Tamagotchi) differentiators ─────────────────
 
-  function trackControlsIslandAction(properties: { action: ControlsIslandAction }) {
-    captureTrackButtonEvent({ name: 'controls_island_action', ...properties })
-  }
-
   function trackSpotlightUsed() {
     if (!canCapture())
       return
@@ -673,7 +666,6 @@ export function useAnalytics() {
     trackChatMigrationFailed,
     trackChatMigrationDeleted,
     trackChatMigrationPromptCopied,
-    trackControlsIslandAction,
     trackSpotlightUsed,
     trackWidgetOpened,
     trackUpdateDownloaded,

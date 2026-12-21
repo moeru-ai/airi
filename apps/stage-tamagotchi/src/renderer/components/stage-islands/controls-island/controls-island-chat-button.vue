@@ -35,13 +35,7 @@ const label = computed(() => pressed.value
 </script>
 
 <template>
-  <!--
-    The click tracker is a DOM directive, and `DockButton` renders no element of its own. The wrapper takes no box, and
-    the click of the button bubbles to it.
-  -->
-  <span v-track-button="{ name: 'controls_island_action', action: 'toggle_chat' }" :class="['contents']">
-    <DockButton data-testid="controls-island-chat" :label="label" :pressed="pressed" @click="() => openChat()">
-      <span :class="['i-mingcute:chat-2-line', iconClass]" />
-    </DockButton>
-  </span>
+  <DockButton data-testid="controls-island-chat" :label="label" :pressed="pressed" @click="() => openChat()">
+    <span :class="['i-mingcute:chat-2-line', iconClass]" />
+  </DockButton>
 </template>
