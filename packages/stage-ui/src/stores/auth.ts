@@ -863,15 +863,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (!isAuthenticated.value)
       return
     const version = sessionVersion.value
-    let res: Awaited<ReturnType<typeof client.api.v1.flux.$get>>
     try {
-      res = await client.api.v1.flux.$get()
-    }
-    catch (error) {
-      console.warn('Balance refresh failed, keeping the last balance', errorMessageFrom(error))
-      return
-    }
-    if (res.ok) {
+      const res = await client.api.v1.flux.$get()
+      if (!res.ok)
+        return
       const data = await res.json()
       if (version === sessionVersion.value && isAuthenticated.value) {
         credits.value = data.flux
@@ -879,6 +874,9 @@ export const useAuthStore = defineStore('auth', () => {
         capacitorRechargesAt.value = data.capacitorRechargesAt
         fallbackToFlux.value = data.fallbackToFlux
       }
+    }
+    catch (error) {
+      console.warn('Balance refresh failed, keeping the last balance', errorMessageFrom(error))
     }
   }
 
