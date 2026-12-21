@@ -172,6 +172,47 @@ export const memoryRepo = {
   async remove(ids: string[], updatedAt: number) {
     await write(() => Promise.all(ids.map(id => records.setItemRaw<MemoryTombstone>(id, { id, updatedAt, deleted: true }))))
   },
+  /**
+   * Applies owner-approved rewrites, merges, and forgets on general entries under the write lock.
+   * Each change runs only when every target id is still a live general entry, so a concurrent removal in another
+   * window is never resurrected and tombstones plus replacements persist in one batch.
+   */
+  async changeGeneral(changes: Array<{ ids: string[], description: string | null, body: string | null }>, updatedAt: number) {
+    return write(async () => {
+      const consumed = new Set<string>()
+      const removedIds: string[] = []
+      const added: MemoryEntry[] = []
+
+      for (const change of changes) {
+        if (!change.ids.length || change.ids.some(id => consumed.has(id)))
+          continue
+        const liveTargets = await Promise.all(change.ids.map(id => storedEntry(id)))
+        if (liveTargets.some(entry => !entry || entry.persona))
+          continue
+        for (const id of change.ids)
+          consumed.add(id)
+        removedIds.push(...change.ids)
+        const body = change.body?.trim()
+        if (body) {
+          added.push({
+            id: uuidv7(),
+            description: change.description?.trim() ?? '',
+            body,
+            updatedAt,
+          })
+        }
+      }
+
+      if (!removedIds.length)
+        return []
+
+      await Promise.all([
+        ...removedIds.map(id => records.setItemRaw<MemoryTombstone>(id, { id, updatedAt, deleted: true })),
+        ...added.map(entry => records.setItemRaw<MemoryEntry>(entry.id, entry)),
+      ])
+      return [...removedIds, ...added.map(entry => entry.id)]
+    })
+  },
   /** Deletes every record, tombstones too. Only deleting all data uses it. */
   async clear() {
     await write(() => records.clear())

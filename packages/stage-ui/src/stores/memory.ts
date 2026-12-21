@@ -164,20 +164,10 @@ export const useMemoryStore = defineStore('memory', () => {
     await publish(ids)
   }
 
-  /**
-   * Changes general entries as the owner allowed on an approval card. Each change removes its entries and, unless it
-   * forgets them, adds one general entry in their place. Entries that are gone or no longer general stay out.
-   */
   async function changeGeneral(changes: Array<{ ids: string[], description: string | null, body: string | null }>) {
-    const general = new Set(entries.value.filter(entry => !entry.persona).map(entry => entry.id))
-    const ids = changes.flatMap(change => change.ids).filter(id => general.has(id))
-    const added = changes
-      .filter(change => change.body?.trim())
-      .map(change => ({ description: change.description ?? '', body: change.body ?? '' }))
-    if (ids.length)
-      await removeEntries(ids)
-    if (added.length)
-      await addEntries(added)
+    const changedIds = await memoryRepo.changeGeneral(changes, Date.now())
+    if (changedIds.length)
+      await publish(changedIds)
   }
 
   /** Makes a card's memory general, so every card reads it. */

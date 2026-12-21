@@ -292,4 +292,32 @@ describe('memory store', () => {
     // The state of another feature stays.
     expect(await documentSyncRepo.getState('character-cards', 'user-1')).toEqual({ documents: {} })
   })
+
+  it('rechecks stored general entries under lock and skips rewrites for entries deleted in another window', async () => {
+    const windowA = createStore()
+    const windowB = createStore()
+    const [id] = await windowA.addEntries([{ description: 'Favorite drink', body: 'Likes tea.' }])
+    await windowB.ready()
+
+    await memoryRepo.remove([id!], Date.now())
+    await windowA.changeGeneral([{ ids: [id!], description: 'Updated drink', body: 'Likes coffee.' }])
+
+    expect(await memoryRepo.list()).toEqual([])
+  })
+
+  it('commits approved general rewrites atomically in storage', async () => {
+    const memory = createStore()
+    const [firstId, secondId] = await memory.addEntries([
+      { description: 'Pet', body: 'Likes cats.' },
+      { description: 'Cat name', body: 'Has a cat named Tuanzi.' },
+    ])
+
+    await memory.changeGeneral([{ ids: [firstId!, secondId!], description: 'Cat', body: 'Likes cats. Has a cat named Tuanzi.' }])
+
+    const stored = await memoryRepo.list()
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({ description: 'Cat', body: 'Likes cats. Has a cat named Tuanzi.' })
+    expect(await records.getItemRaw(firstId!)).toMatchObject({ id: firstId, deleted: true })
+    expect(await records.getItemRaw(secondId!)).toMatchObject({ id: secondId, deleted: true })
+  })
 })
