@@ -31,6 +31,34 @@
     {
       "path": ".",
       "code": "unused-key",
+      "key": "settings.pages.scene.background_image.title",
+      "message": "\"settings.pages.scene.background_image.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.scene.beta_label",
+      "message": "\"settings.pages.scene.beta_label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.scene.gallery.delete_confirm",
+      "message": "\"settings.pages.scene.gallery.delete_confirm\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.scene.tip.label",
+      "message": "\"settings.pages.scene.tip.label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
       "key": "settings.pages.system.experimental.features.character_card_sync.description",
       "message": "\"settings.pages.system.experimental.features.character_card_sync.description\" is not used.",
       "count": 1
@@ -487,34 +515,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.dialogs.onboarding.apiKey",
-      "message": "\"settings.dialogs.onboarding.apiKey\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.apiKeyHelp",
-      "message": "\"settings.dialogs.onboarding.apiKeyHelp\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.baseUrl",
-      "message": "\"settings.dialogs.onboarding.baseUrl\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.baseUrlHelp",
-      "message": "\"settings.dialogs.onboarding.baseUrlHelp\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.dialogs.onboarding.later",
       "message": "\"settings.dialogs.onboarding.later\" is not used.",
       "count": 1
@@ -781,27 +781,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.data.actions.export",
-      "message": "\"settings.pages.data.actions.export\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.actions.import",
-      "message": "\"settings.pages.data.actions.import\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.confirmations.tooltip",
-      "message": "\"settings.pages.data.confirmations.tooltip\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.data.sections.model-downloads.wake-word-model",
       "message": "\"settings.pages.data.sections.model-downloads.wake-word-model\" is not used.",
       "count": 1
@@ -914,8 +893,8 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.scene.gallery.delete",
-      "message": "\"settings.pages.scene.gallery.delete\" is not used.",
+      "key": "settings.pages.scene.gallery.active_badge",
+      "message": "\"settings.pages.scene.gallery.active_badge\" is not used.",
       "count": 1
     },
     {
@@ -1021,13 +1000,6 @@
       "code": "unused-key",
       "key": "settings.pages.system.sections.section.developer.sections.section.image.description",
       "message": "\"settings.pages.system.sections.section.developer.sections.section.image.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.image.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.image.title\" is not used.",
       "count": 1
     },
     {
@@ -1390,20 +1362,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.description",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.system.sections.section.developer.sections.section.tool-payloads-as-json.description",
       "message": "\"settings.pages.system.sections.section.developer.sections.section.tool-payloads-as-json.description\" is not used.",
       "count": 1
@@ -1420,27 +1378,6 @@
       "code": "unused-key",
       "key": "settings.pages.system.sections.section.developer.sections.section.vibrant.description",
       "message": "\"settings.pages.system.sections.section.developer.sections.section.vibrant.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.vibrant.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.vibrant.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.websocket-inspector.description",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.websocket-inspector.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.websocket-inspector.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.websocket-inspector.title\" is not used.",
       "count": 1
     },
     {
@@ -2356,13 +2293,6 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.description",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.io-tracer.recording.description",
       "message": "\"tamagotchi.settings.devtools.pages.io-tracer.recording.description\" is not used.",
       "count": 1
@@ -2708,13 +2638,6 @@
       "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.values.run",
       "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.values.run\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.markdown-stress.description",
-      "message": "\"tamagotchi.settings.devtools.pages.markdown-stress.description\" is not used.",
       "count": 1
     },
     {
