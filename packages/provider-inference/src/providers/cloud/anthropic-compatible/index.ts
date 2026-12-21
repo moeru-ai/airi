@@ -81,6 +81,8 @@ export const providerAnthropicCompatible = defineProvider<Config, 'anthropic-com
       checks: [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ModelList, ProviderValidationCheck.ChatCompletions],
       additionalHeaders: BROWSER_ACCESS_HEADERS,
       skipApiKeyCheck: true,
+      // A proxy can serve only `/v1/messages`.
+      modelListOptional: true,
     }),
   },
 })

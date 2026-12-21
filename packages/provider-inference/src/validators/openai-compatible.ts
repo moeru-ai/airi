@@ -15,6 +15,12 @@ interface OpenAICompatibleValidationOptions<TConfig extends { apiKey?: string, b
   checks?: ProviderValidationCheck[]
   additionalHeaders?: Record<string, string>
   allowValidationWithoutModel?: boolean
+  /**
+   * Accepts an endpoint that lists no models: one that answers 404 to the list request, or gives an empty list.
+   * The user then names the model. Another error, for example a rejected key, still fails the check.
+   * @default false
+   */
+  modelListOptional?: boolean
   normalizeModelId?: (modelId: string) => string
   schedule?: {
     mode: 'once' | 'interval'
@@ -365,16 +371,18 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
         const errors: Array<{ error: unknown }> = []
         try {
           const models = await resolveModels(config, provider, providerExtra)
-          if (!models || models.length === 0) {
+          if (!options?.modelListOptional && (!models || models.length === 0)) {
             errors.push({ error: new Error('Model list check failed: no models found') })
           }
         }
         catch (e) {
-          const errorMessage = errorMessageFrom(e) || 'Unknown error.'
-          const reason = options?.modelListFailureReason
-            ? options.modelListFailureReason({ config, error: e, errorMessage })
-            : `Model list check failed: ${errorMessage}`
-          errors.push({ error: new Error(reason) })
+          if (!options?.modelListOptional || extractStatusCode(e) !== 404) {
+            const errorMessage = errorMessageFrom(e) || 'Unknown error.'
+            const reason = options?.modelListFailureReason
+              ? options.modelListFailureReason({ config, error: e, errorMessage })
+              : `Model list check failed: ${errorMessage}`
+            errors.push({ error: new Error(reason) })
+          }
         }
 
         return {

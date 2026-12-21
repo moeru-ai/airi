@@ -6,6 +6,7 @@ import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef
 import CardWallCell from './card-wall-cell.vue'
 
 import { cardMeasureKey } from '../../libs/cards/parts/card-measure'
+import { scrollParentOf } from '../../utils/scroll-parent'
 
 /**
  * A wall of cards in columns, as on the Tool Cards and Recipes pages of Settings.
@@ -23,6 +24,9 @@ import { cardMeasureKey } from '../../libs/cards/parts/card-measure'
  *
  * A new `subject` replaces the whole list in one frame, once the cards of its first view are drawn. Until then the old
  * list stays. The cards of the old subject stay drawn and hidden, so a way back draws nothing again.
+ *
+ * A card that comes before others, and another order of the cards, change the places on screen. The old places stay until
+ * the new card is drawn. Then the cards slide to their new places.
  *
  * The cards stand in a grid of 1px rows. Each card spans its height and the gap below it, so a card that grows pushes
  * only the cards below it in its column.
@@ -63,7 +67,7 @@ const wall = useTemplateRef<HTMLElement>('wall')
 
 /** The cards that are rendered. One without a place in a column is hidden. */
 const drawn = ref<ReadonlySet<string>>(new Set())
-/** The items of the old subject, which stay on screen until the first view of the new one is drawn. */
+/** The items of the old list, which stay on screen until the first view of the new one is drawn. */
 const leaving = shallowRef<readonly string[]>()
 const shown = computed(() => leaving.value ?? props.items)
 
@@ -132,13 +136,31 @@ function remaining() {
   return { items: props.items.filter(item => !columns.has(item)), startsAbove: (windows: number) => top < window.innerHeight * windows }
 }
 
+/** The subject of the cards on screen. */
+let shownSubject = props.subject
+
 /** Shows the new list when every card of its first view is drawn. */
 function takeOver() {
   const rest = remaining()
   if (rest.items.length && rest.startsAbove(1))
     return
+  const before = shownSubject === props.subject ? placesOf() : undefined
+  const old = placed.value
+  const changed = props.items.find((item, index) => item !== old[index])
   columnOf.value = placeInOrder(props.items)
   leaving.value = undefined
+  shownSubject = props.subject
+  if (before) {
+    void nextTick(() => {
+      // When the list changes above the view, the browser scrolls with it, and the cards in view stay where they are.
+      const viewTop = scrollParentOf(wall.value)?.getBoundingClientRect().top ?? 0
+      const change = cardNodes().find(element => element.dataset.wallItem === changed)
+      if (change && change.getBoundingClientRect().bottom <= viewTop)
+        return
+      slideFrom(before)
+      fadeIn(props.items.filter(item => !before.has(item)))
+    })
+  }
 }
 
 /** The wall still draws the cards before the one that `reach` names. */
@@ -165,13 +187,18 @@ async function draw(next: readonly string[]) {
   heights.value = new Map([...heights.value, ...items.map(item => [item, nodes.get(item)?.offsetHeight ?? 0] as const)])
 }
 
+function fadeIn(items: readonly string[]) {
+  if (reducedMotion.value === 'reduce')
+    return
+  const shownNow = new Set(items)
+  cardNodes().filter(element => shownNow.has(element.dataset.wallItem ?? '')).forEach(element => element.animate([{ opacity: 0 }, { opacity: 1 }], FADE_MOTION))
+}
+
 /** Shows drawn cards at their places. They fade in. */
 async function show(items: readonly string[]) {
-  const shownNow = new Set(items)
   columnOf.value = placeBelow(columnOf.value, items)
   await nextTick()
-  if (reducedMotion.value !== 'reduce')
-    cardNodes().filter(element => shownNow.has(element.dataset.wallItem ?? '')).forEach(element => element.animate([{ opacity: 0 }, { opacity: 1 }], FADE_MOTION))
+  fadeIn(items)
 }
 
 let filling = false
@@ -242,6 +269,11 @@ watch(() => [props.subject, props.items] as const, ([subject, items], [oldSubjec
     drawn.value = new Set([...drawn.value].filter(item => !deleted.has(item)))
     columnOf.value = new Map([...columnOf.value].filter(([item]) => !deleted.has(item)))
   }
+  const onWall = (leaving.value ?? oldItems).filter(item => columnOf.value.has(item))
+  if (onWall.some((item, index) => item !== items[index])) {
+    leaving.value ??= oldItems
+    takeOver()
+  }
 })
 
 onMounted(() => {
@@ -271,10 +303,10 @@ useResizeObserver(observed, (entries) => {
   void fill()
 })
 
-/** The places of the cards inside the wall, for a move from the old places to the new ones. */
+/** The places of the cards on screen inside the wall, for a move from the old places to the new ones. */
 function placesOf() {
   const origin = wall.value?.getBoundingClientRect()
-  return new Map(cardNodes().map((element) => {
+  return new Map(cardNodes().filter(element => !element.inert).map((element) => {
     const rect = element.getBoundingClientRect()
     return [element.dataset.wallItem ?? '', { x: rect.left - (origin?.left ?? 0), y: rect.top - (origin?.top ?? 0) }]
   }))

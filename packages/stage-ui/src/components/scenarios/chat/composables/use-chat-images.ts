@@ -72,7 +72,8 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
   const error = shallowRef('')
   /** The preview ids of the images that are being read. An image keeps its id once it is attached. */
   const reading = shallowRef<readonly string[]>([])
-  // Reads run side by side, so a small image can end before a large one that was picked first. The picks set the order.
+  // Reads run side by side, so a small image can end before a large one that was picked first. The picks set the order
+  // until the last read ends. After that, the attachments are in this order.
   let picked: readonly string[] = []
 
   function inPickedOrder<T>(images: readonly T[], idOf: (image: T) => string) {
@@ -181,6 +182,8 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
         if (reservedBatchBytes)
           reservedImageBytes -= batchBytes
         reading.value = reading.value.filter(id => !previewIds.includes(id))
+        if (!reading.value.length)
+          picked = []
       }
     }
   }

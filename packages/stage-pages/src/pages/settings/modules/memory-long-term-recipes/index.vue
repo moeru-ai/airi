@@ -162,10 +162,6 @@ const recipeOf = (id: string) => recipes.value.find(recipe => recipe.id === id)
 /** The new version of a recipe that waits for approval. The owner approves it on its edit page. */
 const newVersionOf = (id: string) => recipes.value.find(recipe => recipe.replaces === id)
 
-// The wall starts once the recipes are read, so the cards come in their order.
-const recipesRead = ref(false)
-void recipesStore.ready().then(() => recipesRead.value = true)
-
 /** The loaded cards of each recipe that the wall drew, until the page closes. */
 const previews = new Map<string, LoadedRecipeCards>()
 let closed = false
@@ -320,7 +316,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
       </button>
     </div>
 
-    <CardWall v-if="recipesRead && viewHeight" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
+    <CardWall v-if="viewHeight" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
       <section
         data-recipe-cell
         :data-settings-search="recipeSearchKey(item)"
