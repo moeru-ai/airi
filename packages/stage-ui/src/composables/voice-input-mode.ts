@@ -53,6 +53,7 @@ export interface VoicePushToTalkOptions {
   /**
    * The session that a press records for. A host with chats in other windows passes the session that such a chat shows.
    * When it returns `undefined`, the press records for the active session of this window.
+   * @default () => the active session of this window
    */
   sessionId?: () => string | undefined
 }
