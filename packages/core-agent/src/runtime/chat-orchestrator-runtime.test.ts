@@ -63,6 +63,7 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
   let nowValue = new Date(2026, 3, 25, 18, 47).getTime()
   let monotonicNowValues = [1000]
   let generation = 1
+  const projectionVersion = { value: 0 }
   let assistantResponseRenderedError: Error | undefined
   const commitUserMessage = vi.fn<ChatOrchestratorSessionPort['commitUserMessage']>(async (sessionId, message) => {
     sessionMessages[sessionId] ??= []
@@ -81,6 +82,7 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
         sessionMessages[sessionId].push(message)
       },
       getSessionGeneration: () => generation,
+      getProjectionVersion: () => projectionVersion.value,
     },
     context: {
       ingest: vi.fn(),
@@ -159,6 +161,7 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
       },
     },
     promptProjections,
+    projectionVersion,
     runtime,
     sessionMessages,
     stateChanges,
@@ -652,6 +655,100 @@ describe('createChatOrchestratorRuntime', () => {
       releaseProvider.resolve()
       await done
     }
+  })
+
+  // ROOT CAUSE:
+  // The session generation stays the same when access to the selected history changes.
+  // Check the projection version before dispatch and discard all output from a stale request.
+  it('discards history that expires during the before-send hook', async () => {
+    const harness = createHarness()
+    harness.runtime.hooks.onBeforeSend(async () => {
+      harness.projectionVersion.value++
+    })
+
+    const send = harness.runtime.submit('question', { model: 'test', chatProvider: provider })
+    await send.done
+
+    await expect(send.accepted).resolves.toMatchObject({ messageId: 'user-id' })
+    expect(harness.stream).not.toHaveBeenCalled()
+    expect(harness.foregroundResets).toHaveLength(1)
+    expect(harness.runtime.getSending()).toBe(false)
+    expect(harness.settled).toEqual([{ sessionId: 'session-1', turnId: 'user-id', status: 'cancelled' }])
+  })
+
+  it.each(['finish', 'error', 'cancel'])('discards stale text and tool results on provider %s', async (outcome) => {
+    const harness = createHarness()
+    harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'Private answer already visible.' })
+      await options?.onStreamEvent?.({ type: 'tool-call', toolCallId: 'call', toolCallType: 'function', toolName: 'lookup', args: '{}' })
+      await options?.onStreamEvent?.({ type: 'tool-result', toolCallId: 'call', result: 'Private receipt' })
+      harness.projectionVersion.value++
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'Late private answer.' })
+      if (outcome === 'error')
+        throw new Error('Provider failed')
+      if (outcome === 'cancel')
+        harness.runtime.cancelPendingSends('session-1')
+    })
+
+    await harness.runtime.ingest('question', { model: 'test', chatProvider: provider })
+
+    expect(harness.foregroundPatches.some(message => String(message.content).includes('Late'))).toBe(false)
+    expect(harness.foregroundResets).toHaveLength(1)
+    expect(harness.sessionMessages['session-1'].map(message => message.role)).toEqual(['system', 'user'])
+    expect(harness.assistantAppended).toEqual([])
+    expect(harness.assistantTurns).toEqual([])
+    expect(harness.telemetry.messageRoundFailed).toEqual([])
+    expect(harness.settled).toEqual([{ sessionId: 'session-1', turnId: 'user-id', status: 'cancelled' }])
+  })
+
+  it('stops a continuation if the projection expires while the host resolves the next step', async () => {
+    const harness = createHarness()
+    const dispatch = vi.fn()
+    harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+      const step = await options?.resolveStep?.()
+      dispatch(step)
+    })
+
+    await harness.runtime.ingest('question', {
+      model: 'test',
+      chatProvider: provider,
+      resolveStep: async () => {
+        harness.projectionVersion.value++
+        return { model: 'test', chatProvider: provider, providerId: 'mock-provider', systemPrompt: 'prompt' }
+      },
+    })
+
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(harness.settled).toEqual([{ sessionId: 'session-1', turnId: 'user-id', status: 'cancelled' }])
+  })
+
+  it('releases stale sessions without waiting for the provider and keeps queued sends', async () => {
+    const harness = createHarness()
+    const held = Promise.withResolvers<void>()
+    const settings = { model: 'test', chatProvider: provider }
+    harness.stream.mockImplementation(async (_model, _provider, _context, options) => {
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'Private reply from the previous request.' })
+      await held.promise
+    })
+    const first = harness.runtime.ingest('first', settings)
+    const other = harness.runtime.ingest('in background', settings, 'session-2')
+    const queued = harness.runtime.ingest('next', settings)
+    try {
+      await expect.poll(() => harness.stream.mock.calls.length).toBe(2)
+      harness.projectionVersion.value++
+      harness.runtime.cancelStaleProjections()
+      await expect.poll(() => harness.stream.mock.calls.length).toBe(3)
+      harness.runtime.cancelStaleProjections()
+      expect(harness.stream.mock.calls.map(call => call[3]?.abortSignal?.aborted)).toEqual([true, true, false])
+      expect(JSON.stringify(harness.stream.mock.calls[2][2])).not.toContain('Private reply')
+      expect(harness.sessionMessages['session-2'].map(message => message.role)).toEqual(['user'])
+    }
+    finally {
+      held.resolve()
+      await Promise.all([first, other, queued])
+    }
+    expect(harness.runtime.getSending()).toBe(false)
+    expect(harness.assistantAppended).toHaveLength(1)
   })
 
   it('admits a replacement turn when the cancelled provider ignores abort', async () => {
