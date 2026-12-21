@@ -1,3 +1,5 @@
+import type { MineflayerWithAgents } from '../types'
+
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -496,6 +498,16 @@ inv;
 })
 
 describe('brain decision failure limit', () => {
+  function createFailingBrain() {
+    const deps = createDeps('const broken = ;')
+    deps.minecraftContextService = { bindBot: vi.fn() }
+    deps.reflexManager.refreshFromBotState = vi.fn()
+    const chat: MineflayerWithAgents['bot']['chat'] = vi.fn()
+    const brain = new Brain(deps)
+    brain.init({ bot: { chat } } as MineflayerWithAgents)
+    return { brain, chat, callLLM: deps.llmAgent.callLLM }
+  }
+
   // ROOT CAUSE:
   //
   // processEvent queued feedback after each failed decision, without a limit.
@@ -540,6 +552,51 @@ describe('brain decision failure limit', () => {
       type: 'feedback',
       payload: { status: 'failure' },
     })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3884
+  // ROOT CAUSE:
+  //
+  // The second halt had no active guard to clear. Each halt must renew the cooldown.
+  it('extends the guard cooldown when a second halt occurs during the first cooldown', async () => {
+    const { brain, callLLM } = createFailingBrain()
+    try {
+      for (let cycle = 0; cycle < 2; cycle++) {
+        await brain.injectDebugEvent(createPerceptionEvent())
+        await vi.waitFor(() => expect(brain.getDebugSnapshot()).toMatchObject({ givenUp: true, queueLength: 0 }))
+      }
+
+      callLLM.mockResolvedValueOnce({ text: 'await skip()', reasoning: '', usage: {} })
+      await brain.injectDebugEvent(createPerceptionEvent())
+
+      expect(brain.getDebugSnapshot().givenUp).toBe(false)
+      expect(brain).toHaveProperty('errorBurstGuardState', null)
+      expect(brain.getLastLlmInput()?.userMessage).not.toContain('[ERROR_BURST_GUARD]')
+    }
+    finally {
+      brain.setPaused(true)
+    }
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3884
+  // ROOT CAUSE:
+  //
+  // The alert from turn three reached the LLM after the halt. The halt must discard pending guard alerts.
+  it('drops the queued guard alert when the fifth perception triggers a halt', async () => {
+    const { brain, chat, callLLM } = createFailingBrain()
+    const source = { type: 'system', id: 'brain:error_burst_guard' } as const
+    const alert = expect.objectContaining({ event: expect.objectContaining({ source }) })
+    const perceptions = Array.from({ length: 5 }, () => brain.injectDebugEvent(createNonResumingPerceptionEvent()))
+    await perceptions[2]
+    expect(brain).toHaveProperty('queue', expect.arrayContaining([alert]))
+
+    await Promise.all(perceptions)
+    expect(brain).toHaveProperty('queue', expect.not.arrayContaining([alert]))
+    await vi.waitFor(() => expect(brain.getDebugSnapshot()).toMatchObject({ isProcessing: false, queueLength: 0 }))
+    await brain.injectDebugEvent({ type: 'system_alert', source, payload: { reason: 'error_burst_guard' }, timestamp: Date.now() })
+
+    expect(callLLM).toHaveBeenCalledTimes(5)
+    expect(chat).toHaveBeenCalledTimes(1)
   })
 
   it('counts only consecutive decision failures', async () => {

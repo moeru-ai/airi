@@ -992,6 +992,10 @@ export class Brain {
   }
 
   private clearErrorBurstGuardState(turnId: number, reason: 'resolved' | 'manual' | 'decision_failures'): void {
+    if (this.errorBurstGuardState || reason === 'decision_failures') {
+      this.errorBurstGuardSuppressUntilTurnId = Math.max(this.errorBurstGuardSuppressUntilTurnId, turnId + ERROR_BURST_WINDOW_TURNS)
+    }
+
     if (!this.errorBurstGuardState)
       return
 
@@ -1008,7 +1012,6 @@ export class Brain {
       },
     })
 
-    this.errorBurstGuardSuppressUntilTurnId = turnId + ERROR_BURST_WINDOW_TURNS
     this.errorBurstGuardState = null
   }
 
@@ -2337,6 +2340,13 @@ export class Brain {
     this.deps.logger.warn(`Brain: Gave up: ${reason}`)
     // An active guard tells the model to give up again, so it blocks the next player message.
     this.clearErrorBurstGuardState(turnId, 'decision_failures')
+    this.queue = this.queue.filter((item) => {
+      if (item.event.source.type !== 'system' || item.event.source.id !== ERROR_BURST_GUARD_SOURCE_ID)
+        return true
+
+      item.resolve()
+      return false
+    })
     this.giveUp(bot, reason)
   }
 
@@ -2345,7 +2355,7 @@ export class Brain {
       return false
 
     if (event.source.type === 'system' && event.source.id === ERROR_BURST_GUARD_SOURCE_ID)
-      return false
+      return this.errorBurstGuardState === null
 
     if (event.type !== 'perception')
       return true
