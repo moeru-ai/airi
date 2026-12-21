@@ -222,7 +222,7 @@ async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-6 rounded-xl p-4 sm:p-6']">
+  <div :class="['flex flex-col gap-6']">
     <WakeWordConflictAlert />
 
     <div :class="['flex flex-wrap items-center gap-3']">
