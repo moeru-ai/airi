@@ -37,6 +37,68 @@ describe('memory store', () => {
     await records.clear()
   })
 
+  it('preserves the approved general fact and its history when the owner pauses it', async () => {
+    const memory = createStore()
+    const [id] = await memory.addEntries([{ description: 'Schedule', body: 'Saturday' }])
+    await memory.changeGeneral([{ ids: [id], description: 'Schedule', body: 'Monday' }])
+    expect(memory.read(id, 'planner')).toMatchObject({ body: 'Monday', history: [{ body: 'Saturday' }] })
+    await memory.changeGeneral([{ ids: [id], description: null, body: null }])
+    expect(memory.read(id, 'planner')).toBeUndefined()
+    expect(memory.disabledEntries[0]).toMatchObject({ id, body: 'Monday', history: [{ body: 'Saturday' }] })
+  })
+
+  it('keeps a remote erasure pending local selection across reset, migration and backup import', async () => {
+    const memory = createStore()
+    const entry = (await memory.write({ description: 'Budget', body: '5000' }, 'planner'))!
+    const pending = {
+      ...entry,
+      body: '',
+      description: '',
+      disabled: true,
+      erasurePending: true as const,
+      source: { sessionId: 'meeting', messageId: 'message' },
+    }
+    expect(await memoryRepo.erase([entry.id], new Map([[entry.id, entry.updatedAt]]), async () => true, new Map([[entry.id, pending]]))).toBe(true)
+    await memory.resetState()
+    await memoryRepo.add([entry])
+    await memory.restoreState({ enabled: true, entries: [entry] })
+    expect(memory.entries).toEqual([])
+    expect(memory.disabledEntries).toEqual([pending])
+    expect(await memory.setDisabled(entry.id, false)).toBe(false)
+    const snapshot = await memoryRepo.readForSync()
+    expect(snapshot.entries).toEqual([])
+    expect(snapshot.erased.has(entry.id)).toBe(true)
+  })
+
+  it('does not share a newer private version under an earlier approval', async () => {
+    const memory = createStore()
+    const shown = (await memory.write({ description: 'Schedule', body: 'Friday' }, 'planner'))!
+    await memory.write({ id: shown.id, description: 'Schedule', body: 'Monday' }, 'planner')
+    await expect(memory.makeGeneral(shown)).rejects.toThrow('fresh approval')
+    expect(memory.read(shown.id, 'reader')).toBeUndefined()
+  })
+
+  it('keeps revisions private, pauses a fact across windows and refuses a stale editor', async () => {
+    const memory = createStore()
+    const first = (await memory.write({ description: 'Due day', body: 'Friday' }, 'planner', { sessionId: 'first', messageId: 'message', quote: 'Friday' }))!
+    const second = (await memory.write({ id: first.id, description: 'Due day', body: 'Monday' }, 'planner', undefined, first.updatedAt))!
+    const third = (await memory.write({ id: first.id, description: 'Due day', body: 'Tuesday' }, 'planner', undefined, second.updatedAt))!
+    expect(third.history?.map(item => item.body)).toEqual(['Friday', 'Monday'])
+    expect(third.history?.[0].source?.quote).toBe('Friday')
+    expect(await memory.write({ id: first.id, description: 'Wrong', body: 'Sunday' }, 'planner', undefined, second.updatedAt)).toBeUndefined()
+    expect(await memory.forget(first.id, 'planner')).toBe(true)
+    expect(memory.indexFor('planner')).toBe('')
+    expect(memory.read(first.id, 'planner')).toBeUndefined()
+    const other = createStore()
+    await other.ready()
+    expect(other.entries).toEqual([])
+    expect(other.allEntries[0].disabled).toBe(true)
+    expect(await other.write({ id: first.id, description: 'Wrong', body: 'Saturday' }, 'planner')).toBeUndefined()
+    expect(await other.setDisabled(first.id, false)).toBe(true)
+    await vi.waitFor(() => expect(memory.read(first.id, 'planner')?.body).toBe('Tuesday'))
+    expect(memory.read(first.id, 'another')).toBeUndefined()
+  })
+
   it('gives each new fact its own id, changes an entry by its id, and lists it in the index', async () => {
     const memory = createStore()
     const game = (await memory.write({ description: 'What the owner plays.', body: 'Porridge games.' }, 'airi'))!

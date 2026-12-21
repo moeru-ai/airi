@@ -70,6 +70,8 @@ export interface CreateDocumentSyncClientOptions {
   serverUrl: string
   /** The route that the feature mounts on the server, for example `/api/v1/character-cards`. */
   path: string
+  /** Capabilities required by the feature on every route. */
+  headers?: Readonly<Record<string, string>>
   /**
    * Production callers must pass `authedFetch`, which refreshes the token
    * after a 401 response.
@@ -97,22 +99,32 @@ export interface DocumentSyncClient {
   snapshot: (documentId: string, revision: number) => Promise<DocumentSnapshot | null>
 }
 
-/** Builds the REST client for the routes of one feature. All methods throw on an unexpected status. */
-export function createDocumentSyncClient(options: CreateDocumentSyncClientOptions): DocumentSyncClient {
+/** Uses one feature's authentication, path and timeout for both document and feature-specific requests. */
+export function createDocumentRequest(options: CreateDocumentSyncClientOptions) {
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis)
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
 
-  async function request(path: string, init: RequestInit, expectedStatuses: number[], query?: Record<string, string>) {
+  return async function request(path: string, init: RequestInit, expectedStatuses: number[], query?: Record<string, string>) {
     const url = new URL(options.serverUrl)
     url.pathname = `${url.pathname.replace(/\/+$/, '')}${options.path}${path}`
     url.search = new URLSearchParams(query).toString()
 
+    if (options.headers) {
+      const headers = new Headers(init.headers)
+      for (const [key, value] of Object.entries(options.headers))
+        headers.set(key, value)
+      init = { ...init, headers }
+    }
     const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(requestTimeoutMs) })
     if (!response.ok && !expectedStatuses.includes(response.status))
       throw new DocumentSyncRequestError(response.status, response.statusText)
     return response
   }
+}
 
+/** Builds the REST client for the routes of one feature. All methods throw on an unexpected status. */
+export function createDocumentSyncClient(options: CreateDocumentSyncClientOptions): DocumentSyncClient {
+  const request = createDocumentRequest(options)
   return {
     async list() {
       const response = await request('', { method: 'GET' }, [])

@@ -2,7 +2,10 @@ import type { MemoryEntry } from '../../types/memory'
 import type { DocumentFields, LocalDocumentChanges, SyncState } from '../document-sync'
 
 import { isEqual } from 'es-toolkit'
-import { number, object, optional, safeParse, string } from 'valibot'
+import { boolean, number, object, optional, safeParse, string } from 'valibot'
+
+export type { MemoryErasureClient, SynchronizeMemoryOptions } from './erasures'
+export { createMemoryErasureClient, createMemorySyncClient, scrubMemoryMirror, synchronizeMemoryDocuments, withoutErasedFields, withoutErasedState } from './erasures'
 
 /** The document of the memories that belong to no card. Card ids are nanoids, which never contain `~`. */
 export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
@@ -12,6 +15,7 @@ const memoryValueSchema = object({
   description: string(),
   body: string(),
   date: optional(string()),
+  disabled: optional(boolean()),
   updatedAt: number(),
 })
 
@@ -34,6 +38,7 @@ export function splitMemories(entries: readonly MemoryEntry[]): Record<string, D
       description: entry.description,
       body: entry.body,
       ...(entry.date ? { date: entry.date } : {}),
+      ...(entry.disabled ? { disabled: true } : {}),
       updatedAt: entry.updatedAt,
     }
   }
@@ -88,7 +93,7 @@ export interface MemoryDocumentChange {
   documentId: string
   /** The memories of the document after the change. A memory of the document that is not here is removed. */
   entries: MemoryEntry[]
-  /** Memories from a lost conflict. They are added under new ids, so no fact is lost. */
+  /** Active memories from a lost conflict. They are added under new ids. */
   added: Array<Omit<MemoryEntry, 'id'>>
 }
 
@@ -96,7 +101,7 @@ export interface MemoryDocumentChange {
  * Turns the changes of a run into the memories of each touched document.
  *
  * A conflict copy holds the local document that lost. Only its memories that differ from the result come back, as new
- * memories. The memories that equal the result are the same fact, so a copy of them adds nothing.
+ * memories. A pause on either side keeps the original id disabled across a concurrent edit.
  *
  * @returns The changes, and the documents whose content is invalid. The caller rejects those documents.
  */
@@ -126,7 +131,16 @@ export function memoryChangesOf(changes: LocalDocumentChanges): { documents: Mem
     // A conflict copy of a document that the run could not read stays out. The rejected document keeps its content.
     if (!change)
       continue
-    change.added.push(...entries.map(({ id: _id, ...entry }) => entry))
+    const merged = new Map(change.entries.map(entry => [entry.id, entry]))
+    for (const { id, ...entry } of entries) {
+      const current = merged.get(id)
+      // Keep the merged text. The next round publishes a local pause over the remote edit.
+      if (current && (entry.disabled || current.disabled)) {
+        current.disabled = true
+        continue
+      }
+      change.added.push(entry)
+    }
   }
 
   return { documents: [...documents.values()], invalid }

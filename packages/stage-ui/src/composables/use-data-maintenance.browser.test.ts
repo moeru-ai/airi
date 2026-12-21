@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, toRaw } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { importData } from '../libs/data-transfer'
+import { exportData, importData } from '../libs/data-transfer'
 import { injectKeyPiniaSynced } from '../libs/pinia/synced-context'
 import { toStoredVoiceprint } from '../libs/voice/voiceprint'
 import { useDisplayModelsStore } from '../stores/display-models'
@@ -433,6 +433,46 @@ it.each(['allow', 'deny'] as const)('preserves the Home Assistant %s policy thro
   expect(homeAssistant.exposure).toEqual({ mode, entityIds: mode === 'allow' ? ['light.living_room'] : ['lock.front_door'] })
   expect(getDeviceSettingValue('home-assistant.exposure-mode')).toBe(mode)
   expect(homeAssistant.enabled).toBe(true)
+})
+
+it('backs up disabled memories and revisions without copying chat quotes into a settings file', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
+  const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
+  await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
+  const memory = useMemoryStore(pinia)
+  const source = { sessionId: 'fixture-session', messageId: 'first', task: true }
+  const previous = { description: 'Deadline', body: 'Saturday', date: '2026-01-01', updatedAt: 1 }
+  const current = { id: 'deadline', description: 'Deadline', body: 'Monday', persona: 'default', disabled: true, updatedAt: 2 }
+  const entry = {
+    ...current,
+    source: { ...source, messageId: 'second', quote: 'A private correction' },
+    history: [{ ...previous, source: { ...source, quote: 'A private note' } }],
+  }
+  await memory.restoreState({ enabled: true, entries: [entry] })
+
+  const { blob, containsSensitiveInformation } = await exportData(maintenance.createModuleSettingsExportAdapter())
+  expect(containsSensitiveInformation).toBe(true)
+  expect(await blob.text()).not.toContain('A private')
+  const importer = maintenance.createModuleSettingsImportAdapter()
+  const settings = await importer.validate(await importer.decode(new File([blob], 'modules.json')))
+  const unverified = await importer.validate({
+    format: 'airi-module-settings',
+    version: 1,
+    data: { ...settings, memory: { enabled: true, entries: [entry] } },
+  })
+  expect(unverified.memory).toEqual(settings.memory)
+  const rollback = importer.rollback!
+  const snapshot = await rollback.capture(settings)
+  await importer.apply(settings)
+  expect(memory.allEntries).toEqual([entry])
+  await memory.resetState()
+  await importer.apply(settings)
+
+  expect(memory.entries).toEqual([])
+  expect(memory.allEntries).toEqual([{ ...current, history: [previous] }])
+  await rollback.restore(snapshot)
+  expect(memory.allEntries).toEqual([entry])
+  await memory.resetState()
 })
 
 it('persists restored consciousness policies', async () => {

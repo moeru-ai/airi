@@ -83,7 +83,7 @@ export const useTrashStore = defineStore('trash', () => {
         await chatSessions.deleteCharacterSessions(characterId)
 
         await memory.ready()
-        const memoryIds = memory.entries.filter(entry => entry.persona === characterId).map(entry => entry.id)
+        const memoryIds = memory.allEntries.filter(entry => entry.persona === characterId).map(entry => entry.id)
         await memory.removeEntries(memoryIds)
       }
       await trashRepo.remove('character', characterId)

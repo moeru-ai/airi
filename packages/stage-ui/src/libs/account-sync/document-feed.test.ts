@@ -3,7 +3,7 @@ import type { DocumentMirrorRecord, DocumentMirrorStore } from './document-feed'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { CHARACTER_CARDS_FEED, createDocumentSyncKind, createMirroredDocumentClient, mergeMirrorDocuments } from './document-feed'
+import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createDocumentSyncKind, createMirroredDocumentClient, mergeMirrorDocuments } from './document-feed'
 
 function documentOf(id: string, revision: number, name = id): RemoteDocument {
   return { id, revision, deletedAt: null, fields: [{ key: '/name', revision, value: name }] }
@@ -44,6 +44,22 @@ describe('mergeMirrorDocuments', () => {
 })
 
 describe('createMirroredDocumentClient', () => {
+  it('refreshes an existing memory mirror before trusting a cursor that could skip protected documents', async () => {
+    const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
+    const onChanged = vi.fn()
+    const kind = createDocumentSyncKind({ feed: CHARACTER_MEMORIES_FEED, store, onChanged })
+    const base = baseClient({ list: vi.fn(async () => ({ documents: [documentOf('a', 2)] })) })
+    const client = createMirroredDocumentClient({ base, feed: CHARACTER_MEMORIES_FEED, accountId: 'owner', store, isCurrent: () => true })
+
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect((await client.list()).documents[0].revision).toBe(2)
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect((await client.list()).documents[0].revision).toBe(2)
+    expect(base.list).toHaveBeenCalledTimes(1)
+  })
+
   it('reads the full list until the feed filled the mirror, and the mirror after it', async () => {
     const store = memoryStore()
     const base = baseClient({ list: vi.fn(async () => ({ documents: [documentOf('a', 1)] })) })

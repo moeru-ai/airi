@@ -1,6 +1,6 @@
 import type { MemorySyncSnapshot } from '../database/repos/memory.repo'
 import type { DocumentSyncClient } from '../libs/document-sync'
-import type { MemoryEntry, MemoryWrite } from '../types/memory'
+import type { MemoryEntry, MemorySource, MemoryWrite } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
@@ -14,12 +14,14 @@ import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { memoryRepo } from '../database/repos/memory.repo'
 import { CHARACTER_MEMORIES_FEED, createMirroredDocumentClient } from '../libs/account-sync/document-feed'
 import { authedFetch } from '../libs/auth-fetch'
-import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
 import { ACCOUNT_SYNC_FLAG, MEMORY_SYNC_FLAG } from '../libs/feature-flags'
-import { deletedMemoryDocuments, memoryChangesOf, splitMemories } from '../libs/memory-sync'
+import { projectMemoryIndex } from '../libs/memory-index'
+import { planMemoryRedactions } from '../libs/memory-redaction'
+import { createMemoryErasureClient, createMemorySyncClient, deletedMemoryDocuments, memoryChangesOf, scrubMemoryMirror, splitMemories, synchronizeMemoryDocuments, withoutErasedState } from '../libs/memory-sync'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
+import { useChatSessionStore } from './chat/session-store'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
@@ -53,14 +55,24 @@ const SYNC_LOCK_NAME = 'airi:memory-sync'
  */
 export const useMemoryStore = defineStore('memory', () => {
   const enabled = useProfileSetting<boolean>('memory.enabled', true)
-  const entries = ref<MemoryEntry[]>([])
+  const allEntries = ref<MemoryEntry[]>([])
+  const entries = computed(() => allEntries.value.filter(entry => !entry.disabled))
+  const disabledEntries = computed(() => allEntries.value.filter(entry => entry.disabled))
+  const pendingErasureCount = ref(0)
+  const privacyVersion = ref(0)
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:memory' })
   let pendingLoad: Promise<void> = Promise.resolve()
 
   /** Reads the entries again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
-      entries.value = await memoryRepo.list()
+      const previous = allEntries.value
+      const loaded = await memoryRepo.list()
+      const state = new Map(loaded.map(entry => [entry.id, entry.disabled === true]))
+      const known = new Set(previous.map(entry => entry.id))
+      if (previous.some(entry => state.get(entry.id) !== (entry.disabled === true)) || loaded.some(entry => entry.disabled && !known.has(entry.id)))
+        privacyVersion.value++
+      allEntries.value = loaded
     })
     return pendingLoad
   }
@@ -83,14 +95,8 @@ export const useMemoryStore = defineStore('memory', () => {
    * The index for a card: its own memories, then general ones, each as an id and its description.
    * A run reads it when it starts, from the entries that the window read last.
    */
-  function indexFor(personaId: string) {
-    const line = (entry: MemoryEntry) => `- ${entry.id}: ${entry.description}`
-    const own = entries.value.filter(entry => entry.persona === personaId).map(line)
-    const general = entries.value.filter(entry => !entry.persona).map(line)
-    return [
-      ...(own.length ? [`Your own:\n${own.join('\n')}`] : []),
-      ...(general.length ? [`General:\n${general.join('\n')}`] : []),
-    ].join('\n')
+  function indexFor(personaId: string, query?: string, maxBytes?: number) {
+    return projectMemoryIndex(entries.value, personaId, { query, maxBytes })
   }
 
   /** Reads an entry that the persona can see by its id: one of its own, or a general one. */
@@ -102,11 +108,13 @@ export const useMemoryStore = defineStore('memory', () => {
    * Saves a fact on the card. An id of the card's own entry replaces that entry. Any other id, for example of a general
    * entry that only the owner changes, adds a new entry. Resolves to the stored entry, or undefined for an empty body.
    */
-  async function write(input: MemoryWrite, personaId: string) {
+  async function write(input: MemoryWrite, personaId: string, source?: MemorySource, expectedVersion?: number) {
     const body = input.body.trim()
     if (!body)
       return undefined
-    const entry = await memoryRepo.write({ id: input.id, description: input.description.trim(), body }, personaId, Date.now())
+    const entry = await memoryRepo.write({ id: input.id, description: input.description.trim(), body }, personaId, Date.now(), source, expectedVersion)
+    if (!entry)
+      return undefined
     await publish([entry.id])
     return entry
   }
@@ -146,26 +154,18 @@ export const useMemoryStore = defineStore('memory', () => {
     await publish(ids)
   }
 
-  /**
-   * Changes general entries as the owner allowed on an approval card. Each change removes its entries and, unless it
-   * forgets them, adds one general entry in their place. Entries that are gone or no longer general stay out.
-   */
+  /** Preserve general history across an approved rewrite. Forgetting pauses rather than erases. */
   async function changeGeneral(changes: Array<{ ids: string[], description: string | null, body: string | null }>) {
-    const general = new Set(entries.value.filter(entry => !entry.persona).map(entry => entry.id))
-    const ids = changes.flatMap(change => change.ids).filter(id => general.has(id))
-    const added = changes
-      .filter(change => change.body?.trim())
-      .map(change => ({ description: change.description ?? '', body: change.body ?? '' }))
-    if (ids.length)
-      await removeEntries(ids)
-    if (added.length)
-      await addEntries(added)
+    const versions = new Map(entries.value.filter(entry => !entry.persona).map(entry => [entry.id, entry.updatedAt]))
+    await memoryRepo.changeGeneral(changes, versions)
+    await publish(changes.flatMap(change => change.ids))
   }
 
   /** Makes a card's memory general, so every card reads it. */
-  async function makeGeneral(entry: Pick<MemoryEntry, 'id'>) {
-    if (await memoryRepo.makeGeneral(entry.id, Date.now()))
-      await publish([entry.id])
+  async function makeGeneral(entry: Pick<MemoryEntry, 'id' | 'updatedAt'>) {
+    if (!await memoryRepo.makeGeneral(entry.id, Date.now(), entry.updatedAt))
+      throw new Error('The memory changed. Request fresh approval.')
+    await publish([entry.id])
   }
 
   /** Removes one entry from Settings. */
@@ -174,12 +174,16 @@ export const useMemoryStore = defineStore('memory', () => {
     await publish([entry.id])
   }
 
-  /** Forgets an entry of the card by its id. General memories belong to the owner, so a run cannot forget them. */
-  async function forget(id: string, personaId: string) {
-    if (!await memoryRepo.forget(id, personaId, Date.now()))
+  /** Pause and resume without losing the owner's evidence. A character can only pause its own entries. */
+  async function setDisabled(id: string, disabled: boolean, personaId?: string) {
+    if (!await memoryRepo.setDisabled(id, disabled, Date.now(), personaId))
       return false
     await publish([id])
     return true
+  }
+
+  async function forget(id: string, personaId: string) {
+    return setDisabled(id, true, personaId)
   }
 
   /**
@@ -189,7 +193,7 @@ export const useMemoryStore = defineStore('memory', () => {
   async function resetState() {
     enabled.reset()
     await navigator.locks.request(SYNC_LOCK_NAME, async () => {
-      await memoryRepo.clear()
+      await memoryRepo.replace([])
       await documentSyncRepo.removeStates(SYNC_STATE_NAME)
     })
     await publish([])
@@ -219,6 +223,26 @@ export const useMemoryStore = defineStore('memory', () => {
   const cloudSyncEnabled = computed(() => featureFlags.isEnabled(MEMORY_SYNC_FLAG.key) && syncPreferences.isEnabled('characters'))
   let syncClient: DocumentSyncClient | undefined
 
+  /** Never let a sync plan that read the previous values run across an owner-confirmed erasure. */
+  async function eraseConfirmed(ids: string[], versions: Map<string, number>, applySources: () => Promise<boolean>) {
+    const ownerId = authStore.userId
+    return navigator.locks.request(SYNC_LOCK_NAME, async () => {
+      if (ownerId !== authStore.userId || !await memoryRepo.erase(ids, versions, applySources))
+        return false
+      await publish(ids)
+      if (ownerId !== 'local' && profilesStore.canSyncAccount(ownerId)) {
+        if (cloudSyncEnabled.value)
+          pendingErasureCount.value += ids.length
+        const erased = new Set(ids)
+        const state = await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId)
+        if (state)
+          await documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, withoutErasedState(state, erased))
+        await scrubMemoryMirror(documentMirrorRepo, ownerId, erased)
+      }
+      return true
+    })
+  }
+
   /**
    * Compares the entries with the account and exchanges the changes. A failed run sends the same changes again on the
    * next run. A user without an account never sends a request.
@@ -235,7 +259,7 @@ export const useMemoryStore = defineStore('memory', () => {
     await ready()
 
     await navigator.locks.request(SYNC_LOCK_NAME, async () => {
-      syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: MEMORIES_PATH, fetch: authedFetch })
+      syncClient ??= createMemorySyncClient({ serverUrl: SERVER_URL, path: MEMORIES_PATH, fetch: authedFetch })
       // `synchronize` reads the device in the same task as it applies a change, so keep what the device holds here.
       let snapshot: MemorySyncSnapshot = await memoryRepo.readForSync()
 
@@ -247,8 +271,61 @@ export const useMemoryStore = defineStore('memory', () => {
         ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_MEMORIES_FEED, accountId: ownerId, store: documentMirrorRepo, isCurrent })
         : syncClient
 
-      const { refused } = await synchronize({
+      const { refused } = await synchronizeMemoryDocuments({
         client,
+        reportPending: (count) => {
+          if (isCurrent())
+            pendingErasureCount.value = count
+        },
+        erasureClient: createMemoryErasureClient({ serverUrl: SERVER_URL, path: MEMORIES_PATH, fetch: authedFetch }),
+        mirror: { store: documentMirrorRepo, ownerId },
+        erased: snapshot.erased,
+        async applyErased(ids) {
+          const incoming = new Set(ids)
+          const facts = snapshot.entries.filter(entry => incoming.has(entry.id))
+          const pending = new Map<string, MemoryEntry>()
+          const applied = await memoryRepo.erase(ids, snapshot.versions, async () => {
+            if (!isCurrent())
+              return false
+            if (!facts.length)
+              return true
+            const sessions = useChatSessionStore()
+            const original = await sessions.listMemoryMessages()
+            const projected = original.map(session => ({ ...session }))
+            for (const fact of facts) {
+              const plan = planMemoryRedactions(fact, projected, false)
+              const unresolved = plan.targets.flatMap(item => item.manual && item.source
+                ? [{ sessionId: item.source.sessionId, messageId: item.source.messageId, task: item.source.task }]
+                : [])
+              if (unresolved.length) {
+                // The marker keeps only local message pointers. A mixed sentence requires a new owner selection.
+                const blank = { body: '', description: '', updatedAt: Date.now() }
+                pending.set(fact.id, {
+                  ...blank,
+                  id: fact.id,
+                  persona: fact.persona,
+                  disabled: true,
+                  erasurePending: true,
+                  source: unresolved[0],
+                  history: unresolved.slice(1).map(source => ({ ...blank, source })),
+                })
+              }
+              for (const change of plan.applyExact()) {
+                const session = projected.find(item => item.sessionId === change.sessionId)
+                if (session)
+                  session.messages = change.after
+              }
+            }
+            return isCurrent() && sessions.applyMemoryRedactions(projected.flatMap((session, index) => {
+              const before = original[index]!.messages
+              return session.messages === before ? [] : [{ ...session, before, after: session.messages }]
+            }))
+          }, pending)
+          if (!applied)
+            throw new Error('The memory source changed during synchronization.')
+          snapshot = await memoryRepo.readForSync()
+          await publish(ids)
+        },
         state: await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId) ?? { documents: {} },
         isCurrent,
         saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
@@ -264,6 +341,8 @@ export const useMemoryStore = defineStore('memory', () => {
           return { rejected: [...invalid, ...applied.rejected] }
         },
       })
+      if (isCurrent())
+        pendingErasureCount.value = 0
       if (refused.length > 0)
         console.warn('[memory-sync] The server refused the memories of these cards. They stay on this device:', refused)
     })
@@ -281,12 +360,18 @@ export const useMemoryStore = defineStore('memory', () => {
 
   watchSyncTriggers(synchronizeMemories, {
     sources: [() => authStore.userId, cloudSyncEnabled, () => authStore.isSessionVerified],
-    changes: entries,
+    changes: allEntries,
   })
 
   return {
     enabled,
-    entries: computed(() => entries.value),
+    entries,
+    allEntries: computed(() => allEntries.value),
+    disabledEntries,
+    privacyVersion,
+    setDisabled,
+    pendingErasureCount,
+    eraseConfirmed,
     ready,
     indexFor,
     read,

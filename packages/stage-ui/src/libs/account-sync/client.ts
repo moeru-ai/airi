@@ -3,6 +3,8 @@ import type { SyncCategory, SyncChangesResponse } from '@proj-airi/server-sdk-sh
 import { SyncChangesResponseSchema } from '@proj-airi/server-sdk-shared/v2'
 import { object, optional, parse, safeParse, string } from 'valibot'
 
+import { MEMORY_PROTOCOL_HEADERS } from '../memory-sync/protocol'
+
 /** A response of the account that is not a success. `status` tells a refusal from a failure that can pass. */
 export class AccountSyncRequestError extends Error {
   constructor(readonly status: number, readonly code: string | undefined, message: string) {
@@ -41,7 +43,10 @@ export function createAccountSyncClient(options: AccountSyncClientOptions) {
       const url = new URL('/api/v1/sync/changes', options.serverUrl)
       url.searchParams.set('since', String(since))
       url.searchParams.set('categories', categories.join(','))
-      const response = await options.fetch(url, { signal: AbortSignal.timeout(options.requestTimeoutMs ?? 20_000) })
+      const response = await options.fetch(url, {
+        headers: MEMORY_PROTOCOL_HEADERS,
+        signal: AbortSignal.timeout(options.requestTimeoutMs ?? 20_000),
+      })
       return parse(SyncChangesResponseSchema, await readAccountResponse(response))
     },
   }

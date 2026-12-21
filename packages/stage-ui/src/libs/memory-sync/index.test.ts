@@ -17,6 +17,12 @@ describe('splitMemories', () => {
 })
 
 describe('joinMemories', () => {
+  it('keeps a disabled memory disabled on another device', () => {
+    const disabled = { ...tea, disabled: true }
+    const card = splitMemories([disabled]).card!
+    expect(joinMemories('card', card).entries).toEqual([disabled])
+  })
+
   it('turns the fields back into the entries that the split took', () => {
     const documents = splitMemories([tea, rust])
 
@@ -32,6 +38,21 @@ describe('joinMemories', () => {
 })
 
 describe('memoryChangesOf', () => {
+  it.each(['local', 'remote'])('keeps the %s pause over a concurrent edit without creating a readable copy', (side) => {
+    const edited = { ...tea, body: 'Likes black tea.', updatedAt: 4 }
+    const paused = { ...tea, disabled: true, updatedAt: 3 }
+    const local = side === 'local' ? paused : edited
+    const remote = side === 'remote' ? paused : edited
+    const result = memoryChangesOf({
+      upserts: splitMemories([remote]),
+      removals: [],
+      conflictCopies: [{ documentId: 'card', fields: splitMemories([local]).card! }],
+    })
+
+    expect(result.documents[0]?.added).toEqual([])
+    expect(result.documents[0]?.entries).toEqual([{ ...remote, disabled: true }])
+  })
+
   it('rejects a document with an invalid field, and empties a removed document', () => {
     const { documents, invalid } = memoryChangesOf({
       upserts: { card: { '/bad': 'Likes tea.' } },

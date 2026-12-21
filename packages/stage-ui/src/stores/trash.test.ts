@@ -36,10 +36,10 @@ const removeEntries = vi.fn(async (_ids: string[]) => {})
 vi.mock('./auth', () => ({ useAuthStore: () => ({ userId }) }))
 vi.mock('./modules/airi-card', () => ({ useAiriCardStore: () => ({ cards, synchronizeCards, restoreCardFromTrash }) }))
 vi.mock('./chat/session-store', () => ({ useChatSessionStore: () => ({ sessionMetas, deleteCharacterSessions }) }))
-// A store unwraps its refs, so the mock gives `entries` as a plain array.
+// Purging the character includes paused memories.
 vi.mock('./memory', () => ({
   useMemoryStore: () => ({
-    get entries() { return entries.value },
+    get allEntries() { return entries.value },
     ready: async () => {},
     removeEntries,
   }),
@@ -98,14 +98,14 @@ describe('trash store', () => {
       'luna-2': meta('luna-2', 'luna'),
       'nova-1': meta('nova-1', 'nova'),
     })
-    entries.value = [memory('luna-fact', 'luna'), memory('nova-fact', 'nova'), memory('general-fact')]
+    entries.value = [memory('luna-fact', 'luna'), { ...memory('paused', 'luna'), disabled: true }, memory('nova-fact', 'nova'), memory('general-fact')]
     const trash = useTrashStore()
 
     await trash.purgeExpired(now)
 
     expect(deleteCharacterSessions).toHaveBeenCalledTimes(1)
     expect(deleteCharacterSessions).toHaveBeenCalledWith('luna')
-    expect(removeEntries).toHaveBeenCalledWith(['luna-fact'])
+    expect(removeEntries).toHaveBeenCalledWith(['luna-fact', 'paused'])
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
     // Without an account nothing is synchronized first.
     expect(synchronizeCards).not.toHaveBeenCalled()

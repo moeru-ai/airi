@@ -1121,11 +1121,11 @@ describe('chat store contract', () => {
 
   it('resolves the provider and rebuilds prior tools inside the serializable send action', async () => {
     const resolvedToolNames: string[][] = []
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: any) => {
+    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
       const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
-      resolvedToolNames.push(tools.map((tool: Tool) => tool.name))
-      await options.onStreamEvent({ type: 'text-delta', text: 'ok' })
-      await options.onStreamEvent({ type: 'finish' })
+      resolvedToolNames.push(tools?.map(tool => tool.name) ?? [])
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'ok' })
+      await options.onStreamEvent?.({ type: 'finish' })
     })
 
     const store = useChatStore()
@@ -1146,8 +1146,8 @@ describe('chat store contract', () => {
     // so the owner's chat also gets the card tool and the icon search. The owner answers questions, so it also gets the
     // tool that asks them.
     expect(resolvedToolNames).toEqual([
-      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
-      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
+      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_readMemoryHistory', 'builtIn_searchMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
+      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_readMemoryHistory', 'builtIn_searchMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
     ])
   })
 
@@ -1181,11 +1181,11 @@ describe('chat store contract', () => {
     sessionMetas['scene-session'] = { sessionId: 'scene-session', userId: 'local', characterId: 'discord-host', bindings: ['discord:channel:a'], createdAt: 1, updatedAt: 1 }
     const toolNames: string[][] = []
     let prompt = ''
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: any) => {
+    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: StreamOptions) => {
       prompt = JSON.stringify(context)
       const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
-      toolNames.push(tools.map((tool: Tool) => tool.name))
-      await options.onStreamEvent({ type: 'finish' })
+      toolNames.push(tools?.map(tool => tool.name) ?? [])
+      await options.onStreamEvent?.({ type: 'finish' })
     })
     const memory = useMemoryStore()
     const nickname = (await memory.write({ description: 'What the owner likes to be called.', body: 'Yumeka.' }, 'default'))!
@@ -1197,6 +1197,7 @@ describe('chat store contract', () => {
 
     expect(toolNames[0]).not.toContain('builtIn_proposeRecipe')
     expect(toolNames[0]).toContain('builtIn_writeMemory')
+    expect(toolNames[0]).not.toContain('builtIn_readMemoryHistory')
     expect(prompt).toContain(`- ${rules.id}: Rules of this channel.`)
     expect(prompt).toContain(`- ${nickname.id}: What the owner likes to be called.`)
     expect(prompt).not.toContain('How the focus card answers.')
@@ -2400,10 +2401,10 @@ describe('chat store contract', () => {
   // https://github.com/moeru-ai/airi/issues/1995
   it('reads an edited card prompt for the next run without touching the history', async () => {
     const systemTexts: string[] = []
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: any) => {
+    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: StreamOptions) => {
       const system = context.turns.find(turn => turn.type === 'system')
       systemTexts.push(system?.type === 'system' && system.content[0]?.type === 'text' ? system.content[0].text : '')
-      await options.onStreamEvent({ type: 'finish' })
+      await options.onStreamEvent?.({ type: 'finish' })
     })
     const store = useChatStore()
 
@@ -2413,7 +2414,7 @@ describe('chat store contract', () => {
 
     // The owner's run reads the memory index after the identity. Reply cards, questions, and recipe proposals are on by
     // default, so it also reads when to draw a card, at the default frequency, how to ask, and when to propose a recipe.
-    const after = `${composeMemoryPrompt('', { approvals: true, recipes: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}${composeRecipeProposalPrompt()}`
+    const after = `${composeMemoryPrompt('', { approvals: true, recipes: true, history: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}${composeRecipeProposalPrompt()}`
     expect(systemTexts).toEqual([`${CHAT_FORMAT_RULES}system prompt${after}`, `${CHAT_FORMAT_RULES}edited prompt${after}`])
   })
 
@@ -2433,13 +2434,13 @@ describe('chat store contract', () => {
     getContextsSnapshotMock.mockReturnValue(contextsSnapshot)
 
     let composedMessages: Turn[] = []
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: any) => {
+    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: StreamOptions) => {
       composedMessages = context.turns
       expect(options.waitForTools).toBe(true)
-      expect(options.captureToolErrors).toBeUndefined()
+      expect(Reflect.get(options, 'captureToolErrors')).toBeUndefined()
 
-      await options.onStreamEvent({ type: 'text-delta', text: 'hello' })
-      await options.onStreamEvent({ type: 'finish' })
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'hello' })
+      await options.onStreamEvent?.({ type: 'finish' })
     })
 
     const store = useChatStore()
@@ -2516,7 +2517,7 @@ describe('chat store contract', () => {
     if (composedMessages[0].type !== 'system' || composedMessages[1].type !== 'user')
       throw new Error('Expected system and user turns')
     expect(composedMessages[0].content).toEqual([
-      { type: 'text', text: `${CHAT_FORMAT_RULES}system prompt${composeMemoryPrompt('', { approvals: true, recipes: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}${composeRecipeProposalPrompt()}` },
+      { type: 'text', text: `${CHAT_FORMAT_RULES}system prompt${composeMemoryPrompt('', { approvals: true, recipes: true, history: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}${composeRecipeProposalPrompt()}` },
       { type: 'text', text: '\n\nPlugin toolset guidance.' },
     ])
     expect(composedMessages[1].content[0]).toMatchObject({

@@ -1,7 +1,8 @@
 import type { TaskContextOwner } from '../../libs/task-context-storage'
 import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
 
-import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
+import { getBootProfileId, isIndexedDbAvailable, profileDatabase, rawLocalStorage } from '@proj-airi/stage-shared/storage'
+import { isEqual } from 'es-toolkit'
 
 import * as v from 'valibot'
 
@@ -14,6 +15,23 @@ import { chatAssetsRepo } from './chat-assets.repo'
 const tombstoneKey = (userId: string) => `local:chat/tombstones/${userId}`
 const outboxKey = (userId: string) => `local:chat/outbox/${userId}`
 const taskScopeKey = (sessionId: string) => `local:chat/task-scope/${sessionId}`
+
+/** A memory erasure edits text in place. It cannot delete messages or change their identities. */
+export interface MemoryRedaction {
+  sessionId: string
+  before: ChatSessionRecord['messages']
+  after: ChatSessionRecord['messages']
+  persona?: string
+  task?: boolean
+}
+
+/** All chat records, list summaries and unsent texts of a profile share this table. */
+async function transactChats<T>(run: () => Promise<T>) {
+  if (!isIndexedDbAvailable())
+    return run()
+  const db = profileDatabase(getBootProfileId())
+  return db.transaction('rw', db.sync_meta, run)
+}
 
 /** Device-local send policy, independently durable from the optional UI sidecar and index snapshots. */
 export interface ChatTaskScopeMarker {
@@ -100,6 +118,72 @@ export const chatSessionsRepo = {
   async getSessionMessages(sessionId: string) {
     const record = await storage.getItemRaw<ChatSessionRecord>(`local:chat/sessions/${sessionId}`)
     return record?.messages
+  },
+
+  /**
+   * Compare every preview with its original before changing any record. Editing text keeps message and asset IDs.
+   * A stale preview returns null. A storage failure aborts the IndexedDB transaction.
+   */
+  async redactMessages(
+    scopeId: string,
+    accountId: string | null,
+    changes: MemoryRedaction[],
+    prepare: (record: ChatSessionRecord) => ChatSessionRecord['meta'],
+    isCurrent: () => boolean,
+  ) {
+    const stale = new Error('Chat changed during memory erasure')
+    return transactChats(async () => {
+      const index = await this.getIndex(scopeId)
+      if (!index || index.userId !== scopeId)
+        return null
+      const records = new Map<string, ChatSessionRecord>()
+      const affected = new Map<string, Set<string>>()
+      for (const { sessionId, before, after, persona, task } of changes) {
+        const record = await storage.getItemRaw<ChatSessionRecord>(`local:chat/sessions/${sessionId}`)
+        if (!record || records.has(sessionId))
+          return null
+        const { meta, messages } = record
+        const indexed = index.characters[meta.characterId]?.sessions[sessionId]
+        if (!indexed || indexed.createdAt !== meta.createdAt || meta.sessionId !== sessionId || meta.userId !== scopeId
+          || indexed.sessionId !== sessionId || indexed.userId !== scopeId || indexed.characterId !== meta.characterId
+          || (persona !== undefined && persona !== meta.characterId)
+          || (task !== undefined && task !== Boolean(meta.recipeId || meta.task))
+          || !isEqual(messages, before) || before.length !== after.length) {
+          return null
+        }
+        const changedIds = new Set<string>()
+        for (const [position, original] of before.entries()) {
+          const next = after[position]
+          if (!next || next.role !== original.role || next.id !== original.id)
+            return null
+          if (original.id && !isEqual(original, next))
+            changedIds.add(original.id)
+        }
+        affected.set(sessionId, changedIds)
+        records.set(sessionId, { meta: prepare({ meta, messages: after }), messages: after })
+      }
+      const outbox = accountId ? await this.getOutbox(accountId) : []
+      if (!isCurrent())
+        return null
+      for (const [sessionId, record] of records) {
+        index.characters[record.meta.characterId].sessions[sessionId] = record.meta
+        await storage.setItemRaw(`local:chat/sessions/${sessionId}`, record)
+      }
+      if (accountId) {
+        const remaining = outbox.filter(row => !affected.get(row.sessionId)?.has(row.messageId))
+        if (remaining.length !== outbox.length)
+          await storage.setItemRaw(outboxKey(accountId), remaining)
+      }
+      await this.saveIndex(index)
+      // Reject inside the transaction to roll back the records and outbox if a new turn arrived during the writes.
+      if (!isCurrent())
+        throw stale
+      return [...records.values()]
+    }).catch((error: unknown) => {
+      if (error === stale)
+        return null
+      throw error
+    })
   },
 
   /**

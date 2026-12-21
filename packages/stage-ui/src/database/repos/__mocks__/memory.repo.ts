@@ -19,18 +19,19 @@ export const memoryRepo = {
     entries.set(entry.id, entry)
     return entry
   },
-  async makeGeneral(id: string, updatedAt: number) {
+  async makeGeneral(id: string, updatedAt: number, expectedVersion: number) {
     const stored = entries.get(id)
-    if (!stored?.persona)
+    if (!stored?.persona || stored.disabled || stored.updatedAt !== expectedVersion)
       return false
     const { persona: _card, ...general } = stored
     entries.set(id, { ...general, updatedAt })
     return true
   },
-  async forget(id: string, persona: string) {
-    if (entries.get(id)?.persona !== persona)
+  async setDisabled(id: string, disabled: boolean, updatedAt: number, persona?: string) {
+    const stored = entries.get(id)
+    if (!stored || (persona !== undefined && (stored.persona !== persona || !disabled)))
       return false
-    entries.delete(id)
+    entries.set(id, { ...stored, disabled, updatedAt })
     return true
   },
   async remove(ids: string[]) {

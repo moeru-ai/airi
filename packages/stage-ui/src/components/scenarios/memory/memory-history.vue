@@ -1,0 +1,35 @@
+<script setup lang="ts">
+import type { MemoryEntry } from '../../../types/memory'
+
+import { intlFormat } from 'date-fns'
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const props = defineProps<{ entry: MemoryEntry }>()
+const { t, locale } = useI18n()
+const KEY = 'settings.pages.modules.memory-long-term.memories'
+const versions = computed(() => [props.entry, ...(props.entry.history ?? []).toReversed()])
+</script>
+
+<template>
+  <ol :class="['flex flex-col gap-4', 'rounded-lg p-3', 'bg-neutral-50 dark:bg-neutral-950/60']">
+    <li v-for="(version, index) in versions" :key="index" :class="['flex flex-col gap-1', 'text-sm break-words']">
+      <div :class="['flex flex-wrap items-center gap-2', 'text-xs text-neutral-500 dark:text-neutral-400']">
+        <span :class="['font-medium', index === 0 && 'text-primary-700 dark:text-primary-300']">
+          {{ index === 0 ? t(`${KEY}.latest`) : t(`${KEY}.previous`) }}
+        </span>
+        <span>{{ intlFormat(version.updatedAt, { dateStyle: 'medium', timeStyle: 'short' }, { locale }) }}</span>
+      </div>
+      <p v-if="version.description && version.body !== version.description" :class="['font-medium']">
+        {{ version.description }}
+      </p>
+      <p :class="['whitespace-pre-wrap']">
+        {{ version.body }}
+      </p>
+      <blockquote v-if="version.source?.quote" :class="['text-xs text-neutral-600 dark:text-neutral-300', 'whitespace-pre-wrap']">
+        {{ t(`${KEY}.quote`, { quote: version.source.quote }) }}
+      </blockquote>
+      <span v-else :class="['text-xs text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.no-quote`) }}</span>
+    </li>
+  </ol>
+</template>

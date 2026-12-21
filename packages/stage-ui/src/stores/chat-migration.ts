@@ -168,7 +168,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
 
     const memoryIds = new Set(batch?.memoryIds)
     // A character that goes away can also hold entries that it wrote after the import.
-    for (const entry of memory.entries) {
+    for (const entry of memory.allEntries) {
       if (entry.persona && emptied.has(entry.persona))
         memoryIds.add(entry.id)
     }

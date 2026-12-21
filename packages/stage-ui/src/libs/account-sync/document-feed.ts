@@ -5,6 +5,8 @@ import type { SyncApplyOrigin, SyncKind, SyncRunContext } from './engine'
 
 import { documentChangeSetKeys } from '@proj-airi/server-sdk-shared/v2'
 
+import { MEMORY_PROTOCOL_VERSION } from '../memory-sync/protocol'
+
 /** A field-sync feature that the change feed delivers, for example character cards, settings, or recipes. */
 export interface DocumentFeed<Category extends DocumentSyncCategory = DocumentSyncCategory> {
   /** The name of the mirror and of the sync state of the feature. */
@@ -32,7 +34,13 @@ export const RECIPES_FEED = documentFeed('recipes', 'recipe')
  */
 export interface DocumentMirrorRecord {
   ready: boolean
+  /** A feed cursor can advance without protected memories. Only a full list verifies their protocol. */
+  memoryProtocol?: string
   documents: Record<string, RemoteDocument>
+}
+
+function needsMemorySnapshot(feed: DocumentFeed, record: DocumentMirrorRecord) {
+  return feed.category === 'character-memory' && record.memoryProtocol !== MEMORY_PROTOCOL_VERSION
 }
 
 /** Where the mirror of each feature and account is stored. */
@@ -89,13 +97,17 @@ export function createMirroredDocumentClient(options: {
   return {
     async list(): Promise<RemoteSnapshot> {
       const record = await store.get(feed, accountId)
-      if (record.ready)
+      if (record.ready && !needsMemorySnapshot(feed, record))
         return { documents: Object.values(record.documents) }
       // The caller drops the answer of an old account, and the list would send the credentials of the new one.
       if (!isCurrent())
         return { documents: [] }
       const snapshot = await base.list()
-      await update(current => ({ ...current, documents: mergeMirrorDocuments(current.documents, snapshot.documents) }))
+      await update(current => ({
+        ...current,
+        ...(feed.category === 'character-memory' ? { memoryProtocol: MEMORY_PROTOCOL_VERSION } : {}),
+        documents: mergeMirrorDocuments(current.documents, snapshot.documents),
+      }))
       return snapshot
     },
 
@@ -141,11 +153,11 @@ export async function applyToMirror(feed: DocumentFeed, store: DocumentMirrorSto
   return ready
 }
 
-/** Marks the mirror complete. The engine reads the feed to its end first. Returns whether it was not complete before. */
+/** Marks the feed complete. The feature also needs a run if its memory snapshot has not been verified. */
 export async function markMirrorReady(feed: DocumentFeed, store: DocumentMirrorStore, context: SyncRunContext) {
   let becameReady = false
   await store.update(feed, context.userId, (record) => {
-    becameReady = !record.ready
+    becameReady = !record.ready || needsMemorySnapshot(feed, record)
     return record.ready ? record : { ...record, ready: true }
   })
   return becameReady

@@ -4,13 +4,19 @@ import type { ApprovalDecision } from './approval'
 import { describe, expect, it, vi } from 'vitest'
 
 import { approvalStates, decideApproval } from './approval'
-import { CHANGE_GENERAL_MEMORY_TOOL_NAME, composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
+import { composeAskQuestionsPrompt } from './ask-questions'
+import { CHANGE_GENERAL_MEMORY_TOOL_NAME, composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_HISTORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
 
 const entry: MemoryEntry = { id: 'nickname-id', description: 'What the owner likes to be called.', body: 'Yumeka.', updatedAt: 0 }
 
 function options() {
   return {
-    read: vi.fn((id: string) => id === 'nickname-id' ? entry : undefined),
+    read: vi.fn((id: string) => {
+      if (id === 'nickname-id')
+        return entry
+      if (id === 'own-id')
+        return { ...entry, id, persona: 'default' }
+    }),
     write: vi.fn(async (input: MemoryWrite): Promise<MemoryEntry> => ({ ...input, id: input.id ?? `${input.description}-id`, updatedAt: 0 })),
     forget: vi.fn(async () => true),
   }
@@ -27,10 +33,57 @@ describe('memory tools', () => {
     // One call reads or writes every entry that the turn needs.
     expect(await read!.execute({ ids: ['nickname-id', 'unknown'] }, call)).toBe('nickname-id (general): Yumeka.\nNo memory entry with id "unknown".')
     // An id changes that entry. A null id adds an entry, and the store gives it an id.
-    expect(await write!.execute({ entries: [{ id: 'nickname-id', description: 'Yumeka.', body: 'Yumeka.' }, { id: null, description: 'Tokyo.', body: 'Tokyo.' }] }, call)).toBe('Saved memory "nickname-id".\nSaved memory "Tokyo.-id".')
-    expect(bound.write).toHaveBeenNthCalledWith(1, { id: 'nickname-id', description: 'Yumeka.', body: 'Yumeka.' })
+    expect(await write!.execute({ entries: [{ id: 'own-id', description: 'Yumeka.', body: 'Yumeka.' }, { id: null, description: 'Tokyo.', body: 'Tokyo.' }] }, call)).toBe('Saved memory "own-id".\nSaved memory "Tokyo.-id".')
+    expect(bound.write).toHaveBeenNthCalledWith(1, { id: 'own-id', description: 'Yumeka.', body: 'Yumeka.' })
     expect(bound.write).toHaveBeenNthCalledWith(2, { id: undefined, description: 'Tokyo.', body: 'Tokyo.' })
-    expect(await forget!.execute({ id: 'nickname-id' }, call)).toBe('Forgot memory "nickname-id".')
+    expect(await forget!.execute({ id: 'own-id' }, call)).toBe('Disabled memory "own-id".')
+  })
+
+  it.each(['missing', 'nickname-id', ''])('rejects a batch before saving when the update id "%s" is not owned', async (id) => {
+    const bound = options()
+    const [, write] = await createMemoryTools(bound)
+    const entries = [{ id: null, description: 'Tea', body: 'Oolong' }, { id, description: 'Deadline', body: 'Monday' }]
+    const result = await write!.execute({ entries }, { callId: 'write' })
+    expect(result).toContain('No memories saved.')
+    expect(bound.write).not.toHaveBeenCalled()
+  })
+
+  it('reads one requested version of a visible personal memory without disclosing source identifiers', async () => {
+    const source = { messageId: 'private-message', sessionId: 'private-session', quote: 'Make it Monday.' }
+    const first = { description: 'Drawing', body: 'Saturday', updatedAt: 1 }
+    const second = { ...first, body: 'Monday', updatedAt: 2, source }
+    const current = { ...first, id: 'drawing', persona: 'default', body: 'Friday', updatedAt: 3, history: [first, second] }
+    const bound = options()
+    bound.read.mockReturnValue(current)
+    const tools = await createMemoryTools({ ...bound, allowHistory: true })
+    const history = tools.find(tool => tool.name === READ_MEMORY_HISTORY_TOOL_NAME)!
+    const read = (revision: number | null) => history.execute({ id: current.id, revision }, { callId: 'history' })
+    expect(await read(1)).toContain('Saturday')
+    const middle = await read(2)
+    expect(middle).toContain('Monday')
+    expect(middle).toContain('Make it Monday.')
+    expect(middle).not.toContain('Saturday')
+    expect(middle).not.toContain('Friday')
+    expect(middle).not.toContain('private-')
+    expect(await read(null)).toContain('Friday')
+    expect(await read(4)).not.toContain('Friday')
+    expect(await read(0)).not.toContain('Saturday')
+    bound.read.mockReturnValue({ ...current, disabled: true })
+    expect(await read(2)).not.toContain('Monday')
+    bound.read.mockReturnValue({ ...current, persona: undefined })
+    expect(await read(2)).not.toContain('Monday')
+    bound.read.mockReturnValue({ ...current, history: [first, { ...second, source: { ...source, task: true } }] })
+    expect(await read(2)).not.toContain('Monday')
+    bound.read.mockReturnValue(undefined)
+    expect(await read(2)).not.toContain('Monday')
+  })
+
+  it('keeps historical lookups opt-in and never asks a model to guess a correction', () => {
+    const prompt = composeMemoryPrompt('', { history: true })
+    expect(prompt).toContain(READ_MEMORY_HISTORY_TOOL_NAME)
+    expect(composeMemoryPrompt('')).not.toContain(READ_MEMORY_HISTORY_TOOL_NAME)
+    expect(prompt).toContain('Ask which fact')
+    expect(composeAskQuestionsPrompt()).toContain('Never guess a memory change')
   })
 
   it('asks for at least one memory when the batch is empty', async () => {
@@ -123,14 +176,15 @@ describe('memory approval tools', () => {
 
   /** The tools over the entries above. `removed` holds the entries that the owner removed in Settings. */
   async function approvalTools(removed = new Set<string>()) {
+    const entries = new Map([own, own2, cat, tuanzi].map(item => [item.id, item]))
     const bound = {
-      read: (id: string) => removed.has(id) ? undefined : [own, own2, cat, tuanzi].find(item => item.id === id),
+      read: (id: string) => removed.has(id) ? undefined : entries.get(id),
       nameOf: (persona: string) => persona === 'airi' ? 'AIRI' : persona,
       makeGeneral: vi.fn(async () => {}),
       changeGeneral: vi.fn(async () => {}),
     }
     const [share, change] = await createMemoryApprovalTools(bound)
-    return { share: share!, change: change!, bound }
+    return { share: share!, change: change!, bound, entries }
   }
 
   /**
@@ -231,6 +285,19 @@ describe('memory approval tools', () => {
     expect(bound.makeGeneral).toHaveBeenCalledTimes(1)
     expect(bound.makeGeneral).toHaveBeenCalledWith('own-2-id')
     expect(shared.note).toContain('Only these entries are general now: own-2-id.')
+  })
+
+  it('requires fresh approval after an edit to the entry on the card', async () => {
+    const { change, share, bound, entries } = await approvalTools()
+    const edit = (entry: MemoryEntry) => {
+      entries.set(entry.id, { ...entry, body: 'Edited while waiting.', updatedAt: 2 })
+    }
+    const forget = { action: 'forget', ids: [cat.id], description: null, body: null }
+    const result = await run(change, { changes: [forget] }, { approved: true }, undefined, () => edit(cat))
+    expect(result.note).toContain('Request fresh approval')
+    expect(bound.changeGeneral).not.toHaveBeenCalled()
+    await run(share, { ids: [own.id] }, { approved: true }, undefined, () => edit(own))
+    expect(bound.makeGeneral).not.toHaveBeenCalled()
   })
 
   it('explains what does not fit instead of waiting', async () => {
