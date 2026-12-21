@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Alert } from '@proj-airi/ui'
+import { usePreferredReducedMotion } from '@vueuse/core'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import RadioCardDetail from './radio-card-detail.vue'
@@ -151,6 +152,7 @@ const layout = computed(() => {
  * selected item when it renders and when it collapses, before the frame paints, and slides to a later selection.
  */
 const grid = useTemplateRef<HTMLElement>('grid')
+const reducedMotion = usePreferredReducedMotion()
 let placed = false
 watch([modelValue, isListExpanded, grid], () => {
   const row = grid.value
@@ -161,7 +163,7 @@ watch([modelValue, isListExpanded, grid], () => {
   const selected = [...row.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(input => input.value === modelValue.value)?.closest('label')
   if (!selected)
     return
-  scrollRowTo(row, selected, placed ? 'smooth' : 'instant')
+  scrollRowTo(row, selected, placed && reducedMotion.value !== 'reduce' ? 'smooth' : 'instant')
   placed = true
 }, { flush: 'post' })
 

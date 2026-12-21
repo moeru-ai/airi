@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useEventListener, useMutationObserver } from '@vueuse/core'
+import { useEventListener, useMutationObserver, usePreferredReducedMotion } from '@vueuse/core'
 import { onMounted, useTemplateRef } from 'vue'
 
 import { useScrollEdgeFade } from '../../composables/use-scroll-edge-fade'
@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
 
 const row = useTemplateRef<HTMLElement>('row')
 const fadeStyle = useScrollEdgeFade(row, 'x')
+const reducedMotion = usePreferredReducedMotion()
 
 function showSelected(behavior: ScrollBehavior) {
   const selected = row.value?.querySelector('input[type="radio"]:checked')?.closest('label')
@@ -27,7 +28,7 @@ function showSelected(behavior: ScrollBehavior) {
 }
 onMounted(() => showSelected('instant'))
 useMutationObserver(row, () => showSelected('instant'), { childList: true })
-useEventListener(row, 'change', () => showSelected('smooth'))
+useEventListener(row, 'change', () => showSelected(reducedMotion.value === 'reduce' ? 'instant' : 'smooth'))
 </script>
 
 <template>
