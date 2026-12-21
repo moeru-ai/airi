@@ -52,6 +52,7 @@ export { useStartVoiceCall } from './composables/use-start-voice-call'
 export { useVoiceInput } from './composables/use-voice-input'
 export { default as JournalPreviewModal } from './JournalPreviewModal.vue'
 export { loadRecipeCards, useRecipeCardRegistrations, useRecipeCards } from './recipe-cards'
+export type { LoadedRecipeCards } from './recipe-cards'
 export { getChatReplyPreview, isChatReplyTargetMessage, normalizeChatReplyPreview } from './reply'
 
 export type { ChatHistoryReplyPayload } from './reply'

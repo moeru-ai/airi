@@ -3,17 +3,19 @@ import type { SavedToolCard, ToolCardShape } from '@proj-airi/stage-ui/stores/to
 
 import { errorMessageFrom } from '@moeru/std'
 import { CardWall } from '@proj-airi/stage-ui/components'
+import { useSettingsSearchTarget } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { CardBodyFold, CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { TOOL_ICONS, toolIconOf } from '@proj-airi/stage-ui/tools/icons'
 import { Button, FieldCheckbox, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
-import { useElementSize, usePreferredReducedMotion, useResizeObserver, useWindowSize } from '@vueuse/core'
+import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { usePageViewHeight } from '../../../composables/use-page-view-height'
 import { toolCardSearchKey } from './tool-cards.search'
 
 const { t, locale } = useI18n()
@@ -140,20 +142,7 @@ function toggleTemplate(key: string) {
 
 // A long card folds to half of the visible page and shows at most the visible page in full, like a long body of a card.
 const root = useTemplateRef<HTMLElement>('root')
-const scroller = shallowRef<HTMLElement>()
-const { height: scrollerHeight } = useElementSize(scroller)
-const { height: windowHeight } = useWindowSize()
-const viewHeight = computed(() => scrollerHeight.value || windowHeight.value)
-
-/** The nearest ancestor that scrolls the page. A page that the window scrolls has none. */
-function scrollParentOf(element: HTMLElement | null) {
-  for (let node = element?.parentElement; node; node = node.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(node).overflowY))
-      return node
-  }
-  return undefined
-}
-onMounted(() => scroller.value = scrollParentOf(root.value))
+const viewHeight = usePageViewHeight(() => root.value)
 
 // The bubbles and cards that show when the page opens or the shown tool changes stand still. A card or a bubble that the
 // chat adds while the page is open grows in.
@@ -162,7 +151,11 @@ watch(shownTool, () => {
   settled.value = new Set(bubbles.value.flatMap(bubble => [bubble.tool, ...bubble.rows.map(row => rowKeyOf(row.card))]))
 }, { immediate: true })
 
-/** Shows one tool, or every tool. The wall is replaced in one frame and arranges again. */
+const searchTarget = useSettingsSearchTarget()
+/** The tool of the card that a search result names. The wall draws up to it. */
+const searchedTool = computed(() => bubbles.value.find(bubble => bubble.rows.some(row => searchTarget.value.keys.includes(toolCardSearchKey(row.card.key))))?.tool)
+
+/** Shows one tool, or every tool. The wall is replaced in one frame and starts at the top. */
 function showTool(tool: string | undefined) {
   shownTool.value = tool
 }
@@ -226,7 +219,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
         </div>
       </div>
 
-      <CardWall v-if="previewsRead" :key="shownTool ?? ''" v-slot="{ item: tool }" :items="bubbles.map(bubble => bubble.tool)">
+      <CardWall v-if="previewsRead && viewHeight" :key="shownTool ?? ''" v-slot="{ item: tool }" :items="bubbles.map(bubble => bubble.tool)" :reach="searchedTool">
         <TransitionVertical v-for="bubble in bubbles.filter(entry => entry.tool === tool)" :key="bubble.tool" :duration="edgeDuration" :appear="!settled.has(bubble.tool)">
           <section
             :data-tool="bubble.tool"
