@@ -235,8 +235,7 @@ describe('usePushToTalkShortcut', () => {
   //
   //   sessionId: () => sessions.activeSessionId
   //
-  // Chat composers now report their shown session on the speech bus. The shortcut passes the newest report, and
-  // `useVoicePushToTalk` falls back to the stage session when no report holds:
+  // Chats now report their shown session. The shortcut passes the newest report, with the stage session as fallback:
   //
   //   sessionId: () => options.sessionId?.() ?? sessions.activeSessionId
   it('records speech for the session that a chat window shows (Issue #3655)', async () => {
