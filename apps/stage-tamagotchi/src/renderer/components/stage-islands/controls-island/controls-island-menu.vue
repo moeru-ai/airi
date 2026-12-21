@@ -58,7 +58,8 @@ const quitApp = useElectronEventaInvoke(electronAppQuit)
 const requestNotice = useElectronEventaInvoke(noticeWindowEventa.openWindow)
 
 // Account: one row at the top, as an app menu shows who is signed in. The main window owns sign-in.
-const { isAuthenticated, user } = storeToRefs(useAuthStore())
+const authStore = useAuthStore()
+const { isAuthenticated, user } = storeToRefs(authStore)
 // The Flux line follows the shared rule: the Capacitor percent for a subscriber, otherwise the Flux balance.
 const { subscribed, low, valueLabel: fluxValue, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 
@@ -193,6 +194,8 @@ function quit() {
 watch(open, (opened) => {
   if (opened) {
     trackControlsIslandAction({ action: 'open_menu' })
+    // A reply uses Flux without telling this window, so each open reads the balance again.
+    void authStore.updateCredits()
   }
   else {
     notificationsOpen.value = false
