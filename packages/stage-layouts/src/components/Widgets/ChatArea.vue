@@ -38,8 +38,8 @@ const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voi
 
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 const chatSession = useChatSessionStore()
-const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages } = useChatImages(props.composer, () => chatSession.activeSessionId)
-const { attachments, removeAttachment, sendError } = props.composer
+const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(props.composer, () => chatSession.activeSessionId)
+const { attachments, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
@@ -207,7 +207,7 @@ watch(replyTarget, async (target) => {
         :target="replyTarget"
         @cancel="handleCancelReply"
       />
-      <ChatComposerImages :attachments="attachments" :reading="readingImages" @remove="removeAttachment" />
+      <ChatComposerImages :images="composerImages" @remove="removeImage" />
       <TransitionVertical>
         <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600']">
           {{ imageError }}

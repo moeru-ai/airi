@@ -53,6 +53,15 @@ const windowUsage = computed(() => contextWindowFill(
   measuredInputTokens.value,
 ))
 
+const windowLabel = computed(() => windowUsage.value && t(
+  windowUsage.value.over
+    ? 'tamagotchi.stage.chat-window.context-inspector.window-over'
+    : 'tamagotchi.stage.chat-window.context-inspector.window-full',
+  { percent: windowUsage.value.label },
+))
+/** The name of the button. It also reads the usage, which the ring shows only as a shape. */
+const triggerLabel = computed(() => [t('tamagotchi.stage.chat-window.context-inspector.open'), windowLabel.value].filter(Boolean).join(' · '))
+
 /** The tokens of the last request, reported by the provider or else counted here. */
 const usedTokens = computed(() => projection.value?.reportedUsage?.inputTokens ?? measuredInputTokens.value)
 
@@ -124,16 +133,14 @@ function toggleSection(id: string) {
         size="unset"
         data-testid="context-inspector-toggle"
         :class="['size-9']"
-        :aria-label="t('tamagotchi.stage.chat-window.context-inspector.open')"
-        :title="t('tamagotchi.stage.chat-window.context-inspector.open')"
+        :aria-label="triggerLabel"
+        :title="triggerLabel"
       >
+        <span v-if="windowUsage?.over" aria-hidden="true" :class="['i-solar:danger-circle-linear size-5 shrink-0', 'text-amber-600 dark:text-amber-400']" />
         <span
-          v-if="windowUsage"
+          v-else-if="windowUsage"
           aria-hidden="true"
-          :class="[
-            'context-ring size-5 shrink-0 rounded-full',
-            windowUsage.over ? 'text-amber-600 dark:text-amber-400' : 'text-primary-500',
-          ]"
+          :class="['context-ring size-5 shrink-0 rounded-full', 'text-primary-500']"
           :style="{ '--context-fill': `${windowUsage.bar}%` }"
         />
         <span v-else :class="['i-solar:pie-chart-2-bold-duotone size-5 shrink-0']" />
@@ -172,12 +179,7 @@ function toggleSection(id: string) {
                 windowUsage.over ? 'text-amber-600 dark:text-amber-400' : '',
               ]"
             >
-              {{ t(
-                windowUsage.over
-                  ? 'tamagotchi.stage.chat-window.context-inspector.window-over'
-                  : 'tamagotchi.stage.chat-window.context-inspector.window-full',
-                { percent: windowUsage.label },
-              ) }}
+              {{ windowLabel }}
             </p>
             <!-- The provider reported the usage, and the size of the context window of this model is not known. -->
             <p v-else-if="usedTokens !== undefined" data-testid="context-used-tokens" :class="['text-sm font-medium tabular-nums']">

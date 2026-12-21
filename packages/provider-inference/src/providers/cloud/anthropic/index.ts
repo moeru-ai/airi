@@ -172,6 +172,12 @@ function fitRequest(model: string, options: LanguageModelOptions): LanguageModel
   }
 }
 
+/** Sends a request. One that offers tools also catches a call that Claude writes as text. */
+function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<LanguageModel>) {
+  const tools = options.toolChoice === 'none' ? [] : options.tools?.flatMap(tool => 'name' in tool ? [tool.name] : []) ?? []
+  return tools.length ? retryWrittenCalls(async () => send(), tools) : send()
+}
+
 function createAnthropic(config: AnthropicConfig) {
   const provider = createCatalogProvider(catalog, {
     apiKey: config.apiKey,
@@ -185,7 +191,7 @@ function createAnthropic(config: AnthropicConfig) {
     const request = provider.generation(model)
     // The Chat Completions endpoint ignores the effort and returns no thinking, so a request there names neither.
     if (request.protocol !== 'messages')
-      return { ...request, model: modelOptions => retryWrittenCalls(async () => request.model(modelOptions)) }
+      return { ...request, model: modelOptions => sendWithTools(modelOptions, async () => request.model(modelOptions)) }
     const choice = options && resolveReasoning(reasoning.of(model, config), options.reasoning)
     const level = choice !== undefined && choice !== 'disabled' && choice !== 'enabled' ? choice : undefined
     const thinking = thinkingOf(model, choice)
@@ -201,7 +207,7 @@ function createAnthropic(config: AnthropicConfig) {
         return await request.model(retry)
       }
     }
-    const fitted: LanguageModel = modelOptions => retryWrittenCalls(() => send(fitRequest(model, modelOptions)))
+    const fitted: LanguageModel = modelOptions => sendWithTools(modelOptions, () => send(fitRequest(model, modelOptions)))
     return {
       ...request,
       config: {

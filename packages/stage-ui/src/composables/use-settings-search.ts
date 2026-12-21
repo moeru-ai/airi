@@ -438,8 +438,10 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
     // When the row is missing, the nearest gate on the page decides the next step. A collapsed section opens, because that changes
     // only the view, and the search waits for the row again. Any other gate, such as a switch, only gets the highlight:
     // search never changes a setting.
+    // A list that still draws the rows before this one, for example a `CardWall`, says so. The search waits for it.
+    const drawing = () => !shownRow && root.querySelector('[aria-busy="true"]') !== null
     const settle = () => {
-      if (shownRow)
+      if (shownRow || drawing())
         return
       for (const key of gateKeys) {
         const gate = findAny([key])
@@ -480,9 +482,14 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
       showRow(row)
     else
       quiet = setTimeout(settle, REVEAL_QUIET_MS)
-    const timeout = setTimeout(() => {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const giveUp = () => {
       if (shownRow)
         return
+      if (drawing()) {
+        timeout = setTimeout(giveUp, REVEAL_TIMEOUT_MS)
+        return
+      }
       const gate = findAny(gateKeys)
       if (gate && !gateShown) {
         gateShown = true
@@ -491,9 +498,17 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
       else if (!gate) {
         toast.info(t('settings.search.not-shown', { name: t(keys[0] ?? '') }))
       }
-    }, REVEAL_TIMEOUT_MS)
+    }
+    timeout = setTimeout(giveUp, REVEAL_TIMEOUT_MS)
     // The search stops following after a while, or as soon as the person scrolls, clicks, or types.
-    const follow = setTimeout(() => stopWaiting?.(), REVEAL_FOLLOW_MS)
+    let follow: ReturnType<typeof setTimeout> | undefined
+    const endFollow = () => {
+      if (drawing())
+        follow = setTimeout(endFollow, REVEAL_FOLLOW_MS)
+      else
+        stopWaiting?.()
+    }
+    follow = setTimeout(endFollow, REVEAL_FOLLOW_MS)
     const takeOver = () => stopWaiting?.()
     TAKE_OVER_EVENTS.forEach(type => root.addEventListener(type, takeOver, { passive: true }))
     observer.observe(root, { childList: true, subtree: true })

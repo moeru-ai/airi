@@ -12,8 +12,9 @@ import type { ServerForm } from './mcp-config'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
-import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
-import { Alert, AnimatedHeight, Button, Checkbox, FieldCheckbox, GhostButton, Input, SettingsCard, TransitionVertical } from '@proj-airi/ui'
+import { TitleSearchField } from '@proj-airi/stage-ui/components'
+import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion, useTitleSearch } from '@proj-airi/stage-ui/composables'
+import { Alert, AnimatedHeight, Button, Checkbox, FieldCheckbox, GhostButton, IconButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -75,6 +76,17 @@ const toolExposureOverrides = ref<Record<string, McpToolExposureMode>>({})
 const runtime = ref<ElectronMcpRuntimeStatus>()
 const availableTools = ref<ElectronMcpToolDescriptor[]>([])
 const toolSearch = ref('')
+const toolSearchField = useTemplateRef<InstanceType<typeof TitleSearchField>>('toolSearchField')
+const toolSearchButton = useTemplateRef<InstanceType<typeof IconButton>>('toolSearchButton')
+const { open: toolSearchOpen, show: openToolSearch, hide: hideToolSearch } = useTitleSearch(
+  toolSearchField,
+  computed(() => (toolSearchButton.value?.$el as HTMLElement | undefined) ?? null),
+)
+
+function closeToolSearch() {
+  toolSearch.value = ''
+  void hideToolSearch()
+}
 const collapsedToolServers = ref<Set<string>>(new Set())
 const infoMessage = ref('')
 const errorMessage = ref('')
@@ -515,14 +527,25 @@ useIntervalFn(() => {
 
     <SettingsCard>
       <div flex="~ col gap-1">
-        <h3 class="text-sm font-semibold">
-          {{ tn('tools.title') }}
-        </h3>
+        <TitleSearchField
+          v-if="toolSearchOpen"
+          ref="toolSearchField"
+          v-model="toolSearch"
+          compact
+          :placeholder="tn('tools.search')"
+          :close-label="t('stage.chat.sessions.search-close')"
+          @close="closeToolSearch"
+        />
+        <div v-else :class="['min-h-8 flex items-center justify-between gap-2']">
+          <h3 class="text-sm font-semibold">
+            {{ tn('tools.title') }}
+          </h3>
+          <IconButton ref="toolSearchButton" icon="i-mingcute:search-line" size="sm" :aria-label="tn('tools.search')" :title="tn('tools.search')" @click="openToolSearch" />
+        </div>
         <p class="text-xs text-neutral-500 dark:text-neutral-400">
           {{ tn('tools.description') }}
         </p>
       </div>
-      <Input v-model="toolSearch" type="search" :aria-label="tn('tools.search')" :placeholder="tn('tools.search')" />
       <div v-if="!filteredToolGroups.length" :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']">
         {{ tn('tools.empty') }}
       </div>

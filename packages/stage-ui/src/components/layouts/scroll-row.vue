@@ -2,7 +2,7 @@
 import { useEventListener, useMutationObserver, usePreferredReducedMotion } from '@vueuse/core'
 import { onMounted, useTemplateRef } from 'vue'
 
-import { useScrollEdgeFade } from '../../composables/use-scroll-edge-fade'
+import { SCROLL_EDGE_FADE_LENGTH, useScrollEdgeFade } from '../../composables/use-scroll-edge-fade'
 import { scrollRowTo } from '../../utils/scroll-row-to'
 
 /**
@@ -24,7 +24,7 @@ const reducedMotion = usePreferredReducedMotion()
 function showSelected(behavior: ScrollBehavior) {
   const selected = row.value?.querySelector('input[type="radio"]:checked')?.closest('label')
   if (row.value && selected)
-    scrollRowTo(row.value, selected, behavior)
+    scrollRowTo(row.value, selected, behavior, SCROLL_EDGE_FADE_LENGTH)
 }
 onMounted(() => showSelected('instant'))
 useMutationObserver(row, () => showSelected('instant'), { childList: true })

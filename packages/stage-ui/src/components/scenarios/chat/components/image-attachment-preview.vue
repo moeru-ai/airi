@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Skeleton } from '@proj-airi/ui'
-import { useObjectUrl } from '@vueuse/core'
+import { useObjectUrl, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
@@ -9,13 +9,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ remove: [] }>()
 const previewUrl = useObjectUrl(() => props.file)
+const reducedMotion = usePreferredReducedMotion()
 const { t } = useI18n()
 </script>
 
 <template>
   <div :class="['relative shrink-0']">
     <img v-if="props.file && previewUrl" :src="previewUrl" :alt="props.file.name" :class="['h-20 w-20 rounded-xl object-cover', 'bg-neutral-100 dark:bg-neutral-800']">
-    <Skeleton v-else :class="['h-20 w-20 rounded-xl']" />
+    <Skeleton v-else :animation="reducedMotion === 'reduce' ? 'none' : 'pulse'" :class="['h-20 w-20 rounded-xl']" />
     <button
       v-if="props.file"
       type="button"

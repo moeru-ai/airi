@@ -71,6 +71,7 @@ const allBubbles = computed(() => {
 })
 
 const bubbles = computed(() => shownTool.value === undefined ? allBubbles.value : allBubbles.value.filter(bubble => bubble.tool === shownTool.value))
+const shownTools = computed(() => bubbles.value.map(bubble => bubble.tool))
 
 // A tool whose last card goes, for example in another window, leaves the filter, and the wall shows every tool again.
 watch(allBubbles, (all) => {
@@ -155,7 +156,7 @@ const searchTarget = useSettingsSearchTarget()
 /** The tool of the card that a search result names. The wall draws up to it. */
 const searchedTool = computed(() => bubbles.value.find(bubble => bubble.rows.some(row => searchTarget.value.keys.includes(toolCardSearchKey(row.card.key))))?.tool)
 
-/** Shows one tool, or every tool. The wall is replaced in one frame and starts at the top. */
+/** Shows one tool, or every tool. */
 function showTool(tool: string | undefined) {
   shownTool.value = tool
 }
@@ -219,8 +220,8 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
         </div>
       </div>
 
-      <CardWall v-if="previewsRead && viewHeight" :key="shownTool ?? ''" v-slot="{ item: tool }" :items="bubbles.map(bubble => bubble.tool)" :reach="searchedTool">
-        <TransitionVertical v-for="bubble in bubbles.filter(entry => entry.tool === tool)" :key="bubble.tool" :duration="edgeDuration" :appear="!settled.has(bubble.tool)">
+      <CardWall v-if="previewsRead && viewHeight" v-slot="{ item: tool }" :subject="shownTool" :items="shownTools" :reach="searchedTool">
+        <TransitionVertical v-for="bubble in allBubbles.filter(entry => entry.tool === tool)" :key="bubble.tool" :duration="edgeDuration" :appear="!settled.has(bubble.tool)">
           <section
             :data-tool="bubble.tool"
             :aria-label="bubble.tool"

@@ -75,7 +75,6 @@ const { composer, send: sendToChat } = useStageChatComposerStore()
 provide(chatOwnerSendKey, sendToChat)
 const {
   attachments,
-  removeAttachment,
   clearReplyForMessage,
   draft: messageInput,
   isComposing,
@@ -83,7 +82,7 @@ const {
   selectReply,
   sendError,
 } = composer
-const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 /** A recording bar or the walkie-talkie bar covers the input bubble, so the text is hidden under it. */
 const voiceCovering = shallowRef(false)
@@ -604,7 +603,7 @@ onUnmounted(() => {
             @cancel="handleCancelReply"
           />
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatOrchestrator.stopBackgroundTask(task.sessionId)" @dismiss="task => chatOrchestrator.dismissBackgroundTask(task.sessionId)" />
-          <ChatComposerImages :attachments="attachments" :reading="readingImages" :class="[voiceCovering && 'invisible']" @remove="removeAttachment" />
+          <ChatComposerImages :images="composerImages" :class="[voiceCovering && 'invisible']" @remove="removeImage" />
           <div ref="voiceAttachment" :class="['px-2', voiceCovering && 'invisible']" />
           <TransitionVertical>
             <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">

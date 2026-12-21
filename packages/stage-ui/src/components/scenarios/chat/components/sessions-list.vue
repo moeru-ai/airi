@@ -4,17 +4,18 @@ import type { SessionRow } from './session-row-model'
 
 import { AnimatedHeight, BasicButton, Button, Dock, DockButton, dockItemClasses, GhostButton, ScrollableArea } from '@proj-airi/ui'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import TitleSearchField from '../../../misc/title-search-field.vue'
 import NoCharacterState from '../../characters/no-character-state.vue'
 import SessionRowItem from './session-row.vue'
 import SessionsListHeader from './sessions-list-header.vue'
-import SessionsSearchField from './sessions-search-field.vue'
 
 import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../../composables/use-list-reorder-motion'
+import { useTitleSearch } from '../../../../composables/use-title-search'
+import { iconButtonClasses, quietIconClasses } from '../../../misc/icon-button-classes'
 import { useDragSelection } from '../composables/use-drag-selection'
-import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
 import { SESSION_ROW_HEIGHT } from './session-row-model'
 
 const props = withDefaults(defineProps<{
@@ -78,9 +79,9 @@ watchDebounced(draftQuery, (value) => {
   query.value = value
 }, { debounce: 150 })
 /** The search field takes the place of the title while it is open. A search that the owner keeps opens it. */
-const searchOpen = shallowRef(query.value !== '')
-const searchField = useTemplateRef<InstanceType<typeof SessionsSearchField>>('searchField')
+const searchField = useTemplateRef<InstanceType<typeof TitleSearchField>>('searchField')
 const searchButton = useTemplateRef<HTMLButtonElement>('searchButton')
+const { open: searchOpen, show: openSearch, hide: hideSearch } = useTitleSearch(searchField, searchButton, query.value !== '')
 // The owner can clear the search, for example when the list closes. The field then closes too.
 watch(query, (value) => {
   if (value === draftQuery.value)
@@ -90,19 +91,11 @@ watch(query, (value) => {
     searchOpen.value = false
 })
 
-async function openSearch() {
-  searchOpen.value = true
-  await nextTick()
-  searchField.value?.focus()
-}
-
 /** Ends the search, so the list shows its place again, and gives focus back to the search button. */
-async function closeSearch() {
+function closeSearch() {
   draftQuery.value = ''
   query.value = ''
-  searchOpen.value = false
-  await nextTick()
-  searchButton.value?.focus()
+  void hideSearch()
 }
 // The swipe area that is open belongs to this open list, never to persisted session state.
 const expandedSessionId = shallowRef<string>()
@@ -460,7 +453,7 @@ const { holdLeavingItem } = useListReorderMotion({
         </Transition>
       </div>
       <!-- A search does not end the selection, so the user can find the conversations to select. -->
-      <SessionsSearchField
+      <TitleSearchField
         ref="searchField"
         v-model="draftQuery"
         persistent
@@ -471,7 +464,7 @@ const { holdLeavingItem } = useListReorderMotion({
       />
     </template>
     <!-- A list that fills its column keeps its scrollbar at the edge of the column, so each part pads its own right side. -->
-    <SessionsSearchField
+    <TitleSearchField
       v-else-if="searchOpen"
       ref="searchField"
       v-model="draftQuery"

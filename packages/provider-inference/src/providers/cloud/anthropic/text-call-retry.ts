@@ -1,29 +1,42 @@
 import type { TextEvent } from '@xsai/text'
 
 /**
- * The starts of a tool call that Claude writes into its text instead of a tool use block. Such a call never runs, and
- * the chat keeps an empty reply from it.
+ * Whether a text block starts with a call of one of the tools of the request. The result is undefined while the text is
+ * too short to tell.
+ *
+ * Claude sometimes writes a tool call into its text instead of a tool use block. Such a call never runs, and the chat
+ * keeps an empty reply from it. Text that only looks alike, for example another tag or an unknown tool, is an answer.
  * https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#tool-calls-or-xml-tags-appear-in-the-text-output
+ *
+ * @example
+ * isWrittenCall('<invoke name="search">', ['search']) // => true
+ * isWrittenCall('<invoker>', ['search']) // => false
+ * isWrittenCall('<inv', ['search']) // => undefined
  */
-const WRITTEN_CALL_STARTS = ['<invoke', '<function_calls']
-
-/** Whether the start of a text block is a written tool call, plain text, or still too short to tell (undefined). */
-function isWrittenCall(text: string): boolean | undefined {
-  const start = text.trimStart()
-  if (start === '' || WRITTEN_CALL_STARTS.some(prefix => prefix.startsWith(start) && prefix !== start))
-    return undefined
-  return WRITTEN_CALL_STARTS.some(prefix => start.startsWith(prefix))
+function isWrittenCall(text: string, tools: readonly string[]): boolean | undefined {
+  const start = text.trimStart().replace(/^<function_calls>\s*/, '')
+  const name = /^<invoke\s+name="([^"]*)"/.exec(start)?.[1]
+  if (name !== undefined)
+    return tools.includes(name)
+  const canBecomeCall = ['<function_calls>', '<invoke '].some(tag => tag.startsWith(start))
+    || /^<invoke\s+[a-z]*(?:="?[^\s">]*)?$/.test(start)
+  return canBecomeCall ? undefined : false
 }
 
 /**
  * Keeps tool calls that Claude writes into its text out of the chat.
  *
- * Each text block waits until its start tells whether it is a written call, which takes a few characters, and then
- * streams. A written call in a reply that showed nothing yet sends the request again, at most `retries` times, so a
- * retry repeats nothing in the chat. A written call after shown content, or after the last retry, fails the reply, so
- * the chat offers a retry in place of an empty reply.
+ * Each text block waits until its start tells whether it is a written call, and then streams. A block of plain text
+ * passes at its first characters.
+ *
+ * A written call in a reply that showed nothing yet sends the request again, at most `retries` times. Such a retry
+ * repeats nothing in the chat. A written call after shown content, or after the last retry, fails the reply. The chat
+ * then offers a retry in place of an empty reply.
+ *
+ * @param send Sends the request.
+ * @param tools The names of the tools that the request offers.
  */
-export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextEvent>>, retries = 2): Promise<ReadableStream<TextEvent>> {
+export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextEvent>>, tools: readonly string[], retries = 2): Promise<ReadableStream<TextEvent>> {
   let reader = (await send()).getReader()
   let retriesLeft = retries
   let shown = false
@@ -62,10 +75,10 @@ export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextE
         let verdict: boolean | undefined
         if (value.type === 'text.delta' && value.index === judged.index) {
           judged.text += value.delta
-          verdict = isWrittenCall(judged.text)
+          verdict = isWrittenCall(judged.text, tools)
         }
         else if (value.type === 'content.end' && value.index === judged.index) {
-          verdict = isWrittenCall(judged.text) ?? false
+          verdict = isWrittenCall(judged.text, tools) ?? false
         }
         if (verdict === false) {
           judged = undefined

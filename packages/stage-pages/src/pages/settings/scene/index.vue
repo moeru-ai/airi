@@ -84,9 +84,8 @@ function remove(id: string) {
         <p :class="['m-0']">
           {{ t('settings.pages.scene.beta_description') }}
         </p>
-        <p :class="['m-0 text-xs']">
-          {{ t('settings.pages.scene.tip.description') }}
-        </p>
+        <!-- The texts of some languages hold a tag. -->
+        <p :class="['m-0 text-xs']" v-html="t('settings.pages.scene.tip.description')" />
       </div>
       <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
       <div :class="['m-1 flex flex-wrap gap-2']">
@@ -108,7 +107,7 @@ function remove(id: string) {
       </div>
     </div>
 
-    <ul v-if="sceneEntries.length" :class="['m-0 grid list-none gap-3 p-0', 'grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]']">
+    <ul v-if="sceneEntries.length" :class="['m-0 grid list-none gap-3 p-0', 'grid-cols-[repeat(auto-fill,minmax(min(12rem,calc(50%-0.375rem)),1fr))]']">
       <li
         v-for="background in sceneEntries"
         :key="background.id"

@@ -243,12 +243,11 @@ const {
   clearReplyForMessage,
   draft: messageInput,
   isComposing,
-  removeAttachment,
   replyTarget,
   selectReply,
   sendError,
 } = composer
-const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, reading: readingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
 const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { openImagePreview } = journalPreviewStore
@@ -658,7 +657,7 @@ defineExpose({
               </button>
             </div>
           </ChatComposerItemRow>
-          <ChatComposerImages :attachments="attachments" :reading="readingImages" @remove="removeAttachment" />
+          <ChatComposerImages :images="composerImages" @remove="removeImage" />
         </div>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
           <TransitionVertical>

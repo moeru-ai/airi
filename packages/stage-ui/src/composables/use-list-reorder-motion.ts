@@ -12,6 +12,11 @@ export const MOVE_TIMING: KeyframeAnimationOptions = { duration: MOVE_DURATION, 
 /** The class of a row while it leaves. `useListReorderMotion` does not move such a row. */
 const LIST_ROW_LEAVING_CLASS = 'list-row-leaving'
 
+/** The timing of an item that comes. It starts after the items that stay start to move. */
+const ENTER_TIMING = 'duration-240 delay-70 motion-reduce:transition-none'
+/** The timing of an item that goes. */
+const LEAVE_TIMING = 'duration-160 motion-reduce:transition-none'
+
 /**
  * The enter and leave classes of the rows, for the `TransitionGroup` of a list with `useListReorderMotion`.
  *
@@ -19,20 +24,20 @@ const LIST_ROW_LEAVING_CLASS = 'list-row-leaving'
  * and fades where it was. Bind `holdLeavingItem` to the `before-leave` event, so the row keeps its place.
  */
 export const LIST_ROW_TRANSITION = {
-  enterActiveClass: 'transition-[opacity,transform] duration-240 delay-70 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+  enterActiveClass: `transition-[opacity,transform] ease-[cubic-bezier(0.16,1,0.3,1)] ${ENTER_TIMING}`,
   enterFromClass: 'opacity-0 translate-y-1.5',
-  leaveActiveClass: `${LIST_ROW_LEAVING_CLASS} absolute inset-x-0 pointer-events-none transition-opacity duration-160 ease-in motion-reduce:transition-none`,
+  leaveActiveClass: `${LIST_ROW_LEAVING_CLASS} absolute inset-x-0 pointer-events-none transition-opacity ease-in ${LEAVE_TIMING}`,
   leaveToClass: 'opacity-0',
 }
 
 /**
- * The enter and leave classes of items side by side, with `useListReorderMotion` on the `x` axis. The timing is that of
- * `LIST_ROW_TRANSITION`. An item only fades, because the row that it joins or leaves already has its height.
+ * The enter and leave classes of items side by side, with `useListReorderMotion` on the `x` axis. An item only fades,
+ * because the row that it joins or leaves already has its height.
  */
 export const LIST_ITEM_TRANSITION = {
-  enterActiveClass: 'transition-opacity duration-240 delay-70 ease-linear motion-reduce:transition-none',
+  enterActiveClass: `transition-opacity ease-linear ${ENTER_TIMING}`,
   enterFromClass: 'opacity-0',
-  leaveActiveClass: `${LIST_ROW_LEAVING_CLASS} absolute pointer-events-none transition-opacity duration-160 ease-in motion-reduce:transition-none`,
+  leaveActiveClass: `${LIST_ROW_LEAVING_CLASS} absolute pointer-events-none transition-opacity ease-linear ${LEAVE_TIMING}`,
   leaveToClass: 'opacity-0',
 }
 
