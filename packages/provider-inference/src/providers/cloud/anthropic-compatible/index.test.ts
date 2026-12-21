@@ -1,4 +1,4 @@
-import type { ChatProvider, ModelProvider } from '../../../types'
+import type { ChatProvider, ModelProvider, ProviderTranslator } from '../../../types'
 
 import { listModels } from '@xsai/model'
 import { generateText } from '@xsai/text'
@@ -40,6 +40,16 @@ describe('providerAnthropicCompatible', () => {
     const body = await request.json() as { max_tokens?: number, model: string }
     expect(body.model).toBe('proxy-model')
     expect(body.max_tokens).toBeGreaterThan(0)
+  })
+
+  it('validates a keyless endpoint by its base URL', async () => {
+    const config = { baseUrl }
+
+    expect(await providerAnthropicCompatible.validationRequiredWhen?.(config)).toBe(true)
+    const translate: ProviderTranslator = key => key
+    const configCheck = await providerAnthropicCompatible.validators?.validateConfig?.[0]({ t: translate })
+    const result = await configCheck?.validator(config, { t: translate })
+    expect(result?.valid).toBe(true)
   })
 
   it('lists the models of the endpoint with the Anthropic headers', async () => {

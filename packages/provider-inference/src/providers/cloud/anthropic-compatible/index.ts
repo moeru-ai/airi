@@ -72,13 +72,15 @@ export const providerAnthropicCompatible = defineProvider<Config, 'anthropic-com
     }
   },
 
+  // A keyless endpoint, for example a local proxy, needs only a base URL.
   validationRequiredWhen(config) {
-    return !!config.apiKey?.trim()
+    return !!config.baseUrl?.trim()
   },
   validators: {
     ...createOpenAICompatibleValidators({
       checks: [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ModelList, ProviderValidationCheck.ChatCompletions],
       additionalHeaders: BROWSER_ACCESS_HEADERS,
+      skipApiKeyCheck: true,
     }),
   },
 })
