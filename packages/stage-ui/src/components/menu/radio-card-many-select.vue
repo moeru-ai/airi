@@ -4,6 +4,8 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import RadioCardDetail from './radio-card-detail.vue'
 
+import { scrollRowTo } from '../../utils/scroll-row-to'
+
 interface Item {
   id: string
   name: string
@@ -159,15 +161,7 @@ watch([modelValue, isListExpanded, grid], () => {
   const selected = [...row.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(input => input.value === modelValue.value)?.closest('label')
   if (!selected)
     return
-  // The place of the item in the scrolled content of the row.
-  const start = selected.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft
-  const end = start + selected.offsetWidth
-  let left = row.scrollLeft
-  if (start < row.scrollLeft)
-    left = start
-  else if (end > row.scrollLeft + row.clientWidth)
-    left = end - row.clientWidth
-  row.scrollTo({ left, behavior: placed ? 'smooth' : 'instant' })
+  scrollRowTo(row, selected, placed ? 'smooth' : 'instant')
   placed = true
 }, { flush: 'post' })
 

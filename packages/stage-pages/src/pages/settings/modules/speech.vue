@@ -6,6 +6,7 @@ import { errorMessageFrom } from '@moeru/std'
 import {
   RadioCardManySelect,
   RadioCardSimple,
+  ScrollRow,
   TestDummyMarker,
   VoiceCardManySelect,
 } from '@proj-airi/stage-ui/components'
@@ -590,7 +591,7 @@ async function handleDeleteProvider(providerId: string) {
     <pre :class="['whitespace-pre-wrap break-all']">{{ String(errorMessage) }}</pre>
   </Alert>
   <div flex="~ col md:row gap-6">
-    <SettingsCard class="md:w-[40%]">
+    <SettingsCard class="md:w-[60%]">
       <FieldCheckbox v-model="speechStore.enabled" :label="t('settings.pages.modules.speech.title')" />
       <div flex="~ col gap-4">
         <div>
@@ -602,9 +603,10 @@ async function handleDeleteProvider(providerId: string) {
           </div>
         </div>
         <div max-w-full>
-          <fieldset
-            v-if="selectableSpeechSources.length > 0" flex="~ row gap-4"
-            min-w-0 overflow-x-auto scroll-smooth role="radiogroup"
+          <ScrollRow
+            v-if="selectableSpeechSources.length > 0"
+            as="fieldset"
+            role="radiogroup"
           >
             <RadioCardSimple
               v-for="source in selectableSpeechSources"
@@ -644,7 +646,7 @@ async function handleDeleteProvider(providerId: string) {
                 style="background-size: 10px 10px; mask-image: linear-gradient(165deg, white 30%, transparent 50%);"
               />
             </RouterLink>
-          </fieldset>
+          </ScrollRow>
           <div v-else>
             <RouterLink
               class="flex items-center gap-3 rounded-lg p-4"
@@ -670,7 +672,7 @@ async function handleDeleteProvider(providerId: string) {
             </h2>
             <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400">
               <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
-              <span v-if="currentSpeechModelId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ currentSpeechModelId }}</span>
+              <span v-if="currentSpeechModelId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ displayedProviderModels.find(model => model.id === currentSpeechModelId)?.name ?? currentSpeechModelId }}</span>
             </div>
           </div>
 
@@ -756,7 +758,7 @@ async function handleDeleteProvider(providerId: string) {
               {{ t('settings.pages.modules.speech.sections.section.voice-settings.title') }}
             </h2>
             <div v-if="currentSpeechVoiceId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">
-              {{ t('settings.pages.modules.speech.sections.section.voice-settings.current-voice') }} {{ currentSpeechVoiceId }}
+              {{ t('settings.pages.modules.speech.sections.section.voice-settings.current-voice') }} {{ displayedVoiceOptions.find(voice => voice.id === currentSpeechVoiceId)?.name ?? currentSpeechVoiceId }}
             </div>
           </div>
 
@@ -892,7 +894,7 @@ async function handleDeleteProvider(providerId: string) {
       </div>
     </SettingsCard>
 
-    <div flex="~ col gap-6" class="w-full md:w-[60%]">
+    <div flex="~ col gap-6" class="w-full md:w-[40%]">
       <div w-full rounded-xl>
         <h2 class="mb-4 text-lg text-neutral-500 md:text-2xl dark:text-neutral-400" w-full>
           <div class="inline-flex items-center gap-4">

@@ -1316,7 +1316,7 @@ pages:
           playground:
             vad-error-title: 语音活动检测错误
             current: 当前转写
-            description: 通过当前的听觉管线监听，并在下方保留每一段完成的语音转写。
+            description: 用当前的听觉设置试听。每段说完的话都会留在下面。
             empty: 开始监听，然后对着所选麦克风说话。
             error-title: 转写错误
             listening: 正在等待语音……
@@ -3149,10 +3149,7 @@ pages:
   scene:
     title: 场景
     description: 自定义角色的虚拟环境。
-    beta_label: 场景系统
-    beta_description: 每个角色可以从场景库中指定自己偏好的背景。在此设置将作为当前活跃角色的默认背景。
     background_image:
-      title: 活跃角色背景
       no_background: 此角色没有活跃背景。上传正方形或横向图片以获得最佳效果。
       upload: 上传到场景库
       change: 更换背景
@@ -3164,10 +3161,13 @@ pages:
       delete: 从场景库删除
       global_badge: 角色默认
       active_badge: 当前场景
-      delete_confirm: 确定要删除这张背景吗？
-    tip:
-      label: 提示！
-      description: 使用正方形图片将在竖屏模式下应用<b>封面</b>裁剪，聚焦场景中心。
+      use: 使用{name}
+      delete-again: 确认删除
+      builtin:
+        cozy-tea-corner: 温馨茶角
+        cute-streaming-room: 可爱直播间
+    intro: 当前角色在舞台上的背景。每个角色保留自己的选择。
+    square-tip: 正方形图片在竖长的窗口里也能铺满，画面取中间部分。
 search:
   placeholder: 搜索设置
   empty: '没有找到与“{query}”相关的设置。'

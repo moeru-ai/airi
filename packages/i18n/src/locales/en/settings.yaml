@@ -3339,12 +3339,7 @@ pages:
   scene:
     title: Scenes
     description: Customize the virtual environment for your characters.
-    beta_label: Scenes System
-    beta_description: Each character specifies its own preferred background
-      from this gallery. Setting it here will set it as the default for the
-      currently active character.
     background_image:
-      title: Active Character Background
       no_background: No background active for this character. Upload a square or
         landscape image for best results.
       upload: Upload to Gallery
@@ -3357,11 +3352,13 @@ pages:
       delete: Delete from Gallery
       global_badge: Character Default
       active_badge: Current Scene
-      delete_confirm: Are you sure you want to delete this background?
-    tip:
-      label: Tip!
-      description: Using a square image will leverage <b>cover</b> cropping in
-        portrait mode, focusing on the center of the scene.
+      use: Use {name}
+      delete-again: Delete now
+      builtin:
+        cozy-tea-corner: Cozy tea corner
+        cute-streaming-room: Cute streaming room
+    intro: The background of the active character on the stage. Each character keeps its own choice.
+    square-tip: A square image also fills a tall window, with its center in view.
 search:
   placeholder: Search settings
   empty: 'No settings match "{query}".'
