@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import type { MemoryEntry } from '@proj-airi/stage-ui/types/memory'
 
+import { MemoryKnowledgeDetails } from '@proj-airi/stage-ui/components/scenarios/memory'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { sortedMemoryEntries } from '@proj-airi/stage-ui/libs/memory-knowledge'
 import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
 import { useMemoryStore } from '@proj-airi/stage-ui/stores/memory'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useSubnextMemoryStore } from '@proj-airi/stage-ui/stores/subnext-memory'
 import { useTrashStore } from '@proj-airi/stage-ui/stores/trash'
-import { GhostButton } from '@proj-airi/ui'
+import { Alert, Button, GhostButton } from '@proj-airi/ui'
 import { intlFormat, parseISO } from 'date-fns'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -19,6 +22,7 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const memory = useMemoryStore()
+const subnext = useSubnextMemoryStore()
 const { trackMemoryItemManaged } = useAnalytics()
 const { cards } = storeToRefs(useAiriCardStore())
 const { deletedCharacterIds } = storeToRefs(useTrashStore())
@@ -36,10 +40,10 @@ const importedIds = computed(() => {
   return new Set(useChatMigrationStore().batches.find(batch => batch.id === id)?.memoryIds)
 })
 // The memories of a character in Recently deleted come back with it, so the list hides them until then.
-const entries = computed(() => memory.entries.filter(entry =>
+const entries = computed(() => sortedMemoryEntries(memory.entries.filter(entry =>
   (!entry.persona || !deletedCharacterIds.value.has(entry.persona))
   && (!importedIds.value || importedIds.value.has(entry.id)),
-))
+)))
 
 /** General memories first, then each character card, and any other card id that kept a memory. */
 const groups = computed(() => {
@@ -70,13 +74,18 @@ function timeOf(entry: MemoryEntry) {
 }
 
 function makeGeneral(entry: MemoryEntry) {
-  void memory.makeGeneral(entry)
+  void memory.makeGeneral(entry).catch(() => {})
   trackMemoryItemManaged({ item_type: 'memory', action: 'made_general' })
 }
 
 function remove(entry: MemoryEntry) {
-  void memory.remove(entry)
+  void memory.remove(entry).catch(() => {})
   trackMemoryItemManaged({ item_type: 'memory', action: 'deleted' })
+}
+
+function retryNativeSync() {
+  // The native store retains failures for the alert without hiding the local memory list.
+  void memory.synchronizeNative().catch(() => {})
 }
 </script>
 
@@ -85,6 +94,15 @@ function remove(entry: MemoryEntry) {
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t(`${KEY}.description`) }}
     </p>
+
+    <Alert v-if="subnext.active && subnext.status === 'error'" tone="danger" live="polite">
+      {{ t('settings.pages.memory.subnext.sync-failed') }}
+      <template #actions>
+        <Button size="sm" @click="retryNativeSync">
+          {{ t('settings.pages.memory.subnext.retry-sync') }}
+        </Button>
+      </template>
+    </Alert>
 
     <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
       <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.import-filter`, { count: entries.length }) }}</span>
@@ -112,10 +130,7 @@ function remove(entry: MemoryEntry) {
         >
           <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
             <span v-if="entry.description" :class="['text-sm font-medium', 'break-words']">{{ entry.description }}</span>
-            <!-- A fact that fits in its index line has the same text as its body. The row then shows it one time. -->
-            <p v-if="entry.body !== entry.description" :class="['pt-1', 'text-sm', 'whitespace-pre-wrap break-words']">
-              {{ entry.body }}
-            </p>
+            <MemoryKnowledgeDetails :entry="entry" />
             <span :class="['pt-0.5', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ timeOf(entry) }}</span>
           </div>
           <GhostButton

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { memoryRepo } from '../database/repos/memory.repo'
 import { storage } from '../database/storage'
+import { encodeMemoryKnowledge, memoryKnowledgeOf } from '../libs/memory-knowledge'
 import { useMemoryStore } from './memory'
 
 const records = prefixStorage(storage, 'memory')
@@ -137,6 +138,79 @@ describe('memory store', () => {
     await vi.waitFor(() => expect(chat.entries).toEqual([]))
     // The removal stays as a tombstone.
     expect(await records.getItemRaw(nickname.id)).toEqual({ id: nickname.id, updatedAt: expect.any(Number), deleted: true })
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3786
+  // ROOT CAUSE:
+  // The index included every description. Budgeted selection bounds the prompt and leaves the persisted entries intact.
+  it('issue #3786: bounds the index without deleting stored memories', async () => {
+    const memory = createStore()
+    await memory.addEntries(Array.from({ length: 200 }, (_, index) => ({
+      description: `Preference ${index}: ${'茶'.repeat(100)}`,
+      body: `Remembered fact ${index}.`,
+      persona: 'airi',
+    })))
+
+    expect(new TextEncoder().encode(memory.indexFor('airi')).length).toBeLessThanOrEqual(4096)
+    expect(memory.entries).toHaveLength(200)
+    expect(await memoryRepo.list()).toHaveLength(200)
+  })
+
+  it('refuses writes without a character instead of creating general memories', async () => {
+    const memory = createStore()
+    await memory.ready()
+
+    expect(await memory.write({ description: 'Affection preference', body: 'Use a gentle tone.' }, '')).toBeUndefined()
+    expect(await memoryRepo.list()).toEqual([])
+  })
+
+  it('recalls saved relationship preferences after restart and applies corrections and forgetting', async () => {
+    const memory = createStore()
+    const preference = (await memory.write({ description: 'Affection preference', body: 'Use a gentle tone.' }, 'airi'))!
+    const restarted = createStore()
+    await restarted.ready()
+
+    const recall = async () => JSON.parse(await restarted.search('gentle', 'airi', 0)) as { total: number, hits: Array<{ id: string, body: string }> }
+    expect((await recall()).hits).toEqual([expect.objectContaining({ id: preference.id, body: 'Use a gentle tone.' })])
+    expect(JSON.parse(await restarted.search('gentle', 'other', 0)).hits).toEqual([])
+    await memory.write({ id: preference.id, description: 'Affection preference', body: 'Use a playful tone.' }, 'airi')
+    await vi.waitFor(async () => expect((await recall()).total).toBe(0))
+    expect(JSON.parse(await restarted.search('playful', 'airi', 0)).hits).toEqual([expect.objectContaining({ id: preference.id, body: 'Use a playful tone.' })])
+    await memory.forget(preference.id, 'airi')
+    await vi.waitFor(async () => expect(JSON.parse(await restarted.search('playful', 'airi', 0)).total).toBe(0))
+  })
+
+  it('persists categorized lessons across windows and keeps corrections and forgetting in the catalog', async () => {
+    const memory = createStore()
+    const lesson = {
+      kind: 'lesson' as const,
+      topic: 'Planning',
+      tags: ['calendar'],
+      importance: 'high' as const,
+      situation: 'Planning a meeting.',
+      mistake: 'Assumed a time zone.',
+      correction: 'Ask which time zone applies.',
+      evidence: 'The owner corrected the time.',
+      appliesWhen: 'A schedule has no time zone.',
+    }
+    const origin = { sessionId: 'example-chat', turnId: 'example-turn' }
+    const saved = (await memory.write({ description: 'Confirm the time zone', body: encodeMemoryKnowledge(lesson, origin) }, 'airi'))!
+    const restarted = createStore()
+    await restarted.ready()
+    const filter = { kind: 'lesson' as const, topic: 'planning', tags: ['CALENDAR'], offset: 0 }
+
+    expect(memoryKnowledgeOf(restarted.read(saved.id, 'airi')!)).toMatchObject({ ...lesson, origin })
+    expect(JSON.parse(restarted.catalog('airi', filter)).hits).toEqual([expect.objectContaining({ id: saved.id, kind: 'lesson', importance: 'high' })])
+    expect(JSON.parse(restarted.catalog('other', filter)).total).toBe(0)
+    expect(JSON.parse(await restarted.search('time zone', 'airi', 0)).hits[0]).toMatchObject({ knowledge: { kind: 'lesson', correction: lesson.correction } })
+
+    await memory.write({ id: saved.id, description: 'Confirm the named time zone', body: encodeMemoryKnowledge({ ...lesson, correction: 'Confirm the named time zone before conversion.' }, origin) }, 'airi')
+    await vi.waitFor(() => expect(memoryKnowledgeOf(restarted.read(saved.id, 'airi')!)?.kind).toBe('lesson'))
+    await vi.waitFor(() => expect(restarted.read(saved.id, 'airi')?.body).toContain('before conversion'))
+    expect(JSON.parse(restarted.catalog('airi', filter)).total).toBe(1)
+    await memory.forget(saved.id, 'airi')
+    await vi.waitFor(() => expect(JSON.parse(restarted.catalog('airi', filter)).total).toBe(0))
+    expect(await memoryRepo.list()).toEqual([])
   })
 
   it('moves the entries from localStorage once, with new ids, before it is ready', async () => {

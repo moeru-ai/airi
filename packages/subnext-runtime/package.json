@@ -1,0 +1,40 @@
+{
+  "name": "@proj-airi/subnext-runtime",
+  "type": "module",
+  "version": "0.16.2",
+  "private": true,
+  "description": "Native Subnext memory runtime and Eventa clients for AIRI",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/contracts.ts",
+    "./client": "./src/client.ts",
+    "./native": "./src/native.ts",
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "build": "pnpm build:native && pnpm build:ts && pnpm package:runtime",
+    "build:native": "cargo build --manifest-path native/Cargo.toml --release --locked",
+    "build:ts": "tsdown",
+    "package:runtime": "tsx src/bin/package.ts",
+    "provision:semantic": "tsx src/bin/provision-semantic.ts",
+    "start": "node out/runtime/server/service.mjs",
+    "smoke:electron": "node scripts/smoke-electron.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:run": "vitest run",
+    "test:native": "cargo test --manifest-path native/Cargo.toml --locked"
+  },
+  "dependencies": {
+    "@moeru/eventa": "catalog:",
+    "@moeru/std": "catalog:",
+    "valibot": "catalog:",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "tsdown": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:vitest"
+  }
+}

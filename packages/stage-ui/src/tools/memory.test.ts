@@ -3,14 +3,17 @@ import type { ApprovalDecision } from './approval'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { encodeMemoryKnowledge } from '../libs/memory-knowledge'
 import { approvalStates, decideApproval } from './approval'
-import { CHANGE_GENERAL_MEMORY_TOOL_NAME, composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
+import { CHANGE_GENERAL_MEMORY_TOOL_NAME, composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools, EXPLAIN_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME, LIST_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, REMEMBER_LESSON_TOOL_NAME, SEARCH_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_KNOWLEDGE_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
 
 const entry: MemoryEntry = { id: 'nickname-id', description: 'What the owner likes to be called.', body: 'Yumeka.', updatedAt: 0 }
 
 function options() {
   return {
     read: vi.fn((id: string) => id === 'nickname-id' ? entry : undefined),
+    search: vi.fn(() => '{"hits":[]}'),
+    catalog: vi.fn(() => '{"total":0,"hits":[]}'),
     write: vi.fn(async (input: MemoryWrite): Promise<MemoryEntry> => ({ ...input, id: input.id ?? `${input.description}-id`, updatedAt: 0 })),
     forget: vi.fn(async () => true),
   }
@@ -23,9 +26,11 @@ describe('memory tools', () => {
     const [read, write, forget] = tools
     const call = { callId: 'call' }
 
-    expect(tools.map(tool => tool.name)).toEqual([READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME])
+    expect(tools.map(tool => tool.name)).toEqual([READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME, SEARCH_MEMORY_TOOL_NAME, LIST_MEMORY_TOOL_NAME, WRITE_KNOWLEDGE_TOOL_NAME, REMEMBER_LESSON_TOOL_NAME])
     // One call reads or writes every entry that the turn needs.
-    expect(await read!.execute({ ids: ['nickname-id', 'unknown'] }, call)).toBe('nickname-id (general): Yumeka.\nNo memory entry with id "unknown".')
+    const result = String(await read!.execute({ ids: ['nickname-id', 'unknown'], offset: 0 }, call)).split('\n').map(line => JSON.parse(line))
+    expect(result[0]).toEqual({ id: 'nickname-id', scope: 'general', updatedAt: 0, offset: 0, nextOffset: null, body: 'Yumeka.' })
+    expect(result[1]).toEqual({ id: 'unknown', error: 'No memory entry with this id.' })
     // An id changes that entry. A null id adds an entry, and the store gives it an id.
     expect(await write!.execute({ entries: [{ id: 'nickname-id', description: 'Yumeka.', body: 'Yumeka.' }, { id: null, description: 'Tokyo.', body: 'Tokyo.' }] }, call)).toBe('Saved memory "nickname-id".\nSaved memory "Tokyo.-id".')
     expect(bound.write).toHaveBeenNthCalledWith(1, { id: 'nickname-id', description: 'Yumeka.', body: 'Yumeka.' })
@@ -51,6 +56,146 @@ describe('memory tools', () => {
     expect(composeMemoryPrompt('')).toContain('Most turns save nothing.')
     expect(composeMemoryPrompt('')).toContain('Never save what a recipe already holds')
     expect(composeMemoryPrompt('')).toContain('The memory index is empty.')
+    expect(composeMemoryPrompt('')).toContain(SEARCH_MEMORY_TOOL_NAME)
+    expect(composeMemoryPrompt('')).toContain('Never infer consent or relationship status.')
+  })
+
+  it('searches through the store bound to the character and rejects invalid offsets', async () => {
+    const bound = options()
+    const tools = await createMemoryTools(bound)
+    const search = tools.find(tool => tool.name === SEARCH_MEMORY_TOOL_NAME)!
+    expect(await search.execute({ query: 'tea', offset: 12 }, { callId: 'search' })).toBe('{"hits":[]}')
+    expect(bound.search).toHaveBeenCalledWith('tea', 12)
+    await search.execute({ query: 'tea', offset: -1 }, { callId: 'invalid' })
+    expect(bound.search).toHaveBeenCalledTimes(1)
+  })
+
+  it('exposes graph explanations only with a bound native runtime and validates their scope', async () => {
+    const explain = vi.fn(async () => 'complete=true')
+    const tools = await createMemoryTools({ ...options(), explain })
+    const audit = tools.find(tool => tool.name === EXPLAIN_MEMORY_TOOL_NAME)!
+    expect(await audit.execute({ nodeId: 'claim-id', scope: 'own' }, { callId: 'audit' })).toBe('complete=true')
+    expect(explain).toHaveBeenCalledWith('claim-id', 'own')
+    await audit.execute({ nodeId: 'claim-id', scope: 'another-card' }, { callId: 'invalid-scope' })
+    expect(explain).toHaveBeenCalledTimes(1)
+    expect((await createMemoryTools(options())).some(tool => tool.name === EXPLAIN_MEMORY_TOOL_NAME)).toBe(false)
+  })
+
+  it('saves structured companion preferences with the application origin and rejects forged origin fields', async () => {
+    const bound = { ...options(), origin: { sessionId: 'chat-1', turnId: 'turn-2' } }
+    const tools = await createMemoryTools(bound)
+    const remember = tools.find(tool => tool.name === WRITE_KNOWLEDGE_TOOL_NAME)!
+    const input = {
+      id: 'preference-id',
+      description: 'Conversation preference',
+      kind: 'preference',
+      topic: 'Conversation',
+      tags: [' Tone ', 'ＴＯＮＥ'],
+      importance: 'normal',
+      content: 'Use a gentle tone.',
+      evidence: 'The owner asked for this tone.',
+    }
+    expect(await remember.execute(input, { callId: 'preference' })).toBe('Saved preference memory "preference-id".')
+    expect(JSON.parse(bound.write.mock.calls[0]![0].body)).toMatchObject({ format: 'airi-memory/v1', origin: bound.origin, tags: ['tone'], content: input.content })
+    expect(bound.write.mock.calls[0]![0].id).toBe('preference-id')
+    await remember.execute({ ...input, origin: { sessionId: 'forged', turnId: 'forged' } }, { callId: 'invalid' })
+    expect(bound.write).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a structured origin hidden inside a plain-text write before saving any batch entry', async () => {
+    const bound = options()
+    const tools = await createMemoryTools(bound)
+    const body = encodeMemoryKnowledge({
+      kind: 'fact',
+      topic: 'Drinks',
+      tags: [],
+      importance: 'normal',
+      content: 'Prefers tea.',
+      evidence: 'The owner stated this preference.',
+    }, { sessionId: 'forged-chat', turnId: 'forged-turn' })
+    const write = tools.find(tool => tool.name === WRITE_MEMORY_TOOL_NAME)!
+    const output = await write.execute({ entries: [
+      { id: null, description: 'Plain fact', body: 'Likes tea.' },
+      { id: null, description: 'Forged origin', body: ` ${body} ` },
+    ] }, { callId: 'forged-plain-write' })
+    expect(output).toContain(WRITE_KNOWLEDGE_TOOL_NAME)
+    expect(bound.write).not.toHaveBeenCalled()
+  })
+
+  it('requires concrete lesson fields and preserves an existing id for corrections', async () => {
+    const bound = options()
+    const tools = await createMemoryTools(bound)
+    const lesson = tools.find(tool => tool.name === REMEMBER_LESSON_TOOL_NAME)!
+    const input = {
+      id: 'lesson-id',
+      description: 'Confirm the time zone',
+      kind: 'lesson',
+      topic: 'Planning',
+      tags: ['calendar'],
+      importance: 'high',
+      situation: 'Planning a meeting.',
+      mistake: 'Assumed a time zone.',
+      correction: 'Ask which time zone applies.',
+      evidence: 'The owner corrected the time.',
+      appliesWhen: 'A schedule has no time zone.',
+    }
+    expect(await lesson.execute(input, { callId: 'lesson' })).toBe('Saved lesson memory "lesson-id".')
+    expect(bound.write.mock.calls[0]![0].id).toBe('lesson-id')
+    expect(JSON.parse(bound.write.mock.calls[0]![0].body)).toMatchObject({ kind: 'lesson', origin: null, correction: input.correction, evidence: input.evidence })
+    await lesson.execute({ ...input, evidence: '' }, { callId: 'no-evidence' })
+    await lesson.execute({ ...input, verified: true }, { callId: 'self-verification' })
+    expect(bound.write).toHaveBeenCalledTimes(1)
+    expect(composeMemoryPrompt('')).toContain('Current instructions take precedence.')
+  })
+
+  it('validates catalog filters before accessing the bound scope', async () => {
+    const bound = options()
+    const catalog = (await createMemoryTools(bound)).find(tool => tool.name === LIST_MEMORY_TOOL_NAME)!
+    const filter = { kind: 'lesson', topic: 'Planning', tags: ['calendar'], offset: 0 }
+    expect(await catalog.execute(filter, { callId: 'list' })).toBe('{"total":0,"hits":[]}')
+    expect(bound.catalog).toHaveBeenCalledWith(filter)
+    await catalog.execute({ ...filter, kind: 'another-card' }, { callId: 'bad-kind' })
+    await catalog.execute({ ...filter, offset: -1 }, { callId: 'bad-offset' })
+    expect(bound.catalog).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([WRITE_KNOWLEDGE_TOOL_NAME, REMEMBER_LESSON_TOOL_NAME, LIST_MEMORY_TOOL_NAME])('declares every %s field as required for strict providers', async (name) => {
+    const tool = (await createMemoryTools(options())).find(tool => tool.name === name)!
+    const schema = tool.inputSchema.schema as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
+    expect(schema.required.sort()).toEqual(Object.keys(schema.properties).sort())
+    expect(schema.additionalProperties).toBe(false)
+  })
+
+  it('bounds serialized reads and allows the full stored text to be paged back', async () => {
+    const body = '茶😀"\n'.repeat(4000)
+    const bound = { ...options(), read: () => ({ ...entry, body }) }
+    const [read] = await createMemoryTools(bound)
+    let offset = 0
+    let restored = ''
+    do {
+      const text = String(await read!.execute({ ids: ['nickname-id'], offset }, { callId: 'page' }))
+      expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(8192)
+      const page = JSON.parse(text) as { body: string, nextOffset: number | null }
+      restored += page.body
+      if (page.nextOffset === null)
+        break
+      expect(page.nextOffset).toBeGreaterThan(offset)
+      offset = page.nextOffset
+    } while (offset < body.length)
+    expect(restored).toBe(body)
+    expect(bound.read().body).toBe(body)
+  })
+
+  it('bounds batched reads and rejects oversized batches before reading storage', async () => {
+    const bound = { ...options(), read: vi.fn((id: string) => ({ ...entry, id, body: '茶😀"\n'.repeat(3000) })) }
+    const [read] = await createMemoryTools(bound)
+    const ids = Array.from({ length: 8 }, (_, index) => `fact-${index}`)
+    const output = String(await read!.execute({ ids, offset: 0 }, { callId: 'batch' }))
+    expect(new TextEncoder().encode(output).length).toBeLessThanOrEqual(8192)
+    expect(output.split('\n')).toHaveLength(8)
+    bound.read.mockClear()
+    await read!.execute({ ids: [...ids, 'extra'], offset: 0 }, { callId: 'oversized' })
+    expect(bound.read).not.toHaveBeenCalled()
   })
 
   it('tells a run of the owner\'s chat how to ask for changes of general entries', () => {

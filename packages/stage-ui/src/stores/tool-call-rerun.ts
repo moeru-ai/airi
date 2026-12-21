@@ -8,7 +8,7 @@ import { chatContentToInputSegments } from '@proj-airi/core-agent'
 import { isComputerUseTool } from '@proj-airi/stage-shared/computer-use'
 
 import { JUDGE_RECIPE_TOOL_NAME } from '../tools/judge-recipe'
-import { FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from '../tools/memory'
+import { MEMORY_TOOL_NAMES } from '../tools/memory'
 import { PROPOSE_RECIPE_TOOL_NAME } from '../tools/propose-recipe'
 import { USE_RECIPE_TOOL_NAME } from '../tools/use-recipe'
 import { WAKE_WORDS_TOOL_NAME } from '../tools/wake-words'
@@ -22,9 +22,7 @@ const SEND_BUILT_TOOL_NAMES: ReadonlySet<string> = new Set([
   USE_RECIPE_TOOL_NAME,
   JUDGE_RECIPE_TOOL_NAME,
   PROPOSE_RECIPE_TOOL_NAME,
-  READ_MEMORY_TOOL_NAME,
-  WRITE_MEMORY_TOOL_NAME,
-  FORGET_MEMORY_TOOL_NAME,
+  ...MEMORY_TOOL_NAMES,
   WAKE_WORDS_TOOL_NAME,
 ])
 

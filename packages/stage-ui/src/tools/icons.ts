@@ -1,5 +1,5 @@
 import { JUDGE_RECIPE_TOOL_NAME } from './judge-recipe'
-import { FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
+import { MEMORY_TOOL_NAMES } from './memory'
 import { PROPOSE_RECIPE_TOOL_NAME } from './propose-recipe'
 import { SEARCH_ICONS_TOOL_NAME } from './search-icons'
 import { USE_RECIPE_TOOL_NAME } from './use-recipe'
@@ -41,9 +41,7 @@ const SEND_TOOL_ICONS: Record<string, string> = {
   [USE_RECIPE_TOOL_NAME]: TOOL_ICONS.recipe,
   [PROPOSE_RECIPE_TOOL_NAME]: TOOL_ICONS.recipe,
   [JUDGE_RECIPE_TOOL_NAME]: RECIPE_ICONS.decision,
-  [READ_MEMORY_TOOL_NAME]: TOOL_ICONS.memory,
-  [WRITE_MEMORY_TOOL_NAME]: TOOL_ICONS.memory,
-  [FORGET_MEMORY_TOOL_NAME]: TOOL_ICONS.memory,
+  ...Object.fromEntries(MEMORY_TOOL_NAMES.map(name => [name, TOOL_ICONS.memory])),
   configure_wake_words: TOOL_ICONS.wakeWords,
   [SEARCH_ICONS_TOOL_NAME]: TOOL_ICONS.search,
   builtIn_mcpListTools: TOOL_ICONS.mcp,

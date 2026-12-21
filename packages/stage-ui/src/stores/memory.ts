@@ -1,5 +1,6 @@
 import type { MemorySyncSnapshot } from '../database/repos/memory.repo'
 import type { DocumentSyncClient } from '../libs/document-sync'
+import type { MemoryCatalogFilter } from '../libs/memory-context'
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -16,12 +17,14 @@ import { CHARACTER_MEMORIES_FEED, createMirroredDocumentClient } from '../libs/a
 import { authedFetch } from '../libs/auth-fetch'
 import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
 import { ACCOUNT_SYNC_FLAG, MEMORY_SYNC_FLAG } from '../libs/feature-flags'
+import { memoryCatalogFor, memoryIndexFor, searchMemoryEntries } from '../libs/memory-context'
 import { deletedMemoryDocuments, memoryChangesOf, splitMemories } from '../libs/memory-sync'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
+import { useSubnextMemoryStore } from './subnext-memory'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 // The settings that this module reads and writes.
@@ -53,7 +56,10 @@ const SYNC_LOCK_NAME = 'airi:memory-sync'
  */
 export const useMemoryStore = defineStore('memory', () => {
   const enabled = useProfileSetting<boolean>('memory.enabled', true)
+  const subnext = useSubnextMemoryStore()
   const entries = ref<MemoryEntry[]>([])
+  // Prompt indexes belong to the last successful database read. Every reload invalidates all character projections.
+  const promptIndexes = new Map<string, string>()
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:memory' })
   let pendingLoad: Promise<void> = Promise.resolve()
 
@@ -61,6 +67,7 @@ export const useMemoryStore = defineStore('memory', () => {
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
       entries.value = await memoryRepo.list()
+      promptIndexes.clear()
     })
     return pendingLoad
   }
@@ -77,20 +84,55 @@ export const useMemoryStore = defineStore('memory', () => {
   async function publish(ids: string[]) {
     await load()
     post(ids)
+    if (subnext.active)
+      await synchronizeNative()
+  }
+
+  /** Each window reads the database under one lock, so an older window cannot resurrect facts removed elsewhere. */
+  function synchronizeNative() {
+    return navigator.locks.request('airi:subnext-memory', async () => {
+      await subnext.synchronize(await memoryRepo.list())
+    })
   }
 
   /**
-   * The index for a card: its own memories, then general ones, each as an id and its description.
+   * A bounded index for a card: its own memories, then general ones, each as an id and its description.
    * A run reads it when it starts, from the entries that the window read last.
    */
   function indexFor(personaId: string) {
-    const line = (entry: MemoryEntry) => `- ${entry.id}: ${entry.description}`
-    const own = entries.value.filter(entry => entry.persona === personaId).map(line)
-    const general = entries.value.filter(entry => !entry.persona).map(line)
-    return [
-      ...(own.length ? [`Your own:\n${own.join('\n')}`] : []),
-      ...(general.length ? [`General:\n${general.join('\n')}`] : []),
-    ].join('\n')
+    if (subnext.active)
+      return 'Subnext keeps the full persistent memory graph. Search memory to recall facts with their source spans.'
+    const cached = promptIndexes.get(personaId)
+    if (cached !== undefined)
+      return cached
+    const index = memoryIndexFor(entries.value, personaId)
+    promptIndexes.set(personaId, index)
+    return index
+  }
+
+  /** Searches the card's own facts and general facts, including entries omitted from the prompt index. */
+  function search(query: string, personaId: string, offset: number) {
+    if (subnext.active) {
+      if (!query.trim())
+        return 'Give keywords for native memory recall. Subnext returns a bounded working set for each query.'
+      if (offset !== 0)
+        return 'Native memory returns one bounded working set. Refine the query instead of requesting an offset page.'
+      return navigator.locks.request('airi:subnext-memory', async () => {
+        await subnext.synchronize(await memoryRepo.list())
+        return subnext.recall(query, personaId)
+      })
+    }
+    return searchMemoryEntries(entries.value, personaId, query, offset)
+  }
+
+  /** The complete local catalog remains browsable when native search supplies the working set. */
+  function catalog(personaId: string, filter: MemoryCatalogFilter) {
+    return memoryCatalogFor(entries.value, personaId, filter)
+  }
+
+  /** Returns the native graph's audit path. Historical values in an explanation are not current facts. */
+  function explain(nodeId: string, personaId: string, scope: 'own' | 'general') {
+    return subnext.explain(nodeId, personaId, scope)
   }
 
   /** Reads an entry that the persona can see by its id: one of its own, or a general one. */
@@ -104,7 +146,7 @@ export const useMemoryStore = defineStore('memory', () => {
    */
   async function write(input: MemoryWrite, personaId: string) {
     const body = input.body.trim()
-    if (!body)
+    if (!body || !personaId.trim())
       return undefined
     const entry = await memoryRepo.write({ id: input.id, description: input.description.trim(), body }, personaId, Date.now())
     await publish([entry.id])
@@ -176,6 +218,8 @@ export const useMemoryStore = defineStore('memory', () => {
 
   /** Forgets an entry of the card by its id. General memories belong to the owner, so a run cannot forget them. */
   async function forget(id: string, personaId: string) {
+    if (!personaId.trim())
+      return false
     if (!await memoryRepo.forget(id, personaId, Date.now()))
       return false
     await publish([id])
@@ -289,6 +333,11 @@ export const useMemoryStore = defineStore('memory', () => {
     entries: computed(() => entries.value),
     ready,
     indexFor,
+    search,
+    catalog,
+    explain,
+    nativeRecall: computed(() => subnext.active),
+    synchronizeNative,
     read,
     write,
     addEntries,

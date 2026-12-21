@@ -1123,11 +1123,12 @@ describe('chat store contract', () => {
 
   it('resolves the provider and rebuilds prior tools inside the serializable send action', async () => {
     const resolvedToolNames: string[][] = []
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: any) => {
+    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
       const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
-      resolvedToolNames.push(tools.map((tool: Tool) => tool.name))
-      await options.onStreamEvent({ type: 'text-delta', text: 'ok' })
-      await options.onStreamEvent({ type: 'finish' })
+      expect(tools).toBeDefined()
+      resolvedToolNames.push(tools!.map((tool: Tool) => tool.name))
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'ok' })
+      await options.onStreamEvent?.({ type: 'finish' })
     })
 
     const store = useChatStore()
@@ -1148,8 +1149,8 @@ describe('chat store contract', () => {
     // so the owner's chat also gets the card tool and the icon search. The owner answers questions, so it also gets the
     // tool that asks them.
     expect(resolvedToolNames).toEqual([
-      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
-      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
+      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_searchMemory', 'builtIn_listMemory', 'builtIn_writeKnowledge', 'builtIn_rememberLesson', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
+      ['stage_widgets', 'configure_wake_words', 'builtIn_useRecipe', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_searchMemory', 'builtIn_listMemory', 'builtIn_writeKnowledge', 'builtIn_rememberLesson', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
     ])
   })
 
@@ -1183,11 +1184,12 @@ describe('chat store contract', () => {
     sessionMetas['scene-session'] = { sessionId: 'scene-session', userId: 'local', characterId: 'discord-host', bindings: ['discord:channel:a'], createdAt: 1, updatedAt: 1 }
     const toolNames: string[][] = []
     let prompt = ''
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: any) => {
+    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, context: Conversation, options: StreamOptions) => {
       prompt = JSON.stringify(context)
       const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
-      toolNames.push(tools.map((tool: Tool) => tool.name))
-      await options.onStreamEvent({ type: 'finish' })
+      expect(tools).toBeDefined()
+      toolNames.push(tools!.map((tool: Tool) => tool.name))
+      await options.onStreamEvent?.({ type: 'finish' })
     })
     const memory = useMemoryStore()
     const nickname = (await memory.write({ description: 'What the owner likes to be called.', body: 'Yumeka.' }, 'default'))!
@@ -1199,6 +1201,7 @@ describe('chat store contract', () => {
 
     expect(toolNames[0]).not.toContain('builtIn_proposeRecipe')
     expect(toolNames[0]).toContain('builtIn_writeMemory')
+    expect(toolNames[0]).toContain('builtIn_searchMemory')
     expect(prompt).toContain(`- ${rules.id}: Rules of this channel.`)
     expect(prompt).toContain(`- ${nickname.id}: What the owner likes to be called.`)
     expect(prompt).not.toContain('How the focus card answers.')
@@ -1208,6 +1211,7 @@ describe('chat store contract', () => {
     await useChatStore().send({ sessionId: 'scene-session', text: 'hello again' })
 
     expect(toolNames[1]).not.toContain('builtIn_writeMemory')
+    expect(toolNames[1]).not.toContain('builtIn_searchMemory')
     expect(prompt).not.toContain('Rules of this channel.')
   })
 

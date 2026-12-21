@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { MemoryRuntimeSettings } from '@proj-airi/stage-ui/components/scenarios/memory'
+import { CHAT_MIGRATION_FLAG, SUBNEXT_MEMORY_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useMemoryStore } from '@proj-airi/stage-ui/stores/memory'
+import { useSubnextMemoryStore } from '@proj-airi/stage-ui/stores/subnext-memory'
 import { FieldCheckbox } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -11,6 +13,13 @@ import { RouterLink } from 'vue-router'
 const { t } = useI18n()
 const { enabled } = storeToRefs(useMemoryStore())
 const featureFlags = useFeatureFlagsStore()
+const subnext = useSubnextMemoryStore()
+const { enabled: nativeEnabled, url, token, status } = storeToRefs(subnext)
+
+function checkConnection() {
+  // The store retains the failure for the adjacent status alert.
+  void subnext.checkConnection().catch(() => {})
+}
 
 /** The pages that this page opens. The import from another AI app shows only while its rollout flag is on. */
 const entries = computed(() => [
@@ -42,6 +51,14 @@ const entries = computed(() => [
     <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
       <FieldCheckbox v-model="enabled" :label="t('settings.pages.modules.memory-long-term.enable')" :description="t('settings.pages.modules.memory-long-term.enable-description')" />
     </div>
+    <MemoryRuntimeSettings
+      v-if="featureFlags.isEnabled(SUBNEXT_MEMORY_FLAG.key)"
+      v-model:enabled="nativeEnabled"
+      v-model:url="url"
+      v-model:token="token"
+      :status="status"
+      @check="checkConnection"
+    />
     <RouterLink
       v-for="entry in entries"
       :key="entry.to"

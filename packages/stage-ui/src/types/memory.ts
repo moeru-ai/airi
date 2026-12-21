@@ -4,6 +4,7 @@ export interface MemoryEntry {
   id: string
   /** The index line: the fact itself when it fits in one line, or when the entry matters. */
   description: string
+  /** Plain text or a validated `airi-memory/v1` knowledge document. Both formats are supported for storage and sync. */
   body: string
   /** The character card that owns this memory. Without it, the owner made the memory general. */
   persona?: string

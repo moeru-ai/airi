@@ -1,0 +1,124 @@
+name: Subnext native runtime
+
+on:
+  pull_request:
+    paths:
+      - 'packages/subnext-runtime/**'
+      - 'packages/stage-ui/third-party/subnext-license.txt'
+      - '.github/workflows/subnext-runtime.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: subnext-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Native package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux-x64
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+          - os: macos-15-intel
+            name: darwin-x64
+          - os: macos-26
+            name: darwin-arm64
+          - os: windows-latest
+            name: windows-x64
+    defaults:
+      run:
+        shell: bash
+    env:
+      pnpm_config_verify_deps_before_run: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.12.1
+          cache: true
+          install: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install runtime dependencies
+        run: pnpm install --filter @proj-airi/subnext-runtime... --frozen-lockfile --ignore-scripts
+      - name: Build standalone distribution
+        run: pnpm -F @proj-airi/subnext-runtime build
+      - name: Check runtime types
+        run: pnpm -F @proj-airi/subnext-runtime typecheck
+      - name: Test native persistence and verified deletion
+        run: pnpm -F @proj-airi/subnext-runtime test:native
+      - name: Test transport and standalone distribution
+        run: pnpm -F @proj-airi/subnext-runtime test:run
+      - name: Upload native distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: subnext-${{ matrix.name }}
+          path: packages/subnext-runtime/out/runtime/
+          if-no-files-found: error
+          retention-days: 14
+
+  semantic:
+    name: Pinned semantic models (CPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      pnpm_config_verify_deps_before_run: 'false'
+      AIRI_SUBNEXT_SEMANTIC_MODEL: ${{ runner.temp }}/subnext-models
+      DCR_SEMANTIC_PYTHON: ${{ runner.temp }}/subnext-python/bin/python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.12.1
+          cache: true
+          install: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install runtime dependencies
+        run: pnpm install --filter @proj-airi/subnext-runtime... --frozen-lockfile --ignore-scripts
+      - name: Build native host
+        run: pnpm -F @proj-airi/subnext-runtime build:native
+      - name: Install pinned encoder dependencies
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/subnext-python"
+          "${DCR_SEMANTIC_PYTHON}" -m pip install -r packages/subnext-runtime/semantic-requirements.txt
+      - name: Provision and verify pinned model files
+        run: pnpm -F @proj-airi/subnext-runtime provision:semantic "${AIRI_SUBNEXT_SEMANTIC_MODEL}"
+      - name: Test learned recall, correction, and forgetting
+        run: pnpm -F @proj-airi/subnext-runtime exec vitest run src/semantic.test.ts
+
+  electron:
+    name: Packaged Electron renderer (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      pnpm_config_verify_deps_before_run: 'false'
+      AIRI_SMOKE_REPORT_DIR: ${{ runner.temp }}/subnext-electron-report
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install display and Electron dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 libatspi2.0-0 libdrm2 libgbm1 libasound2t64
+      - uses: ./.github/actions/setup-workspace
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build standalone distribution
+        run: pnpm -F @proj-airi/subnext-runtime build
+      - name: Test packaged renderer against native memory
+        run: xvfb-run --auto-servernum pnpm -F @proj-airi/subnext-runtime smoke:electron
+      - name: Upload renderer report
+        uses: actions/upload-artifact@v7
+        with:
+          name: subnext-electron-linux
+          path: ${{ env.AIRI_SMOKE_REPORT_DIR }}/report.json
+          if-no-files-found: error
+          retention-days: 14

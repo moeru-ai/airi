@@ -906,7 +906,17 @@ export const useChatStore = defineStore('chat', () => {
     const persona = personaOf(sessionId)
     const sourceTools = async () => [
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
-      ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
+      ...memory.enabled
+        ? await createMemoryTools({
+            read: id => memory.read(id, persona),
+            search: (query, offset) => memory.search(query, persona, offset),
+            catalog: filter => memory.catalog(persona, filter),
+            origin: { sessionId, turnId },
+            explain: memory.nativeRecall ? (nodeId, scope) => memory.explain(nodeId, persona, scope) : undefined,
+            write: entry => memory.write(entry, persona),
+            forget: id => memory.forget(id, persona),
+          })
+        : [],
     ]
     /**
      * A part of a card as it draws now, with the storage of its recipe. The tools of the turn keep the recipe of the
@@ -1307,14 +1317,16 @@ export const useChatStore = defineStore('chat', () => {
                 ? conversation
                 : await prepareTextOnlyAudioContext(conversation)
           }
-          const taskProjected = task && sessionId
-            ? projectTaskProviderContext(mediaProjected, {
-                scope: target.scope,
-                taskScope: task.id,
-                sessionId,
-                protocol: target.request.protocol,
-              })
-            : projectMcpCatalogHistory(mediaProjected)
+          let taskProjected: Conversation
+          if (task && sessionId) {
+            const protocol = target.request.protocol
+            if (protocol === 'messages')
+              throw new TaskContextError('provider-private', 'Task working sets do not support the Messages protocol.')
+            taskProjected = projectTaskProviderContext(mediaProjected, { scope: target.scope, taskScope: task.id, sessionId, protocol })
+          }
+          else {
+            taskProjected = projectMcpCatalogHistory(mediaProjected)
+          }
           const projected = projectApprovalHistory(taskProjected)
           const tokenBudget = resolveContextTokenBudget({
             contextWindowTokens: target.contextWindowTokens,
