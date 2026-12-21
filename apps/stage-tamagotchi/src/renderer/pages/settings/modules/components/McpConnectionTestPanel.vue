@@ -51,7 +51,7 @@ const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.
         size="md"
         :loading="props.running"
         :disabled="props.running || !props.options.length"
-        icon="i-solar:plug-circle-bold-duotone"
+        icon="i-mingcute:plugin-2-line"
         :label="tn('actions.test')"
         @click="emit('test')"
       />

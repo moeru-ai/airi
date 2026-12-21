@@ -187,6 +187,7 @@ docs:
       tool-call: Tool calls
       tool-result: Tool results
       tool-schema: Tool schemas
+    used-tokens: '{count} tokens used'
 
   danmaku-feed:
     title: Message timing

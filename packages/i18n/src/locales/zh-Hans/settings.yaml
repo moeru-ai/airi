@@ -1943,7 +1943,7 @@ pages:
         none: 暂无已记住的档位。
         reset: 重新显示说明
       terminal:
-        title: 随包 Terminal
+        title: 内置 Terminal
         description: 连接应用随附的 Terminal 工具。命令默认需要审批。可在聊天输入框为当前会话开启 Turbo。保存并重启后生效。
         result:
           executed: 命令已完成，请继续核对目标结果。
@@ -2087,6 +2087,12 @@ pages:
       loadMore: 更多信息
       delayHint: Flux 电量历史记录是缓慢更新的，可能有延迟
       tokenCount: '{prompt}+{completion} 个 token'
+      details:
+        usage: AIRI Cloud 模型
+        daily-check-in: 每日签到，{date}
+        capacitor-refill: Capacitor 充满
+        capacitor-cap: Capacitor 换成更小的容量
+        initial: 新账号
     usage:
       title: Flux 用量
       details: 查看详细数据

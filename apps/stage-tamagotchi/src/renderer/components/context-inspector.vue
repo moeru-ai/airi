@@ -41,6 +41,9 @@ const windowUsage = computed(() => contextWindowFill(
   measuredInputTokens.value,
 ))
 
+/** The tokens of the last request, reported by the provider or else counted here. */
+const usedTokens = computed(() => projection.value?.reportedUsage?.inputTokens ?? measuredInputTokens.value)
+
 const tokenReadings = computed(() => describeContextTokenReadings({
   measuredInputTokens: projection.value?.measuredUsage?.inputTokens,
   measuredSource: projection.value?.measuredUsage?.source,
@@ -163,6 +166,10 @@ function toggleSection(id: string) {
                   : 'tamagotchi.stage.chat-window.context-inspector.window-full',
                 { percent: windowUsage.label },
               ) }}
+            </p>
+            <!-- The provider reported the usage, and the size of the context window of this model is not known. -->
+            <p v-else-if="usedTokens !== undefined" data-testid="context-used-tokens" :class="['text-sm font-medium tabular-nums']">
+              {{ t('tamagotchi.stage.chat-window.context-inspector.used-tokens', { count: tokenFormat.format(usedTokens) }) }}
             </p>
             <p
               v-else

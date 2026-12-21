@@ -34,9 +34,9 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <GhostButton size="sm" icon="i-solar:folder-open-bold-duotone" :label="tn('actions.open-config')" @click="emit('openConfig')" />
-        <GhostButton size="sm" icon="i-solar:restart-line-duotone" :label="tn('actions.reset-draft')" @click="emit('resetDraft')" />
-        <GhostButton size="sm" icon="i-solar:magic-stick-3-bold-duotone" :label="tn('actions.format-json')" @click="emit('format')" />
+        <GhostButton size="sm" icon="i-mingcute:folder-open-line" :label="tn('actions.open-config')" @click="emit('openConfig')" />
+        <GhostButton size="sm" icon="i-mingcute:refresh-1-line" :label="tn('actions.reset-draft')" @click="emit('resetDraft')" />
+        <GhostButton size="sm" icon="i-mingcute:magic-2-line" :label="tn('actions.format-json')" @click="emit('format')" />
       </div>
     </div>
 
@@ -54,7 +54,7 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
 
     <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
       <Button size="sm" :label="tn('actions.cancel')" @click="emit('close')" />
-      <Button size="sm" icon="i-solar:check-circle-bold-duotone" :label="tn('actions.apply-json')" @click="emit('apply')" />
+      <Button size="sm" icon="i-mingcute:check-circle-line" :label="tn('actions.apply-json')" @click="emit('apply')" />
     </div>
   </section>
 </template>

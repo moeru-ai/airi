@@ -13,7 +13,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
-import { Alert, AnimatedHeight, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
+import { Alert, AnimatedHeight, Button, Checkbox, FieldCheckbox, GhostButton, Input, SettingsCard, TransitionVertical } from '@proj-airi/ui'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -151,6 +151,9 @@ const RUNTIME_BADGE: Record<'running' | 'stopped' | 'error', string> = {
   error: 'bg-red-500/15 text-red-700 dark:text-red-300',
   stopped: 'bg-neutral-400/20 text-neutral-600 dark:text-neutral-300',
 }
+
+/** The shape of a connection state beside the name of its server. */
+const STATUS_BADGE = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium'
 
 function badgeClass(state: 'running' | 'stopped' | 'error' | undefined) {
   return RUNTIME_BADGE[state ?? 'stopped']
@@ -435,13 +438,14 @@ useIntervalFn(() => {
       <p class="text-sm text-neutral-500 dark:text-neutral-400">
         {{ tn('description') }}
       </p>
-      <div class="break-all text-xs text-neutral-500 dark:text-neutral-400">
-        <span class="font-medium">{{ tn('config-path') }}:</span> {{ configPath || '-' }}
-      </div>
-      <div class="flex justify-end">
+      <div :class="['flex items-center justify-between gap-3']">
+        <div :class="['min-w-0 break-all text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          <span class="font-medium">{{ tn('config-path') }}:</span> {{ configPath || '-' }}
+        </div>
         <GhostButton
           size="sm" :active="jsonOpen"
-          :icon="jsonOpen ? 'i-solar:close-square-bold-duotone' : 'i-solar:document-text-bold-duotone'"
+          :class="['shrink-0']"
+          :icon="jsonOpen ? 'i-mingcute:close-line' : 'i-mingcute:braces-line'"
           :label="jsonOpen ? tn('actions.close-json') : tn('actions.edit-json')"
           @click="toggleJsonPanel"
         />
@@ -449,13 +453,15 @@ useIntervalFn(() => {
     </SettingsCard>
 
     <SettingsCard>
-      <Checkbox data-testid="terminal-enabled-switch" :model-value="terminalEnabled ?? false" :label="tn('terminal.title')" @update:model-value="terminalEnabled = $event" />
-      <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-        {{ tn('terminal.description') }}
-      </p>
-      <p :class="['text-xs', badgeClass(runtimeStateOf('airi-terminal'))]" data-testid="terminal-connection-status">
-        {{ tn(`status.${runtimeStateOf('airi-terminal') ?? 'unknown'}`) }}
-      </p>
+      <FieldCheckbox data-testid="terminal-enabled-switch" :model-value="terminalEnabled ?? false" :description="tn('terminal.description')" @update:model-value="terminalEnabled = $event">
+        <template #label>
+          {{ tn('terminal.title') }}
+          <span :class="[STATUS_BADGE, badgeClass(runtimeStateOf('airi-terminal'))]" data-testid="terminal-connection-status">
+            <span :class="['size-1 rounded-full bg-current opacity-80']" aria-hidden="true" />
+            {{ tn(`status.${runtimeStateOf('airi-terminal') ?? 'unknown'}`) }}
+          </span>
+        </template>
+      </FieldCheckbox>
       <p v-if="runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError" :class="['text-xs', 'text-red-600']" role="alert">
         {{ runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError }}
       </p>
@@ -516,45 +522,44 @@ useIntervalFn(() => {
           {{ tn('tools.description') }}
         </p>
       </div>
-      <input
-        v-model="toolSearch" type="search"
-        class="w-full border border-neutral-300 rounded-lg bg-transparent px-3 py-2 text-sm outline-none dark:border-neutral-700 focus:border-primary-500"
-        :placeholder="tn('tools.search')"
-      >
-      <div v-if="!filteredToolGroups.length" class="border-2 border-neutral-200 rounded-lg border-dashed p-6 text-center text-xs text-neutral-500 dark:border-neutral-800">
+      <Input v-model="toolSearch" type="search" :aria-label="tn('tools.search')" :placeholder="tn('tools.search')" />
+      <div v-if="!filteredToolGroups.length" :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']">
         {{ tn('tools.empty') }}
       </div>
       <div v-for="group in filteredToolGroups" :key="group.serverName" class="flex flex-col gap-2">
         <button
           type="button"
-          class="flex items-center justify-between rounded-lg bg-neutral-100/70 px-3 py-2 text-left text-sm font-medium dark:bg-neutral-800/70"
+          :aria-expanded="!collapsedToolServers.has(group.serverName)"
+          :class="['flex items-center gap-1.5 rounded-lg px-1 py-1', 'text-left text-sm font-medium', 'transition-colors duration-150 hover:bg-neutral-200/60 dark:hover:bg-white/8', 'outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60']"
           @click="toggleToolServer(group.serverName)"
         >
+          <span aria-hidden="true" :class="['i-mingcute:right-line', 'size-4 text-neutral-500', 'transition-transform duration-250 ease-in-out motion-reduce:transition-none', collapsedToolServers.has(group.serverName) ? '' : 'rotate-90']" />
           <span>{{ group.serverName }}</span>
-          <span :class="collapsedToolServers.has(group.serverName) ? 'i-solar:alt-arrow-right-line-duotone' : 'i-solar:alt-arrow-down-line-duotone'" class="size-4 text-neutral-500" />
         </button>
-        <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
-          <div v-for="tool in group.tools" :key="tool.name" class="flex flex-col gap-2 border border-neutral-200 rounded-lg px-3 py-2 md:flex-row md:items-center md:gap-3 dark:border-neutral-800">
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-xs font-medium font-mono">
-                {{ tool.toolName }}
+        <TransitionVertical>
+          <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
+            <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-col gap-2 rounded-lg px-3 py-2 md:flex-row md:items-center md:gap-3', 'bg-white dark:bg-white/5']">
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-xs font-medium font-mono">
+                  {{ tool.toolName }}
+                </div>
+                <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
+                  {{ tool.description }}
+                </div>
               </div>
-              <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
-                {{ tool.description }}
+              <div class="flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
+                <label class="flex items-center gap-1.5">
+                  <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
+                  <span>{{ tn('tools.enabled') }}</span>
+                </label>
+                <label class="flex items-center gap-1.5">
+                  <Checkbox :model-value="toolExposure(tool) === 'router-only'" :disabled="isHostDisabled(tool)" @update:model-value="setToolRouterOnly(tool, $event)" />
+                  <span>{{ tn('tools.router-only') }}</span>
+                </label>
               </div>
-            </div>
-            <div class="flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
-              <label class="flex items-center gap-1.5">
-                <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
-                <span>{{ tn('tools.enabled') }}</span>
-              </label>
-              <label class="flex items-center gap-1.5">
-                <Checkbox :model-value="toolExposure(tool) === 'router-only'" :disabled="isHostDisabled(tool)" @update:model-value="setToolRouterOnly(tool, $event)" />
-                <span>{{ tn('tools.router-only') }}</span>
-              </label>
             </div>
           </div>
-        </div>
+        </TransitionVertical>
       </div>
     </SettingsCard>
 
@@ -586,7 +591,7 @@ useIntervalFn(() => {
         </p>
       </div>
 
-      <div v-if="!savedServers.length" class="border-2 border-neutral-200 rounded-lg border-dashed p-6 text-center text-xs text-neutral-500 dark:border-neutral-800">
+      <div v-if="!savedServers.length" :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']">
         {{ tn('existing.empty') }}
       </div>
 
@@ -603,7 +608,7 @@ useIntervalFn(() => {
             :aria-label="isExpanded(server.rowId) ? tn('actions.collapse') : tn('actions.expand')"
             @click="toggleExpanded(server.rowId)"
           >
-            <span :class="isExpanded(server.rowId) ? 'i-solar:alt-arrow-down-line-duotone' : 'i-solar:alt-arrow-right-line-duotone'" class="block size-4" />
+            <span :class="['i-mingcute:right-line block size-4', 'transition-transform duration-250 ease-in-out motion-reduce:transition-none', isExpanded(server.rowId) ? 'rotate-90' : '']" />
           </button>
 
           <div class="min-w-0 flex flex-1 flex-col gap-0.5">
@@ -611,12 +616,9 @@ useIntervalFn(() => {
               <span class="truncate text-sm font-medium">
                 {{ server.identifier || tn('test.untitled') }}
               </span>
-              <span
-                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase"
-                :class="badgeClass(runtimeStateOf(server.identifier))"
-              >
-                <span class="size-1 rounded-full bg-current opacity-80" />
-                {{ runtimeStateOf(server.identifier) ?? tn('status.unknown') }}
+              <span :class="[STATUS_BADGE, badgeClass(runtimeStateOf(server.identifier))]">
+                <span :class="['size-1 rounded-full bg-current opacity-80']" aria-hidden="true" />
+                {{ tn(`status.${runtimeStateOf(server.identifier) ?? 'unknown'}`) }}
               </span>
             </div>
             <div class="truncate text-xs text-neutral-500 font-mono dark:text-neutral-400">
@@ -669,14 +671,14 @@ useIntervalFn(() => {
       <GhostButton
         v-track-button="{ name: 'mcp_server_updated', action: 'add' }"
         size="md" block :disabled="isBusy"
-        icon="i-solar:add-circle-bold-duotone" :label="tn('actions.add-server')"
+        icon="i-mingcute:add-circle-line" :label="tn('actions.add-server')"
         @click="addServer"
       />
     </SettingsCard>
 
     <Button
       size="md" block :disabled="isBusy" :loading="isBusy"
-      icon="i-solar:rocket-2-bold-duotone" :label="restartActionLabel"
+      icon="i-mingcute:rocket-line" :label="restartActionLabel"
       @click="applyRestartAction"
     />
 

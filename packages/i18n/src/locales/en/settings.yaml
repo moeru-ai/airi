@@ -2142,6 +2142,12 @@ pages:
       loadMore: Load More
       delayHint: Usage records may be delayed by up to 1 minute
       tokenCount: '{prompt}+{completion} tokens'
+      details:
+        usage: AIRI Cloud models
+        daily-check-in: Daily check-in, {date}
+        capacitor-refill: Capacitor refill
+        capacitor-cap: Capacitor change to a smaller size
+        initial: New account
     usage:
       title: Flux activity
       details: View detailed usage

@@ -186,6 +186,7 @@ docs:
       tool-call: 工具调用
       tool-result: 工具结果
       tool-schema: 工具 schema
+    used-tokens: 已用 {count} 个 token
 
   danmaku-feed:
     title: 消息停留时间
