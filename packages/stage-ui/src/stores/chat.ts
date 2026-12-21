@@ -1773,6 +1773,9 @@ export const useChatStore = defineStore('chat', () => {
     await changeTaskContext(sessionId, () => taskContext.revokeEvidence(sessionId, key))
   }
 
+  /** For each session, resolves when every send so far is in the queue of the runtime, or left before it. */
+  const queueEntries = new Map<string, Promise<unknown>>()
+
   /** Hold queued sends through local persistence, even after the provider stream ends. */
   function trackForegroundSend(
     key: string,
@@ -1789,6 +1792,17 @@ export const useChatStore = defineStore('chat', () => {
     signal.addEventListener('abort', release, { once: true })
     if (signal.aborted)
       release()
+    // A preparation can wait for the network, so a later send can be ready first. Each send enters the queue after the
+    // sends before it. The request of a retry does not wait for them, because they wait for its cut.
+    const sendsBefore = queueEntries.get(sessionId)
+    const entry = Promise.withResolvers<void>()
+    const entries = Promise.all([sendsBefore, entry.promise])
+    queueEntries.set(sessionId, entries)
+    void entries.then(() => {
+      if (queueEntries.get(sessionId) === entries)
+        queueEntries.delete(sessionId)
+    })
+    signal.addEventListener('abort', () => entry.resolve(), { once: true })
     const prepared = (async () => {
       signal.throwIfAborted()
       // Only the retry's own request can use the cut while it is uncommitted.
@@ -1796,12 +1810,15 @@ export const useChatStore = defineStore('chat', () => {
         await waitWithSignal(retryWrite.released, signal)
       // Other sends start preparation here. Without a cut, they still read synchronous preferences on this call.
       const options = await prepare()
+      if (sendsBefore && retryWrite?.key !== key)
+        await waitWithSignal(sendsBefore, signal)
       return submitWithTaskContext(options, sessionId, task, (scopedOptions) => {
         signal.throwIfAborted()
         signal.removeEventListener('abort', release)
         return runtime.submit(text, scopedOptions, sessionId)
       })
     })()
+    void prepared.catch(() => {}).finally(() => entry.resolve())
     const request = {
       accepted: prepared.then(value => value.accepted),
       done: prepared.then(value => value.done),
@@ -2154,7 +2171,8 @@ export const useChatStore = defineStore('chat', () => {
         throw new TaskContextError('provider-tools', 'Task-scoped Responses cannot resume provider-managed tools')
     }
 
-    const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
+    const listedModels = await waitWithSignal(consciousnessStore.getModelsForProvider(providerId), signal)
+    const selectedModel = listedModels.find(model => model.id === modelId)
 
     /**
      * Reads the session character's current consciousness settings and prompt before each model request.

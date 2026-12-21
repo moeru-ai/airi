@@ -9,6 +9,7 @@ import { getGenerationProvider, listDiscoveredModels, withReasoning } from '@pro
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
 import { models } from '@xsai/model'
+import { HttpError } from '@xsai/shared'
 import { uniqBy } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
@@ -730,6 +731,11 @@ export const useProviderStore = defineStore('provider', () => {
         }))),
       }
     }
+    catch (error) {
+      if (definition.modelListOptional && HttpError.isInstance(error) && error.status === 404)
+        return { models: [] }
+      throw error
+    }
     finally {
       await disposeTemporaryProvider(provider)
     }
@@ -837,8 +843,20 @@ export const useProviderStore = defineStore('provider', () => {
     }
   }
 
-  // Function to fetch models for a specific provider
-  async function fetchModelsForProvider(providerId: string) {
+  /** The model lists that load now, by provider and config. Every caller of the same list waits for one request. */
+  const modelListsInFlight = new Map<string, ReturnType<typeof loadModelList>>()
+
+  function fetchModelsForProvider(providerId: string) {
+    const key = JSON.stringify([providerId, providerCredentials.value[providerId] ?? null])
+    const pending = modelListsInFlight.get(key)
+    if (pending)
+      return pending
+    const load = loadModelList(providerId).finally(() => modelListsInFlight.delete(key))
+    modelListsInFlight.set(key, load)
+    return load
+  }
+
+  async function loadModelList(providerId: string) {
     const definition = findProviderDefinition(providerId)
     if (!definition)
       return { models: [] }

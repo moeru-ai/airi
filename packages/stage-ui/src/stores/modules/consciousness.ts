@@ -49,8 +49,12 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   const modelSearchQuery = refManualReset<string>('')
 
   // Computed properties
+  /** Whether the settings show the models of the provider as a list. Without a list, the user types the model name. */
   const supportsModelListing = computed(() => {
-    return providersStore.supportsModelListing(activeProvider.value)
+    const state = providersStore.providerRuntimeState[activeProvider.value]
+    const listsNone = state?.modelStatus === 'ready' && state.models.length === 0
+      && providersStore.findProviderDefinition(activeProvider.value)?.modelListOptional
+    return !listsNone && providersStore.supportsModelListing(activeProvider.value)
   })
 
   const providerModels = computed(() => {
@@ -151,7 +155,7 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
       return []
 
     const status = providersStore.providerRuntimeState[provider]?.modelStatus ?? 'idle'
-    if (status === 'idle')
+    if (status === 'idle' || status === 'loading')
       await loadModelsForProvider(provider)
     return providersStore.getModelsForProvider(provider)
   }
