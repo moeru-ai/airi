@@ -13,7 +13,7 @@ import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerImages, ChatComposerItemRow, ChatComposerNotices, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -23,7 +23,7 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
+import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator, TransitionVertical } from '@proj-airi/ui'
 import { until, useAsyncState, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
@@ -248,7 +248,7 @@ const {
   selectReply,
   sendError,
 } = composer
-const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, reading: readingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
 const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { openImagePreview } = journalPreviewStore
@@ -287,7 +287,7 @@ async function handleSend() {
     return
 
   // The draft stays in the composer while the setup callout or the archived callout is shown.
-  if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
+  if (voiceActive.value || readingImages.value.length || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
@@ -446,7 +446,7 @@ function fileFromBase64(attachment: ChatDraftHandover['attachments'][number]) {
  * shows no conversation.
  */
 async function snapshotDraft(): Promise<ChatDraftHandover | undefined> {
-  await until(pendingImages).toBe(0)
+  await until(readingImages).toMatch(ids => !ids.length)
   if (!activeSessionId.value)
     return undefined
 
@@ -629,14 +629,12 @@ defineExpose({
           ]"
         >
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatStore.stopBackgroundTask(task.sessionId)" @dismiss="task => chatStore.dismissBackgroundTask(task.sessionId)" />
-          <div ref="voice-attachment" :class="['px-2 pt-1 empty:hidden']" />
+          <div ref="voice-attachment" :class="['px-2']" />
           <!-- Journal Preview Chips -->
-          <div v-if="latestImageEntries.length > 0" :class="['flex gap-2 overflow-x-auto px-2 py-1', 'scrollbar-none']">
+          <ChatComposerItemRow v-slot="{ item: entry }" :items="latestImageEntries" :item-key="entry => entry.id" :class="['px-2 py-1']">
             <div
-              v-for="entry in latestImageEntries"
-              :key="entry.id"
               :class="[
-                'group relative h-14 w-14 shrink-0 cursor-pointer of-hidden rounded-lg',
+                'group relative h-14 w-14 cursor-pointer of-hidden rounded-lg',
                 'border border-primary-200/30 transition-all hover:border-primary-500',
                 'dark:border-primary-800/30 dark:hover:border-primary-400',
               ]"
@@ -659,32 +657,23 @@ defineExpose({
                 <div :class="['i-solar:download-minimalistic-bold-duotone text-[10px]']" />
               </button>
             </div>
-          </div>
-          <div
-            v-if="attachments.length > 0"
-            :class="[
-              'flex flex-nowrap gap-2 overflow-x-auto p-2 scrollbar-none',
-            ]"
-          >
-            <ChatImageAttachmentPreview
-              v-for="(attachment, index) in attachments"
-              :key="attachment.previewId"
-              :file="attachment.file"
-              @remove="removeAttachment(index)"
-            />
-          </div>
+          </ChatComposerItemRow>
+          <ChatComposerImages :attachments="attachments" :reading="readingImages" @remove="removeAttachment" />
         </div>
-        <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
-          {{ imageError }}
-        </p>
-        <Alert v-if="sendError" tone="danger" live="assertive">
-          {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
-        </Alert>
-        <p v-if="pendingImages" role="status" :class="['px-2 text-sm text-neutral-500']">
-          {{ t('stage.chat.images.reading') }}
-        </p>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
-          <div :class="['px-1 pb-1 empty:hidden']">
+          <TransitionVertical>
+            <p v-if="imageError" role="alert" :class="['m-0 px-2 pb-1 text-sm text-red-600 dark:text-red-400']">
+              {{ imageError }}
+            </p>
+          </TransitionVertical>
+          <TransitionVertical>
+            <div v-if="sendError" :class="['pb-1']">
+              <Alert tone="danger" live="assertive">
+                {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+              </Alert>
+            </div>
+          </TransitionVertical>
+          <div :class="['px-1']">
             <ChatTaskContextPanel
               :key="activeSessionId"
               :session-id="activeSessionId"
@@ -825,7 +814,7 @@ defineExpose({
             <ChatSendButton
               v-else
               v-model:send-mode="sendMode"
-              :disabled="voiceActive || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
+              :disabled="voiceActive || !!readingImages.length || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
               :button-class="[
                 'size-9 rounded-full bg-primary-500 text-white',
                 'hover:bg-primary-600 disabled:pointer-events-none disabled:bg-neutral-200 disabled:text-neutral-400 dark:disabled:bg-neutral-700 dark:disabled:text-neutral-500 motion-reduce:transition-none',

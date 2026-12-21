@@ -4,7 +4,7 @@ import type { ChatToolReference } from '../../../../types/chat'
 import type { VoiceComposerMode, VoiceComposerSend } from '../composables/use-voice-composer'
 
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
-import { BasicButton, DropdownMenu, MenuItem, menuItemClasses, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
+import { BasicButton, DropdownMenu, MenuItem, menuItemClasses, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem, TransitionVertical } from '@proj-airi/ui'
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import {
@@ -392,26 +392,29 @@ const statusButtonClasses = [
   </Teleport>
   <!-- A recorded voice message that waits for the host's send button: Auto send was off, or the send failed. -->
   <Teleport v-if="attachmentElement" :to="attachmentElement">
-    <VoiceMessagePlayer
-      v-if="pendingMessage"
-      data-testid="voice-pending-card"
-      :audio="pendingMessage.audio"
-      :class="[pendingMessage.error && 'ring-1 ring-red-500/60', 'animate-fadeIn motion-reduce:animate-none']"
-    >
-      <template #actions>
-        <span v-if="pendingMessage.error" role="alert" :title="pendingMessage.error" :class="['i-solar:danger-triangle-linear size-4 shrink-0 text-red-500']" />
-        <BasicButton
-          size="unset"
-          type="button"
-          data-testid="voice-pending-discard"
-          :aria-label="t('stage.chat.voice-composer.discard')"
-          :title="t('stage.chat.voice-composer.discard')"
-          :class="statusButtonClasses"
-          @click="voice.discard(pendingMessage.id)"
+    <TransitionVertical>
+      <div v-if="pendingMessage" :class="['pt-1']">
+        <VoiceMessagePlayer
+          data-testid="voice-pending-card"
+          :audio="pendingMessage.audio"
+          :class="[pendingMessage.error && 'ring-1 ring-red-500/60']"
         >
-          <span :class="['i-solar:close-circle-linear size-4.5']" aria-hidden="true" />
-        </BasicButton>
-      </template>
-    </VoiceMessagePlayer>
+          <template #actions>
+            <span v-if="pendingMessage.error" role="alert" :title="pendingMessage.error" :class="['i-solar:danger-triangle-linear size-4 shrink-0 text-red-500']" />
+            <BasicButton
+              size="unset"
+              type="button"
+              data-testid="voice-pending-discard"
+              :aria-label="t('stage.chat.voice-composer.discard')"
+              :title="t('stage.chat.voice-composer.discard')"
+              :class="statusButtonClasses"
+              @click="voice.discard(pendingMessage.id)"
+            >
+              <span :class="['i-solar:close-circle-linear size-4.5']" aria-hidden="true" />
+            </BasicButton>
+          </template>
+        </VoiceMessagePlayer>
+      </div>
+    </TransitionVertical>
   </Teleport>
 </template>

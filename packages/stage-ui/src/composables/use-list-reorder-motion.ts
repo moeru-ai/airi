@@ -26,11 +26,23 @@ export const LIST_ROW_TRANSITION = {
 }
 
 /**
+ * The enter and leave classes of items side by side, with `useListReorderMotion` on the `x` axis. The timing is that of
+ * `LIST_ROW_TRANSITION`. An item only fades, because the row that it joins or leaves already has its height.
+ */
+export const LIST_ITEM_TRANSITION = {
+  enterActiveClass: 'transition-opacity duration-240 delay-70 ease-linear motion-reduce:transition-none',
+  enterFromClass: 'opacity-0',
+  leaveActiveClass: `${LIST_ROW_LEAVING_CLASS} absolute pointer-events-none transition-opacity duration-160 ease-in motion-reduce:transition-none`,
+  leaveToClass: 'opacity-0',
+}
+
+/**
  * Slides the items of a keyed list from their old places to their new places when the order of the keys changes.
  *
  * Only a change of the order starts a move, so an update of item data moves nothing. A move starts from the place where
  * the item is at that moment, also in the middle of a move. An item that leaves keeps its place while it fades:
- * bind `holdLeavingItem` to the `before-leave` event of the `TransitionGroup`, with `LIST_ROW_TRANSITION`.
+ * bind `holdLeavingItem` to the `before-leave` event of the `TransitionGroup`, with `LIST_ROW_TRANSITION`, or with
+ * `LIST_ITEM_TRANSITION` for items side by side.
  *
  * NOTICE:
  * Items move by the Web Animations API, not by the move classes of `TransitionGroup`.
@@ -50,15 +62,25 @@ export function useListReorderMotion(options: {
    * @default 'start'
    */
   anchor?: 'start' | 'end'
+  /**
+   * The direction in which the items follow each other. On `x`, the items stand side by side and close gaps to the start,
+   * so `anchor` does not apply.
+   *
+   * @default 'y'
+   */
+  axis?: 'x' | 'y'
 }) {
   const reducedMotion = usePreferredReducedMotion()
   const moves = new WeakMap<HTMLElement, Animation>()
   // The distance of each item from the edge that stays, before the update.
   let placesBefore = new Map<string, number>()
-  const anchoredAtEnd = options.anchor === 'end'
+  const sideBySide = options.axis === 'x'
+  const anchoredAtEnd = !sideBySide && options.anchor === 'end'
 
   /** The distance of an item from the edge that stays, in the layout. It leaves out a running move. */
   function layoutPlace(list: HTMLElement, item: HTMLElement) {
+    if (sideBySide)
+      return item.offsetLeft
     return anchoredAtEnd ? list.clientHeight - item.offsetTop - item.offsetHeight : item.offsetTop
   }
 
@@ -81,7 +103,10 @@ export function useListReorderMotion(options: {
     const listBox = list.getBoundingClientRect()
     for (const item of items(list)) {
       const box = item.getBoundingClientRect()
-      placesBefore.set(options.keyOf(item)!, anchoredAtEnd ? listBox.bottom - box.bottom : box.top - listBox.top)
+      placesBefore.set(options.keyOf(item)!, sideBySide
+        // The items of a row can scroll sideways. The layout place does not include the scroll.
+        ? box.left - listBox.left + list.scrollLeft
+        : anchoredAtEnd ? listBox.bottom - box.bottom : box.top - listBox.top)
     }
   }, { flush: 'pre' })
 
@@ -99,7 +124,7 @@ export function useListReorderMotion(options: {
       moves.get(item)?.cancel()
       if (Math.abs(offset) < 0.5)
         continue
-      moves.set(item, item.animate([{ transform: `translateY(${offset}px)` }, { transform: 'none' }], MOVE_TIMING))
+      moves.set(item, item.animate([{ transform: `translate${sideBySide ? 'X' : 'Y'}(${offset}px)` }, { transform: 'none' }], MOVE_TIMING))
     }
   }, { flush: 'post' })
 
@@ -119,7 +144,7 @@ export function useListReorderMotion(options: {
     // The place before includes a running move. The move stops, so the item fades at the place where it was.
     moves.get(element)?.cancel()
     const place = (key === undefined ? undefined : placesBefore.get(key)) ?? layoutPlace(list, element)
-    element.style[anchoredAtEnd ? 'bottom' : 'top'] = `${place}px`
+    element.style[sideBySide ? 'left' : anchoredAtEnd ? 'bottom' : 'top'] = `${place}px`
   }
 
   return { holdLeavingItem }

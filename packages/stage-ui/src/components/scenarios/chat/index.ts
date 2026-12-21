@@ -9,6 +9,8 @@ export { default as ChatBackgroundTasks } from './components/background-tasks.vu
 export { default as ChatBubblePart } from './components/bubble-part.vue'
 export { default as ChatCommandMenu } from './components/command-menu.vue'
 export { default as ChatComposerAddMenu } from './components/composer-add-menu.vue'
+export { default as ChatComposerImages } from './components/composer-images.vue'
+export { default as ChatComposerItemRow } from './components/composer-item-row.vue'
 export { default as ChatComposerNotice } from './components/composer-notice.vue'
 export type { ChatComposerNoticeTone } from './components/composer-notice.vue'
 export { default as ChatComposerNotices } from './components/composer-notices.vue'
