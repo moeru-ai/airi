@@ -182,7 +182,7 @@ const apiKeyPlaceholder = computedAsync(async () => {
       <FieldInput
         v-model="model"
         :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
-        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description-manual')"
         placeholder="tts-1"
       />
       <!-- Speed control - common to most providers -->

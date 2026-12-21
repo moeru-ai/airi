@@ -165,7 +165,7 @@ const RUNTIME_BADGE: Record<'running' | 'stopped' | 'error', string> = {
 }
 
 /** The shape of a connection state beside the name of its server. */
-const STATUS_BADGE = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium'
+const STATUS_BADGE = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase'
 
 function badgeClass(state: 'running' | 'stopped' | 'error' | undefined) {
   return RUNTIME_BADGE[state ?? 'stopped']
@@ -450,14 +450,13 @@ useIntervalFn(() => {
       <p class="text-sm text-neutral-500 dark:text-neutral-400">
         {{ tn('description') }}
       </p>
-      <div :class="['flex items-center justify-between gap-3']">
-        <div :class="['min-w-0 break-all text-xs', 'text-neutral-500 dark:text-neutral-400']">
-          <span class="font-medium">{{ tn('config-path') }}:</span> {{ configPath || '-' }}
-        </div>
+      <div class="break-all text-xs text-neutral-500 dark:text-neutral-400">
+        <span class="font-medium">{{ tn('config-path') }}:</span> {{ configPath || '-' }}
+      </div>
+      <div class="flex justify-end">
         <GhostButton
           size="sm" :active="jsonOpen"
-          :class="['shrink-0']"
-          :icon="jsonOpen ? 'i-mingcute:close-line' : 'i-mingcute:braces-line'"
+          :icon="jsonOpen ? 'i-solar:close-square-bold-duotone' : 'i-solar:document-text-bold-duotone'"
           :label="jsonOpen ? tn('actions.close-json') : tn('actions.edit-json')"
           @click="toggleJsonPanel"
         />
@@ -553,36 +552,34 @@ useIntervalFn(() => {
         <button
           type="button"
           :aria-expanded="!collapsedToolServers.has(group.serverName)"
-          :class="['flex items-center gap-1.5 rounded-lg px-1 py-1', 'text-left text-sm font-medium', 'transition-colors duration-150 hover:bg-neutral-200/60 dark:hover:bg-white/8', 'outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60']"
+          class="flex items-center justify-between rounded-lg bg-neutral-100/70 px-3 py-2 text-left text-sm font-medium dark:bg-neutral-800/70"
           @click="toggleToolServer(group.serverName)"
         >
-          <span aria-hidden="true" :class="['i-mingcute:right-line', 'size-4 text-neutral-500', 'transition-transform duration-250 ease-in-out motion-reduce:transition-none', collapsedToolServers.has(group.serverName) ? '' : 'rotate-90']" />
           <span>{{ group.serverName }}</span>
+          <span :class="collapsedToolServers.has(group.serverName) ? 'i-solar:alt-arrow-right-line-duotone' : 'i-solar:alt-arrow-down-line-duotone'" class="size-4 text-neutral-500" />
         </button>
-        <TransitionVertical>
-          <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
-            <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2', 'bg-white dark:bg-white/5']">
-              <div class="min-w-0 flex-1 basis-48">
-                <div class="break-words text-xs font-medium font-mono">
-                  {{ tool.toolName }}
-                </div>
-                <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
-                  {{ tool.description }}
-                </div>
+        <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
+          <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2', 'bg-white dark:bg-white/5']">
+            <div class="min-w-0 flex-1 basis-48">
+              <div class="break-words text-xs font-medium font-mono">
+                {{ tool.toolName }}
               </div>
-              <div class="ml-auto flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
-                <label class="flex items-center gap-1.5">
-                  <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
-                  <span>{{ tn('tools.enabled') }}</span>
-                </label>
-                <label class="flex items-center gap-1.5">
-                  <Checkbox :model-value="toolExposure(tool) === 'router-only'" :disabled="isHostDisabled(tool)" @update:model-value="setToolRouterOnly(tool, $event)" />
-                  <span>{{ tn('tools.router-only') }}</span>
-                </label>
+              <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
+                {{ tool.description }}
               </div>
             </div>
+            <div class="ml-auto flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
+              <label class="flex items-center gap-1.5">
+                <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
+                <span>{{ tn('tools.enabled') }}</span>
+              </label>
+              <label class="flex items-center gap-1.5">
+                <Checkbox :model-value="toolExposure(tool) === 'router-only'" :disabled="isHostDisabled(tool)" @update:model-value="setToolRouterOnly(tool, $event)" />
+                <span>{{ tn('tools.router-only') }}</span>
+              </label>
+            </div>
           </div>
-        </TransitionVertical>
+        </div>
       </div>
     </SettingsCard>
 
@@ -631,7 +628,7 @@ useIntervalFn(() => {
             :aria-label="isExpanded(server.rowId) ? tn('actions.collapse') : tn('actions.expand')"
             @click="toggleExpanded(server.rowId)"
           >
-            <span :class="['i-mingcute:right-line block size-4', 'transition-transform duration-250 ease-in-out motion-reduce:transition-none', isExpanded(server.rowId) ? 'rotate-90' : '']" />
+            <span :class="isExpanded(server.rowId) ? 'i-solar:alt-arrow-down-line-duotone' : 'i-solar:alt-arrow-right-line-duotone'" class="block size-4" />
           </button>
 
           <div class="min-w-0 flex flex-1 flex-col gap-0.5">
@@ -694,14 +691,14 @@ useIntervalFn(() => {
       <GhostButton
         v-track-button="{ name: 'mcp_server_updated', action: 'add' }"
         size="md" block :disabled="isBusy"
-        icon="i-mingcute:add-circle-line" :label="tn('actions.add-server')"
+        icon="i-solar:add-circle-bold-duotone" :label="tn('actions.add-server')"
         @click="addServer"
       />
     </SettingsCard>
 
     <Button
       size="md" block :disabled="isBusy" :loading="isBusy"
-      icon="i-mingcute:rocket-line" :label="restartActionLabel"
+      icon="i-solar:rocket-2-bold-duotone" :label="restartActionLabel"
       @click="applyRestartAction"
     />
 

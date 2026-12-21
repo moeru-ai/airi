@@ -38,7 +38,7 @@ useEventListener(row, 'change', () => showSelected(reducedMotion.value === 'redu
     ref="row"
     :style="fadeStyle"
     :class="[
-      'min-w-0 flex flex-row gap-4 overflow-x-auto scroll-smooth scrollbar-none',
+      'min-w-0 flex flex-row gap-4 overflow-x-auto scroll-smooth',
       'mask-[linear-gradient(to_right,transparent,black_var(--fade-start),black_calc(100%_-_var(--fade-end)),transparent)]',
     ]"
   >

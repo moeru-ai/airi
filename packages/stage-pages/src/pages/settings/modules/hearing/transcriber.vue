@@ -361,7 +361,7 @@ onUnmounted(() => {
 
 <template>
   <div :class="['flex flex-col gap-6 md:flex-row']">
-    <SettingsCard :class="['md:w-[60%]']">
+    <SettingsCard :class="['md:w-[40%]']">
       <FieldCheckbox v-model="hearingStore.enabled" :label="t('settings.pages.modules.hearing.title')" />
       <div :class="['flex flex-col gap-4']">
         <MicrophonePicker
@@ -553,7 +553,7 @@ onUnmounted(() => {
       </div>
     </SettingsCard>
 
-    <div :class="['flex flex-col gap-6 w-full md:w-[40%]']">
+    <div :class="['flex flex-col gap-6 w-full md:w-[60%]']">
       <!-- Audio Monitoring Section -->
       <div :class="['w-full rounded-xl']">
         <h2 :class="['mb-4 w-full', 'text-lg text-neutral-500 md:text-2xl dark:text-neutral-400']">
@@ -702,8 +702,8 @@ onUnmounted(() => {
                 :is-active="isSpeech"
                 :title="t('settings.pages.modules.hearing.sections.section.playground.activity.title')"
                 :subtitle="t('settings.pages.modules.hearing.sections.section.playground.activity.subtitle')"
-                :active-label="t('settings.pages.modules.hearing.sections.section.playground.speaking')"
-                :active-legend-label="t('settings.pages.modules.hearing.sections.section.playground.speech')"
+                :active-label="t('settings.pages.modules.hearing.sections.section.playground.activity.speaking')"
+                :active-legend-label="t('settings.pages.modules.hearing.sections.section.playground.activity.voice-detected')"
                 :inactive-legend-label="t('settings.pages.modules.hearing.sections.section.playground.silence')"
                 :threshold-label="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.label')"
                 :format-threshold="formatVADThreshold"

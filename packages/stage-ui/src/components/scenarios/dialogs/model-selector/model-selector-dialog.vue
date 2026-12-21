@@ -22,7 +22,7 @@ const showDialog = defineModel('show', { type: Boolean, default: false, required
 <template>
   <ResponsiveDialog
     v-model="showDialog"
-    :title="t('settings.model-select.select-model.title')"
+    :title="t('settings.model-select.select-model.dialog-title')"
     size="5xl"
     lazy-portal
     content-class="md:overflow-y-auto scrollbar-none"

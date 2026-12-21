@@ -283,7 +283,7 @@ initializeForm()
                 :placeholder="getApiKeyPlaceholder(props.selectedProvider.id)"
                 type="password"
                 :label="t('settings.dialogs.onboarding.apiKey')"
-                :description="t('settings.dialogs.onboarding.apiKeyHelp', { provider: props.selectedProvider.localizedName })"
+                :description="t('settings.dialogs.onboarding.apiKeyDescription')"
                 required
               />
             </div>
@@ -295,7 +295,7 @@ initializeForm()
                 :placeholder="getBaseUrlPlaceholder(props.selectedProvider.id)"
                 type="text"
                 :label="t('settings.dialogs.onboarding.baseUrl')"
-                :description="t('settings.dialogs.onboarding.baseUrlHelp')"
+                :description="t('settings.dialogs.onboarding.baseUrlDescription')"
               />
             </div>
 

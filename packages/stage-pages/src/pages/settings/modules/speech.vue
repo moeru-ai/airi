@@ -591,7 +591,7 @@ async function handleDeleteProvider(providerId: string) {
     <pre :class="['whitespace-pre-wrap break-all']">{{ String(errorMessage) }}</pre>
   </Alert>
   <div flex="~ col md:row gap-6">
-    <SettingsCard class="md:w-[60%]">
+    <SettingsCard class="md:w-[40%]">
       <FieldCheckbox v-model="speechStore.enabled" :label="t('settings.pages.modules.speech.title')" />
       <div flex="~ col gap-4">
         <div>
@@ -654,7 +654,7 @@ async function handleDeleteProvider(providerId: string) {
             >
               <div i-solar:warning-circle-line-duotone class="text-2xl text-amber-500 dark:text-amber-400" />
               <div class="flex flex-col">
-                <span class="font-medium">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_providers_configured_title') }}</span>
+                <span class="font-medium">{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_providers_configured_title') }}</span>
                 <span class="text-sm text-neutral-400 dark:text-neutral-500">{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_providers_configured_description') }}</span>
               </div>
               <div i-solar:arrow-right-line-duotone class="ml-auto text-xl text-neutral-400 dark:text-neutral-500" />
@@ -681,7 +681,7 @@ async function handleDeleteProvider(providerId: string) {
             <FieldInput
               :model-value="activeSpeechModel || ''"
               :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
-              :description="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
+              :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description-manual')"
               placeholder="tts-1"
               @update:model-value="updateCustomModelName"
             />
@@ -706,7 +706,7 @@ async function handleDeleteProvider(providerId: string) {
               <FieldInput
                 :model-value="activeSpeechModel || ''"
                 :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
-                :description="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
+                :description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.manual-model.discovery-failed')"
                 :placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
                 @update:model-value="updateCustomModelName"
               />
@@ -721,7 +721,7 @@ async function handleDeleteProvider(providerId: string) {
               <FieldInput
                 :model-value="activeSpeechModel || ''"
                 :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
-                :description="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
+                :description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.manual-model.none-returned')"
                 :placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
                 @update:model-value="updateCustomModelName"
               />
@@ -757,8 +757,11 @@ async function handleDeleteProvider(providerId: string) {
             <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
               {{ t('settings.pages.modules.speech.sections.section.voice-settings.title') }}
             </h2>
-            <div v-if="currentSpeechVoiceId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">
-              {{ t('settings.pages.modules.speech.sections.section.voice-settings.current-voice') }} {{ displayedVoiceOptions.find(voice => voice.id === currentSpeechVoiceId)?.name ?? currentSpeechVoiceId }}
+            <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-500">
+              <span>{{ t('settings.pages.modules.speech.sections.section.voice-settings.description') }}</span>
+              <span v-if="currentSpeechVoiceId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">
+                {{ t('settings.pages.modules.speech.sections.section.voice-settings.current-voice') }} {{ displayedVoiceOptions.find(voice => voice.id === currentSpeechVoiceId)?.name ?? currentSpeechVoiceId }}
+              </span>
             </div>
           </div>
 
@@ -838,7 +841,7 @@ async function handleDeleteProvider(providerId: string) {
             <FieldRange
               v-model="pitch"
               :label="t('settings.pages.providers.provider.common.fields.field.pitch.label')"
-              :description="t('settings.pages.providers.provider.common.fields.field.pitch.description')"
+              :description="t('settings.pages.modules.speech.sections.section.voice-settings.pitch-description')"
               :min="-100" :max="100" :step="1"
               :format-value="value => `${value}%`"
             />
@@ -894,7 +897,7 @@ async function handleDeleteProvider(providerId: string) {
       </div>
     </SettingsCard>
 
-    <div flex="~ col gap-6" class="w-full md:w-[40%]">
+    <div flex="~ col gap-6" class="w-full md:w-[60%]">
       <div w-full rounded-xl>
         <h2 class="mb-4 text-lg text-neutral-500 md:text-2xl dark:text-neutral-400" w-full>
           <div class="inline-flex items-center gap-4">

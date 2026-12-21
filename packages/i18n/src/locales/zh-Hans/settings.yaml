@@ -167,6 +167,9 @@ dialogs:
       on: 你的声纹已保存在这台设备上。
       off: AIRI 无法识别你的声音。
       speakerRecognition: AIRI 会检查输入的声音像不像你。其他人仍然可以和 AIRI 说话。
+    dialog-title: 初始设置
+    apiKeyDescription: 输入所选服务来源的 API 密钥。
+    baseUrlDescription: 输入服务来源 API 的基础 URL。
   bug-report:
     title: Bug 汇报 (´;ω;`)ヾ(･∀･`)
     subtitle: 坏哦，看起来我们不小心搞砸了一些东西。可以分享一下遇到了什么问题吗？
@@ -245,6 +248,7 @@ model-select:
     name: 模型名称...
     loading: 正在加载模型...
     no-preview: 没有预览
+    dialog-title: 模型
   live2d-report:
     title: 导入前检查
     description: 检查模型数据以及压缩包中发现的问题。
@@ -1342,13 +1346,15 @@ pages:
               model: 基于模型
               use-model:
                 label: 基于模型
-                description: 使用模型检测语音
+                description: 使用 AI 模型，更准确地检测语音
               loading: 加载中...
-              ready: 模型已就绪。
+              ready: 已激活
               probability: 概率：{value}
             activity:
               title: 语音活动
               subtitle: 最近 2 秒
+              speaking: 说话中
+              voice-detected: 检测到语音
           confidence-threshold:
             title: 置信度阈值
             description: >-
@@ -1593,6 +1599,10 @@ pages:
             show_more: 显示更多
             title: 选择语音合成服务来源
             no_providers_configured_description: 点击这里设置语音服务来源
+            no_providers_configured_title: 未配置语音合成服务来源
+            manual-model:
+              discovery-failed: 如果无法获取模型列表，请手动输入模型名称
+              none-returned: 如果没有返回任何模型，请手动输入模型名称
           voice-settings:
             input-ssml:
               placeholder: 请输入 SSML 文本
@@ -1608,6 +1618,8 @@ pages:
               label: 声线名称
               description: 输入自定义声线的名称
               placeholder: 输入声线名称，例如 alloy 或 echo
+            description: 自定义 AI 助手的说话方式
+            pitch-description: 调节声音的音高
       title: 发声
     title: 机体模块
     vision:
@@ -2475,6 +2487,9 @@ pages:
               speech-description: 选择用于语音生成的 TTS 模型
               transcription-description: 选择要使用的转写模型
               placeholder: 选择模型...
+              speech-description-manual: 输入用于语音生成的 TTS 模型
+              transcription-description-loading: 手动输入模型名称，或等待模型加载...
+              transcription-description-manual: 输入转写模型名称，例如 whisper-1
             temperature:
               label: 温度
               description: 控制语音生成的随机性。值越低越可预测，值越高越有创意。
@@ -2697,6 +2712,9 @@ pages:
             voice-sample:
               label: 声线样本（data URI）
               description: 将 base64 声线样本粘贴为 data:{'{'}MIME_TYPE{'}'};base64,$BASE64_AUDIO。MiMo 支持 10 MB 以内的 mp3 和 wav 样本。
+            model:
+              description: 选择用于语音生成的 MiMo TTS 模型
+              placeholder: 选择 MiMo 模型...
       moonshot:
         description: Moonshot.ai
         title: 月之暗面
@@ -2718,6 +2736,10 @@ pages:
         description: OpenRouter.ai
       openrouter-audio-speech:
         description: OpenRouter.ai
+        fields:
+          field:
+            model:
+              description: 选择支持音频的模型用于语音生成
       player2:
         app-missing:
           download: '请下载并运行 Player2 应用：{link}'
@@ -2751,7 +2773,7 @@ pages:
           error-title: 转写错误
           streaming-mode: '流式模式：说话时转写结果会实时显示。'
           title: 语音转文字测试
-          description: 使用所选音频设备测试 Web Speech API 转写。
+          description: 使用所选的音频设备测试 Web Speech API 转写。无论默认的听觉服务来源是什么，此测试始终使用 Web Speech API。
           input-device:
             label: 音频输入设备
             description: 选择用于测试的音频输入设备
@@ -2769,6 +2791,9 @@ pages:
             streaming: 流式（实时）
             on: 是
             off: 否
+            language: 语言
+            continuous: 连续识别
+            interim-results: 临时结果
         intro:
           title: 浏览器内置的免费语音识别
           description: Web Speech API 免费且内置于浏览器，无需 API 密钥或外部服务。它使用浏览器自带的语音识别能力。
@@ -2839,6 +2864,12 @@ pages:
           partial: 部分结果
           empty: 等待音频...
           awaiting-final: 等待最终结果...
+      google-gemini-audio-speech:
+        fields:
+          field:
+            model:
+              description: 选择用于语音生成的 Gemini TTS 模型
+              placeholder: 选择 Gemini 模型...
     title: 服务来源
   connection:
     description: 配置 WebSocket 服务器连接
@@ -3258,7 +3289,7 @@ vrm:
           mouse: 鼠标
           disabled: 禁用
     position: 模型位置
-    tips-title: 提示
+    tips-title: 提示！
   switch-to-vrm:
     title: 想切换至Live2D虚拟形象？
     change-to-vrm: 切换至Live2D虚拟形象设定页面

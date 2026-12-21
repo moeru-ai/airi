@@ -111,9 +111,9 @@ const {
       <FieldCombobox
         v-model="model"
         :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
-        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
+        :description="t('settings.pages.providers.provider.google-gemini-audio-speech.fields.field.model.description')"
         :options="modelOptions"
-        :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
+        :placeholder="t('settings.pages.providers.provider.google-gemini-audio-speech.fields.field.model.placeholder')"
       />
       <FieldRange
         v-if="supportsTemperature"

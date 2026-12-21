@@ -157,7 +157,7 @@ const {
       <FieldInput
         v-model="model"
         :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
-        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description-manual')"
         placeholder="gpt-4o-mini-tts"
       />
       <!-- Speed control - common to most providers -->

@@ -104,7 +104,7 @@ const {
         <ProviderApiKeyInput
           v-model="apiKey"
           :provider-name="providerMetadata?.localizedName"
-          placeholder="mimo_..."
+          placeholder="mimo_... (MiMo API key)"
         />
         <FieldCombobox
           v-model="model"

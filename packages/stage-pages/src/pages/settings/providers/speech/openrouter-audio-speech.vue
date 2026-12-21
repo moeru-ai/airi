@@ -69,7 +69,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
       <FieldCombobox
         v-model="model"
         :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
-        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
+        :description="t('settings.pages.providers.provider.openrouter-audio-speech.fields.field.model.description')"
         :options="providerModels.map(m => ({ value: m.id, label: m.name }))"
         :disabled="isLoadingModels || providerModels.length === 0"
         :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"

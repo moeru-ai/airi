@@ -226,7 +226,7 @@ watch(model, () => {
             v-else
             v-model="model"
             :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_name')"
-            :description="t('settings.pages.modules.hearing.sections.section.provider-selection.manual_model_description')"
+            :description="apiKey && baseUrl ? t('settings.pages.providers.provider.common.fields.field.model.transcription-description-loading') : t('settings.pages.providers.provider.common.fields.field.model.transcription-description-manual')"
             :placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
           />
         </ProviderBasicSettings>

@@ -94,13 +94,13 @@ const transportOptions = computed(() => [
         <GhostButton
           v-if="model.transport === 'http'"
           size="sm"
-          icon="i-mingcute:add-circle-line" :label="tn('actions.add-header')"
+          icon="i-solar:add-circle-bold-duotone" :label="tn('actions.add-header')"
           @click="model.headerEntries.push({ key: '', value: '' })"
         />
         <GhostButton
           v-else
           size="sm"
-          icon="i-mingcute:add-circle-line" :label="tn('actions.add-env')"
+          icon="i-solar:add-circle-bold-duotone" :label="tn('actions.add-env')"
           @click="model.envEntries.push({ key: '', value: '' })"
         />
       </div>
@@ -109,7 +109,7 @@ const transportOptions = computed(() => [
     <div class="flex justify-end border-t border-neutral-200/70 pt-2 dark:border-neutral-800">
       <Button
         size="sm"
-        icon="i-mingcute:delete-2-line" :label="tn('actions.remove')"
+        icon="i-solar:trash-bin-2-bold-duotone" :label="tn('actions.remove')"
         color="red"
         variant="primary" @click="$emit('remove')"
       />

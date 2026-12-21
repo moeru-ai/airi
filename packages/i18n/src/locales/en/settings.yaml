@@ -174,6 +174,9 @@ dialogs:
       on: Your voiceprint is saved on this device.
       off: AIRI cannot recognize your voice.
       speakerRecognition: AIRI checks if a voice input sounds like you. Other people can still talk to AIRI.
+    dialog-title: Onboarding
+    apiKeyDescription: Enter your API key for the selected provider.
+    baseUrlDescription: Enter the base URL for the provider's API.
   bug-report:
     title: Bug report (´;ω;`)ヾ(･∀･`)
     subtitle: Oops, sorry we made something wrong. Would you mind telling us what
@@ -257,6 +260,7 @@ model-select:
     name: Model Name...
     loading: Loading display models...
     no-preview: Preview unavailable
+    dialog-title: Models
   live2d-report:
     title: Before import
     description: Review the model data and any issues found in the archive.
@@ -1286,7 +1290,7 @@ pages:
         section:
           provider-selection:
             description: Select the suitable speech recognition provider
-            no_providers_configured_description: Click here to set up a transcription provider
+            no_providers_configured_description: Click here to set up your Transcription providers
             manual_model_description: Enter the transcription model to use, for example whisper-1 or gpt-4o-transcribe
           microphone:
             title: Microphone
@@ -1383,13 +1387,15 @@ pages:
               model: Model Based
               use-model:
                 label: Model Based
-                description: Use a model to detect speech
+                description: Use AI models for more accurate speech detection
               loading: Loading...
-              ready: The model is ready.
+              ready: Activated
               probability: 'Probability: {value}'
             activity:
               title: Voice Activity
               subtitle: Last 2 seconds
+              speaking: Speaking
+              voice-detected: Voice detected
           confidence-threshold:
             title: Confidence Threshold
             description: >-
@@ -1656,7 +1662,11 @@ pages:
             show_less: Show less
             show_more: Show more
             title: Provider
-            no_providers_configured_description: Click here to set up a speech provider
+            no_providers_configured_description: Click here to set up your speech providers
+            no_providers_configured_title: No Speech Providers Configured
+            manual-model:
+              discovery-failed: Enter model name manually if model discovery fails
+              none-returned: Enter model name manually when no models are returned
           voice-settings:
             input-ssml:
               placeholder: Enter SSML text...
@@ -1672,6 +1682,8 @@ pages:
               label: Voice Name
               description: Enter the voice name for your custom voice
               placeholder: Enter the voice name, for example alloy or echo
+            description: Customize how your AI assistant speaks
+            pitch-description: Tune the pitch of the voice
       title: Speech
     title: Modules
     vision:
@@ -2557,9 +2569,12 @@ pages:
               speech-description: Select the TTS model to use for speech generation
               transcription-description: Select the transcription model to use
               placeholder: Select a model...
+              speech-description-manual: Enter the TTS model to use for speech generation
+              transcription-description-loading: Enter model name manually, or wait for models to load...
+              transcription-description-manual: Enter the transcription model name, for example whisper-1
             temperature:
               label: Temperature
-              description: Controls randomness in speech generation. Lower values make speech more predictable. Higher values make it more creative.
+              description: Controls randomness in speech generation. Lower values make speech more predictable, higher values make it more creative.
         unavailable: Provider is not available.
       voicevox:
         description: voicevox.hiroshiba.jp
@@ -2759,6 +2774,11 @@ pages:
       google-gemini-audio-speech:
         description: aistudio.google.com
         title: Google Gemini
+        fields:
+          field:
+            model:
+              description: Select the Gemini TTS model to use for speech generation
+              placeholder: Select a Gemini model...
       microsoft-speech:
         description: speech.microsoft.com
         fields:
@@ -2826,6 +2846,9 @@ pages:
             voice-sample:
               label: Voice sample (data URI)
               description: Paste the base64 voice sample as data:{'{'}MIME_TYPE{'}'};base64,$BASE64_AUDIO. MiMo supports mp3 and wav samples up to 10 MB.
+            model:
+              description: Select the MiMo TTS model to use for speech generation
+              placeholder: Select a MiMo model...
       mistral:
         description: mistral.ai
         title: Mistral
@@ -2870,6 +2893,10 @@ pages:
       openrouter-audio-speech:
         description: openrouter.ai
         title: OpenRouter
+        fields:
+          field:
+            model:
+              description: Select the audio-capable model to use for speech generation
       perplexity:
         description: perplexity.ai
         title: Perplexity
@@ -2944,7 +2971,7 @@ pages:
           error-title: Transcription error
           streaming-mode: 'Streaming mode: the transcription shows in real time while you speak.'
           title: Speech-to-Text Test
-          description: Test Web Speech API transcription with your selected audio device.
+          description: Test Web Speech API transcription with your selected audio device. This test will always use Web Speech API regardless of your default hearing provider.
           input-device:
             label: Audio Input Device
             description: Select the audio input device for testing
@@ -2962,6 +2989,9 @@ pages:
             streaming: Streaming (real-time)
             on: Yes
             off: No
+            language: Language
+            continuous: Continuous
+            interim-results: Interim Results
         intro:
           title: Free speech recognition in the browser
           description: The Web Speech API is free and built into the browser. It needs no API key and no external service. It uses the speech recognition of your browser.
@@ -3451,7 +3481,7 @@ vrm:
           mouse: Mouse
           disabled: Disabled
     position: Model Position
-    tips-title: Tips
+    tips-title: Tips!
   switch-to-vrm:
     title: Switch to Live2D Avatar?
     change-to-vrm: Click here to switch to the Live2D avatar setting

@@ -80,13 +80,13 @@ onMounted(() => {
       </div>
       <div :class="['grid gap-3 text-sm text-neutral-600 dark:text-neutral-300']">
         <div>
-          <div :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          <div :class="['text-xs uppercase tracking-wide text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.modules.gaming-minecraft.runtime.connection') }}
           </div>
           <div>{{ statusLabel }}</div>
         </div>
         <div>
-          <div :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          <div :class="['text-xs uppercase tracking-wide text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.modules.gaming-minecraft.runtime.latest-context') }}
           </div>
           <pre

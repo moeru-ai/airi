@@ -788,6 +788,7 @@ about:
 journal-preview:
   download: Download image
   close: Close
+  save: Save to computer
 godot:
   title: Godot Stage (Experimental)
-  running: The Godot stage is running.
+  running: Godot Stage (experimental) is running...

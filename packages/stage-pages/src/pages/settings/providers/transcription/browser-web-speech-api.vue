@@ -132,10 +132,10 @@ const testFacts = computed(() => {
   const onOff = (value: boolean) => value ? t('settings.pages.providers.provider.browser-web-speech-api.test.info.on') : t('settings.pages.providers.provider.browser-web-speech-api.test.info.off')
   return [
     { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.provider'), value: t('settings.pages.providers.provider.browser-web-speech-api.title') },
-    { label: t('settings.pages.providers.provider.browser-web-speech-api.fields.field.language.label'), value: languageNames.value.of(language.value) ?? language.value },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.language'), value: languageNames.value.of(language.value) ?? language.value },
     { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.mode'), value: t('settings.pages.providers.provider.browser-web-speech-api.test.info.streaming') },
-    { label: t('settings.pages.providers.provider.browser-web-speech-api.fields.field.continuous.label'), value: onOff(continuous.value) },
-    { label: t('settings.pages.providers.provider.browser-web-speech-api.fields.field.interim-results.label'), value: onOff(interimResults.value) },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.continuous'), value: onOff(continuous.value) },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.interim-results'), value: onOff(interimResults.value) },
   ]
 })
 
@@ -302,9 +302,8 @@ function stopSTTTest() {
               </div>
 
               <div class="text-xs text-neutral-500 dark:text-neutral-400">
-                <div v-for="fact in testFacts" :key="fact.label" class="flex justify-between gap-2">
-                  <span>{{ fact.label }}</span>
-                  <span class="font-medium">{{ fact.value }}</span>
+                <div v-for="fact in testFacts" :key="fact.label">
+                  {{ fact.label }}: <span class="font-medium">{{ fact.value }}</span>
                 </div>
               </div>
             </div>

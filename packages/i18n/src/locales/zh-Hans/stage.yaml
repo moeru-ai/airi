@@ -789,6 +789,7 @@ about:
 journal-preview:
   download: 下载图片
   close: 关闭
+  save: 保存到电脑
 godot:
   title: Godot 舞台（实验性）
-  running: Godot 舞台正在运行。
+  running: Godot 舞台（实验性）正在运行...

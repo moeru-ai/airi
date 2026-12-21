@@ -26,7 +26,7 @@ const showDialog = defineModel({ type: Boolean, default: false, required: false 
 <template>
   <ResponsiveDialog
     v-model="showDialog"
-    :title="t('settings.dialogs.onboarding.title')"
+    :title="t('settings.dialogs.onboarding.dialog-title')"
     size="2xl"
     :instant-open="props.instantOpen"
     :drawer-scale-background="props.scaleBackground"
