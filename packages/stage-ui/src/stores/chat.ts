@@ -2192,9 +2192,6 @@ export const useChatStore = defineStore('chat', () => {
         throw new TaskContextError('provider-tools', 'Task-scoped Responses cannot resume provider-managed tools')
     }
 
-    const listedModels = await waitWithSignal(consciousnessStore.getModelsForProvider(providerId), signal)
-    const selectedModel = listedModels.find(model => model.id === modelId)
-
     /**
      * Reads the session character's current consciousness settings and prompt before each model request.
      * A tool step that edits the character changes the next request. Card selection does not.
@@ -2227,10 +2224,15 @@ export const useChatStore = defineStore('chat', () => {
 
     return {
       providerId,
-      supportsAudioInput: await supportsAudioInput(providerId, modelId, chatProvider.generation(modelId)),
-      supportsVisionInput: modelDeclaresImageInput(selectedModel),
-      contextWindowTokens: selectedModel?.contextLength,
-      modelMaxOutputTokens: selectedModel?.metadata?.maxOutput,
+      readModelCapabilities: async () => {
+        const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
+        return {
+          supportsAudioInput: await supportsAudioInput(providerId, modelId, chatProvider.generation(modelId)),
+          supportsVisionInput: modelDeclaresImageInput(selectedModel),
+          contextWindowTokens: selectedModel?.contextLength,
+          modelMaxOutputTokens: selectedModel?.metadata?.maxOutput,
+        }
+      },
       resolveStep,
       readHistory: (history) => {
         shownDecisions = decisionsRead(history)

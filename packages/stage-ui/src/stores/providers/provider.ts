@@ -335,6 +335,17 @@ export const useProviderStore = defineStore('provider', () => {
   }
 
   /**
+   * Whether a settings page offers the models of the provider as a list. An endpoint whose list is optional can answer
+   * without one. Then the user types the model name.
+   */
+  function offersModelList(providerId: string) {
+    const state = providerRuntimeState.value[providerId]
+    const listsNone = state?.modelStatus === 'ready' && state.models.length === 0
+      && findProviderDefinition(providerId)?.modelListOptional
+    return !listsNone && supportsModelListing(providerId)
+  }
+
+  /**
    * A failed check for a provider that the developer tools mark, so the failure notices can be tested
    * without a broken config. Other providers get `undefined` and run their real check.
    */
@@ -1261,6 +1272,7 @@ export const useProviderStore = defineStore('provider', () => {
     recordUnfinishedConfig,
     hasManualProviderValidators,
     supportsModelListing,
+    offersModelList,
     getTranscriptionFeatures,
     initializeProvider,
     validateProvider,

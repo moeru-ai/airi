@@ -625,6 +625,7 @@ pages:
       provider: 聊天 / 提供商
     consciousness:
       model: 意识 / 模型
+      model_name_placeholder: 输入模型名称
     vision:
       provider: 视觉 / 提供商
       model: 视觉 / 模型

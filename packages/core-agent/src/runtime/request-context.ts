@@ -2,6 +2,8 @@ import type { GenerationRequest } from '@proj-airi/provider-inference'
 
 import type { StreamOptions } from '../types/llm'
 
+import * as v from 'valibot'
+
 /** Settings for one model request. */
 export type ResolvedStep = Awaited<ReturnType<NonNullable<StreamOptions['resolveStep']>>>
 
@@ -28,8 +30,16 @@ export function createContinuationScope(config: GenerationRequest['config'], opt
   return JSON.stringify([options?.providerId, String(config.baseURL), config.model, options?.requestCorrelation?.conversationId, ...(options?.contextDispatch ? [options.contextDispatch.scope, ...(options.contextDispatch.routeTag ? [options.contextDispatch.routeTag] : [])] : [])])
 }
 
-/** The provider that {@link createContinuationScope} wrote into a scope. */
-export function continuationProviderId(scope: string): string | undefined {
-  const [providerId]: unknown[] = JSON.parse(scope)
-  return typeof providerId === 'string' ? providerId : undefined
+const continuationSourceSchema = v.pipe(v.string(), v.parseJson(), v.looseTuple([v.nullable(v.string()), v.string()]))
+
+/**
+ * The provider and the endpoint that {@link createContinuationScope} wrote into a scope. Undefined for a scope of
+ * another form, for example in an imported chat.
+ */
+export function continuationSource(scope: string): { providerId?: string, baseURL: string } | undefined {
+  const parsed = v.safeParse(continuationSourceSchema, scope)
+  if (!parsed.success)
+    return undefined
+  const [providerId, baseURL] = parsed.output
+  return { providerId: providerId ?? undefined, baseURL }
 }

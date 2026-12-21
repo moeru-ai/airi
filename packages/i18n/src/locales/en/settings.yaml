@@ -649,6 +649,7 @@ pages:
       provider: Chat / Provider
     consciousness:
       model: Consciousness / Model
+      model_name_placeholder: Enter the model name
     vision:
       provider: Vision / Provider
       model: Vision / Model

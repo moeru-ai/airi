@@ -5,17 +5,13 @@ import { ChatToolCallScrollArea } from '@proj-airi/stage-ui/components'
 import { useLastChatRequest } from '@proj-airi/stage-ui/composables/use-last-chat-request'
 import { SCROLL_EDGE_FADE_LENGTH, useScrollEdgeFade } from '@proj-airi/stage-ui/composables/use-scroll-edge-fade'
 import { contextWindowFill, describeContextTokenReadings, groupProjectionSections } from '@proj-airi/stage-ui/stores/devtools/context-observability'
-import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
-import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { DropdownMenu, GhostButton, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const request = useLastChatRequest()
-const consciousnessStore = useConsciousnessStore()
-const providerStore = useProviderStore()
 const expandedKind = shallowRef<ContextProjectionGroupKind>()
 const expandedSectionId = shallowRef<string>()
 const reducedMotion = usePreferredReducedMotion()
@@ -31,13 +27,6 @@ const kindTone: Record<ContextProjectionGroupKind, string> = {
   'framing': 'bg-neutral-500',
 }
 
-// The model list gives the context window that a request does not have. The list of a provider that chats no longer use
-// is not loaded.
-watch(() => request.value?.contextWindowTokens ? undefined : request.value?.providerId, (providerId) => {
-  if (providerId)
-    void consciousnessStore.getModelsForProvider(providerId)
-}, { immediate: true })
-
 const breakdown = computed(() => request.value?.breakdown)
 const measuredUsage = computed(() => request.value?.measuredUsage)
 const reportedInputTokens = computed(() => request.value?.reportedInputTokens)
@@ -45,15 +34,7 @@ const reportedInputTokens = computed(() => request.value?.reportedInputTokens)
 const groups = computed(() => breakdown.value ? groupProjectionSections(breakdown.value) : [])
 
 const measuredInputTokens = computed(() => measuredUsage.value?.source === 'unavailable' ? undefined : measuredUsage.value?.inputTokens)
-/**
- * The context window of the model of the last request. A request that left before the model list loaded has none, so the
- * loaded list gives it.
- */
-const contextWindowTokens = computed(() => {
-  if (!request.value?.providerId || request.value.contextWindowTokens)
-    return request.value?.contextWindowTokens
-  return providerStore.getModelsForProvider(request.value.providerId).find(model => model.id === request.value?.model)?.contextLength
-})
+const contextWindowTokens = computed(() => request.value?.contextWindowTokens)
 const windowUsage = computed(() => contextWindowFill(
   contextWindowTokens.value,
   reportedInputTokens.value,

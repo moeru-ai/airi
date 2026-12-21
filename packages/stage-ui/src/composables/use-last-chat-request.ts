@@ -1,13 +1,16 @@
 import type { ChatContextComposition } from '../database/repos/chat-sessions.repo'
 import type { PromptProjectionRequest, RequestComposition } from '../stores/devtools/context-prompt-projection'
 
-import { continuationProviderId } from '@proj-airi/core-agent'
+import { continuationSource } from '@proj-airi/core-agent'
 import { storeToRefs } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { useContextPromptProjectionStore } from '../stores/devtools/context-prompt-projection'
+import { useConsciousnessStore } from '../stores/modules/consciousness'
+import { useProviderConfigStore } from '../stores/providers/config'
+import { useProviderStore } from '../stores/providers/provider'
 
 /** One model request with its size. */
 export interface LastChatRequest extends Partial<Pick<PromptProjectionRequest, 'model' | 'providerId' | 'contextWindowTokens'>>, Partial<RequestComposition> {
@@ -21,8 +24,14 @@ export interface LastChatRequest extends Partial<Pick<PromptProjectionRequest, '
  * The live projection has only the last request of the app, and a restart clears it. For any other chat, the stored
  * replies give the model and the reported tokens, and the composition that this device stored gives the breakdown. A
  * reply that another device or an older version made has no composition.
+ *
+ * A request without a context window takes it from the model list of its provider, and loads that list. Without a
+ * window in the list, or with a provider that uses another endpoint now, the window stays absent.
  */
 export function useLastChatRequest() {
+  const consciousnessStore = useConsciousnessStore()
+  const providerStore = useProviderStore()
+  const providerConfigStore = useProviderConfigStore()
   const { lastPromptProjection } = storeToRefs(useContextPromptProjectionStore())
   const { activeSessionId, messages } = storeToRefs(useChatSessionStore())
 
@@ -50,7 +59,7 @@ export function useLastChatRequest() {
       composition.value = stored ?? undefined
   }, { immediate: true })
 
-  return computed<LastChatRequest | undefined>(() => {
+  const request = computed<LastChatRequest & { endpoint?: string } | undefined>(() => {
     if (projection.value) {
       const { request, breakdown, measuredUsage, reportedUsage } = projection.value
       return { ...request, breakdown, measuredUsage, reportedInputTokens: reportedUsage?.inputTokens }
@@ -64,10 +73,12 @@ export function useLastChatRequest() {
       if (!round)
         continue
       const stored = round.id === composition.value?.roundId ? composition.value : undefined
+      const source = round.continuation && continuationSource(round.continuation.scope)
       return {
         model: round.modelCall?.model,
         // A reply without the field names its provider only in the scope of its continuation.
-        providerId: round.modelCall?.providerId ?? (round.continuation && continuationProviderId(round.continuation.scope)),
+        providerId: round.modelCall?.providerId ?? source?.providerId,
+        endpoint: source?.baseURL,
         contextWindowTokens: round.modelCall?.contextWindowTokens,
         breakdown: stored?.breakdown,
         measuredUsage: stored?.measuredUsage,
@@ -75,5 +86,44 @@ export function useLastChatRequest() {
       }
     }
     return undefined
+  })
+
+  async function usesEndpoint(providerId: string, model: string, endpoint: string | undefined) {
+    try {
+      const provider = await consciousnessStore.getChatProviderInstance(providerId, model)
+      return String(provider.generation(model).config.baseURL) === endpoint
+    }
+    catch {
+      // The provider of an old reply can be gone or have no credentials now. Its list then tells nothing about the reply.
+      return false
+    }
+  }
+
+  /** The provider whose model list describes the model of the request. The list gives the window that the request lacks. */
+  const listingProviderId = shallowRef<string>()
+  watch([
+    () => request.value?.contextWindowTokens ? undefined : request.value?.providerId,
+    () => request.value?.model,
+    () => request.value?.endpoint,
+    () => !!projection.value,
+    () => request.value?.providerId && providerConfigStore.getProviderConfig(request.value.providerId)?.baseUrl,
+  ], async ([providerId, model, endpoint, isLive], _previous, onCleanup) => {
+    let isCurrent = true
+    onCleanup(() => isCurrent = false)
+    listingProviderId.value = undefined
+    if (!providerId || !model)
+      return
+    // A provider keeps its ID when its address changes, and a model of the same name can have another window there.
+    if (!isLive && !await usesEndpoint(providerId, model, endpoint))
+      return
+    if (!isCurrent)
+      return
+    listingProviderId.value = providerId
+    void consciousnessStore.getModelsForProvider(providerId)
+  }, { immediate: true })
+
+  return computed<LastChatRequest | undefined>(() => {
+    const listed = listingProviderId.value && providerStore.getModelsForProvider(listingProviderId.value).find(model => model.id === request.value?.model)
+    return request.value && listed ? { ...request.value, contextWindowTokens: listed.contextLength } : request.value
   })
 }
