@@ -1181,6 +1181,38 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     await cardSyncRunner.request()
   }
 
+  /**
+   * A sync run can skip a request, fail offline, or read an old mirror.
+   * Before deleting a character's data, check the account directly, even if the card is absent locally.
+   */
+  async function canPurgeCard(id: string) {
+    if (profilesStore.switching || profilesStore.isStale)
+      return false
+    const owner = profilesStore.activeProfile.boundAccountId
+    if (!owner)
+      return userId.value === 'local'
+
+    const sessionVersion = authStore.sessionVersion
+    const current = () => profilesStore.activeProfile.boundAccountId === owner
+      && authStore.verifiedSession?.userId === owner && authStore.sessionVersion === sessionVersion
+      && cloudSyncEnabled.value && profilesStore.canSyncAccount(owner)
+    if (!current())
+      return false
+    const client = createDocumentSyncClient({
+      serverUrl: SERVER_URL,
+      path: CARDS_PATH,
+      fetch: (input, init) => authedFetch(input, { ...init, cache: 'no-store' }),
+    })
+    try {
+      const { documents } = await client.list()
+      return current() && !documents.some(document => document.id === id && !document.deletedAt)
+    }
+    catch (error) {
+      console.warn('[character-card-sync] Cannot verify the card deletion', errorMessageFrom(error))
+      return false
+    }
+  }
+
   async function runCardSynchronization(ownerId: string) {
     // During a sign-in, `userId` still names the previous account while requests send the new token.
     // A run in that state can write the cards of one account into another.
@@ -1818,6 +1850,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     cloudSyncEnabled,
     applySynchronizedCards,
     synchronizeCards,
+    canPurgeCard,
     ready,
     selectedAvatarModel,
     selectedAvatarModelId,

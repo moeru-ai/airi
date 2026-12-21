@@ -107,10 +107,13 @@ export function composeMemoryPrompt(index: string, options: { approvals?: boolea
 /** What the memory tools change. The caller binds them to the run's character card. */
 interface CreateMemoryToolsOptions {
   read: (id: string) => MemoryEntry | undefined
-  write: (entry: MemoryWrite) => Promise<MemoryEntry | undefined>
+  /** Check all entries against one snapshot. Return the saved entries in input order or reject the entire batch. */
+  writeBatch: (inputs: MemoryWrite[]) => Promise<MemoryEntry[] | undefined>
   forget: (id: string) => Promise<boolean>
   /** The owner's private chat can look up an earlier version of a personal entry. */
   allowHistory?: boolean
+  /** The owner must still be asking for history when the tool runs. */
+  canReadHistory?: () => boolean
 }
 
 /** Read one version at a time so long histories stay out of ordinary replies. */
@@ -124,13 +127,15 @@ async function historyTool(options: CreateMemoryToolsOptions) {
       const parsed = safeParse(historyParameters, rawInput)
       if (!parsed.success)
         return 'Give a memory id and a positive version number or null.'
+      if (!options.canReadHistory?.())
+        return 'No accessible history for this memory.'
       const entry = options.read(parsed.output.id)
-      if (!entry?.persona || entry.disabled || entry.source?.task)
+      if (!entry?.persona || entry.disabled || entry.source?.task || entry.requestSource?.task)
         return 'No accessible history for this memory.'
       const count = (entry.history?.length ?? 0) + 1
       const revision = parsed.output.revision ?? count
       const item = revision === count ? entry : entry.history?.[revision - 1]
-      if (!item || item.source?.task)
+      if (!item || item.source?.task || item.requestSource?.task)
         return 'No accessible history for this memory.'
       return JSON.stringify({
         id: entry.id,
@@ -142,6 +147,7 @@ async function historyTool(options: CreateMemoryToolsOptions) {
         updatedAt: item.updatedAt,
         date: item.date,
         quote: item.source?.quote,
+        requestQuote: item.requestSource?.quote,
       })
     },
   })
@@ -174,20 +180,21 @@ export async function createMemoryTools(options: CreateMemoryToolsOptions): Prom
         const parsed = safeParse(writeParameters, rawInput, { abortEarly: true })
         if (!parsed.success)
           return `No memories saved. ${writeProblem(parsed.issues[0])}`
-        // A store write with a missing or general id creates a personal copy. A correction must keep the same id.
+        const updates = new Set<string>()
         for (const { id } of parsed.output.entries) {
           if (id === null)
             continue
+          if (updates.has(id))
+            return 'No memories saved. Give each id once.'
+          updates.add(id)
           const target = options.read(id)
           if (!target?.persona || target.disabled)
             return 'No memories saved. To update a fact, use a current id from your own memories.'
         }
-        const lines: string[] = []
-        for (const input of parsed.output.entries) {
-          const entry = await options.write({ id: input.id ?? undefined, description: input.description, body: input.body })
-          lines.push(entry ? `Saved memory "${entry.id}".` : 'Memory not saved. Check the current entry before trying again.')
-        }
-        return lines.join('\n')
+        const saved = await options.writeBatch(parsed.output.entries.map(input => ({ ...input, id: input.id ?? undefined })))
+        if (!saved)
+          return 'No memories saved. Check the current entries and ask the owner to clarify any uncertain changes.'
+        return saved.map(entry => `Saved memory "${entry.id}".`).join('\n')
       },
     }),
     tool({

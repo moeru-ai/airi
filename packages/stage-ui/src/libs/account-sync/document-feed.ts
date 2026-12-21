@@ -84,6 +84,11 @@ export function createMirroredDocumentClient(options: {
   accountId: string
   store: DocumentMirrorStore
   isCurrent: () => boolean
+  /**
+   * Reads a full snapshot after a change of sync preferences. The mirror can lack changes from that interval.
+   * @default false
+   */
+  forceRefresh?: boolean
   now?: () => number
 }): DocumentSyncClient {
   const { base, feed, accountId, store, isCurrent } = options
@@ -91,17 +96,17 @@ export function createMirroredDocumentClient(options: {
   // Each await can end with another account signed in, so check right before the mirror write.
   const update = async (change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) => {
     if (isCurrent())
-      await store.update(feed, accountId, change)
+      await store.update(feed, accountId, record => isCurrent() ? change(record) : record)
   }
 
   return {
     async list(): Promise<RemoteSnapshot> {
-      const record = await store.get(feed, accountId)
-      if (record.ready && !needsMemorySnapshot(feed, record))
-        return { documents: Object.values(record.documents) }
-      // The caller drops the answer of an old account, and the list would send the credentials of the new one.
+      const record = options.forceRefresh ? undefined : await store.get(feed, accountId)
+      // A switch or an account change can invalidate the run during the mirror read.
       if (!isCurrent())
         return { documents: [] }
+      if (record?.ready && !needsMemorySnapshot(feed, record))
+        return { documents: Object.values(record.documents) }
       const snapshot = await base.list()
       await update(current => ({
         ...current,
@@ -142,21 +147,27 @@ export function createMirroredDocumentClient(options: {
  * change set has no document of the feature, or the run stopped.
  */
 export async function applyToMirror(feed: DocumentFeed, store: DocumentMirrorStore, changes: SyncChangeSet, context: SyncRunContext) {
-  const documents = changes[feed.changeSetKey] ?? []
-  if (documents.length === 0 || !context.isCurrent())
+  const documents = changes[feed.changeSetKey]
+  if (!documents?.length || !context.isCurrent())
     return undefined
   let ready = false
   await store.update(feed, context.userId, (record) => {
+    if (!context.isCurrent())
+      return record
     ready = record.ready
     return { ...record, documents: mergeMirrorDocuments(record.documents, documents) }
   })
-  return ready
+  return context.isCurrent() ? ready : undefined
 }
 
 /** Marks the feed complete. The feature also needs a run if its memory snapshot has not been verified. */
 export async function markMirrorReady(feed: DocumentFeed, store: DocumentMirrorStore, context: SyncRunContext) {
+  if (!context.isCurrent())
+    return false
   let becameReady = false
   await store.update(feed, context.userId, (record) => {
+    if (!context.isCurrent())
+      return record
     becameReady = !record.ready || needsMemorySnapshot(feed, record)
     return record.ready ? record : { ...record, ready: true }
   })
@@ -173,6 +184,7 @@ export async function markMirrorReady(feed: DocumentFeed, store: DocumentMirrorS
 export function createDocumentSyncKind(options: {
   feed: DocumentFeed
   store: DocumentMirrorStore
+  isEnabled?: () => boolean
   /** Starts a run of the feature. The feed delivered a change, or the mirror became complete. */
   onChanged: () => void
 }): SyncKind {
@@ -183,15 +195,17 @@ export function createDocumentSyncKind(options: {
   return {
     key: feed.name,
     categories: [feed.category],
+    isEnabled: options.isEnabled,
 
     async apply(changes: SyncChangeSet, context, origin?: SyncApplyOrigin) {
       const ready = await applyToMirror(feed, store, changes, context)
-      if (ready === undefined)
+      const erasuresChanged = feed.category === 'character-memory' && changes.memoryErasuresChanged
+      if (!context.isCurrent() || (ready === undefined && !erasuresChanged))
         return
       changedSinceLastRun = true
-      // A complete mirror can serve the feature now. This covers a pushed event, which ends no run of the engine.
-      // A page waits for the end of the read in `push`, because a later page can hold a deletion of the same document.
-      if (ready && origin === 'event') {
+      // An erasure event needs no document. The memory run reads the markers directly from the account.
+      // A page waits for `push` because a later page can hold a deletion of the same document.
+      if ((ready || erasuresChanged) && origin === 'event') {
         changedSinceLastRun = false
         options.onChanged()
       }
@@ -202,7 +216,7 @@ export function createDocumentSyncKind(options: {
     async push(context) {
       // Mark the mirror first. `||=` skips its right side when a change waits.
       const becameReady = await markMirrorReady(feed, store, context)
-      if (changedSinceLastRun || becameReady) {
+      if (context.isCurrent() && (changedSinceLastRun || becameReady)) {
         changedSinceLastRun = false
         options.onChanged()
       }
@@ -210,7 +224,8 @@ export function createDocumentSyncKind(options: {
     },
 
     async reset(context) {
-      await store.update(feed, context.userId, () => ({ ready: false, documents: {} }))
+      if (context.isCurrent())
+        await store.update(feed, context.userId, record => context.isCurrent() ? { ready: false, documents: {} } : record)
     },
   }
 }

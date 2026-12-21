@@ -79,6 +79,8 @@ export interface CreateDocumentSyncClientOptions {
    * @default globalThis.fetch
    */
   fetch?: typeof fetch
+  /** Cancels all requests that belong to this run, including authentication retries. */
+  signal?: AbortSignal
   /**
    * Timeout of each request in milliseconds. A request without a response
    * must not block all later synchronization runs.
@@ -115,7 +117,10 @@ export function createDocumentRequest(options: CreateDocumentSyncClientOptions) 
         headers.set(key, value)
       init = { ...init, headers }
     }
-    const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(requestTimeoutMs) })
+    const timeout = AbortSignal.timeout(requestTimeoutMs)
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
+    signal.throwIfAborted()
+    const response = await fetchImpl(url, { ...init, signal })
     if (!response.ok && !expectedStatuses.includes(response.status))
       throw new DocumentSyncRequestError(response.status, response.statusText)
     return response

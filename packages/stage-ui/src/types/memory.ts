@@ -7,6 +7,8 @@ export interface MemorySource {
 }
 
 export interface MemoryRevision {
+  /** The original correction when a later message resolved its target. */
+  requestSource?: MemorySource
   description: string
   body: string
   updatedAt: number
@@ -20,6 +22,7 @@ export interface MemoryRange {
 }
 
 export interface MemoryErasureItem {
+  allowWhole?: boolean
   key: string
   text: string
   kind: 'memory' | 'message' | 'tool'
@@ -30,6 +33,7 @@ export interface MemoryErasureItem {
 }
 
 export interface MemoryErasurePreview {
+  selectedMemoryIds?: string[]
   id: string
   token: string
   targets: MemoryErasureItem[]
@@ -38,6 +42,9 @@ export interface MemoryErasurePreview {
 
 /** One remembered fact. A character keeps it on its own card. A general memory reaches every card. */
 export interface MemoryEntry {
+  requestSource?: MemorySource
+  /** Earlier IDs of facts merged into this entry. */
+  mergedIds?: string[]
   /** History and quotations stay on the device that observed them. */
   history?: MemoryRevision[]
   source?: MemorySource
@@ -64,4 +71,18 @@ export interface MemoryWrite {
   id?: string
   description: string
   body: string
+}
+
+/** Serializable across windows. The chat writer commits these markers in its transaction. */
+export interface MemoryErasureCommit {
+  ids: string[]
+  versions: Array<[string, number]>
+  pending: MemoryEntry[]
+}
+
+export interface MemoryWritePlan {
+  input: MemoryWrite
+  source?: MemorySource
+  requestSource?: MemorySource
+  expectedVersion?: number
 }

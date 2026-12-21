@@ -3,7 +3,7 @@ import type { MemoryEntry, MemoryWrite } from '../../types/memory'
 
 import { describe, expect, it } from 'vitest'
 
-import { canWriteMemory } from '.'
+import { canReadMemoryHistory, canWriteMemory, canWriteMemoryBatch, memoryCorrectionRequest } from '.'
 
 const drawing: MemoryEntry = { id: 'drawing', persona: 'studio', description: '图纸交期 Drawing deadline', body: '图纸周六交', updatedAt: 1 }
 const budget: MemoryEntry = { id: 'budget', persona: 'studio', description: '预算交期 Budget deadline', body: '预算周六交', updatedAt: 1 }
@@ -28,6 +28,44 @@ const question: ChatHistoryItem = {
 }
 
 describe('writing a correction from the current chat turn', () => {
+  it.each([
+    '不要把图纸改到下周一',
+    '请别把图纸改到下周一',
+    '图纸不用改到下周一',
+    '假如图纸改到下周一呢',
+    '如果预算涨到六千',
+    'Do not move the drawing to Monday.',
+    'Please don’t reschedule the drawing to Monday.',
+    'Suppose the budget goes up to 6000.',
+    '图纸改到下周一吗？',
+  ])('rejects both additions and updates for %s', (text) => {
+    const messages = [answer(text)]
+    expect(canWriteMemory(move, entries, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemory({ ...move, id: undefined }, [], messages, 'studio', 'turn')).toBe(false)
+  })
+
+  it.each(['图纸不是周六交，是周一交', '把图纸交期从周六调整到下周一'])('keeps the original subject of %s', (text) => {
+    const messages = [answer(text)]
+    expect(canWriteMemory(move, entries, messages, 'studio', 'turn')).toBe(true)
+    expect(canWriteMemory({ ...move, id: budget.id }, entries, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemory({ ...move, id: undefined }, entries, messages, 'studio', 'turn')).toBe(false)
+  })
+
+  it('does not infer a subject from the old or new date', () => {
+    expect(canWriteMemory(move, entries, [answer('不是周六，是周一')], 'studio', 'turn')).toBe(false)
+  })
+
+  it.each(['请记住，图纸交期改到下周一', 'Remember, move the drawing deadline to Monday.'])('allows a first record only when %s has no candidate', (text) => {
+    const add = { ...move, id: undefined }
+    const messages = [answer(text)]
+    expect(canWriteMemory(add, [], messages, 'studio', 'turn')).toBe(true)
+    expect(canWriteMemory(add, [budget], messages, 'studio', 'turn')).toBe(true)
+    expect(canWriteMemory(add, entries, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemory(add, [drawing, { ...drawing, id: 'another' }], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemory(add, [{ ...drawing, disabled: true }], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemory({ ...move, id: budget.id }, [budget], messages, 'studio', 'turn')).toBe(false)
+  })
+
   it.each(['图纸改到下周一', 'Move the drawing deadline to Monday.', '把图纸改成 2026-04-20'])('accepts only the named target of %s', (text) => {
     const messages = [answer(text)]
     expect(canWriteMemory(move, entries, messages, 'studio', 'turn')).toBe(true)
@@ -54,6 +92,33 @@ describe('writing a correction from the current chat turn', () => {
     expect(canWriteMemory(move, entries, [edit, plain, answer('图纸')], 'studio', 'turn')).toBe(true)
   })
 
+  it('links the original request only to a reply to its own question', () => {
+    const selection = answer('只改图纸')
+    expect(memoryCorrectionRequest([edit, question, selection], 'turn')).toEqual(edit)
+    expect(memoryCorrectionRequest([edit, question, selection], 'edit')).toBeUndefined()
+    expect(memoryCorrectionRequest([edit, question, { ...selection, replyToMessageId: 'other' }], 'turn')).toBeUndefined()
+    expect(memoryCorrectionRequest([edit, { ...question, interrupted: true }, selection], 'turn')).toBeUndefined()
+    expect(memoryCorrectionRequest([edit, question, answer('记住我喜欢冰茶')], 'turn')).toBeUndefined()
+    expect(memoryCorrectionRequest([edit, question, answer('算了')], 'turn')).toBeUndefined()
+    expect(memoryCorrectionRequest([edit, question, answer('我喜欢冰茶')], 'turn')).toBeUndefined()
+    expect(memoryCorrectionRequest([edit, question, answer('图纸改到下周二')], 'turn')).toBeUndefined()
+  })
+
+  it('requires both targets from the original question in the same batch', () => {
+    const friday = { ...drawing, description: 'Friday meeting', body: 'Friday' }
+    const saturday = { ...budget, description: 'Saturday meeting', body: 'Saturday' }
+    const inputs = [friday, saturday].map(({ id }) => ({ id, description: 'Monday meeting', body: 'Monday' }))
+    const messages = [{ ...edit, content: 'Move it to Monday' }, { ...question, content: 'Friday meeting or Saturday meeting?', slices: [] }, answer('Both')]
+    const snapshot = [friday, saturday]
+    expect(canWriteMemoryBatch(inputs, snapshot, messages, 'studio', 'turn')).toBe(true)
+    expect(canWriteMemoryBatch(inputs.slice(0, 1), snapshot, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([inputs[0]!, inputs[0]!], snapshot, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch(inputs, [friday, { ...saturday, updatedAt: 3 }], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch(inputs, [friday, { ...saturday, persona: 'other' }], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch(inputs, [friday, { ...saturday, disabled: true }], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([move], [drawing], [answer('图纸和预算都改到周一')], 'studio', 'turn')).toBe(false)
+  })
+
   it('allows both options only for the entries the question named', () => {
     const other = { ...budget, id: 'other', description: '午餐', body: '十二点' }
     const messages = [edit, question, answer('两项都改')]
@@ -62,7 +127,7 @@ describe('writing a correction from the current chat turn', () => {
     expect(canWriteMemory(move, entries, [answer('图纸和预算都改到下周一')], 'studio', 'turn')).toBe(true)
   })
 
-  it.each(['是', '跳过', '算了', 'Not sure', 'yes'])('does not treat %s as a selection', (text) => {
+  it.each(['是', '跳过', '算了', '不是图纸', '图纸不要动', 'Not sure', 'yes'])('does not treat %s as a selection', (text) => {
     expect(canWriteMemory(move, entries, [edit, question, answer(text)], 'studio', 'turn')).toBe(false)
   })
 
@@ -77,6 +142,46 @@ describe('writing a correction from the current chat turn', () => {
     expect(canWriteMemory(move, entries, [{ ...answer('图纸改到下周一'), sentByCard: { recipeId: 'card', source: 'report' } }], 'studio', 'turn')).toBe(false)
   })
 
+  it('rejects a reply to a cancelled correction before checking ordinary writes', () => {
+    const cancelled = { ...answer('算了'), id: 'cancel' }
+    const closed: ChatHistoryItem = { ...question, id: 'closed', content: '好的', slices: [], createdAt: 5 }
+    const late = { ...answer('图纸'), createdAt: 6, replyToMessageId: question.id }
+    const messages = [edit, question, cancelled, closed, late]
+    expect(canWriteMemoryBatch([{ ...move, id: budget.id }], entries, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([{ ...move, id: undefined }], entries, messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([move], entries, messages, 'studio', 'turn')).toBe(false)
+    expect(memoryCorrectionRequest(messages, 'turn')).toBeUndefined()
+    const plain: ChatHistoryItem = { ...question, content: '图纸还是预算？', slices: [] }
+    expect(canWriteMemoryBatch([move], entries, [edit, plain, cancelled, closed, late], 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([move], entries, [cancelled, closed, late], 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([move], entries, [edit, question, late], 'studio', 'turn')).toBe(true)
+  })
+
+  it('allows a fresh instruction that quotes an earlier ordinary message', () => {
+    const topic = { ...answer('今天喝冰茶'), id: 'topic' }
+    const reply: ChatHistoryItem = { ...question, content: '好的', slices: [] }
+    const messages = [topic, reply, { ...answer('请记住我喜欢冰茶'), replyToMessageId: topic.id }]
+    const drink = { description: '饮料', body: '喜欢冰茶' }
+    expect(canWriteMemoryBatch([drink], entries, messages, 'studio', 'turn')).toBe(true)
+    const earlier = { ...question, id: 'drink', content: '你喜欢什么饮料？', slices: [] }
+    const fresh = { ...answer('请记住我喜欢冰茶'), replyToMessageId: earlier.id }
+    expect(canWriteMemoryBatch([drink], entries, [earlier, topic, reply, fresh], 'studio', 'turn')).toBe(true)
+  })
+
+  it('prevents new chat entries from reviving a paused personal or general memory', () => {
+    const paused = { ...drawing, disabled: true }
+    const messages = [answer('请记住图纸交期是周一')]
+    const sameName = { description: ' 图纸交期 DRAWING DEADLINE ', body: '图纸周一交' }
+    const sameFact = { description: 'Schedule', body: drawing.body }
+    const unrelated = { description: '午餐', body: '十二点' }
+    expect(canWriteMemoryBatch([unrelated, sameName], [paused], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([sameName], [{ ...paused, persona: undefined }], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([sameFact], [paused], messages, 'studio', 'turn')).toBe(false)
+    expect(canWriteMemoryBatch([sameName], [{ ...paused, persona: 'other' }], messages, 'studio', 'turn')).toBe(true)
+    expect(canWriteMemoryBatch([sameName], [drawing], messages, 'studio', 'turn')).toBe(true)
+    expect(canWriteMemoryBatch([unrelated], [paused], messages, 'studio', 'turn')).toBe(true)
+  })
+
   it('refuses updates to inactive, general, or other cards’ entries', () => {
     for (const changed of [{ ...drawing, disabled: true }, { ...drawing, persona: undefined }, { ...drawing, persona: 'other' }])
       expect(canWriteMemory(move, [changed], [answer('图纸改到下周一')], 'studio', 'turn')).toBe(false)
@@ -87,5 +192,26 @@ describe('writing a correction from the current chat turn', () => {
     expect(canWriteMemory(save, entries, [answer('Remember I prefer iced tea.')], 'studio', 'turn')).toBe(true)
     expect(canWriteMemory(save, entries, [answer('I like a change of scenery.')], 'studio', 'turn')).toBe(true)
     expect(canWriteMemory(save, entries, [edit, question, answer('Remember I prefer iced tea.')], 'studio', 'turn')).toBe(true)
+    expect(canWriteMemory(save, entries, [answer('Can you remember that I prefer iced tea?')], 'studio', 'turn')).toBe(true)
+    const tea = { ...drawing, ...save }
+    expect(canWriteMemory(move, [tea], [answer('交期改到下周一')], 'studio', 'turn')).toBe(false)
+    expect(canWriteMemory({ ...move, id: undefined }, [tea], [answer('请记住，交期改到下周一')], 'studio', 'turn')).toBe(true)
+  })
+})
+
+describe('reading memory history', () => {
+  it.each(['我原来怎么说的？', '图纸之前的交期是什么？', '查看记忆历史', '请给我看当时的原话', 'What did I say before?', 'Show my memory history.', 'What was the deadline before?'])('allows a direct request for %s', (text) => {
+    expect(canReadMemoryHistory([answer(text)], 'turn')).toBe(true)
+  })
+
+  it.each(['图纸交期是多少？', '我之前说的预算改到六千', '不要给我看历史记录', '如果我问之前的交期是什么呢？', '请告诉我历史上发生了什么？', 'Remember I used to like tea.', 'What is the deadline?', 'Do not show my memory history.', 'What do we need before lunch?', 'Show the history of paper.'])('keeps earlier versions private for %s', (text) => {
+    expect(canReadMemoryHistory([answer(text)], 'turn')).toBe(false)
+  })
+
+  it('rejects stale turns, reports and notifications', () => {
+    const request = answer('What did I say before?')
+    expect(canReadMemoryHistory([request, { ...answer('New request'), id: 'later' }], 'turn')).toBe(false)
+    expect(canReadMemoryHistory([{ ...request, sentByCard: { recipeId: 'card', source: 'report' } }], 'turn')).toBe(false)
+    expect(canReadMemoryHistory([{ ...request, notice: { source: 'timer' } }], 'turn')).toBe(false)
   })
 })

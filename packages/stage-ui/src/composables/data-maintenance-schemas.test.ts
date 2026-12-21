@@ -33,7 +33,34 @@ describe('memory backup validation', () => {
     expect(() => memoryForImport(data, [{ ...local, persona: 'other' }])).toThrow()
   })
 
+  it('keeps only local correction requests and merged ids on restore', () => {
+    const requestSource = { sessionId: 'session', messageId: 'request', quote: 'Actually, Monday' }
+    const local = { ...current, requestSource, mergedIds: ['merged'], history: [{ ...past, requestSource }] }
+    const incoming = {
+      ...current,
+      requestSource: { ...requestSource, quote: 'Different' },
+      mergedIds: ['unrelated'],
+      history: [{ ...past, requestSource: { ...requestSource, messageId: 'unrelated' } }],
+    }
+    const data = { enabled: true, entries: [incoming] }
+    expect(memoryForImport(data, [local]).entries).toEqual([{ ...local, history: [past] }])
+    expect(memoryForImport(data, []).entries).toEqual([{ ...current, history: [past] }])
+    expect(memoryForImport({ enabled: true, entries: [{ ...current, history: [past] }] }, [local]).entries).toEqual([local])
+  })
+
+  it('matches merged revisions with the same timestamp by content and source', () => {
+    const first = { ...past, source: { sessionId: 'chat', messageId: 'first', quote: 'Saturday' } }
+    const second = { ...past, body: 'Sunday', source: { sessionId: 'chat', messageId: 'second', quote: 'Sunday' } }
+    const entry = { ...current, history: [first, second] }
+    expect(memoryForImport({ enabled: true, entries: [entry] }, [entry]).entries).toEqual([entry])
+  })
+
   it.each([
+    { id: undefined },
+    { id: 'unsafe/id' },
+    { id: 'a'.repeat(65) },
+    { mergedIds: ['invalid:id'] },
+    { requestSource: { messageId: 'unscoped' } },
     { disabled: 'false' },
     { erasurePending: true },
     { source: { messageId: 'unscoped' } },

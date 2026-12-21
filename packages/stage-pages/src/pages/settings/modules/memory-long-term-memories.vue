@@ -85,6 +85,7 @@ const expanded = ref(false)
 const preview = shallowRef<MemoryErasurePreview>()
 const issue = ref<'expired' | 'failed'>()
 const erasing = ref(false)
+const refreshing = ref(false)
 let request = 0
 
 async function change(entry: MemoryEntry, action: 'share' | 'pause' | 'restore') {
@@ -113,6 +114,7 @@ function closeReview() {
   if (reviewId.value && !erasing.value)
     useMemoryErasureStore().cancelErasure()
   request++
+  refreshing.value = false
   reviewId.value = undefined
   issue.value = undefined
   preview.value = undefined
@@ -134,18 +136,21 @@ watch(() => auth.userId, () => {
   failedId.value = undefined
 })
 
-async function review(id: string, wider = false) {
-  if (erasing.value || changingId.value)
+async function review(id: string, wider = false, selectedMemoryIds?: string[]) {
+  if (erasing.value || refreshing.value || changingId.value)
     return
-  // Cancelling or changing the scope invalidates outstanding reads and their selections.
-  closeReview()
+  // Keep the previous preview during a refinement. Only unchanged passages retain their selections.
+  if (selectedMemoryIds && preview.value?.id === id && expanded.value === wider)
+    refreshing.value = true
+  else
+    closeReview()
   const current = request
   failedId.value = undefined
   historyId.value = undefined
   reviewId.value = id
   expanded.value = wider
   try {
-    const result = await useMemoryErasureStore().previewErasure(id, wider)
+    const result = await useMemoryErasureStore().previewErasure(id, wider, selectedMemoryIds)
     if (current === request)
       preview.value = result
   }
@@ -153,10 +158,14 @@ async function review(id: string, wider = false) {
     if (current === request)
       issue.value = 'failed'
   }
+  finally {
+    if (current === request)
+      refreshing.value = false
+  }
 }
 
 async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
-  if (erasing.value || !preview.value || issue.value)
+  if (erasing.value || refreshing.value || !preview.value || issue.value)
     return
   erasing.value = true
   try {
@@ -235,7 +244,7 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
           </div>
           <div v-if="!entry.erasurePending && reviewId !== entry.id" :class="['flex flex-wrap items-center gap-1']">
             <GhostButton
-              v-if="entry.history?.length || entry.source?.quote"
+              v-if="entry.history?.length || entry.source?.quote || entry.requestSource?.quote"
               size="sm" :active="historyId === entry.id" :aria-expanded="historyId === entry.id"
               :disabled="!!reviewId"
               :icon="historyId === entry.id ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear'" icon-position="end"
@@ -273,7 +282,8 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
           <MemoryErasure
             v-if="reviewId === entry.id"
             :pending-source="entry.erasurePending"
-            :preview="preview" :busy="erasing" :error="issue" :expanded="expanded" :names="personas"
+            :preview="preview" :busy="erasing" :refreshing="refreshing" :error="issue" :expanded="expanded" :names="personas"
+            @refine="review(entry.id, expanded, $event)"
             @review="review(entry.id, $event)" @cancel="closeReview" @confirm="erase"
           />
         </li>

@@ -27,14 +27,30 @@ const preview: MemoryErasurePreview = {
     { key: 'budget', kind: 'memory', persona: 'a', text: entry.body },
     { key: 'linked', kind: 'message', persona: 'a', text: 'Due Monday. Budget 5,000.', range: { start: 12, end: 25 } },
   ],
-  candidates: [{ key: 'note', kind: 'message', persona: 'a', text: 'Send the drawing by Monday. The estimate is 5,000.', manual: true }],
+  candidates: [
+    { key: 'estimate', kind: 'memory', persona: 'a', text: 'Drawing estimate 5,000.\n\nOriginal estimate 4,000.' },
+    { key: 'note', kind: 'message', persona: 'a', text: 'Send the drawing by Monday. The estimate is 5,000.', manual: true },
+  ],
 }
 
 const expanded = ref(false)
+const selectedMemoryIds = ref<string[]>([])
 const result = ref('')
-const current = computed<MemoryErasurePreview>(() => expanded.value
-  ? { ...preview, candidates: [...preview.candidates, { key: 'extra', kind: 'memory', persona: 'b', text: 'Estimated cost 5,000.' }] }
-  : preview)
+const current = computed<MemoryErasurePreview>(() => {
+  const { targets, candidates } = preview
+  const related = selectedMemoryIds.value.includes('estimate')
+  return {
+    ...preview,
+    selectedMemoryIds: selectedMemoryIds.value,
+    targets: related ? [...targets, { key: 'old', kind: 'message', persona: 'a', text: 'Use blue. Set the estimate at 4,000.', manual: true }] : targets,
+    candidates: expanded.value ? [...candidates, { key: 'extra', kind: 'memory', persona: 'b', text: 'Estimated cost 5,000.' }] : candidates,
+  }
+})
+
+function review(wider: boolean) {
+  selectedMemoryIds.value = []
+  expanded.value = wider
+}
 </script>
 
 <template>
@@ -44,10 +60,19 @@ const current = computed<MemoryErasurePreview>(() => expanded.value
     </Variant>
     <Variant id="review" title="Select related passages">
       <MemoryErasure
-        :names="names" :preview="current" :expanded="expanded" :busy="false"
-        @review="expanded = $event"
+        :key="String(expanded)" :names="names" :preview="current" :expanded="expanded" :busy="false"
+        @review="review"
+        @refine="selectedMemoryIds = $event"
         @confirm="(keys, ranges) => result = JSON.stringify({ keys, ranges })"
         @cancel="result = 'Cancelled'"
+      />
+      <output>{{ result }}</output>
+    </Variant>
+    <Variant id="pending" title="Review a single sentence">
+      <MemoryErasure
+        :names="names" pending-source :expanded="false" :busy="false"
+        :preview="{ ...preview, targets: [{ key: 'one', kind: 'message', persona: 'a', text: 'Limit the drawing cost to 5,000.', manual: true, allowWhole: true }], candidates: [] }"
+        @confirm="(_, ranges) => result = JSON.stringify(ranges)"
       />
       <output>{{ result }}</output>
     </Variant>

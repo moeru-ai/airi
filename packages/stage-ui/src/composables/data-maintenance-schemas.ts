@@ -5,6 +5,7 @@ import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
 
+import { memoryIdSchema, memoryValueSchema } from '../libs/memory-sync/protocol'
 import { reasoningLevelsSchema } from '../stores/modules/consciousness-settings'
 
 const memorySourceSchema = v.strictObject({
@@ -20,11 +21,13 @@ const memoryRevisionSchema = v.strictObject({
   updatedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
   date: v.optional(v.pipe(v.string(), v.isoDate())),
   source: v.optional(memorySourceSchema),
+  requestSource: v.optional(memorySourceSchema),
 })
 
 const memoryEntrySchema = v.strictObject({
   ...memoryRevisionSchema.entries,
-  id: v.pipe(v.string(), v.minLength(1)),
+  id: memoryIdSchema,
+  mergedIds: memoryValueSchema.entries.mergedIds,
   persona: v.optional(v.string()),
   disabled: v.optional(v.boolean()),
   history: v.optional(v.array(memoryRevisionSchema)),
@@ -58,23 +61,28 @@ export function memoryForImport(value: unknown, local: readonly MemoryEntry[]) {
     if (current && current.persona !== entry.persona)
       throw new Error('A memory in this backup belongs to another character.')
 
-    const revisions = new Map<number, MemoryRevision>()
-    if (current) {
-      revisions.set(current.updatedAt, current)
-      for (const revision of current.history ?? [])
-        revisions.set(revision.updatedAt, revision)
-    }
+    // Erasing a merged memory also erases its earlier IDs. Only local records establish that link.
+    if (current?.mergedIds)
+      entry.mergedIds = [...current.mergedIds]
+    else
+      delete entry.mergedIds
 
+    // A merge can join revisions from the same batch with identical timestamps.
+    const revisions = current && Map.groupBy<number, MemoryRevision>([current, ...(current.history ?? [])], item => item.updatedAt)
     for (const revision of [entry, ...(entry.history ?? [])]) {
-      const saved = revisions.get(revision.updatedAt)
-      if (saved?.source && revision.source
-        && saved.body === revision.body && saved.description === revision.description && saved.date === revision.date
-        && saved.source.sessionId === revision.source.sessionId && saved.source.messageId === revision.source.messageId
-        && saved.source.task === revision.source.task) {
-        revision.source = { ...saved.source }
-      }
-      else {
-        delete revision.source
+      const matches = revisions?.get(revision.updatedAt)?.filter(saved =>
+        saved.body === revision.body && saved.description === revision.description && saved.date === revision.date)
+      for (const key of ['source', 'requestSource'] as const) {
+        const incoming = revision[key]
+        const saved = matches?.find(({ [key]: source }) => {
+          if (!incoming)
+            return matches.length === 1
+          return source?.sessionId === incoming.sessionId && source.messageId === incoming.messageId && source.task === incoming.task
+        })?.[key]
+        if (saved)
+          revision[key] = { ...saved }
+        else
+          delete revision[key]
       }
     }
   }

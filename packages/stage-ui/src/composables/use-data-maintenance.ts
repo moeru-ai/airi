@@ -42,7 +42,12 @@ import { memoryForImport, moduleSettingsSchema, moduleSettingsSchemas } from './
 
 interface StoreStateOwner {
   state: () => Record<string, unknown>
-  restore: (state: unknown) => void | Promise<void>
+  restore: (state: unknown) => void | Promise<void | (() => Promise<void>)>
+}
+
+interface SettingsRollback {
+  settings: Blob
+  undoMemory?: () => Promise<void>
 }
 
 type StoreBundleSchema = typeof moduleSettingsSchema
@@ -83,13 +88,11 @@ function moduleBundleContainsSensitiveData(bundle: ExportStoreBundle): boolean {
 function portableSettings(bundle: ExportStoreBundle): ExportStoreBundle {
   const memory = v.parse(moduleSettingsSchemas.memory, bundle.memory)
   for (const entry of memory.entries) {
-    if (entry.source)
-      delete entry.source.quote
-    if (entry.history) {
-      for (const revision of entry.history) {
-        if (revision.source)
-          delete revision.source.quote
-      }
+    for (const revision of [entry, ...(entry.history ?? [])]) {
+      if (revision.source)
+        delete revision.source.quote
+      if (revision.requestSource)
+        delete revision.requestSource.quote
     }
   }
   return { ...bundle, memory }
@@ -289,52 +292,48 @@ export function useDataMaintenance() {
     }
   }
 
-  function createStoreImportAdapter(
-    schema: StoreBundleSchema,
-    owners: Record<string, StoreStateOwner>,
-    afterApply?: () => void | Promise<void>,
-  ): DataImportAdapter<ValidatedStoreBundle, unknown, Blob> {
-    const exporter = createStoreExportAdapter(schema, owners)
-    const validate = async (value: unknown) => v.parse(schema, value).data
-    const apply = async (value: ValidatedStoreBundle) => {
-      await restoreStoreBundle(value, owners)
-      await afterApply?.()
-    }
-
-    return {
-      decode: decodeJsonFile,
-      validate,
-      apply,
-      rollback: {
-        capture: async (_value, onProgress) => {
-          return await exporter.encode(await exporter.read(), onProgress)
-        },
-        restore: async (snapshot) => {
-          const file = new File([snapshot], 'settings-rollback.json', { type: 'application/json' })
-          const previous = await validate(await decodeJsonFile(file))
-          await apply(previous)
-        },
-      },
-    }
-  }
-
   function createModuleSettingsExportAdapter() {
     const adapter = createStoreExportAdapter(moduleSettingsSchema, moduleSettingsOwners, moduleBundleContainsSensitiveData)
     return { ...adapter, read: async () => portableSettings(await adapter.read()) }
   }
 
-  function createModuleSettingsImportAdapter() {
-    const adapter = createStoreImportAdapter(moduleSettingsSchema, moduleSettingsOwners, () => {
+  function createModuleSettingsImportAdapter(): DataImportAdapter<ValidatedStoreBundle, unknown, SettingsRollback> {
+    const { memory, ...otherOwners } = moduleSettingsOwners
+    const exporter = createStoreExportAdapter(moduleSettingsSchema, moduleSettingsOwners)
+    // Each validated bundle belongs to one import, even when two imports share this adapter.
+    const snapshots = new WeakMap<ValidatedStoreBundle, SettingsRollback>()
+    const applySettings = async (bundle: ValidatedStoreBundle) => {
+      await restoreStoreBundle(bundle, otherOwners)
       discordStore.saveSettings()
       factorioStore.saveSettings()
-    })
+    }
+
     return {
-      ...adapter,
-      validate: async (value: unknown) => portableSettings(await adapter.validate(value)),
-      async apply(bundle: ValidatedStoreBundle) {
+      decode: decodeJsonFile,
+      validate: async value => portableSettings(v.parse(moduleSettingsSchema, value).data),
+      async apply(bundle) {
+        const snapshot = snapshots.get(bundle)
+        snapshots.delete(bundle)
         await memoryStore.ready()
-        const memory = memoryForImport(bundle.memory, memoryStore.allEntries)
-        await adapter.apply({ ...bundle, memory })
+        const entries = memoryForImport(bundle.memory, memoryStore.allEntries)
+        await applySettings(bundle)
+        const undo = await memory.restore(entries)
+        if (snapshot)
+          snapshot.undoMemory = undo
+      },
+      rollback: {
+        capture: async (bundle, onProgress) => {
+          const snapshot = { settings: await exporter.encode(await exporter.read(), onProgress) }
+          snapshots.set(bundle, snapshot)
+          return snapshot
+        },
+        restore: async (snapshot) => {
+          // A failed import cannot replay an old snapshot over a concurrent edit or erasure.
+          await snapshot.undoMemory?.()
+          const file = new File([snapshot.settings], 'settings-rollback.json', { type: 'application/json' })
+          const previous = v.parse(moduleSettingsSchema, await decodeJsonFile(file)).data
+          await applySettings(previous)
+        },
       },
     }
   }

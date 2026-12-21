@@ -17,7 +17,7 @@ function options() {
       if (id === 'own-id')
         return { ...entry, id, persona: 'default' }
     }),
-    write: vi.fn(async (input: MemoryWrite): Promise<MemoryEntry> => ({ ...input, id: input.id ?? `${input.description}-id`, updatedAt: 0 })),
+    writeBatch: vi.fn(async (inputs: MemoryWrite[]): Promise<MemoryEntry[] | undefined> => inputs.map(input => ({ ...input, id: input.id ?? `${input.description}-id`, updatedAt: 0 }))),
     forget: vi.fn(async () => true),
   }
 }
@@ -34,8 +34,10 @@ describe('memory tools', () => {
     expect(await read!.execute({ ids: ['nickname-id', 'unknown'] }, call)).toBe('nickname-id (general): Yumeka.\nNo memory entry with id "unknown".')
     // An id changes that entry. A null id adds an entry, and the store gives it an id.
     expect(await write!.execute({ entries: [{ id: 'own-id', description: 'Yumeka.', body: 'Yumeka.' }, { id: null, description: 'Tokyo.', body: 'Tokyo.' }] }, call)).toBe('Saved memory "own-id".\nSaved memory "Tokyo.-id".')
-    expect(bound.write).toHaveBeenNthCalledWith(1, { id: 'own-id', description: 'Yumeka.', body: 'Yumeka.' })
-    expect(bound.write).toHaveBeenNthCalledWith(2, { id: undefined, description: 'Tokyo.', body: 'Tokyo.' })
+    expect(bound.writeBatch).toHaveBeenCalledExactlyOnceWith([
+      { id: 'own-id', description: 'Yumeka.', body: 'Yumeka.' },
+      { id: undefined, description: 'Tokyo.', body: 'Tokyo.' },
+    ])
     expect(await forget!.execute({ id: 'own-id' }, call)).toBe('Disabled memory "own-id".')
   })
 
@@ -45,23 +47,57 @@ describe('memory tools', () => {
     const entries = [{ id: null, description: 'Tea', body: 'Oolong' }, { id, description: 'Deadline', body: 'Monday' }]
     const result = await write!.execute({ entries }, { callId: 'write' })
     expect(result).toContain('No memories saved.')
-    expect(bound.write).not.toHaveBeenCalled()
+    expect(bound.writeBatch).not.toHaveBeenCalled()
+  })
+
+  it('refuses to change the same entry twice in one batch', async () => {
+    const bound = options()
+    const [, write] = await createMemoryTools(bound)
+    const change = { id: 'own-id', description: 'Deadline', body: 'Monday' }
+    const result = await write!.execute({ entries: [change, { ...change, body: 'Friday' }] }, { callId: 'write' })
+    expect(result).toContain('No memories saved.')
+    expect(bound.writeBatch).not.toHaveBeenCalled()
+  })
+
+  it('reports no successes when the store rejects the batch', async () => {
+    const bound = options()
+    bound.writeBatch.mockResolvedValue(undefined)
+    const [, write] = await createMemoryTools(bound)
+    const entries = [{ id: null, description: 'Tea', body: 'Oolong' }, { id: 'own-id', description: 'Deadline', body: 'Friday' }]
+    const result = await write!.execute({ entries }, { callId: 'write' })
+    expect(result).toContain('No memories saved.')
+    expect(result).not.toContain('Saved memory')
+    expect(bound.writeBatch).toHaveBeenCalledOnce()
+  })
+
+  it('checks the current turn again before each history lookup', async () => {
+    const bound = options()
+    const canReadHistory = vi.fn(() => true)
+    const tools = await createMemoryTools({ ...bound, allowHistory: true, canReadHistory })
+    const history = tools.find(tool => tool.name === READ_MEMORY_HISTORY_TOOL_NAME)!
+    const read = () => history.execute({ id: 'own-id', revision: null }, { callId: 'history' })
+    expect(await read()).toContain('Yumeka')
+    canReadHistory.mockReturnValue(false)
+    expect(await read()).not.toContain('Yumeka')
+    expect(bound.read).toHaveBeenCalledOnce()
   })
 
   it('reads one requested version of a visible personal memory without disclosing source identifiers', async () => {
     const source = { messageId: 'private-message', sessionId: 'private-session', quote: 'Make it Monday.' }
     const first = { description: 'Drawing', body: 'Saturday', updatedAt: 1 }
-    const second = { ...first, body: 'Monday', updatedAt: 2, source }
+    const requestSource = { ...source, messageId: 'private-request', quote: 'Move it to Monday.' }
+    const second = { ...first, body: 'Monday', updatedAt: 2, source, requestSource }
     const current = { ...first, id: 'drawing', persona: 'default', body: 'Friday', updatedAt: 3, history: [first, second] }
     const bound = options()
     bound.read.mockReturnValue(current)
-    const tools = await createMemoryTools({ ...bound, allowHistory: true })
+    const tools = await createMemoryTools({ ...bound, allowHistory: true, canReadHistory: () => true })
     const history = tools.find(tool => tool.name === READ_MEMORY_HISTORY_TOOL_NAME)!
     const read = (revision: number | null) => history.execute({ id: current.id, revision }, { callId: 'history' })
     expect(await read(1)).toContain('Saturday')
     const middle = await read(2)
     expect(middle).toContain('Monday')
     expect(middle).toContain('Make it Monday.')
+    expect(middle).toContain('Move it to Monday.')
     expect(middle).not.toContain('Saturday')
     expect(middle).not.toContain('Friday')
     expect(middle).not.toContain('private-')
@@ -73,6 +109,8 @@ describe('memory tools', () => {
     bound.read.mockReturnValue({ ...current, persona: undefined })
     expect(await read(2)).not.toContain('Monday')
     bound.read.mockReturnValue({ ...current, history: [first, { ...second, source: { ...source, task: true } }] })
+    expect(await read(2)).not.toContain('Monday')
+    bound.read.mockReturnValue({ ...current, history: [first, { ...second, requestSource: { ...requestSource, task: true } }] })
     expect(await read(2)).not.toContain('Monday')
     bound.read.mockReturnValue(undefined)
     expect(await read(2)).not.toContain('Monday')
@@ -93,7 +131,7 @@ describe('memory tools', () => {
     const result = await write!.execute({ entries: [] }, { callId: 'call' })
 
     expect(result).toBe('No memories saved. Give an entries array with at least one memory.')
-    expect(bound.write).not.toHaveBeenCalled()
+    expect(bound.writeBatch).not.toHaveBeenCalled()
   })
 
   it('asks to remove extra fields beside entries', async () => {
@@ -104,7 +142,7 @@ describe('memory tools', () => {
     const result = await write!.execute({ entries, extra: true }, { callId: 'call' })
 
     expect(result).toBe('No memories saved. Remove unexpected top-level fields.')
-    expect(bound.write).not.toHaveBeenCalled()
+    expect(bound.writeBatch).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -123,7 +161,7 @@ describe('memory tools', () => {
 
     const result = await write!.execute({ entries }, { callId: 'call' })
 
-    expect(bound.write).not.toHaveBeenCalled()
+    expect(bound.writeBatch).not.toHaveBeenCalled()
     expect(result).toBe(`No memories saved. Entry 2 ${reason}`)
   })
 
@@ -135,7 +173,7 @@ describe('memory tools', () => {
 
     await write!.execute({ entries: [{ id: null, description, body }] }, { callId: 'call' })
 
-    expect(bound.write).toHaveBeenCalledExactlyOnceWith({ id: undefined, description, body })
+    expect(bound.writeBatch).toHaveBeenCalledExactlyOnceWith([{ id: undefined, description, body }])
   })
 
   // Strict function calling rejects a schema whose objects leave a property out of `required`.

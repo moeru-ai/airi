@@ -5,48 +5,71 @@ import { Alert, FieldCheckbox, GhostButton, Skeleton, Textarea } from '@proj-air
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { reviewSelection, selectedRange } from './erasure-selection'
+
 const props = defineProps<{
   preview?: MemoryErasurePreview
   pendingSource?: boolean
   expanded: boolean
   busy: boolean
+  refreshing?: boolean
   error?: 'expired' | 'failed'
   names: ReadonlyMap<string, string>
 }>()
 
 const emit = defineEmits<{
   review: [expanded: boolean]
+  refine: [ids: string[]]
   confirm: [selectedKeys: string[], ranges: Record<string, MemoryRange>]
   cancel: []
 }>()
 
 const KEY = 'settings.pages.modules.memory-long-term.memories'
 const { t } = useI18n()
-const selected = ref(new Set<string>())
-const ranges = ref(new Map<string, MemoryRange>())
+const choices = ref(reviewSelection(props.preview))
+const selected = computed(() => choices.value.selected)
+const ranges = computed(() => choices.value.ranges)
+const locked = computed(() => props.busy || props.refreshing)
 
-// Never carry a choice or text offset over to a new preview, even if the record IDs match.
-watch(() => props.preview, () => {
-  selected.value.clear()
-  ranges.value.clear()
-}, { flush: 'sync' })
+// Scope changes clear the preview. A refinement replaces it in place.
+watch(() => props.preview, (preview, previous) => {
+  choices.value = reviewSelection(preview, previous, choices.value)
+})
 
-const sections = computed(() => [
-  { title: t(`${KEY}.targets`), optional: false, items: props.preview?.targets ?? [] },
-  { title: t(`${KEY}.candidates`), optional: true, items: props.preview?.candidates ?? [] },
-])
+const sections = computed(() => {
+  if (!props.preview)
+    return []
+  const { targets, candidates } = props.preview
+  const notes = candidates.filter(item => item.kind === 'memory')
+  const passages = candidates.filter(item => item.kind !== 'memory')
+  return [
+    { title: t(`${KEY}.related-memories`), optional: true, items: notes, hint: t(`${KEY}.review-related`) },
+    { title: t(`${KEY}.targets`), optional: false, items: targets },
+    { title: t(`${KEY}.candidates`), optional: true, items: passages, empty: !notes.length && !props.pendingSource, hint: passages.length ? t(`${KEY}.unselected`) : t(`${KEY}.no-matches`) },
+  ].filter(section => section.items.length || section.empty)
+})
 
 const missingSource = computed(() => props.pendingSource && props.preview?.targets.length === 0 && !props.preview.candidates.length)
 
 const canConfirm = computed(() => {
-  if (props.busy || props.error || (!props.preview?.targets.length && !missingSource.value))
+  if (locked.value || props.error || !props.preview || (!props.preview.targets.length && !selected.value.size && !missingSource.value))
     return false
   return sections.value.every(section => section.items.every(item =>
     !item.manual || (section.optional && !selected.value.has(item.key)) || ranges.value.has(item.key),
   ))
 })
 
-function toggle(key: string, checked: boolean) {
+function toggle(item: MemoryErasureItem, checked: boolean) {
+  const key = item.key
+  if (item.kind === 'memory') {
+    const ids = new Set(props.preview?.selectedMemoryIds)
+    if (checked)
+      ids.add(key)
+    else
+      ids.delete(key)
+    emit('refine', [...ids])
+    return
+  }
   if (checked) {
     selected.value.add(key)
     return
@@ -70,19 +93,9 @@ function selectFragment(item: MemoryErasureItem, event: Event) {
   if (!(input instanceof HTMLTextAreaElement))
     return
 
-  // Textareas expose LF only. The stored message and the erasure offsets use the original line endings.
-  function originalOffset(offset: number) {
-    let index = 0
-    for (let i = 0; i < offset; i++)
-      index += item.text.startsWith('\r\n', index) ? 2 : 1
-    return index
-  }
-
-  const start = originalOffset(input.selectionStart)
-  const end = originalOffset(input.selectionEnd)
-  const selectedText = item.text.slice(start, end)
-  if (selectedText.trim() && selectedText.trim() !== item.text.trim() && !/[\uD800-\uDFFF]/u.test(selectedText))
-    ranges.value.set(item.key, { start, end })
+  const range = selectedRange(item, input.selectionStart, input.selectionEnd)
+  if (range)
+    ranges.value.set(item.key, range)
   else
     ranges.value.delete(item.key)
 }
@@ -114,26 +127,30 @@ function confirm() {
     </p>
     <template v-else-if="preview">
       <FieldCheckbox
+        v-if="!pendingSource"
         :model-value="expanded"
         :label="t(`${KEY}.expand`)"
         :description="t(`${KEY}.scope`)"
-        :disabled="busy"
+        :disabled="locked"
         @update:model-value="emit('review', $event)"
       />
+      <p v-if="refreshing" role="status" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+        {{ t(`${KEY}.loading`) }}
+      </p>
       <section v-for="section in sections" :key="section.title" :class="['flex min-w-0 flex-col gap-2']">
         <h4 :class="['text-sm font-medium']">
           {{ section.title }}
         </h4>
-        <p v-if="section.optional" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-          {{ section.items.length ? t(`${KEY}.unselected`) : t(`${KEY}.no-matches`) }}
+        <p v-if="section.hint" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          {{ section.hint }}
         </p>
         <div v-for="item in section.items" :key="item.key" :class="['flex min-w-0 flex-col gap-1', 'text-sm [overflow-wrap:anywhere]']">
           <FieldCheckbox
             v-if="section.optional"
             :model-value="selected.has(item.key)"
-            :disabled="busy"
+            :disabled="locked"
             :label="identify(item)"
-            @update:model-value="toggle(item.key, $event)"
+            @update:model-value="toggle(item, $event)"
           >
             <template #description>
               <span :class="['sr-only']">{{ item.text }}</span>
@@ -152,13 +169,24 @@ function confirm() {
           </p>
           <template v-if="item.manual && (!section.optional || selected.has(item.key))">
             <label :class="['flex min-w-0 flex-col gap-1', 'text-xs text-neutral-600 dark:text-neutral-300']">
-              {{ t(`${KEY}.select-text`) }}
+              {{ item.allowWhole ? t(`${KEY}.select-sentence`) : t(`${KEY}.select-text`) }}
               <Textarea
-                :model-value="item.text" readonly :disabled="busy"
+                :model-value="item.text" readonly :disabled="locked"
                 :class="['max-h-42 whitespace-pre-wrap!']"
                 @select="selectFragment(item, $event)"
               />
             </label>
+            <div :class="['flex flex-wrap gap-1']">
+              <GhostButton
+                v-if="item.allowWhole" size="sm" :disabled="locked"
+                @click="ranges.set(item.key, { start: 0, end: item.text.length })"
+              >
+                {{ t(`${KEY}.select-whole`) }}
+              </GhostButton>
+              <GhostButton v-if="ranges.has(item.key)" size="sm" :disabled="locked" @click="ranges.delete(item.key)">
+                {{ t(`${KEY}.clear-selection`) }}
+              </GhostButton>
+            </div>
             <span v-if="ranges.has(item.key)" :class="['text-sm whitespace-pre-wrap text-red-700 dark:text-red-300']">
               {{ t(`${KEY}.selection`, { text: item.text.slice(ranges.get(item.key)?.start, ranges.get(item.key)?.end) }) }}
             </span>

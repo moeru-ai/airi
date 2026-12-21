@@ -29,6 +29,14 @@ describe('memory index', () => {
     expect(JSON.parse(String(await search.execute({ query: '', afterId: null }, { callId: 'search' })))).toEqual({ entries: [], nextAfterId: null })
   })
 
+  it('omits invalid cursors from the index and still pages through valid entries', async () => {
+    const source = [{ ...drawing, id: 'z'.repeat(65) }, { ...drawing, id: '图纸' }, general]
+    expect(projectMemoryIndex(source, 'reader')).toBe(projectMemoryIndex([general], 'reader'))
+    const search = await createMemorySearchTool(() => source, 'reader')
+    const page = await search.execute({ query: '', afterId: null }, { callId: 'search' })
+    expect(JSON.parse(String(page))).toMatchObject({ entries: [{ id: general.id }], nextAfterId: null })
+  })
+
   it('keeps storage order and exact section costs when the whole index fits', () => {
     const source = [general, hidden, drawing, ...entries(1)]
     const full = 'Your own:\n- drawing: 绘图计划\n- entry-0000: Reading list item 0. 阅读笔记。\nGeneral:\n- general: 周末安排'

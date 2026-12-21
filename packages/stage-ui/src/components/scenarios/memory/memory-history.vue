@@ -8,7 +8,7 @@ import { useI18n } from 'vue-i18n'
 const props = defineProps<{ entry: MemoryEntry }>()
 const { t, locale } = useI18n()
 const KEY = 'settings.pages.modules.memory-long-term.memories'
-const versions = computed(() => [props.entry, ...(props.entry.history ?? []).toReversed()])
+const versions = computed(() => props.entry.history ? [props.entry, ...props.entry.history.toReversed()] : [props.entry])
 </script>
 
 <template>
@@ -26,10 +26,13 @@ const versions = computed(() => [props.entry, ...(props.entry.history ?? []).toR
       <p :class="['whitespace-pre-wrap']">
         {{ version.body }}
       </p>
-      <blockquote v-if="version.source?.quote" :class="['text-xs text-neutral-600 dark:text-neutral-300', 'whitespace-pre-wrap']">
+      <blockquote v-if="version.requestSource?.quote" :class="['text-xs text-neutral-600 dark:text-neutral-300', 'whitespace-pre-wrap']">
+        {{ t(`${KEY}.quote`, { quote: version.requestSource.quote }) }}
+      </blockquote>
+      <blockquote v-if="version.source?.quote && version.source.quote !== version.requestSource?.quote" :class="['text-xs text-neutral-600 dark:text-neutral-300', 'whitespace-pre-wrap']">
         {{ t(`${KEY}.quote`, { quote: version.source.quote }) }}
       </blockquote>
-      <span v-else :class="['text-xs text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.no-quote`) }}</span>
+      <span v-if="!version.source?.quote && !version.requestSource?.quote" :class="['text-xs text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.no-quote`) }}</span>
     </li>
   </ol>
 </template>

@@ -42,9 +42,9 @@ import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
-import { canWriteMemory } from '../libs/memory-correction'
+import { canReadMemoryHistory, canWriteMemoryBatch, memoryCorrectionRequest } from '../libs/memory-correction'
 import { createMemorySearchTool, memoryIndexBudget } from '../libs/memory-index'
-import { includesMultipleFacts, maskMemoryMessages } from '../libs/memory-redaction'
+import { maskMemoryMessages, memorySourceQuote } from '../libs/memory-redaction'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -426,7 +426,8 @@ export const useChatStore = defineStore('chat', () => {
         generation: chatSession.getSessionGeneration(sessionId),
       }
     },
-    messages: messagesForModel,
+    messages: sessionId => chatSession.getSessionMessages(sessionId).map(message => toRaw(message)),
+    projectedMessages: messagesForModel,
     readMarker: sessionId => chatSessionsRepo.getTaskScope(sessionId),
     writeMarker: (sessionId, marker) => chatSessionsRepo.saveTaskScope(sessionId, marker),
   })
@@ -441,16 +442,6 @@ export const useChatStore = defineStore('chat', () => {
     const messages = chatSession.getSessionMessages(sessionId).map(message => toRaw(message))
     return maskMemoryMessages(messages, { sessionId, persona: personaOf(sessionId), task: isTaskSession(sessionId) }, memory.disabledEntries)
   }
-
-  // A summary can contain a memory that no longer belongs in the conversation.
-  watch(() => memory.privacyVersion, () => {
-    for (const compact of conversationCompacts.values())
-      compact.reset()
-    conversationCompacts.clear()
-    compactPriority.reset()
-    for (const id of taskCompacts.keys())
-      resetTaskCompact(id)
-  })
 
   const featureFlags = useFeatureFlagsStore()
   const compactMode = computed<CompactMode>(() => {
@@ -500,7 +491,7 @@ export const useChatStore = defineStore('chat', () => {
     if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
       // A character deleted 7 days ago goes for good now, with its chats and memories. The purge needs the sessions loaded.
-      void useTrashStore().purgeExpired()
+      void useTrashStore().purgeExpired().catch(error => console.warn('[chat] Failed to purge expired items:', errorMessageFrom(error)))
     }
   }
 
@@ -920,24 +911,36 @@ export const useChatStore = defineStore('chat', () => {
     const { conversationId: sessionId, turnId } = correlation
     // Each character card keeps its own memories and reads the general ones. A scene's card keeps its own as well.
     const persona = personaOf(sessionId)
+    const canReadHistory = () => memory.enabled && isOwnerSession(sessionId) && !isTaskSession(sessionId)
+      && personaOf(sessionId) === persona && canReadMemoryHistory(chatSession.getSessionMessages(sessionId), turnId)
     const sourceTools = async () => [
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
       ...memory.enabled
         ? [
             ...await createMemoryTools({
-              allowHistory: isOwnerSession(sessionId) && !isTaskSession(sessionId),
+              allowHistory: canReadHistory(),
+              canReadHistory,
               read: id => memory.enabled && personaOf(sessionId) === persona ? memory.read(id, persona) : undefined,
-              write: async (entry) => {
+              writeBatch: async (inputs) => {
                 const messages = chatSession.getSessionMessages(sessionId)
-                if (!memory.enabled || personaOf(sessionId) !== persona || !canWriteMemory(entry, memory.entries, messages, persona, turnId))
+                if (!memory.enabled || personaOf(sessionId) !== persona || !canWriteMemoryBatch(inputs, memory.allEntries, messages, persona, turnId))
                   return
                 const source = messages.find(message => message.id === turnId && message.role === 'user')
                 if (!source)
                   return
-                const text = extractMessageText(source).trim()
-                const quote = text.includes(entry.body) ? entry.body : text.length <= 512 && !includesMultipleFacts(text) ? text : undefined
-                const version = entry.id ? memory.read(entry.id, persona)?.updatedAt : undefined
-                return memory.write(entry, persona, { sessionId, messageId: turnId, ...(quote && { quote }), ...(isTaskSession(sessionId) && { task: true }) }, version)
+                const request = memoryCorrectionRequest(messages, turnId)
+                const task = isTaskSession(sessionId)
+                const plans = inputs.map((input) => {
+                  const quote = memorySourceQuote(extractMessageText(source), input.body)
+                  const requestQuote = request && memorySourceQuote(extractMessageText(request), input.body)
+                  return {
+                    input,
+                    expectedVersion: input.id ? memory.read(input.id, persona)?.updatedAt : undefined,
+                    source: { sessionId, messageId: turnId, ...(quote && { quote }), ...(task && { task }) },
+                    ...(request?.id && { requestSource: { sessionId, messageId: request.id, ...(requestQuote && { quote: requestQuote }), ...(task && { task }) } }),
+                  }
+                })
+                return memory.writeBatch(plans, persona)
               },
               forget: async id => memory.enabled && personaOf(sessionId) === persona && memory.forget(id, persona),
             }),
@@ -1206,7 +1209,7 @@ export const useChatStore = defineStore('chat', () => {
             continue
 
           const sourceIndex = audioIndex++
-          const findStored = () => sessionId ? chatSession.getSessionMessages(sessionId).find(message => ownsProjectedTurn(message, turn.id)) : undefined
+          const findStored = () => sessionId ? messagesForModel(sessionId).find(message => ownsProjectedTurn(message, turn.id)) : undefined
           let stored = findStored()
           let text = stored?.audioTranscripts?.[sourceIndex]
 
@@ -1249,7 +1252,7 @@ export const useChatStore = defineStore('chat', () => {
               continue
             }
 
-            if (sessionId && stored?.id)
+            if (sessionId && stored?.id && canCacheMedia(sessionId, stored.id))
               await writeAudioTranscript(sessionId, stored.id, sourceIndex, text)
           }
 
@@ -1651,16 +1654,23 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function getImageDescription(sessionId: string, turnId: string, imageIndex: number) {
-    return chatSession.getSessionMessages(sessionId)
+    return messagesForModel(sessionId)
       .find(message => ownsProjectedTurn(message, turnId))
       ?.imageDescriptions
       ?.find(description => description.imageIndex === imageIndex)
       ?.description
   }
 
+  // Masking a recording or image can shift every later attachment index in this turn.
+  function canCacheMedia(sessionId: string, messageId: string) {
+    const original = chatSession.getSessionMessages(sessionId).find(message => message.id === messageId)
+    const projected = messagesForModel(sessionId).find(message => message.id === messageId)
+    return original && projected && toRaw(original.content) === projected.content
+  }
+
   async function saveImageDescription(sessionId: string, turnId: string, imageIndex: number, description: string) {
     const message = chatSession.getSessionMessages(sessionId).find(message => message.role === 'user' && ownsProjectedTurn(message, turnId))
-    if (message?.role !== 'user' || !message.id)
+    if (message?.role !== 'user' || !message.id || !canCacheMedia(sessionId, message.id))
       return
 
     const imageDescriptions = [
@@ -1673,6 +1683,7 @@ export const useChatStore = defineStore('chat', () => {
 
   const runtime = createChatOrchestratorRuntime({
     session: {
+      getProjectionVersion: () => memory.privacyVersion,
       getSessionMessages: messagesForModel,
       commitUserMessage: (sessionId, message) => chatSession.commitUserMessage(sessionId, message),
       commitAssistantMessage: (sessionId, message) => chatSession.storeMessage(sessionId, message),
@@ -1790,6 +1801,17 @@ export const useChatStore = defineStore('chat', () => {
       if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
         void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
     },
+  })
+
+  // A summary can contain a memory that no longer belongs in the conversation.
+  watch(() => memory.privacyVersion, () => {
+    runtime.cancelStaleProjections()
+    for (const compact of conversationCompacts.values())
+      compact.reset()
+    conversationCompacts.clear()
+    compactPriority.reset()
+    for (const id of taskCompacts.keys())
+      resetTaskCompact(id)
   })
 
   // One request owns preparation and generation. Cancellation cannot miss asynchronous startup.

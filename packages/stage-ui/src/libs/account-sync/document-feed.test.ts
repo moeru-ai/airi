@@ -3,6 +3,7 @@ import type { DocumentMirrorRecord, DocumentMirrorStore } from './document-feed'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { MEMORY_PROTOCOL_VERSION } from '../memory-sync/protocol'
 import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createDocumentSyncKind, createMirroredDocumentClient, mergeMirrorDocuments } from './document-feed'
 
 function documentOf(id: string, revision: number, name = id): RemoteDocument {
@@ -44,6 +45,22 @@ describe('mergeMirrorDocuments', () => {
 })
 
 describe('createMirroredDocumentClient', () => {
+  it('reads the account again when the memory switch turns on with a complete mirror', async () => {
+    const store = memoryStore({ ready: true, memoryProtocol: MEMORY_PROTOCOL_VERSION, documents: { a: documentOf('a', 1) } })
+    const base = baseClient({ list: vi.fn(async () => ({ documents: [documentOf('a', 2)] })) })
+    const client = createMirroredDocumentClient({
+      base,
+      feed: CHARACTER_MEMORIES_FEED,
+      accountId: 'owner',
+      store,
+      isCurrent: () => true,
+      forceRefresh: true,
+    })
+
+    expect((await client.list()).documents[0].revision).toBe(2)
+    expect(store.record.documents.a.revision).toBe(2)
+  })
+
   it('refreshes an existing memory mirror before trusting a cursor that could skip protected documents', async () => {
     const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
     const onChanged = vi.fn()
@@ -110,6 +127,42 @@ describe('createMirroredDocumentClient', () => {
 })
 
 describe('createDocumentSyncKind', () => {
+  it('starts one memory run after a page with a new erasure and no document changes', async () => {
+    const store = memoryStore({ ready: true, memoryProtocol: MEMORY_PROTOCOL_VERSION, documents: {} })
+    const onChanged = vi.fn()
+    const kind = createDocumentSyncKind({ feed: CHARACTER_MEMORIES_FEED, store, onChanged })
+    const changes = { chats: [], messages: [], memoryErasuresChanged: true }
+
+    await kind.apply(changes, context, 'page')
+    expect(onChanged).not.toHaveBeenCalled()
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    await kind.apply({ chats: [], messages: [] }, context, 'page')
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    await kind.apply(changes, context, 'event')
+    expect(onChanged).toHaveBeenCalledTimes(2)
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('discards a memory event when the switch turns off before the mirror lock is available', async () => {
+    const store = memoryStore({ ready: true, memoryProtocol: MEMORY_PROTOCOL_VERSION, documents: {} })
+    const onChanged = vi.fn()
+    let current = true
+    const update = store.update
+    store.update = async (...args) => {
+      current = false
+      await update(...args)
+    }
+    const kind = createDocumentSyncKind({ feed: CHARACTER_MEMORIES_FEED, store, onChanged })
+    await kind.apply({ chats: [], messages: [], characterMemories: [documentOf('a', 1)] }, { userId: 'owner', isCurrent: () => current }, 'event')
+    expect(store.record.documents).toEqual({})
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
   it('fills the mirror from the feed and starts a run of the feature after the feed read', async () => {
     const store = memoryStore()
     const onChanged = vi.fn()

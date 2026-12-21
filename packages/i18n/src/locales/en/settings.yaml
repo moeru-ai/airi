@@ -1362,6 +1362,8 @@ pages:
         restore: Restore
         review: Review permanent deletion
         targets: Included in this deletion
+        related-memories: Other memories to review
+        review-related: Select only memories about the same fact. Deletion includes their history. Review the linked messages below.
         candidates: Possible matches
         unselected: Select any other passages to delete. Unselected copies remain available.
         no-matches: No other matches in this search.
@@ -1372,6 +1374,9 @@ pages:
         kind-tool: Tool record
         record: '{owner} · {kind}'
         select-text: Select only the words to delete. Keep the rest of this passage.
+        select-sentence: Select the words or the whole sentence to delete.
+        select-whole: Select the whole sentence
+        clear-selection: Clear selection
         selection: 'Selected text “{text}”'
         irreversible: Check the passages above. You cannot undo this deletion.
         permanent: Delete permanently

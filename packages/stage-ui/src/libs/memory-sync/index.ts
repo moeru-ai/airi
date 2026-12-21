@@ -2,22 +2,14 @@ import type { MemoryEntry } from '../../types/memory'
 import type { DocumentFields, LocalDocumentChanges, SyncState } from '../document-sync'
 
 import { isEqual } from 'es-toolkit'
-import { boolean, number, object, optional, safeParse, string } from 'valibot'
+import { safeParse } from 'valibot'
+
+import { GENERAL_MEMORY_DOCUMENT_ID, MAX_MERGED_IDS, memoryValueSchema } from './protocol'
 
 export type { MemoryErasureClient, SynchronizeMemoryOptions } from './erasures'
 export { createMemoryErasureClient, createMemorySyncClient, scrubMemoryMirror, synchronizeMemoryDocuments, withoutErasedFields, withoutErasedState } from './erasures'
 
-/** The document of the memories that belong to no card. Card ids are nanoids, which never contain `~`. */
-export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
-
-/** The synchronized part of one memory. The document id holds the card, and the field key holds the id. */
-const memoryValueSchema = object({
-  description: string(),
-  body: string(),
-  date: optional(string()),
-  disabled: optional(boolean()),
-  updatedAt: number(),
-})
+export { GENERAL_MEMORY_DOCUMENT_ID }
 
 /** The document that holds the memories of a card, or the general memories. */
 export function memoryDocumentId(persona: string | undefined) {
@@ -39,6 +31,7 @@ export function splitMemories(entries: readonly MemoryEntry[]): Record<string, D
       body: entry.body,
       ...(entry.date ? { date: entry.date } : {}),
       ...(entry.disabled ? { disabled: true } : {}),
+      ...(entry.mergedIds?.length ? { mergedIds: entry.mergedIds } : {}),
       updatedAt: entry.updatedAt,
     }
   }
@@ -78,7 +71,7 @@ export function joinMemories(documentId: string, fields: DocumentFields): { entr
   let invalid = false
   for (const [key, value] of Object.entries(fields)) {
     const parsed = safeParse(memoryValueSchema, value)
-    if (!key.startsWith('/') || !parsed.success) {
+    if (!key.startsWith('/') || !parsed.success || parsed.output.mergedIds?.includes(key.slice(1))) {
       invalid = true
       continue
     }
@@ -93,15 +86,14 @@ export interface MemoryDocumentChange {
   documentId: string
   /** The memories of the document after the change. A memory of the document that is not here is removed. */
   entries: MemoryEntry[]
-  /** Active memories from a lost conflict. They are added under new ids. */
-  added: Array<Omit<MemoryEntry, 'id'>>
+  /** The losing versions stay in local history. A merged member belongs to its surviving entry. */
+  conflicts?: MemoryEntry[]
 }
 
 /**
  * Turns the changes of a run into the memories of each touched document.
  *
- * A conflict copy holds the local document that lost. Only its memories that differ from the result come back, as new
- * memories. A pause on either side keeps the original id disabled across a concurrent edit.
+ * A conflict keeps its ID across moves. A pause on either side keeps the memory disabled.
  *
  * @returns The changes, and the documents whose content is invalid. The caller rejects those documents.
  */
@@ -115,31 +107,48 @@ export function memoryChangesOf(changes: LocalDocumentChanges): { documents: Mem
       invalid.push(documentId)
       continue
     }
-    documents.set(documentId, { documentId, entries: joined.entries, added: [] })
+    documents.set(documentId, { documentId, entries: joined.entries })
   }
 
   for (const documentId of changes.removals)
-    documents.set(documentId, { documentId, entries: [], added: [] })
+    documents.set(documentId, { documentId, entries: [] })
 
+  const winners = new Map<string, { change: MemoryDocumentChange, entry: MemoryEntry }>()
+  for (const change of documents.values()) {
+    for (const entry of change.entries) {
+      winners.set(entry.id, { change, entry })
+      for (const member of entry.mergedIds ?? [])
+        winners.set(member, { change, entry })
+    }
+  }
   for (const copy of changes.conflictCopies) {
-    const result = changes.upserts[copy.documentId] ?? {}
-    const lost = Object.fromEntries(Object.entries(copy.fields).filter(([key, value]) => !isEqual(result[key], value)))
-    const { entries } = joinMemories(copy.documentId, lost)
-    if (entries.length === 0)
-      continue
     const change = documents.get(copy.documentId)
-    // A conflict copy of a document that the run could not read stays out. The rejected document keeps its content.
     if (!change)
       continue
-    const merged = new Map(change.entries.map(entry => [entry.id, entry]))
-    for (const { id, ...entry } of entries) {
-      const current = merged.get(id)
-      // Keep the merged text. The next round publishes a local pause over the remote edit.
-      if (current && (entry.disabled || current.disabled)) {
-        current.disabled = true
+    const result = changes.upserts[copy.documentId]
+    const lost = Object.fromEntries(Object.entries(copy.fields).filter(([key, value]) => !isEqual(result?.[key], value)))
+    for (const entry of joinMemories(copy.documentId, lost).entries) {
+      const winner = winners.get(entry.id)
+      if (!winner) {
+        // Only an ordinary removal can reach this branch. The planner excludes permanent erasures.
+        change.entries.push(entry)
         continue
       }
-      change.added.push(entry)
+      if (entry.disabled)
+        winner.entry.disabled = true
+      if (entry.mergedIds) {
+        const ids = new Set([...(winner.entry.mergedIds ?? []), ...entry.mergedIds])
+        ids.delete(winner.entry.id)
+        if (ids.size > MAX_MERGED_IDS) {
+          invalid.push(winner.change.documentId)
+          documents.delete(winner.change.documentId)
+          continue
+        }
+        if (ids.size)
+          winner.entry.mergedIds = [...ids]
+      }
+      winner.change.conflicts ??= []
+      winner.change.conflicts.push(entry)
     }
   }
 

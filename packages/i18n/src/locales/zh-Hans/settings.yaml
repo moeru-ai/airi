@@ -1288,6 +1288,8 @@ pages:
         restore: 恢复
         review: 确认永久删除的范围
         targets: 本次将删除的内容
+        related-memories: 可能相关的记忆
+        review-related: 只勾选记录同一件事的记忆。删除时会一并清除历史版本，请在下方核对关联对话。
         candidates: 可能相关的内容
         unselected: 勾选要一起删除的片段。未勾选的副本仍会保留。
         no-matches: 当前范围内未找到其他相关内容。
@@ -1298,6 +1300,9 @@ pages:
         kind-tool: 工具记录
         record: '{owner} · {kind}'
         select-text: 请只选中要删除的文字，保留这段话中的其他内容。
+        select-sentence: 请选择要删除的文字，也可以选中整句。
+        select-whole: 选中整句
+        clear-selection: 取消选择
         selection: '已选中“{text}”'
         irreversible: 请核对以上内容。删除后无法恢复。
         permanent: 永久删除

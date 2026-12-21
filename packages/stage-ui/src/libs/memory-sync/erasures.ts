@@ -6,10 +6,11 @@ import * as v from 'valibot'
 import { CHARACTER_MEMORIES_FEED } from '../account-sync/document-feed'
 import { createDocumentSyncClient, synchronize } from '../document-sync'
 import { createDocumentRequest } from '../document-sync/client'
-import { MEMORY_PROTOCOL_HEADERS } from './protocol'
+import { MEMORY_PROTOCOL_HEADERS, memoryIdSchema } from './protocol'
+import { reconcileMemories } from './reconcile'
 
 const erasedIdsSchema = v.object({
-  records: v.array(v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/))),
+  records: v.array(memoryIdSchema),
 })
 
 /** The account keeps erased ids across moves between characters and general memory. */
@@ -42,15 +43,18 @@ export function createMemoryErasureClient(options: CreateDocumentSyncClientOptio
   }
 }
 
-/** Keeps the document revision so unrelated fields can still reconcile against their original base. */
-export function withoutErasedFields(document: RemoteDocument, erased: ReadonlySet<string>): RemoteDocument {
-  if (!document.fields.some(field => erased.has(field.key.slice(1))))
-    return document
-  return { ...document, fields: document.fields.filter(field => !erased.has(field.key.slice(1))) }
+function isErased(key: string, value: unknown, erased: ReadonlySet<string>) {
+  if (erased.has(key.slice(1)))
+    return true
+  return typeof value === 'object' && value !== null && 'mergedIds' in value && Array.isArray(value.mergedIds)
+    && value.mergedIds.some(id => erased.has(id))
 }
 
-function retainedFields<T>(fields: Record<string, T>, erased: ReadonlySet<string>) {
-  return Object.fromEntries(Object.entries(fields).filter(([key]) => !erased.has(key.slice(1))))
+/** Keeps the document revision so unrelated fields can still reconcile against their original base. */
+export function withoutErasedFields(document: RemoteDocument, erased: ReadonlySet<string>): RemoteDocument {
+  if (!erased.size)
+    return document
+  return { ...document, fields: document.fields.filter(field => !isErased(field.key, field.value, erased)) }
 }
 
 /** Removes the last agreed values of erased memories from the local comparison state. */
@@ -58,8 +62,10 @@ export function withoutErasedState(state: SyncState, erased: ReadonlySet<string>
   if (!erased.size)
     return state
   const documents: SyncState['documents'] = {}
-  for (const [id, document] of Object.entries(state.documents))
-    documents[id] = { ...document, fields: retainedFields(document.fields, erased) }
+  for (const [id, document] of Object.entries(state.documents)) {
+    const fields = Object.entries(document.fields).filter(([key, field]) => !isErased(key, field.value, erased))
+    documents[id] = { ...document, fields: Object.fromEntries(fields) }
+  }
   return { documents }
 }
 
@@ -69,7 +75,7 @@ function retainedMemories(local: Record<string, DocumentFields>, erased: Readonl
     return local
   const documents: Record<string, DocumentFields> = {}
   for (const [id, fields] of Object.entries(local)) {
-    const retained = retainedFields(fields, erased)
+    const retained = Object.fromEntries(Object.entries(fields).filter(([key, value]) => !isErased(key, value, erased)))
     if (Object.keys(retained).length > 0)
       documents[id] = retained
   }
@@ -93,8 +99,8 @@ export interface SynchronizeMemoryOptions extends SynchronizeOptions {
   mirror: { store: DocumentMirrorStore, ownerId: string }
   /** Permanent local markers double as a durable outbox until the account returns the same ids. */
   erased: ReadonlySet<string>
-  /** Erases the records and refreshes the snapshot that readLocal and applyLocal use. */
-  applyErased: (ids: string[]) => Promise<void>
+  /** Refreshes the local snapshot and returns all known erasures, including IDs from offline merges. */
+  applyErased: (ids: string[]) => Promise<void | ReadonlySet<string>>
   /** Counts only local ids the account has not confirmed. Offline devices track their own progress. */
   reportPending?: (count: number) => void
 }
@@ -107,46 +113,65 @@ export interface SynchronizeMemoryOptions extends SynchronizeOptions {
 export async function synchronizeMemoryDocuments(options: SynchronizeMemoryOptions): Promise<SynchronizeResult> {
   const { client, erasureClient, isCurrent, mirror } = options
   const erased = new Set(options.erased)
+  const confirmed = new Set<string>()
+
+  async function exchangeErasures() {
+    while (isCurrent()) {
+      const known = await erasureClient.erasedIds()
+      if (!isCurrent())
+        return
+      const incoming = known.filter(id => !erased.has(id))
+      for (const id of known)
+        confirmed.add(id)
+      if (incoming.length) {
+        const expanded = await options.applyErased(incoming)
+        for (const id of incoming)
+          erased.add(id)
+        if (expanded) {
+          for (const id of expanded)
+            erased.add(id)
+        }
+      }
+      if (!isCurrent())
+        return
+
+      await scrubMemoryMirror(mirror.store, mirror.ownerId, erased)
+      // An imported ID outside the server namespace can only exist on this device.
+      const pending = [...erased].filter(id => !confirmed.has(id) && v.is(memoryIdSchema, id))
+      if (!pending.length || !isCurrent())
+        return
+
+      options.reportPending?.(pending.length)
+      // The server limits each erasure request to 1,000 unique ids.
+      for (let i = 0; i < pending.length; i += 1000) {
+        if (!isCurrent())
+          return
+        const batch = pending.slice(i, i + 1000)
+        await erasureClient.erase(batch)
+        for (const id of batch)
+          confirmed.add(id)
+        if (isCurrent())
+          options.reportPending?.(pending.length - i - batch.length)
+      }
+      // A server merge can erase more IDs. Read those IDs before the planner uses the snapshot.
+    }
+  }
+
   const result = await synchronize({
     ...options,
     client: {
       ...client,
       async list() {
         const snapshot = await client.list()
+        await exchangeErasures()
         if (!isCurrent())
           return { documents: [] }
-
-        const known = new Set(await erasureClient.erasedIds())
-        if (!isCurrent())
-          return { documents: [] }
-
-        const pending = [...erased].filter(id => !known.has(id))
-        options.reportPending?.(pending.length)
-        const incoming = [...known].filter(id => !erased.has(id))
-        if (incoming.length) {
-          await options.applyErased(incoming)
-          for (const id of incoming)
-            erased.add(id)
-        }
-        if (!isCurrent())
-          return { documents: [] }
-
-        await scrubMemoryMirror(mirror.store, mirror.ownerId, erased)
-        // The server limits each erasure request to 1,000 unique ids.
-        for (let i = 0; i < pending.length; i += 1000) {
-          if (!isCurrent())
-            return { documents: [] }
-          const batch = pending.slice(i, i + 1000)
-          await erasureClient.erase(batch)
-          if (isCurrent())
-            options.reportPending?.(pending.length - i - batch.length)
-        }
-
         return { documents: snapshot.documents.map(document => withoutErasedFields(document, erased)) }
       },
     },
     readLocal: () => retainedMemories(options.readLocal(), erased),
     readDeleted: state => options.readDeleted(withoutErasedState(state, erased)),
+    reconcile: input => reconcileMemories({ ...input, state: withoutErasedState(input.state, erased) }),
     saveState: state => options.saveState(withoutErasedState(state, erased)),
   })
   return { ...result, state: withoutErasedState(result.state, erased) }

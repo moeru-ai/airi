@@ -238,6 +238,12 @@ describe('card synchronization across windows', () => {
     return { leader, follower, onError }
   }
 
+  it('permits a local purge without loading account cards on an unbound profile', async () => {
+    const { leader } = await createWindows()
+    expect(await leader.cards.canPurgeCard('removed')).toBe(true)
+    expect(cardRequestsOf(server.fetchCards)).toEqual([])
+  })
+
   // `completeSignIn` replaces the token first. `userId` still names the previous account until the session request answers.
   it('sends nothing while a new sign-in has no verified user', async () => {
     const { leader, onError } = await createWindows()
@@ -253,6 +259,7 @@ describe('card synchronization across windows', () => {
     // The session answer never arrives, so the runtime rejects this call during teardown.
     void leader.auth.completeSignIn({ accessToken: 'token-b', refreshToken: 'refresh-b', idToken: 'id-b', clientId: 'client', expiresIn: 3600 }).catch(() => {})
     await expect.poll(() => leader.auth.isSessionVerified).toBe(false)
+    expect(await leader.cards.canPurgeCard('removed')).toBe(false)
     const cardId = await leader.cards.addCard({ name: 'Luna', version: '1.0.0', description: 'Calm' }, 'scratch')
     await leader.cards.synchronizeCards()
 
@@ -672,6 +679,31 @@ describe('card synchronization across windows', () => {
       expect(leader.cards.activeCard).toBeUndefined()
       await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
       expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('checks the live account before a purge and protects a card restored on another device', async () => {
+      const { leader, cardId } = await deleteLastCardElsewhere()
+      expect(await leader.cards.canPurgeCard(cardId)).toBe(true)
+      expect(cardRequestsOf(server.fetchCards)).toContainEqual([expect.any(URL), expect.objectContaining({ cache: 'no-store', method: 'GET' })])
+
+      server.seed(cardId, { '/name': 'Iru' })
+      expect(leader.cards.cards.has(cardId)).toBe(false)
+      expect(await leader.cards.canPurgeCard(cardId)).toBe(false)
+    })
+
+    it('retains data when the account is offline, disabled or signed out', async () => {
+      const { leader, cardId } = await deleteLastCardElsewhere()
+      const offline = vi.fn(async () => new Response(null, { status: 503 }))
+      stubServerFetch(offline)
+      expect(await leader.cards.canPurgeCard(cardId)).toBe(false)
+      expect(offline).toHaveBeenCalled()
+
+      stubServerFetch(server.fetchCards)
+      useSyncPreferencesStore(leader.pinia).setEnabled('characters', false)
+      expect(await leader.cards.canPurgeCard(cardId)).toBe(false)
+      leader.auth.$patch({ user: null, session: null })
+      useSyncPreferencesStore(leader.pinia).setEnabled('characters', true)
+      expect(await leader.cards.canPurgeCard(cardId)).toBe(false)
     })
 
     it('keeps the card in the recycle bin of this device', async () => {

@@ -4,8 +4,10 @@ import type { MemoryEntry } from '../../types/memory'
 
 import { measureContextBudget, resolveContextBudgetLimits } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
-import { description, maxLength, minLength, nullable, pipe, safeParse, strictObject, string } from 'valibot'
+import { description, is, maxLength, minLength, nullable, pipe, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
+
+import { memoryIdSchema } from '../memory-sync/protocol'
 
 export const SEARCH_MEMORY_TOOL_NAME = 'builtIn_searchMemory'
 
@@ -38,7 +40,7 @@ interface IndexOptions {
 }
 
 function visibleTo(entry: MemoryEntry, personaId: string) {
-  return !entry.disabled && !entry.erasurePending && (!entry.persona || entry.persona === personaId)
+  return is(memoryIdSchema, entry.id) && !entry.disabled && !entry.erasurePending && (!entry.persona || entry.persona === personaId)
 }
 
 function rank(entries: readonly MemoryEntry[], query: string) {

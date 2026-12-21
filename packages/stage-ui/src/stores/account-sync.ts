@@ -10,7 +10,7 @@ import { settingDocumentIds } from '@proj-airi/server-sdk-shared/v2'
 import { settingsRuntime } from '@proj-airi/stage-shared/storage'
 import { useIntervalFn } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
+import { computed, effectScope, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { accountSyncRepo, documentMirrorRepo, itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
@@ -19,7 +19,7 @@ import { createItemMirrorKind, DISPLAY_MODELS_FEED } from '../libs/account-sync/
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
 import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
-import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
+import { ACCOUNT_SYNC_FLAG, MEMORY_SYNC_FLAG } from '../libs/feature-flags'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { createAccountFilesSyncKind } from './account-files'
@@ -91,7 +91,14 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
    */
   const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && profilesStore.canSyncAccount(auth.userId) ? auth.userId : undefined)
   const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
+  const memoriesEnabled = computed(() => charactersEnabled.value && featureFlags.isEnabled(MEMORY_SYNC_FLAG.key))
   const settingsEnabled = computed(() => syncPreferences.isEnabled('settings'))
+  // A page covers all requested categories. Cancel the whole page before a switch can turn on again.
+  const feedRequest = shallowRef(new AbortController())
+  watch([ownerId, memoriesEnabled], () => {
+    feedRequest.value.abort()
+    feedRequest.value = new AbortController()
+  }, { flush: 'sync' })
   /** The engine runs while any switch is on. Each kind follows its own switch. */
   const anyEnabled = computed(() => charactersEnabled.value || settingsEnabled.value)
   /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
@@ -114,9 +121,11 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
   function contextOf(userId: string) {
     const sessionVersion = auth.sessionVersion
     const epoch = leadership
+    const signal = feedRequest.value.signal
     return {
       userId,
-      isCurrent: () => !disposed && leadership === epoch && ownerId.value === userId && auth.sessionVersion === sessionVersion && anyEnabled.value,
+      signal,
+      isCurrent: () => !signal.aborted && !disposed && leadership === epoch && ownerId.value === userId && auth.sessionVersion === sessionVersion && anyEnabled.value,
     }
   }
 
@@ -168,11 +177,12 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           store: documentMirrorRepo,
           onChanged: () => void useAiriCardStore(pinia).synchronizeCards().catch(error => console.warn('[account-sync] The card sync did not start:', errorMessageFrom(error))),
         })),
-        followingCharacters(createDocumentSyncKind({
+        createDocumentSyncKind({
           feed: CHARACTER_MEMORIES_FEED,
+          isEnabled: () => memoriesEnabled.value,
           store: documentMirrorRepo,
           onChanged: () => void useMemoryStore(pinia).synchronizeMemories().catch(error => console.warn('[account-sync] The memory sync did not start:', errorMessageFrom(error))),
-        })),
+        }),
         // Display models keep their own runs and merge rules, as cards do.
         createItemMirrorKind({
           feed: DISPLAY_MODELS_FEED,
@@ -287,6 +297,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
 
   onScopeDispose(() => {
     disposed = true
+    feedRequest.value.abort()
     runner.dispose()
     closeSocket()
   })
@@ -348,7 +359,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       })
       onScopeDispose(stopSettings)
       watchSyncTriggers(requestRun, {
-        sources: [ownerId, charactersEnabled, settingsEnabled, settingGroups],
+        sources: [feedRequest, charactersEnabled, settingsEnabled, settingGroups],
         changes: () => [chatSession.accountSyncPending, settingChanges.value, recipes.recipes],
       })
       // The poll replaces the socket where no socket opens, and covers a lost event where one is open.

@@ -37,6 +37,83 @@ describe('memory store', () => {
     await records.clear()
   })
 
+  it('validates the whole batch under the writer lock before saving either edit', async () => {
+    const memory = createStore()
+    const [first, second] = await memory.addEntries(['Friday', 'Saturday'].map(body => ({ description: 'Meeting', body, persona: 'planner' })))
+    const plans = [first, second].map(id => ({
+      input: { id, body: 'Monday', description: 'Meeting' },
+      expectedVersion: memory.read(id, 'planner')!.updatedAt,
+    }))
+    await memory.write({ id: second, body: 'Tuesday', description: 'Meeting' }, 'planner')
+    expect(await memory.writeBatch(plans, 'planner')).toBeUndefined()
+    expect(memory.read(first, 'planner')?.body).toBe('Friday')
+    plans[1].expectedVersion = memory.read(second, 'planner')!.updatedAt
+    expect(await memory.writeBatch(plans, 'planner')).toHaveLength(2)
+    expect(memory.entries.map(entry => entry.body)).toEqual(['Monday', 'Monday'])
+  })
+
+  it('retains a pause and both versions across a missing and an older backup', async () => {
+    const memory = createStore()
+    const old = (await memory.write({ description: 'Due', body: 'Monday' }, 'planner'))!
+    const source = { sessionId: 's', messageId: 'm', quote: 'Friday' }
+    await memory.write({ ...old, body: 'Friday' }, 'planner', source)
+    await memory.setDisabled(old.id, true)
+    await memory.restoreState({ enabled: true, entries: [] })
+    await memory.restoreState({ enabled: true, entries: [old] })
+    expect(memory.entries).toEqual([])
+    expect(memory.disabledEntries[0]).toMatchObject({ body: 'Friday', source, history: [{ body: 'Monday' }] })
+  })
+
+  it('retains the local source and conflicting revision of a remotely merged member', async () => {
+    const source = { sessionId: 'meeting', messageId: 'message', quote: 'Saturday' }
+    const member = { id: 'second', body: 'Saturday', description: 'Day', updatedAt: 2, source }
+    const first = { id: 'first', body: 'Noon', description: 'Time', updatedAt: 1 }
+    await memoryRepo.add([first, member])
+    const { versions } = await memoryRepo.readForSync()
+    const merged = { ...first, updatedAt: 4, mergedIds: [member.id], body: 'Friday at noon' }
+    const { snapshot } = await memoryRepo.applySynced([{
+      documentId: '~general',
+      entries: [merged],
+      conflicts: [
+        { id: member.id, body: 'Sunday', description: 'Day', updatedAt: 3, disabled: true },
+        { id: member.id, body: 'Monday', description: 'Day', updatedAt: 4 },
+      ],
+    }], versions, 5)
+    expect(snapshot.entries).toHaveLength(1)
+    expect(snapshot.entries[0]).toMatchObject({
+      id: first.id,
+      disabled: true,
+      history: [{ body: first.body }, { body: member.body, source }, { body: 'Sunday' }, { body: 'Monday' }],
+    })
+  })
+
+  it('rejects two surviving entries that claim the same source', async () => {
+    const original = { id: 'first', body: 'Noon', description: 'Time', updatedAt: 1, mergedIds: ['member'] }
+    await memoryRepo.add([original])
+    const { versions } = await memoryRepo.readForSync()
+    const result = await memoryRepo.applySynced([{
+      documentId: '~general',
+      entries: [original, { ...original, id: 'second' }],
+    }], versions, 2)
+    expect(result.rejected).toEqual(['~general'])
+    expect(result.snapshot.entries).toEqual([original])
+  })
+
+  it('keeps all merge identities through a rewrite and blocks restoration under any old ID', async () => {
+    const memory = createStore()
+    const ids = await memory.addEntries(['first', 'second', 'third'].map(body => ({ description: 'Schedule', body })))
+    const backup = await memoryRepo.list()
+    await memory.changeGeneral([{ ids: ids.slice(1), description: 'Schedule', body: 'Friday' }])
+    await memory.changeGeneral([{ ids: ids.slice(0, 2), description: 'Schedule', body: 'Saturday' }])
+    await memory.changeGeneral([{ ids: [ids[0]], description: 'Schedule', body: 'Sunday' }])
+    const combined = memory.entries[0]
+    expect(new Set(combined.mergedIds)).toEqual(new Set(ids.slice(1)))
+    expect(await memory.eraseConfirmed([combined.id], new Map([[combined.id, combined.updatedAt]]))).toBe(true)
+    await memory.restoreState({ enabled: true, entries: backup })
+    expect(memory.allEntries).toEqual([])
+    expect((await memoryRepo.readForSync()).erased).toEqual(new Set(ids))
+  })
+
   it('preserves the approved general fact and its history when the owner pauses it', async () => {
     const memory = createStore()
     const [id] = await memory.addEntries([{ description: 'Schedule', body: 'Saturday' }])
@@ -58,7 +135,7 @@ describe('memory store', () => {
       erasurePending: true as const,
       source: { sessionId: 'meeting', messageId: 'message' },
     }
-    expect(await memoryRepo.erase([entry.id], new Map([[entry.id, entry.updatedAt]]), async () => true, new Map([[entry.id, pending]]))).toBe(true)
+    expect(await memoryRepo.erase([entry.id], new Map([[entry.id, entry.updatedAt]]), undefined, new Map([[entry.id, pending]]))).toBe(true)
     await memory.resetState()
     await memoryRepo.add([entry])
     await memory.restoreState({ enabled: true, entries: [entry] })
@@ -228,8 +305,8 @@ describe('memory store', () => {
     await memory.write({ id: tea.id, description: 'Favorite drink', body: 'Likes oolong tea.' }, 'airi')
 
     const { rejected } = await memoryRepo.applySynced([
-      { documentId: 'airi', entries: [{ ...tea, body: 'Likes green tea.', updatedAt: 1000 }], added: [] },
-      { documentId: 'luna', entries: [{ id: 'walk', description: 'Habit', body: 'Walks at night.', persona: 'luna', updatedAt: 1000 }], added: [] },
+      { documentId: 'airi', entries: [{ ...tea, body: 'Likes green tea.', updatedAt: 1000 }] },
+      { documentId: 'luna', entries: [{ id: 'walk', description: 'Habit', body: 'Walks at night.', persona: 'luna', updatedAt: 1000 }] },
     ], read.versions, 2000)
 
     expect(rejected).toEqual(['airi'])
@@ -242,7 +319,7 @@ describe('memory store', () => {
     const walk = (await memory.write({ description: 'Habit', body: 'Walks at night.' }, 'airi'))!
     const read = await memoryRepo.readForSync()
 
-    await memoryRepo.applySynced([{ documentId: 'airi', entries: [walk], added: [] }], read.versions, 3000)
+    await memoryRepo.applySynced([{ documentId: 'airi', entries: [walk] }], read.versions, 3000)
 
     expect((await memoryRepo.list()).map(entry => entry.id)).toEqual([walk.id])
     expect(await records.getItemRaw(tea.id)).toEqual({ id: tea.id, updatedAt: 3000, deleted: true })
@@ -255,8 +332,8 @@ describe('memory store', () => {
     const { persona: _card, ...generalTea } = tea
 
     const { rejected } = await memoryRepo.applySynced([
-      { documentId: '~general', entries: [{ ...generalTea, updatedAt: 4000 }], added: [] },
-      { documentId: 'airi', entries: [], added: [] },
+      { documentId: '~general', entries: [{ ...generalTea, updatedAt: 4000 }] },
+      { documentId: 'airi', entries: [] },
     ], read.versions, 5000)
 
     expect(rejected).toEqual([])

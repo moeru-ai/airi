@@ -7,6 +7,7 @@ import type { ChatSessionChange, ChatSyncHost } from '../../libs/chat-sync/sync-
 import type { TaskContextOwner } from '../../libs/task-context-storage'
 import type { ChatHistoryItem } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
+import type { MemoryErasureCommit } from '../../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -165,8 +166,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // `pushMessageToCloud post-enqueue` triggers don't double-send.
   let outboxDrainTask: Promise<void> | undefined
   let outboxDrainRequested = false
-  // A send can finish preparing an old outbox row after the owner has removed its text.
-  let outboxRevision = 0
+  // Redaction invalidates snapshots held by attachment uploads, outbox drains and authentication retries.
+  let sendController = new AbortController()
 
   /** Local index scope within this profile's isolated database. Never changes on sign-out. */
   function getStorageScopeId() {
@@ -1647,35 +1648,34 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         if (hasPendingTitle && !titleWasCreated)
           titleSyncSessions.push(result.sessionId)
 
-        // Enqueue every pre-existing local syncable message into the
-        // outbox so turns written before the chat was mapped make it
-        // server-side. The post-reconcile `drainOutbox` will batch-send
-        // them. Idempotent: enqueueOutbox
-        // overwrites by messageId so re-running reconcile doesn't
-        // multiply rows.
-        const localMessages = sessionMessages.value[result.sessionId] ?? (await chatSessionsRepo.getSession(result.sessionId))?.messages ?? []
+        // Queue the read and the writes together so a memory erasure cannot leave old text in a later row.
+        await enqueuePersist(async () => {
+          const localMessages = sessionMessages.value[result.sessionId] ?? (await chatSessionsRepo.getSession(result.sessionId))?.messages ?? []
+          for (const message of localMessages) {
+            if (isStaleEpoch())
+              return
+            const messageId = message.id
+            if (!messageId || !isCloudSyncableMessage(message))
+              continue
+            const text = extractMessageText(message)
+            const imageRefs = imageAttachmentRefsOf(message)
+            if (!text && !imageRefs.length)
+              continue
+            await chatSessionsRepo.enqueueOutbox(currentUserId, {
+              messageId,
+              sessionId: result.sessionId,
+              cloudChatId: result.cloudChatId,
+              role: message.role as CloudSyncableRole,
+              content: text,
+              imageRefs,
+              replyToMessageId: message.replyToMessageId,
+              attempts: 0,
+              queuedAt: Date.now(),
+            })
+          }
+        })
         if (isStaleEpoch())
           return
-        for (const message of localMessages) {
-          const messageId = message.id
-          if (!messageId || !isCloudSyncableMessage(message))
-            continue
-          const text = extractMessageText(message)
-          const imageRefs = imageAttachmentRefsOf(message)
-          if (!text && !imageRefs.length)
-            continue
-          await enqueuePersist(() => chatSessionsRepo.enqueueOutbox(currentUserId, {
-            messageId,
-            sessionId: result.sessionId,
-            cloudChatId: result.cloudChatId,
-            role: message.role as CloudSyncableRole,
-            content: text,
-            imageRefs,
-            replyToMessageId: message.replyToMessageId,
-            attempts: 0,
-            queuedAt: Date.now(),
-          }))
-        }
       }
 
       // adopt: remote-only chats become empty local sessions. Messages get
@@ -2046,9 +2046,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return
     const client = wsClient
     const drainEpoch = reconcileEpoch
-    const revision = outboxRevision
+    const { signal } = sendController
     const isCurrentConnection = () => reconcileEpoch === drainEpoch
-      && revision === outboxRevision
+      && !signal.aborted
       && getCloudSyncAccountId() === accountId
       && wsClient === client
       && client.status() === 'open'
@@ -2106,10 +2106,16 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       }
     }
 
-    if (succeededIds.length > 0)
-      await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(accountId, succeededIds))
-    if (failedUpdates.length > 0)
-      await enqueuePersist(() => chatSessionsRepo.updateOutboxEntries(accountId, failedUpdates))
+    if (succeededIds.length > 0 || failedUpdates.length > 0) {
+      await enqueuePersist(async () => {
+        if (signal.aborted)
+          return
+        if (succeededIds.length > 0)
+          await chatSessionsRepo.dequeueOutbox(accountId, succeededIds)
+        if (failedUpdates.length > 0)
+          await chatSessionsRepo.updateOutboxEntries(accountId, failedUpdates)
+      })
+    }
     await refreshOutboxPendingCount()
   }
 
@@ -2212,6 +2218,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * See `ChatSyncHost` in `libs/chat-sync/sync-kind.ts`.
    */
   const accountSyncHost: ChatSyncHost = {
+    redactionSignal: () => sendController.signal,
     // A profile holds the chats of one account only, so each session of this profile belongs to the synced account.
     sessionMetas: () => Object.values(sessionMetas.value),
 
@@ -2684,11 +2691,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * The leader verifies the preview against memory and storage. A changed or missing message cancels the whole batch.
    * An unloaded session stays unloaded, and other windows receive the new summaries and loaded messages together.
    */
-  async function applyMemoryRedactions(changes: MemoryRedaction[]): Promise<boolean> {
-    if (!changes.length)
+  async function applyMemoryRedactions(changes: MemoryRedaction[], erasures?: MemoryErasureCommit): Promise<boolean> {
+    if (!changes.length && !erasures)
       return true
     const accountId = getBoundAccountId()
     const batch = cloneDeep(changes)
+    const commit = cloneDeep(erasures)
     return enqueuePersist(async () => {
       const current = () => accountId === getBoundAccountId() && batch.every(({ sessionId, before, task, persona }) => {
         const meta = sessionMetas.value[sessionId]
@@ -2701,13 +2709,16 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       })
       if (!current())
         return false
-      outboxRevision++
+      if (batch.length) {
+        sendController.abort()
+        sendController = new AbortController()
+      }
       const records = await chatSessionsRepo.redactMessages(getStorageScopeId(), accountId, batch, ({ meta, messages }) => ({
         ...meta,
         summary: summarizeSessionMessages(messages),
         updatedAt: Date.now(),
         ...(marksForAccountSync(meta) ? { syncDirty: (meta.syncDirty ?? 0) + 1 } : {}),
-      }), current)
+      }), current, commit)
       if (!records)
         return false
 
@@ -2725,7 +2736,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           replaceSessionMessages(sessionId, messages, { persist: false })
         bumpSessionGeneration(sessionId)
       }
-      await refreshOutboxPendingCount()
+      if (records.length && accountId) {
+        await refreshOutboxPendingCount().catch(error => console.warn('[chat-sync] Failed to count pending messages', errorMessageFrom(error)))
+        if (!accountSyncEnabled.value && getCloudSyncAccountId() === accountId && wsClient?.status() === 'open')
+          void drainOutbox().catch(error => console.warn('[chat-sync] Failed to send edited messages', errorMessageFrom(error)))
+      }
       return true
     })
   }

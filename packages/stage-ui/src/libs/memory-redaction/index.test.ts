@@ -5,7 +5,7 @@ import type { MemoryChatSession } from './index'
 
 import { describe, expect, it } from 'vitest'
 
-import { isMemoryCandidate, maskMemoryMessages, planMemoryRedactions } from './index'
+import { isMemoryCandidate, maskMemoryMessages, memorySourceQuote, pendingErasure, planMemoryRedactions } from './index'
 
 const current: MemoryEntry = {
   id: 'budget',
@@ -13,7 +13,7 @@ const current: MemoryEntry = {
   updatedAt: 20,
   body: '预算六千元',
   description: '图纸预算',
-  source: { sessionId: 'one', messageId: 'change', quote: '改为六千元' },
+  source: { sessionId: 'one', messageId: 'change', quote: '预算六千元' },
   history: [{
     updatedAt: 10,
     body: '预算五千元',
@@ -27,10 +27,283 @@ function session(messages: ChatHistoryItem[], sessionId = 'one'): MemoryChatSess
 }
 
 const source: ChatHistoryItem = { id: 'initial', role: 'user', content: '图纸周六交，预算五千元。' }
-const correction: ChatHistoryItem = { id: 'change', role: 'user', content: '改为六千元' }
+const correction: ChatHistoryItem = { id: 'change', role: 'user', content: '预算六千元' }
 const note: ChatHistoryItem = { id: 'note', role: 'assistant', content: '图纸费用上限 5,000 元', slices: [], tool_results: [] }
 
 describe('memory redaction', () => {
+  it('accepts only a unique literal body as a new source quote', () => {
+    expect(memorySourceQuote('图纸周六交 预算五千元', '预算五千元')).toBe('预算五千元')
+    expect(memorySourceQuote('预算五千元、交期周六', '预算五千元、交期周六')).toBeUndefined()
+    expect(memorySourceQuote('图纸周六交 预算五千元', '图纸周六交 预算五千元')).toBeUndefined()
+    expect(memorySourceQuote('改为六千元', '预算六千元')).toBeUndefined()
+    expect(memorySourceQuote('图纸周六交', '六')).toBeUndefined()
+    expect(memorySourceQuote('预算五千元或预算五千元', '预算五千元')).toBeUndefined()
+    expect(memorySourceQuote('budget 50000', 'budget 5000')).toBeUndefined()
+  })
+
+  it.each([
+    ['预算五千元、交期周六', '预算是五千元', undefined],
+    ['图纸周六交 预算五千元', '预算是五千元', '图纸周六交 预算五千元'],
+    ['周六交图纸预算五千元', '预算是五千元', undefined],
+    ['预算五千元', '预算五千元', '预算四千元'],
+    ['改为六千元', '预算六千元', '改为六千元'],
+    ['六', '六', '六'],
+    ['预算五千元或预算五千元', '预算五千元', '预算五千元'],
+  ])('requires confirmation for uncertain text %s', (content, body, quote) => {
+    const entry = { ...current, body, source: { sessionId: 'one', messageId: 'initial', quote }, history: [] }
+    const plan = planMemoryRedactions(entry, [session([{ ...source, content }])], false)
+    expect(plan.targets[0].manual).toBe(true)
+    expect(plan.applyExact()).toEqual([])
+    expect(() => plan.apply([])).toThrow(RangeError)
+  })
+
+  it('keeps independent card text separate from the source and checks media copies', () => {
+    const cards = [{ id: 'part', kind: 'summary', text: '周六交图纸' }]
+    const input = session([{ ...source, cards, audioTranscripts: ['预算五千元', '周六交'], imageDescriptions: [{ imageIndex: 0, description: '预算五千元' }] }])
+    const plan = planMemoryRedactions(current, [input], false)
+    const [edited] = plan.applyExact()[0].after
+    expect(edited.cards).toEqual(cards)
+    expect(JSON.stringify(edited)).not.toContain('五千')
+    const [masked] = maskMemoryMessages(input.messages, input, [current])
+    expect(masked.cards).toEqual(cards)
+    expect(masked.audioTranscripts).toEqual(['[…]', '周六交'])
+    expect(masked.imageDescriptions?.[0].description).toBe('[…]')
+  })
+
+  it('replaces masked native media with redacted text and reindexes only the projected caches', () => {
+    const audio = { type: 'input_audio', input_audio: { data: 'private-audio', format: 'wav' } } as const
+    const image = { type: 'image_url', image_url: { url: 'https://example.com/private.png' } } as const
+    const otherAudio = { type: 'input_audio', input_audio: { data: 'public-audio', format: 'wav' } } as const
+    const otherImage = { type: 'image_url', image_url: { url: 'https://example.com/public.png' } } as const
+    const input = session([{
+      ...source,
+      content: [{ type: 'text', text: '预算五千元' }, image, audio, otherAudio, otherImage],
+      audioTranscripts: ['周六交，预算五千元', '明天见'],
+      imageDescriptions: [{ imageIndex: 1, description: '周六交' }, { imageIndex: 0, description: '预算五千元' }],
+    }])
+    const [edited] = planMemoryRedactions(current, [input], false).applyExact()
+    for (const [projected] of [maskMemoryMessages(input.messages, input, [current]), maskMemoryMessages(edited.after, input, [])]) {
+      expect(projected.content).toEqual([
+        { type: 'text', text: '[…]' },
+        { type: 'text', text: '[…]' },
+        { type: 'text', text: '周六交，[…]' },
+        otherAudio,
+        otherImage,
+      ])
+      expect(projected.audioTranscripts).toEqual(['明天见'])
+      expect(projected.imageDescriptions).toEqual([{ imageIndex: 0, description: '周六交' }])
+    }
+    expect(JSON.stringify(input.messages)).toContain('private-audio')
+    expect(JSON.stringify(edited.after)).toContain('private.png')
+  })
+
+  it('keeps media out of pending source turns even without a transcript or cached description', () => {
+    const entry: MemoryEntry = { ...current, description: '', body: '', history: [], source: { sessionId: 'one', messageId: 'initial' }, erasurePending: true }
+    const input = session([{
+      ...source,
+      content: [
+        { type: 'image_url', image_url: { url: 'https://example.com/private.png' } },
+        { type: 'input_audio', input_audio: { data: 'private-audio', format: 'wav' } },
+        { type: 'input_audio', input_audio: { data: 'pending-audio', format: 'wav' } },
+      ],
+      audioTranscripts: ['预算五千元'],
+    }, { role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/public.png' } }] }])
+    const projected = maskMemoryMessages(input.messages, input, [entry])
+    expect(JSON.stringify(projected[0])).not.toMatch(/private|pending-audio|五千/u)
+    expect(projected[1]).toBe(input.messages[1])
+    const paused = maskMemoryMessages(input.messages, input, [{ ...current, disabled: true }])
+    expect(JSON.stringify(paused[0])).not.toMatch(/private|pending-audio|五千/u)
+    expect(paused[1]).toBe(input.messages[1])
+    const uncached = { ...input.messages[0], audioTranscripts: undefined }
+    expect(JSON.stringify(maskMemoryMessages([uncached], input, [current]))).not.toContain('private')
+  })
+
+  it('keeps gaps when an earlier recording has no transcript yet', () => {
+    const audioTranscripts = ['预算五千元']
+    audioTranscripts[2] = '明天见'
+    const input = session([{
+      role: 'user',
+      content: [
+        { type: 'input_audio', input_audio: { data: 'private-audio', format: 'wav' } },
+        { type: 'input_audio', input_audio: { data: 'pending-audio', format: 'wav' } },
+        { type: 'input_audio', input_audio: { data: 'public-audio', format: 'wav' } },
+      ],
+      audioTranscripts,
+    }])
+    const [projected] = maskMemoryMessages(input.messages, input, [current])
+    expect(projected.audioTranscripts?.[0]).toBeUndefined()
+    expect(projected.audioTranscripts?.[1]).toBe('明天见')
+  })
+
+  it('checks the remaining paraphrase after masking the title of a note', () => {
+    const input = session([{ ...note, content: '图纸预算：图纸费用上限 5,000 元' }])
+    expect(maskMemoryMessages(input.messages, input, [current])[0].content).toBe('[…]')
+  })
+
+  it('preserves unselected new entries in every replay of a batch write', () => {
+    const other = { id: null, description: '展览经费', body: '展览预算五千元' }
+    const args = JSON.stringify({ entries: [{ id: null, description: '图纸预算', body: '预算五千元' }, other] })
+    const name = 'builtIn_writeMemory'
+    const tool = { id: 'write', type: 'function', function: { name, arguments: args } } as const
+    const message: ChatHistoryItem = {
+      ...note,
+      content: 'OK',
+      tool_calls: [tool],
+      providerTranscript: [{ role: 'assistant', tool_calls: [tool] }],
+      slices: [{ type: 'tool-call', toolCall: { toolCallId: 'write', toolCallType: 'function', toolName: name, args } }],
+      generationTranscript: {
+        id: 'turn',
+        type: 'assistant',
+        status: 'completed',
+        rounds: [{
+          id: 'round',
+          content: [{ type: 'tool', invocationId: 'invoke' }],
+          projectionIssues: [],
+          modelDecisions: [{ id: 'invoke', callId: 'write', name, arguments: args }],
+          toolInvocations: [{ id: 'invoke', callId: 'write', name, arguments: args, execution: { status: 'pending' } }],
+        }],
+      },
+    }
+    const plan = planMemoryRedactions(current, [session([message])], false)
+    const expected = JSON.stringify({ entries: [{ id: null, description: '[…]', body: '[…]' }, other] })
+    for (const change of [plan.applyExact()[0], plan.apply([])[0]]) {
+      const [reply] = change.after
+      if (reply.role !== 'assistant')
+        throw new Error('Unexpected message role.')
+      expect(reply.tool_calls?.[0].function.arguments).toBe(expected)
+      expect(reply.providerTranscript?.[0]).toMatchObject({ tool_calls: [{ function: { arguments: expected } }] })
+      expect(reply.slices[0]).toMatchObject({ toolCall: { args: expected } })
+      expect(reply.generationTranscript?.rounds[0].modelDecisions?.[0].arguments).toBe(expected)
+      expect(reply.generationTranscript?.rounds[0].toolInvocations[0].arguments).toBe(expected)
+    }
+  })
+
+  it('projects queries, questions and approval rows without changing tool IDs or other rows', () => {
+    const query = JSON.stringify({ query: current.body, afterId: 'cursor' })
+    const questions = [{ header: current.body, question: `确认${current.body}？`, options: [{ label: current.body }, { label: '周六交' }] }]
+    const receipt = JSON.stringify({ request: { kind: 'memory-change', units: [{ rows: [
+      { text: current.description, body: current.body, before: ['预算五千元', '周六交'] },
+      { text: '周六交' },
+    ] }] } })
+    const message: ChatHistoryItem = {
+      ...note,
+      content: 'OK',
+      tool_calls: [{ id: 'search', type: 'function', function: { name: 'builtIn_searchMemory', arguments: query } }],
+      slices: [
+        { type: 'choices', questions },
+        { type: 'tool-call', toolCall: { toolCallId: 'ask', toolCallType: 'function', toolName: 'builtIn_askQuestions', args: JSON.stringify({ questions }) } },
+      ],
+      tool_results: [{ id: 'change', result: receipt }],
+      providerTranscript: [{ role: 'tool', tool_call_id: 'change', content: receipt }],
+    }
+    const input = session([message])
+    const plan = planMemoryRedactions(current, [input], false)
+    for (const output of [plan.applyExact()[0].after, maskMemoryMessages(input.messages, input, [current])]) {
+      expect(JSON.stringify(output)).not.toMatch(/五千|六千|图纸预算/u)
+      const [edited] = output
+      if (edited.role !== 'assistant')
+        throw new Error('Unexpected message role.')
+      expect(edited.tool_calls?.[0].id).toBe('search')
+      expect(JSON.parse(edited.tool_calls![0].function.arguments)).toEqual({ query: '[…]', afterId: 'cursor' })
+      expect(edited.providerTranscript?.[0]).toMatchObject({ tool_call_id: 'change', content: edited.tool_results[0].result })
+      expect(JSON.parse(String(edited.tool_results[0].result)).request.units[0].rows).toEqual([
+        { text: '[…]', body: '[…]', before: ['[…]', '周六交'] },
+        { text: '周六交' },
+      ])
+    }
+    expect(JSON.stringify(input.messages)).toContain('预算五千元')
+  })
+
+  it('finds the preceding correction and merged receipts in both formats', () => {
+    const entry = { ...current, requestSource: { sessionId: 'one', messageId: 'request', quote: current.body }, mergedIds: ['old'] }
+    const input = session([
+      { role: 'user', id: 'request', content: '请改成预算六千元' },
+      { role: 'tool', tool_call_id: 'read', content: 'old (yours): old details' },
+      { role: 'tool', tool_call_id: 'search', content: JSON.stringify({ entries: [{ id: 'old', description: 'old details' }, { id: 'other', description: 'keep' }] }) },
+    ])
+    const plan = planMemoryRedactions(entry, [input], false)
+    for (const output of [plan.applyExact()[0].after, maskMemoryMessages(input.messages, input, [entry])]) {
+      expect(output[0].content).toBe('请改成[…]')
+      expect(output[1].content).toBe('old (yours): […]')
+      expect(JSON.parse(String(output[2].content)).entries).toEqual([{ id: 'old', description: '[…]' }, { id: 'other', description: 'keep' }])
+    }
+  })
+
+  it('applies multiple selections against the original offsets of one message', () => {
+    const other = { ...current, id: 'date', body: '周六交', history: [], source: { sessionId: 'one', messageId: 'initial', quote: '周六交' } }
+    const plan = planMemoryRedactions(current, [session([source])], false, [other])
+    expect(plan.apply([])[0].after[0].content).toBe('图纸[…]，[…]。')
+  })
+
+  it('deduplicates identical fragments and rejects conflicting owner selections', () => {
+    const same = { ...current, id: 'also-budget' }
+    const duplicate = planMemoryRedactions(current, [session([source])], false, [same])
+    expect(duplicate.targets).toHaveLength(1)
+    expect(duplicate.applyExact()[0].after[0].content).toBe('图纸周六交，[…]。')
+
+    const other = { ...current, id: 'date', body: '交期是周六', source: { sessionId: 'one', messageId: 'initial' }, history: [] }
+    const plan = planMemoryRedactions(current, [session([source])], false, [other])
+    const manual = plan.targets.find(item => item.manual)!
+    expect(() => plan.apply([], { [manual.key]: { start: 2, end: 9 } })).toThrow(RangeError)
+    expect(plan.apply([], { [manual.key]: { start: 2, end: 5 } })[0].after[0].content).toBe('图纸[…]，[…]。')
+  })
+
+  it('preserves the neighboring text part and leaves repeated parts for the owner', () => {
+    const budget = { type: 'text', text: '预算五千元' } as const
+    const due = { type: 'text', text: '周六交图纸' } as const
+    const input = session([{ ...source, content: [due, budget] }])
+    const plan = planMemoryRedactions(current, [input], false)
+    const expected = [due, { ...budget, text: '[…]' }]
+    expect(plan.applyExact()[0].after[0].content).toEqual(expected)
+    expect(maskMemoryMessages(input.messages, input, [current])[0].content).toEqual(expected)
+    const repeated = planMemoryRedactions(current, [session([{ ...source, content: [budget, budget] }])], false)
+    expect(repeated.applyExact()).toEqual([])
+    const pending = pendingErasure(current, repeated)!
+    expect(pending).toMatchObject({ body: '', description: '', disabled: true, erasurePending: true, history: [], source: { sessionId: 'one', messageId: 'initial' } })
+    expect(pending.source?.quote).toBeUndefined()
+    const unresolved = session([{ ...source, content: [budget, budget] }])
+    expect(JSON.stringify(maskMemoryMessages(unresolved.messages, unresolved, [pending]))).not.toContain(budget.text)
+    expect(planMemoryRedactions(pending, [unresolved], false).candidates).toHaveLength(2)
+    const [first] = repeated.candidates
+    expect(repeated.apply([first.key], { [first.key]: { start: 0, end: first.text.length } })[0].after[0].content)
+      .toEqual([{ ...budget, text: '[…]' }, budget])
+  })
+
+  it('masks short queries but requires a selection for deletion and leaves the cursor intact', () => {
+    const args = JSON.stringify({ query: '五千', afterId: 'cursor', call_summary: '查看预算五千元' })
+    const input = session([{ ...note, content: 'OK', tool_calls: [{ id: 'lookup', type: 'function', function: { name: 'builtIn_searchMemory', arguments: args } }] }])
+    const plan = planMemoryRedactions(current, [input], false)
+    const [query] = plan.candidates
+    expect(query.manual).toBe(true)
+    expect(JSON.stringify(plan.applyExact()[0].after)).toContain('五千')
+    const selected = plan.apply([query.key], { [query.key]: { start: 0, end: query.text.length } })[0].after
+    for (const [edited] of [selected, maskMemoryMessages(input.messages, input, [current])]) {
+      if (edited.role !== 'assistant')
+        throw new Error('Unexpected message role.')
+      expect(JSON.parse(edited.tool_calls![0].function.arguments)).toEqual({ query: '[…]', afterId: 'cursor', call_summary: '查看[…]' })
+    }
+  })
+
+  it('reviews text in custom structured results without editing protocol fields or unrelated values', () => {
+    const content = JSON.stringify({ structuredContent: {
+      callId: current.body,
+      report: { detail: '预算六千元，周六交', amount: 6000 },
+      status: 'done',
+    } })
+    const input = session([{ role: 'tool', tool_call_id: 'report', content }])
+    const plan = planMemoryRedactions(current, [input], false)
+    expect(plan.applyExact()).toEqual([])
+    expect(plan.candidates).toHaveLength(1)
+    const selected = plan.apply([plan.candidates[0].key])[0].after
+    for (const [edited] of [selected, maskMemoryMessages(input.messages, input, [current])]) {
+      expect(JSON.parse(String(edited.content)).structuredContent).toEqual({
+        callId: current.body,
+        report: { detail: '[…]，周六交', amount: 6000 },
+        status: 'done',
+      })
+    }
+  })
+
   it('removes the approved fact from all source versions while preserving the date and independent copies', () => {
     const input = session([source, correction, note])
     const plan = planMemoryRedactions(current, [input], false)
@@ -89,6 +362,25 @@ describe('memory redaction', () => {
     expect(planMemoryRedactions(general, [input], true).candidates).toHaveLength(1)
   })
 
+  it('requires the complete description and body of a general memory on another card', () => {
+    const general = { ...current, persona: undefined, history: [], source: undefined }
+    const rows = [
+      { text: general.description, body: general.body },
+      { text: general.description, body: '另一项预算' },
+      { text: '另一项预算', body: general.body },
+    ]
+    const content = JSON.stringify({ request: { kind: 'memory-share', units: [{ rows }] } })
+    const input = { ...session([{ role: 'tool', tool_call_id: 'share', content }]), persona: 'another' }
+    const plan = planMemoryRedactions(general, [input], false)
+    expect(plan.targets).toHaveLength(2)
+    expect(plan.candidates).toEqual([])
+    expect(JSON.parse(String(plan.applyExact()[0].after[0].content)).request.units[0].rows).toEqual([
+      { text: '[…]', body: '[…]' },
+      rows[1],
+      rows[2],
+    ])
+  })
+
   it('ignores common words and an amount shared by unrelated subjects', () => {
     const fact = { ...current, description: 'The drawing estimate', body: 'Your budget for the drawings was 5000.', history: [] }
     expect(isMemoryCandidate('The estimate includes materials.', fact)).toBe(true)
@@ -102,7 +394,11 @@ describe('memory redaction', () => {
   it('keeps a single paraphrase removable and asks for the fragment when the bound turn mixes facts', () => {
     const fact = { ...current, source: { sessionId: 'one', messageId: 'change' } }
     const single = session([{ ...correction, content: '费用调整为六千' }])
-    expect(planMemoryRedactions(fact, [single], false).apply([])[0].after[0].content).toBe('[…]')
+    const paraphrase = planMemoryRedactions(fact, [single], false)
+    const [item] = paraphrase.targets
+    expect(paraphrase.applyExact()).toEqual([])
+    expect(item.allowWhole).toBe(true)
+    expect(paraphrase.apply([], { [item.key]: { start: 0, end: item.text.length } })[0].after[0].content).toBe('[…]')
     const mixed = session([{ ...correction, content: '周六交，费用调整为六千' }])
     const plan = planMemoryRedactions(fact, [mixed], false)
     expect(plan.targets[0].manual).toBe(true)

@@ -27,6 +27,8 @@ export type ChatSessionChange = (current: ChatSessionRecord | undefined) => Chat
  * The sync never keeps a session. It reads the current one before each step, so a failed run loses nothing.
  */
 export interface ChatSyncHost {
+  /** Aborts prepared requests when a memory erasure invalidates their chat text. */
+  redactionSignal: () => AbortSignal
   /** The metadata of each session of the account on this device. */
   sessionMetas: (userId: string) => ChatSessionMeta[]
   /** The stored session with its messages. */
@@ -124,12 +126,13 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     }
   }
 
-  async function writeBatch(chats: ChatBatchInput[], context: SyncRunContext): Promise<BatchWriteChatsResponse> {
+  async function writeBatch(chats: ChatBatchInput[], context: SyncRunContext, redaction?: AbortSignal): Promise<BatchWriteChatsResponse> {
+    const timeout = AbortSignal.timeout(options.requestTimeoutMs ?? 60_000)
     const response = await fetchOf(context)(new URL('/api/v1/chats/batch', options.serverUrl), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chats }),
-      signal: AbortSignal.timeout(options.requestTimeoutMs ?? 60_000),
+      signal: redaction ? AbortSignal.any([timeout, redaction]) : timeout,
     })
     return parse(BatchWriteChatsResponseSchema, await readAccountResponse(response))
   }
@@ -224,42 +227,56 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         messages.push({ id: messageId, deleted: true })
     }
 
-    return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState, sentDeletions: [...deletedIds], lostMessages, ...(heldReason ? { heldReason } : {}) }
+    return { sessionId: meta.sessionId, revision: record.meta.syncDirty, chat: { ...fields, messages }, nextState, sentDeletions: [...deletedIds], lostMessages, ...(heldReason ? { heldReason } : {}) }
   }
 
   /** Sends prepared sessions. A refused request with several chats is sent again chat by chat, to find the refused one. */
-  async function sendPrepared(prepared: PreparedSession[], context: SyncRunContext, refused: SyncRefusedItem[]) {
+  async function sendPrepared(prepared: PreparedSession[], context: SyncRunContext, refused: SyncRefusedItem[], redaction: AbortSignal) {
     const { requests, skippedMessageIds } = splitBatchRequests(prepared.map(item => item.chat))
-
+    const revisions = new Map(prepared.map(item => [item.sessionId, item.revision]))
+    const stale = new Set<string>()
     const refusedChatIds = new Map<string, SyncRefusalReason>()
-    for (const request of requests) {
+
+    // Uploads, earlier parts of a split session and failed batches all give the user time to edit the text.
+    async function send(chats: ChatBatchInput[]): Promise<void> {
+      if (redaction.aborted || !context.isCurrent() || !options.isEnabled())
+        return
+      const metas = new Map(host.sessionMetas(context.userId).map(meta => [meta.sessionId, meta]))
+      const request = chats.filter(({ id }) => {
+        const meta = metas.get(id)
+        if (!meta || host.staysLocal(meta) || meta.syncDirty !== revisions.get(id))
+          stale.add(id)
+        return !stale.has(id)
+      })
+      if (!request.length)
+        return
       try {
-        await writeBatch(request, context)
+        await writeBatch(request, context, redaction)
       }
       catch (error) {
+        if (redaction.aborted)
+          return
         const reason = error instanceof AccountSyncRequestError ? refusalReasonOf(error.status) : undefined
         if (!reason)
           throw error
         if (request.length === 1) {
           refusedChatIds.set(request[0].id, reason)
-          continue
+          return
         }
-        for (const chat of request) {
-          try {
-            await writeBatch([chat], context)
-          }
-          catch (single) {
-            const singleReason = single instanceof AccountSyncRequestError ? refusalReasonOf(single.status) : undefined
-            if (!singleReason)
-              throw single
-            refusedChatIds.set(chat.id, singleReason)
-          }
-        }
+        for (const chat of request)
+          await send([chat])
       }
     }
 
+    for (const request of requests)
+      await send(request)
+
     const skipped = new Set(skippedMessageIds)
     for (const item of prepared) {
+      if (redaction.aborted || !context.isCurrent() || !options.isEnabled())
+        return
+      if (stale.has(item.sessionId))
+        continue
       const reason = refusedChatIds.get(item.sessionId)
       if (reason) {
         refusedRevisions.set(item.sessionId, { revision: item.revision, reason })
@@ -315,8 +332,12 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         .filter(meta => needsPush(meta) && !attempted.has(meta.sessionId))
         .filter((meta) => {
           const earlier = refusedRevisions.get(meta.sessionId)
-          if (!earlier || earlier.revision !== meta.syncDirty)
+          if (!earlier)
             return true
+          if (earlier.revision !== meta.syncDirty) {
+            refusedRevisions.delete(meta.sessionId)
+            return true
+          }
           refused.push({ id: meta.sessionId, reason: earlier.reason })
           attempted.add(meta.sessionId)
           return false
@@ -325,18 +346,19 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       if (metas.length === 0)
         break
 
+      const redaction = host.redactionSignal()
       const prepared: PreparedSession[] = []
       for (const meta of metas) {
         attempted.add(meta.sessionId)
-        if (!context.isCurrent() || !options.isEnabled())
+        if (redaction.aborted || !context.isCurrent() || !options.isEnabled())
           return { pending: candidates().filter(needsPush).length, refused }
         const item = await prepareSession(meta, context)
         if (item)
           prepared.push(item)
       }
-      if (!context.isCurrent() || !options.isEnabled())
+      if (redaction.aborted || !context.isCurrent() || !options.isEnabled())
         return { pending: candidates().filter(needsPush).length, refused }
-      await sendPrepared(prepared, context, refused)
+      await sendPrepared(prepared, context, refused, redaction)
     }
 
     const sessionIds = new Set(candidates().map(meta => meta.sessionId))

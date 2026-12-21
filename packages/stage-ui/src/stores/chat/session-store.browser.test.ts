@@ -1,6 +1,7 @@
 import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ChatSessionMeta } from '../../types/chat-session'
+import type { MemoryErasureCommit } from '../../types/memory'
 
 import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
@@ -185,11 +186,16 @@ describe('chat session synchronization', () => {
       messages: after,
     }])
 
-    expect(await follower.applyMemoryRedactions(batch)).toBe(true)
+    const signal = leader.accountSyncHost.redactionSignal()
+    const commit: MemoryErasureCommit = { ids: ['budget'], versions: [['budget', 1]], pending: [] }
+    expect(await follower.applyMemoryRedactions(batch, commit)).toBe(true)
+    expect(save.mock.calls[0][5]).toEqual(commit)
+    expect(signal.aborted).toBe(true)
+    expect(leader.accountSyncHost.redactionSignal().aborted).toBe(false)
     await vi.waitFor(() => expect(follower.getSessionMessages(sessionId)).toEqual(after))
     expect(follower.sessionMetas[sessionId].summary?.firstText).toBe('Due Monday.')
     expect(follower.activeSessionId).toBe(selected)
-    expect(await follower.applyMemoryRedactions(batch)).toBe(false)
+    expect(await follower.applyMemoryRedactions(batch, commit)).toBe(false)
     expect(save).toHaveBeenCalledTimes(1)
     expect(leader.getSessionGeneration(sessionId)).toBe(1)
     expect(leader.getSessionMessages(sessionId)).toEqual(after)

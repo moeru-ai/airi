@@ -85,6 +85,26 @@ describe('chatSessionsRepo.outbox', () => {
     expect(await chatSessionsRepo.getOutbox('user-1')).toEqual([])
   })
 
+  it('keeps the delivery date and attachments queued when a user removes the budget offline', async () => {
+    const sessionId = 'session-1'
+    const userId = 'user-1'
+    const meta = { sessionId, userId, characterId: 'default', cloudChatId: 'cloud', createdAt: 1, updatedAt: 1 }
+    const image = { type: 'image_url' as const, image_url: { url: 'airi-asset:test-image' } }
+    const message = (text: string) => ({ id: 'm1', role: 'user' as const, content: [{ type: 'text' as const, text }, image] })
+    const before = [message('Monday, cost 5000')]
+    const after = [message('Monday')]
+    await chatSessionsRepo.saveIndex({ userId, characters: { default: { activeSessionId: sessionId, sessions: { [sessionId]: meta } } } })
+    await chatSessionsRepo.saveSession(sessionId, { meta, messages: before })
+    await chatSessionsRepo.enqueueOutbox(userId, {
+      ...makeEntry({ messageId: 'm1', cloudChatId: meta.cloudChatId, content: 'Monday, cost 5000', attempts: 5, lastError: 'cost 5000' }),
+      imageRefs: [image.image_url.url],
+      replyToMessageId: 'm0',
+    })
+    const [queued] = await chatSessionsRepo.getOutbox(userId)
+    await chatSessionsRepo.redactMessages(userId, userId, [{ sessionId, before, after }], record => record.meta, () => true)
+    expect(await chatSessionsRepo.getOutbox(userId)).toEqual([{ ...queued, content: 'Monday', attempts: 0, lastError: undefined }])
+  })
+
   /**
    * @example
    * Two distinct messages → two entries, in enqueue order.

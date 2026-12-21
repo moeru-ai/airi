@@ -35,6 +35,8 @@ export type SyncApplyOrigin = 'page' | 'event'
 export interface SyncRunContext {
   /** The account of the run. */
   userId: string
+  /** Cancels the current feed request when a sync switch changes. */
+  signal?: AbortSignal
   /** Returns `false` after a sign-out or an account change. The run then stops and writes nothing more. */
   isCurrent: () => boolean
 }
@@ -140,6 +142,10 @@ export class SyncEngine {
     return this.enqueue(async () => {
       if (!context.isCurrent())
         return true
+      // A socket event can arrive before the run for a switch change. Record the active kinds before the cursor advances.
+      await this.catchUpNewKinds(context)
+      if (!context.isCurrent())
+        return true
       const cursor = await this.options.loadCursor(context.userId)
       // An event that ends at or before the cursor is one that the device already has.
       if (event.cursor <= cursor)
@@ -181,7 +187,8 @@ export class SyncEngine {
     // A kind that turned off is left out of the list, so it counts as new when it turns on again.
     if (!stored || keys.some(key => !stored.includes(key)))
       await this.options.saveCursor(context.userId, 0)
-    await this.options.saveKinds(context.userId, keys)
+    if (context.isCurrent())
+      await this.options.saveKinds(context.userId, keys)
   }
 
   private async applyChanges(changes: SyncChangeSet, context: SyncRunContext, origin: SyncApplyOrigin) {
@@ -199,16 +206,25 @@ export class SyncEngine {
       if (!context.isCurrent())
         return false
       const since = await this.options.loadCursor(context.userId)
+      if (!context.isCurrent())
+        return false
       let response
       try {
-        response = await this.options.client.readChanges(since, categories)
+        response = await this.options.client.readChanges(since, categories, context.signal)
       }
       catch (error) {
+        if (!context.isCurrent())
+          return false
         // The cursor is not from this account, for example after the account lost its change rows.
         if (!(error instanceof AccountSyncRequestError) || error.status !== 409 || since === 0)
           throw error
-        for (const kind of this.options.kinds)
+        for (const kind of this.enabledKinds()) {
+          if (!context.isCurrent())
+            return false
           await kind.reset(context)
+        }
+        if (!context.isCurrent())
+          return false
         await this.options.saveCursor(context.userId, 0)
         continue
       }

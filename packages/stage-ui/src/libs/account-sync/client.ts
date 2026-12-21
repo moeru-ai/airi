@@ -39,13 +39,14 @@ export interface AccountSyncClientOptions {
 export function createAccountSyncClient(options: AccountSyncClientOptions) {
   return {
     /** One page of the changes after `since`. A cursor that is not from this account rejects with status 409. */
-    async readChanges(since: number, categories: readonly SyncCategory[]): Promise<SyncChangesResponse> {
+    async readChanges(since: number, categories: readonly SyncCategory[], signal?: AbortSignal): Promise<SyncChangesResponse> {
       const url = new URL('/api/v1/sync/changes', options.serverUrl)
       url.searchParams.set('since', String(since))
       url.searchParams.set('categories', categories.join(','))
+      const timeout = AbortSignal.timeout(options.requestTimeoutMs ?? 20_000)
       const response = await options.fetch(url, {
-        headers: MEMORY_PROTOCOL_HEADERS,
-        signal: AbortSignal.timeout(options.requestTimeoutMs ?? 20_000),
+        headers: categories.includes('character-memory') ? MEMORY_PROTOCOL_HEADERS : undefined,
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
       return parse(SyncChangesResponseSchema, await readAccountResponse(response))
     },
