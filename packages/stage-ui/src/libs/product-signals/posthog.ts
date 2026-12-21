@@ -18,12 +18,14 @@ function beforeSend(): BeforeSendFn | BeforeSendFn[] {
   if (!appOrigin)
     return stripPosthogUrlQueries
 
-  return [stripPosthogUrlQueries, (event) => {
+  // Rewrite installed-app locations before stripping fragments so hash routes (`file:///.../index.html#/settings`)
+  // are mapped onto `appOrigin` before any residual query or hash is removed.
+  return [(event) => {
     reportAppLocation(event.properties, appOrigin)
     reportAppLocation(event.$set, appOrigin)
     reportAppLocation(event.$set_once, appOrigin)
     return event
-  }]
+  }, stripPosthogUrlQueries]
 }
 
 /** PostHog super property carrying the sorted list of active feature flag keys on this client. */
@@ -60,8 +62,9 @@ export function createPosthogAdapter(options: AnalyticsAdapterOptions): Analytic
   posthog.init(POSTHOG_PROJECT_KEY, {
     ...DEFAULT_POSTHOG_CONFIG,
     before_send: beforeSend(),
-    // The desktop app uses hash routes. A route change keeps `location.pathname`, so it needs the hash as well.
-    ...(isStageTamagotchi() && { capture_pageview: { path: true, hash: true } }),
+    // Desktop companion sessions are measured by `app_loaded` and `companion_session_ended` in the main window;
+    // multi-window hash-route `$pageview` events generate high-volume noise without meaningful page semantics.
+    ...(isStageTamagotchi() && { capture_pageview: false }),
     opt_out_capturing_by_default: !options.enabled,
   })
   // A stored consent can disagree with the app setting. The app setting wins.

@@ -6,7 +6,6 @@ import { useStopSpeakingButton } from '@proj-airi/stage-layouts/composables/useS
 import { InboxPanel } from '@proj-airi/stage-ui/components'
 import { DailyCheckInSection } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
-import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useFluxStatus } from '@proj-airi/stage-ui/composables/use-flux-status'
 import { AIRI_FLUX_URL } from '@proj-airi/stage-ui/constants/public-links'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -52,7 +51,6 @@ const emit = defineEmits<{
 const open = defineModel<boolean>('open', { default: false })
 
 const { t } = useI18n()
-const { trackControlsIslandAction } = useAnalytics()
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
 const quitApp = useElectronEventaInvoke(electronAppQuit)
 const requestNotice = useElectronEventaInvoke(noticeWindowEventa.openWindow)
@@ -75,10 +73,8 @@ const now = useNow({ interval: 60_000 })
 const notificationsOpen = ref(false)
 const checkInOpen = ref(false)
 watch(notificationsOpen, (opened) => {
-  if (opened) {
-    trackControlsIslandAction({ action: 'open_notifications' })
+  if (opened)
     void inbox.loadFirstPage()
-  }
 })
 watch([isAuthenticated, open], ([signedIn, opened]) => {
   if (signedIn || opened)
@@ -111,8 +107,7 @@ async function switchCharacter(id: string) {
   if (id === activeCardId.value)
     return
   try {
-    if (await cardStore.activateCard(id))
-      trackControlsIslandAction({ action: 'switch_profile' })
+    await cardStore.activateCard(id)
   }
   catch (error) {
     console.error('Failed to switch the character:', error)
@@ -144,7 +139,6 @@ const keepOnTop = computed({
   get: () => alwaysOnTop.value,
   set: (on: boolean) => {
     alwaysOnTop.value = on
-    trackControlsIslandAction({ action: on ? 'pin_on_top' : 'unpin_from_top' })
   },
 })
 
@@ -172,28 +166,23 @@ async function setFadeOnHover(on: boolean) {
     controlsIslandStore.enableFadeOnHover()
   else
     controlsIslandStore.disableFadeOnHover()
-  trackControlsIslandAction({ action: on ? 'enable_fade_on_hover' : 'disable_fade_on_hover' })
 }
 
-function openSettingsAt(route: string, action: 'toggle_settings' | 'open_account' | 'open_subscription' | 'manage_profiles') {
-  trackControlsIslandAction({ action })
+function openSettingsAt(route: string) {
   openSettings({ route })
 }
 
 function centerWindow() {
-  trackControlsIslandAction({ action: 'center_main_window' })
   emit('action', 'center-main-window')
 }
 
 function quit() {
-  trackControlsIslandAction({ action: 'close_app' })
   quitApp()
 }
 
 // The menu window mounts the menu with its first request, so the menu can mount already open.
 watch(open, (opened) => {
   if (opened) {
-    trackControlsIslandAction({ action: 'open_menu' })
     // A reply uses Flux, and this window gets no event for it. Each open reads the balance again.
     void authStore.updateCredits()
   }
@@ -247,7 +236,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
       v-if="isAuthenticated"
       data-testid="controls-island-account"
       :class="['py-2!']"
-      @select="openSettingsAt('/settings/account', 'open_account')"
+      @select="openSettingsAt('/settings/account')"
     >
       <Avatar
         :src="user?.image"
@@ -281,7 +270,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     <MenuItem
       v-if="isAuthenticated"
       data-testid="controls-island-subscription"
-      @select="openSettingsAt(AIRI_FLUX_URL, 'open_subscription')"
+      @select="openSettingsAt(AIRI_FLUX_URL)"
     >
       {{ t('settings.pages.flux.title') }}
     </MenuItem>
@@ -354,7 +343,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
             </MenuRadioItem>
           </DropdownMenuRadioGroup>
           <MenuSeparator />
-          <MenuItem @select="openSettingsAt('/settings/airi-card', 'manage_profiles')">
+          <MenuItem @select="openSettingsAt('/settings/airi-card')">
             {{ t('tamagotchi.stage.controls-island.manage-characters') }}
           </MenuItem>
         </DropdownMenuSubContent>
@@ -381,7 +370,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     <MenuSeparator />
 
     <!-- App -->
-    <MenuItem data-testid="controls-island-settings" @select="openSettingsAt('/settings', 'toggle_settings')">
+    <MenuItem data-testid="controls-island-settings" @select="openSettingsAt('/settings')">
       {{ t('tamagotchi.stage.controls-island.settings') }}
     </MenuItem>
     <MenuItem data-testid="controls-island-quit" @select="quit">

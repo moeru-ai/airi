@@ -38,6 +38,8 @@ export const DEFAULT_POSTHOG_CONFIG = {
   api_host: 'https://t.airi.build',
   defaults: '2025-05-24',
   person_profiles: 'identified_only',
+  // Capture only initial page load, not every SPA pushState/popstate sub-route change.
+  capture_pageview: true,
   // No report reads page leaves, and they double the page view volume.
   capture_pageleave: false,
   // Chat messages are page text. A replay must never record them.

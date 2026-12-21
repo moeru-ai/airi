@@ -160,7 +160,10 @@ function createFullStageRuntime() {
 
   return {
     async initialize() {
-      initializeAnalytics()
+      if (isMainRenderer)
+        initializeAnalytics()
+      else
+        connectAnalytics()
       await authStore.initialize()
       if (authStore.isAuthenticated && authStore.isSessionVerified) {
         const profileReady = await profilesStore.reconcileSignedInAccount()
