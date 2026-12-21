@@ -9,6 +9,7 @@ import {
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { Alert } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -26,6 +27,11 @@ const providerId = 'lokutor-transcription'
 const defaultModel = 'whisper-1'
 
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
+
+// Why the settings were rejected (a base URL without its trailing slash, for
+// example). The Hearing module leaves out a rejected provider, so the page has
+// to say what to fix. The store clears the reason when a check passes.
+const configError = computed(() => providersStore.providerRuntimeState[providerId]?.validationReason || null)
 
 // TranscriptionProviderSettings writes the credentials but not the provider's
 // status, so without a check here Lokutor stays `unconfigured` and the Hearing
@@ -69,6 +75,15 @@ async function handleGenerateTranscription(file: File) {
     :default-model="defaultModel"
   >
     <template #playground>
+      <Alert
+        v-if="apiKeyConfigured && configError"
+        tone="danger"
+        :title="t('settings.pages.providers.provider.lokutor.errors.config-invalid')"
+      >
+        <div :class="['whitespace-pre-wrap break-all']">
+          {{ configError }}
+        </div>
+      </Alert>
       <TranscriptionPlayground
         :generate-transcription="handleGenerateTranscription"
         :api-key-configured="apiKeyConfigured"
