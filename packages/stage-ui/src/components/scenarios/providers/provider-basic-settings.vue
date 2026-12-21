@@ -1,13 +1,24 @@
 <script setup lang="ts">
+import { GhostButton } from '@proj-airi/ui'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-defineProps<{
+const props = defineProps<{
   title?: string
   description?: string
   onReset?: () => void
 }>()
 
 const { t } = useI18n()
+
+// A reset clears the API key. The first press arms the button as the confirmation, and a second press resets.
+const resetArmed = ref(false)
+
+function reset() {
+  if (resetArmed.value)
+    props.onReset?.()
+  resetArmed.value = !resetArmed.value
+}
 </script>
 
 <template>
@@ -21,19 +32,16 @@ const { t } = useI18n()
           <span>{{ description || t('settings.pages.providers.common.section.basic.description') }}</span>
         </div>
       </div>
-      <button
+      <GhostButton
         v-if="onReset"
-        type="button"
-        :title="t('settings.pages.providers.common.reset')"
-        :aria-label="t('settings.pages.providers.common.reset')"
-        flex items-center justify-center rounded-full p-2
-        transition="all duration-250 ease-in-out"
-        text="neutral-500 dark:neutral-400"
-        bg="transparent dark:transparent hover:neutral-200 dark:hover:neutral-800 active:neutral-300 dark:active:neutral-700"
-        @click="onReset"
-      >
-        <div i-solar:refresh-bold-duotone text-xl />
-      </button>
+        size="sm"
+        :icon="resetArmed ? 'i-solar:restart-circle-bold' : 'i-solar:restart-circle-linear'"
+        :label="resetArmed ? t('settings.pages.data.confirmations.tooltip') : t('settings.pages.providers.common.reset')"
+        :class="['shrink-0', resetArmed && 'font-bold text-red-600! dark:text-red-400!']"
+        @click="reset"
+        @blur="resetArmed = false"
+        @pointerleave="(event: PointerEvent) => event.pointerType === 'mouse' && (resetArmed = false)"
+      />
     </div>
     <slot />
   </div>
