@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 
 import { errorMessageFrom } from '@moeru/std'
 import {
@@ -28,9 +28,8 @@ const defaultModel = 'whisper-1'
 
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
 
-// Why the settings were rejected (a base URL without its trailing slash, for
-// example). The Hearing module leaves out a rejected provider, so the page has
-// to say what to fix. The store clears the reason when a check passes.
+// Why the settings were rejected, for example a base URL without its trailing
+// slash. The Hearing module hides a rejected provider without saying why.
 const configError = computed(() => providersStore.providerRuntimeState[providerId]?.validationReason || null)
 
 // TranscriptionProviderSettings writes the credentials but not the provider's
@@ -54,7 +53,7 @@ watchDebounced([
 })
 
 async function handleGenerateTranscription(file: File) {
-  const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>>(providerId)
+  const provider = await providersStore.getProviderInstance<TranscriptionProvider>(providerId)
   if (!provider) {
     throw new Error(t('settings.pages.providers.provider.lokutor.errors.provider-initialization-failed'))
   }

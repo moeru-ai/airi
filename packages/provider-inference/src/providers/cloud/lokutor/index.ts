@@ -1,8 +1,8 @@
 import type { ModelInfo, ProviderContext, ProviderTranslator, VoiceInfo } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const LOKUTOR_BASE_URL = 'https://api.lokutor.com/v1/'
@@ -44,17 +44,10 @@ function lokutorBaseUrl(config: LokutorConfig) {
 }
 
 function createLokutorProvider(config: LokutorConfig) {
-  return createOpenAI(config.apiKey.trim(), lokutorBaseUrl(config))
-}
-
-function createLokutorTranscriptionProvider(config: LokutorConfig) {
-  const provider = createLokutorProvider(config)
-  const transcription = provider.transcription.bind(provider)
-  provider.transcription = (model: string, extraOptions?: Record<string, unknown>) => ({
-    ...transcription(model),
-    ...extraOptions,
+  return createOpenAICompatibleProvider({
+    apiKey: config.apiKey.trim(),
+    baseURL: lokutorBaseUrl(config),
   })
-  return provider
 }
 
 function createLokutorValidators(id: string) {
@@ -192,7 +185,7 @@ export const providerLokutorTranscription = defineProvider<LokutorConfig, 'lokut
     transcription: { protocol: 'http', generateOutput: true, streamOutput: false, streamInput: false },
   },
   createProviderConfig: ({ t }) => createLokutorConfigSchema(t),
-  createProvider: createLokutorTranscriptionProvider,
+  createProvider: createLokutorProvider,
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createLokutorValidators('lokutor-transcription'),
   extraMethods: {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import {
   SpeechPlayground,
@@ -54,7 +54,7 @@ const voiceCatalogError = computed(() => speechStore.voiceCatalogStatus[provider
 const configError = ref<string | null>(null)
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
-  const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string>
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(providerId)
   if (!provider) {
     throw new Error(t('settings.pages.providers.provider.lokutor.errors.provider-initialization-failed'))
   }
@@ -101,7 +101,7 @@ async function loadVoicesWhenConfigured() {
   }
   else {
     configError.value = result.reason || null
-    console.error('Failed to validate provider config', providerConfig)
+    console.error('Failed to validate provider config')
   }
 }
 
