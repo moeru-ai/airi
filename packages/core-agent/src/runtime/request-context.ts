@@ -27,3 +27,9 @@ export function supportsContentArray(model: string, request: GenerationRequest, 
 export function createContinuationScope(config: GenerationRequest['config'], options?: StreamOptions) {
   return JSON.stringify([options?.providerId, String(config.baseURL), config.model, options?.requestCorrelation?.conversationId, ...(options?.contextDispatch ? [options.contextDispatch.scope, ...(options.contextDispatch.routeTag ? [options.contextDispatch.routeTag] : [])] : [])])
 }
+
+/** The provider that {@link createContinuationScope} wrote into a scope. */
+export function continuationProviderId(scope: string): string | undefined {
+  const [providerId]: unknown[] = JSON.parse(scope)
+  return typeof providerId === 'string' ? providerId : undefined
+}

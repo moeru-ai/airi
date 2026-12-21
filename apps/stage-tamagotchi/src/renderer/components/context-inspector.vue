@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import type { ContextProjectionGroupKind } from '@proj-airi/stage-ui/stores/devtools/context-observability'
 
+import { continuationProviderId } from '@proj-airi/core-agent'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { contextWindowFill, describeContextTokenReadings, groupProjectionSections, useContextPromptProjectionStore } from '@proj-airi/stage-ui/stores/devtools/context-observability'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { DropdownMenu, GhostButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const { lastPromptProjection } = storeToRefs(useContextPromptProjectionStore())
 const { activeSessionId, messages } = storeToRefs(useChatSessionStore())
-const { activeProvider } = storeToRefs(useConsciousnessStore())
+const consciousnessStore = useConsciousnessStore()
 const providerStore = useProviderStore()
 const expandedKind = shallowRef<ContextProjectionGroupKind>()
 const expandedSectionId = shallowRef<string>()
@@ -45,16 +46,22 @@ const projection = computed(() => {
  */
 const storedRequest = computed(() => {
   for (const message of messages.value.toReversed()) {
-    const call = message.role === 'assistant' ? message.generationTranscript?.rounds.at(-1)?.modelCall : undefined
-    if (!call?.usage)
+    const round = message.role === 'assistant' ? message.generationTranscript?.rounds.at(-1) : undefined
+    if (!round?.modelCall?.usage)
       continue
-    // A reply that was stored without its provider gets the selected one, but only if that one lists the model.
-    const providerId = call.providerId ?? (listedModel(activeProvider.value, call.model) ? activeProvider.value : undefined)
-    return { ...call, providerId, inputTokens: call.usage.inputTokens }
+    // A reply without the field names its provider only in the scope of its continuation.
+    const providerId = round.modelCall.providerId ?? (round.continuation && continuationProviderId(round.continuation.scope))
+    return { ...round.modelCall, providerId, inputTokens: round.modelCall.usage.inputTokens }
   }
   return undefined
 })
 const request = computed(() => projection.value ? projection.value.request : storedRequest.value)
+// The model list gives the context window that a request does not have. The list of a provider that chats no longer use
+// is not loaded.
+watch(() => request.value?.contextWindowTokens ? undefined : request.value?.providerId, (providerId) => {
+  if (providerId)
+    void consciousnessStore.getModelsForProvider(providerId)
+}, { immediate: true })
 const reportedInputTokens = computed(() => projection.value ? projection.value.reportedUsage?.inputTokens : storedRequest.value?.inputTokens)
 
 const breakdown = computed(() => projection.value?.breakdown)
