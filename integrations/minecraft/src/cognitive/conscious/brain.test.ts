@@ -515,43 +515,41 @@ describe('brain decision failure limit', () => {
   //
   // We fixed this by entering the giveUp state after five consecutive failures.
   it('stops calling the LLM after repeated decision failures', async () => {
-    const deps: any = createDeps('const broken = ;')
-    const brain: any = new Brain(deps)
-    const bot = { bot: { chat: vi.fn() } }
+    const { brain, chat, callLLM } = createFailingBrain()
 
     try {
-      await brain.enqueueEvent(bot, createPerceptionEvent())
-      await vi.waitFor(() => expect(brain.givenUp).toBe(true), { timeout: 4_000 })
-      await vi.waitFor(() => expect(brain.queue).toHaveLength(0))
+      await brain.injectDebugEvent(createPerceptionEvent())
+      await vi.waitFor(() => expect(brain.getDebugSnapshot()).toMatchObject({ givenUp: true, queueLength: 0 }), { timeout: 4_000 })
 
       // This perception arrives after the halt. It must not start a turn.
-      await brain.enqueueEvent(bot, createNonResumingPerceptionEvent())
+      await brain.injectDebugEvent(createNonResumingPerceptionEvent())
     }
     finally {
       // Without a limit, the loop outlives the test.
-      brain.paused = true
+      brain.setPaused(true)
     }
 
-    expect(deps.llmAgent.callLLM).toHaveBeenCalledTimes(5)
-    expect(bot.bot.chat).toHaveBeenCalledTimes(1)
-    expect(brain.errorBurstGuardState).toBeNull()
+    expect(callLLM).toHaveBeenCalledTimes(5)
+    expect(chat).toHaveBeenCalledTimes(1)
+    expect(brain).toHaveProperty('errorBurstGuardState', null)
   })
 
   it('gives a new player message a full set of attempts after the halt', async () => {
-    const deps: any = createDeps('const broken = ;')
-    const brain: any = new Brain(deps)
-    brain.enqueueEvent = vi.fn(async () => undefined)
-    for (let turn = 0; turn < 5; turn++)
-      await brain.processEvent({} as any, createFeedbackEvent())
-    expect(brain.givenUp).toBe(true)
+    const { brain, chat, callLLM } = createFailingBrain()
 
-    await brain.processEvent({} as any, createPerceptionEvent())
+    try {
+      await brain.injectDebugEvent(createPerceptionEvent())
+      await vi.waitFor(() => expect(brain.getDebugSnapshot()).toMatchObject({ givenUp: true, queueLength: 0 }), { timeout: 4_000 })
+      expect(callLLM).toHaveBeenCalledTimes(5)
 
-    expect(brain.givenUp).toBe(false)
-    expect(brain.enqueueEvent.mock.lastCall[1]).toMatchObject({
-      type: 'feedback',
-      payload: { status: 'failure' },
-    })
+      await brain.injectDebugEvent(createPerceptionEvent())
+      await vi.waitFor(() => expect(callLLM).toHaveBeenCalledTimes(10), { timeout: 4_000 })
+      await vi.waitFor(() => expect(brain.getDebugSnapshot()).toMatchObject({ givenUp: true, queueLength: 0 }), { timeout: 4_000 })
+      expect(chat).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      brain.setPaused(true)
+    }
   })
 
   // https://github.com/moeru-ai/airi/pull/3884
@@ -600,17 +598,24 @@ describe('brain decision failure limit', () => {
   })
 
   it('counts only consecutive decision failures', async () => {
-    const deps: any = createDeps('const broken = ;')
-    const brain: any = new Brain(deps)
-    brain.enqueueEvent = vi.fn(async () => undefined)
-    for (let turn = 0; turn < 4; turn++)
-      await brain.processEvent({} as any, createFeedbackEvent())
+    const { brain, chat, callLLM } = createFailingBrain()
+    let calls = 0
+    callLLM.mockImplementation(async () => {
+      calls++
+      const text = calls === 5 || calls >= 7 ? 'await skip()' : 'const broken = ;'
+      return { text, reasoning: '', usage: {} }
+    })
 
-    deps.llmAgent.callLLM.mockResolvedValueOnce({ text: 'await skip()', reasoning: '', usage: {} })
-    await brain.processEvent({} as any, createFeedbackEvent())
-    await brain.processEvent({} as any, createFeedbackEvent())
-
-    expect(brain.givenUp).toBe(false)
+    try {
+      await brain.injectDebugEvent(createPerceptionEvent())
+      await vi.waitFor(() => expect(callLLM.mock.calls.length).toBeGreaterThanOrEqual(6), { timeout: 4_000 })
+      await vi.waitFor(() => expect(brain.getDebugSnapshot()).toMatchObject({ isProcessing: false, queueLength: 0 }), { timeout: 4_000 })
+      expect(brain.getDebugSnapshot().givenUp).toBe(false)
+      expect(chat).not.toHaveBeenCalled()
+    }
+    finally {
+      brain.setPaused(true)
+    }
   })
 })
 
