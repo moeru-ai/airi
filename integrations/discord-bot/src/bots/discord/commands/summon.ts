@@ -240,14 +240,13 @@ export class VoiceManager extends EventEmitter {
     member: GuildMember,
     channelId: string,
   ) {
-    const userId = member?.id
     const connection = this.getVoiceConnection(member?.guild?.id)
     // The receiver returns the same stream for a subscribed user, so one decoder serves every speech burst
     // on the same voice connection. The manager is shared across guilds, so a decoder from another connection does not count.
-    if (this.streams.has(userId) && this.connections.get(userId) === connection) {
+    if (this.streams.has(member.id) && this.connections.get(member.id) === connection) {
       return
     }
-    const receiveStream = connection?.receiver.subscribe(userId, {
+    const receiveStream = connection?.receiver.subscribe(member.id, {
       autoDestroy: true,
       emitClose: true,
     })
@@ -286,15 +285,15 @@ export class VoiceManager extends EventEmitter {
       }
     }
 
-    this.streams.set(userId, opusDecoder)
-    this.connections.set(userId, connection as VoiceConnection)
+    this.streams.set(member.id, opusDecoder)
+    this.connections.set(member.id, connection as VoiceConnection)
 
     const errorHandler = err => this.logger.withError(err).error('Opus decoding error')
     const streamCloseHandler = () => {
       this.logger.withField('displayName', member?.displayName).log('Voice stream closed')
 
-      this.streams.delete(userId)
-      this.connections.delete(userId)
+      this.streams.delete(member.id)
+      this.connections.delete(member.id)
     }
     const closeHandler = () => {
       this.logger.withField('displayName', member?.displayName).log('Opus decoder closed')
@@ -314,15 +313,15 @@ export class VoiceManager extends EventEmitter {
       if (err) {
         this.logger.withError(err).error('Opus decoding pipeline error')
         // Drop the failed decoder so the next speech burst creates a new one.
-        if (this.streams.get(userId) === opusDecoder) {
-          this.streams.delete(userId)
-          this.connections.delete(userId)
+        if (this.streams.get(member.id) === opusDecoder) {
+          this.streams.delete(member.id)
+          this.connections.delete(member.id)
         }
       }
     })
 
     this.logger.log(`Monitoring user: ${member.displayName}`)
-    await this.handleUserStream(userId, member, member.guild.id, channelId, opusDecoder)
+    await this.handleUserStream(member.id, member, member.guild.id, channelId, opusDecoder)
   }
 
   leaveChannel(channel: BaseGuildVoiceChannel) {
