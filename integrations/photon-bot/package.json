@@ -15,7 +15,7 @@
     "directory": "integrations/photon-bot"
   },
   "scripts": {
-    "start": "tsx --env-file=.env --env-file-if-exists=.env.local src/index.ts",
+    "start": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local src/index.ts",
     "typecheck": "tsc --noEmit",
     "test:run": "vitest run --config vitest.config.ts"
   },
