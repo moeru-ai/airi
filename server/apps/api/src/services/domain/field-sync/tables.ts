@@ -79,3 +79,14 @@ function _describeErasedKeys(name: string) {
 }
 
 export type FieldSyncErasedKeys = ReturnType<typeof _describeErasedKeys>
+
+/** Each member of a merged group has one key per account. */
+function _describeMergedKeys(name: string) {
+  return pgTable(name, {
+    ownerId: text('owner_id').notNull(),
+    key: text('key').notNull(),
+    groupKey: text('group_key').notNull(),
+  }, table => [primaryKey({ columns: [table.ownerId, table.key] })])
+}
+
+export type FieldSyncMergedKeys = ReturnType<typeof _describeMergedKeys>

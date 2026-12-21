@@ -1,15 +1,15 @@
 import type { FieldSyncStore } from '../../services/domain/field-sync'
 import type { HonoEnv } from '../../types/hono'
 
-import { createNotFoundError, list, noContent, ok } from '@proj-airi/backend-shared/http'
+import { createConflictError, createNotFoundError, list, noContent, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
 import { parseDeleteRevision, parseDocumentId, parseHistoryQuery, parsePushRequest, parseRevisionParam, readJsonBody } from '../../services/domain/field-sync'
 
-/** Only protocol 2 clients filter disabled values and check erasure markers before creating conflict copies. */
+/** Protocol 3 clients check merged IDs against the erasure list before creating conflict copies. */
 export function supportsMemoryLifecycle(request: { header: (name: string) => string | undefined }) {
-  return request.header('X-AIRI-Memory-Protocol') === '2'
+  return request.header('X-AIRI-Memory-Protocol') === '3'
 }
 
 /**
@@ -24,6 +24,11 @@ export function createFieldSyncRoutes(store: FieldSyncStore, documentName: strin
 
   const erasures = store.erasures
   if (erasures) {
+    app.use('/erasures', async (c, next) => {
+      if ((c.req.method === 'POST' || c.req.method === 'GET') && !supportsMemoryLifecycle(c.req))
+        throw createConflictError('Update the client to sync memory changes', { code: 'MEMORY_PROTOCOL_REQUIRED' })
+      await next()
+    })
     app.get('/erasures', async c => list(c, await erasures.list(c.get('user')!.id)))
     app.post('/erasures', async (c) => {
       await erasures.erase(c.get('user')!.id, await readJsonBody(c.req))

@@ -44,6 +44,29 @@ describe('document stores', () => {
     expect(changes.characterCards).toEqual([])
   })
 
+  it('announces a new erasure once even before a device uploads the field', async () => {
+    const stores = createDocumentStores(db, envelopeCrypto)
+    const feed = createSyncFeedService(db, createChatService(db), documentFeedSources(documentKinds(stores)))
+    const memory = stores['character-memory']
+    const events: SyncChangesEvent[] = []
+    memory.onSyncPush(push => events.push(push.event))
+    await memory.erasures!.erase('owner', { ids: ['offline'] })
+    await memory.erasures!.erase('owner', { ids: ['offline'] })
+    expect(events).toEqual([{ fromCursor: 0, cursor: 1 }])
+    await stores.setting.push('owner', 'preferences', [{ key: '/theme', baseRevision: 0, value: 'dark' }])
+    const first = await feed.readChanges('owner', { since: 0, limit: 1 })
+    expect(first).toMatchObject({ cursor: 1, hasMore: true, changes: { memoryErasuresChanged: true, characterMemories: [], settings: [] } })
+    const second = await feed.readChanges('owner', { since: first.cursor })
+    expect(second.changes.memoryErasuresChanged).toBeUndefined()
+    expect(second.changes.settings).toHaveLength(1)
+    expect((await feed.readChanges('owner', { since: 0, legacyMemoryClient: true })).changes.memoryErasuresChanged).toBeUndefined()
+    expect((await feed.readChanges('other', { since: 0 })).changes.memoryErasuresChanged).toBeUndefined()
+    expect((await feed.readChanges('owner', { since: 0, categories: ['setting'] })).changes.memoryErasuresChanged).toBeUndefined()
+    await memory.erasures!.erase('owner', { ids: ['offline', 'later'] })
+    expect(events[1]).toEqual({ fromCursor: 2, cursor: 3 })
+    expect((await feed.readChanges('owner', { since: 2 })).changes.memoryErasuresChanged).toBe(true)
+  })
+
   it('keeps disabled memory out of socket payloads and feeds for devices without lifecycle support', async () => {
     const stores = createDocumentStores(db, envelopeCrypto)
     const feed = createSyncFeedService(db, createChatService(db), documentFeedSources(documentKinds(stores)))

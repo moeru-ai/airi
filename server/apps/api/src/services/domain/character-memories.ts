@@ -1,11 +1,13 @@
 import type { Database } from '../../libs/db'
+import type { Transaction } from './account-changes'
 import type { PushedField } from './field-sync'
 
-import { createBadRequestError } from '@proj-airi/backend-shared/http'
+import { createBadRequestError, createConflictError } from '@proj-airi/backend-shared/http'
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
-import { characterMemories, characterMemoryErasures, characterMemoryFields } from '../../schemas/character-memories'
+import { characterMemories, characterMemoryErasures, characterMemoryFields, characterMemoryMerges } from '../../schemas/character-memories'
 import { createFieldSyncStore } from './field-sync'
 
 /** The document of the memories that belong to no character card. Card ids are nanoids, which never contain `~`. */
@@ -14,9 +16,8 @@ export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
 /** `/<memory id>`. The client mints a UUID for each memory. */
 const MEMORY_KEY_PATTERN = /^\/[\w-]{1,64}$/
 
-const erasureRequest = v.strictObject({
-  ids: v.pipe(v.array(v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/))), v.minLength(1), v.maxLength(1000), v.check(ids => new Set(ids).size === ids.length)),
-})
+const memoryIds = v.pipe(v.array(v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/))), v.minLength(1), v.maxLength(1000), v.check(ids => new Set(ids).size === ids.length))
+const erasureRequest = v.strictObject({ ids: memoryIds })
 
 function parseErasedKeys(body: unknown) {
   const result = v.safeParse(erasureRequest, body)
@@ -35,17 +36,116 @@ const memorySchema = v.strictObject({
   date: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
   updatedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
   disabled: v.optional(v.boolean()),
+  mergedIds: v.optional(memoryIds),
 })
 
-const disabledMemory = v.object({ disabled: v.literal(true) })
-
 function assertMemoryFields(fields: PushedField[]) {
+  const seen = new Set<string>()
   const invalid = fields
-    .filter(field => !MEMORY_KEY_PATTERN.test(field.key) || (!('removed' in field) && !v.is(memorySchema, field.value)))
+    .filter((field) => {
+      if (!MEMORY_KEY_PATTERN.test(field.key) || seen.has(field.key))
+        return true
+      seen.add(field.key)
+      if ('removed' in field)
+        return false
+      return !v.is(memorySchema, field.value) || field.value.mergedIds?.includes(field.key.slice(1))
+    })
     .map(field => field.key)
 
   if (invalid.length > 0)
     throw createBadRequestError('Invalid memory', 'INVALID_REQUEST', invalid)
+}
+
+function mergeConflict(key: string): never {
+  throw createConflictError('Reload the memories before retrying this merge', { key })
+}
+
+/** Each accepted target claims its whole group. A conflict on the target cannot commit its source removals. */
+async function recordMerges(tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], accepted: ReadonlySet<string>) {
+  const claims = new Map<string, string>()
+  const paused = new Set<string>()
+  const moved = new Set<string>()
+  const removals = new Set<string>()
+  for (const field of pushed) {
+    if ('removed' in field) {
+      if (accepted.has(field.key))
+        removals.add(field.key)
+      continue
+    }
+    const { disabled, mergedIds } = v.parse(memorySchema, field.value)
+    if (!accepted.has(field.key)) {
+      if (mergedIds?.some(id => accepted.has(`/${id}`)))
+        mergeConflict(field.key)
+      continue
+    }
+    if (disabled)
+      paused.add(field.key)
+    else if (mergedIds && field.baseRevision === 0)
+      moved.add(field.key)
+    for (const key of [field.key, ...(mergedIds?.map(id => `/${id}`) ?? [])]) {
+      if (claims.has(key))
+        mergeConflict(key)
+      claims.set(key, field.key)
+    }
+  }
+  if (!claims.size)
+    return
+
+  // Also read members missing from a stale edit. Only the surviving ID can represent the group on another card.
+  const merges = characterMemoryMerges
+  const groups = tx.select({ key: merges.groupKey }).from(merges).where(and(eq(merges.ownerId, ownerId), sql`${merges.key} = any(${sql.param([...claims.keys()])}::text[])`))
+  const existing = await tx.select().from(merges).where(and(eq(merges.ownerId, ownerId), inArray(merges.groupKey, groups)))
+  const previous = new Map(existing.map(row => [row.key, row.groupKey]))
+  for (const { key, groupKey } of existing) {
+    if (claims.get(key) !== claims.get(groupKey) || (key !== groupKey && claims.get(key) === key))
+      mergeConflict(key)
+  }
+
+  const sources = new Map<string, string>()
+  for (const [key, target] of claims) {
+    const prior = previous.get(key)
+    if (key !== target && (!prior || prior === key))
+      sources.set(key, target)
+  }
+  const mergedTargets = new Set(sources.values())
+  // A move starts at revision zero. Only an edit of the current group can resume a paused memory.
+  if (sources.size || moved.size)
+    await checkMergeSources(tx, ownerId, documentId, sources, removals, paused, new Set([...mergedTargets, ...moved]))
+  const changed = [...claims].filter(([key, target]) => previous.get(key) !== target && mergedTargets.has(target))
+  for (let start = 0; start < changed.length; start += 5000) {
+    await tx.insert(merges)
+      .values(changed.slice(start, start + 5000).map(([key, groupKey]) => ({ ownerId, key, groupKey })))
+      .onConflictDoUpdate({ target: [merges.ownerId, merges.key], set: { groupKey: sql`excluded.group_key` } })
+  }
+}
+
+/** The account lock covers this check and the write. A source can already be gone after a previous upload batch. */
+async function checkMergeSources(tx: Transaction, ownerId: string, documentId: string, sources: Map<string, string>, removals: Set<string>, paused: Set<string>, targets: Set<string>) {
+  const fields = characterMemoryFields
+  const keys = [...sources.keys(), ...targets]
+  const match = and(eq(fields.ownerId, ownerId), sql`${fields.key} = any(${sql.param(keys)}::text[])`)
+  const current = await tx.selectDistinctOn([fields.documentId, fields.key])
+    .from(fields)
+    .where(match)
+    .orderBy(fields.documentId, fields.key, desc(fields.revision))
+  for (const row of current) {
+    if (row.value === null)
+      continue
+    if (sources.has(row.key) && (row.documentId !== documentId || !removals.has(row.key)))
+      mergeConflict(row.key)
+    if (!paused.has(sources.get(row.key) ?? row.key) && v.parse(memorySchema, row.value).disabled)
+      mergeConflict(row.key)
+  }
+
+  // A separate removal batch can hide a recent pause. Check the last retained value before accepting an active merge.
+  const latest = await tx.selectDistinctOn([fields.key], { key: fields.key, value: fields.value })
+    .from(fields)
+    .where(and(match, isNotNull(fields.value)))
+    .orderBy(fields.key, desc(fields.updatedAt), desc(fields.revision))
+  for (const row of latest) {
+    if (!paused.has(sources.get(row.key) ?? row.key) && v.parse(memorySchema, row.value).disabled)
+      mergeConflict(row.key)
+  }
 }
 
 /**
@@ -68,9 +168,12 @@ export function createCharacterMemoryService(db: Database) {
     validate: assertMemoryFields,
     erasures: {
       table: characterMemoryErasures,
+      merges: characterMemoryMerges,
+      recordMerges,
+      mergedKeys: value => v.parse(memorySchema, value).mergedIds?.map(id => `/${id}`),
       parseKeys: parseErasedKeys,
       idOf: key => key.slice(1),
-      requiresLifecycle: fields => fields.some(field => !('removed' in field) && v.is(disabledMemory, field.value)),
+      requiresLifecycle: fields => fields.some(field => !('removed' in field) && v.is(memorySchema, field.value) && (field.value.disabled || field.value.mergedIds)),
     },
     sync: { category: 'character-memory' },
     limits: MEMORY_LIMITS,

@@ -8,23 +8,44 @@ A device can edit a memory while another device erases it. The owner expects the
 Ordinary field removal still permits restoration from a snapshot. Permanent erasure uses a separate operation.
 
 - A memory has one stable ID across all cards and the general document of one account.
+- A merge adds `mergedIds` to the surviving field value. Each ID identifies another member of the same fact.
+- The API records these links only for accepted fields, under the account lock. A later edit or history cleanup cannot detach an ID.
+- The group key is the surviving ID. A write to a member or a write that omits a known member fails with 409.
+- A device removes each source before the merge or in the same push. A conflict on either side prevents a partial merge.
+- A paused source or target keeps a new merge paused. A later edit of the complete group can resume it.
 - `POST /api/v1/character-memories/erasures` takes `{ ids: string[] }` with 1 to 1,000 distinct memory IDs. The client confirms the selection before sending it.
-- The API locks the account, records the IDs, removes every revision of the matching fields and updates the change feed in one transaction.
+- The client includes all known members of each selected fact. The API also includes members that another device merged before the request obtained the lock.
+- In one transaction, the API locks the account, removes the groups, records their IDs, removes all matching revisions and updates the feed.
 - A retry returns 204. It cannot remove other fields. A 204 confirms the database operation. An offline device still needs to synchronize.
 - `GET /api/v1/character-memories/erasures` returns `{ records: string[] }` for the authenticated account. Devices exclude these IDs before creating conflict copies or restoring a document.
-- A write that sets an erased key fails with 409. The client must reload the list and retry unrelated edits.
+- A write that sets an erased key or names one in `mergedIds` fails with 409. The client must reload the list and retry unrelated edits.
 - The erasure table holds only owner IDs and field keys. Account deletion clears it. The snapshot retention limit does not apply to this table.
 - A synchronized memory can have a boolean `disabled` field. A disabled memory keeps its content for a manual restore.
 
 ### Devices that can read the lifecycle state
 
-Clients declare `X-AIRI-Memory-Protocol: 2` on memory and feed requests. The header declares capability. The session still determines ownership.
-The first erasure or disabled write restricts the account's memory sync to these clients. Other data and unaffected accounts keep their existing routes.
-An empty key in the erasure table marks a disabled write. No memory ID can produce this reserved key. The list excludes it.
+Clients declare `X-AIRI-Memory-Protocol: 3` on memory and feed requests. The header declares capability. The session still determines ownership.
+The erasure routes require protocol 3. The first erasure, merge or disabled write restricts the account's memory sync to these clients.
+An empty key in the erasure table marks a merge or disabled write. No memory ID can produce this reserved key. The list excludes it.
 The marker survives a manual restore because older devices can still hold stale copies.
 Under the account lock, the API rejects incompatible writes with 409. The direct read routes reject incompatible reads.
 The feed omits protected memory documents for older clients. Socket notifications carry only cursors for those changes.
 After an upgrade, the device needs a fresh memory snapshot. Older devices can still have offline data.
+
+### Change notifications
+
+Each transaction that adds an erasure marker records a change under `character-memory` with an empty entity ID. Document IDs cannot be empty.
+The feed sets `memoryErasuresChanged` on the page that consumes this row. A client then reads the erasure list before it applies memory changes.
+The row advances the cursor even for an ID that no device has uploaded. A retry that adds no marker sends no notification.
+
+### Deployment and rollback
+
+Apply migrations 0045 and 0046 before enabling protocol 3. Migration 0046 adds one empty table and an index.
+Earlier servers reject fields with `mergedIds`, so no stored groups need conversion.
+Each member has one group per owner. Deleting the account removes the groups and markers.
+Drain older API instances before accepting merges. Older servers cannot enforce group erasure.
+If you roll back the API after a merge, stop memory sync and exclude memories from the feed.
+Keep both tables until a protocol 3 server resumes service. A rollback cannot restore erased content.
 
 ## Scope
 
@@ -42,6 +63,7 @@ graph TD
   Memory[Character memory service] --> Store
   Store --> Fields[(Current and past field rows)]
   Store --> Erasures[(Erased memory keys)]
+  Store --> Groups[(Merged memory keys)]
   Store --> Feed[Account change feed]
 ```
 
@@ -50,14 +72,18 @@ graph TD
 ```text
 server/apps/api/
   drizzle/0045_character_memory_erasures.sql
+  drizzle/0046_character_memory_merges.sql
   drizzle/meta/
   src/schemas/character-memories.ts
+  src/services/domain/account-changes.ts
   src/services/domain/character-memories.ts
   src/services/domain/field-sync/
   src/services/domain/sync-feed.ts
   src/routes/field-sync/
   src/routes/sync/
+server/packages/server-sdk-shared/src/sync.ts
 packages/stage-ui/src/
+  libs/account-sync/
   libs/memory-sync/
   stores/memory.ts
 ```
@@ -69,15 +95,22 @@ sequenceDiagram
   participant A as Owner device
   participant API
   participant DB
-  participant B as Offline device
+  participant B as Second device
   A->>API: POST confirmed IDs
-  API->>DB: Lock account and persist erased keys
+  API->>DB: Lock account and collect all members of the selected groups
+  API->>DB: Delete the groups and persist erased keys
   API->>DB: Purge revisions and record document changes
   DB-->>API: Commit
   API-->>A: 204
-  B->>API: PUT an erased key
-  API->>DB: Check erased keys under the account lock
-  API-->>B: 409
+  alt Device received the notice
+    API-->>B: Cursor only
+    B->>API: Read changes since the previous cursor
+    API-->>B: memoryErasuresChanged
+  else Device missed the notice
+    B->>API: PUT an erased key
+    API->>DB: Check erased keys under the account lock
+    API-->>B: 409
+  end
   B->>API: GET erasures
   API-->>B: Erased IDs
   B->>API: Retry unrelated edits
@@ -88,3 +121,4 @@ sequenceDiagram
 Verify owner isolation, validation, idempotence, historical snapshots, moves, ordinary removal, offline edits, change notifications and account deletion.
 Test a memory erased before its first upload. Check that other document kinds keep their conflict and restore behavior.
 Check legacy reads, writes, snapshots, socket notices and feed responses before and after the first protected operation.
+Check transitive merges, stale edits, rejected conflicts, history pruning, pagination and marker retries.

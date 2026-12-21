@@ -50,27 +50,42 @@ describe('createFieldSyncRoutes with character cards', () => {
 
   it('accepts erasures only on authenticated memory routes and rejects invalid selections', async () => {
     const path = '/memories/erasures'
-    const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    const headers = { 'X-AIRI-Memory-Protocol': '3' }
+    const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } })
     expect((await app.request(path)).status).toBe(401)
     expect((await app.request(path, post({ ids: ['m'] }))).status).toBe(401)
     expect((await request('/erasures')).status).toBe(404)
+    expect((await request(path)).status).toBe(409)
+    expect((await request(path, { ...post({ ids: ['m'] }), headers: { 'X-AIRI-Memory-Protocol': '2' } })).status).toBe(409)
     for (const ids of [[], ['bad/id'], ['m', 'm'], ['m', ''], ['a'.repeat(65)], Array.from({ length: 1001 }, (_, i) => String(i))])
       expect((await request(path, post({ ids }))).status).toBe(400)
-    expect(await (await request(path)).json()).toEqual({ records: [] })
+    expect(await (await request(path, { headers })).json()).toEqual({ records: [] })
 
     expect((await request(path, post({ ids: ['m'] }))).status).toBe(204)
-    expect(await (await request(path)).json()).toEqual({ records: ['m'] })
-    expect(await (await requestAs('other', path)).json()).toEqual({ records: [] })
+    expect(await (await request(path, { headers })).json()).toEqual({ records: ['m'] })
+    expect(await (await requestAs('other', path, { headers })).json()).toEqual({ records: [] })
     const value = { description: 'Deadline', body: 'Monday', updatedAt: 1 }
     expect((await push('/memories/card', [{ key: '/m', baseRevision: 0, value }])).status).toBe(409)
-    const headers = { 'X-AIRI-Memory-Protocol': '2' }
     expect((await push('/memories/card', [{ key: '/m', baseRevision: 0, value }], headers)).status).toBe(409)
     expect((await push('/memories/card', [{ key: '/copy', baseRevision: 0, value }])).status).toBe(409)
     expect((await push('/memories/erasures', [{ key: '/unrelated', baseRevision: 0, value }], headers)).status).toBe(200)
   })
 
+  it('blocks protocol 2 reads and writes after a merge, including a stale restore', async () => {
+    const old = { 'X-AIRI-Memory-Protocol': '2' }
+    const current = { 'X-AIRI-Memory-Protocol': '3' }
+    const value = { description: 'Deadline', body: 'Monday', updatedAt: 1 }
+    const merged = { key: '/m', baseRevision: 0, value: { ...value, mergedIds: ['source'] } }
+    expect((await push('/memories/card', [merged], old)).status).toBe(409)
+    expect((await push('/memories/card', [merged], current)).status).toBe(200)
+    expect((await request('/memories', { headers: old })).status).toBe(409)
+    expect((await push('/memories/card', [{ key: '/m', baseRevision: 1, value }], old)).status).toBe(409)
+    expect((await request('/memories/card/history/1', { headers: old })).status).toBe(409)
+    expect((await request('/memories/card?revision=1', { method: 'DELETE', headers: old })).status).toBe(409)
+  })
+
   it('protects memory reads and writes after a disable without changing other accounts or cards', async () => {
-    const headers = { 'X-AIRI-Memory-Protocol': '2' }
+    const headers = { 'X-AIRI-Memory-Protocol': '3' }
     const value = { description: 'Deadline', body: 'Monday', updatedAt: 1 }
     const first = { key: '/m', baseRevision: 0, value }
     expect((await push('/memories/card', [first])).status).toBe(200)

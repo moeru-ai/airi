@@ -1,4 +1,4 @@
-import { boolean, foreignKey, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, foreignKey, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { jsonValue } from '../libs/json-value'
 
@@ -11,6 +11,20 @@ export const characterMemoryErasures = pgTable(
   },
   table => [
     primaryKey({ name: 'character_memory_erasures_pk', columns: [table.ownerId, table.key] }),
+  ],
+)
+
+/** All keys of one merged fact share a group even after the original field revisions expire. */
+export const characterMemoryMerges = pgTable(
+  'character_memory_merges',
+  {
+    ownerId: text('owner_id').notNull(),
+    key: text('key').notNull(),
+    groupKey: text('group_key').notNull(),
+  },
+  table => [
+    primaryKey({ name: 'character_memory_merges_pk', columns: [table.ownerId, table.key] }),
+    index('character_memory_merges_group_idx').on(table.ownerId, table.groupKey),
   ],
 )
 
