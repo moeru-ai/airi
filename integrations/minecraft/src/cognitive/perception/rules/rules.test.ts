@@ -461,6 +461,24 @@ describe('engine temporal semantics', () => {
     expect(decisionLogPayloads.some(fields => fields.decision === 'matched_not_fired')).toBe(false)
   })
 
+  it('logs only sliding threshold transitions instead of every repeated fired event', () => {
+    const { eventBus, logger, signals } = createRuleEngineForTest(buildArmSwingRuleYaml('sliding'))
+
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 100 })
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 200 })
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 250 })
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 300 })
+
+    expect(signals).toHaveLength(3)
+
+    const firedLogPayloads = logger.withFields.mock.calls
+      .map(([fields]) => fields as { decision?: string, count?: number } | undefined)
+      .filter((fields): fields is { decision: string, count?: number } => fields?.decision === 'fired')
+
+    expect(firedLogPayloads).toHaveLength(1)
+    expect(firedLogPayloads[0]?.count).toBe(2)
+  })
+
   it('should default detector mode to sliding when mode is omitted', () => {
     const { engine, eventBus, signals } = createRuleEngineForTest(buildArmSwingRuleYamlWithoutMode())
 

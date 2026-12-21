@@ -230,7 +230,7 @@ export class RuleEngine {
     if (snapshot.decision === 'ignored_out_of_order') {
       this.deps.logger.withFields({ ...snapshot }).warn('RuleEngine: ignoring out-of-order event timestamp')
     }
-    else if (snapshot.decision === 'fired') {
+    else if (snapshot.decision === 'fired' && (snapshot.mode !== 'sliding' || snapshot.count === snapshot.threshold)) {
       this.deps.logger.withFields({ ...snapshot }).log('RuleEngine: temporal detector fired')
     }
   }
