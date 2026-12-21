@@ -72,22 +72,22 @@ const isVoiceDesignModel = computed(() => model.value === 'mimo-v2.5-tts-voicede
 const isVoiceCloneModel = computed(() => model.value === 'mimo-v2.5-tts-voiceclone')
 const stylePromptLabel = computed(() => {
   if (isVoiceCloneModel.value)
-    return 'Style prompt (optional)'
+    return t('settings.pages.providers.provider.mimo.fields.field.style-prompt.label-optional')
   if (isVoiceDesignModel.value)
-    return 'Voice design prompt'
-  return 'Style prompt'
+    return t('settings.pages.providers.provider.mimo.fields.field.style-prompt.label-voice-design')
+  return t('settings.pages.providers.provider.mimo.fields.field.style-prompt.label')
 })
 
 const stylePromptDescription = computed(() => {
   if (isVoiceCloneModel.value) {
-    return 'Optional natural-language control sent as the user message. Leave it empty for pure voice cloning.'
+    return t('settings.pages.providers.provider.mimo.fields.field.style-prompt.description-clone')
   }
 
   if (isVoiceDesignModel.value) {
-    return 'Natural-language control sent as the user message. MiMo voice design requires this prompt and does not use a preset voice.'
+    return t('settings.pages.providers.provider.mimo.fields.field.style-prompt.description-design')
   }
 
-  return 'Natural-language control sent as the user message. You can leave it empty for a neutral delivery.'
+  return t('settings.pages.providers.provider.mimo.fields.field.style-prompt.description')
 })
 
 const stylePrompt = computed({
@@ -167,23 +167,23 @@ const {
     <template #voice-settings>
       <FieldCombobox
         v-model="model"
-        label="Model"
-        description="Select the MiMo TTS model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
         :options="modelOptions"
-        placeholder="Select a MiMo model..."
+        :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
       />
       <FieldTextArea
         v-model="stylePrompt"
         :label="stylePromptLabel"
         :description="stylePromptDescription"
-        placeholder="Describe the tone, pacing, emotion, and delivery style..."
+        :placeholder="t('settings.pages.providers.provider.mimo.fields.field.style-prompt.placeholder')"
         :required="!isVoiceCloneModel"
       />
       <FieldTextArea
         v-if="isVoiceCloneModel"
         v-model="voiceSample"
-        label="Voice sample (data URI)"
-        description="Paste the base64 voice sample as data:{MIME_TYPE};base64,$BASE64_AUDIO. MiMo supports mp3 and wav samples up to 10 MB."
+        :label="t('settings.pages.providers.provider.mimo.fields.field.voice-sample.label')"
+        :description="t('settings.pages.providers.provider.mimo.fields.field.voice-sample.description')"
         placeholder="data:audio/wav;base64,UklGRpyG..."
         :required="isVoiceCloneModel"
       />
@@ -195,7 +195,6 @@ const {
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
         :voices-loading="speechStore.voiceCatalogStatus[providerId]?.loading ?? false"
-        default-text="Hello! This is a test of the Xiaomi MiMo Speech."
       />
     </template>
 

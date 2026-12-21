@@ -188,7 +188,7 @@ watch(model, async (newValue) => {
             v-model="model"
             :options="modelOptions"
             :disabled="modelsLoading"
-            placeholder="Choose a model..."
+            :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
           />
         </div>
       </div>

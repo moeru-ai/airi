@@ -321,7 +321,11 @@ devtools:
           previous-track: 选择上一轨道
           next-track: 选择下一轨道
         timeline-label: 动作时间轴
-        timeline-help: 拖动标尺可定位播放位置，滚轮缩放。按住 Shift 拖动可平移视图。双击所选曲线可添加控制点。每个视线目标关键帧会持续到下一个关键帧。
+        timeline-help: 拖动标尺定位播放位置，滚轮缩放，拖动轨道的空白处平移。双击选中的曲线添加控制点，双击控制点删除它。每个视线目标关键帧会持续到下一个关键帧。
+        playhead: 播放头
+        resize-labels: 调整轨道名称栏的宽度
+        timeline-items: 叠加层和关键帧
+        keyframe-item: '{time} 处的关键帧，值为 {value}'
         overlay-count: '{count} 个叠加层'
         controls:
           add: 添加
@@ -576,6 +580,7 @@ devtools:
         running: 运行中
         idle: 空闲
         records: '{count} 条记录'
+        tokens: '{count} 个 token'
         late: '{count} 条迟到'
         reordered: '{count} 条乱序'
         reordered-description: 时钟换算后排到了起因之前的记录数。

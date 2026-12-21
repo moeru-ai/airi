@@ -305,6 +305,15 @@ live2d:
         magic:
           description: 使用内置 MAGIC 数据集生成动作。
       magic:
+        idle-profile:
+          title: 空闲动作数据集
+          description: 选择 AIRI 不说话时 MAGIC 使用的动作数据集。
+        speaking-profile:
+          title: 说话动作数据集
+          description: 选择 AIRI 回复时 MAGIC 使用的动作数据集。
+        follow-speech:
+          title: 跟随语音
+          description: AIRI 的语音开始播放时，过渡到说话动作数据集。语音停止后，过渡回空闲动作数据集。
         profile:
           options:
             idle-calm:
@@ -355,11 +364,18 @@ live2d:
   clear-model-cache: 清除模型缓存
   expressions:
     title: 表情
+    description: 临时启用某个表情，或选择 AIRI 能不能使用它。
     override-toggle: 表情系统
     sdk-preset-preserved-notice: >
       禁用时仍保留 SDK 表情管理器和眨眼功能。
     no-expression: 此模型没有可用表情。
     reset: 重置所有表情
+    parameter-count: '{count} 个参数'
+    actions:
+      activate: 启用 {name}
+      deactivate: 停用 {name}
+      show-to-airi: 允许 AIRI 使用 {name}
+      hide-from-airi: 不让 AIRI 使用 {name}
 microphone: 麦克风
 models: 模型
 pages:
@@ -606,7 +622,7 @@ pages:
         systemprompt: 你将收到消息，请像真实人类一样回复。
         posthistoryinstructions: 记得模仿人类的行为。
       modules_info: >-
-        配置此角色的模块。留空会继承全局设置。
+        配置此角色的模块。聊天、视觉和语音留空会继承全局设置。没有模型时，舞台上不显示角色。
       sections:
         chat: 聊天
         vision: 视觉
@@ -615,6 +631,7 @@ pages:
       use_default: 使用默认
       use_default_not_configured: 使用默认（未配置）
       inherit_global_settings: 继承全局设置
+      no_model: 无模型
       fields_info:
         subtitle: >-
           您可以在这里填写有关您正在创建的角色的一些详细信息，解释他的背景和情境，以及应该如何回应您的互动。
@@ -771,6 +788,16 @@ pages:
         summary: '聊天 {chats} 个 · 记忆 {memories} 条 · 角色 {characters} 个'
         delete: 删除
         deleted: 已删除这次导入。
+    actions:
+      export: 导出
+      import: 导入
+      export_area: 导出{dataArea}
+      import_area: 导入{dataArea}
+    sensitive:
+      title: 要包含敏感信息吗？
+      description: 这个文件包含 API 密钥或模块凭据。拿到文件的人可以使用这些服务。
+      confirm: 导出，并包含敏感信息
+      cancel: 取消
     sections:
       chats:
         title: 聊天会话
@@ -781,23 +808,24 @@ pages:
         delete: 删除所有聊天会话
       models:
         title: 模型
-        description: 删除导入的Live2D/VRM模型。
+        description: 导出或导入已添加的 Live2D、VRM、Spine、Tachie 和 MMD 模型文件。
+        empty: 还没有导入的模型。
         delete: 删除所有模型
       model-downloads:
         title: 已下载的语音模型
-        description: 管理保存在此设备上的 Sherpaw 模型文件。
+        description: 导出或导入保存在这台设备上的 Sherpaw 模型文件。
         empty: 尚无已下载的语音模型。
         wake-word-model: 唤醒词模型
         voiceprint-model: 声纹模型
         refresh: 刷新
       modules:
         title: 模块
-        description: 重置模块偏好设置和凭据。
+        description: 导出或导入模块设置和凭据。
         reset: 重置模块设置
       providers:
         title: 服务来源
-        description: 重置所有提供商设置和凭据。
-        reset: 重置提供商设置
+        description: 重置所有服务来源的设置和凭据。
+        reset: 重置服务来源设置
       danger:
         title: 危险区域
         description: 不可逆操作。继续之前，请导出您需要的内容。
@@ -821,15 +849,21 @@ pages:
       exported: 聊天会话已导出。
       imported: 聊天会话已导入。
       import_error: 无法导入聊天会话。请检查文件格式。
+      exported_area: 已导出{dataArea}。
+      imported_area: 已导入{dataArea}。
+      transfer_import_error: 导入失败。请检查文件格式或设置。
+      transfer_export_error: 无法导出这些数据。请重试。
+      action_error: 操作失败。请重试。
+      processing: 正在处理
       chats_deleted: 聊天会话已删除。
       models_deleted: 模型已删除。
       model_download_cancelled: 已取消模型下载。
       model_download_removed: 已删除下载的模型。
-      modules_reset: 重置模块设置。
-      providers_reset: 服务端设置重置。
+      modules_reset: 已重置模块设置。
+      providers_reset: 已重置服务来源设置。
       all_deleted: 已删除所有本地数据。
       desktop_window_centered: 桌面窗口已移至屏幕中央。
-      desktop_reset: 桌面数据重置。
+      desktop_reset: 已重置桌面数据。
   models:
     library:
       loading: 正在加载模型…
@@ -1173,6 +1207,8 @@ pages:
         section:
           provider-selection:
             description: 选择合适的语音转文本的服务来源
+            no_providers_configured_description: 点击这里设置语音识别服务来源
+            manual_model_description: 输入转写模型，例如 whisper-1 或 gpt-4o-transcribe。
           microphone:
             title: 麦克风
             error: 麦克风不可用
@@ -1252,6 +1288,29 @@ pages:
             title: 听觉测试面板
             transcribing: 正在转写……
             transcription-failed: 转写失败。
+            input-level: 输入音量
+            speech-probability: 说话概率
+            speech: 说话
+            silence: 安静
+            speaking: 正在说话
+            detection-threshold:
+              label: 检测阈值
+              description: 超过这个值的声音算作说话。
+            end-pause:
+              label: 结束前的停顿
+              description: 安静超过这个时间，这段说话就结束。
+            detection:
+              volume: 按音量检测
+              model: 按模型检测
+              use-model:
+                label: 用模型检测说话
+                description: 语音活动检测模型比按音量判断更准。
+              loading: 正在加载模型……
+              ready: 模型已就绪。
+              probability: 说话概率：{value}
+            activity:
+              title: 语音活动
+              subtitle: 最近 2 秒
           confidence-threshold:
             title: 置信度阈值
             description: >-
@@ -1452,6 +1511,18 @@ pages:
       token-description: 您的Discord机器人令牌
       token-placeholder: 输入您的Discord机器人令牌
       configured: Discord已正确配置！
+    messaging-photon:
+      description: 用 iMessage 聊天
+      enable: 启用 iMessage 集成
+      enable-description: 允许 AIRI 回复 iMessage 消息
+      enable-missing-values: 请先填写 Photon 项目 ID 和 Photon API 密钥
+      powered-by: iMessage 集成使用 Photon API。请在 Photon 测试版中创建项目和 API 密钥：{link}
+      project-id: Photon 项目 ID
+      project-id-description: Photon 控制台中你的项目 ID
+      api-key: Photon API 密钥
+      api-key-description: 项目的 API 密钥，需要 project:read 和 project:write 权限
+      api-key-placeholder: 输入你的 Photon 项目 API 密钥
+      configured: iMessage 已配置。
     speech:
       description: 语音合成
       sections:
@@ -2183,6 +2254,7 @@ pages:
         field:
           api-key:
             label: API 密钥
+            description-for: 你的 {provider} 账号的 API 密钥。
       section:
         advanced:
           fields:
@@ -2338,6 +2410,15 @@ pages:
             volume:
               description: 调节语音的响度
               label: 响度
+            model:
+              label: 模型
+              speech-description: 把文字转成语音的模型。
+              transcription-description: 把语音转成文字的模型。
+              placeholder: 选择模型
+            temperature:
+              label: 温度
+              description: 值越低，语音越稳定。值越高，语音的变化越多。
+        unavailable: 这个服务来源不可用。
       voicevox:
         fields:
           field:
@@ -2543,6 +2624,19 @@ pages:
           preset: '{model} 使用下方的预设音色列表。'
           voice-design: '{model} 根据风格提示词设计新音色，不接受 {field}。'
           voice-clone: '{model} 使用你粘贴的音色样本，忽略预设音色选择。'
+        fields:
+          field:
+            style-prompt:
+              label: 风格提示词
+              label-optional: 风格提示词（可选）
+              label-voice-design: 音色设计提示词
+              description: 描述怎样说出文字。留空则语气平淡。
+              description-clone: 描述克隆的声音怎样说话。留空则只克隆声音。
+              description-design: 描述新的音色。模型需要这段提示词，不使用预设音色。
+              placeholder: 例如：平静、语速慢、语气温暖
+            voice-sample:
+              label: 音色样本（data URI）
+              description: 以 data:MIME_TYPE;base64,BASE64_AUDIO 的格式粘贴 mp3 或 wav 样本，最大 10 MB。
       moonshot:
         description: Moonshot.ai
         title: 月之暗面
@@ -2552,6 +2646,11 @@ pages:
         description: OpenAi.com
       openai-compatible:
         description: OpenAI 兼容 API
+        fields:
+          field:
+            stream-pcm:
+              description: 收到音频数据就开始播放。服务器必须返回 pcm 格式的音频，采样率 24 kHz、16 位单声道。
+              label: 流式播放 PCM 音频
         title: OpenAI 兼容 API
       n1n:
         description: n1n.ai - 高性能的 AI API 提供商
@@ -2591,15 +2690,43 @@ pages:
           select-device: 请选择音频输入设备以开始测试。
           error-title: 转写错误
           streaming-mode: '流式模式：说话时转写结果会实时显示。'
-        no-api-key: 无需 API 密钥。Web Speech API 免费且内置于浏览器。
+          title: 语音识别测试
+          description: 测试始终使用 Web Speech API，与听觉模块选用的服务来源无关。
+          input-device:
+            label: 麦克风
+            description: 测试用的麦克风。
+            placeholder: 选择麦克风
+          start: 开始测试
+          stop: 停止测试
+          transcribing: 正在转写……
+          result: 结果
+          live-text: 实时文字
+          final-text: 最终文字
+          empty: 还没有文字。开始测试后对着麦克风说话。
+          info:
+            provider: 服务来源
+            mode: 模式
+            streaming: 流式
+            on: 开
+            off: 关
         intro:
           title: 浏览器内置的免费语音识别
           description: Web Speech API 免费且内置于浏览器，无需 API 密钥或外部服务。它使用浏览器自带的语音识别能力。
         unavailable:
           title: Web Speech API 不可用
           description: 此浏览器不支持 Web Speech API。请使用 Chrome、Edge、Safari 或其他基于 Chromium 的浏览器。当前环境无法使用此提供商。
-        description: 浏览器原生STT (需要 Chrome/Edge/Safari)
-        title: Web 语音API
+        description: 浏览器自带的语音识别，需要 Chrome、Edge 或 Safari
+        fields:
+          field:
+            language:
+              label: 识别语言
+              description: 你说话用的语言。
+            continuous:
+              label: 持续聆听
+              description: 一直聆听，直到你停止。关闭后，说完一句就结束聆听。
+            interim-results:
+              label: 显示临时文字
+              description: 说话时就显示文字，说完后换成最终文字。
       prompt-api:
         description: 借助 Prompt API，您可以向 Chrome 中的基础模型发送自然语言请求。
       official:
@@ -2616,6 +2743,41 @@ pages:
           title: 实验平台
       aihubmix:
         description: aihubmix.com (九折优惠)
+      official-provider-speech-streaming:
+        fields:
+          field:
+            model:
+              description: 这些模型的声线相同。
+      azure-ai-foundry:
+        fields:
+          field:
+            resource-name:
+              label: 资源名称
+              description: 终结点 https://NAME.services.ai.azure.com 中的 NAME。
+            model-id:
+              label: 模型 ID
+              description: 模型在 Azure AI Foundry 中的 ID。
+            api-version:
+              label: API 版本
+              description: Azure API 的版本，例如 2025-04-01-preview。
+      aliyun-nls-transcription:
+        fields:
+          field:
+            app-key:
+              placeholder: 输入 App Key
+            region:
+              label: 地域
+        playground:
+          start: 开始实时转写
+          streaming: 正在实时转写……
+          stop: 停止
+          abort: 中止
+          recording: 正在录音
+          connected: 已连接
+          transcripts: 转写结果
+          partial: 识别中
+          empty: 还没有文字。开始转写后对着麦克风说话。
+          awaiting-final: 正在等待最终文字……
     title: 服务来源
   connection:
     description: 配置 WebSocket 服务器连接
@@ -2816,6 +2978,8 @@ pages:
                   no-permissions: 未声明权限。
                   no-kits: 未声明 Kit。
                   imported: '已导入扩展 {extensionId}。'
+                session:
+                  waiting-for-kits: 等待 Kit：{kitIds}
               use-magic-keys:
                 title: useMagicKeys 工具
                 description: 测试快捷键

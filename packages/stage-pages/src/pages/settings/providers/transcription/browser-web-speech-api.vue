@@ -6,7 +6,7 @@ import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
-import { Alert, Button, FieldCombobox } from '@proj-airi/ui'
+import { Alert, Button, FieldCheckbox, FieldCombobox } from '@proj-airi/ui'
 import { computedAsync } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
@@ -14,7 +14,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 const providerId = 'browser-web-speech-api'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 
 const providersStore = useProviderStore()
@@ -67,21 +67,10 @@ const interimResults = computed({
   },
 })
 
-// Common language options for Web Speech API
-const languageOptions = [
-  { label: 'English (US)', value: 'en-US' },
-  { label: 'English (UK)', value: 'en-GB' },
-  { label: 'Spanish', value: 'es-ES' },
-  { label: 'French', value: 'fr-FR' },
-  { label: 'German', value: 'de-DE' },
-  { label: 'Italian', value: 'it-IT' },
-  { label: 'Portuguese', value: 'pt-BR' },
-  { label: 'Japanese', value: 'ja-JP' },
-  { label: 'Korean', value: 'ko-KR' },
-  { label: 'Chinese (Simplified)', value: 'zh-CN' },
-  { label: 'Chinese (Traditional)', value: 'zh-TW' },
-  { label: 'Russian', value: 'ru-RU' },
-]
+// Common languages for the Web Speech API, named in the interface language.
+const languageNames = computed(() => new Intl.DisplayNames([locale.value], { type: 'language', languageDisplay: 'standard' }))
+const languageOptions = computed(() => ['en-US', 'en-GB', 'es-ES', 'fr-FR', 'de-DE', 'it-IT', 'pt-BR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW', 'ru-RU']
+  .map(value => ({ label: languageNames.value.of(value) ?? value, value })))
 
 function ensureProviderSettings() {
   if (!providers.value[providerId]) {
@@ -138,6 +127,18 @@ const testStatusMessage = computed(() => {
   return ''
 })
 
+/** The settings that the test runs with. */
+const testFacts = computed(() => {
+  const onOff = (value: boolean) => value ? t('settings.pages.providers.provider.browser-web-speech-api.test.info.on') : t('settings.pages.providers.provider.browser-web-speech-api.test.info.off')
+  return [
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.provider'), value: t('settings.pages.providers.provider.browser-web-speech-api.title') },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.fields.field.language.label'), value: languageNames.value.of(language.value) ?? language.value },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.test.info.mode'), value: t('settings.pages.providers.provider.browser-web-speech-api.test.info.streaming') },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.fields.field.continuous.label'), value: onOff(continuous.value) },
+    { label: t('settings.pages.providers.provider.browser-web-speech-api.fields.field.interim-results.label'), value: onOff(interimResults.value) },
+  ]
+})
+
 function startSTTTest() {
   testTranscriptionText.value = ''
   controller.beginInput({ sessionId: 'web-speech-preview', interruptTurns: [], start: { kind: 'after-silence' } })
@@ -179,45 +180,25 @@ function stopSTTTest() {
           :on-reset="handleResetSettings"
         >
           <div class="space-y-4">
-            <Alert tone="info">
-              {{ t('settings.pages.providers.provider.browser-web-speech-api.no-api-key') }}
-            </Alert>
-
             <FieldCombobox
               v-model="language"
-              label="Recognition Language"
-              description="Select the language for speech recognition"
+              :label="t('settings.pages.providers.provider.browser-web-speech-api.fields.field.language.label')"
+              :description="t('settings.pages.providers.provider.browser-web-speech-api.fields.field.language.description')"
               :options="languageOptions"
               layout="vertical"
             />
 
-            <div class="space-y-2">
-              <label class="flex items-center gap-2">
-                <input
-                  v-model="continuous"
-                  type="checkbox"
-                  class="border-neutral-300 rounded text-primary-600 dark:border-neutral-700 dark:bg-neutral-900 focus:ring-primary-500"
-                >
-                <span class="text-sm font-medium">Continuous Recognition</span>
-              </label>
-              <p class="text-xs text-neutral-500 dark:text-neutral-400">
-                Keep listening continuously instead of stopping after each phrase
-              </p>
-            </div>
+            <FieldCheckbox
+              v-model="continuous"
+              :label="t('settings.pages.providers.provider.browser-web-speech-api.fields.field.continuous.label')"
+              :description="t('settings.pages.providers.provider.browser-web-speech-api.fields.field.continuous.description')"
+            />
 
-            <div class="space-y-2">
-              <label class="flex items-center gap-2">
-                <input
-                  v-model="interimResults"
-                  type="checkbox"
-                  class="border-neutral-300 rounded text-primary-600 dark:border-neutral-700 dark:bg-neutral-900 focus:ring-primary-500"
-                >
-                <span class="text-sm font-medium">Show Interim Results</span>
-              </label>
-              <p class="text-xs text-neutral-500 dark:text-neutral-400">
-                Display partial recognition results in real-time as you speak
-              </p>
-            </div>
+            <FieldCheckbox
+              v-model="interimResults"
+              :label="t('settings.pages.providers.provider.browser-web-speech-api.fields.field.interim-results.label')"
+              :description="t('settings.pages.providers.provider.browser-web-speech-api.fields.field.interim-results.description')"
+            />
           </div>
         </ProviderBasicSettings>
       </ProviderSettingsContainer>
@@ -226,10 +207,10 @@ function stopSTTTest() {
       <div flex="~ col gap-6" class="w-full md:w-[60%]">
         <div w-full rounded-xl bg="neutral-50 dark:[rgba(0,0,0,0.3)]" p-4 flex="~ col gap-4">
           <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
-            Speech-to-Text Test
+            {{ t('settings.pages.providers.provider.browser-web-speech-api.test.title') }}
           </h2>
           <div text="sm neutral-400 dark:neutral-500" mb-2>
-            Test Web Speech API transcription with your selected audio device. This test will always use Web Speech API regardless of your default hearing provider.
+            {{ t('settings.pages.providers.provider.browser-web-speech-api.test.description') }}
           </div>
 
           <Alert v-if="!isWebSpeechAPIAvailable" tone="warning">
@@ -241,10 +222,10 @@ function stopSTTTest() {
             <div class="flex items-center gap-2">
               <FieldCombobox
                 v-model="selectedAudioInput"
-                label="Audio Input Device"
-                description="Select the audio input device for testing"
+                :label="t('settings.pages.providers.provider.browser-web-speech-api.test.input-device.label')"
+                :description="t('settings.pages.providers.provider.browser-web-speech-api.test.input-device.description')"
                 :options="audioInputOptions"
-                placeholder="Select an audio input device"
+                :placeholder="t('settings.pages.providers.provider.browser-web-speech-api.test.input-device.placeholder')"
                 layout="vertical"
                 class="flex-1"
               />
@@ -270,7 +251,7 @@ function stopSTTTest() {
                 <div v-else class="mr-2">
                   <div i-solar:microphone-line-duotone text-lg />
                 </div>
-                {{ isTestingSTT ? 'Stop Test' : isTranscribing ? 'Transcribing...' : 'Start Speech-to-Text Test' }}
+                {{ isTestingSTT ? t('settings.pages.providers.provider.browser-web-speech-api.test.stop') : isTranscribing ? t('settings.pages.providers.provider.browser-web-speech-api.test.transcribing') : t('settings.pages.providers.provider.browser-web-speech-api.test.start') }}
               </Button>
             </div>
 
@@ -289,7 +270,7 @@ function stopSTTTest() {
             <div class="space-y-3">
               <div>
                 <label class="mb-1 block text-sm text-neutral-700 font-medium dark:text-neutral-300">
-                  Transcription Result
+                  {{ t('settings.pages.providers.provider.browser-web-speech-api.test.result') }}
                 </label>
                 <div
                   v-if="testTranscriptionText || testStreamingText"
@@ -297,7 +278,7 @@ function stopSTTTest() {
                 >
                   <div v-if="testStreamingText" class="text-neutral-600 dark:text-neutral-400">
                     <div class="mb-2 font-medium">
-                      Current transcription (streaming):
+                      {{ t('settings.pages.providers.provider.browser-web-speech-api.test.live-text') }}
                     </div>
                     <div class="whitespace-pre-wrap">
                       {{ testStreamingText }}
@@ -305,7 +286,7 @@ function stopSTTTest() {
                   </div>
                   <div v-if="testTranscriptionText" class="text-neutral-700 dark:text-neutral-200">
                     <div v-if="testStreamingText" class="mb-2 mt-3 border-t border-neutral-200 pt-2 font-medium dark:border-neutral-700">
-                      Final transcription:
+                      {{ t('settings.pages.providers.provider.browser-web-speech-api.test.final-text') }}
                     </div>
                     <div class="whitespace-pre-wrap">
                       {{ testTranscriptionText }}
@@ -314,18 +295,17 @@ function stopSTTTest() {
                 </div>
                 <div
                   v-else
-                  class="min-h-[100px] border border-neutral-300 rounded-lg border-dashed bg-neutral-50 p-3 text-sm text-neutral-400 dark:border-neutral-700 dark:bg-neutral-900/50 dark:text-neutral-500"
+                  class="min-h-[100px] rounded-lg bg-neutral-100 p-3 text-sm text-neutral-400 dark:bg-neutral-900/50 dark:text-neutral-500"
                 >
-                  No transcription yet. Click "Start Speech-to-Text Test" and speak into your microphone.
+                  {{ t('settings.pages.providers.provider.browser-web-speech-api.test.empty') }}
                 </div>
               </div>
 
               <div class="text-xs text-neutral-500 dark:text-neutral-400">
-                <div>Provider: <span class="font-medium">Web Speech API</span></div>
-                <div>Language: <span class="font-medium">{{ language }}</span></div>
-                <div>Mode: <span class="font-medium">Streaming (real-time)</span></div>
-                <div>Continuous: <span class="font-medium">{{ continuous ? 'Yes' : 'No' }}</span></div>
-                <div>Interim Results: <span class="font-medium">{{ interimResults ? 'Yes' : 'No' }}</span></div>
+                <div v-for="fact in testFacts" :key="fact.label" class="flex justify-between gap-2">
+                  <span>{{ fact.label }}</span>
+                  <span class="font-medium">{{ fact.value }}</span>
+                </div>
               </div>
             </div>
           </div>

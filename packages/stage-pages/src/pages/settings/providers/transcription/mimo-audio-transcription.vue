@@ -104,14 +104,14 @@ const {
         <ProviderApiKeyInput
           v-model="apiKey"
           :provider-name="providerMetadata?.localizedName"
-          placeholder="mimo_... (MiMo API key)"
+          placeholder="mimo_..."
         />
         <FieldCombobox
           v-model="model"
           :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_name')"
           :options="providerModels.map(m => ({ value: m.id, label: m.name }))"
           :disabled="isLoadingModels || providerModels.length === 0"
-          placeholder="Select a model..."
+          :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
         />
       </ProviderBasicSettings>
 

@@ -438,8 +438,8 @@ onUnmounted(() => {
               >
                 <div :class="['i-solar:warning-circle-line-duotone text-2xl text-amber-500 dark:text-amber-400']" />
                 <div :class="['flex flex-col']">
-                  <span :class="['font-medium']">No Providers Configured</span>
-                  <span :class="['text-sm text-neutral-400 dark:text-neutral-500']">Click here to set up your Transcription providers</span>
+                  <span :class="['font-medium']">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_providers_configured_title') }}</span>
+                  <span :class="['text-sm text-neutral-400 dark:text-neutral-500']">{{ t('settings.pages.modules.hearing.sections.section.provider-selection.no_providers_configured_description') }}</span>
                 </div>
                 <div :class="['i-solar:arrow-right-line-duotone ml-auto text-xl text-neutral-400 dark:text-neutral-500']" />
               </RouterLink>
@@ -456,7 +456,7 @@ onUnmounted(() => {
         <div v-if="selectedProvider">
           <div :class="['flex flex-col gap-4']">
             <div>
-              <h2 :class="['text-lg md:text-2xl']">
+              <h2 :class="['text-lg text-neutral-500 md:text-2xl dark:text-neutral-400']">
                 {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
               </h2>
               <div :class="['flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400']">
@@ -464,7 +464,7 @@ onUnmounted(() => {
                   {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}
                 </span>
                 <span v-else>
-                  Enter the transcription model to use (e.g., 'whisper-1', 'gpt-4o-transcribe')
+                  {{ t('settings.pages.modules.hearing.sections.section.provider-selection.manual_model_description') }}
                 </span>
                 <span v-if="activeTranscriptionModel" :class="['text-sm text-neutral-400 font-medium dark:text-neutral-400']">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ activeTranscriptionModel }}</span>
               </div>
@@ -606,25 +606,25 @@ onUnmounted(() => {
             <!-- Audio Level Visualization -->
             <div :class="['space-y-3']">
               <!-- Volume Meter -->
-              <LevelMeter :level="volumeLevel" label="Input Level" />
+              <LevelMeter :level="volumeLevel" :label="t('settings.pages.modules.hearing.sections.section.playground.input-level')" />
 
               <!-- VAD Probability Meter (when VAD model is active) -->
               <ThresholdMeter
                 v-if="useVADModel && loadedVAD"
                 :value="isSpeechProb"
                 :threshold="useVADThreshold"
-                label="Probability of Speech"
-                below-label="Silence"
-                above-label="Speech"
-                threshold-label="Detection threshold"
+                :label="t('settings.pages.modules.hearing.sections.section.playground.speech-probability')"
+                :below-label="t('settings.pages.modules.hearing.sections.section.playground.silence')"
+                :above-label="t('settings.pages.modules.hearing.sections.section.playground.speech')"
+                :threshold-label="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.label')"
               />
 
               <!-- Threshold Controls -->
               <div v-if="useVADModel && loadedVAD" :class="['space-y-3']">
                 <FieldRange
                   v-model="useVADThreshold"
-                  label="Sensitivity"
-                  description="Adjust the threshold for speech detection"
+                  :label="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.label')"
+                  :description="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.description')"
                   :min="0.1"
                   :max="0.9"
                   :step="0.05"
@@ -633,8 +633,8 @@ onUnmounted(() => {
 
                 <FieldRange
                   v-model="useVADMinSilenceDurationMs"
-                  label="Pause Before Stop"
-                  description="How long silence must last before speech is considered finished"
+                  :label="t('settings.pages.modules.hearing.sections.section.playground.end-pause.label')"
+                  :description="t('settings.pages.modules.hearing.sections.section.playground.end-pause.description')"
                   :min="200"
                   :max="1500"
                   :step="50"
@@ -645,8 +645,8 @@ onUnmounted(() => {
               <div v-else :class="['space-y-3']">
                 <FieldRange
                   v-model="useVolumeThreshold"
-                  label="Sensitivity"
-                  description="Adjust the threshold for speech detection"
+                  :label="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.label')"
+                  :description="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.description')"
                   :min="1"
                   :max="80"
                   :step="1"
@@ -658,10 +658,10 @@ onUnmounted(() => {
               <div :class="['flex items-center gap-3']">
                 <div :class="['h-4 w-4 rounded-full transition-all duration-200', speakingIndicatorClass]" />
                 <span :class="['text-sm font-medium']">
-                  {{ isSpeech ? 'Speaking Detected' : 'Silence' }}
+                  {{ isSpeech ? t('settings.pages.modules.hearing.sections.section.playground.speaking') : t('settings.pages.modules.hearing.sections.section.playground.silence') }}
                 </span>
                 <span :class="['ml-auto text-xs text-neutral-500']">
-                  {{ useVADModel && loadedVAD ? 'Model Based' : 'Volume Based' }}
+                  {{ useVADModel && loadedVAD ? t('settings.pages.modules.hearing.sections.section.playground.detection.model') : t('settings.pages.modules.hearing.sections.section.playground.detection.volume') }}
                 </span>
               </div>
 
@@ -669,15 +669,15 @@ onUnmounted(() => {
               <div :class="['border-t border-neutral-200 pt-3 dark:border-neutral-700']">
                 <FieldCheckbox
                   v-model="useVADModel"
-                  label="Model Based"
-                  description="Use AI models for more accurate speech detection"
+                  :label="t('settings.pages.modules.hearing.sections.section.playground.detection.use-model.label')"
+                  :description="t('settings.pages.modules.hearing.sections.section.playground.detection.use-model.description')"
                 />
 
                 <!-- VAD Model Status -->
                 <div v-if="useVADModel" :class="['mt-3 space-y-2']">
                   <div v-if="loadingVAD" :class="['flex items-center gap-2 text-primary-600 dark:text-primary-400']">
                     <div :class="['i-solar:spinner-line-duotone animate-spin text-sm']" />
-                    <span :class="['text-sm']">Loading...</span>
+                    <span :class="['text-sm']">{{ t('settings.pages.modules.hearing.sections.section.playground.detection.loading') }}</span>
                   </div>
 
                   <Alert
@@ -690,9 +690,9 @@ onUnmounted(() => {
 
                   <div v-else-if="loadedVAD" :class="['flex items-center gap-2 text-green-600 dark:text-green-400']">
                     <div :class="['i-solar:check-circle-bold-duotone text-sm']" />
-                    <span :class="['text-sm']">Activated</span>
+                    <span :class="['text-sm']">{{ t('settings.pages.modules.hearing.sections.section.playground.detection.ready') }}</span>
                     <span :class="['ml-auto text-xs text-neutral-500']">
-                      Probability: {{ (isSpeechProb * 100).toFixed(1) }}%
+                      {{ t('settings.pages.modules.hearing.sections.section.playground.detection.probability', { value: `${(isSpeechProb * 100).toFixed(1)}%` }) }}
                     </span>
                   </div>
                 </div>
@@ -705,12 +705,12 @@ onUnmounted(() => {
                 :current-value="isSpeechProb"
                 :threshold="useVADThreshold"
                 :is-active="isSpeech"
-                title="Voice Activity"
-                subtitle="Last 2 seconds"
-                active-label="Speaking"
-                active-legend-label="Voice detected"
-                inactive-legend-label="Silence"
-                threshold-label="Speech threshold"
+                :title="t('settings.pages.modules.hearing.sections.section.playground.activity.title')"
+                :subtitle="t('settings.pages.modules.hearing.sections.section.playground.activity.subtitle')"
+                :active-label="t('settings.pages.modules.hearing.sections.section.playground.speaking')"
+                :active-legend-label="t('settings.pages.modules.hearing.sections.section.playground.speech')"
+                :inactive-legend-label="t('settings.pages.modules.hearing.sections.section.playground.silence')"
+                :threshold-label="t('settings.pages.modules.hearing.sections.section.playground.detection-threshold.label')"
                 :format-threshold="formatVADThreshold"
               />
             </div>

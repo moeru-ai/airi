@@ -156,8 +156,8 @@ const {
       <!-- Model input -->
       <FieldInput
         v-model="model"
-        label="Model"
-        description="Enter the TTS model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description')"
         placeholder="gpt-4o-mini-tts"
       />
       <!-- Speed control - common to most providers -->
@@ -176,7 +176,6 @@ const {
         v-model:voice="voice as any"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        default-text="Hello! This is a test of the CometAPI Speech."
       />
     </template>
 

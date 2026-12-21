@@ -1247,6 +1247,8 @@ pages:
         section:
           provider-selection:
             description: Select the suitable speech recognition provider
+            no_providers_configured_description: Click here to set up a transcription provider
+            manual_model_description: Enter the transcription model, for example whisper-1 or gpt-4o-transcribe.
           microphone:
             title: Microphone
             error: The microphone is not available
@@ -1326,6 +1328,29 @@ pages:
             title: Hearing playground
             transcribing: Transcribing…
             transcription-failed: Transcription failed.
+            input-level: Input level
+            speech-probability: Speech probability
+            speech: Speech
+            silence: Silence
+            speaking: Speaking
+            detection-threshold:
+              label: Detection threshold
+              description: A sound above this value counts as speech.
+            end-pause:
+              label: Pause before the end
+              description: Silence for this long ends the speech.
+            detection:
+              volume: Detected by volume
+              model: Detected by the model
+              use-model:
+                label: Detect speech with a model
+                description: A voice activity detection model finds speech more accurately than the volume.
+              loading: Loading the model…
+              ready: The model is ready.
+              probability: 'Speech probability: {value}'
+            activity:
+              title: Voice activity
+              subtitle: Last 2 seconds
           confidence-threshold:
             title: Confidence Threshold
             description: >-
@@ -2291,7 +2316,8 @@ pages:
       fields:
         field:
           api-key:
-            label: API Key Input
+            label: API Key
+            description-for: The API key of your {provider} account.
       section:
         advanced:
           fields:
@@ -2465,6 +2491,15 @@ pages:
             volume:
               description: Adjust the volume of speech
               label: Volume
+            model:
+              label: Model
+              speech-description: The model that turns text into speech.
+              transcription-description: The model that turns speech into text.
+              placeholder: Select a model
+            temperature:
+              label: Temperature
+              description: A lower value makes the speech more predictable. A higher value adds more variety.
+        unavailable: This provider is not available.
       voicevox:
         description: voicevox.hiroshiba.jp
         title: VOICEVOX
@@ -2679,6 +2714,17 @@ pages:
       azure-ai-foundry:
         description: Azure AI Foundry
         title: Azure AI Foundry
+        fields:
+          field:
+            resource-name:
+              label: Resource name
+              description: The NAME in your endpoint, https://NAME.services.ai.azure.com.
+            model-id:
+              label: Model ID
+              description: The ID of the model in Azure AI Foundry.
+            api-version:
+              label: API version
+              description: The version of the Azure API, for example 2025-04-01-preview.
       minimax:
         description: minimaxi.com
         title: MiniMax
@@ -2706,6 +2752,19 @@ pages:
           voice-clone: '{model} uses the voice sample that you paste. It ignores the preset voice.'
         description: api.xiaomimimo.com
         title: Xiaomi MiMo
+        fields:
+          field:
+            style-prompt:
+              label: Style prompt
+              label-optional: Style prompt (optional)
+              label-voice-design: Voice design prompt
+              description: Describe how the text is spoken. Leave it empty for a neutral voice.
+              description-clone: Describe how the cloned voice speaks. Leave it empty to only clone the voice.
+              description-design: Describe the new voice. The model needs this prompt and uses no preset voice.
+              placeholder: For example, calm and slow, with a warm tone
+            voice-sample:
+              label: Voice sample (data URI)
+              description: Paste an mp3 or wav sample of up to 10 MB as data:MIME_TYPE;base64,BASE64_AUDIO.
       mistral:
         description: mistral.ai
         title: Mistral
@@ -2823,7 +2882,25 @@ pages:
           select-device: Select an audio input device to start the test.
           error-title: Transcription error
           streaming-mode: 'Streaming mode: the transcription shows in real time while you speak.'
-        no-api-key: No API key is necessary. The Web Speech API is free and built into your browser.
+          title: Speech recognition test
+          description: The test uses the Web Speech API, also when Hearing uses a different provider.
+          input-device:
+            label: Microphone
+            description: The microphone for the test.
+            placeholder: Select a microphone
+          start: Start test
+          stop: Stop test
+          transcribing: Transcribing…
+          result: Result
+          live-text: Live text
+          final-text: Final text
+          empty: No text yet. Start the test, then speak.
+          info:
+            provider: Provider
+            mode: Mode
+            streaming: Streaming
+            on: On
+            off: Off
         intro:
           title: Free speech recognition in the browser
           description: The Web Speech API is free and built into the browser. It needs no API key and no external service. It uses the speech recognition of your browser.
@@ -2832,6 +2909,17 @@ pages:
           description: This browser does not support the Web Speech API. Use Chrome, Edge, Safari, or another Chromium-based browser. You cannot use this provider in the current environment.
         description: Browser-native STT (requires Chrome/Edge/Safari)
         title: Web Speech API
+        fields:
+          field:
+            language:
+              label: Recognition language
+              description: The language that you speak.
+            continuous:
+              label: Keep listening
+              description: Listens until you stop it. When this is off, listening ends after each phrase.
+            interim-results:
+              label: Show interim text
+              description: Shows the text while you speak, before it is final.
       prompt-api:
         description: With the Prompt API, you can send natural language requests to the foundation model in Chrome.
         title: Prompt API
@@ -2850,6 +2938,29 @@ pages:
       aihubmix:
         title: AIHubMix
         description: aihubmix.com (10% off)
+      official-provider-speech-streaming:
+        fields:
+          field:
+            model:
+              description: All of these models have the same voices.
+      aliyun-nls-transcription:
+        fields:
+          field:
+            app-key:
+              placeholder: Enter the App Key
+            region:
+              label: Region
+        playground:
+          start: Start live transcription
+          streaming: Transcribing live…
+          stop: Stop
+          abort: Abort
+          recording: Recording
+          connected: Connected
+          transcripts: Transcripts
+          partial: In progress
+          empty: No text yet. Start the transcription, then speak.
+          awaiting-final: Waiting for the final text…
     title: Providers
   connection:
     description: Configure WebSocket server connection
