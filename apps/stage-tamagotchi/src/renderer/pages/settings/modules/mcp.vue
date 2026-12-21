@@ -561,16 +561,16 @@ useIntervalFn(() => {
         </button>
         <TransitionVertical>
           <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
-            <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-col gap-2 rounded-lg px-3 py-2 md:flex-row md:items-center md:gap-3', 'bg-white dark:bg-white/5']">
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-xs font-medium font-mono">
+            <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2', 'bg-white dark:bg-white/5']">
+              <div class="min-w-0 flex-1 basis-48">
+                <div class="break-words text-xs font-medium font-mono">
                   {{ tool.toolName }}
                 </div>
                 <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
                   {{ tool.description }}
                 </div>
               </div>
-              <div class="flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
+              <div class="ml-auto flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
                 <label class="flex items-center gap-1.5">
                   <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
                   <span>{{ tn('tools.enabled') }}</span>

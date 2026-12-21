@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { Section } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useAiriCardStore, useBackgroundStore } from '@proj-airi/stage-ui/stores'
-import { Button } from '@proj-airi/ui'
+import { Button, Callout } from '@proj-airi/ui'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -73,89 +74,99 @@ function remove(id: string) {
 </script>
 
 <template>
-  <NoCharacterState
-    v-if="noCharacter"
-    :class="['rounded-2xl', 'bg-neutral-100 dark:bg-neutral-800']"
-    @manage="router.push('/settings/airi-card')"
-  />
-  <div v-else :class="['flex flex-col gap-4', 'pb-20']">
-    <div :class="['flex flex-wrap items-start justify-between gap-3']">
-      <div :class="['min-w-60 flex flex-1 flex-col gap-0.5', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
-        <p :class="['m-0']">
-          {{ t('settings.pages.scene.beta_description') }}
-        </p>
-        <!-- The texts of some languages hold a tag. -->
-        <p :class="['m-0 text-xs']" v-html="t('settings.pages.scene.tip.description')" />
-      </div>
-      <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
-      <div :class="['m-1 flex flex-wrap gap-2']">
-        <Button
-          v-if="activeBackgroundId !== 'none'"
-          size="sm"
-          icon="i-mingcute:close-line"
-          :label="t('settings.pages.scene.background_image.clear')"
-          @click="activeBackgroundId = 'none'"
-        />
-        <Button
-          size="sm"
-          variant="primary"
-          icon="i-mingcute:upload-2-line"
-          :label="t('settings.pages.scene.background_image.upload')"
-          @click="fileInputRef?.click()"
-        />
-        <input ref="fileInputRef" type="file" accept="image/*" hidden @change="handleFileChange">
-      </div>
-    </div>
+  <div :class="['flex flex-col gap-6', 'pb-20']">
+    <Callout theme="orange" :label="t('settings.pages.scene.beta_label')">
+      <div>{{ t('settings.pages.scene.beta_description') }}</div>
+    </Callout>
 
-    <ul v-if="sceneEntries.length" :class="['m-0 grid list-none gap-3 p-0', 'grid-cols-[repeat(auto-fill,minmax(min(12rem,calc(50%-0.375rem)),1fr))]']">
-      <li
-        v-for="background in sceneEntries"
-        :key="background.id"
-        :data-settings-search="sceneBackgroundSearchKey(background.id)"
-        :class="[
-          'group relative aspect-square overflow-hidden rounded-xl', 'bg-neutral-100 dark:bg-neutral-800',
-          'transition-shadow duration-150',
-          background.id === activeBackgroundId ? 'ring-3 ring-primary-400' : 'hover:ring-3 hover:ring-primary-200 dark:hover:ring-primary-800',
-        ]"
-      >
-        <!-- The whole image chooses the background. -->
-        <button
-          type="button"
-          :aria-pressed="background.id === activeBackgroundId"
-          :aria-label="t('settings.pages.scene.gallery.use', { name: titleOf(background) })"
-          :class="['absolute inset-0 block h-full w-full', 'outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-primary-400']"
-          @click="activeBackgroundId = background.id"
-        >
-          <img v-if="backgroundStore.getBackgroundUrl(background.id)" :src="backgroundStore.getBackgroundUrl(background.id)!" alt="" :class="['h-full w-full object-cover']">
-        </button>
-        <div :class="['pointer-events-none absolute inset-x-0 bottom-0', 'flex items-center gap-1.5 bg-black/60 px-2.5 py-1.5', 'text-xs text-white font-medium']">
-          <span v-if="background.id === activeBackgroundId" :class="['i-mingcute:check-line shrink-0 text-sm']" aria-hidden="true" />
-          <span :class="['min-w-0 truncate']">{{ titleOf(background) }}</span>
+    <NoCharacterState
+      v-if="noCharacter"
+      :class="['rounded-2xl', 'bg-white/80 dark:bg-black/75']"
+      @manage="router.push('/settings/airi-card')"
+    />
+    <Section
+      v-else
+      :title="t('settings.pages.scene.background_image.title')"
+      icon="i-solar:gallery-bold-duotone"
+      :class="['rounded-2xl', 'bg-white/80 dark:bg-black/75', 'backdrop-blur-lg']"
+    >
+      <div :class="['flex flex-col gap-4']">
+        <div :class="['flex flex-wrap gap-2']">
+          <Button
+            icon="i-solar:upload-bold-duotone"
+            :label="t('settings.pages.scene.background_image.upload')"
+            @click="fileInputRef?.click()"
+          />
+          <Button
+            v-if="activeBackgroundId !== 'none'"
+            icon="i-solar:close-circle-bold-duotone"
+            :label="t('settings.pages.scene.background_image.clear')"
+            @click="activeBackgroundId = 'none'"
+          />
+          <input ref="fileInputRef" type="file" accept="image/*" hidden @change="handleFileChange">
         </div>
-        <button
-          v-if="background.type !== 'builtin'"
-          type="button"
-          :aria-label="armedId === background.id ? undefined : t('settings.pages.scene.gallery.delete')"
-          :title="t('settings.pages.scene.gallery.delete')"
-          :class="[
-            'absolute right-2 top-2 h-7 flex items-center gap-1 rounded-full px-1.75', 'bg-white/90 text-xs dark:bg-neutral-900/90',
-            'outline-none transition-opacity duration-150 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-400',
-            armedId === background.id
-              ? 'font-semibold text-red-500 dark:text-red-400'
-              : 'text-neutral-600 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 dark:text-neutral-300',
-          ]"
-          @click="remove(background.id)"
-          @pointerleave="event => event.pointerType === 'mouse' && disarm(background.id)"
-          @blur="disarm(background.id)"
-        >
-          <span :class="[armedId === background.id ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line', 'text-sm']" aria-hidden="true" />
-          <span v-if="armedId === background.id">{{ t('settings.pages.scene.gallery.delete-again') }}</span>
-        </button>
-      </li>
-    </ul>
-    <p v-else :class="['m-0 rounded-xl px-4 py-6 text-center text-sm', 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400']">
-      {{ t('settings.pages.scene.gallery.empty') }}
-    </p>
+
+        <!-- Two images side by side in a narrow window, and more of them as soon as each one keeps 16rem. -->
+        <ul v-if="sceneEntries.length" :class="['m-0 grid list-none gap-3 p-0', 'grid-cols-[repeat(auto-fill,minmax(min(16rem,calc(50%-0.375rem)),1fr))]']">
+          <li
+            v-for="background in sceneEntries"
+            :key="background.id"
+            :data-settings-search="sceneBackgroundSearchKey(background.id)"
+            :class="[
+              'group relative aspect-square overflow-hidden rounded-xl', 'bg-neutral-100 dark:bg-neutral-800',
+              background.id === activeBackgroundId ? 'ring-3 ring-primary-400' : '',
+            ]"
+          >
+            <!-- The whole image chooses the background. -->
+            <button
+              type="button"
+              :aria-pressed="background.id === activeBackgroundId"
+              :aria-label="t('settings.pages.scene.gallery.use', { name: titleOf(background) })"
+              :class="['absolute inset-0 block h-full w-full', 'outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-primary-400']"
+              @click="activeBackgroundId = background.id"
+            >
+              <img v-if="backgroundStore.getBackgroundUrl(background.id)" :src="backgroundStore.getBackgroundUrl(background.id)!" alt="" :class="['h-full w-full object-cover']">
+              <span
+                v-if="background.id !== activeBackgroundId"
+                :class="['absolute inset-0 bg-black/20', 'opacity-0 transition-opacity duration-150 ease-linear group-hover:opacity-100']"
+                aria-hidden="true"
+              />
+            </button>
+            <div :class="['pointer-events-none absolute inset-x-0 bottom-0', 'flex items-center gap-1.5 bg-black/60 px-2.5 py-1.5', 'text-xs text-white font-medium']">
+              <span v-if="background.id === activeBackgroundId" :class="['i-solar:check-circle-bold shrink-0 text-sm']" aria-hidden="true" />
+              <span :class="['min-w-0 truncate']">{{ titleOf(background) }}</span>
+            </div>
+            <button
+              v-if="background.type !== 'builtin'"
+              type="button"
+              :aria-label="armedId === background.id ? undefined : t('settings.pages.scene.gallery.delete')"
+              :title="t('settings.pages.scene.gallery.delete')"
+              :class="[
+                'absolute right-2 top-2 h-7 flex items-center gap-1 rounded-full px-1.75', 'bg-white/90 text-xs dark:bg-neutral-900/90',
+                'outline-none transition-opacity duration-150 ease-linear focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-400',
+                armedId === background.id
+                  ? 'font-semibold text-red-500 dark:text-red-400'
+                  : 'text-neutral-600 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 dark:text-neutral-300',
+              ]"
+              @click="remove(background.id)"
+              @pointerleave="event => event.pointerType === 'mouse' && disarm(background.id)"
+              @blur="disarm(background.id)"
+            >
+              <span :class="[armedId === background.id ? 'i-solar:trash-bin-trash-bold' : 'i-solar:trash-bin-trash-linear', 'text-sm']" aria-hidden="true" />
+              <span v-if="armedId === background.id">{{ t('settings.pages.scene.gallery.delete-again') }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-else :class="['m-0 rounded-xl px-4 py-6 text-center text-sm', 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400']">
+          {{ t('settings.pages.scene.gallery.empty') }}
+        </p>
+      </div>
+    </Section>
+
+    <Callout theme="lime" :label="t('settings.pages.scene.tip.label')">
+      <!-- The texts of some languages hold a tag. -->
+      <div v-html="t('settings.pages.scene.tip.description')" />
+    </Callout>
   </div>
 
   <!-- Background Icon Decoration -->

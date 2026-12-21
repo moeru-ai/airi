@@ -3162,8 +3162,10 @@ pages:
   scene:
     title: 场景
     description: 自定义角色的虚拟环境。
+    beta_label: 场景系统
     beta_description: 每个角色可以从场景库中指定自己偏好的背景。在此设置将作为当前活跃角色的默认背景。
     background_image:
+      title: 活跃角色背景
       no_background: 此角色没有活跃背景。上传正方形或横向图片以获得最佳效果。
       upload: 上传到场景库
       change: 更换背景
@@ -3181,6 +3183,7 @@ pages:
         cozy-tea-corner: 柔和色调的温馨茶角
         cute-streaming-room: 柔和装饰的可爱直播间
     tip:
+      label: 提示！
       description: 竖屏模式下，舞台显示正方形图片的中心部分。
 search:
   placeholder: 搜索设置

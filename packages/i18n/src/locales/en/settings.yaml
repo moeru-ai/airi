@@ -3352,10 +3352,12 @@ pages:
   scene:
     title: Scenes
     description: Customize the virtual environment for your characters.
+    beta_label: Scenes System
     beta_description: Each character specifies its own preferred background
       from this gallery. Setting it here will set it as the default for the
       currently active character.
     background_image:
+      title: Active Character Background
       no_background: No background active for this character. Upload a square or
         landscape image for best results.
       upload: Upload to Gallery
@@ -3374,6 +3376,7 @@ pages:
         cozy-tea-corner: Cozy tea corner in pastel hues
         cute-streaming-room: Cute streaming room with pastel decor
     tip:
+      label: Tip!
       description: In portrait mode, the stage shows the center of a square image.
 search:
   placeholder: Search settings
