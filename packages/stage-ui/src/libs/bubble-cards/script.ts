@@ -422,6 +422,13 @@ export class CardScript {
     private readonly name: string,
   ) {}
 
+  /**
+   * The last view, until the current microtask ends. One render asks for the same view twice: the card table asks whether
+   * the script draws the part, and the card then draws it. Each call evaluates the module again, so the second one reads
+   * the first. A later render, for example on a tick of the clock, calls the script again.
+   */
+  private lastView: { input: string, value: unknown } | undefined
+
   /** How far ahead of the real time the clock of the calls reads, while `atTime` runs. */
   private clockShiftMs = 0
 
@@ -465,8 +472,13 @@ export class CardScript {
    * @default stored null
    */
   view(data: unknown, state: unknown, card?: string, stored: unknown = null): unknown {
-    const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state, stored])
-    return 'value' in outcome ? outcome.value : undefined
+    const input = JSON.stringify([data ?? null, state ?? null, card ?? null, stored ?? null])
+    if (this.lastView?.input !== input) {
+      const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state, stored])
+      this.lastView = { input, value: 'value' in outcome ? outcome.value : undefined }
+      queueMicrotask(() => this.lastView = undefined)
+    }
+    return this.lastView!.value
   }
 
   /**
