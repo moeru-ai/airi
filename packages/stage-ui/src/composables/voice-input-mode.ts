@@ -52,9 +52,9 @@ export interface VoicePushToTalkOptions {
   onUnconfigured?: () => void
   /**
    * The session that a press records for. A host with chats in other windows passes the session that such a chat shows.
-   * @default () => the active session of this window
+   * When it returns `undefined`, the press records for the active session of this window.
    */
-  sessionId?: () => string
+  sessionId?: () => string | undefined
 }
 
 /**
@@ -72,7 +72,7 @@ export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
 
   return useVoiceHold({
     enabled: () => hearing.enabled && devices.listening && hearing.inputMode === 'push-to-talk',
-    sessionId: options.sessionId ?? (() => sessions.activeSessionId),
+    sessionId: () => options.sessionId?.() ?? sessions.activeSessionId,
     begin: (sessionId) => {
       if (!hearing.configured) {
         options.onUnconfigured?.()

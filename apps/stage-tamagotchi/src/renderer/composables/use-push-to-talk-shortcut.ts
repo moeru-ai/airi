@@ -6,7 +6,6 @@ import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/el
 import { isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
-import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { isMacOS } from 'std-env'
 import { onScopeDispose, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -64,11 +63,9 @@ export function usePushToTalkShortcut() {
   const { accelerator, registrationError } = usePushToTalkShortcutSettings()
   const register = useElectronEventaInvoke(electronShortcutRegister)
   const unregister = useElectronEventaInvoke(electronShortcutUnregister)
-  const sessions = useChatSessionStore()
-  const shownSessionId = useShownChatSession()
   const hold = useVoicePushToTalk({
     onUnconfigured: () => toast(t('stage.chat.voice-composer.configure-title'), { description: t('stage.chat.voice-composer.configure-description') }),
-    sessionId: () => shownSessionId() ?? sessions.activeSessionId,
+    sessionId: useShownChatSession(),
   })
   let disposed = false
   /** Registration changes run in order. Two concurrent registrations for one ID would fail with `duplicate-id`. */
