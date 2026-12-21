@@ -233,6 +233,7 @@ notice:
     preparing: Preparing…
     read-more: Read more
     preview-title: What is it?
+    tutorial: Tutorial
 
 about:
   subtitle: Desktop ver.
@@ -458,3 +459,6 @@ weather-tool-call:
     snow: Snow
     extreme-snow: Heavy snow
     thunderstorm: Thunderstorm
+loading: Loading…
+caption:
+  drag: Drag to move

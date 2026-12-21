@@ -227,6 +227,7 @@ notice:
     preparing: 准备中…
     read-more: 阅读更多
     preview-title: 这是什么？
+    tutorial: 教程
 about:
   subtitle: 桌面版本
   current-version: 当前版本
@@ -447,3 +448,6 @@ weather-tool-call:
     snow: 雪
     extreme-snow: 大雪
     thunderstorm: 雷暴
+loading: 正在加载……
+caption:
+  drag: 拖动以移动

@@ -182,7 +182,6 @@ mmdDialog.onChange(handleAddMMDModel)
       bg="neutral-400/20 hover:neutral-400/45 active:neutral-400/60 dark:neutral-700/50 hover:dark:neutral-700/65 active:dark:neutral-700/90"
       flex items-center justify-center gap-1 rounded-lg px-2 py-1 backdrop-blur-sm
       transition="colors duration-200 ease-in-out"
-      aria-label="Options for Display Models"
     >
       <div i-solar:add-circle-bold />
       <div>{{ t('settings.model-select.select-model.import') }}</div>

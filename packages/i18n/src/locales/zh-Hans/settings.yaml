@@ -184,6 +184,10 @@ dialogs:
       placeholder: 选择屏幕截图或视频文件
       selected-count: '已选择 {count} 个文件'
     last-submitted-preview: 提交前预览
+  validation-details:
+    title: 验证详情
+    empty: 没有未通过的检查。
+    close: 关闭
 language:
   title: 语言
   description: |
@@ -237,6 +241,10 @@ model-select:
         downloading: 下载中
         failed: 同步失败
     confirm: 确认
+    options: '{name} 的选项'
+    name: 模型名称
+    loading: 正在加载模型……
+    no-preview: 没有预览
   live2d-report:
     title: 导入前检查
     description: 检查模型数据以及压缩包中发现的问题。
@@ -361,6 +369,36 @@ live2d:
       description: 限制渲染帧率
     shadow: 投影
     reset-parameters: 重置为默认参数
+    groups:
+      head: 头部旋转
+      eyes: 眼睛
+      eyebrows: 眉毛
+      mouth: 嘴
+      face: 脸
+      body: 身体
+    values:
+      angle-x: 角度 X
+      angle-y: 角度 Y
+      angle-z: 角度 Z
+      left-eye-open: 左眼睁开
+      right-eye-open: 右眼睁开
+      left-eye-smile: 左眼笑
+      right-eye-smile: 右眼笑
+      left-eyebrow-lr: 左眉左右
+      right-eyebrow-lr: 右眉左右
+      left-eyebrow-y: 左眉上下
+      right-eyebrow-y: 右眉上下
+      left-eyebrow-angle: 左眉角度
+      right-eyebrow-angle: 右眉角度
+      left-eyebrow-form: 左眉形状
+      right-eyebrow-form: 右眉形状
+      mouth-open: 嘴张开
+      mouth-form: 嘴形
+      cheek: 脸红
+      body-angle-x: 身体角度 X
+      body-angle-y: 身体角度 Y
+      body-angle-z: 身体角度 Z
+      breath: 呼吸
   clear-model-cache: 清除模型缓存
   expressions:
     title: 表情
@@ -977,6 +1015,7 @@ pages:
             warmup:
               description: 在检测节拍之前进行预热，以提高准确性
               label: 预热
+          reset: 重置参数
     artistry:
       title: 绘图
       description: 图像生成、场景背景和绘图。
@@ -1535,6 +1574,7 @@ pages:
             select-voice:
               loading: 正在加载模型……
               required: 请选择声线
+            voice-id-description: 你的服务器上某个声线的 ID。
           voice-pack:
             description: 为当前角色选择一个精选语音
             empty: 暂无可用的语音包
@@ -2272,6 +2312,8 @@ pages:
           title: 基础配置
         voice:
           title: 声音配置
+      reset: 重置设置
+      download: 下载
     labels:
       recommended: 推荐
     sync:
@@ -2315,6 +2357,7 @@ pages:
       title: 第一次使用？
       description: >
         AIRI 需要配置至少一个 {chat} 服务来源，才能正常思考和运作。你可以把它看作是 AIRI 系统中角色的大脑。
+      chat: 聊天
     explained:
       chat: 文本生成模型服务来源，例如 OpenRouter, OpenAI, Ollama
       Speech: 语音（文本转语音）模型服务来源，例如 ElevenLabs, Azure Speech
@@ -3191,6 +3234,8 @@ vrm:
           camera: 相机
           mouse: 鼠标
           disabled: 禁用
+    position: 模型位置
+    tips-title: 提示
   switch-to-vrm:
     title: 想切换至Live2D虚拟形象？
     change-to-vrm: 切换至Live2D虚拟形象设定页面
@@ -3200,6 +3245,20 @@ vrm:
   skybox:
     skybox-intensity: 天空盒光照强度
     skybox-specular-mix: 漫反射/镜面反射混合系数
+  light:
+    directional-rotation-x: 平行光旋转 X
+    directional-rotation-y: 平行光旋转 Y
+    directional-color: 平行光颜色
+    directional-intensity: 平行光强度
+    ambient-intensity: 环境光强度
+    ambient-color: 环境光颜色
+    hemisphere-intensity: 半球光强度
+    hemisphere-sky-color: 半球光天空颜色
+    hemisphere-ground-color: 半球光地面颜色
+  environment:
+    title: 环境
+    hemisphere: 半球光
+    skybox: 天空盒
 spine:
   title: Spine 设置
   scale-and-position:
@@ -3235,6 +3294,7 @@ mmd:
     title: 缩放与位置
     scale: 缩放
     rotation: 旋转
+    camera-fov: 相机视角
   theme-color-from-model:
     title: 从模型提取颜色
     button-extract:
@@ -3272,6 +3332,17 @@ mmd:
     no-materials: 此模型没有可用的材质。
     description: >-
       调整各模型部位（脸、头发、服装、配饰）的不透明度。设为 0 可隐藏该部位。
+  light:
+    directional-x: 平行光 X
+    directional-y: 平行光 Y
+    directional-z: 平行光 Z
+    directional-color: 平行光颜色
+    directional-intensity: 平行光强度
+    ambient-intensity: 环境光强度
+    ambient-color: 环境光颜色
+  render:
+    albedo-glow: 自发光
+    scale: 渲染倍率
 tachie:
   title: Tachie 设置
   archive-description: Tachie 模型使用包含情绪命名图片的 .tachie.zip 压缩包。
@@ -3290,6 +3361,17 @@ tachie:
     status: '状态：{status}'
     critical-issues: 严重问题
     warnings: 警告
+    title: Tachie 模型报告
+    close: 关闭
+    cancel: 取消
+    confirm: 导入
+    confirm-anyway: 仍然导入
+    emotions: 情绪数
+    canvas: 画布
+    unknown: 未知
+    detected: 识别到
+    none: 无
+    ignored: 忽略的文件：{names}
 websocket-secure-enabled:
   title: 作为安全 WebSocket (WSS) 提供服务
   description: >-
@@ -3301,3 +3383,18 @@ wip:
 streamer-mode:
   title: 直播模式
   description: 隐藏角色窗口中的麦克风和登录提示。
+godot:
+  title: Godot 舞台（实验）
+  view: Godot 视图
+  no-model: 选择 VRM 模型后才能调整视图。
+  no-snapshot: Godot 舞台还没有发来视图。
+  revision: 版本 {revision} · {reason}
+  camera:
+    x: 相机 X
+    y: 相机 Y
+    z: 相机 Z
+    yaw: 相机水平角
+    pitch: 相机俯仰角
+    fov: 相机视角
+  switch-to: 切换到 Godot 舞台（实验）
+  switch-back: 回到内置舞台

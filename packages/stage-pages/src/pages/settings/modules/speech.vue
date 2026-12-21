@@ -949,7 +949,7 @@ async function handleDeleteProvider(providerId: string) {
             >
               <div :class="['flex flex-row items-center gap-2']">
                 <div :class="['i-solar:stop-circle-bold-duotone']" />
-                <span>Stop</span>
+                <span>{{ t('settings.pages.modules.speech.sections.section.playground.buttons.stop.label') }}</span>
               </div>
             </button>
           </div>

@@ -56,7 +56,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           text="white"
           h-7 w-7 flex items-center justify-center rounded-lg backdrop-blur-sm
           transition="colors duration-200 ease-in-out"
-          aria-label="Options for Display Models"
+          :aria-label="t('settings.model-select.select-model.options', { name: model.name })"
         >
           <div i-solar:menu-dots-bold />
         </DropdownMenuTrigger>
@@ -167,13 +167,13 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         <div i-solar:question-square-bold-duotone text-4xl opacity-75 />
         <div translate-y="100%" absolute top-0 flex flex-col translate-x--7 rotate-45 scale-250 gap-0 opacity-5>
           <div text="sm sm:sm" translate-x-7 translate-y--2 text-nowrap>
-            unavailable Preview unavailable Preview
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
           <div text="sm sm:sm" translate-x-0 translate-y--0 text-nowrap>
-            Preview unavailable Preview unavailable
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
           <div text="sm sm:sm" translate-x--7 translate-y-2 text-nowrap>
-            unavailable Preview unavailable Preview
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
         </div>
       </div>
@@ -183,7 +183,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         <EditableRoot
           v-slot="{ isEditing }"
           :default-value="model.name"
-          placeholder="Model Name..."
+          :placeholder="t('settings.model-select.select-model.name')"
           class="flex gap-2"
           auto-resize
         >

@@ -651,7 +651,7 @@ defineExpose({
                   'absolute right-1 top-1 z-10 p-1 rounded-md bg-black/40 text-white backdrop-blur-sm',
                   'opacity-0 transition-opacity group-hover:opacity-100 hover:bg-black/60',
                 ]"
-                title="Save to computer"
+                :title="t('stage.journal-preview.download')"
                 @click.stop="journalPreviewStore.downloadImage(entry.url || '', entry.title)"
               >
                 <div :class="['i-solar:download-minimalistic-bold-duotone text-[10px]']" />

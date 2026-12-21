@@ -776,3 +776,15 @@ announcements:
   empty: No announcements right now.
   error: Could not load announcements.
   retry: Try again
+about:
+  build: Build
+  version: Version
+  branch: Branch
+  commit: Commit
+  built-on: Built on
+  links: Links
+  home: Home
+  documentation: Documentation
+journal-preview:
+  download: Download image
+  close: Close

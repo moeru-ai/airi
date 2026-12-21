@@ -777,3 +777,15 @@ announcements:
   empty: 现在没有公告。
   error: 公告加载失败。
   retry: 重试
+about:
+  build: 构建信息
+  version: 版本
+  branch: 分支
+  commit: 提交
+  built-on: 构建时间
+  links: 链接
+  home: 主页
+  documentation: 文档
+journal-preview:
+  download: 下载图片
+  close: 关闭

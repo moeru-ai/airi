@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
 defineProps<{
   title?: string
   description?: string
   onReset?: () => void
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -11,15 +15,17 @@ defineProps<{
     <div flex="~ row" items-center justify-between>
       <div>
         <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
-          {{ title || 'Basic' }}
+          {{ title || t('settings.pages.providers.common.section.basic.title') }}
         </h2>
         <div text="neutral-400 dark:neutral-500">
-          <span>{{ description || 'Essential settings' }}</span>
+          <span>{{ description || t('settings.pages.providers.common.section.basic.description') }}</span>
         </div>
       </div>
       <button
         v-if="onReset"
-        title="Reset settings"
+        type="button"
+        :title="t('settings.pages.providers.common.reset')"
+        :aria-label="t('settings.pages.providers.common.reset')"
         flex items-center justify-center rounded-full p-2
         transition="all duration-250 ease-in-out"
         text="neutral-500 dark:neutral-400"

@@ -213,7 +213,7 @@ const providerBlocks = computed(() => {
           <template #chat>
             <div bg="primary-500/10 dark:primary-800/25" inline-flex items-center gap-1 rounded-lg px-2 py-0.5 translate-y="[0.25lh]">
               <div i-solar:chat-square-like-bold-duotone />
-              <strong class="font-normal">Chat</strong>
+              <strong class="font-normal">{{ $t('settings.pages.providers.helpinfo.chat') }}</strong>
             </div>
           </template>
         </i18n-t>

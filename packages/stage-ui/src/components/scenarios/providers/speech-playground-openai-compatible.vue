@@ -127,8 +127,8 @@ defineExpose({
     <div flex="~ col gap-4">
       <FieldInput
         v-model="voice"
-        label="Voice"
-        description="Enter the voice ID for your OpenAI-compatible API"
+        :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
+        :description="t('settings.pages.modules.speech.sections.section.playground.voice-id-description')"
         placeholder="alloy"
       />
       <FieldCheckbox

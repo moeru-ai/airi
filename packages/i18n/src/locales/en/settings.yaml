@@ -192,6 +192,10 @@ dialogs:
       placeholder: Choose screenshot or video file
       selected-count: '{count} file(s) selected'
     last-submitted-preview: Last Submitted Payload Preview
+  validation-details:
+    title: Validation details
+    empty: No check failed.
+    close: Close
 language:
   title: Language
   description: |
@@ -249,6 +253,10 @@ model-select:
         downloading: Downloading
         failed: Sync failed
     confirm: Confirm
+    options: Options for {name}
+    name: Model name
+    loading: Loading models…
+    no-preview: Preview unavailable
   live2d-report:
     title: Before import
     description: Review the model data and any issues found in the archive.
@@ -384,6 +392,36 @@ live2d:
         unlimited: ∞
     shadow: Drop shadow
     reset-parameters: Reset to default parameters
+    groups:
+      head: Head rotation
+      eyes: Eyes
+      eyebrows: Eyebrows
+      mouth: Mouth
+      face: Face
+      body: Body
+    values:
+      angle-x: Angle X
+      angle-y: Angle Y
+      angle-z: Angle Z
+      left-eye-open: Left eye opening
+      right-eye-open: Right eye opening
+      left-eye-smile: Left eye smile
+      right-eye-smile: Right eye smile
+      left-eyebrow-lr: Left eyebrow, left and right
+      right-eyebrow-lr: Right eyebrow, left and right
+      left-eyebrow-y: Left eyebrow, up and down
+      right-eyebrow-y: Right eyebrow, up and down
+      left-eyebrow-angle: Left eyebrow angle
+      right-eyebrow-angle: Right eyebrow angle
+      left-eyebrow-form: Left eyebrow shape
+      right-eyebrow-form: Right eyebrow shape
+      mouth-open: Mouth opening
+      mouth-form: Mouth shape
+      cheek: Blush
+      body-angle-x: Body angle X
+      body-angle-y: Body angle Y
+      body-angle-z: Body angle Z
+      breath: Breath
   clear-model-cache: Clear model cache
   expressions:
     title: Expressions
@@ -1011,6 +1049,7 @@ pages:
             warmup:
               description: Whether to warm up before detecting beats for better accuracy.
               label: Warmup
+          reset: Reset parameters
     artistry:
       title: Artistry
       description: Image generation, scene background and drawing.
@@ -1583,6 +1622,7 @@ pages:
             select-voice:
               loading: Loading model...
               required: Please select a voice
+            voice-id-description: The ID of a voice on your server.
           voice-pack:
             description: Select a curated voice for the active character
             empty: No Voice Packs available
@@ -2335,6 +2375,8 @@ pages:
           title: Basic
         voice:
           title: Voice Settings
+      reset: Reset settings
+      download: Download
     labels:
       recommended: Recommended
     sync:
@@ -2381,6 +2423,7 @@ pages:
         AIRI requires at least one {chat} provider to be configured to think,
         and behave properly. You could think of it as the brain of the
         characters living in AIRI system.
+      chat: Chat
     explained:
       chat: Text generation model providers. e.g. OpenRouter, OpenAI, Ollama.
       Speech: Speech (text-to-speech) model providers. e.g. ElevenLabs, Azure Speech.
@@ -3385,6 +3428,8 @@ vrm:
           camera: Camera
           mouse: Mouse
           disabled: Disabled
+    position: Model position
+    tips-title: Tip
   switch-to-vrm:
     title: Switch to Live2D Avatar?
     change-to-vrm: Click here to switch to the Live2D avatar setting
@@ -3394,6 +3439,20 @@ vrm:
   skybox:
     skybox-intensity: SkyBox Intensity
     skybox-specular-mix: Specular Mix
+  light:
+    directional-rotation-x: Directional light rotation X
+    directional-rotation-y: Directional light rotation Y
+    directional-color: Directional light color
+    directional-intensity: Directional light intensity
+    ambient-intensity: Ambient light intensity
+    ambient-color: Ambient light color
+    hemisphere-intensity: Hemisphere light intensity
+    hemisphere-sky-color: Hemisphere sky color
+    hemisphere-ground-color: Hemisphere ground color
+  environment:
+    title: Environment
+    hemisphere: Hemisphere light
+    skybox: Skybox
 spine:
   title: Spine Settings
   scale-and-position:
@@ -3433,6 +3492,7 @@ mmd:
     x: X
     'y': 'Y'
     rotation: Rotation
+    camera-fov: Camera field of view
   theme-color-from-model:
     title: Extract colors from model
     button-extract:
@@ -3474,6 +3534,17 @@ mmd:
     description: >-
       Adjust the opacity of individual model parts (face, hair, clothing,
       accessories). Set a part to 0 to hide it.
+  light:
+    directional-x: Directional light X
+    directional-y: Directional light Y
+    directional-z: Directional light Z
+    directional-color: Directional light color
+    directional-intensity: Directional light intensity
+    ambient-intensity: Ambient light intensity
+    ambient-color: Ambient light color
+  render:
+    albedo-glow: Self glow
+    scale: Render scale
 tachie:
   title: Tachie Settings
   archive-description: Tachie models use .tachie.zip archives containing emotion-named images.
@@ -3494,6 +3565,17 @@ tachie:
     status: 'Status: {status}'
     critical-issues: Critical issues
     warnings: Warnings
+    title: Tachie model report
+    close: Close
+    cancel: Cancel
+    confirm: Import
+    confirm-anyway: Import anyway
+    emotions: Emotions
+    canvas: Canvas
+    unknown: Unknown
+    detected: Found
+    none: None
+    ignored: 'Ignored files: {names}'
 websocket-secure-enabled:
   title: Serve as Secure WebSocket (WSS)
   description: >-
@@ -3508,3 +3590,18 @@ wip:
 streamer-mode:
   title: Streamer mode
   description: Hide microphone and sign-in indicators on the character window.
+godot:
+  title: Godot stage (experimental)
+  view: Godot view
+  no-model: Select a VRM model to adjust the view.
+  no-snapshot: The Godot stage did not send its view yet.
+  revision: Revision {revision} · {reason}
+  camera:
+    x: Camera X
+    y: Camera Y
+    z: Camera Z
+    yaw: Camera yaw
+    pitch: Camera pitch
+    fov: Camera field of view
+  switch-to: Switch to the Godot stage (experimental)
+  switch-back: Return to the built-in stage
