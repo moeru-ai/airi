@@ -76,13 +76,14 @@ pages:
       sections:
         section:
           use-window-mouse:
-            title: useElectronWindowMouse
-            description: 测试 Electron 窗口鼠标位置
+            title: 窗口光标
+            description: 显示主进程为窗口报告的光标位置
 devtools:
   title: 开发者选项
   pages:
     context-flow:
       title: 上下文流
+      description: 检查传入的上下文更新和传出的聊天流事件
     presence-bubble:
       title: 状态气泡
       description: 从这里驱动角色头顶的气泡，效果显示在主窗口
@@ -230,9 +231,6 @@ devtools:
     editor:
       title: AIRI 编辑器
       description: 打开独立的 AIRI 编辑器窗口
-      button: 打开编辑器
-    lag-visualizer:
-      title: Lag 可视化
     live2d-motion:
       title: Live2D 动作控制
       description: 控制 Live2D 的眼睛、头部和身体动作。
@@ -592,6 +590,31 @@ devtools:
         description: 把追踪记录以 JSON Lines 保存在应用数据目录，供 Agent 分析。七天前的文件会被自动删除。
     widgets-calling:
       title: 小组件调用
+      description: 打开悬浮小组件，测试组件参数
+    displays:
+      title: 显示器
+      description: 显示已连接的显示器和光标位置
+    relative-mouse:
+      title: 相对光标位置
+      description: 显示光标相对窗口的位置
+    beat-sync:
+      title: 节拍同步可视化
+      description: 绘制动作目标、轨迹以及 Y、Z 数值随时间的变化
+    plugin-host:
+      title: 插件宿主调试
+      description: 查看应用找到的插件，加载或卸载它们
+    updater:
+      title: 更新程序
+      description: 查看更新状态、指定其他更新源、执行安装
+    screen-capture:
+      title: 屏幕捕获
+      description: 把屏幕或窗口捕获为视频、音频，或两者一起
+    vision-capture:
+      title: 视觉捕获
+      description: 捕获一帧屏幕画面并检查输出数据
+    global-shortcut:
+      title: 全局快捷键
+      description: 注册全局快捷键并观察触发事件
 screen-capture:
   permissions-prompt:
     title: 屏幕捕获

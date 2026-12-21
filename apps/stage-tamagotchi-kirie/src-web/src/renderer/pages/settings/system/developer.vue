@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
-import { ButtonBar, CheckBar, IconItem } from '@proj-airi/stage-ui/components'
+import { ButtonBar, CheckBar, IconItem, RippleGrid } from '@proj-airi/stage-ui/components'
+import { useRippleGridState } from '@proj-airi/stage-ui/composables/use-ripple-grid-state'
 import { useSettings, useSettingsDeveloper } from '@proj-airi/stage-ui/stores/settings'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -10,6 +11,7 @@ import { useRouter } from 'vue-router'
 import { electronOpenDevtoolsWindow, electronOpenMainDevtools } from '../../../../shared/eventa'
 
 const { t } = useI18n()
+const { lastClickedIndex, setLastClickedIndex } = useRippleGridState()
 const settings = useSettings()
 const { showToolPayloadsAsJson } = storeToRefs(useSettingsDeveloper())
 const router = useRouter()
@@ -28,38 +30,38 @@ const menu = computed(() => [
     to: '/devtools/use-window-mouse',
   },
   {
-    title: 'Displays',
-    description: 'Visualize connected displays and cursor position',
+    title: t('tamagotchi.settings.devtools.pages.displays.title'),
+    description: t('tamagotchi.settings.devtools.pages.displays.description'),
     icon: 'i-solar:sledgehammer-bold-duotone',
     to: '/devtools/use-electron-all-displays',
   },
   {
-    title: 'Widgets Calling',
-    description: 'Spawn overlay widgets and test component props',
+    title: t('tamagotchi.settings.devtools.pages.widgets-calling.title'),
+    description: t('tamagotchi.settings.devtools.pages.widgets-calling.description'),
     icon: 'i-solar:sledgehammer-bold-duotone',
     to: '/devtools/widgets-calling',
   },
   {
     title: t('tamagotchi.settings.devtools.pages.context-flow.title'),
-    description: 'Inspect incoming context updates and outgoing chat stream events',
+    description: t('tamagotchi.settings.devtools.pages.context-flow.description'),
     icon: 'i-solar:chat-square-call-bold-duotone',
     to: '/devtools/context-flow',
   },
   {
-    title: 'Relative Mouse',
-    description: 'Get mouse position relative to the window',
+    title: t('tamagotchi.settings.devtools.pages.relative-mouse.title'),
+    description: t('tamagotchi.settings.devtools.pages.relative-mouse.description'),
     icon: 'i-solar:sledgehammer-bold-duotone',
     to: '/devtools/use-electron-relative-mouse',
   },
   {
-    title: 'Aliyun Real-time Transcriber',
-    description: 'Stream microphone audio to Aliyun NLS and inspect live transcripts',
+    title: t('settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.title'),
+    description: t('settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.description'),
     icon: 'i-solar:sledgehammer-bold-duotone',
     to: '/devtools/providers-transcription-realtime-aliyun-nls',
   },
   {
-    title: 'Beat Sync Visualizer',
-    description: 'Plot V-motion targets, trajectory, and scalar Y/Z over time',
+    title: t('tamagotchi.settings.devtools.pages.beat-sync.title'),
+    description: t('tamagotchi.settings.devtools.pages.beat-sync.description'),
     icon: 'i-solar:chart-bold-duotone',
     to: '/devtools/beat-sync',
   },
@@ -70,38 +72,38 @@ const menu = computed(() => [
     to: '/devtools/live2d-motion',
   },
   {
-    title: 'WebSocket Inspector',
-    description: 'Inspect raw WebSocket traffic',
+    title: t('settings.pages.system.sections.section.developer.sections.section.websocket-inspector.title'),
+    description: t('settings.pages.system.sections.section.developer.sections.section.websocket-inspector.description'),
     icon: 'i-solar:transfer-horizontal-bold-duotone',
     to: '/devtools/websocket-inspector',
   },
   {
-    title: 'Plugin Host Debug',
-    description: 'Inspect discovered/enabled/loaded plugins and control load/unload lifecycle',
+    title: t('tamagotchi.settings.devtools.pages.plugin-host.title'),
+    description: t('tamagotchi.settings.devtools.pages.plugin-host.description'),
     icon: 'i-solar:bug-bold-duotone',
     to: '/devtools/plugin-host',
   },
   {
-    title: 'Updater',
-    description: 'Inspect updater state, explicit feed overrides, and install actions',
+    title: t('tamagotchi.settings.devtools.pages.updater.title'),
+    description: t('tamagotchi.settings.devtools.pages.updater.description'),
     icon: 'i-solar:restart-bold-duotone',
     to: '/devtools/updater',
   },
   {
-    title: 'Screen Capture',
-    description: 'Capture screen or window as video and/or audio streams',
+    title: t('tamagotchi.settings.devtools.pages.screen-capture.title'),
+    description: t('tamagotchi.settings.devtools.pages.screen-capture.description'),
     icon: 'i-solar:screen-share-bold-duotone',
     to: '/devtools/screen-capture',
   },
   {
-    title: 'Vision Capture',
-    description: 'Capture a screen frame and inspect the output payload',
+    title: t('tamagotchi.settings.devtools.pages.vision-capture.title'),
+    description: t('tamagotchi.settings.devtools.pages.vision-capture.description'),
     icon: 'i-solar:eye-closed-bold-duotone',
     to: '/devtools/vision',
   },
   {
-    title: 'Global Shortcut',
-    description: 'Register/unregister global shortcuts and watch trigger events fire',
+    title: t('tamagotchi.settings.devtools.pages.global-shortcut.title'),
+    description: t('tamagotchi.settings.devtools.pages.global-shortcut.description'),
     icon: 'i-solar:keyboard-bold-duotone',
     to: '/devtools/global-shortcut',
   },
@@ -125,7 +127,6 @@ const openDevtoolsWindow = useHostEventaInvoke(electronOpenDevtoolsWindow)
 
 <template>
   <ButtonBar
-    v-model="settings.disableTransitions"
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:settings-minimalistic-outline"
     text="settings.pages.page.developers.open-devtools.title"
@@ -137,25 +138,28 @@ const openDevtoolsWindow = useHostEventaInvoke(electronOpenDevtoolsWindow)
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:code-bold-duotone"
     :text="t('tamagotchi.settings.devtools.pages.markdown-stress.title')"
+    :description="t('tamagotchi.settings.devtools.pages.markdown-stress.description')"
     @click="openDevtoolsWindow({ key: 'markdown-stress', route: '/devtools/markdown-stress' })"
   >
-    {{ t('tamagotchi.settings.devtools.pages.markdown-stress.title') }}
+    {{ t('settings.pages.page.developers.open-devtools.button') }}
   </ButtonBar>
   <ButtonBar
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:chart-2-bold-duotone"
     :text="t('tamagotchi.settings.devtools.pages.io-tracer.title')"
+    :description="t('tamagotchi.settings.devtools.pages.io-tracer.description')"
     @click="openDevtoolsWindow({ key: 'io-tracer', route: '/devtools/io-tracer', width: 1600, height: 900 })"
   >
-    {{ t('tamagotchi.settings.devtools.pages.io-tracer.title') }}
+    {{ t('settings.pages.page.developers.open-devtools.button') }}
   </ButtonBar>
   <ButtonBar
     :class="['mb-2', 'transition-all duration-250 ease-in-out']"
     icon="i-solar:chart-square-bold-duotone"
-    :text="t('tamagotchi.settings.devtools.pages.lag-visualizer.title')"
+    :text="t('tamagotchi.settings.devtools.pages.performance-visualizer.title')"
+    :description="t('tamagotchi.settings.devtools.pages.performance-visualizer.description')"
     @click="() => router.push('/devtools/performance-visualizer')"
   >
-    {{ t('tamagotchi.settings.devtools.pages.lag-visualizer.title') }}
+    {{ t('settings.pages.page.developers.open-devtools.button') }}
   </ButtonBar>
   <CheckBar
     v-model="settings.disableTransitions"
@@ -176,21 +180,23 @@ const openDevtoolsWindow = useHostEventaInvoke(electronOpenDevtoolsWindow)
     :class="['mt-2', 'transition-all duration-250 ease-in-out']"
   />
   <div :class="['flex flex-col gap-4', 'mt-2 pb-12']">
-    <IconItem
-      v-for="(item, index) in menu"
-      :key="item.to"
-      v-motion
-      :initial="{ opacity: 0, y: 10 }"
-      :enter="{ opacity: 1, y: 0 }"
-      :duration="250"
-      :style="{
-        transitionDelay: `${(index) * 50}ms`, // Stagger items because UnoCSS cannot generate classes from runtime values.
-      }"
-      :title="item.title"
-      :description="item.description"
-      :icon="item.icon"
-      :to="item.to"
-    />
+    <RippleGrid
+      :items="menu"
+      :get-key="item => item.to"
+      :columns="1"
+      :origin-index="lastClickedIndex"
+      :delay-per-unit="50"
+      @item-click="({ globalIndex }) => setLastClickedIndex(globalIndex)"
+    >
+      <template #item="{ item }">
+        <IconItem
+          :title="item.title"
+          :description="item.description"
+          :icon="item.icon"
+          :to="item.to"
+        />
+      </template>
+    </RippleGrid>
   </div>
 
   <div

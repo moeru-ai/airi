@@ -250,33 +250,33 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   createProvider: createAnthropic,
 
   extraMethods: {
-    listModels: async () => ([
+    listModels: async (_config, _provider, contextOptions) => ([
       {
         id: 'claude-haiku-5-5',
         name: 'Claude Haiku 5.5',
         provider: 'anthropic',
-        description: 'Fastest and lowest-cost Claude model',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.haiku.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-sonnet-5-5',
         name: 'Claude Sonnet 5.5',
         provider: 'anthropic',
-        description: 'Balance of speed and capability for everyday chat and agents',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-opus-5-5',
         name: 'Claude Opus 5.5',
         provider: 'anthropic',
-        description: 'Strong model for complex reasoning, coding, and agents',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.opus.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-fable-5-2',
         name: 'Claude Fable 5.2',
         provider: 'anthropic',
-        description: 'Most capable widely released Claude model, at a higher price',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.fable.description'),
         contextLength: 1_000_000,
       },
     ] satisfies ModelInfo[]),

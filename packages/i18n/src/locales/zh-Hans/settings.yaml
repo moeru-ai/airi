@@ -2394,6 +2394,9 @@ pages:
       apple-vision:
         title: Apple 视觉理解
         description: 使用 macOS 27 或更高版本的设备端 Apple 基础模型理解图片，无需 API 密钥。
+        model:
+          name: Apple 基础模型
+          description: Apple 基础模型框架自带的设备端模型
       apple-speech-transcription:
         title: Apple 语音识别
         description: 使用 macOS 26 或更高版本的设备端语音识别，无需 API 密钥。
@@ -2433,6 +2436,15 @@ pages:
             part5: >-
               如果您确实需要使用此提供程序，则需要一个专用的代理后端，例如在
             part6: 上运行的Serverless Function，或者一些绕过 CORS 的服务，以绕过 CORS 限制。
+        models:
+          haiku:
+            description: 速度最快、价格最低的 Claude 模型
+          sonnet:
+            description: 速度与能力均衡，适合日常对话和智能体
+          opus:
+            description: 擅长复杂推理、编程和智能体
+          fable:
+            description: 公开发布的 Claude 模型中能力最强，价格也更高
       cloudflare-workers-ai:
         description: Cloudflare.com
         fields:
@@ -3030,8 +3042,9 @@ pages:
                 session:
                   waiting-for-kits: 等待 Kit：{kitIds}
               use-magic-keys:
-                title: useMagicKeys 工具
-                description: 测试快捷键
+                title: 键盘快捷键
+                description: 显示页面收到的按键
+                empty: 按任意键。
               audio-record:
                 title: 音频录制
                 description: 测试音频相关逻辑

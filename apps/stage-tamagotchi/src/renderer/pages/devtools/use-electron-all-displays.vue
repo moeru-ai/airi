@@ -141,6 +141,6 @@ const containerDimensions = computed(() => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: useElectronAllDisplays
+  titleKey: tamagotchi.settings.devtools.pages.displays.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

@@ -78,6 +78,6 @@ const cursorY = computed(() => windowBounds.y.value + windowRelativeMouse.y.valu
 <route lang="yaml">
 meta:
   layout: settings
-  title: useElectronRelativeMouse
+  titleKey: tamagotchi.settings.devtools.pages.relative-mouse.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

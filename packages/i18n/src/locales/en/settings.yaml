@@ -2462,6 +2462,9 @@ pages:
       apple-vision:
         title: Apple Vision
         description: On-device image understanding with Apple Foundation Models on macOS 27 or later. No API key is required.
+        model:
+          name: Apple Foundation Model
+          description: The on-device model of Apple Foundation Models
       apple-speech-transcription:
         title: Apple Speech
         description: On-device speech recognition on macOS 26 or later. No API key is required.
@@ -2514,6 +2517,15 @@ pages:
               If you do need to use this provider, you will need a dedicated
               proxy backend like a Serverless Function running on
             part6: or some CORS bypassing services to bypass the CORS restrictions.
+        models:
+          haiku:
+            description: Fastest and lowest-cost Claude model
+          sonnet:
+            description: Balance of speed and capability for everyday chat and agents
+          opus:
+            description: Strong model for complex reasoning, coding, and agents
+          fable:
+            description: Most capable widely released Claude model, at a higher price
       cloudflare-workers-ai:
         description: cloudflare.com
         fields:
@@ -3217,8 +3229,9 @@ pages:
                 session:
                   waiting-for-kits: 'Waits for Kits: {kitIds}'
               use-magic-keys:
-                title: useMagicKeys Tool
-                description: Test shortcuts
+                title: Keyboard Shortcuts
+                description: Show the keys that the page receives while you press them
+                empty: Press any key.
               audio-record:
                 title: Audio Record
                 description: Test Audio related composables
