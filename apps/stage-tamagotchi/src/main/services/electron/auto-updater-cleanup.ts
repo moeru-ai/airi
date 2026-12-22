@@ -29,7 +29,6 @@ export async function hashFileSha512(filePath: string): Promise<string> {
   })
 }
 
-// WORKAROUND:
 // NOTICE:
 // Why: Clean up redundant pending installers after an update on Windows.
 // Root cause: NSIS copies the installer to installer.exe for differential updates. The downloaded installer remains in the pending directory.
