@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.16.2",
   "private": true,
-  "packageManager": "pnpm@11.29.1",
+  "packageManager": "pnpm@12.30.1",
   "description": "LLM powered virtual character",
   "author": {
     "name": "Moeru AI Project AIRI Team",
