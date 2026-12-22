@@ -227,7 +227,7 @@ A voice call always listens. Disposing the scope also ends the call, because the
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 
-`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the active session, so a session switch during the hold does not move the speech.
+`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the supplied session or the active local session. A session switch during the hold leaves that target unchanged.
 `useVoiceHold` owns the hold lifecycle: it ignores key repeats, cancels a tap shorter than 300 ms, and cancels on disable or disposal.
 `useVoiceHoldKey` drives a hold with an in-page key, Space by default. It ignores text fields, controls, and modified keys, and cancels when the page loses focus.
 The web stage uses Space. The desktop stage uses a configurable global shortcut.

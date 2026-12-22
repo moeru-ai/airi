@@ -57,7 +57,7 @@ export interface VoicePushToTalkOptions {
  *
  * Use it only in the window that owns the voice host, because it calls the voice store directly.
  * The hold is enabled while microphone input is on and the Hearing input mode is `push-to-talk`.
- * A press captures the active chat session, so the speech goes to that session even if the user switches sessions before release.
+ * A press captures its target or the local session. A session switch during the hold leaves that target unchanged.
  */
 export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
   const voice = useVoiceStore()

@@ -855,6 +855,12 @@ export const electronGodotStageViewStateError = defineEventa<StageViewErrorPaylo
 
 // Global shortcut ->
 
+/** The shortcut keeps this ID when its key combination changes. */
+export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
+
+/** Each chat window reports its session on its own IPC context. An empty ID withdraws a hidden panel. */
+export const electronChatSessionShown = defineEventa<string>('eventa:event:electron:chat:session-shown')
+
 /**
  * Phase of a shortcut trigger event.
  *
@@ -871,6 +877,8 @@ export type ElectronShortcutTriggerPhase = 'down' | 'up'
 export interface ElectronShortcutTriggerPayload {
   id: string
   phase: ElectronShortcutTriggerPhase
+  /** Only the voice host receives a session on Push to Talk key down. */
+  sessionId?: string
 }
 
 export const electronShortcutRegister = defineInvokeEventa<ShortcutRegistrationResult, ShortcutBinding>('eventa:invoke:electron:shortcut:register')
