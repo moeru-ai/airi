@@ -47,13 +47,13 @@ describe('useVoiceRephrase', () => {
     stores.hearing.rephraseProvider = OFFICIAL_CHAT_PROVIDER_ID
     stores.hearing.rephraseModel = 'asr-rewrite'
 
-    await expect(useVoiceRephrase().rephrase(['uh hello'], new AbortController().signal)).resolves.toEqual(['fixed'])
+    await expect(useVoiceRephrase().rephrase(['uh hello'], new AbortController().signal, { inputId: 'input', sessionId: 'session' })).resolves.toEqual(['fixed'])
 
     expect(textGeneration.selections).toEqual([{ providerId: OFFICIAL_CHAT_PROVIDER_ID, model: 'asr-rewrite' }])
   })
 
   it('sends the rewrite request to the chat model when Hearing selects no model', async () => {
-    await expect(useVoiceRephrase().rephrase(['uh hello'], new AbortController().signal)).resolves.toEqual(['fixed'])
+    await expect(useVoiceRephrase().rephrase(['uh hello'], new AbortController().signal, { inputId: 'input', sessionId: 'session' })).resolves.toEqual(['fixed'])
 
     expect(textGeneration.selections).toEqual([{ providerId: OFFICIAL_CHAT_PROVIDER_ID, model: 'auto' }])
   })

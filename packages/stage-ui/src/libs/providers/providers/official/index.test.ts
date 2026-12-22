@@ -78,7 +78,7 @@ describe('official chat provider', () => {
       throw new Error('Expected generation')
 
     expect(provider.generation('asr-rewrite')).toMatchObject({
-      protocol: 'chat-completions',
+      protocol: 'responses',
       config: { model: 'asr-rewrite' },
     })
   })
