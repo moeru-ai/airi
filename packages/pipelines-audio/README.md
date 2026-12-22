@@ -52,7 +52,13 @@ A finished capture reports its interval. An observer finishes when the source en
 
 ## Playback ownership
 
-`Playback.openGroup()` creates an independent queue. Groups can play concurrently.
+Each group plays its clips in order. By default, different groups can play concurrently.
+
+Use `new Playback(driver, { serialized: true })` to play one group at a time.
+The first accepted clip sets the group's place in the queue. Empty groups never block playback.
+Call `finish()` after the last clip, even if that clip has already ended.
+The next group waits until the current group finishes, stops, or fails.
+
 `finish()` drains one group. `stop({ fadeMs })` closes admission, discards queued clips, and waits for actual silence.
 A cancelled clip does not cancel other clips in its group.
 

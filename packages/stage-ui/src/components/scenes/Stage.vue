@@ -423,7 +423,10 @@ const connectSpeech = voice.connectSpeechNode
 watch(speechVolume, (volume) => {
   speechDestination.gain.setTargetAtTime(volume, audioContext.currentTime, 0.05)
 }, { immediate: true })
-const playback = new Playback(new BrowserPlayback(audioContext, { destination: speechDestination }))
+const playback = new Playback(
+  new BrowserPlayback(audioContext, { destination: speechDestination }),
+  { serialized: true },
+)
 
 function resetSpeakingState() {
   nowSpeaking.value = false
