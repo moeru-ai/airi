@@ -1,11 +1,11 @@
 import type { Message } from '@xsai/text'
 
-import type { ChatProvider, ProviderExtraMethods, ProviderInstance, ProviderTranslator } from '../../../types'
+import type { ChatProvider, ProviderExtraMethods, ProviderTranslator } from '../../../types'
 
 import { generateText } from '@xsai/text'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { providerAnthropic } from '.'
+import { createAnthropic, providerAnthropic } from '.'
 
 interface WireBlock {
   cache_control?: { type: string }
@@ -119,13 +119,7 @@ const config = {
   baseUrl: 'https://api.example.com/v1/',
 } satisfies TestConfig
 
-const provider: ProviderInstance = {
-  model: () => ({
-    apiKey: config.apiKey,
-    baseURL: config.baseUrl,
-  }),
-} as ProviderInstance
-
+const provider = createAnthropic(config)
 const providerExtra: ProviderExtraMethods<TestConfig> = {}
 
 async function getConnectivityValidator() {
