@@ -1,11 +1,11 @@
 import type { ModelInfo } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { array, number, object, optional, parse, string } from 'valibot'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 /** Default OpenAI-compatible Chat Completions endpoint for OpenCode Go. */
@@ -94,32 +94,18 @@ export const providerOpenCodeGo = defineProvider<Config, 'opencode-go'>({
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey.trim(), config.baseUrl?.trim() || DEFAULT_BASE_URL)
+    const options = { apiKey: config.apiKey.trim(), baseURL: config.baseUrl?.trim() || DEFAULT_BASE_URL }
     // NOTICE:
     // Chat requests need a per-instance `x-opencode-session` header, while `/models` requests cannot send it.
     // OpenCode Go returns HTTP 400 `MissingSessionID` on `/chat/completions` without this header, and `/models` CORS preflight rejects the header.
     // Source/context: https://opencode.ai/docs/console/harnesses/#sessions and `packages/provider-inference/src/validators/openai-compatible.ts`.
-    // Removal condition: OpenCode Go makes `x-opencode-session` optional on `/chat/completions`, or `@xsai-ext/providers` accepts chat-only headers.
-    const sessionId = `ses_${crypto.randomUUID()}`
-
-    return {
-      ...provider,
-      chat(model: string) {
-        return {
-          ...provider.chat(model),
-          fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-            const headers = new Headers(input instanceof Request ? input.headers : undefined)
-            if (init?.headers) {
-              for (const [key, value] of new Headers(init.headers).entries())
-                headers.set(key, value)
-            }
-            if (!headers.has('x-opencode-session'))
-              headers.set('x-opencode-session', sessionId)
-            return globalThis.fetch(input, { ...init, headers })
-          },
-        }
-      },
-    }
+    // Removal condition: OpenCode Go makes `x-opencode-session` optional on `/chat/completions`.
+    const { chat, generation } = createOpenAICompatibleProvider({
+      ...options,
+      headers: { 'x-opencode-session': `ses_${crypto.randomUUID()}` },
+    })
+    const { model } = createOpenAICompatibleProvider(options)
+    return { chat, generation, model }
   },
 
   extraMethods: {
