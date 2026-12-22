@@ -1545,7 +1545,7 @@ importers:
         version: 66.7.5
       '@vishot/cli':
         specifier: 'catalog:'
-        version: 0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
+        version: 0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
       '@vitest/browser-playwright':
         specifier: catalog:vitest
         version: 5.1.2(bufferutil@4.1.0)(playwright@1.66.1)(utf-8-validate@5.0.10)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
@@ -1741,7 +1741,7 @@ importers:
         version: 3.8.1
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -1753,7 +1753,7 @@ importers:
         version: link:../../packages/ccc
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -1822,7 +1822,7 @@ importers:
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -1861,7 +1861,7 @@ importers:
         version: 1.14.0
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       embla-carousel-vue:
         specifier: 'catalog:'
         version: 9.0.0-rc02(vue@3.5.48(typescript@6.0.3))
@@ -2081,7 +2081,7 @@ importers:
         version: 8.2.1(@nuxt/kit@3.21.11(magicast@0.5.5))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
       vite-plugin-vue-layouts:
         specifier: 'catalog:'
-        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       vue-macros:
         specifier: 'catalog:'
         version: 3.1.4(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-tsc@3.4.3(typescript@6.0.3))(vue@3.5.48(typescript@6.0.3))
@@ -2253,7 +2253,7 @@ importers:
         version: link:../../packages/core-agent
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       '@proj-airi/electron-eventa':
         specifier: workspace:^
         version: link:../../packages/electron-eventa
@@ -2478,7 +2478,7 @@ importers:
         version: 3.5.1
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       electron:
         specifier: 'catalog:'
         version: 43.10.1(supports-color@10.2.2)
@@ -2607,7 +2607,7 @@ importers:
         version: 8.2.1(@nuxt/kit@3.21.11(magicast@0.5.5))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
       vite-plugin-vue-layouts:
         specifier: 'catalog:'
-        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       vue:
         specifier: 'catalog:'
         version: 3.5.48(typescript@6.0.3)
@@ -2710,13 +2710,13 @@ importers:
         version: 0.16.0
       '@gd-kirie/ipc-eventa':
         specifier: 0.16.0
-        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
       '@gd-kirie/notifications':
         specifier: 0.15.0
-        version: 0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)
       '@gd-kirie/platform':
         specifier: 0.16.0
-        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
       '@guiiai/logg':
         specifier: 'catalog:'
         version: 1.2.12
@@ -2728,7 +2728,7 @@ importers:
         version: 11.5.2
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -2743,7 +2743,7 @@ importers:
         version: link:../../packages/ccc
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -2821,7 +2821,7 @@ importers:
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai-apple-speech/transcription-electron-plugin':
         specifier: 'catalog:'
-        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai-apple-speech/transcription-native':
         specifier: 'catalog:'
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
@@ -2830,10 +2830,10 @@ importers:
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai-transformers/transcription':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -2990,7 +2990,7 @@ importers:
     devDependencies:
       '@gd-kirie/tray':
         specifier: 0.15.0
-        version: 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(kirie@0.16.0(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)
+        version: 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(kirie@0.16.0(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)
       '@iconify-json/carbon':
         specifier: 'catalog:'
         version: 1.2.30
@@ -3101,7 +3101,7 @@ importers:
         version: 3.2.4
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       electron:
         specifier: 'catalog:'
         version: 43.10.1(supports-color@10.2.2)
@@ -3134,7 +3134,7 @@ importers:
         version: 8.2.1(@nuxt/kit@3.21.11(magicast@0.5.5))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
       vite-plugin-vue-layouts:
         specifier: 'catalog:'
-        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       vue-macros:
         specifier: 'catalog:'
         version: 3.1.4(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-tsc@3.4.3(typescript@6.0.3))(vue@3.5.48(typescript@6.0.3))
@@ -3176,7 +3176,7 @@ importers:
         version: link:../../packages/ccc
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -3275,7 +3275,7 @@ importers:
         version: 5.1.0(@types/three@0.187.0)(three@0.187.0)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -3293,7 +3293,7 @@ importers:
         version: 1.14.0
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       embla-carousel-vue:
         specifier: 'catalog:'
         version: 9.0.0-rc02(vue@3.5.48(typescript@6.0.3))
@@ -3513,7 +3513,7 @@ importers:
         version: 8.2.1(@nuxt/kit@3.21.11(magicast@0.5.5))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
       vite-plugin-vue-layouts:
         specifier: 'catalog:'
-        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       vue-macros:
         specifier: 'catalog:'
         version: 3.1.4(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-tsc@3.4.3(typescript@6.0.3))(vue@3.5.48(typescript@6.0.3))
@@ -3534,7 +3534,7 @@ importers:
         version: 0.10.3(vue@3.5.48(typescript@6.0.3))
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -3576,7 +3576,7 @@ importers:
         version: 5.1.0(@types/three@0.187.0)(three@0.187.0)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -3697,7 +3697,7 @@ importers:
         version: 8.2.1(@nuxt/kit@3.21.11(magicast@0.5.5))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
       vite-plugin-vue-layouts:
         specifier: 'catalog:'
-        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       vue-macros:
         specifier: 'catalog:'
         version: 3.1.4(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-tsc@3.4.3(typescript@6.0.3))(vue@3.5.48(typescript@6.0.3))
@@ -3724,7 +3724,7 @@ importers:
         version: 26.6.12
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
 
   evals/tts-speech-formula:
     dependencies:
@@ -3742,7 +3742,7 @@ importers:
         version: link:../../packages/core-agent
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       '@proj-airi/mathjson':
         specifier: workspace:^
         version: link:../../packages/mathjson
@@ -3754,7 +3754,7 @@ importers:
         version: 1.0.0-beta.6(vue@3.5.48(typescript@6.0.3))
       '@vieval/ui':
         specifier: 'catalog:'
-        version: 0.10.4(crossws@0.4.17(srvx@1.0.8))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1))
+        version: 0.10.4(crossws@0.4.17(srvx@1.0.8))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1))
       '@xsai-apple-speech/transcription-native':
         specifier: 'catalog:'
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
@@ -3769,7 +3769,7 @@ importers:
         version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       katex:
         specifier: 'catalog:'
         version: 0.19.0
@@ -3788,7 +3788,7 @@ importers:
         version: 26.6.12
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
       vitest:
         specifier: catalog:vitest
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -3915,7 +3915,7 @@ importers:
         version: 2.4.5(patch_hash=4bbfdca823ab48b74086e6e7d4b2f9baf5ee7c0ba9aee0c279b3c91c50bfd797)(supports-color@10.2.2)
       mineflayer-pvp:
         specifier: 'catalog:'
-        version: 1.3.2(prismarine-registry@1.12.0(supports-color@10.2.2))(supports-color@10.2.2)
+        version: 1.3.2(prismarine-registry@1.12.0)(supports-color@10.2.2)
       mineflayer-tool:
         specifier: 'catalog:'
         version: 1.2.0(supports-color@10.2.2)
@@ -3930,16 +3930,16 @@ importers:
         version: 2.6.0(supports-color@10.2.2)
       prismarine-item:
         specifier: 'catalog:'
-        version: 1.18.0(supports-color@10.2.2)
+        version: 1.18.0
       prismarine-recipe:
         specifier: 'catalog:'
-        version: 1.5.0(prismarine-registry@1.12.0(supports-color@10.2.2))
+        version: 1.5.0(prismarine-registry@1.12.0)
       prismarine-viewer:
         specifier: 'catalog:'
         version: 1.33.0(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
       prismarine-windows:
         specifier: 'catalog:'
-        version: 2.10.0(supports-color@10.2.2)
+        version: 2.10.0
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@6.0.3)
@@ -3964,7 +3964,7 @@ importers:
         version: 8.18.2
       prismarine-registry:
         specifier: 'catalog:'
-        version: 1.12.0(supports-color@10.2.2)
+        version: 1.12.0
 
   integrations/photon-bot:
     dependencies:
@@ -4016,7 +4016,7 @@ importers:
         version: 1.5.1
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
@@ -4104,7 +4104,7 @@ importers:
         version: 1.5.1
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
@@ -4242,7 +4242,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(web-worker@1.5.0)
       crossws:
         specifier: 'catalog:'
         version: 0.4.17(srvx@0.12.8)
@@ -4302,7 +4302,7 @@ importers:
         version: 3.4.0
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4386,7 +4386,7 @@ importers:
         version: 1.6.0(typescript@6.0.3)
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.0(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -4429,7 +4429,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       builder-util-runtime:
         specifier: 'catalog:'
         version: 9.7.0(supports-color@10.2.2)
@@ -4466,7 +4466,7 @@ importers:
         version: 3.0.2(electron@43.10.1(supports-color@10.2.2))
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4487,7 +4487,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4564,7 +4564,7 @@ importers:
         version: link:../server-sdk
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       postgres:
         specifier: 'catalog:'
         version: 3.4.11
@@ -4630,7 +4630,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4651,7 +4651,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@proj-airi/extension-protocol':
         specifier: workspace:*
         version: link:../extension-protocol
@@ -4660,7 +4660,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4691,7 +4691,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@proj-airi/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -4718,10 +4718,10 @@ importers:
         version: link:../audio
       '@sherpaw/asr':
         specifier: 'catalog:'
-        version: 0.3.0(onnxruntime-web@1.27.0)
+        version: 0.3.0
       '@sherpaw/xsai-transcription':
         specifier: 'catalog:'
-        version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(onnxruntime-web@1.27.0)(web-worker@1.5.0)
+        version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(web-worker@1.5.0)
       '@xsai-ext/providers':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
@@ -4730,7 +4730,7 @@ importers:
         version: 1.0.0-beta.15(@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15))
       '@xsai-transformers/shared':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -4816,7 +4816,7 @@ importers:
         version: 1.16.1
       '@vishot/mockup-desktop-vue':
         specifier: 'catalog:'
-        version: 0.3.1(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(reka-ui@2.12.0(vue@3.5.48(typescript@6.0.3)))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.3.1(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(reka-ui@2.12.0(vue@3.5.48(typescript@6.0.3)))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       '@vishot/renderer-browser':
         specifier: 'catalog:'
         version: 0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
@@ -4856,7 +4856,7 @@ importers:
         version: 6.1.2(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3))
       unplugin-vue-router:
         specifier: 'catalog:'
-        version: 0.19.2(@vue/compiler-sfc@3.5.48)(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
+        version: 0.19.2(@vue/compiler-sfc@3.5.48)(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
       vue-tsc:
         specifier: 'catalog:'
         version: 3.4.3(typescript@6.0.3)
@@ -4956,7 +4956,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -5068,7 +5068,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -5262,7 +5262,7 @@ importers:
         version: 3.0.2(electron@43.10.1(supports-color@10.2.2))
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@nekopaw/tempora':
         specifier: 'catalog:'
         version: 0.4.0-alpha.1
@@ -5337,7 +5337,7 @@ importers:
         version: link:../core-character
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -5424,10 +5424,10 @@ importers:
         version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(web-worker@1.5.0)
       '@sherpaw/speaker-diarization':
         specifier: 'catalog:'
-        version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(onnxruntime-web@1.27.0)(web-worker@1.5.0)
+        version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(web-worker@1.5.0)
       '@sherpaw/xsai-transcription':
         specifier: 'catalog:'
-        version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(onnxruntime-web@1.27.0)(web-worker@1.5.0)
+        version: 0.3.0(electron@43.10.1(supports-color@10.2.2))(web-worker@1.5.0)
       '@shikijs/rehype':
         specifier: 'catalog:'
         version: 4.6.1
@@ -5487,7 +5487,7 @@ importers:
         version: 0.5.0
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -6080,7 +6080,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@pixiv/three-vrm':
         specifier: 'catalog:'
         version: 3.6.1(@types/three@0.187.0)(three@0.187.0)
@@ -6546,7 +6546,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -6616,7 +6616,7 @@ importers:
         version: 66.7.5(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.0(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -6631,7 +6631,7 @@ importers:
         version: 1.2.4
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -6775,10 +6775,10 @@ importers:
         version: 4.4.0
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       drizzle-valibot:
         specifier: 'catalog:'
-        version: 0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(valibot@1.6.0(typescript@6.0.3))
+        version: 0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(valibot@1.6.0(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
@@ -6848,10 +6848,10 @@ importers:
     dependencies:
       '@better-auth/drizzle-adapter':
         specifier: 'catalog:'
-        version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))
+        version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))
       '@better-auth/oauth-provider':
         specifier: 'catalog:'
-        version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)))(better-call@1.4.6(zod@4.6.7))
+        version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)))(better-call@1.4.6(zod@4.6.7))
       '@dotenvx/dotenvx':
         specifier: 'catalog:'
         version: 2.38.2
@@ -6920,10 +6920,10 @@ importers:
         version: link:../../packages/backend-shared
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       hono:
         specifier: 'catalog:'
         version: 4.13.3
@@ -6966,7 +6966,7 @@ importers:
         version: 8.23.1
       auth:
         specifier: 'catalog:'
-        version: 1.7.31(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(better-call@1.4.6(zod@4.6.7))(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(giget@3.3.1)(jose@6.3.1)(kysely@0.29.5)(magicast@0.5.5)(nanostores@1.5.2)(pg@8.23.1)(supports-color@10.2.2)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.31(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(giget@3.3.1)(jose@6.3.1)(kysely@0.29.5)(magicast@0.5.5)(nanostores@1.5.2)(pg@8.23.1)(supports-color@10.2.2)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.11
@@ -6981,7 +6981,7 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -7025,7 +7025,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@6.0.3)
@@ -12361,15 +12361,6 @@ packages:
   '@posthog/types@1.430.2':
     resolution: {integrity: sha512-lArG9BNKELOS0nf2POs5muxeouUjc8ZkLx/Dy5dVk0dLoL5v8UygaySyGfMdTlw9GsbLRspNVw+0Ctz86rYwCA==}
 
-  '@prisma/client@5.22.0':
-    resolution: {integrity: sha512-M0SVXfyHnQREBKxCgyo7sffrKttwE6R8PMq330MIUF0pTwjUhLbW84pFDlf06B27XyCR++VtjugEnIHdr07SVA==}
-    engines: {node: '>=16.13'}
-    peerDependencies:
-      prisma: '*'
-    peerDependenciesMeta:
-      prisma:
-        optional: true
-
   '@proj-airi/chromatic@2.0.1':
     resolution: {integrity: sha512-CTZMkkqYEpUdWM1eFqQcJE2FdFKWY7NyrNYfzD4908GYcSVQaJAliVTEGVajxUfOJP0aD13BSyN7vo1PmsuW/g==}
 
@@ -15146,10 +15137,6 @@ packages:
       zod:
         optional: true
 
-  better-sqlite3@12.11.1:
-    resolution: {integrity: sha512-dq9AtApgg5PGFtBzPFSBl3HZQjHok5gaQCM6zh2Yk0aSmDCs1CbnVI8/HgASQkNKsWFpseIO9beg5xxpYhbIfA==}
-    engines: {node: 20.x || 22.x || 23.x || 24.x || 25.x || 26.x}
-
   bidi-js@1.1.0:
     resolution: {integrity: sha512-fX1Onk0tdVPC7obPWB5EbJ1z7NVhLq4m2xZLq2YXBkxzMXIGRpNMU88n0EPgWseKl12J7zXs7qrDxPK4sRs2fg==}
 
@@ -15159,9 +15146,6 @@ packages:
 
   bignumber.js@9.3.1:
     resolution: {integrity: sha512-Ko0uX15oIUS7wJ3Rb30Fs6SkVbLmPBAKdlm7q9+ak9bbIeFf0MwuBsQV6z7+X768/cHsfg+WlysDWJcmthjsjQ==}
-
-  bindings@1.5.0:
-    resolution: {integrity: sha512-p2q/t/mhvuOj/UeLlV6566GD/guowlr0hHxClI0W9m7MWYkL1F0hLo+0Aexs9HSPCtR1SXQ0TD3MMKrXZajbiQ==}
 
   birpc@0.2.19:
     resolution: {integrity: sha512-5WeXXAvTmitV1RqJFppT5QtUiz2p1mRSYU000Jkft5ZUCLJIk4uQriYNO50HknxKwM6jd8utNc66K1qGIwwWBQ==}
@@ -16899,9 +16883,6 @@ packages:
     resolution: {integrity: sha512-/yFHK0aGjFEgDJjEKP0pWCplsPFPhwyfwevf/pVxiN0tmE4L9LmwWxWukdJSHdoCli4VgQLehjJtwQBnqmsKcw==}
     engines: {node: '>=10'}
 
-  file-uri-to-path@1.0.0:
-    resolution: {integrity: sha512-0Zt+s3L7Vf1biwWZ29aARiVYLx7iMGnEUl9x33fbB/j3jR81u/O2LbqK+Bm1CDSNDKVtJ/YjwY7TUd5SkeLQLw==}
-
   filelist@1.0.6:
     resolution: {integrity: sha512-5giy2PkLYY1cP39p17Ech+2xlpTRL9HLspOfEgm0L6CwBXBTgsK5ou0JtzYuepxkaQ/tvhCFIJ5uXo0OrM2DxA==}
 
@@ -17415,10 +17396,6 @@ packages:
     peerDependenciesMeta:
       unstorage:
         optional: true
-
-  hono@4.13.19:
-    resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
-    engines: {node: '>=16.9.0'}
 
   hono@4.13.3:
     resolution: {integrity: sha512-r8AO2mYHoLxSHkgafNeC/BXyb2vWRxD3jem4Ts+ptav8oTG5FIRifAjuJEmZI4bSvvc2ns0GxmIYiZnHqN3mMw==}
@@ -18888,9 +18865,6 @@ packages:
   onnxruntime-node@1.27.0:
     resolution: {integrity: sha512-QEzGwrvNBgv4uPVdnbHsOGG4G6T96mdlcFI8aAKPjMU8wOPpVocPXb6k3QGkaZagVTv2G9Bnnbo6Z3JdXr1fQw==}
     os: [win32, darwin, linux]
-
-  onnxruntime-web@1.27.0:
-    resolution: {integrity: sha512-ogDLsqIozHZwifPuN37OproAo0byX6t43/bP8GzeZWBWD6MOGExswFAx3up4NS/vvWBOg2u2PXomDt3rMmdQSg==}
 
   onnxruntime-web@1.31.1:
     resolution: {integrity: sha512-5GeH+bWQ+HxM10z7erGlsWqryrwMbSvm/1tkIsKTT48g0fI19VXVVC435t4t7VsPdSQeS7NmuZPXrQ73k82URw==}
@@ -23529,12 +23503,12 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
 
-  '@better-auth/drizzle-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))':
+  '@better-auth/drizzle-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))':
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.5.3
     optionalDependencies:
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
 
   '@better-auth/kysely-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(kysely@0.29.5)':
     dependencies:
@@ -23553,22 +23527,20 @@ snapshots:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.5.3
 
-  '@better-auth/oauth-provider@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)))(better-call@1.4.6(zod@4.6.7))':
+  '@better-auth/oauth-provider@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)))(better-call@1.4.6(zod@4.6.7))':
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.5.3
       '@better-fetch/fetch': 1.3.3
-      better-auth: 1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+      better-auth: 1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       better-call: 1.4.6(zod@4.6.7)
       jose: 6.3.1
       zod: 4.6.7
 
-  '@better-auth/prisma-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@prisma/client@5.22.0)':
+  '@better-auth/prisma-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)':
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2)
       '@better-auth/utils': 0.5.3
-    optionalDependencies:
-      '@prisma/client': 5.22.0
 
   '@better-auth/telemetry@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)':
     dependencies:
@@ -24589,10 +24561,10 @@ snapshots:
       ini: 7.0.0
       vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
 
-  '@gd-kirie/ipc-eventa@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@gd-kirie/ipc-eventa@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@gd-kirie/ipc': 0.15.0
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -24600,10 +24572,10 @@ snapshots:
       - hono
       - web-worker
 
-  '@gd-kirie/ipc-eventa@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@gd-kirie/ipc-eventa@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@gd-kirie/ipc': 0.16.0
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -24619,10 +24591,10 @@ snapshots:
     dependencies:
       cborg: 4.5.8
 
-  '@gd-kirie/notifications@0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)':
+  '@gd-kirie/notifications@0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       kirie: 0.15.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@tauri-apps/api'
@@ -24643,10 +24615,10 @@ snapshots:
       - web-worker
       - yaml
 
-  '@gd-kirie/platform@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@gd-kirie/platform@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -24654,10 +24626,10 @@ snapshots:
       - hono
       - web-worker
 
-  '@gd-kirie/tray@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(kirie@0.16.0(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)':
+  '@gd-kirie/tray@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(kirie@0.16.0(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       kirie: 0.16.0(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@tauri-apps/api'
@@ -25502,14 +25474,13 @@ snapshots:
       hono: 4.13.3
       web-worker: 1.5.0
 
-  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(web-worker@1.5.0)':
     dependencies:
       nanoid: 6.0.2
       picomatch: 4.0.7
     optionalDependencies:
       electron: 43.10.1(supports-color@10.2.2)
       h3: 2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8))
-      hono: 4.13.19
       web-worker: 1.5.0
 
   '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
@@ -25519,16 +25490,6 @@ snapshots:
     optionalDependencies:
       electron: 43.10.1(supports-color@10.2.2)
       h3: 2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8))
-      web-worker: 1.5.0
-
-  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
-    dependencies:
-      nanoid: 6.0.2
-      picomatch: 4.0.7
-    optionalDependencies:
-      electron: 43.10.1(supports-color@10.2.2)
-      h3: 2.0.8(crossws@0.4.17(srvx@1.0.8))
-      hono: 4.13.19
       web-worker: 1.5.0
 
   '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)':
@@ -27481,27 +27442,24 @@ snapshots:
 
   '@posthog/types@1.430.2': {}
 
-  '@prisma/client@5.22.0':
-    optional: true
-
   '@proj-airi/chromatic@2.0.1':
     dependencies:
       culori: 4.0.2
 
-  '@proj-airi/drizzle-duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)':
+  '@proj-airi/drizzle-duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)':
     dependencies:
       '@date-fns/tz': 1.5.0
       '@duckdb/duckdb-wasm': 1.29.1-dev68.0
       '@moeru/std': 0.1.0-beta.1
-      '@proj-airi/duckdb-wasm': 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
+      '@proj-airi/duckdb-wasm': 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)
       apache-arrow: 21.2.0
       date-fns: 4.4.0
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       es-toolkit: 1.54.0
     optionalDependencies:
       web-worker: 1.5.0
 
-  '@proj-airi/duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)':
+  '@proj-airi/duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(web-worker@1.5.0)':
     dependencies:
       '@date-fns/tz': 1.5.0
       '@duckdb/duckdb-wasm': 1.29.1-dev68.0
@@ -27509,7 +27467,7 @@ snapshots:
       apache-arrow: 21.2.0
       date-fns: 4.4.0
       defu: 6.1.7
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       es-toolkit: 1.54.0
     optionalDependencies:
       web-worker: 1.5.0
@@ -28008,9 +27966,7 @@ snapshots:
     dependencies:
       '@sentry/core': 10.76.2
 
-  '@sherpaw/asr@0.3.0(onnxruntime-web@1.27.0)':
-    optionalDependencies:
-      onnxruntime-web: 1.27.0
+  '@sherpaw/asr@0.3.0': {}
 
   '@sherpaw/kws@0.3.0(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(web-worker@1.5.0)':
     dependencies:
@@ -28030,14 +27986,12 @@ snapshots:
     dependencies:
       '@types/emscripten': 1.41.6
 
-  '@sherpaw/speaker-diarization@0.3.0(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(onnxruntime-web@1.27.0)(web-worker@1.5.0)':
+  '@sherpaw/speaker-diarization@0.3.0(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(web-worker@1.5.0)':
     dependencies:
       '@moeru/eventa': 1.0.1(electron@43.10.1(supports-color@10.2.2))(hono@4.13.3)(web-worker@1.5.0)
       '@sherpaw/preloader': 0.3.0
       '@sherpaw/shared': 0.3.0
       '@sherpaw/speaker-identification': 0.3.0
-    optionalDependencies:
-      onnxruntime-web: 1.27.0
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -28049,11 +28003,11 @@ snapshots:
     dependencies:
       '@sherpaw/shared': 0.3.0
 
-  '@sherpaw/xsai-transcription@0.3.0(electron@43.10.1(supports-color@10.2.2))(onnxruntime-web@1.27.0)(web-worker@1.5.0)':
+  '@sherpaw/xsai-transcription@0.3.0(electron@43.10.1(supports-color@10.2.2))(web-worker@1.5.0)':
     dependencies:
       '@moeru/eventa': 1.0.0-beta.1(electron@43.10.1(supports-color@10.2.2))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
-      '@sherpaw/asr': 0.3.0(onnxruntime-web@1.27.0)
+      '@sherpaw/asr': 0.3.0
       '@sherpaw/preloader': 0.3.0
       '@sherpaw/shared': 0.3.0
     transitivePeerDependencies:
@@ -29188,7 +29142,7 @@ snapshots:
     dependencies:
       '@vibrant/types': 4.0.4
 
-  '@vieval/ui@0.10.4(crossws@0.4.17(srvx@1.0.8))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1))':
+  '@vieval/ui@0.10.4(crossws@0.4.17(srvx@1.0.8))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1))':
     dependencies:
       '@moeru/std': 0.1.0-beta.17
       '@napi-rs/image': 1.16.1
@@ -29198,13 +29152,13 @@ snapshots:
       thumbhash: 0.1.1
       tinyglobby: 0.2.17
       valibot: 1.6.0(typescript@6.0.3)
-      vieval: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
+      vieval: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
     transitivePeerDependencies:
       - crossws
       - ocache
       - typescript
 
-  '@vishot/cli@0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)':
+  '@vishot/cli@0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)':
     dependencies:
       '@moeru/std': 0.1.0-beta.17
       '@napi-rs/image': 1.16.1
@@ -29228,7 +29182,7 @@ snapshots:
 
   '@vishot/core@0.3.1': {}
 
-  '@vishot/mockup-desktop-vue@0.3.1(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(reka-ui@2.12.0(vue@3.5.48(typescript@6.0.3)))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))':
+  '@vishot/mockup-desktop-vue@0.3.1(@vueuse/core@15.1.0(vue@3.5.48(typescript@6.0.3)))(reka-ui@2.12.0(vue@3.5.48(typescript@6.0.3)))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))':
     dependencies:
       '@vishot/core': 0.3.1
       '@vueuse/core': 15.1.0(vue@3.5.48(typescript@6.0.3))
@@ -30030,9 +29984,9 @@ snapshots:
       - hono
       - web-worker
 
-  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai-apple-speech/transcription': 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai/generate-transcription': 0.5.0-beta.8
     optionalDependencies:
@@ -30174,24 +30128,6 @@ snapshots:
       - h3
       - hono
 
-  '@xsai-transformers/embed@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
-    dependencies:
-      '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
-      '@moeru/std': 0.1.0-beta.17
-      '@xsai-ext/providers': 0.4.4
-      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
-      '@xsai/embed': 0.4.4
-      '@xsai/shared': 0.4.4
-      gpuu: 1.0.7
-    optionalDependencies:
-      web-worker: 1.5.0
-    transitivePeerDependencies:
-      - '@tauri-apps/api'
-      - electron
-      - h3
-      - hono
-
   '@xsai-transformers/embed@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
@@ -30214,21 +30150,6 @@ snapshots:
     dependencies:
       '@huggingface/transformers': 3.8.1
       '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
-      '@moeru/std': 0.1.0-beta.17
-      '@xsai-ext/providers': 0.4.4
-      '@xsai/shared': 0.4.4
-      onnxruntime-common: 1.31.1
-    transitivePeerDependencies:
-      - '@tauri-apps/api'
-      - electron
-      - h3
-      - hono
-      - web-worker
-
-  '@xsai-transformers/shared@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
-    dependencies:
-      '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@xsai-ext/providers': 0.4.4
       '@xsai/shared': 0.4.4
@@ -30274,13 +30195,13 @@ snapshots:
       - h3
       - hono
 
-  '@xsai-transformers/transcription@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@xsai-transformers/transcription@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@xsai-ext/providers': 0.4.4
-      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai/embed': 0.4.4
       '@xsai/generate-transcription': 0.4.4
       '@xsai/shared': 0.4.4
@@ -30653,7 +30574,7 @@ snapshots:
 
   at-least-node@1.0.0: {}
 
-  auth@1.7.31(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(better-call@1.4.6(zod@4.6.7))(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(giget@3.3.1)(jose@6.3.1)(kysely@0.29.5)(magicast@0.5.5)(nanostores@1.5.2)(pg@8.23.1)(supports-color@10.2.2)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)):
+  auth@1.7.31(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(giget@3.3.1)(jose@6.3.1)(kysely@0.29.5)(magicast@0.5.5)(nanostores@1.5.2)(pg@8.23.1)(supports-color@10.2.2)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)):
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/preset-react': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
@@ -30663,7 +30584,7 @@ snapshots:
       '@better-auth/utils': 0.5.3
       '@clack/prompts': 1.9.0
       '@mrleebo/prisma-ast': 0.16.0
-      better-auth: 1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
+      better-auth: 1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3))
       c12: 4.0.0-rc.4(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)
       chalk: 5.6.2
       commander: 15.0.0
@@ -30790,14 +30711,14 @@ snapshots:
 
   best-effort-json-parser@1.5.1: {}
 
-  better-auth@1.7.31(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)):
+  better-auth@1.7.31(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(pg@8.23.1)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@5.1.2)(vue@3.5.48(typescript@6.0.3)):
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2)
-      '@better-auth/drizzle-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))
+      '@better-auth/drizzle-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))
       '@better-auth/kysely-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(kysely@0.29.5)
       '@better-auth/memory-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)
       '@better-auth/mongo-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)
-      '@better-auth/prisma-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@prisma/client@5.22.0)
+      '@better-auth/prisma-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)
       '@better-auth/telemetry': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.2))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
       '@better-auth/utils': 0.5.3
       '@better-fetch/fetch': 1.3.3
@@ -30810,9 +30731,8 @@ snapshots:
       nanostores: 1.5.2
       zod: 4.6.7
     optionalDependencies:
-      '@prisma/client': 5.22.0
       drizzle-kit: 0.31.11
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       pg: 8.23.1
       svelte: 5.59.1(@typescript-eslint/types@8.73.0)
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -30829,12 +30749,6 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  better-sqlite3@12.11.1:
-    dependencies:
-      bindings: 1.5.0
-      prebuild-install: 7.1.3
-    optional: true
-
   bidi-js@1.1.0:
     dependencies:
       require-from-string: 2.0.2
@@ -30842,11 +30756,6 @@ snapshots:
   big-integer@1.6.52: {}
 
   bignumber.js@9.3.1: {}
-
-  bindings@1.5.0:
-    dependencies:
-      file-uri-to-path: 1.0.0
-    optional: true
 
   birpc@0.2.19: {}
 
@@ -31839,20 +31748,18 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.16
 
-  drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11):
+  drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11):
     optionalDependencies:
       '@electric-sql/pglite': 0.5.17
       '@opentelemetry/api': 1.10.0
-      '@prisma/client': 5.22.0
       '@types/pg': 8.23.1
-      better-sqlite3: 12.11.1
       kysely: 0.29.5
       pg: 8.23.1
       postgres: 3.4.11
 
-  drizzle-valibot@0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(valibot@1.6.0(typescript@6.0.3)):
+  drizzle-valibot@0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11))(valibot@1.6.0(typescript@6.0.3)):
     dependencies:
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)(postgres@3.4.11)
       valibot: 1.6.0(typescript@6.0.3)
 
   dunder-proto@1.0.1:
@@ -32807,9 +32714,6 @@ snapshots:
       strtok3: 6.3.0
       token-types: 4.2.1
 
-  file-uri-to-path@1.0.0:
-    optional: true
-
   filelist@1.0.6:
     dependencies:
       minimatch: 5.1.9
@@ -33553,9 +33457,6 @@ snapshots:
   hono-rate-limiter@0.5.4(hono@4.13.3):
     dependencies:
       hono: 4.13.3
-
-  hono@4.13.19:
-    optional: true
 
   hono@4.13.3: {}
 
@@ -34895,18 +34796,18 @@ snapshots:
       minecraft-data: 3.102.3
       prismarine-block: 1.23.0(supports-color@10.2.2)
       prismarine-entity: 2.6.0(supports-color@10.2.2)
-      prismarine-item: 1.18.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
       prismarine-nbt: 2.8.0
       prismarine-physics: 1.11.1
       vec3: 0.1.10
     transitivePeerDependencies:
       - supports-color
 
-  mineflayer-pvp@1.3.2(prismarine-registry@1.12.0(supports-color@10.2.2))(supports-color@10.2.2):
+  mineflayer-pvp@1.3.2(prismarine-registry@1.12.0)(supports-color@10.2.2):
     dependencies:
       mineflayer: 4.39.1(supports-color@10.2.2)
       mineflayer-pathfinder: 2.4.5(patch_hash=4bbfdca823ab48b74086e6e7d4b2f9baf5ee7c0ba9aee0c279b3c91c50bfd797)(supports-color@10.2.2)
-      mineflayer-utils: 0.1.4(prismarine-registry@1.12.0(supports-color@10.2.2))(supports-color@10.2.2)
+      mineflayer-utils: 0.1.4(prismarine-registry@1.12.0)(supports-color@10.2.2)
     transitivePeerDependencies:
       - encoding
       - prismarine-registry
@@ -34921,10 +34822,10 @@ snapshots:
       - encoding
       - supports-color
 
-  mineflayer-utils@0.1.4(prismarine-registry@1.12.0(supports-color@10.2.2))(supports-color@10.2.2):
+  mineflayer-utils@0.1.4(prismarine-registry@1.12.0)(supports-color@10.2.2):
     dependencies:
       '@types/node': 14.18.63
-      mineflayer: 2.41.0(prismarine-registry@1.12.0(supports-color@10.2.2))(supports-color@10.2.2)
+      mineflayer: 2.41.0(prismarine-registry@1.12.0)(supports-color@10.2.2)
       prismarine-entity: 1.2.0
       require-self: 0.2.3
       typescript: 3.9.10
@@ -34933,18 +34834,18 @@ snapshots:
       - prismarine-registry
       - supports-color
 
-  mineflayer@2.41.0(prismarine-registry@1.12.0(supports-color@10.2.2))(supports-color@10.2.2):
+  mineflayer@2.41.0(prismarine-registry@1.12.0)(supports-color@10.2.2):
     dependencies:
       minecraft-data: 2.221.0
       minecraft-protocol: 1.67.0(supports-color@10.2.2)
-      prismarine-biome: 1.4.0(prismarine-registry@1.12.0(supports-color@10.2.2))
+      prismarine-biome: 1.4.0(prismarine-registry@1.12.0)
       prismarine-block: 1.23.0(supports-color@10.2.2)
       prismarine-chat: 1.13.0(supports-color@10.2.2)
       prismarine-chunk: 1.41.0(supports-color@10.2.2)
       prismarine-entity: 1.2.0
-      prismarine-item: 1.18.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
       prismarine-physics: 1.11.1
-      prismarine-recipe: 1.5.0(prismarine-registry@1.12.0(supports-color@10.2.2))
+      prismarine-recipe: 1.5.0(prismarine-registry@1.12.0)
       prismarine-windows: 1.6.0
       prismarine-world: 3.7.0
       protodef: 1.19.0
@@ -34960,17 +34861,17 @@ snapshots:
       minecraft-data: 3.120.0
       minecraft-protocol: 1.67.0(supports-color@10.2.2)
       mojangson: 2.0.4
-      prismarine-biome: 1.4.0(prismarine-registry@1.12.0(supports-color@10.2.2))
+      prismarine-biome: 1.4.0(prismarine-registry@1.12.0)
       prismarine-block: 1.23.0(supports-color@10.2.2)
       prismarine-chat: 1.13.0(supports-color@10.2.2)
       prismarine-chunk: 1.41.0(supports-color@10.2.2)
       prismarine-entity: 2.6.0(supports-color@10.2.2)
-      prismarine-item: 1.18.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
       prismarine-nbt: 2.8.0
       prismarine-physics: 1.11.1
-      prismarine-recipe: 1.5.0(prismarine-registry@1.12.0(supports-color@10.2.2))
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
-      prismarine-windows: 2.10.0(supports-color@10.2.2)
+      prismarine-recipe: 1.5.0(prismarine-registry@1.12.0)
+      prismarine-registry: 1.12.0
+      prismarine-windows: 2.10.0
       prismarine-world: 3.7.0
       protodef: 1.19.0
       typed-emitter: 1.4.0
@@ -35305,16 +35206,6 @@ snapshots:
       adm-zip: 0.5.18
       global-agent: 4.1.7
       onnxruntime-common: 1.27.0
-
-  onnxruntime-web@1.27.0:
-    dependencies:
-      flatbuffers: 25.9.23
-      guid-typescript: 1.0.9
-      long: 5.3.2
-      onnxruntime-common: 1.27.0
-      platform: 1.3.6
-      protobufjs: 7.6.5
-    optional: true
 
   onnxruntime-web@1.31.1:
     dependencies:
@@ -36019,18 +35910,18 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  prismarine-biome@1.4.0(prismarine-registry@1.12.0(supports-color@10.2.2)):
+  prismarine-biome@1.4.0(prismarine-registry@1.12.0):
     dependencies:
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-registry: 1.12.0
 
   prismarine-block@1.23.0(supports-color@10.2.2):
     dependencies:
       minecraft-data: 3.102.3
-      prismarine-biome: 1.4.0(prismarine-registry@1.12.0(supports-color@10.2.2))
+      prismarine-biome: 1.4.0(prismarine-registry@1.12.0)
       prismarine-chat: 1.13.0(supports-color@10.2.2)
-      prismarine-item: 1.18.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
       prismarine-nbt: 2.8.0
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-registry: 1.12.0
     transitivePeerDependencies:
       - supports-color
 
@@ -36039,16 +35930,16 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       mojangson: 2.0.4
       prismarine-nbt: 2.8.0
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-registry: 1.12.0
     transitivePeerDependencies:
       - supports-color
 
   prismarine-chunk@1.41.0(supports-color@10.2.2):
     dependencies:
-      prismarine-biome: 1.4.0(prismarine-registry@1.12.0(supports-color@10.2.2))
+      prismarine-biome: 1.4.0(prismarine-registry@1.12.0)
       prismarine-block: 1.23.0(supports-color@10.2.2)
       prismarine-nbt: 2.8.0
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-registry: 1.12.0
       smart-buffer: 4.2.0
       uint4: 0.1.2
       vec3: 0.1.10
@@ -36063,18 +35954,16 @@ snapshots:
   prismarine-entity@2.6.0(supports-color@10.2.2):
     dependencies:
       prismarine-chat: 1.13.0(supports-color@10.2.2)
-      prismarine-item: 1.18.0(supports-color@10.2.2)
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
+      prismarine-registry: 1.12.0
       vec3: 0.1.10
     transitivePeerDependencies:
       - supports-color
 
-  prismarine-item@1.18.0(supports-color@10.2.2):
+  prismarine-item@1.18.0:
     dependencies:
       prismarine-nbt: 2.8.0
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
-    transitivePeerDependencies:
-      - supports-color
+      prismarine-registry: 1.12.0
 
   prismarine-nbt@2.8.0:
     dependencies:
@@ -36094,17 +35983,15 @@ snapshots:
       - encoding
       - supports-color
 
-  prismarine-recipe@1.5.0(prismarine-registry@1.12.0(supports-color@10.2.2)):
+  prismarine-recipe@1.5.0(prismarine-registry@1.12.0):
     dependencies:
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-registry: 1.12.0
 
-  prismarine-registry@1.12.0(supports-color@10.2.2):
+  prismarine-registry@1.12.0:
     dependencies:
       minecraft-data: 3.102.3
       prismarine-block: 1.23.0(supports-color@10.2.2)
       prismarine-nbt: 2.8.0
-    transitivePeerDependencies:
-      - supports-color
 
   prismarine-viewer@1.33.0(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10):
     dependencies:
@@ -36127,15 +36014,13 @@ snapshots:
 
   prismarine-windows@1.6.0:
     dependencies:
-      prismarine-item: 1.18.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
 
-  prismarine-windows@2.10.0(supports-color@10.2.2):
+  prismarine-windows@2.10.0:
     dependencies:
-      prismarine-item: 1.18.0(supports-color@10.2.2)
-      prismarine-registry: 1.12.0(supports-color@10.2.2)
+      prismarine-item: 1.18.0
+      prismarine-registry: 1.12.0
       typed-emitter: 2.1.0
-    transitivePeerDependencies:
-      - supports-color
 
   prismarine-world@3.7.0:
     dependencies:
@@ -37947,7 +37832,7 @@ snapshots:
     transitivePeerDependencies:
       - vue
 
-  unplugin-vue-router@0.19.2(@vue/compiler-sfc@3.5.48)(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)):
+  unplugin-vue-router@0.19.2(@vue/compiler-sfc@3.5.48)(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)):
     dependencies:
       '@babel/generator': 7.29.8
       '@vue-macros/common': 3.1.4(vue@3.5.48(typescript@6.0.3))
@@ -38144,10 +38029,10 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1):
+  vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1):
     dependencies:
       '@henrygd/queue': 1.2.0
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@opentelemetry/api': 1.10.0
       '@vitest/expect': 4.1.12
@@ -38335,7 +38220,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vite-plugin-vue-layouts@0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)):
+  vite-plugin-vue-layouts@0.11.0(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue-router@5.7.6(@pinia/colada@1.4.9(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)))(@vue/compiler-sfc@3.5.48)(esbuild@0.28.2)(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3)):
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
       fast-glob: 3.3.3
