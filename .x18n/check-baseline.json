@@ -2314,6 +2314,13 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
+      "key": "settings.pages.providers.provider.official.models.asr-rewrite",
+      "message": "\"settings.pages.providers.provider.official.models.asr-rewrite\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
       "key": "settings.pages.providers.provider.vllm.description",
       "message": "\"settings.pages.providers.provider.vllm.description\" is not used.",
       "count": 1
