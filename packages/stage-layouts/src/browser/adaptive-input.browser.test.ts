@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 
 import { AdaptiveInput } from './adaptive-input'
 
@@ -27,19 +28,22 @@ describe('adaptive input browser mode', () => {
   // which overwrote referenceLayoutHeight with the shrunken height and collapsed the stage.
   // Fix: Preserve referenceLayoutHeight while the keyboard is active or closing.
   it('preserves stableViewportHeight when focus switches between text entries (Issue #3502)', async () => {
+    await page.viewport(390, 844)
     const adaptiveInput = new AdaptiveInput({ area, viewport, window })
     await new Promise(resolve => requestAnimationFrame(resolve))
 
     const idleHeight = adaptiveInput.layout.stableViewportHeight
-    expect(idleHeight).toBeGreaterThan(0)
+    expect(idleHeight).toBe(844)
 
     input1.focus()
+    await page.viewport(390, 500)
     await new Promise(resolve => requestAnimationFrame(resolve))
-    expect(adaptiveInput.layout.stableViewportHeight).toBe(idleHeight)
+    expect(adaptiveInput.layout.keyboardVisible).toBe(true)
+    expect(adaptiveInput.layout.stableViewportHeight).toBe(844)
 
     input2.focus()
     await new Promise(resolve => requestAnimationFrame(resolve))
-    expect(adaptiveInput.layout.stableViewportHeight).toBe(idleHeight)
+    expect(adaptiveInput.layout.stableViewportHeight).toBe(844)
 
     adaptiveInput.dispose()
   })
