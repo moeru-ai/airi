@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translateMetadata } from '@proj-airi/i18n'
 import { Section } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
@@ -51,7 +52,7 @@ async function handleFileChange(event: Event) {
 }
 
 function titleOf(background: { title: string, titleKey?: string }) {
-  return background.titleKey ? t(background.titleKey) : background.title
+  return background.titleKey ? translateMetadata(t, background.titleKey) : background.title
 }
 
 // The first press on Delete arms it as the confirmation, and a second press deletes, as on the Recipes page. A mouse that

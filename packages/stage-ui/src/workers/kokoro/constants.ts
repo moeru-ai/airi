@@ -1,3 +1,5 @@
+import { translateMetadata } from '@proj-airi/i18n'
+
 /**
  * Kokoro TTS Constants
  * Centralized constants for Kokoro TTS to avoid duplication
@@ -105,7 +107,7 @@ export function kokoroModelsToModelInfo(hasWebGPU: boolean, t?: (key: string) =>
       id: model.id,
       name: model.name,
       provider: 'kokoro-local',
-      description: t ? t(model.descriptionKey) : model.descriptionKey,
+      description: t ? translateMetadata(t, model.descriptionKey) : model.descriptionKey,
     }))
 }
 

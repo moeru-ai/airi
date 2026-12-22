@@ -13,6 +13,11 @@ import { formatRelativeTime } from '../../airi-card/composables/relative-time'
  * reason. It shows nothing while nothing syncs. See `docs/ai/adr/2026-12-06-account-sync.md`, section 6.
  */
 const { t, locale } = useI18n()
+const failureLabels = computed(() => ({
+  offline: t('settings.pages.account.sync.status.failed.offline'),
+  unauthorized: t('settings.pages.account.sync.status.failed.unauthorized'),
+  server: t('settings.pages.account.sync.status.failed.server'),
+}))
 const accountSync = useAccountSyncStore()
 const { state, failure, pending, refused, lastSyncedAt } = storeToRefs(accountSync)
 const now = useNow({ scheduler: cb => useIntervalFn(cb, 30_000) })
@@ -36,7 +41,7 @@ const icons: Record<View, string> = {
 
 const title = computed(() => {
   if (view.value === 'failed')
-    return t(`settings.pages.account.sync.status.failed.${failure.value ?? 'server'}`)
+    return failureLabels.value[failure.value ?? 'server']
   if (view.value === 'syncing')
     return pending.value > 0 ? t('settings.pages.account.sync.status.syncing_count', { count: pending.value }, pending.value) : t('settings.pages.account.sync.status.syncing')
   return t('settings.pages.account.sync.status.synced')

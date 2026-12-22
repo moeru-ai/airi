@@ -220,7 +220,7 @@ function handleKeydown(event: KeyboardEvent) {
           ]"
         />
         <span role="status" :class="['shrink-0']">
-          {{ t(liveInput?.phase === 'finalizing' ? 'stage.chat.voice-draft.finalizing' : liveInput ? 'stage.chat.voice-draft.listening' : 'stage.chat.voice-draft.title') }}
+          {{ liveInput?.phase === 'finalizing' ? t('stage.chat.voice-draft.finalizing') : liveInput ? t('stage.chat.voice-draft.listening') : t('stage.chat.voice-draft.title') }}
         </span>
         <span v-if="characterName && !otherDrafts.length" :class="['min-w-0 truncate']">· {{ characterName }}</span>
         <div v-if="otherDrafts.length" :class="['min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-none', '[-webkit-app-region:no-drag]']">

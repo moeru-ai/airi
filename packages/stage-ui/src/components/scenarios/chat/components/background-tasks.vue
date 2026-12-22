@@ -23,6 +23,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+const taskLabels = {
+  running: () => t('stage.chat.background-tasks.status.running'),
+  done: () => t('stage.chat.background-tasks.status.done'),
+  failed: () => t('stage.chat.background-tasks.status.failed'),
+  interrupted: () => t('stage.chat.background-tasks.status.interrupted'),
+}
+
 // A new task fades in. A dismissed one fades where it was, and the tasks after it slide into its place.
 const list = useTemplateRef<ComponentPublicInstance>('list')
 const { holdLeavingItem } = useListReorderMotion({
@@ -61,11 +68,11 @@ const STATUS_ICONS: Record<ChatSessionTaskStatus, string> = {
           ]"
         >
           <span :class="[STATUS_ICONS[task.status], 'shrink-0 text-sm']" aria-hidden="true" />
-          <span class="shrink-0 op-75">{{ t(`stage.chat.background-tasks.status.${task.status}`) }}</span>
+          <span class="shrink-0 op-75">{{ taskLabels[task.status]() }}</span>
           <span class="truncate font-medium">{{ task.recipeName }}</span>
           <IconButton
-            :aria-label="t(isOpenTask(task.status) ? 'stage.chat.background-tasks.stop' : 'stage.chat.background-tasks.dismiss', { name: task.recipeName })"
-            :title="t(isOpenTask(task.status) ? 'stage.chat.background-tasks.stop' : 'stage.chat.background-tasks.dismiss', { name: task.recipeName })"
+            :aria-label="isOpenTask(task.status) ? t('stage.chat.background-tasks.stop', { name: task.recipeName }) : t('stage.chat.background-tasks.dismiss', { name: task.recipeName })"
+            :title="isOpenTask(task.status) ? t('stage.chat.background-tasks.stop', { name: task.recipeName }) : t('stage.chat.background-tasks.dismiss', { name: task.recipeName })"
             :class="[
               'size-5 rounded-full',
               'hover:bg-black/8 dark:hover:bg-white/12',

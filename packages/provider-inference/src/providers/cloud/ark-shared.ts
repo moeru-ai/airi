@@ -1,4 +1,4 @@
-import type { ChatReasoningCapability, ChatRequestOptions, ModelInfo } from '../../types'
+import type { ChatReasoningCapability, ChatRequestOptions, ModelInfo, ProviderDefinition } from '../../types'
 
 import { z } from 'zod'
 
@@ -26,9 +26,9 @@ interface ArkProviderDefinitionOptions<TId extends string = string> {
   id: TId
   order: number
   name: string
-  nameKey: string
+  nameLocalize: ProviderDefinition['nameLocalize']
   description: string
-  descriptionKey: string
+  descriptionLocalize: ProviderDefinition['descriptionLocalize']
   modelPrefix: string
   defaultBaseUrl: string
   icon: string
@@ -52,9 +52,9 @@ export function createArkChatProviderDefinition<const TId extends string>(option
     id,
     order,
     name,
-    nameKey,
+    nameLocalize,
     description,
-    descriptionKey,
+    descriptionLocalize,
     modelPrefix,
     defaultBaseUrl,
     icon,
@@ -66,9 +66,9 @@ export function createArkChatProviderDefinition<const TId extends string>(option
     id,
     order,
     name,
-    nameLocalize: ({ t }) => t(nameKey),
+    nameLocalize,
     description,
-    descriptionLocalize: ({ t }) => t(descriptionKey),
+    descriptionLocalize,
     tasks: ['chat'],
     capabilities: { chat: { reasoning } },
     icon,

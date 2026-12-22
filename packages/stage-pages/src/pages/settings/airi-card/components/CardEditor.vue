@@ -65,6 +65,17 @@ const emit = defineEmits<{
 const dirty = defineModel<boolean>('dirty', { default: false })
 
 const { t } = useI18n()
+const creationErrors = computed(() => ({
+  model_required: t('settings.pages.card.creation.errors.model_required'),
+  name: t('settings.pages.card.creation.errors.name'),
+  version: t('settings.pages.card.creation.errors.version'),
+  description: t('settings.pages.card.creation.errors.description'),
+  personality: t('settings.pages.card.creation.errors.personality'),
+  scenario: t('settings.pages.card.creation.errors.scenario'),
+  systemprompt: t('settings.pages.card.creation.errors.systemprompt'),
+  posthistoryinstructions: t('settings.pages.card.creation.errors.posthistoryinstructions'),
+  invalid_artistry_json: t('settings.pages.card.creation.errors.invalid_artistry_json'),
+}))
 const { trackCardEdited } = useAnalytics()
 const cardStore = useAiriCardStore()
 const consciousnessStore = useConsciousnessStore()
@@ -676,7 +687,7 @@ async function handleSave(activate: boolean) {
     const draftResult = safeParseAiriCardDraft(toRaw(card.value), selectedArtistryConfigStr.value)
     if (!draftResult.success) {
       showError.value = true
-      errorMessage.value = t(`settings.pages.card.creation.errors.${draftResult.error}`)
+      errorMessage.value = creationErrors.value[draftResult.error]
       return
     }
 

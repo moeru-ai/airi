@@ -13,6 +13,22 @@ const { t } = useI18n()
 const { models } = useModelAssetStatus()
 const failureMessage = useModelAssetFailureMessage()
 const status = computed(() => models.value.find(model => model.id === props.modelId))
+const statusLabel = computed(() => {
+  switch (status.value?.state) {
+    case 'missing':
+      return t('settings.pages.providers.provider.sherpaw-transcription.asset.missing')
+    case 'downloading':
+      return t('settings.pages.providers.provider.sherpaw-transcription.asset.downloading')
+    case 'installed':
+      return t('settings.pages.providers.provider.sherpaw-transcription.asset.installed')
+    case 'bundled':
+      return t('settings.pages.providers.provider.sherpaw-transcription.asset.bundled')
+    case 'error':
+      return t('settings.pages.providers.provider.sherpaw-transcription.asset.error')
+    default:
+      return t('settings.pages.providers.provider.sherpaw-transcription.asset.unknown')
+  }
+})
 const downloadPercent = computed(() => {
   const progress = status.value?.progress
   return progress?.total
@@ -87,7 +103,7 @@ onMounted(refresh)
     <div :class="['flex flex-col gap-1']">
       <span :class="['font-medium']">{{ t('settings.pages.providers.provider.sherpaw-transcription.asset.title') }}</span>
       <span v-if="status?.state !== 'downloading'" :class="['text-xs text-neutral-500']">
-        {{ t(`settings.pages.providers.provider.sherpaw-transcription.asset.${status?.state || 'unknown'}`) }}
+        {{ statusLabel }}
       </span>
     </div>
     <GhostButton
@@ -100,7 +116,7 @@ onMounted(refresh)
     <div v-else-if="status?.state !== 'bundled'" :class="['flex items-center gap-2']">
       <Button
         size="sm"
-        :label="t(`settings.pages.providers.provider.sherpaw-transcription.asset.${status?.state === 'downloading' ? 'downloading' : 'download'}`)"
+        :label="status?.state === 'downloading' ? t('settings.pages.providers.provider.sherpaw-transcription.asset.downloading') : t('settings.pages.providers.provider.sherpaw-transcription.asset.download')"
         :loading="busy || status?.state === 'downloading'"
         @click="download"
       />

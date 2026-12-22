@@ -7,7 +7,6 @@ import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
 /** The strings of the import belong to the developer page of the extension host, which shows the import. */
-const KEY = 'settings.pages.system.sections.section.developer.sections.section.plugin-host'
 
 /**
  * The import of an Extension folder, for every page that offers it. `prepare` asks the host to check a folder that the
@@ -25,7 +24,7 @@ export function useExtensionImport() {
         plan.value = result.plan
     }
     catch (error) {
-      toast.error(errorMessageFrom(error) ?? t(`${KEY}.errors.prepare-import`))
+      toast.error(errorMessageFrom(error) ?? t('settings.pages.system.sections.section.developer.sections.section.plugin-host.errors.prepare-import'))
     }
   }
 
@@ -36,10 +35,10 @@ export function useExtensionImport() {
     try {
       await store.commitDirectoryImport({ planId: current.planId })
       plan.value = undefined
-      toast.success(t(`${KEY}.import.imported`, { extensionId: current.extensionId }))
+      toast.success(t('settings.pages.system.sections.section.developer.sections.section.plugin-host.import.imported', { extensionId: current.extensionId }))
     }
     catch (error) {
-      toast.error(errorMessageFrom(error) ?? t(`${KEY}.errors.commit-import`, { extensionId: current.extensionId }))
+      toast.error(errorMessageFrom(error) ?? t('settings.pages.system.sections.section.developer.sections.section.plugin-host.errors.commit-import', { extensionId: current.extensionId }))
     }
   }
 
@@ -51,7 +50,7 @@ export function useExtensionImport() {
       plan.value = undefined
     }
     catch (error) {
-      toast.error(errorMessageFrom(error) ?? t(`${KEY}.errors.cancel-import`))
+      toast.error(errorMessageFrom(error) ?? t('settings.pages.system.sections.section.developer.sections.section.plugin-host.errors.cancel-import'))
     }
   }
 

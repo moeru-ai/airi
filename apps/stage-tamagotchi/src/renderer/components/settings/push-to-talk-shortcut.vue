@@ -17,7 +17,6 @@ import { defaultPushToTalkAccelerator, isHoldableAccelerator, PUSH_TO_TALK_SHORT
 import { acceleratorFromKeyboardEvent } from '../../utils/shortcut-recording'
 
 const { t } = useI18n()
-const tt = (key: string) => t(`tamagotchi.settings.pages.system.window-shortcuts.${key}`)
 const hearing = useHearingStore()
 const devices = useSettingsAudioDevice()
 // The stage window applies these settings. This page only edits them and shows its latest registration result.
@@ -27,20 +26,20 @@ const recording = shallowRef(false)
 const active = computed(() => devices.listening && hearing.inputMode === 'push-to-talk')
 
 const shortcutLabel = computed(() => recording.value
-  ? tt('actions.recording')
+  ? t('tamagotchi.settings.pages.system.window-shortcuts.actions.recording')
   : formatAccelerator(accelerator.value).replaceAll('Key', '').replaceAll('Digit', '').replaceAll('+', ' + '))
 
-function errorKeyForReason(reason: ShortcutFailureReason) {
+function errorForReason(reason: ShortcutFailureReason) {
   switch (reason) {
     case ShortcutFailureReasons.Conflict:
     case ShortcutFailureReasons.DuplicateId:
-      return 'errors.conflict'
+      return t('tamagotchi.settings.pages.system.window-shortcuts.errors.conflict')
     case ShortcutFailureReasons.Denied:
-      return 'errors.denied'
+      return t('tamagotchi.settings.pages.system.window-shortcuts.errors.denied')
     case ShortcutFailureReasons.Unsupported:
-      return 'errors.unsupported'
+      return t('tamagotchi.settings.pages.system.window-shortcuts.errors.unsupported')
     default:
-      return 'errors.failed'
+      return t('tamagotchi.settings.pages.system.window-shortcuts.errors.failed')
   }
 }
 
@@ -63,11 +62,11 @@ async function usedByAnotherShortcut(next: ShortcutAccelerator) {
 
 async function applyShortcut(next: ShortcutAccelerator) {
   if (!isHoldableAccelerator(next)) {
-    toast.error(tt('errors.requiresHoldModifier'))
+    toast.error(t('tamagotchi.settings.pages.system.window-shortcuts.errors.requiresHoldModifier'))
     return
   }
   if (await usedByAnotherShortcut(next)) {
-    toast.error(tt('errors.conflict'))
+    toast.error(t('tamagotchi.settings.pages.system.window-shortcuts.errors.conflict'))
     return
   }
   accelerator.value = next
@@ -100,10 +99,10 @@ function recordShortcut(event: KeyboardEvent) {
   >
     <div>
       <h2 :class="['text-sm text-neutral-900 font-medium dark:text-neutral-50']">
-        {{ tt('push-to-talk.title') }}
+        {{ t('tamagotchi.settings.pages.system.window-shortcuts.push-to-talk.title') }}
       </h2>
       <p :class="['mt-1 text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
-        {{ tt('push-to-talk.description') }}
+        {{ t('tamagotchi.settings.pages.system.window-shortcuts.push-to-talk.description') }}
       </p>
     </div>
 
@@ -123,16 +122,16 @@ function recordShortcut(event: KeyboardEvent) {
       </button>
       <Button
         size="md"
-        :label="tt('actions.reset')"
+        :label="t('tamagotchi.settings.pages.system.window-shortcuts.actions.reset')"
         @click="accelerator = defaultPushToTalkAccelerator()"
       />
     </div>
 
     <p v-if="!active" :class="['text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
-      {{ tt('push-to-talk.inactive') }}
+      {{ t('tamagotchi.settings.pages.system.window-shortcuts.push-to-talk.inactive') }}
     </p>
     <p v-else-if="registrationError" role="alert" :class="['text-xs text-red-600 leading-relaxed dark:text-red-400']">
-      {{ tt(errorKeyForReason(registrationError)) }}
+      {{ errorForReason(registrationError) }}
     </p>
   </section>
 </template>

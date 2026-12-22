@@ -71,8 +71,18 @@ const showChangelog = ref(false)
 const showBugReportDialog = ref(false)
 const updateChannelOptions = ['auto', ...updateChannels] as const
 type UpdateChannelOption = typeof updateChannelOptions[number]
+function channelLabel(channel: UpdateChannelOption) {
+  switch (channel) {
+    case 'auto': return t('tamagotchi.stage.about.update.channels.auto')
+    case 'stable': return t('tamagotchi.stage.about.update.channels.stable')
+    case 'canary': return t('tamagotchi.stage.about.update.channels.canary')
+    case 'nightly': return t('tamagotchi.stage.about.update.channels.nightly')
+    case 'dev': return t('tamagotchi.stage.about.update.channels.dev')
+  }
+}
+
 const updateChannelSelectOptions = computed(() => updateChannelOptions.map(channel => ({
-  label: t(`tamagotchi.stage.about.update.channels.${channel}`),
+  label: channelLabel(channel),
   value: channel,
 })))
 const selectedUpdateChannel = ref<UpdateChannelOption>('auto')
@@ -432,7 +442,7 @@ onMounted(() => {
                 {{ runningVersion.build }}
               </span>
               <span :class="['rounded-md px-2 py-0.5', 'text-sm font-medium', ...channelBadgeClass[runningVersion.channel]]">
-                {{ t(`tamagotchi.stage.about.update.channels.${runningVersion.channel}`) }}
+                {{ channelLabel(runningVersion.channel) }}
               </span>
             </div>
             <i18n-t

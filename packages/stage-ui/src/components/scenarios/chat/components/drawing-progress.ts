@@ -30,7 +30,7 @@ function statusOf(step: Drawing | undefined, closed: boolean) {
 export function summarizeDrawings(steps: readonly Drawing[], closed = false) {
   const rows = drawings.map((id) => {
     const matches = steps.filter(step => step.stepId === id)
-    return { name: `${id.toUpperCase()}.pdf`, status: statusOf(matches.length === 1 ? matches[0] : undefined, closed) }
+    return { name: `${id.toUpperCase()}.pdf`, status: statusOf(matches.length === 1 ? matches[0] : undefined, closed) } as const
   })
 
   if (closed)

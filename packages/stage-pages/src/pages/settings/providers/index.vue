@@ -42,6 +42,13 @@ interface ProviderBlockConfig {
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const filterLabels = computed(() => ({
+  all: t('settings.pages.providers.filters.all'),
+  free: t('settings.pages.providers.filters.free'),
+  paid: t('settings.pages.providers.filters.paid'),
+  local: t('settings.pages.providers.filters.local'),
+  cloud: t('settings.pages.providers.filters.cloud'),
+}))
 const providersStore = useProviderStore()
 const providerConfigStore = useProviderConfigStore()
 const artistryStore = useArtistryStore()
@@ -246,7 +253,7 @@ const providerBlocks = computed(() => {
             :class="filterPricing === opt ? 'bg-white dark:bg-neutral-700 shadow-sm text-primary-600 dark:text-primary-400 font-semibold' : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'"
             @click="filterPricing = opt"
           >
-            {{ $t(`settings.pages.providers.filters.${opt}`) }}
+            {{ filterLabels[opt] }}
           </button>
         </div>
       </div>
@@ -261,7 +268,7 @@ const providerBlocks = computed(() => {
             :class="filterDeployment === opt ? 'bg-white dark:bg-neutral-700 shadow-sm text-primary-600 dark:text-primary-400 font-semibold' : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'"
             @click="filterDeployment = opt"
           >
-            {{ $t(`settings.pages.providers.filters.${opt}`) }}
+            {{ filterLabels[opt] }}
           </button>
         </div>
       </div>

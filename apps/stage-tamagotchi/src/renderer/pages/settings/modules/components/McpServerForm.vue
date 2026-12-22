@@ -10,11 +10,10 @@ defineEmits<{ remove: [] }>()
 const model = defineModel<ServerForm>({ required: true })
 
 const { t } = useI18n()
-const tn = (k: string) => t(`settings.pages.modules.mcp-server.${k}`)
 
 const transportOptions = computed(() => [
-  { label: tn('fields.transport.stdio'), value: 'stdio' as const },
-  { label: tn('fields.transport.http'), value: 'http' as const },
+  { label: t('settings.pages.modules.mcp-server.fields.transport.stdio'), value: 'stdio' as const },
+  { label: t('settings.pages.modules.mcp-server.fields.transport.http'), value: 'http' as const },
 ])
 </script>
 
@@ -22,48 +21,48 @@ const transportOptions = computed(() => [
   <div flex="~ col gap-4">
     <FieldInput
       v-model="model.identifier"
-      :label="tn('fields.identifier.label')"
-      :description="tn('fields.identifier.description')"
-      :placeholder="tn('fields.identifier.placeholder')"
+      :label="t('settings.pages.modules.mcp-server.fields.identifier.label')"
+      :description="t('settings.pages.modules.mcp-server.fields.identifier.description')"
+      :placeholder="t('settings.pages.modules.mcp-server.fields.identifier.placeholder')"
       required
     />
     <FieldSelect
       v-model="model.transport"
-      :label="tn('fields.transport.label')"
-      :description="tn('fields.transport.description')"
+      :label="t('settings.pages.modules.mcp-server.fields.transport.label')"
+      :description="t('settings.pages.modules.mcp-server.fields.transport.description')"
       :options="transportOptions"
     />
 
     <FieldInput
       v-if="model.transport === 'http'"
       v-model="model.url"
-      :label="tn('fields.url.label')"
-      :description="tn('fields.url.description')"
-      :placeholder="tn('fields.url.placeholder')"
+      :label="t('settings.pages.modules.mcp-server.fields.url.label')"
+      :description="t('settings.pages.modules.mcp-server.fields.url.description')"
+      :placeholder="t('settings.pages.modules.mcp-server.fields.url.placeholder')"
       input-class="font-mono"
       required
     />
     <template v-else>
       <FieldInput
         v-model="model.command"
-        :label="tn('fields.command.label')"
-        :description="tn('fields.command.description')"
-        :placeholder="tn('fields.command.placeholder')"
+        :label="t('settings.pages.modules.mcp-server.fields.command.label')"
+        :description="t('settings.pages.modules.mcp-server.fields.command.description')"
+        :placeholder="t('settings.pages.modules.mcp-server.fields.command.placeholder')"
         required
       />
       <FieldInput
         v-model="model.argsText"
         :single-line="false"
-        :label="tn('fields.args.label')"
-        :description="tn('fields.args.description')"
-        :placeholder="tn('fields.args.placeholder')"
+        :label="t('settings.pages.modules.mcp-server.fields.args.label')"
+        :description="t('settings.pages.modules.mcp-server.fields.args.description')"
+        :placeholder="t('settings.pages.modules.mcp-server.fields.args.placeholder')"
         input-class="font-mono"
       />
       <FieldInput
         v-model="model.cwd"
-        :label="tn('fields.cwd.label')"
-        :description="tn('fields.cwd.description')"
-        :placeholder="tn('fields.cwd.placeholder')"
+        :label="t('settings.pages.modules.mcp-server.fields.cwd.label')"
+        :description="t('settings.pages.modules.mcp-server.fields.cwd.description')"
+        :placeholder="t('settings.pages.modules.mcp-server.fields.cwd.placeholder')"
         input-class="font-mono"
         :required="false"
       />
@@ -73,20 +72,20 @@ const transportOptions = computed(() => [
       <FieldKeyValues
         v-if="model.transport === 'http'"
         v-model="model.headerEntries"
-        :label="tn('fields.headers.label')"
-        :description="tn('fields.headers.description')"
-        :key-placeholder="tn('fields.headers.key-placeholder')"
-        :value-placeholder="tn('fields.headers.value-placeholder')"
+        :label="t('settings.pages.modules.mcp-server.fields.headers.label')"
+        :description="t('settings.pages.modules.mcp-server.fields.headers.description')"
+        :key-placeholder="t('settings.pages.modules.mcp-server.fields.headers.key-placeholder')"
+        :value-placeholder="t('settings.pages.modules.mcp-server.fields.headers.value-placeholder')"
         :required="false"
         @remove="(i) => model.headerEntries.splice(i, 1)"
       />
       <FieldKeyValues
         v-else
         v-model="model.envEntries"
-        :label="tn('fields.env.label')"
-        :description="tn('fields.env.description')"
-        :key-placeholder="tn('fields.env.key-placeholder')"
-        :value-placeholder="tn('fields.env.value-placeholder')"
+        :label="t('settings.pages.modules.mcp-server.fields.env.label')"
+        :description="t('settings.pages.modules.mcp-server.fields.env.description')"
+        :key-placeholder="t('settings.pages.modules.mcp-server.fields.env.key-placeholder')"
+        :value-placeholder="t('settings.pages.modules.mcp-server.fields.env.value-placeholder')"
         :required="false"
         @remove="(i) => model.envEntries.splice(i, 1)"
       />
@@ -94,13 +93,13 @@ const transportOptions = computed(() => [
         <GhostButton
           v-if="model.transport === 'http'"
           size="sm"
-          icon="i-solar:add-circle-bold-duotone" :label="tn('actions.add-header')"
+          icon="i-solar:add-circle-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.add-header')"
           @click="model.headerEntries.push({ key: '', value: '' })"
         />
         <GhostButton
           v-else
           size="sm"
-          icon="i-solar:add-circle-bold-duotone" :label="tn('actions.add-env')"
+          icon="i-solar:add-circle-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.add-env')"
           @click="model.envEntries.push({ key: '', value: '' })"
         />
       </div>
@@ -109,7 +108,7 @@ const transportOptions = computed(() => [
     <div class="flex justify-end border-t border-neutral-200/70 pt-2 dark:border-neutral-800">
       <Button
         size="sm"
-        icon="i-solar:trash-bin-2-bold-duotone" :label="tn('actions.remove')"
+        icon="i-solar:trash-bin-2-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.remove')"
         color="red"
         variant="primary" @click="$emit('remove')"
       />

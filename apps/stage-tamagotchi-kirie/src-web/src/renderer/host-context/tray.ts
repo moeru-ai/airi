@@ -10,36 +10,32 @@ import { initializeHostContext } from './owner'
 
 type Translate = (key: string) => string
 
-const labelKeyPrefix = 'tamagotchi.electron.tray.menu.labels.label'
-
 /** Translates the tray labels with the Electron tray keys. */
 function createHostTrayLabels(t: Translate): AiriTrayLabels {
-  const label = (key: string) => t(`${labelKeyPrefix}.${key}`)
-
   return {
-    show: label('show'),
-    adjustSizes: label('adjust_sizes'),
-    recommendedSize: label('recommended_size'),
-    fullHeight: label('full_height'),
-    halfHeight: label('half_height'),
-    fullScreen: label('full_screen'),
-    alignTo: label('align_to'),
-    center: label('center'),
-    topLeft: label('top_left'),
-    topRight: label('top_right'),
-    bottomLeft: label('bottom_left'),
-    bottomRight: label('bottom_right'),
-    settings: label('settings'),
-    about: label('about'),
-    openInlay: label('open_inlay'),
-    openWidgets: label('open_widgets'),
-    openCaption: label('open_caption'),
-    captionOverlay: label('caption_overlay'),
-    followWindow: label('follow_window'),
-    resetPosition: label('reset_position'),
-    devtools: label('devtools'),
-    troubleshootBeatSync: label('troubleshoot_beatsync'),
-    quit: label('quit'),
+    show: t('tamagotchi.electron.tray.menu.labels.label.show'),
+    adjustSizes: t('tamagotchi.electron.tray.menu.labels.label.adjust_sizes'),
+    recommendedSize: t('tamagotchi.electron.tray.menu.labels.label.recommended_size'),
+    fullHeight: t('tamagotchi.electron.tray.menu.labels.label.full_height'),
+    halfHeight: t('tamagotchi.electron.tray.menu.labels.label.half_height'),
+    fullScreen: t('tamagotchi.electron.tray.menu.labels.label.full_screen'),
+    alignTo: t('tamagotchi.electron.tray.menu.labels.label.align_to'),
+    center: t('tamagotchi.electron.tray.menu.labels.label.center'),
+    topLeft: t('tamagotchi.electron.tray.menu.labels.label.top_left'),
+    topRight: t('tamagotchi.electron.tray.menu.labels.label.top_right'),
+    bottomLeft: t('tamagotchi.electron.tray.menu.labels.label.bottom_left'),
+    bottomRight: t('tamagotchi.electron.tray.menu.labels.label.bottom_right'),
+    settings: t('tamagotchi.electron.tray.menu.labels.label.settings'),
+    about: t('tamagotchi.electron.tray.menu.labels.label.about'),
+    openInlay: t('tamagotchi.electron.tray.menu.labels.label.open_inlay'),
+    openWidgets: t('tamagotchi.electron.tray.menu.labels.label.open_widgets'),
+    openCaption: t('tamagotchi.electron.tray.menu.labels.label.open_caption'),
+    captionOverlay: t('tamagotchi.electron.tray.menu.labels.label.caption_overlay'),
+    followWindow: t('tamagotchi.electron.tray.menu.labels.label.follow_window'),
+    resetPosition: t('tamagotchi.electron.tray.menu.labels.label.reset_position'),
+    devtools: t('tamagotchi.electron.tray.menu.labels.label.devtools'),
+    troubleshootBeatSync: t('tamagotchi.electron.tray.menu.labels.label.troubleshoot_beatsync'),
+    quit: t('tamagotchi.electron.tray.menu.labels.label.quit'),
   }
 }
 

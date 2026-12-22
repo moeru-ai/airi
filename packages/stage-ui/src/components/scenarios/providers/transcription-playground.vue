@@ -142,7 +142,7 @@ onScopeDispose(() => {
     </div>
 
     <Button :class="['my-4 w-full']" @click="toggleMonitoring">
-      {{ t(isMonitoring ? 'stage.chat.voice-preview.stop' : 'stage.chat.voice-preview.start') }}
+      {{ isMonitoring ? t('stage.chat.voice-preview.stop') : t('stage.chat.voice-preview.start') }}
     </Button>
 
     <!-- Error message display -->
@@ -192,7 +192,7 @@ onScopeDispose(() => {
           :class="['h-4 w-4 rounded-full transition-all duration-200', speakingIndicatorClass]"
         />
         <span :class="['text-sm font-medium']">
-          {{ t(isSpeaking ? 'stage.chat.voice-preview.speech' : 'stage.chat.voice-preview.silence') }}
+          {{ isSpeaking ? t('stage.chat.voice-preview.speech') : t('stage.chat.voice-preview.silence') }}
         </span>
       </div>
     </div>

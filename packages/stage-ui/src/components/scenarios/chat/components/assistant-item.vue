@@ -9,6 +9,7 @@ import type { ApprovalCall } from './approval-tools'
 import type { ChatSliceEntry } from './tool-call-group'
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
 import { computed, toRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -161,10 +162,10 @@ const pendingLabel = computed(() => {
   if (kind) {
     // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
     const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
-    return t(pendingKey ?? 'stage.chat.reply-card.drawing')
+    return pendingKey ? translateMetadata(t, pendingKey) : t('stage.chat.reply-card.drawing')
   }
   const callKey = writtenApprovals.value.map(name => builtinApprovalTools[name].pendingKey).find(Boolean)
-  return callKey ? t(callKey) : undefined
+  return callKey ? translateMetadata(t, callKey) : undefined
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.

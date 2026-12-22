@@ -13,24 +13,35 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.export-recovery-preview'
+
+const statusLabels = {
+  'matched': () => t('stage.chat.export-recovery-preview.state.matched'),
+  'waiting': () => t('stage.chat.export-recovery-preview.state.waiting'),
+  'stale': () => t('stage.chat.export-recovery-preview.state.stale'),
+  'unknown': () => t('stage.chat.export-recovery-preview.state.unknown'),
+  'not-sent': () => t('stage.chat.export-recovery-preview.state.not-sent'),
+  'mismatch': () => t('stage.chat.export-recovery-preview.state.mismatch'),
+  'unavailable': () => t('stage.chat.export-recovery-preview.state.unavailable'),
+}
 
 const preview = computed(() => summarizeDrawings(props.steps, props.closed))
 const note = computed(() => {
   const summary = preview.value
   if (summary.note === 'closed')
-    return t(`${KEY}.closed-note`)
+    return t('stage.chat.export-recovery-preview.closed-note')
   if (summary.note === 'matched')
-    return t(`${KEY}.matched-note`)
-  if (summary.note === 'waiting' || summary.note === 'stale')
-    return t(`${KEY}.${summary.note}-note`, { name: summary.name })
-  return t(`${KEY}.unknown-note`)
+    return t('stage.chat.export-recovery-preview.matched-note')
+  if (summary.note === 'waiting')
+    return t('stage.chat.export-recovery-preview.waiting-note', { name: summary.name })
+  if (summary.note === 'stale')
+    return t('stage.chat.export-recovery-preview.stale-note', { name: summary.name })
+  return t('stage.chat.export-recovery-preview.unknown-note')
 })
 </script>
 
 <template>
   <section
-    :aria-label="t(`${KEY}.title`)"
+    :aria-label="t('stage.chat.export-recovery-preview.title')"
     :class="[
       'w-full max-w-md flex flex-col gap-3 rounded-xl p-4 text-sm',
       'bg-white text-neutral-800 dark:bg-neutral-900 dark:text-neutral-100',
@@ -38,13 +49,13 @@ const note = computed(() => {
   >
     <header :class="['flex flex-wrap items-center justify-between gap-2']">
       <div>
-        <span :class="['block text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.sample`) }}</span>
+        <span :class="['block text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ t('stage.chat.export-recovery-preview.sample') }}</span>
         <h3 :class="['m-0 mt-1 text-base font-semibold']">
-          {{ t(`${KEY}.title`) }}
+          {{ t('stage.chat.export-recovery-preview.title') }}
         </h3>
       </div>
       <span role="status" :class="['text-sm font-medium tabular-nums', 'text-primary-700 dark:text-primary-200']">
-        {{ preview.count === undefined ? t(`${KEY}.closed`) : t(`${KEY}.progress`, { count: preview.count, total: preview.rows.length }) }}
+        {{ preview.count === undefined ? t('stage.chat.export-recovery-preview.closed') : t('stage.chat.export-recovery-preview.progress', { count: preview.count, total: preview.rows.length }) }}
       </span>
     </header>
     <ul :class="['m-0 list-none divide-y p-0', 'divide-neutral-200 dark:divide-neutral-700']">
@@ -62,7 +73,7 @@ const note = computed(() => {
           ]"
         >
           <span :class="[row.status === 'matched' ? 'i-tabler:check' : 'i-tabler:minus', 'size-3.5 shrink-0']" aria-hidden="true" />
-          {{ t(`${KEY}.state.${row.status}`) }}
+          {{ statusLabels[row.status]() }}
         </span>
       </li>
     </ul>

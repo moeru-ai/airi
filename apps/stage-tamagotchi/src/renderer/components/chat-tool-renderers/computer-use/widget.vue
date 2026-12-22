@@ -26,7 +26,7 @@ const props = defineProps<{
   view?: ComputerUseView
 }>()
 
-const { t, KEY, label } = useComputerUseLabels()
+const { t, label } = useComputerUseLabels()
 
 /** The view component of each kind. Each command family has one component for all its kinds. */
 const FAMILY_VIEWS: Record<ComputerUseView['kind'], Component> = {
@@ -59,7 +59,7 @@ const FAMILY_VIEWS: Record<ComputerUseView['kind'], Component> = {
       </span>
       <span v-if="props.view?.kind === 'help'" :class="['shrink-0 inline-flex items-center gap-1 text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
         <span :class="['i-mingcute:question-line']" aria-hidden="true" />
-        {{ t(`${KEY}.help`) }}
+        {{ t('tamagotchi.stage.computer-use-tool-call.help') }}
       </span>
       <span v-else-if="props.status" :class="['shrink-0 inline-flex items-center gap-1 text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
         <span

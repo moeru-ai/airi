@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ContextProjectionGroupKind } from '@proj-airi/stage-ui/stores/devtools/context-observability'
+import type { ContextProjectionGroupKind, ContextTokenReading } from '@proj-airi/stage-ui/stores/devtools/context-projection'
 
 import { ChatToolCallScrollArea } from '@proj-airi/stage-ui/components'
 import { useLastChatRequest } from '@proj-airi/stage-ui/composables/use-last-chat-request'
@@ -41,12 +41,14 @@ const windowUsage = computed(() => contextWindowFill(
   measuredInputTokens.value,
 ))
 
-const windowLabel = computed(() => windowUsage.value && t(
-  windowUsage.value.over
-    ? 'tamagotchi.stage.chat-window.context-inspector.window-over'
-    : 'tamagotchi.stage.chat-window.context-inspector.window-full',
-  { percent: windowUsage.value.label },
-))
+const windowLabel = computed(() => {
+  const usage = windowUsage.value
+  if (!usage)
+    return undefined
+  return usage.over
+    ? t('tamagotchi.stage.chat-window.context-inspector.window-over', { percent: usage.label })
+    : t('tamagotchi.stage.chat-window.context-inspector.window-full', { percent: usage.label })
+})
 /** The name of the button. It also reads the usage, which the ring shows only as a shape. */
 const triggerLabel = computed(() => [t('tamagotchi.stage.chat-window.context-inspector.open'), windowLabel.value].filter(Boolean).join(' · '))
 
@@ -89,7 +91,13 @@ function formatShare(bytes: number, total: number) {
 function kindLabel(kind: ContextProjectionGroupKind) {
   if (kind === 'framing')
     return t('tamagotchi.stage.chat-window.context-inspector.framing')
-  return t(`tamagotchi.stage.chat-window.context-inspector.kind.${kind}`)
+  switch (kind) {
+    case 'system-context': return t('tamagotchi.stage.chat-window.context-inspector.kind.system-context')
+    case 'conversation': return t('tamagotchi.stage.chat-window.context-inspector.kind.conversation')
+    case 'tool-call': return t('tamagotchi.stage.chat-window.context-inspector.kind.tool-call')
+    case 'tool-result': return t('tamagotchi.stage.chat-window.context-inspector.kind.tool-result')
+    case 'tool-schema': return t('tamagotchi.stage.chat-window.context-inspector.kind.tool-schema')
+  }
 }
 
 function segmentWidth(bytes: number) {
@@ -111,6 +119,23 @@ function toggleKind(kind: ContextProjectionGroupKind) {
 
 function toggleSection(id: string) {
   expandedSectionId.value = expandedSectionId.value === id ? undefined : id
+}
+
+function readingLabel(value: ContextTokenReading['kind']) {
+  switch (value) {
+    case 'measured': return t('tamagotchi.stage.chat-window.context-inspector.reading.measured')
+    case 'reported': return t('tamagotchi.stage.chat-window.context-inspector.reading.reported')
+    case 'estimated': return t('tamagotchi.stage.chat-window.context-inspector.reading.estimated')
+  }
+}
+
+function sourceLabel(value: NonNullable<ContextTokenReading['source']>) {
+  switch (value) {
+    case 'provider-counted': return t('tamagotchi.stage.chat-window.context-inspector.source.provider-counted')
+    case 'local-tokenizer': return t('tamagotchi.stage.chat-window.context-inspector.source.local-tokenizer')
+    case 'estimated': return t('tamagotchi.stage.chat-window.context-inspector.source.estimated')
+    case 'unavailable': return t('tamagotchi.stage.chat-window.context-inspector.source.unavailable')
+  }
 }
 </script>
 
@@ -230,7 +255,7 @@ function toggleSection(id: string) {
               :class="['flex items-baseline justify-between gap-2']"
             >
               <span :class="['text-neutral-500 dark:text-neutral-400']">
-                {{ t(`tamagotchi.stage.chat-window.context-inspector.reading.${reading.kind}`) }}
+                {{ readingLabel(reading.kind) }}
               </span>
               <span :class="['tabular-nums']">
                 <template v-if="reading.tokens == null">
@@ -239,7 +264,7 @@ function toggleSection(id: string) {
                 <template v-else>
                   {{ tokenFormat.format(reading.tokens) }}
                   <span v-if="reading.source">
-                    {{ t(`tamagotchi.stage.chat-window.context-inspector.source.${reading.source}`) }}
+                    {{ sourceLabel(reading.source) }}
                   </span>
                 </template>
               </span>

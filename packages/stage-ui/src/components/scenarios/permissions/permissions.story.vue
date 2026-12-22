@@ -2,6 +2,7 @@
 import type { DevicePermission, DevicePermissionKind, DevicePermissionStatus, ShortcutTryEvent } from '../../../stores/device-permissions'
 import type { PermissionSummaryItem } from './permission-summary.vue'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, defineComponent, h, reactive, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -17,8 +18,11 @@ import PermissionSummary from './permission-summary.vue'
 
 import { useDevicePermissionsStore } from '../../../stores/device-permissions'
 import { permissionIcons } from './permission-icons'
+import { usePermissionLabels } from './use-permission-labels'
 
 const { t } = useI18n()
+
+const { permissionOn, permissionOff } = usePermissionLabels()
 
 const statusOptions = [
   { label: 'Not determined', value: 'not-determined' },
@@ -128,15 +132,15 @@ const summarySkipped = computed(() => new Set(summary.skipAccessibility ? ['acce
 const summaryItems = computed<PermissionSummaryItem[]>(() => {
   const rows: PermissionSummaryItem[] = summaryPermissions.map((permission) => {
     const done = summaryStatuses.value[permission.id] === 'granted'
-    const consequence = t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.off`)
+    const consequence = permissionOff[permission.kind]()
     return {
       id: permission.id,
-      name: t(permission.titleKey),
+      name: translateMetadata(t, permission.titleKey),
       icon: permissionIcons[permission.kind],
       done,
       doneLabel: t('settings.dialogs.onboarding.permissions.stateGranted'),
       detail: done
-        ? t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.on`)
+        ? permissionOn[permission.kind]()
         : summarySkipped.value.has(permission.id) ? t('settings.dialogs.onboarding.permissions.flow.summary.skipped', { consequence }) : consequence,
     }
   })

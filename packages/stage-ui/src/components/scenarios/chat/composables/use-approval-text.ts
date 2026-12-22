@@ -1,5 +1,6 @@
 import type { ApprovalParam, ApprovalText } from '../../../../tools/approval'
 
+import { hasMetadataTranslation, translateMetadata } from '@proj-airi/i18n'
 import { intlFormat, parseISO } from 'date-fns'
 import { useI18n } from 'vue-i18n'
 
@@ -33,9 +34,9 @@ export function useApprovalText() {
   function textOf(value: string | ApprovalText): string {
     if (typeof value === 'string')
       return value
-    if (!te(value.textKey) && !te(value.textKey, 'en'))
+    if (!hasMetadataTranslation(te, value.textKey))
       return ''
-    return t(value.textKey, Object.fromEntries(Object.entries(value.params ?? {}).map(([name, param]) => [name, paramOf(param)])))
+    return translateMetadata(t, value.textKey, Object.fromEntries(Object.entries(value.params ?? {}).map(([name, param]) => [name, paramOf(param)])))
   }
 
   return { textOf, paramOf }

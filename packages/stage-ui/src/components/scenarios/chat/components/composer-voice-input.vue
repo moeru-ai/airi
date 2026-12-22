@@ -105,6 +105,12 @@ const WALKIE_CANCEL_DISTANCE_PX = 56
 const MODES = ['transcription', 'walkie', 'audio'] as const satisfies readonly ComposerVoiceMode[]
 
 const { t } = useI18n()
+
+const modeLabels = {
+  audio: () => t('stage.chat.voice-composer.audio'),
+  transcription: () => t('stage.chat.voice-composer.transcription'),
+  walkie: () => t('stage.chat.voice-composer.walkie'),
+}
 const storedMode = useProfileSetting<ComposerVoiceMode>(defineProfileSetting('chat', 'composer-voice-mode', { syncGroup: 'preferences' }), 'transcription')
 /** A stored value from another release can be unknown. It falls back to dictation, which is the default. */
 const mode = computed<ComposerVoiceMode>({
@@ -454,12 +460,12 @@ defineExpose({ sendPending })
 /** The microphone acts on the mode while idle, stops a tap recording, and returns to the keyboard from walkie-talkie. */
 const buttonLabel = computed(() => {
   if (tapRecording.value)
-    return t(autoSendEnabled.value ? 'stage.chat.voice-composer.stop-send' : 'stage.chat.voice-composer.stop')
+    return autoSendEnabled.value ? t('stage.chat.voice-composer.stop-send') : t('stage.chat.voice-composer.stop')
   if (walkie.value)
     return t('stage.chat.voice-composer.keyboard')
   if (isMobileHold.value)
     return t('stage.chat.voice-composer.hold-to-talk')
-  return t(`stage.chat.voice-composer.${mode.value}`)
+  return modeLabels[mode.value]()
 })
 const buttonIcon = computed(() => {
   if (tapRecording.value)
@@ -482,7 +488,7 @@ const walkieLabel = computed(() => {
   }
   if (cancelling.value)
     return t('stage.chat.voice-composer.release-to-cancel')
-  return t(autoSendEnabled.value ? 'stage.chat.voice-composer.release-to-send' : 'stage.chat.voice-composer.release-to-insert')
+  return autoSendEnabled.value ? t('stage.chat.voice-composer.release-to-send') : t('stage.chat.voice-composer.release-to-insert')
 })
 
 const sizeClass = computed(() => props.size === 'md' ? 'size-9' : 'size-8')
@@ -545,7 +551,7 @@ const quietButtonClasses = computed(() => [
       <DropdownMenuRadioGroup v-model="mode">
         <MenuRadioItem v-for="item in MODES" :key="item" :value="item" :data-testid="`composer-voice-mode-${item}`">
           <span :class="[modeIcons[item], 'size-4 shrink-0']" />
-          <span :class="['flex-1']">{{ t(`stage.chat.voice-composer.${item}`) }}</span>
+          <span :class="['flex-1']">{{ modeLabels[item]() }}</span>
         </MenuRadioItem>
       </DropdownMenuRadioGroup>
       <MenuSeparator />
@@ -566,7 +572,7 @@ const quietButtonClasses = computed(() => [
       v-if="tapRecording"
       data-testid="composer-voice-recording"
       role="status"
-      :aria-label="t(phase === 'processing' ? 'stage.chat.voice-composer.processing' : voice.mode.value === 'audio' ? 'stage.chat.voice-composer.recording' : 'stage.chat.voice-composer.listening')"
+      :aria-label="phase === 'processing' ? t('stage.chat.voice-composer.processing') : voice.mode.value === 'audio' ? t('stage.chat.voice-composer.recording') : t('stage.chat.voice-composer.listening')"
       :data-phase="phase"
       :class="['absolute inset-0 z-10 flex items-center gap-2 pl-1 pr-1.5', 'text-neutral-500 dark:text-neutral-400', 'animate-fadeIn motion-reduce:animate-none']"
     >

@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import { syncCategories, useSyncPreferencesStore } from '@proj-airi/stage-ui/stores/sync-preferences'
 import { FieldCheckbox } from '@proj-airi/ui'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import SyncStatus from './sync-status.vue'
 
-import { syncItemKey, syncSearchKey } from '../index.search'
+import { syncSearchKey, syncTitle } from '../index.search'
 
 const { t } = useI18n()
 const syncPreferences = useSyncPreferencesStore()
 
-// The settings search of the build cannot read a key built in the template, so the keys come from the script.
-// `index.search.ts` lists the same switches for the search.
-const items = syncCategories.map(category => ({
+const items = computed(() => syncCategories.map(category => ({
   category,
   searchKey: syncSearchKey(category),
-  titleKey: `${syncItemKey(category)}.title`,
-  descriptionKey: `${syncItemKey(category)}.description`,
-}))
+  title: syncTitle(category, t),
+  description: category === 'characters'
+    ? t('settings.pages.account.sync.items.characters.description')
+    : t('settings.pages.account.sync.items.settings.description'),
+})))
 </script>
 
 <template>
@@ -42,8 +43,8 @@ const items = syncCategories.map(category => ({
       >
         <FieldCheckbox
           :model-value="syncPreferences.isEnabled(item.category)"
-          :label="t(item.titleKey)"
-          :description="t(item.descriptionKey)"
+          :label="item.title"
+          :description="item.description"
           @update:model-value="syncPreferences.setEnabled(item.category, $event)"
         />
       </li>

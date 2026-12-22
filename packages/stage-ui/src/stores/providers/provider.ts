@@ -5,6 +5,7 @@ import type { ProviderMetadata, ProviderValidationPlan } from '../../libs/provid
 import type { ChatRequestOptions, ModelInfo, ProviderDefinition, ProviderInstance, ProviderValidationResult, VoiceInfo } from '../../libs/providers/types'
 
 import { errorMessageFrom } from '@moeru/std'
+import { translateMetadata } from '@proj-airi/i18n'
 import { getGenerationProvider, listDiscoveredModels, withReasoning } from '@proj-airi/provider-inference'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
@@ -1009,12 +1010,8 @@ export const useProviderStore = defineStore('provider', () => {
     return {
       ...metadata,
       id: providerId,
-      localizedName: metadata.nameKey === metadata.name
-        ? metadata.name
-        : t(metadata.nameKey, metadata.name),
-      localizedDescription: metadata.descriptionKey === metadata.description
-        ? metadata.description
-        : t(metadata.descriptionKey, metadata.description),
+      localizedName: translateMetadata(t, metadata.nameKey, metadata.name),
+      localizedDescription: translateMetadata(t, metadata.descriptionKey, metadata.description),
       configured: configuredProvider?.status === 'configured',
     }
   }
