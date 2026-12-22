@@ -1,6 +1,6 @@
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '../../../types'
 
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { providerAniwaffle } from './index'
@@ -30,20 +30,22 @@ describe('providerAniwaffle', () => {
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([82, 73, 70, 70]), {
       headers: { 'Content-Type': 'audio/wav' },
     }))
+    vi.stubGlobal('fetch', fetchMock)
     const provider = await providerAniwaffle.createProvider(config) as SpeechProvider
 
-    await generateSpeech({
-      ...provider.speech('waffle:0.1-flash-preview'),
-      fetch: fetchMock,
+    await generateSpeech(provider.speech('waffle:0.1-flash-preview'), {
       input: 'こんにちは',
       voice: 'builtin_voice_062',
     })
 
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(String(url)).toBe('https://aniwaffle.example.com/v1/audio/speech')
-    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer awp_test')
-    expect(JSON.parse(String(init?.body))).toEqual({
+    const [input, init] = fetchMock.mock.calls[0]
+    const request = new Request(input, init)
+    expect(request.url).toBe('https://aniwaffle.example.com/v1/audio/speech')
+    expect(request.headers.get('Authorization')).toBe('Bearer awp_test')
+    expect(await request.json()).toEqual({
       model: 'waffle:0.1-flash-preview',
+      response_format: 'wav',
+      stream_format: 'audio',
       input: 'こんにちは',
       voice: 'builtin_voice_062',
     })
@@ -109,12 +111,11 @@ describe('providerAniwaffle', () => {
     const provider = await providerAniwaffle.createProvider(liveConfig) as SpeechProvider
 
     // Every workspace can use the built-in voices.
-    const audio = await generateSpeech({
-      ...provider.speech('waffle:0.1-flash-preview'),
+    const audio = await generateSpeech(provider.speech('waffle:0.1-flash-preview'), {
       input: 'こんにちは',
       voice: 'builtin_voice_062',
     })
 
-    expect(new TextDecoder().decode(audio.slice(0, 4))).toBe('RIFF')
+    expect(new TextDecoder().decode(await audio.slice(0, 4).arrayBuffer())).toBe('RIFF')
   })
 })
