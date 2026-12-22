@@ -1,4 +1,4 @@
-import { APICallError } from '@xsai/shared'
+import { HttpError } from '@xsai/shared'
 import { describe, expect, it } from 'vitest'
 
 import { chatErrorKindOf, isPaymentRequiredError } from './chat-error'
@@ -35,10 +35,7 @@ describe('chatErrorKindOf', () => {
 describe('isPaymentRequiredError', () => {
   // https://github.com/moeru-ai/airi/issues/2655
   it('recognizes HTTP 402 and insufficient flux errors across structured and serialized shapes (Issue #2655)', () => {
-    const apiError = new APICallError('Remote sent 402 response: {}', {
-      response: new Response('{}', { status: 402 }),
-      responseBody: '{}',
-    })
+    const apiError = new HttpError({ body: '{}', headers: new Headers(), status: 402 })
     const wrapped = new Error('Voice send failed', { cause: { status: 402 } })
     const wrappedStringCause = new Error('Speech input failed', { cause: 'insufficient_flux' })
     const wrappedApiCause = new Error('Speech input failed', { cause: apiError })
@@ -59,10 +56,7 @@ describe('isPaymentRequiredError', () => {
   it('ignores non-payment errors and cyclic causes (Issue #2655)', () => {
     const cyclic: { message: string, cause?: unknown } = { message: 'Temporary error' }
     cyclic.cause = cyclic
-    const rateLimited = new APICallError('Remote sent 429 response: {}', {
-      response: new Response('{}', { status: 429 }),
-      responseBody: '{}',
-    })
+    const rateLimited = new HttpError({ body: '{}', headers: new Headers(), status: 429 })
 
     expect(isPaymentRequiredError(rateLimited)).toBe(false)
     expect(isPaymentRequiredError(new Error('Connection refused on port 4020'))).toBe(false)

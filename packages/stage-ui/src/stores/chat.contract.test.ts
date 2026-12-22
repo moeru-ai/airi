@@ -3070,10 +3070,7 @@ describe('chat store contract', () => {
     })
     try {
       const store = useChatStore()
-      llmStreamMock.mockRejectedValueOnce(new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', {
-        response: new Response('{}', { status: 402 }),
-        responseBody: '{}',
-      }))
+      llmStreamMock.mockRejectedValueOnce(new HttpError({ body: '{"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', headers: new Headers(), status: 402 }))
 
       await store.submit({
         sessionId: 'session-1',
@@ -3084,10 +3081,7 @@ describe('chat store contract', () => {
 
       await vi.waitFor(() => expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-402' }]))
 
-      llmStreamMock.mockRejectedValueOnce(new APICallError('Remote sent 500 response: {}', {
-        response: new Response('{}', { status: 500 }),
-        responseBody: '{}',
-      }))
+      llmStreamMock.mockRejectedValueOnce(new HttpError({ body: '{}', headers: new Headers(), status: 500 }))
 
       await store.submit({
         sessionId: 'session-1',
@@ -3154,10 +3148,7 @@ describe('chat store contract', () => {
       llmStreamMock.mockImplementationOnce(async () => {
         started.resolve()
         await firstTurn.promise
-        throw new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', {
-          response: new Response('{}', { status: 402 }),
-          responseBody: '{}',
-        })
+        throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', headers: new Headers(), status: 402 })
       })
 
       const store = useChatStore()
@@ -3209,10 +3200,7 @@ describe('chat store contract', () => {
       started.resolve()
       await options.onStreamEvent?.({ type: 'text-delta', text: 'partial reply ' })
       await firstTurn.promise
-      throw new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}', {
-        response: new Response('{}', { status: 402 }),
-        responseBody: '{}',
-      })
+      throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 })
     })
 
     await store.submit({
@@ -3249,10 +3237,7 @@ describe('chat store contract', () => {
 
   it('rejects late cross-window automatic submits from a paused epoch until resume rotates the epoch (Issue #2655)', async () => {
     const store = useChatStore()
-    llmStreamMock.mockRejectedValueOnce(new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}', {
-      response: new Response('{}', { status: 402 }),
-      responseBody: '{}',
-    }))
+    llmStreamMock.mockRejectedValueOnce(new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 }))
 
     await store.submit({
       sessionId: 'session-1',
@@ -3300,10 +3285,7 @@ describe('chat store contract', () => {
     visionMocks.runInference.mockImplementationOnce(async () => {
       visionStarted.resolve()
       await finishVision.promise
-      throw new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}', {
-        response: new Response('{}', { status: 402 }),
-        responseBody: '{}',
-      })
+      throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 })
     })
 
     const store = useChatStore()
@@ -3358,10 +3340,7 @@ describe('chat store contract', () => {
           started.resolve()
           await options.onStreamEvent?.({ type: 'text-delta', text: 'partial reply ' })
           await firstTurn.promise
-          throw new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}', {
-            response: new Response('{}', { status: 402 }),
-            responseBody: '{}',
-          })
+          throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 })
         })
         .mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
           await options.onStreamEvent?.({ type: 'text-delta', text: 'resumed reply' })
