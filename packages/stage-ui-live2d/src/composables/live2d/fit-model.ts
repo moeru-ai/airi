@@ -6,13 +6,13 @@ import { computed, toValue } from 'vue'
 
 const breakpoints = useBreakpoints(breakpointsTailwind)
 // Match Stage Pocket and Stage Web's strict `< md` (`< 768px`) mobile overlay breakpoint.
-const isNarrowViewport = breakpoints.smaller('md')
+const isMobile = breakpoints.smaller('md')
 
-function resolveStartingOffsetY(narrowViewport: boolean) {
+function resolveStartingOffsetY() {
   // Stage Web and Stage Pocket overlay the mobile chat over the lower stage on narrow viewports.
   // Anchor at 3/4 of the canvas height there so the head stays above the chat messages.
   if (isStageWeb() || isStageCapacitor())
-    return narrowViewport ? 0.75 : 1
+    return isMobile.value ? 0.75 : 1
   return 1 // upper half
 }
 
@@ -40,7 +40,7 @@ export function useFitModel(
     return {
       scale: minScale,
       x: canvas.width / 2,
-      y: canvas.height * resolveStartingOffsetY(isNarrowViewport.value),
+      y: canvas.height * resolveStartingOffsetY(),
     }
   })
 
