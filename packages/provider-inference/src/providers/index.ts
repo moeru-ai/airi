@@ -18,6 +18,7 @@ import { providerElevenLabs } from './cloud/elevenlabs'
 import { providerFeatherlessAI } from './cloud/featherless-ai'
 import { providerFireworksAI } from './cloud/fireworks-ai'
 import { providerGoogleGeminiAudioSpeech } from './cloud/google-gemini-audio-speech'
+import { providerGoogleGeminiTranscription } from './cloud/google-gemini-transcription'
 import { providerGoogleGenerativeAI } from './cloud/google-generative-ai'
 import { providerGroq } from './cloud/groq'
 import { providerMimo } from './cloud/mimo'
@@ -107,6 +108,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerFeatherlessAI,
   providerFireworksAI,
   providerGoogleGeminiAudioSpeech,
+  providerGoogleGeminiTranscription,
   providerGoogleGenerativeAI,
   providerGroq,
   providerMinimax,
