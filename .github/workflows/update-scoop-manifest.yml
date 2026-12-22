@@ -72,7 +72,7 @@ jobs:
           git commit -m "chore(bucket): update Scoop manifest to v$VERSION"
           git push -f origin "HEAD:$branch"
 
-          existing_pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
+          existing_pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
           if [ -z "$existing_pr" ]; then
             cat > "$RUNNER_TEMP/scoop-pr-body.md" <<EOF
           This updates bucket/airi.json to the latest stable release.
