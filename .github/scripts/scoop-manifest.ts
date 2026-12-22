@@ -9,7 +9,7 @@ const GitHubAssetSchema = v.object({
   name: v.string(),
   browser_download_url: v.string(),
   url: v.string(),
-  digest: v.optional(v.string()),
+  digest: v.nullish(v.string()),
 })
 
 export type GitHubAsset = v.InferOutput<typeof GitHubAssetSchema>
@@ -53,8 +53,8 @@ export interface ManifestUpdate {
   version: string
 }
 
-function sha256FromDigest(digest: string | undefined): string | undefined {
-  if (digest === undefined)
+function sha256FromDigest(digest: string | null | undefined): string | undefined {
+  if (typeof digest !== 'string')
     return undefined
   const match = digest.match(/^sha256:([a-f0-9]{64})$/i)
   return match?.[1].toLowerCase()

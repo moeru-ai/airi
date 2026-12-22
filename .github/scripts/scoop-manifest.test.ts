@@ -105,6 +105,29 @@ describe('buildManifestUpdate', () => {
     expect(update.manifest.architecture['64bit']?.hash).toBe(SHA256)
   })
 
+  it('uses latest-x64.yml sha2 when the installer digest is null', () => {
+    const release = parseRelease(makeRelease({
+      assets: [
+        {
+          name: 'AIRI-0.15.4-windows-x64-setup.exe',
+          browser_download_url: INSTALLER_URL,
+          url: 'https://api.github.com/repos/moeru-ai/airi/releases/assets/1',
+          digest: null,
+        },
+        {
+          name: 'latest-x64.yml',
+          browser_download_url: LATEST_YML_URL,
+          url: LATEST_YML_API_URL,
+          digest: null,
+        },
+      ],
+    }))
+
+    const update = buildManifestUpdate(manifest, release, latestYml)
+
+    expect(update.manifest.architecture['64bit']?.hash).toBe(SHA256)
+  })
+
   it('rejects a mismatch between the installer digest and latest-x64.yml sha2', () => {
     const release = makeRelease({
       assets: [
