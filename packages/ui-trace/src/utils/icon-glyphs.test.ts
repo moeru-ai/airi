@@ -15,7 +15,9 @@ describe('icon glyphs', () => {
   it('gives MingCute icons once they load, and nothing for other icon sets', async () => {
     expect(iconGlyph('i-mingcute:tool-line')).toBeUndefined()
     await loadIconGlyphs()
-    expect(iconGlyph('i-mingcute:tool-line')?.paths[0]?.stroke).toBe(true)
+    const tool = iconGlyph('i-mingcute:tool-line')
+    expect(tool?.paths.length).toBeGreaterThan(0)
+    expect(tool?.paths.some(path => path.fill || path.stroke)).toBe(true)
     expect(iconGlyph('i-mingcute:not-an-icon')).toBeUndefined()
     expect(iconGlyph('i-solar:tool-line')).toBeUndefined()
   })

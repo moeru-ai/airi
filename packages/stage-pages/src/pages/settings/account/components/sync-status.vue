@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAccountSyncStore } from '@proj-airi/stage-ui/stores/account-sync'
 import { GhostButton } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -15,7 +15,7 @@ import { formatRelativeTime } from '../../airi-card/composables/relative-time'
 const { t, locale } = useI18n()
 const accountSync = useAccountSyncStore()
 const { state, failure, pending, refused, lastSyncedAt } = storeToRefs(accountSync)
-const now = useNow({ interval: 30_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 30_000) })
 // The page can open before a chat window started the sync of this window. Without the feature, nothing starts.
 watch(() => accountSync.available, available => available && accountSync.start(), { immediate: true })
 
