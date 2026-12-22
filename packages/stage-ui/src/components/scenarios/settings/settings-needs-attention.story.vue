@@ -63,19 +63,13 @@ function dismiss(item: SettingsNeedsAttentionItem) {
       </div>
     </Variant>
     <Variant id="one-unconfigured" title="One provider, not set up">
-      <div :class="['p-4']">
-        <SettingsNeedsAttention :items="sample.slice(0, 1)" />
-      </div>
+      <SettingsNeedsAttention :items="sample.slice(0, 1)" />
     </Variant>
     <Variant id="one-speech" title="One character without a voice">
-      <div :class="['p-4']">
-        <SettingsNeedsAttention :items="sample.slice(1, 2)" />
-      </div>
+      <SettingsNeedsAttention :items="sample.slice(1, 2)" />
     </Variant>
     <Variant id="one-failed" title="One provider, check failed">
-      <div :class="['p-4']">
-        <SettingsNeedsAttention :items="sample.slice(2, 3)" />
-      </div>
+      <SettingsNeedsAttention :items="sample.slice(2, 3)" />
     </Variant>
   </Story>
 </template>

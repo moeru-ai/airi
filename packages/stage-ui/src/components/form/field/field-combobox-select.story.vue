@@ -44,7 +44,6 @@ const richOptions = [
   <Story
     title="Field Combobox Select"
     group="form"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

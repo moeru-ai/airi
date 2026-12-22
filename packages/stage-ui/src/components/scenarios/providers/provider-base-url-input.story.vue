@@ -12,7 +12,6 @@ const customUrl = ref('https://custom-api.example.com/v1/')
   <Story
     title="Base URL Input"
     group="providers"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -22,63 +21,53 @@ const customUrl = ref('https://custom-api.example.com/v1/')
       id="empty"
       title="Empty"
     >
-      <div>
-        <ProviderBaseUrlInput
-          v-model="emptyUrl"
-          placeholder="https://api.example.com/v1/"
-        />
-      </div>
+      <ProviderBaseUrlInput
+        v-model="emptyUrl"
+        placeholder="https://api.example.com/v1/"
+      />
     </Variant>
 
     <Variant
       id="default-url"
       title="Default URL"
     >
-      <div>
-        <ProviderBaseUrlInput
-          v-model="defaultUrl"
-          placeholder="https://api.openai.com/v1/"
-        />
-      </div>
+      <ProviderBaseUrlInput
+        v-model="defaultUrl"
+        placeholder="https://api.openai.com/v1/"
+      />
     </Variant>
 
     <Variant
       id="custom-url"
       title="Custom URL"
     >
-      <div>
-        <ProviderBaseUrlInput
-          v-model="customUrl"
-          placeholder="https://api.example.com/v1/"
-        />
-      </div>
+      <ProviderBaseUrlInput
+        v-model="customUrl"
+        placeholder="https://api.example.com/v1/"
+      />
     </Variant>
 
     <Variant
       id="required"
       title="Required"
     >
-      <div>
-        <ProviderBaseUrlInput
-          v-model="emptyUrl"
-          placeholder="https://api.example.com/v1/"
-          required
-        />
-      </div>
+      <ProviderBaseUrlInput
+        v-model="emptyUrl"
+        placeholder="https://api.example.com/v1/"
+        required
+      />
     </Variant>
 
     <Variant
       id="custom-label"
       title="Custom Label"
     >
-      <div>
-        <ProviderBaseUrlInput
-          v-model="emptyUrl"
-          label="API Endpoint"
-          description="The base URL for the API service"
-          placeholder="https://api.example.com/v1/"
-        />
-      </div>
+      <ProviderBaseUrlInput
+        v-model="emptyUrl"
+        label="API Endpoint"
+        description="The base URL for the API service"
+        placeholder="https://api.example.com/v1/"
+      />
     </Variant>
   </Story>
 </template>

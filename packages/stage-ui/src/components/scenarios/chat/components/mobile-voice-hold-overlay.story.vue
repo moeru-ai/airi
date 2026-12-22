@@ -52,14 +52,14 @@ onBeforeUnmount(() => {
   <Story
     title="Mobile Voice Hold Overlay"
     group="chat"
-    :layout="{ type: 'single' }"
+    :layout="{ type: 'grid', width: 390, height: 780 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
     </template>
 
     <Variant id="send" title="Release to send">
-      <div :class="['relative h-[780px] w-full bg-neutral-100 p-4 dark:bg-neutral-950']">
+      <div :class="['relative h-screen bg-neutral-100 p-4 dark:bg-neutral-950']">
         <div :class="['space-y-3 pt-10 text-sm text-neutral-700 dark:text-neutral-300']">
           <div :class="['max-w-[75%] rounded-2xl bg-white px-4 py-3 shadow-sm dark:bg-neutral-900']">
             帮我把移动端语音输入改成微信那种按住说话和自动转文字。
@@ -81,7 +81,7 @@ onBeforeUnmount(() => {
     </Variant>
 
     <Variant id="cancel" title="Slide left to cancel">
-      <div :class="['relative h-[780px] w-full bg-neutral-100 p-4 dark:bg-neutral-950']">
+      <div :class="['relative h-screen bg-neutral-100 p-4 dark:bg-neutral-950']">
         <div :class="['space-y-3 pt-10 text-sm text-neutral-700 dark:text-neutral-300']">
           <div :class="['max-w-[75%] rounded-2xl bg-white px-4 py-3 shadow-sm dark:bg-neutral-900']">
             帮我把移动端语音输入改成微信那种按住说话和自动转文字。
@@ -100,7 +100,7 @@ onBeforeUnmount(() => {
     </Variant>
 
     <Variant id="transcribe-live" title="Slide right · live ASR preview">
-      <div :class="['relative h-[780px] w-full bg-neutral-100 p-4 dark:bg-neutral-950']">
+      <div :class="['relative h-screen bg-neutral-100 p-4 dark:bg-neutral-950']">
         <div :class="['space-y-3 pt-10 text-sm text-neutral-700 dark:text-neutral-300']">
           <div :class="['max-w-[75%] rounded-2xl bg-white px-4 py-3 shadow-sm dark:bg-neutral-900']">
             帮我把移动端语音输入改成微信那种按住说话和自动转文字。
@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
     </Variant>
 
     <Variant id="transcribe-processing" title="Slide right · settling ASR">
-      <div :class="['relative h-[780px] w-full bg-neutral-100 p-4 dark:bg-neutral-950']">
+      <div :class="['relative h-screen bg-neutral-100 p-4 dark:bg-neutral-950']">
         <MobileVoiceHoldOverlay
           open
           zone="transcribe"
@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
     </Variant>
 
     <Variant id="transcribe-unconfigured" title="Slide right · ASR unconfigured">
-      <div :class="['relative h-[780px] w-full bg-neutral-100 p-4 dark:bg-neutral-950']">
+      <div :class="['relative h-screen bg-neutral-100 p-4 dark:bg-neutral-950']">
         <MobileVoiceHoldOverlay
           open
           zone="transcribe"

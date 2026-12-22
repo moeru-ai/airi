@@ -6,7 +6,6 @@ import ChatComposerNotice from './composer-notice.vue'
   <Story
     title="Chat Composer Notice"
     group="chat"
-    :layout="{ type: 'grid', width: 420 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

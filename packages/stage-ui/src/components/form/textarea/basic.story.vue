@@ -6,7 +6,6 @@ import { BasicTextarea } from '@proj-airi/ui'
   <Story
     title="Textarea (basic)"
     group="form"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
