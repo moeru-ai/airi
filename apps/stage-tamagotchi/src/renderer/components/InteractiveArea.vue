@@ -326,7 +326,7 @@ async function handleCaptureScreen(event?: MouseEvent) {
       const initialCount = attachments.value.length
       await handleFilePaste([file])
       if (event?.shiftKey) {
-        await until(pendingImages).toBe(0)
+        await until(() => readingImages.value.length).toBe(0)
         if (attachments.value.length > initialCount && !imageError.value) {
           if (!messageInput.value.trim()) {
             messageInput.value = t('stage.chat.images.screen-question')

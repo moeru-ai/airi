@@ -9,6 +9,7 @@ import type { SettingsWindowManager } from '../settings'
 import type { WidgetsWindowManager } from '../widgets'
 
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
+import { initScreenCaptureForWindow } from '@proj-airi/electron-screen-capture/main'
 import { isRendererUnavailable } from '@proj-airi/electron-vueuse/main'
 import { BrowserWindow, ipcMain } from 'electron'
 import { boolean, number, object, optional, picklist } from 'valibot'
@@ -238,6 +239,7 @@ export function setupChatWindowManager(params: {
     const { context } = createWindowContext(window)
 
     try {
+      initScreenCaptureForWindow(window)
       await setupChatInvokes(window, context, 'legacy')
       await load(window, withHashRoute(baseUrl(getRendererRoot()), '/chat', {
         query: {
