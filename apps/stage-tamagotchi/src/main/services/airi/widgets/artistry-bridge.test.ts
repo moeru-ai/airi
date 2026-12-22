@@ -2,9 +2,10 @@ import type { ArtistryTestComfyUIResult } from '@proj-airi/stage-shared'
 
 import { createContext, defineInvoke } from '@moeru/eventa'
 import { artistryTestComfyUIConnection } from '@proj-airi/stage-shared'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { injeca } from 'injeca'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
-import { setupArtistryBridge } from './artistry-bridge'
+import { artistryProviders, setupArtistryBridge } from './artistry-bridge'
 import { ComfyUIProvider } from './providers/comfyui'
 
 describe('artistryBridge and comfyui provider', () => {
@@ -32,6 +33,60 @@ describe('artistryBridge and comfyui provider', () => {
 
       vi.unstubAllGlobals()
     })
+  })
+
+  it('reports invalid workflow fields and allows the same prompt after a correction', async () => {
+    const providerId = 'comfyui-retry'
+    artistryProviders.set(providerId, new ComfyUIProvider())
+    onTestFinished(() => {
+      artistryProviders.delete(providerId)
+    })
+    const updateWidget = vi.fn()
+    const manager = {
+      updateWidget,
+      pushWidget: vi.fn(),
+      getWidgetSnapshot: () => ({ componentName: 'artistry' }),
+    }
+    const config = { get: () => ({}) }
+    const resolve = vi.spyOn(injeca, 'resolve').mockResolvedValue({ config })
+    onTestFinished(() => {
+      resolve.mockRestore()
+    })
+    const fetchMock = vi.fn().mockRejectedValue(new Error('connection refused'))
+    vi.stubGlobal('fetch', fetchMock)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+
+    await setupArtistryBridge({ widgetsManager: manager as never, artistryConfig: config as never })
+    const trigger = (fields: unknown[]) => manager.updateWidget({
+      id: 'workflow-retry',
+      componentProps: {
+        status: 'generating',
+        prompt: 'A mountain',
+        _artistryConfig: {
+          provider: providerId,
+          model: 'landscape',
+          globals: {
+            comfyuiServerUrl: 'https://example.com',
+            comfyuiSavedWorkflows: [{ id: 'landscape', name: 'Landscape', workflow: {}, exposedFields: { image: fields } }],
+          },
+        },
+      },
+    })
+
+    await trigger([42])
+    expect(updateWidget).toHaveBeenCalledWith({
+      id: 'workflow-retry',
+      componentProps: { status: 'error', actionLabel: expect.any(String) },
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await trigger(['width'])
+    expect(fetchMock).toHaveBeenCalledWith('https://example.com/prompt', expect.objectContaining({ method: 'POST' }))
+    await vi.waitFor(() => expect(updateWidget).toHaveBeenCalledWith(expect.objectContaining({
+      componentProps: expect.objectContaining({ status: 'failed' }),
+    })))
   })
 
   describe('artistryTestComfyUIConnection invoke', () => {

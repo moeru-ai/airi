@@ -338,14 +338,13 @@ async function handleArtistryTrigger(params: {
       return
     }
 
-    // Initialize the provider with global config fallback
-    const activeGlobals = config.globals || artistryConfig.get()?.artistryGlobals
-    if (provider.initialize && activeGlobals) {
-      log.log(`[Artistry Bridge] Initializing provider ${providerId} with ${config.globals ? 'provided' : 'fallback'} globals...`)
-      await provider.initialize(activeGlobals)
-    }
-
     try {
+      const activeGlobals = config.globals || artistryConfig.get()?.artistryGlobals
+      if (provider.initialize && activeGlobals) {
+        log.log(`[Artistry Bridge] Initializing provider ${providerId} with ${config.globals ? 'provided' : 'fallback'} globals...`)
+        await provider.initialize(activeGlobals)
+      }
+
       // Build the abstract request
       const request: ArtistryRequest = {
         prompt: config.promptPrefix ? `${config.promptPrefix} ${prompt}` : (prompt || ''),
@@ -443,6 +442,7 @@ async function handleArtistryTrigger(params: {
       const message = errorMessageFrom(error) ?? 'Unknown generation error'
       log.error(`🔴 Generation failed: ${message}`)
       if (activeRunMap.get(params.id) === runId) {
+        activeRunMap.delete(params.id)
         lastTriggerMap.delete(params.id) // [BY DESIGN]: Clear fingerprint on failure to allow retry (Issue #44)
         params.widgetsManager.updateWidget({
           id: params.id,
