@@ -2,16 +2,12 @@ name: Update Scoop manifest
 
 on:
   workflow_run:
-    workflows:
-      - Release Tamagotchi
-    types:
-      - completed
+    workflows: [Release Tamagotchi]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
-  actions: read
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: scoop-manifest
@@ -19,75 +15,69 @@ concurrency:
 
 jobs:
   update:
-    # Release Tamagotchi also uploads assets for a manual release run.
-    # The updater validates the latest stable release and its assets, so a failed release job does not gate it.
     if: >-
       github.repository == 'moeru-ai/airi' &&
       (github.event_name == 'workflow_dispatch' ||
         github.event.workflow_run.event == 'release' ||
         github.event.workflow_run.event == 'workflow_dispatch')
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
         with:
           ref: main
-          # NOTICE:
-          # A pull request created with GITHUB_TOKEN does not start workflows.
-          # The update PAT makes the bot branch push trigger CI.
-          # Source: .github/workflows/update-nix-pnpm-deps-hash.yaml
-          # Remove when GitHub starts workflows for GITHUB_TOKEN pull requests.
-          token: ${{ secrets.HASH_UPDATE_TOKEN }}
+          persist-credentials: false
 
-      - uses: ./.github/actions/setup-workspace
+      - uses: actions/checkout@v6
+        with:
+          repository: ScoopInstaller/Scoop
+          ref: e6aa3b366bdee8ed138c1e0f7b85192ebdd35d0f # v0.6.0
+          path: scoop
+          persist-credentials: false
 
-      - name: Update the manifest
+      - name: Update and verify the Windows installer
+        shell: powershell
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec tsx .github/scripts/update-scoop-manifest.ts
-
-      - name: Test the update script
-        run: pnpm test:root
-
-      - name: Check for changes
-        id: changes
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- bucket/airi.json; then
-            echo "has_changes=false" >> "$GITHUB_OUTPUT"
-          else
-            version=$(node -p "JSON.parse(require('node:fs').readFileSync('bucket/airi.json', 'utf8')).version")
-            echo "has_changes=true" >> "$GITHUB_OUTPUT"
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-          fi
+          & .\scoop\bin\checkver.ps1 -App airi -Dir bucket -Update -ThrowError
 
-      - name: Create or update the pull request
-        if: steps.changes.outputs.has_changes == 'true'
+          # Scoop can log a failed version lookup without throwing. Check the result before publishing.
+          $release = gh api repos/moeru-ai/airi/releases/latest | ConvertFrom-Json
+          $manifest = Get-Content bucket/airi.json -Raw | ConvertFrom-Json
+          $version = $manifest.version
+          $installer = $manifest.architecture.'64bit'
+          $asset = $release.assets | Where-Object name -eq "AIRI-$version-windows-x64-setup.exe"
+          if (!$asset -or $release.tag_name -ne "v$version" -or
+              $installer.url -ne "$($asset.browser_download_url)#/dl.7z" -or
+              ($asset.digest -and $asset.digest -ne "sha256:$($installer.hash)")) {
+            throw 'The Scoop manifest does not match the latest stable Windows release.'
+          }
+
+      - name: Create or update the manifest pull request
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.HASH_UPDATE_TOKEN }}
-          VERSION: ${{ steps.changes.outputs.version }}
         run: |
+          if git diff --quiet -- bucket/airi.json; then exit 0; fi
+          # Scoop formats JSON with four spaces. Keep the repository's two-space indentation.
+          node -e "
+            const path = './bucket/airi.json'
+            require('node:fs').writeFileSync(path, JSON.stringify(require(path), null, 2) + '\n')
+          "
+          version=$(node -p "require('./bucket/airi.json').version")
           branch=automation/scoop-manifest
+          title="chore(bucket): update Scoop manifest to v$version"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add bucket/airi.json
-          git commit -m "chore(bucket): update Scoop manifest to v$VERSION"
-          git push -f origin "HEAD:$branch"
+          git commit -m "$title"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force origin "HEAD:$branch"
 
-          existing_pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
-          if [ -z "$existing_pr" ]; then
-            cat > "$RUNNER_TEMP/scoop-pr-body.md" <<EOF
-          This updates bucket/airi.json to the latest stable release.
-
-          - Release: v$VERSION
-          - SHA256 comes from the release asset digest and latest-x64.yml.
-          - The autoupdate hash source is latest-x64.yml.
-
-          Generated by .github/workflows/update-scoop-manifest.yml.
-          EOF
-            gh pr create \
-              --base main \
-              --head "$branch" \
-              --title "chore(bucket): update Scoop manifest to v$VERSION" \
-              --body-file "$RUNNER_TEMP/scoop-pr-body.md"
+          existing=$(gh pr list --base main --head "$branch" --json number --jq '.[0].number // empty')
+          if [ -z "$existing" ]; then
+            gh pr create --base main --head "$branch" --title "$title" \
+              --body 'Update the Scoop manifest from the latest stable AIRI release.'
+          else
+            gh pr edit "$existing" --title "$title"
           fi
-
           gh pr merge --squash --auto --delete-branch "$branch"

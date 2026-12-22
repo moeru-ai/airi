@@ -19,16 +19,14 @@
       "AIRI"
     ]
   ],
-  "checkver": "github",
+  "checkver": {
+    "github": "https://github.com/moeru-ai/airi"
+  },
   "autoupdate": {
     "architecture": {
       "64bit": {
         "url": "https://github.com/moeru-ai/airi/releases/download/v$version/AIRI-$version-windows-x64-setup.exe#/dl.7z"
       }
-    },
-    "hash": {
-      "url": "$baseurl/latest-x64.yml",
-      "regex": "sha512:\\s$base64"
     }
   }
 }
