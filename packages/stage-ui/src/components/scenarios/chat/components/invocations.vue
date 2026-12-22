@@ -24,7 +24,6 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
-const KEY = 'stage.chat.invoked-recipe'
 
 /**
  * The answers of a decision with what each one means, in the words of the owner.
@@ -32,7 +31,7 @@ const KEY = 'stage.chat.invoked-recipe'
  */
 function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['question']) {
   return decisionOptions(question).map(option => ({
-    label: question.type === 'noul' ? t(`${KEY}.${option.id}`) : option.id,
+    label: question.type === 'noul' ? (option.id === 'yes' ? t('stage.chat.invoked-recipe.yes') : t('stage.chat.invoked-recipe.no')) : option.id,
     meaning: option.meaning,
   }))
 }
@@ -43,11 +42,11 @@ function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['q
     <template v-for="(entry, index) in props.invocations" :key="index">
       <HitPill v-if="entry.kind === 'decision'" :align="props.align" :icons="[RECIPE_ICONS.decision]" :surface="props.surface">
         <template #label>
-          {{ t(`${KEY}.decision`, { name: entry.name }) }}
+          {{ t('stage.chat.invoked-recipe.decision', { name: entry.name }) }}
         </template>
         <dl :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs']">
           <dt :class="['text-neutral-500 dark:text-neutral-400']">
-            {{ t(`${KEY}.question`) }}
+            {{ t('stage.chat.invoked-recipe.question') }}
           </dt>
           <dd :class="['m-0 whitespace-pre-wrap break-words']">
             {{ entry.question.instructions }}
@@ -65,12 +64,12 @@ function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['q
       <!-- A background recipe runs on its own, and the task list follows it, so its pill does not unfold. -->
       <HitPill v-else-if="entry.kind === 'background'" :align="props.align" :icons="[RECIPE_ICONS.instructions]" :surface="props.surface">
         <template #label>
-          {{ t(`${KEY}.background`, { name: entry.name }) }}
+          {{ t('stage.chat.invoked-recipe.background', { name: entry.name }) }}
         </template>
       </HitPill>
       <HitPill v-else :align="props.align" :icons="[RECIPE_ICONS.instructions]" :surface="props.surface">
         <template #label>
-          {{ t(`${KEY}.steps`, { name: entry.name }) }}
+          {{ t('stage.chat.invoked-recipe.steps', { name: entry.name }) }}
         </template>
         <div :class="['px-2.5 py-2 text-xs']">
           <RecipeManual :instructions="entry.instructions" :reference="entry.reference" />

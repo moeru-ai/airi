@@ -35,7 +35,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.reply-choices'
 const { trackReplyCardInteracted } = useAnalytics()
 const { locked, send, update } = useBubbleCardContext()
 
@@ -70,7 +69,7 @@ function answerOf(index: number) {
 /** The steps in the headers: each question, done once it has an answer, and the review, done once the answers went. */
 const steps = computed(() => [
   ...questions.value.map((question, index) => ({ label: question.header, done: Boolean(answerOf(index)) })),
-  { label: t(`${KEY}.review`), done: Boolean(sentAnswers.value) },
+  { label: t('stage.chat.reply-choices.review'), done: Boolean(sentAnswers.value) },
 ])
 
 /** Sends the answers in one message. Resolves whether the chat took it. */
@@ -79,7 +78,7 @@ async function sendAnswers(answers: string[]) {
   // line, and the model guesses what it needs from it.
   const text = several.value
     ? questions.value
-        .flatMap((question, index) => answers[index] ? [`- ${t(`${KEY}.answer-line`, { header: question.header, answer: answers[index] })}`] : [])
+        .flatMap((question, index) => answers[index] ? [`- ${t('stage.chat.reply-choices.answer-line', { header: question.header, answer: answers[index] })}`] : [])
         .join('\n')
     : answers[0]!
   const sent = await send(text)
@@ -126,7 +125,7 @@ async function take(index: number, answer: string) {
 </script>
 
 <template>
-  <div role="group" :aria-label="t(`${KEY}.label`)" :class="['flex flex-col gap-2']">
+  <div role="group" :aria-label="t('stage.chat.reply-choices.label')" :class="['flex flex-col gap-2']">
     <TabsRoot v-if="several" v-model="tab" :class="['flex flex-col gap-2']">
       <!-- The headers in their order. A header takes the owner to its page. -->
       <TabsList :class="['flex flex-wrap items-center gap-x-1 gap-y-1']">
@@ -178,7 +177,7 @@ async function take(index: number, answer: string) {
         <!-- The answers, each a way back to its question while they can change. -->
         <div
           role="tabpanel"
-          :aria-label="t(`${KEY}.review`)"
+          :aria-label="t('stage.chat.reply-choices.review')"
           :inert="page !== reviewPage"
           :class="['w-full shrink-0 snap-start p-1 flex flex-col gap-1']"
         >
@@ -207,7 +206,7 @@ async function take(index: number, answer: string) {
             :class="['mt-1 self-end']"
             @click="sendAnswers(picks)"
           >
-            {{ t(`${KEY}.send-answers`) }}
+            {{ t('stage.chat.reply-choices.send-answers') }}
           </Button>
         </div>
       </div>

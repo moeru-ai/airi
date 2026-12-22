@@ -3,6 +3,7 @@ import type { ProviderMetadata } from '@proj-airi/stage-ui/libs/providers/metada
 import type { ProviderViews } from '@proj-airi/stage-ui/libs/providers/views'
 import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
@@ -137,7 +138,7 @@ export async function providerViewItems(
       return []
     const { default: entries } = await load()
     return entries.map(entry => ({
-      title: t(entry.key),
+      title: translateMetadata(t, entry.key),
       key: entry.key,
       gates: [...entry.gates, moduleProviderSearchKey(module, provider.id)],
       section: provider.localizedName,

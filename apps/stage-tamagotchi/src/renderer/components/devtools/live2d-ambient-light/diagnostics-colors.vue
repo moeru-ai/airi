@@ -37,8 +37,12 @@ const { t } = useI18n()
 const canvases = new Map<string, HTMLCanvasElement>()
 const maps = computed(() => (['surround', 'contact'] as const).map(kind => ({
   id: kind,
-  label: t(`tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.maps.${kind}.title`),
-  description: t(`tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.maps.${kind}.description`),
+  label: kind === 'surround'
+    ? t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.maps.surround.title')
+    : t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.maps.contact.title'),
+  description: kind === 'surround'
+    ? t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.maps.surround.description')
+    : t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.maps.contact.description'),
   rows: [
     {
       id: `${kind}-target`,

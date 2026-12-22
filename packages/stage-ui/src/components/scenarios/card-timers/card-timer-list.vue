@@ -27,8 +27,6 @@ const props = withDefaults(defineProps<{
   readonly?: boolean
 }>(), { grouped: true, showRecipe: true, onCard: false, readonly: false })
 
-const KEY = 'stage.chat.timers'
-
 const { t } = useI18n()
 // Until a context reads the timers after a start, the list holds one row of skeleton in place of "no timers". A start
 // that fails shows its reason with a retry in place of the skeleton.
@@ -77,11 +75,11 @@ const { holdLeavingItem } = useListReorderMotion({
         :class="['relative flex flex-col', props.onCard ? 'gap-3.5' : 'gap-3']"
         @before-leave="holdLeavingItem"
       >
-        <Alert v-if="timersProblem" key="failed" tone="danger" :title="t(`${KEY}.failed`)">
+        <Alert v-if="timersProblem" key="failed" tone="danger" :title="t('stage.chat.timers.failed')">
           {{ timersProblem }}
           <template #actions>
             <Button size="sm" variant="secondary" :loading="retrying" @click="retry">
-              {{ t(`${KEY}.retry`) }}
+              {{ t('stage.chat.timers.retry') }}
             </Button>
           </template>
         </Alert>
@@ -92,7 +90,7 @@ const { holdLeavingItem } = useListReorderMotion({
           :class="['w-full', props.onCard ? 'h-9 rounded-md' : 'h-13 rounded-lg']"
         />
         <p v-else-if="props.timers.length === 0" key="empty" :class="['m-0', props.onCard ? 'px-0.5 py-1' : 'px-1 py-2', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t(`${KEY}.empty`) }}
+          {{ t('stage.chat.timers.empty') }}
         </p>
         <section v-for="group in groups" :key="group.id" :data-timer-group="group.id" :class="['flex flex-col', 'gap-1.5']">
           <h3
@@ -100,7 +98,7 @@ const { holdLeavingItem } = useListReorderMotion({
             :class="['m-0 flex items-center', 'gap-1', props.onCard ? 'px-0.5' : 'px-1', 'text-xs font-normal', 'text-neutral-500 dark:text-neutral-400']"
           >
             <span :class="[group.icon, 'text-sm']" aria-hidden="true" />
-            {{ t(`${KEY}.groups.${group.id}`) }}
+            {{ group.id === 'repeating' ? t('stage.chat.timers.groups.repeating') : t('stage.chat.timers.groups.once') }}
           </h3>
           <CardTimerRows :timers="group.timers" :show-recipe="props.showRecipe" :on-card="props.onCard" :readonly="props.readonly" />
         </section>

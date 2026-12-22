@@ -12,6 +12,28 @@ const { t } = useI18n()
 
 const { resources, pendingResources, atLeastOneLoading } = storeToRefs(useResourcesStore())
 
+function moduleTitle(name: string) {
+  switch (name) {
+    case 'beat_sync': return t('settings.pages.modules.beat_sync.title')
+    case 'artistry': return t('settings.pages.modules.artistry.title')
+    case 'consciousness': return t('settings.pages.modules.consciousness.title')
+    case 'gaming-factorio': return t('settings.pages.modules.gaming-factorio.title')
+    case 'gaming-minecraft': return t('settings.pages.modules.gaming-minecraft.title')
+    case 'hearing': return t('settings.pages.modules.hearing.title')
+    case 'memory-short-term': return t('settings.pages.modules.memory-short-term.title')
+    case 'messaging-discord': return t('settings.pages.modules.messaging-discord.title')
+    case 'messaging-photon': return t('settings.pages.modules.messaging-photon.title')
+    case 'speech': return t('settings.pages.modules.speech.title')
+    case 'vision': return t('settings.pages.modules.vision.title')
+    case 'stickers': return t('settings.pages.modules.stickers.title')
+    case 'home-assistant': return t('settings.pages.modules.home-assistant.title')
+    case 'tool-cards': return t('settings.pages.modules.tool-cards.title')
+    case 'web-search': return t('settings.pages.modules.web-search.title')
+    case 'mcp-server': return t('settings.pages.modules.mcp-server.title')
+    default: return name
+  }
+}
+
 const totalProgress = computed(() => {
   return Array
     .from(resources.value.values())
@@ -48,7 +70,7 @@ const totalProgress = computed(() => {
             <div flex items-center gap-1>
               <div flex items-center gap-1>
                 <div i-solar:microphone-3-bold-duotone text="neutral-500 dark:neutral-400" />
-                <span decoration-underline decoration-dashed>{{ t(`settings.pages.modules.${moduleName}.title`) }}</span>
+                <span decoration-underline decoration-dashed>{{ moduleTitle(moduleName) }}</span>
               </div>
               <div v-if="module.value.reason" text="neutral-500 dark:neutral-400 nowrap">
                 {{ module.value.reason }}

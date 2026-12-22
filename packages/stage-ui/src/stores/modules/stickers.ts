@@ -20,9 +20,37 @@ export function stickerSearchKey(id: string) {
 }
 
 /** The name that settings shows for a sticker: the translated name of a bundled sticker, or the name that its owner gave. */
-export function stickerDisplayName(entry: StickerEntry, t: (key: string) => string) {
-  const bundled = chatStickers.find(sticker => sticker.id === entry.id)
-  return bundled && entry.name === bundled.description ? t(`settings.pages.modules.stickers.artwork.${entry.id}`) : entry.name
+export function stickerDisplayName(entry: StickerEntry, t: (key: string) => string, assetId = entry.id) {
+  const bundled = chatStickers.find(sticker => sticker.id === assetId)
+  if (!bundled || entry.name !== bundled.description)
+    return entry.name
+
+  switch (bundled.id) {
+    case 'airi-happy':
+      return t('settings.pages.modules.stickers.artwork.airi-happy')
+    case 'airi-sad':
+      return t('settings.pages.modules.stickers.artwork.airi-sad')
+    case 'airi-confused':
+      return t('settings.pages.modules.stickers.artwork.airi-confused')
+    case 'airi-surprised':
+      return t('settings.pages.modules.stickers.artwork.airi-surprised')
+    case 'airi-thanks':
+      return t('settings.pages.modules.stickers.artwork.airi-thanks')
+    case 'airi-celebrate':
+      return t('settings.pages.modules.stickers.artwork.airi-celebrate')
+    case 'airi-angry':
+      return t('settings.pages.modules.stickers.artwork.airi-angry')
+    case 'airi-tired':
+      return t('settings.pages.modules.stickers.artwork.airi-tired')
+    case 'airi-affectionate':
+      return t('settings.pages.modules.stickers.artwork.airi-affectionate')
+    case 'airi-awkward':
+      return t('settings.pages.modules.stickers.artwork.airi-awkward')
+    case 'airi-agree':
+      return t('settings.pages.modules.stickers.artwork.airi-agree')
+    case 'airi-disagree':
+      return t('settings.pages.modules.stickers.artwork.airi-disagree')
+  }
 }
 
 /** IndexedDB owns the library. Broadcasts invalidate snapshots without sending image bytes between windows. */

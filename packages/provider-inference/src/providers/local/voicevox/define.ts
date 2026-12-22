@@ -51,9 +51,11 @@ export interface VoicevoxFamilyProviderOptions<TId extends string = string> {
   defaultBaseUrl: string
   /** Fallback description, shown when the locale has no entry. */
   description: string
+  descriptionLocalize: ProviderDefinition['descriptionLocalize']
   id: TId
   /** Fallback name, shown when the locale has no entry. */
   name: string
+  nameLocalize: ProviderDefinition['nameLocalize']
 }
 
 /**
@@ -90,7 +92,7 @@ export function defineVoicevoxFamilyProvider<const TId extends string>(
     },
     createProviderConfig: () => configSchema,
     description: options.description,
-    descriptionLocalize: ({ t }) => t(`settings.pages.providers.provider.${options.id}.description`),
+    descriptionLocalize: options.descriptionLocalize,
     extraMethods: {
       listModels: async () => [{
         contextLength: 0,
@@ -111,7 +113,7 @@ export function defineVoicevoxFamilyProvider<const TId extends string>(
     id: options.id,
     name: options.name,
 
-    nameLocalize: ({ t }) => t(`settings.pages.providers.provider.${options.id}.title`),
+    nameLocalize: options.nameLocalize,
 
     tasks: ['text-to-speech'],
 

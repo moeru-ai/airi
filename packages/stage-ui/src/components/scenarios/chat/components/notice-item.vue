@@ -29,6 +29,15 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n()
 
+const resultLabels = {
+  executed: () => t('settings.pages.modules.mcp-server.terminal.result.executed'),
+  failed: () => t('settings.pages.modules.mcp-server.terminal.result.failed'),
+  unknown: () => t('settings.pages.modules.mcp-server.terminal.result.unknown'),
+  rejected: () => t('settings.pages.modules.mcp-server.terminal.result.rejected'),
+  cancelled: () => t('settings.pages.modules.mcp-server.terminal.result.cancelled'),
+  expired: () => t('settings.pages.modules.mcp-server.terminal.result.expired'),
+}
+
 // A background task and a card name their recipe in their source. Other sources show as they are.
 const taskName = computed(() => props.message.notice ? backgroundTaskNameOf(props.message.notice.source) : undefined)
 const cardName = computed(() => props.message.notice ? cardNoticeNameOf(props.message.notice.source) : undefined)
@@ -49,7 +58,7 @@ const terminal = computed(() => {
 const task = computed(() => taskName.value === undefined ? undefined : readBackgroundTaskNotice(taskName.value, text.value) ?? { ok: undefined, report: text.value })
 const label = computed(() => {
   if (terminal.value)
-    return t(`settings.pages.modules.mcp-server.terminal.result.${terminal.value.status}`)
+    return resultLabels[terminal.value.status]()
   // A card reports from its place in the chat, at once. Its pill names the card, so it does not read as a background run.
   if (cardName.value !== undefined)
     return t('stage.chat.notice.card', { name: cardName.value })

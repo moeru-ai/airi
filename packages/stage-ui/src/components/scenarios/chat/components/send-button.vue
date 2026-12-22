@@ -19,6 +19,12 @@ const emit = defineEmits<{
 const sendMode = defineModel<ChatSendMode>('sendMode', { required: true })
 
 const { t } = useI18n()
+
+const sendModeLabels = {
+  'enter': () => t('stage.send-mode.enter'),
+  'ctrl-enter': () => t('stage.send-mode.ctrl-enter'),
+  'double-enter': () => t('stage.send-mode.double-enter'),
+}
 /** The send key menu opens on hover, a right-click, or the up arrow. A click always sends. */
 const menu = useHoverMenu()
 const menuOpen = menu.open
@@ -51,7 +57,7 @@ const sendModes: ChatSendMode[] = ['enter', 'ctrl-enter', 'double-enter']
         <MenuLabel>{{ t('stage.send-mode.title') }}</MenuLabel>
         <DropdownMenuRadioGroup v-model="sendMode">
           <MenuRadioItem v-for="mode in sendModes" :key="mode" :value="mode">
-            <span :class="['flex-1']">{{ t(`stage.send-mode.${mode}`) }}</span>
+            <span :class="['flex-1']">{{ sendModeLabels[mode]() }}</span>
           </MenuRadioItem>
         </DropdownMenuRadioGroup>
       </div>

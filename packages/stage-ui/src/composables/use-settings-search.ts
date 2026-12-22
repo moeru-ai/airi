@@ -3,6 +3,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import type { Router } from 'vue-router'
 
 import { errorMessageFrom } from '@moeru/std'
+import { translateMetadata } from '@proj-airi/i18n'
 import { SETTINGS_SEARCH_ATTRIBUTE, settingsSearchLocation, settingsSearchTargetOf } from '@proj-airi/stage-shared/settings-search'
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -179,7 +180,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
     const pages = new Map<string, SearchPage>()
     for (const route of settingsRoutesOf(router)) {
       const meta = route.meta as SettingsSearchRouteMeta
-      const title = meta.titleKey ? t(meta.titleKey) : meta.title ?? ''
+      const title = meta.titleKey ? translateMetadata(t, meta.titleKey) : meta.title ?? ''
       pages.set(route.path, {
         title,
         location: [],
@@ -279,7 +280,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
       // One result per name and page lists all those keys, so the page highlights whichever one it shows.
       const keysByTitle = new Map<string, string[]>()
       for (const key of page.searchKeys) {
-        const title = t(key)
+        const title = translateMetadata(t, key)
         if (title !== page.title)
           keysByTitle.set(title, [...keysByTitle.get(title) ?? [], key])
       }
@@ -501,7 +502,7 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
         highlight(gate, root)
       }
       else if (!gate) {
-        toast.info(t('settings.search.not-shown', { name: t(keys[0] ?? '') }))
+        toast.info(t('settings.search.not-shown', { name: translateMetadata(t, keys[0] ?? '') }))
       }
     }
     timeout = setTimeout(giveUp, REVEAL_TIMEOUT_MS)

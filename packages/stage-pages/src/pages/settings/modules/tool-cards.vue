@@ -19,13 +19,18 @@ import { usePageViewHeight } from '../../../composables/use-page-view-height'
 import { toolCardSearchKey } from './tool-cards.search'
 
 const { t, locale } = useI18n()
+const shapeLabels = computed(() => ({
+  array: t('settings.pages.modules.tool-cards.shapes.array'),
+  string: t('settings.pages.modules.tool-cards.shapes.string'),
+  number: t('settings.pages.modules.tool-cards.shapes.number'),
+  boolean: t('settings.pages.modules.tool-cards.shapes.boolean'),
+}))
 const toolCards = useToolCardsStore()
 const { enabled, cards } = storeToRefs(toolCards)
 
 const llmTools = useLlmToolsStore()
 const reducedMotion = usePreferredReducedMotion()
 
-const KEY = 'settings.pages.modules.tool-cards'
 /** The list motions of the page move an edge as `TransitionVertical` does. */
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 /** With reduced motion, the edges of `TransitionVertical` go to their end at once. */
@@ -109,7 +114,7 @@ function iconOf(tool: string) {
 
 /** The top-level fields of an object, or the kind of any other value. */
 function shapeTextOf(shape: ToolCardShape) {
-  return shape.kind === 'object' ? shape.fields.join(' · ') : t(`${KEY}.shapes.${shape.kind}`)
+  return shape.kind === 'object' ? shape.fields.join(' · ') : shapeLabels.value[shape.kind]
 }
 
 // The preview draws each card with the latest call of its shape, which the card store keeps apart from the cards. A new
@@ -180,11 +185,11 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
 <template>
   <div ref="root" :class="['flex flex-col', 'gap-4']">
     <div :class="['flex flex-col gap-4', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
-      <FieldCheckbox v-model="enabled" :label="t(`${KEY}.enable`)" :description="t(`${KEY}.enable-description`)" />
+      <FieldCheckbox v-model="enabled" :label="t('settings.pages.modules.tool-cards.enable')" :description="t('settings.pages.modules.tool-cards.enable-description')" />
     </div>
 
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t(`${KEY}.page-description`) }}
+      {{ t('settings.pages.modules.tool-cards.page-description') }}
     </p>
 
     <template v-if="rows.length">
@@ -199,7 +204,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
           <RadioGroupRoot
             :model-value="shownTool ?? ''"
             orientation="horizontal"
-            :aria-label="t(`${KEY}.title`)"
+            :aria-label="t('settings.pages.modules.tool-cards.title')"
             :class="['flex w-max gap-0.5']"
             @update:model-value="value => showTool(value ? String(value) : undefined)"
           >
@@ -214,7 +219,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                   : 'cursor-pointer text-neutral-700 hover:bg-primary-300/20 dark:text-neutral-200 dark:hover:bg-primary-400/20',
               ]"
             >
-              {{ entry.tool ?? t(`${KEY}.all`) }}<span :class="['ms-1 font-normal opacity-60']">{{ entry.count }}</span>
+              {{ entry.tool ?? t('settings.pages.modules.tool-cards.all') }}<span :class="['ms-1 font-normal opacity-60']">{{ entry.count }}</span>
             </RadioGroupItem>
           </RadioGroupRoot>
         </div>
@@ -241,7 +246,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                   leave-to-class="opacity-0"
                 >
                   <p v-if="row.deleted" :key="`${rowKeyOf(row.card)}-deleted`" :class="['py-1', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
-                    {{ t(`${KEY}.deleted`, { name: row.card.name ?? toolOfCard(row.card) }) }}
+                    {{ t('settings.pages.modules.tool-cards.deleted', { name: row.card.name ?? toolOfCard(row.card) }) }}
                   </p>
                   <div v-else :key="rowKeyOf(row.card)" :data-settings-search="toolCardSearchKey(row.card.key)">
                     <div :class="['mb-2']">
@@ -251,10 +256,10 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                           size="sm"
                           icon="i-mingcute:code-line"
                           :aria-expanded="shownTemplates.has(row.card.key)"
-                          :label="shownTemplates.has(row.card.key) ? t(`${KEY}.hide-template`) : t(`${KEY}.show-template`)"
+                          :label="shownTemplates.has(row.card.key) ? t('settings.pages.modules.tool-cards.hide-template') : t('settings.pages.modules.tool-cards.show-template')"
                           @click="toggleTemplate(row.card.key)"
                         />
-                        <Button size="sm" icon="i-mingcute:delete-2-line" :label="t(`${KEY}.delete`)" @click="remove(row.card, $event)" />
+                        <Button size="sm" icon="i-mingcute:delete-2-line" :label="t('settings.pages.modules.tool-cards.delete')" @click="remove(row.card, $event)" />
                       </div>
                       <div :class="['flex items-center gap-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
                         <span v-if="row.card.shape" :class="['min-w-0 truncate', row.card.shape.kind === 'object' ? 'font-mono' : '']">{{ shapeTextOf(row.card.shape) }}</span>
@@ -291,7 +296,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
       </CardWall>
     </template>
     <p v-else :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t(`${KEY}.empty`) }}
+      {{ t('settings.pages.modules.tool-cards.empty') }}
     </p>
   </div>
 </template>

@@ -60,6 +60,7 @@ const authStore = useAuthStore()
 
 const replyTarget = props.composer.replyTarget
 const { t } = useI18n()
+const muteLabel = computed(() => call.muted ? t('stage.chat.call.unmute') : t('stage.chat.call.mute'))
 
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
 const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useChatInterruption({
@@ -256,8 +257,8 @@ watch(replyTarget, async (target) => {
           size="unset"
           type="button"
           :aria-pressed="call.muted"
-          :aria-label="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
-          :title="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
+          :aria-label="muteLabel"
+          :title="muteLabel"
           :class="[
             composerActionButtonClass,
             'shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-500',

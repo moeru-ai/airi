@@ -11,7 +11,7 @@ const props = defineProps<{
   view: ComputerUseViewOf<'now-playing' | 'media'>
 }>()
 
-const { t, KEY, label } = useComputerUseLabels()
+const { t, label } = useComputerUseLabels()
 </script>
 
 <template>
@@ -23,7 +23,7 @@ const { t, KEY, label } = useComputerUseLabels()
       {{ label('media.commands', props.view.command) }}
       <span :class="['inline-flex items-center gap-0.5 text-xs', props.view.verified ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500']">
         <span v-if="props.view.verified" :class="['i-mingcute:check-line']" aria-hidden="true" />
-        {{ props.view.verified ? t(`${KEY}.media.verified`) : t(`${KEY}.media.not-verified`) }}
+        {{ props.view.verified ? t('tamagotchi.stage.computer-use-tool-call.media.verified') : t('tamagotchi.stage.computer-use-tool-call.media.not-verified') }}
       </span>
     </span>
     <div :class="['grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2']">

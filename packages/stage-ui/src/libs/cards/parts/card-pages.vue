@@ -19,7 +19,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.card'
 const track = useTemplateRef<HTMLElement>('track')
 const { position, index: current, height, show } = useScrollStrip(track, () => props.pages.length)
 
@@ -56,7 +55,7 @@ const arrowClasses = [
     <div :class="['flex items-center justify-center gap-1']">
       <button
         type="button"
-        :aria-label="t(`${KEY}.previous-page`)"
+        :aria-label="t('stage.chat.card.previous-page')"
         :disabled="current === 0"
         :class="arrowClasses"
         @click="show(current - 1)"
@@ -67,7 +66,7 @@ const arrowClasses = [
         v-for="(_, index) in props.pages"
         :key="index"
         type="button"
-        :aria-label="t(`${KEY}.page`, { current: index + 1, total: props.pages.length })"
+        :aria-label="t('stage.chat.card.page', { current: index + 1, total: props.pages.length })"
         :aria-current="index === current ? 'true' : undefined"
         :class="['h-4 flex items-center justify-center rounded-full px-0.5 outline-none', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
         @click="show(index)"
@@ -79,7 +78,7 @@ const arrowClasses = [
       </button>
       <button
         type="button"
-        :aria-label="t(`${KEY}.next-page`)"
+        :aria-label="t('stage.chat.card.next-page')"
         :disabled="current === props.pages.length - 1"
         :class="arrowClasses"
         @click="show(current + 1)"

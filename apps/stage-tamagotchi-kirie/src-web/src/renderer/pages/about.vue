@@ -63,10 +63,20 @@ const showBugReportDialog = ref(false)
 const { isDesktop } = useBreakpoints()
 const updateChannelOptions = ['auto', 'latest', 'stable', 'alpha', 'beta', 'nightly', 'canary'] as const
 type UpdateChannelOption = typeof updateChannelOptions[number]
+function channelLabel(channel: UpdateChannelOption) {
+  switch (channel) {
+    case 'auto': return t('tamagotchi.stage.about.update.channels.auto')
+    case 'latest': return 'Latest (any release)'
+    case 'stable': return t('tamagotchi.stage.about.update.channels.stable')
+    case 'alpha': return t('tamagotchi.stage.about.update.channels.alpha')
+    case 'beta': return t('tamagotchi.stage.about.update.channels.beta')
+    case 'nightly': return t('tamagotchi.stage.about.update.channels.nightly')
+    case 'canary': return t('tamagotchi.stage.about.update.channels.canary')
+  }
+}
+
 const updateChannelSelectOptions = computed(() => updateChannelOptions.map(channel => ({
-  label: channel === 'latest'
-    ? 'Latest (any release)'
-    : t(`tamagotchi.stage.about.update.channels.${channel}`),
+  label: channelLabel(channel),
   value: channel,
 })))
 const selectedUpdateChannel = ref<UpdateChannelOption>('auto')
@@ -396,9 +406,9 @@ onMounted(() => {
                       : isLatestVersion
                         ? t('tamagotchi.stage.about.update.actions.latest-version')
                         : isDisabled
-                          ? t(isStoreManaged
-                            ? 'tamagotchi.stage.about.update.actions.managed-by-store'
-                            : 'tamagotchi.stage.about.update.actions.disabled-dev')
+                          ? isStoreManaged
+                            ? t('tamagotchi.stage.about.update.actions.managed-by-store')
+                            : t('tamagotchi.stage.about.update.actions.disabled-dev')
                           : isError
                             ? t('tamagotchi.stage.about.update.actions.retry-check')
                             : t('tamagotchi.stage.about.update.actions.check-for-updates')"

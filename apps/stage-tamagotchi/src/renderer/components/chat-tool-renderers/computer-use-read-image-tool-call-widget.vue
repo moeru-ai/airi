@@ -18,7 +18,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'tamagotchi.stage.computer-use-read-image-tool-call'
 
 const files = useComputerUseScreenshots(() => props.urls.length === 0 && props.path ? [props.path] : undefined)
 const screenshots = computed(() => props.urls.length > 0 ? props.urls : [...files.values()])
@@ -56,12 +55,12 @@ function recordSize(url: string, event: Event) {
         :class="['flex items-center gap-1.5 rounded-[10px] px-2.5 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-neutral-900/60 dark:text-neutral-400']"
       >
         <span :class="['i-mingcute:eye-close-line', 'shrink-0']" aria-hidden="true" />
-        {{ t(`${KEY}.failed`) }}
+        {{ t('tamagotchi.stage.computer-use-read-image-tool-call.failed') }}
       </div>
       <div v-else :class="['flex flex-col gap-1']">
         <span v-if="part.kind === 'description'" :class="['inline-flex items-center gap-1 text-xs', 'text-neutral-500 dark:text-neutral-400']">
           <span :class="['i-mingcute:eye-2-line']" aria-hidden="true" />
-          {{ t(`${KEY}.description`) }}
+          {{ t('tamagotchi.stage.computer-use-read-image-tool-call.description') }}
         </span>
         <div :class="['rounded-[10px] px-2.5 py-2 text-xs', 'bg-white text-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-100']">
           <ChatToolCallScrollArea>

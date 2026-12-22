@@ -60,64 +60,70 @@ const motionDriverOptions = computed<SelectTabOption<Live2DMotionDriver>[]>(() =
 
 interface ModelParameter {
   id: keyof typeof defaultModelParameters
-  labelKey: string
+  label: () => string
   min: number
   max: number
   step: number
 }
 
 /** The parameters that the owner can set by hand, by the part of the character that they move. */
-const parameterGroups: { titleKey: string, parameters: ModelParameter[] }[] = [
+const parameterGroups: { id: string, title: () => string, parameters: ModelParameter[] }[] = [
   {
-    titleKey: 'settings.live2d.parameters.groups.head',
+    id: 'head',
+    title: () => t('settings.live2d.parameters.groups.head'),
     parameters: [
-      { id: 'angleX', labelKey: 'settings.live2d.parameters.values.angle-x', min: -30, max: 30, step: 0.1 },
-      { id: 'angleY', labelKey: 'settings.live2d.parameters.values.angle-y', min: -30, max: 30, step: 0.1 },
-      { id: 'angleZ', labelKey: 'settings.live2d.parameters.values.angle-z', min: -30, max: 30, step: 0.1 },
+      { id: 'angleX', label: () => t('settings.live2d.parameters.values.angle-x'), min: -30, max: 30, step: 0.1 },
+      { id: 'angleY', label: () => t('settings.live2d.parameters.values.angle-y'), min: -30, max: 30, step: 0.1 },
+      { id: 'angleZ', label: () => t('settings.live2d.parameters.values.angle-z'), min: -30, max: 30, step: 0.1 },
     ],
   },
   {
-    titleKey: 'settings.live2d.parameters.groups.eyes',
+    id: 'eyes',
+    title: () => t('settings.live2d.parameters.groups.eyes'),
     parameters: [
-      { id: 'leftEyeOpen', labelKey: 'settings.live2d.parameters.values.left-eye-open', min: 0, max: 1, step: 0.01 },
-      { id: 'rightEyeOpen', labelKey: 'settings.live2d.parameters.values.right-eye-open', min: 0, max: 1, step: 0.01 },
-      { id: 'leftEyeSmile', labelKey: 'settings.live2d.parameters.values.left-eye-smile', min: 0, max: 1, step: 0.01 },
-      { id: 'rightEyeSmile', labelKey: 'settings.live2d.parameters.values.right-eye-smile', min: 0, max: 1, step: 0.01 },
+      { id: 'leftEyeOpen', label: () => t('settings.live2d.parameters.values.left-eye-open'), min: 0, max: 1, step: 0.01 },
+      { id: 'rightEyeOpen', label: () => t('settings.live2d.parameters.values.right-eye-open'), min: 0, max: 1, step: 0.01 },
+      { id: 'leftEyeSmile', label: () => t('settings.live2d.parameters.values.left-eye-smile'), min: 0, max: 1, step: 0.01 },
+      { id: 'rightEyeSmile', label: () => t('settings.live2d.parameters.values.right-eye-smile'), min: 0, max: 1, step: 0.01 },
     ],
   },
   {
-    titleKey: 'settings.live2d.parameters.groups.eyebrows',
+    id: 'eyebrows',
+    title: () => t('settings.live2d.parameters.groups.eyebrows'),
     parameters: [
-      { id: 'leftEyebrowLR', labelKey: 'settings.live2d.parameters.values.left-eyebrow-lr', min: -1, max: 1, step: 0.01 },
-      { id: 'rightEyebrowLR', labelKey: 'settings.live2d.parameters.values.right-eyebrow-lr', min: -1, max: 1, step: 0.01 },
-      { id: 'leftEyebrowY', labelKey: 'settings.live2d.parameters.values.left-eyebrow-y', min: -1, max: 1, step: 0.01 },
-      { id: 'rightEyebrowY', labelKey: 'settings.live2d.parameters.values.right-eyebrow-y', min: -1, max: 1, step: 0.01 },
-      { id: 'leftEyebrowAngle', labelKey: 'settings.live2d.parameters.values.left-eyebrow-angle', min: -1, max: 1, step: 0.01 },
-      { id: 'rightEyebrowAngle', labelKey: 'settings.live2d.parameters.values.right-eyebrow-angle', min: -1, max: 1, step: 0.01 },
-      { id: 'leftEyebrowForm', labelKey: 'settings.live2d.parameters.values.left-eyebrow-form', min: -1, max: 1, step: 0.01 },
-      { id: 'rightEyebrowForm', labelKey: 'settings.live2d.parameters.values.right-eyebrow-form', min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowLR', label: () => t('settings.live2d.parameters.values.left-eyebrow-lr'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowLR', label: () => t('settings.live2d.parameters.values.right-eyebrow-lr'), min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowY', label: () => t('settings.live2d.parameters.values.left-eyebrow-y'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowY', label: () => t('settings.live2d.parameters.values.right-eyebrow-y'), min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowAngle', label: () => t('settings.live2d.parameters.values.left-eyebrow-angle'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowAngle', label: () => t('settings.live2d.parameters.values.right-eyebrow-angle'), min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowForm', label: () => t('settings.live2d.parameters.values.left-eyebrow-form'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowForm', label: () => t('settings.live2d.parameters.values.right-eyebrow-form'), min: -1, max: 1, step: 0.01 },
     ],
   },
   {
-    titleKey: 'settings.live2d.parameters.groups.mouth',
+    id: 'mouth',
+    title: () => t('settings.live2d.parameters.groups.mouth'),
     parameters: [
-      { id: 'mouthOpen', labelKey: 'settings.live2d.parameters.values.mouth-open', min: 0, max: 1, step: 0.01 },
-      { id: 'mouthForm', labelKey: 'settings.live2d.parameters.values.mouth-form', min: -1, max: 1, step: 0.01 },
+      { id: 'mouthOpen', label: () => t('settings.live2d.parameters.values.mouth-open'), min: 0, max: 1, step: 0.01 },
+      { id: 'mouthForm', label: () => t('settings.live2d.parameters.values.mouth-form'), min: -1, max: 1, step: 0.01 },
     ],
   },
   {
-    titleKey: 'settings.live2d.parameters.groups.face',
+    id: 'face',
+    title: () => t('settings.live2d.parameters.groups.face'),
     parameters: [
-      { id: 'cheek', labelKey: 'settings.live2d.parameters.values.cheek', min: 0, max: 1, step: 0.01 },
+      { id: 'cheek', label: () => t('settings.live2d.parameters.values.cheek'), min: 0, max: 1, step: 0.01 },
     ],
   },
   {
-    titleKey: 'settings.live2d.parameters.groups.body',
+    id: 'body',
+    title: () => t('settings.live2d.parameters.groups.body'),
     parameters: [
-      { id: 'bodyAngleX', labelKey: 'settings.live2d.parameters.values.body-angle-x', min: -10, max: 10, step: 0.1 },
-      { id: 'bodyAngleY', labelKey: 'settings.live2d.parameters.values.body-angle-y', min: -10, max: 10, step: 0.1 },
-      { id: 'bodyAngleZ', labelKey: 'settings.live2d.parameters.values.body-angle-z', min: -10, max: 10, step: 0.1 },
-      { id: 'breath', labelKey: 'settings.live2d.parameters.values.breath', min: 0, max: 1, step: 0.01 },
+      { id: 'bodyAngleX', label: () => t('settings.live2d.parameters.values.body-angle-x'), min: -10, max: 10, step: 0.1 },
+      { id: 'bodyAngleY', label: () => t('settings.live2d.parameters.values.body-angle-y'), min: -10, max: 10, step: 0.1 },
+      { id: 'bodyAngleZ', label: () => t('settings.live2d.parameters.values.body-angle-z'), min: -10, max: 10, step: 0.1 },
+      { id: 'breath', label: () => t('settings.live2d.parameters.values.breath'), min: 0, max: 1, step: 0.01 },
     ],
   },
 ]
@@ -436,9 +442,9 @@ const blinkModeOptions = computed(() => [
       {{ t('settings.live2d.clear-model-cache') }}
     </Button>
 
-    <template v-for="group in parameterGroups" :key="group.titleKey">
+    <template v-for="group in parameterGroups" :key="group.id">
       <div :class="['mb-2 mt-4', 'text-xs font-semibold', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(group.titleKey) }}
+        {{ group.title() }}
       </div>
       <FieldRange
         v-for="parameter in group.parameters"
@@ -448,7 +454,7 @@ const blinkModeOptions = computed(() => [
         :min="parameter.min"
         :max="parameter.max"
         :step="parameter.step"
-        :label="t(parameter.labelKey)"
+        :label="parameter.label()"
         :default-value="defaultModelParameters[parameter.id]"
       />
     </template>

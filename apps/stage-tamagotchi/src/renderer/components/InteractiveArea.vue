@@ -191,6 +191,16 @@ const { state: desktopGap, execute: refreshDesktopGap } = useAsyncState(async ()
     return 'hidden'
   return undefined
 }, undefined, { resetOnExecute: false })
+const desktopGapLabel = computed(() => {
+  const name = t('settings.pages.modules.mcp-server.terminal.title')
+  switch (desktopGap.value) {
+    case 'off': return t('tamagotchi.stage.chat-window.computer-tools.desktop-off', { name })
+    case 'not-running': return t('tamagotchi.stage.chat-window.computer-tools.desktop-not-running', { name })
+    case 'no-control': return t('tamagotchi.stage.chat-window.computer-tools.desktop-no-control', { name })
+    case 'hidden': return t('tamagotchi.stage.chat-window.computer-tools.desktop-hidden', { name })
+  }
+})
+
 /** The MCP settings can close every gap except a platform without desktop input. */
 const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGap.value !== undefined && desktopGap.value !== 'no-control')
 // The approval of the desktop tools in this chat. A wider mode shows its note in the menu before Main grants it.
@@ -749,7 +759,7 @@ defineExpose({
               :class="['flex items-start gap-2 px-2 py-1.5 text-xs leading-relaxed', 'text-neutral-500 dark:text-neutral-400']"
             >
               <span aria-hidden="true" :class="['i-solar:info-circle-linear mt-0.5 size-4 shrink-0']" />
-              <span>{{ t(`tamagotchi.stage.chat-window.computer-tools.desktop-${desktopGap}`, { name: t('settings.pages.modules.mcp-server.terminal.title') }) }}</span>
+              <span>{{ desktopGapLabel }}</span>
             </p>
             <p :class="['px-2 pt-1.5 text-xs text-neutral-500 font-semibold tracking-wide uppercase dark:text-neutral-400']">
               {{ t('tamagotchi.stage.chat-window.computer-tools.approval-section') }}

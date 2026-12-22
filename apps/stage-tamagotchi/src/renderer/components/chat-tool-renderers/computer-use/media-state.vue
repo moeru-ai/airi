@@ -11,7 +11,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'tamagotchi.stage.computer-use-tool-call.media'
 
 function clock(seconds: number) {
   const whole = Math.floor(seconds)
@@ -26,12 +25,12 @@ const progress = computed(() => {
   return duration && elapsed != null ? Math.min(100, (elapsed / duration) * 100) : undefined
 })
 const byline = computed(() => [props.state.artist, props.state.album].filter(Boolean).join(' · '))
-const playState = computed(() => props.state.is_playing ? t(`${KEY}.playing`) : t(`${KEY}.paused`))
+const playState = computed(() => props.state.is_playing ? t('tamagotchi.stage.computer-use-tool-call.media.playing') : t('tamagotchi.stage.computer-use-tool-call.media.paused'))
 </script>
 
 <template>
   <div v-if="!props.state.present" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-    {{ t(`${KEY}.nothing`) }}
+    {{ t('tamagotchi.stage.computer-use-tool-call.media.nothing') }}
   </div>
   <div v-else-if="props.compact" :class="['min-w-0 flex flex-col text-[11px]']">
     <span :class="['truncate font-semibold', 'text-neutral-800 dark:text-neutral-100']">{{ props.state.title }}</span>
@@ -53,9 +52,9 @@ const playState = computed(() => props.state.is_playing ? t(`${KEY}.playing`) : 
       <span :class="['flex flex-wrap justify-between gap-x-2 text-[10px] tabular-nums', 'text-neutral-400 dark:text-neutral-500']">
         <span v-if="props.state.elapsed_seconds != null">{{ clock(props.state.elapsed_seconds) }}</span>
         <span>
-          {{ playState }} · {{ t(`${KEY}.rate`, { rate: props.state.playback_rate }) }}
+          {{ playState }} · {{ t('tamagotchi.stage.computer-use-tool-call.media.rate', { rate: props.state.playback_rate }) }}
           <template v-if="props.state.source_bundle_id"> · {{ props.state.source_bundle_id }}</template>
-          <template v-if="props.state.is_liked"> · {{ t(`${KEY}.liked`) }}</template>
+          <template v-if="props.state.is_liked"> · {{ t('tamagotchi.stage.computer-use-tool-call.media.liked') }}</template>
         </span>
         <span v-if="props.state.duration_seconds != null">{{ clock(props.state.duration_seconds) }}</span>
       </span>

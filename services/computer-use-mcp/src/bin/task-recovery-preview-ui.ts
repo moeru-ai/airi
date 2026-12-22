@@ -26,66 +26,65 @@ export function previewPage(acceptLanguage?: string) {
   const locale = previewLocale(acceptLanguage)
   const context = createCoreContext({ locale, messages: locales, fallbackLocale: 'en' })
   const t = (key: string, values: Record<string, number> = {}) => String(translate(context, key, values))
-  const local = (key: string) => t(`stage.chat.export-recovery-preview.local.${key}`)
 
   // The client has no template runtime. Only the three fixture files can contribute to progress.
   const messages = {
     progress: [0, 1, 2, 3].map(count => t('stage.chat.export-recovery-preview.progress', { count, total: 3 })),
     closed: t('stage.chat.export-recovery-preview.closed'),
-    unknown: local('unknown'),
+    unknown: t('stage.chat.export-recovery-preview.local.unknown'),
     labels: {
       matched: t('stage.chat.export-recovery-preview.state.matched'),
       unknown: t('stage.chat.export-recovery-preview.state.waiting'),
       changed: t('stage.chat.export-recovery-preview.state.stale'),
       mismatch: t('stage.chat.export-recovery-preview.state.mismatch'),
     },
-    waiting: [local('waiting'), local('waiting-detail')],
-    checked: [local('checked'), local('checked-detail')],
-    edited: [local('edited'), local('edited-detail')],
-    mismatch: [local('mismatch'), local('mismatch-detail')],
-    offline: [local('offline'), local('offline-detail')],
-    ended: [local('ended'), local('ended-detail')],
+    waiting: [t('stage.chat.export-recovery-preview.local.waiting'), t('stage.chat.export-recovery-preview.local.waiting-detail')],
+    checked: [t('stage.chat.export-recovery-preview.local.checked'), t('stage.chat.export-recovery-preview.local.checked-detail')],
+    edited: [t('stage.chat.export-recovery-preview.local.edited'), t('stage.chat.export-recovery-preview.local.edited-detail')],
+    mismatch: [t('stage.chat.export-recovery-preview.local.mismatch'), t('stage.chat.export-recovery-preview.local.mismatch-detail')],
+    offline: [t('stage.chat.export-recovery-preview.local.offline'), t('stage.chat.export-recovery-preview.local.offline-detail')],
+    ended: [t('stage.chat.export-recovery-preview.local.ended'), t('stage.chat.export-recovery-preview.local.ended-detail')],
   }
   const document = `<!doctype html>
 <html lang="${locale}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${html(local('heading'))} · AIRI</title>
+  <title>${html(t('stage.chat.export-recovery-preview.local.heading'))} · AIRI</title>
   <link rel="stylesheet" href="/preview.css">
   <script defer src="/preview.js"></script>
 </head>
 <body>
   <main>
     <header>
-      <strong>AIRI</strong><span>${html(local('product'))}</span>
-      <span class="scope">${html(local('scope'))}</span>
+      <strong>AIRI</strong><span>${html(t('stage.chat.export-recovery-preview.local.product'))}</span>
+      <span class="scope">${html(t('stage.chat.export-recovery-preview.local.scope'))}</span>
     </header>
-    <h1>${html(local('heading'))}</h1>
-    <p class="intro">${html(local('intro'))}</p>
+    <h1>${html(t('stage.chat.export-recovery-preview.local.heading'))}</h1>
+    <p class="intro">${html(t('stage.chat.export-recovery-preview.local.intro'))}</p>
     <article id="session" aria-busy="true" data-messages="${html(JSON.stringify(messages))}">
-      <section class="report" aria-label="${html(local('files'))}">
-        <h2>${html(local('files'))}</h2>
-        <p id="progress" role="status" aria-atomic="true">${html(local('loading'))}</p>
+      <section class="report" aria-label="${html(t('stage.chat.export-recovery-preview.local.files'))}">
+        <h2>${html(t('stage.chat.export-recovery-preview.local.files'))}</h2>
+        <p id="progress" role="status" aria-atomic="true">${html(t('stage.chat.export-recovery-preview.local.loading'))}</p>
         <ul id="files"></ul>
         <dl id="counts" hidden>
-          <div><dt>${html(local('writes'))}</dt><dd id="writes"></dd></div>
-          <div><dt>${html(local('reads'))}</dt><dd id="reads"></dd></div>
+          <div><dt>${html(t('stage.chat.export-recovery-preview.local.writes'))}</dt><dd id="writes"></dd></div>
+          <div><dt>${html(t('stage.chat.export-recovery-preview.local.reads'))}</dt><dd id="reads"></dd></div>
         </dl>
       </section>
       <section class="actions" aria-labelledby="heading">
-        <h2 id="heading" tabindex="-1">${html(local('connecting'))}</h2>
+        <h2 id="heading" tabindex="-1">${html(t('stage.chat.export-recovery-preview.local.connecting'))}</h2>
         <p id="detail"></p>
         <div id="commands">
-          <button type="button" id="reconnect" disabled>${html(local('reconnect'))}</button>
-          <button type="button" id="edit" disabled>${html(local('edit'))}</button>
-          <button type="button" id="close" disabled>${html(local('close'))}</button>
+          <button type="button" id="reconnect" disabled>${html(t('stage.chat.export-recovery-preview.local.reconnect'))}</button>
+          <button type="button" id="edit" disabled>${html(t('stage.chat.export-recovery-preview.local.edit'))}</button>
+          <button type="button" id="close" disabled>${html(t('stage.chat.export-recovery-preview.local.close'))}</button>
         </div>
-        <button type="button" id="refresh" hidden>${html(local('refresh'))}</button>
+        <button type="button" id="refresh" hidden>${html(t('stage.chat.export-recovery-preview.local.refresh'))}</button>
       </section>
     </article>
-    <footer>${html(local('basis'))}</footer>
-    <noscript>${html(local('javascript'))}</noscript>
+    <footer>${html(t('stage.chat.export-recovery-preview.local.basis'))}</footer>
+    <noscript>${html(t('stage.chat.export-recovery-preview.local.javascript'))}</noscript>
   </main>
 </body>
 </html>`

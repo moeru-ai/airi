@@ -270,6 +270,19 @@ function fingerprintOf(text: string) {
  */
 export function useSettingsNeedsAttention() {
   const { t, locale } = useI18n()
+
+  const speechTitles = {
+    'model': (params: { name: string }) => t('settings.needs-attention.speech-no-model', params),
+    'voice': (params: { name: string }) => t('settings.needs-attention.speech-no-voice', params),
+    'model-voice': (params: { name: string }) => t('settings.needs-attention.speech-no-model-voice', params),
+  }
+
+  const moduleTitles = {
+    consciousness: () => t('settings.pages.modules.consciousness.title'),
+    speech: () => t('settings.pages.modules.speech.title'),
+    hearing: () => t('settings.pages.modules.hearing.title'),
+    vision: () => t('settings.pages.modules.vision.title'),
+  }
   const providersStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
   const consciousnessStore = useConsciousnessStore()
@@ -286,7 +299,7 @@ export function useSettingsNeedsAttention() {
   }
 
   function moduleTitleOf(module: Module) {
-    return t(`settings.pages.modules.${module}.title`)
+    return moduleTitles[module]()
   }
 
   function providerNameOf(provider: string) {
@@ -519,7 +532,7 @@ export function useSettingsNeedsAttention() {
     return [{
       item: {
         id: speechItemIdOf(speech.id),
-        title: t(`settings.needs-attention.speech-no-${fieldsKey}`, { name: speech.name }),
+        title: speechTitles[fieldsKey]({ name: speech.name }),
         detail: [t('settings.needs-attention.text-only'), cause].filter(Boolean).join(' · '),
         fallbackIcon: providerKindIconOf('speech'),
         modules: [moduleTitleOf('speech')],
@@ -559,7 +572,7 @@ export function useSettingsNeedsAttention() {
     return [{
       item: {
         id: 'hearing',
-        title: t(provider ? 'settings.needs-attention.hearing-no-model' : 'settings.needs-attention.hearing-no-provider'),
+        title: provider ? t('settings.needs-attention.hearing-no-model') : t('settings.needs-attention.hearing-no-provider'),
         detail: [t('settings.needs-attention.not-transcribed'), simulated ? t('settings.needs-attention.simulated') : ''].filter(Boolean).join(' · '),
         fallbackIcon: providerKindIconOf('transcription'),
         modules: [moduleTitleOf('hearing')],

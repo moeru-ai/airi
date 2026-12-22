@@ -23,6 +23,16 @@ const displayModelStore = useDisplayModelsStore()
 const { syncStatuses, syncErrors, uploadProgress, downloadProgress } = storeToRefs(displayModelStore)
 const { t } = useI18n()
 
+const syncLabels = {
+  'local-only': () => t('settings.model-select.select-model.sync.status.local-only'),
+  'queued': () => t('settings.model-select.select-model.sync.status.queued'),
+  'uploading': () => t('settings.model-select.select-model.sync.status.uploading'),
+  'synced': () => t('settings.model-select.select-model.sync.status.synced'),
+  'cloud-only': () => t('settings.model-select.select-model.sync.status.cloud-only'),
+  'downloading': () => t('settings.model-select.select-model.sync.status.downloading'),
+  'failed': () => t('settings.model-select.select-model.sync.status.failed'),
+}
+
 // The card store removes the references to a deleted model. A model that the account
 // keeps stays referenced, because it can download again.
 async function handleRemoveModel(model: { id: string }) {
@@ -203,7 +213,7 @@ async function handleRemoveModel(model: { id: string }) {
             {{ t('settings.model-select.select-model.sync.download-progress', { percent: downloadProgress[model.id] }) }}
           </div>
           <div v-else>
-            {{ t(`settings.model-select.select-model.sync.status.${syncStatuses[model.id]}`) }}
+            {{ syncLabels[syncStatuses[model.id]]() }}
           </div>
         </div>
         <Progress

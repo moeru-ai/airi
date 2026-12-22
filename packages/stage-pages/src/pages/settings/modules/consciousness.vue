@@ -66,12 +66,18 @@ async function handleDeleteProvider(providerId: string) {
 }
 
 /** The levels that have a name of their own. Another level that a provider lists shows as it is. */
-const NAMED_LEVELS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-
 function choiceLabel(choice: ChatReasoningChoice) {
-  if (choice === 'disabled' || choice === 'enabled' || NAMED_LEVELS.has(choice))
-    return t(`settings.pages.modules.consciousness.sections.section.model-options.thinking.options.${choice}`)
-  return choice
+  switch (choice) {
+    case 'disabled': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.disabled')
+    case 'enabled': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.enabled')
+    case 'minimal': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.minimal')
+    case 'low': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.low')
+    case 'medium': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.medium')
+    case 'high': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.high')
+    case 'xhigh': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.xhigh')
+    case 'max': return t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.max')
+    default: return choice
+  }
 }
 
 /** The thinking of the selected model, as each request of it carries it. */

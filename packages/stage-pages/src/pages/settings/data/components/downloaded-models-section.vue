@@ -126,7 +126,7 @@ onMounted(refresh)
         <div :class="['flex flex-col gap-1']">
           <span :class="['text-sm font-medium']">{{ model.name }}</span>
           <span :class="['text-xs text-neutral-500']">
-            {{ t(`settings.pages.providers.provider.sherpaw-transcription.asset.${model.state}`) }}
+            {{ model.state === 'installed' ? t('settings.pages.providers.provider.sherpaw-transcription.asset.installed') : t('settings.pages.providers.provider.sherpaw-transcription.asset.downloading') }}
           </span>
         </div>
         <div :class="['ml-auto flex flex-wrap items-center justify-end gap-2']">

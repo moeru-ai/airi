@@ -2070,7 +2070,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function taskErrorMessage(error: unknown) {
-    return error instanceof TaskContextError ? t(`stage.chat.task-contexts.errors.${error.code}`) : undefined
+    return error instanceof TaskContextError ? error.localizedMessage(t) : undefined
   }
 
   function localizeTaskError(error: unknown) {

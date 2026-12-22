@@ -20,7 +20,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.card'
 
 const rowCount = computed(() => Math.max(0, ...props.columns.map(column => column.values.length)))
 const expanded = shallowRef(false)
@@ -146,7 +145,7 @@ function cellClasses(index: number) {
       @click="toggle"
     >
       <span aria-hidden="true" :class="[expanded ? 'i-tabler:chevron-up' : 'i-tabler:chevron-down', 'text-xs']" />
-      {{ expanded ? t(`${KEY}.show-less`) : t(`${KEY}.show-all`, { count: rowCount }) }}
+      {{ expanded ? t('stage.chat.card.show-less') : t('stage.chat.card.show-all', { count: rowCount }) }}
     </button>
   </div>
 </template>

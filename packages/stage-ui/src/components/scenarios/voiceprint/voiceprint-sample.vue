@@ -8,19 +8,18 @@ import { useI18n } from 'vue-i18n'
  * Each locale holds its own translation of this text, so the text of a locale is in that language.
  * The user picks the language that they want the voiceprint for, and reads its text.
  */
-const SAMPLE_KEY = 'settings.pages.modules.hearing.voiceprint.sample'
 
 const { t, te, locale } = useI18n()
 
 /** The languages that have the text. A locale without a translation has no option, because vue-i18n shows English for it. */
-const languages = computed(() => Object.entries(all).filter(([code]) => te(SAMPLE_KEY, code)).map(([value, label]) => ({ value, label })))
+const languages = computed(() => Object.entries(all).filter(([code]) => te('settings.pages.modules.hearing.voiceprint.sample', code)).map(([value, label]) => ({ value, label })))
 /** The language that the user picked on this page. Until then, the text follows the interface language, or English without a translation. */
 const picked = shallowRef<string>()
 const language = computed({
-  get: () => picked.value ?? (te(SAMPLE_KEY, locale.value) ? locale.value : 'en'),
+  get: () => picked.value ?? (te('settings.pages.modules.hearing.voiceprint.sample', locale.value) ? locale.value : 'en'),
   set: (value) => { picked.value = value },
 })
-const text = computed(() => t(SAMPLE_KEY, {}, { locale: language.value }))
+const text = computed(() => t('settings.pages.modules.hearing.voiceprint.sample', {}, { locale: language.value }))
 </script>
 
 <template>

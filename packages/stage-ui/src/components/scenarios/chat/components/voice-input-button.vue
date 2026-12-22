@@ -61,15 +61,21 @@ const draft = defineModel<string>({ required: true })
 const LEVEL_MONITOR_RENEW_MS = 1000
 
 const { t } = useI18n()
+
+const modeLabels = {
+  audio: () => t('stage.chat.voice-composer.audio'),
+  transcription: () => t('stage.chat.voice-composer.transcription'),
+  walkie: () => t('stage.chat.voice-composer.walkie'),
+}
 const mode = useProfileSetting<VoiceComposerMode>(defineProfileSetting('chat', 'voice-mode', { syncGroup: 'preferences' }), 'audio')
 const { autoSendEnabled, inputMode } = storeToRefs(useHearingStore())
 const { stranded: pushToTalkStranded } = usePushToTalkTrigger()
 /** The menu switch turns the selected Hearing input mode on, so its label names that mode. */
-const listenLabelKeys = {
-  'always-on': 'stage.chat.voice-composer.listen',
-  'push-to-talk': 'stage.chat.voice-composer.push-to-talk',
-  'wake-word': 'stage.chat.voice-composer.wake-word',
-} as const satisfies Record<HearingInputMode, string>
+const listenLabels = {
+  'always-on': () => t('stage.chat.voice-composer.listen'),
+  'push-to-talk': () => t('stage.chat.voice-composer.push-to-talk'),
+  'wake-word': () => t('stage.chat.voice-composer.wake-word'),
+} as const satisfies Record<HearingInputMode, () => string>
 const devices = useSettingsAudioDevice()
 const { audioInputOptions, heldOpen, off: microphoneOff, permission, selectedAudioInput, enabled: listening } = storeToRefs(devices)
 const controls = useVoiceControlsStore()
@@ -224,8 +230,8 @@ const buttonLabel = computed(() => {
   if (!active.value && microphoneOff.value)
     return t('stage.chat.voice-composer.microphone-off')
   if (!active.value)
-    return t(`stage.chat.voice-composer.${mode.value}`)
-  return t(autoSendEnabled.value ? 'stage.chat.voice-composer.stop-send' : 'stage.chat.voice-composer.stop')
+    return modeLabels[mode.value]()
+  return autoSendEnabled.value ? t('stage.chat.voice-composer.stop-send') : t('stage.chat.voice-composer.stop')
 })
 
 /** Buttons in the status row share one size, so the row lines up. */
@@ -331,7 +337,7 @@ const statusButtonClasses = [
         </MenuSwitchItem>
         <!-- The switch turns on the Hearing input mode. The mode itself is chosen in Hearing settings. It waits while the microphone is off. -->
         <MenuSwitchItem :model-value="listening" :disabled="microphoneOff" data-testid="voice-menu-listen" @update:model-value="setListening">
-          {{ t(listenLabelKeys[inputMode]) }}
+          {{ listenLabels[inputMode]() }}
         </MenuSwitchItem>
         <!-- Push to Talk keeps the microphone closed until a hold. Without a hold trigger the switch alone never listens. -->
         <p
@@ -363,7 +369,7 @@ const statusButtonClasses = [
       v-if="active"
       data-testid="voice-status-bar"
       role="status"
-      :aria-label="t(phase === 'processing' ? 'stage.chat.voice-composer.processing' : activeMode === 'audio' ? 'stage.chat.voice-composer.recording' : 'stage.chat.voice-composer.listening')"
+      :aria-label="phase === 'processing' ? t('stage.chat.voice-composer.processing') : activeMode === 'audio' ? t('stage.chat.voice-composer.recording') : t('stage.chat.voice-composer.listening')"
       :data-phase="phase"
       :class="['h-8 min-w-0 flex flex-1 items-center gap-2 px-1 text-neutral-600 dark:text-neutral-300', 'animate-fadeIn motion-reduce:animate-none']"
     >
