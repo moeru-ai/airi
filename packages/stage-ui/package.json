@@ -78,6 +78,8 @@
     "story:dev": "histoire dev",
     "story:build": "histoire build",
     "story:build-base": "histoire build --base /ui",
+    "story:test": "histoire test -c histoire.test.config.ts",
+    "story:test-all": "histoire test",
     "story:preview": "histoire preview",
     "build": "echo \"No build step required\"",
     "test": "vitest",

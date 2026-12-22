@@ -1,10 +1,29 @@
 <script setup lang="ts">
 import { Checkbox } from '@proj-airi/ui'
-import { ref } from 'vue'
+import { onTest } from 'histoire/client'
+import { expect, it } from 'vitest'
+import { nextTick, ref } from 'vue'
 
 const checkedValue = ref(true)
 const uncheckedValue = ref(false)
 const interactiveValue = ref(false)
+
+onTest(({ canvas, variant }) => {
+  if (variant.id !== 'interactive')
+    return
+
+  it('keeps the switch state in sync with the bound value', async () => {
+    const control = canvas.querySelector<HTMLElement>('[role="switch"]')
+    if (!control)
+      throw new Error('The interactive checkbox has no switch.')
+
+    const initial = interactiveValue.value
+    control.click()
+    await nextTick()
+    expect(interactiveValue.value).toBe(!initial)
+    expect(control.getAttribute('aria-checked')).toBe(String(!initial))
+  })
+})
 </script>
 
 <template>

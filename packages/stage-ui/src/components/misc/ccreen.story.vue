@@ -6,7 +6,7 @@ import { Screen } from '@proj-airi/ui'
   <Story
     title="Screen"
     group="misc"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <Variant id="default" title="Default">
       <div p="2">

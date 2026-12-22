@@ -15,7 +15,7 @@ import PoppingSubtitles from './PoppingSubtitles.web.vue'
   <Story
     title="Popping Subtitles"
     group="widgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

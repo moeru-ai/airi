@@ -108,7 +108,7 @@ function showErrorSimulation(layout: 'desktop' | 'mobile') {
   <Story
     title="Toaster PWA Update Ready"
     group="widgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

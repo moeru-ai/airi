@@ -11,7 +11,7 @@ const filledApiKey = ref('sk-...')
   <Story
     title="API Key Input"
     group="providers"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

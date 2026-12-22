@@ -46,7 +46,7 @@ function reset() {
 </script>
 
 <template>
-  <Story title="Inbox Panel" group="widgets" :layout="{ type: 'single', iframe: true }">
+  <Story title="Inbox Panel" group="widgets" :layout="{ type: 'single' }">
     <template #controls>
       <ThemeColorsHueControl />
       <Button size="sm" label="Reset unread" @click="reset" />

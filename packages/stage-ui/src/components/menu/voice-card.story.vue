@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
   <Story
     title="Voice Card"
     group="menu"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

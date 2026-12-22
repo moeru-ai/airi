@@ -16,7 +16,7 @@ function formatPercentage(value: number): string {
   <Story
     title="Field Range"
     group="form"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

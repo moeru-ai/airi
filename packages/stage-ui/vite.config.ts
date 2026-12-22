@@ -25,19 +25,20 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    holdUntilCrawlEnd: true,
     include: [
-      // <MarkdownRenderer /> will be problematic in Histoire without these
+      '@moeru/eventa > picomatch',
+      '@proj-airi/core-agent > @proj-airi/speech-transformer-chem > mhchemparser',
+      '@proj-airi/pipelines-audio > fft.js',
+      '@proj-airi/provider-inference > @google/genai',
       '@shikijs/rehype',
+      'dexie',
+      'jszip',
       'rehype-stringify',
       'remark-math',
       'remark-parse',
-      'unified',
-      // Histoire dependencies (Copied from Histoire's vite.ts)
-      'flexsearch',
       'shiki',
-      // Shiki dependencies
-      'vscode-oniguruma',
-      'vscode-textmate',
+      'unified',
     ],
   },
   plugins: [
@@ -46,9 +47,12 @@ export default defineConfig({
     Yaml() as Plugin,
     Vue(),
     ...Unocss() as Plugin[],
-    // TODO: Type wrong for `unplugin-yaml` in Histoire required
-    // Vite version, wait until Histoire updates to support Vite 7
-    Inspect() as Plugin,
+    // NOTICE:
+    // Histoire resolves browser entries before Vite creates a client environment.
+    // vite-plugin-inspect wraps createResolver and reads that environment too early.
+    // See histoire/dist/node/context.js and Inspect's configResolved hook.
+    // Enable Inspect by default when it supports resolution before server startup.
+    env.VITE_INSPECT === 'true' && Inspect(),
 
     // For the following example assets:
     //

@@ -29,7 +29,7 @@ function handleItemClick({ globalIndex }: { globalIndex: number }) {
   <Story
     title="RippleGrid"
     group="common"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <Variant
       id="sections"

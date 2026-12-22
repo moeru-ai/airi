@@ -11,7 +11,7 @@ const emailValue = ref('user@example.com')
   <Story
     title="Field Input"
     group="form"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

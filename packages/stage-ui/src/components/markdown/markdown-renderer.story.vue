@@ -13,7 +13,7 @@ This is a sample markdown content with a code block.
   <Story
     title="MarkdownRenderer"
     group="widgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <Variant
       id="markdown-renderer"

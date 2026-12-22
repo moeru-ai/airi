@@ -9,7 +9,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
   <Story
     title="Test Dummy Marker"
     group="gadgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

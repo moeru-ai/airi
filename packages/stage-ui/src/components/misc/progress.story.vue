@@ -6,7 +6,7 @@ import { Progress } from '@proj-airi/ui'
   <Story
     title="Progress"
     group="misc"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <Variant
       id="basic"

@@ -6,7 +6,7 @@ import CursorMomentum from './cursor-momentum.vue'
   <Story
     title="Cursor Momentum"
     group="physics"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

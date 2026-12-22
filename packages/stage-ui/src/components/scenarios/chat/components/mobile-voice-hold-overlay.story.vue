@@ -52,7 +52,7 @@ onBeforeUnmount(() => {
   <Story
     title="Mobile Voice Hold Overlay"
     group="chat"
-    :layout="{ type: 'single', iframe: true }"
+    :layout="{ type: 'single' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

@@ -4,43 +4,12 @@ import { HstVue } from '@histoire/plugin-vue'
 import { defineConfig } from 'histoire'
 
 export default defineConfig({
-  routerMode: 'hash',
-  theme: {
-    title: 'AIRI UI',
-    logo: {
-      dark: './public/logo.svg',
-      light: './public/logo.svg',
-    },
-    colors: {
-      primary: {
-        50: '#fafafa',
-        100: '#f4f4f5',
-        200: '#e4e4e7',
-        300: '#d4d4d8',
-        400: '#a1a1aa',
-        500: '#71717a',
-        600: '#52525b',
-        700: '#121212',
-        800: '#0a0a0a',
-        900: '#020202',
-      },
-      gray: {
-        50: '#fafafa',
-        100: '#f4f4f5',
-        200: '#e4e4e7',
-        300: '#d4d4d8',
-        400: '#a1a1aa',
-        500: '#71717a',
-        600: '#52525b',
-        700: '#121212',
-        750: '#0e0e0e',
-        800: '#0a0a0a',
-        850: '#060606',
-        900: '#020202',
-        950: '#000000',
-      },
-    },
+  test: {
+    storyCollectTimeout: 120_000,
+    collectTimeout: 600_000,
+    maxWorkers: 3,
   },
+  routerMode: 'hash',
   backgroundPresets: [
     {
       label: 'Transparent',
@@ -111,6 +80,18 @@ export default defineConfig({
   },
   tree: {
     groups: [
+      {
+        id: 'scenes',
+        title: 'Scenes',
+      },
+      {
+        id: 'scenarios',
+        title: 'Scenarios',
+      },
+      {
+        id: 'flux',
+        title: 'Flux',
+      },
       {
         id: 'design-system',
         title: 'Design System',
