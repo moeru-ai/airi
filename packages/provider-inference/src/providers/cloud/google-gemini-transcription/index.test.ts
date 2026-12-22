@@ -75,9 +75,13 @@ function fakeLiveSession(options: {
   return session
 }
 
+async function createProvider(apiKey: string) {
+  return await providerGoogleGeminiTranscription.createProvider({ apiKey }) as unknown as GeminiTranscriptionProvider
+}
+
 /** Starts a transcription. The caller advances the fake timers until the session ends. */
 async function startTranscription(body: BodyInit) {
-  const provider = await providerGoogleGeminiTranscription.createProvider({ apiKey: 'test-key' }) as unknown as GeminiTranscriptionProvider
+  const provider = await createProvider('test-key')
   const request = provider.transcription('gemini-transcribe-live-1')
   const response = await request.fetch!(new URL('https://example.com'), { method: 'POST', body })
   return response.text()
@@ -268,6 +272,23 @@ describe('providerGoogleGeminiTranscription', () => {
     const events = await transcribe(streamOf(pcm(CHUNK_BYTES)))
 
     expect(events.at(-1)).toEqual({ type: 'transcript.text.done', delta: '' })
+  })
+
+  it('keeps the options of each model when several are created', async () => {
+    fakeLiveSession()
+    const first = await createProvider('first-key')
+    const second = await createProvider('second-key')
+    const firstModel = first.transcription('first-model')
+    const secondModel = second.transcription('second-model')
+
+    const response = await firstModel.fetch(new URL('https://example.com'), { method: 'POST', body: streamOf(pcm(CHUNK_BYTES)) })
+    await vi.advanceTimersByTimeAsync(5000)
+    await response.text()
+
+    expect(firstModel.model).toBe('first-model')
+    expect(secondModel.model).toBe('second-model')
+    expect(live.clientOptions).toEqual([expect.objectContaining({ apiKey: 'first-key' })])
+    expect(live.connect).toHaveBeenCalledWith(expect.objectContaining({ model: 'first-model' }))
   })
 
   it('requires an API key', async () => {

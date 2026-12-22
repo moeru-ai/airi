@@ -92,8 +92,8 @@ export const providerGoogleGeminiTranscription = defineProvider<GoogleGeminiTran
     return {
       // The Hearing stream adapter calls `fetch` with the audio as the body and reads SSE events back.
       // This `fetch` opens one Live session per call and turns its transcripts into those events.
-      // The returned model is callable only to satisfy `TranscriptionModel`: Gemini Live streams, it has no one-shot output.
-      transcription: (model?: string) => Object.assign(streamOnly, {
+      // The model is callable only to satisfy `TranscriptionModel`. Each call needs its own function to hold its options.
+      transcription: (model?: string) => Object.assign((): never => streamOnly(), {
         baseURL: baseUrl,
         model: model || DEFAULT_MODEL,
         fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
