@@ -5048,6 +5048,9 @@ importers:
       '@types/three':
         specifier: 'catalog:'
         version: 0.187.0
+      '@vitest/browser-playwright':
+        specifier: catalog:vitest
+        version: 4.1.12(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(bufferutil@4.1.0)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(playwright@1.66.1)(utf-8-validate@5.0.10)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)
       '@vue/test-utils':
         specifier: 'catalog:'
         version: 2.6.0(@vue/compiler-dom@3.5.48)(@vue/server-renderer@3.5.48)(vue@3.5.48(typescript@6.0.3))
