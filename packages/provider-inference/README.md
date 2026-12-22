@@ -91,6 +91,10 @@ A chosen level sends `output_config.effort` and adaptive thinking with `display:
 `fitRequest` applies the catalog entry of the model: the output limit, tools without `strict`, and the tool choices and sampling settings that the model accepts.
 A request leaves out the thinking of earlier turns, because the system prompt of AIRI changes between turns.
 A thinking block that fails the [prefix check](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks) inside a turn gets one retry with `drop_block`.
+Messages requests of Anthropic and Anthropic Compatible use [prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) with the default five-minute lifetime.
+`markCacheBreakpoints` puts one breakpoint after the system prompt and one on the last text before the current turn.
+The request-level `cache_control` covers the steps of the current turn.
+The current turn gets no breakpoint of its own, because its runtime context and its thinking change in the next turn.
 
 ## OpenRouter speech
 
