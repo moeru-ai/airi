@@ -1,17 +1,11 @@
-import type {
-  ChatProviderWithExtraOptions,
-} from '@xsai-ext/providers/utils'
-
-import type { ChatRequestOptions, ProviderInstance } from '../../../types'
+import type { ChatProvider, ProviderInstance } from '../../../types'
 
 import { describe, expect, it } from 'vitest'
 
 import { getDefinedProvider } from '../../../index'
 import { DEMONROUTE_DEFAULT_BASE_URL, providerDemonRoute } from './index'
 
-type DemonRouteChatProvider = ChatProviderWithExtraOptions<string, ChatRequestOptions>
-
-function isDemonRouteChatProvider(provider: ProviderInstance): provider is DemonRouteChatProvider {
+function isDemonRouteChatProvider(provider: ProviderInstance): provider is ChatProvider {
   return 'chat' in provider && typeof provider.chat === 'function'
 }
 
@@ -26,12 +20,14 @@ describe('demonroute provider', () => {
     expect(providerDemonRoute.name).toBe('DemonRoute')
     expect(providerDemonRoute.description).toBe('demonroute.com')
     expect(providerDemonRoute.tasks).toEqual(['chat'])
-    expect(providerDemonRoute.capabilities).toEqual({
-      chat: {
-        reasoning: {
-          modes: ['enabled', 'disabled'],
-        },
-      },
+    expect(providerDemonRoute.capabilities?.chat?.reasoning?.of('test-model')).toEqual({
+      choices: ['disabled', 'enabled'],
+    })
+    expect(providerDemonRoute.capabilities?.chat?.reasoning?.switchBody?.(true)).toEqual({
+      chat_template_kwargs: { enable_thinking: true },
+    })
+    expect(providerDemonRoute.capabilities?.chat?.reasoning?.switchBody?.(false)).toEqual({
+      chat_template_kwargs: { enable_thinking: false },
     })
   })
 
@@ -44,18 +40,17 @@ describe('demonroute provider', () => {
       throw new Error('DemonRoute provider must support chat')
 
     const chatDefault = instance.chat('test-model')
-    expect(chatDefault).toBeDefined()
-    expect(chatDefault).not.toHaveProperty('chatTemplateKwargs')
+    expect(chatDefault.config.baseURL).toBe(DEMONROUTE_DEFAULT_BASE_URL)
+    expect(chatDefault.protocol).toBe('chat-completions')
+    expect(chatDefault.model).toBeDefined()
 
     const chatReasoningEnabled = instance.chat('test-model', { reasoning: 'enabled' })
-    expect(chatReasoningEnabled).toMatchObject({
-      chatTemplateKwargs: { enable_thinking: true },
-    })
+    expect(chatReasoningEnabled.config.baseURL).toBe(DEMONROUTE_DEFAULT_BASE_URL)
+    expect(chatReasoningEnabled.model).toBeDefined()
 
     const chatReasoningDisabled = instance.chat('test-model', { reasoning: 'disabled' })
-    expect(chatReasoningDisabled).toMatchObject({
-      chatTemplateKwargs: { enable_thinking: false },
-    })
+    expect(chatReasoningDisabled.config.baseURL).toBe(DEMONROUTE_DEFAULT_BASE_URL)
+    expect(chatReasoningDisabled.model).toBeDefined()
   })
 
   it('validates apiKey is required for validation', () => {

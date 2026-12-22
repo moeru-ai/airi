@@ -1,14 +1,19 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
+import { REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 export const DEMONROUTE_DEFAULT_BASE_URL = 'https://api.demonroute.com/v1/'
 
+// NOTICE:
+// `defineProvider` requires `createProviderConfig` to return a `zod` `$ZodType`
+// (`packages/provider-inference/src/types.ts`), so provider definitions in this
+// package use `zod` at that schema boundary instead of `valibot`.
 const demonrouteConfigSchema = z.object({
   apiKey: z
     .string('API Key'),
@@ -20,6 +25,11 @@ const demonrouteConfigSchema = z.object({
 
 type DemonRouteConfig = z.input<typeof demonrouteConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ chat_template_kwargs: { enable_thinking: enabled } }),
+}
+
 export const providerDemonRoute = defineProvider<DemonRouteConfig, 'demonroute'>({
   id: 'demonroute',
   name: 'DemonRoute',
@@ -27,7 +37,7 @@ export const providerDemonRoute = defineProvider<DemonRouteConfig, 'demonroute'>
   description: 'demonroute.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.demonroute.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:openai',
 
   createProviderConfig: ({ t }) => demonrouteConfigSchema.extend({
@@ -44,17 +54,11 @@ export const providerDemonRoute = defineProvider<DemonRouteConfig, 'demonroute'>
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, config.baseUrl || DEMONROUTE_DEFAULT_BASE_URL)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, chatTemplateKwargs: { enable_thinking: options.reasoning === 'enabled' } }
-      },
-    }
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl || DEMONROUTE_DEFAULT_BASE_URL,
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {
