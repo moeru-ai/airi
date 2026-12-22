@@ -16,7 +16,8 @@ vi.mock('../libs/auth-fetch', () => ({
 }))
 
 vi.mock('../libs/server', () => ({
-  SERVER_URL: 'http://test',
+  SERVER_URL: 'https://api.example.com',
+  getCloudUrl: () => 'https://cloud.example.com',
 }))
 
 const { useCharacterStore } = await import('./character')
