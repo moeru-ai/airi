@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatReasoningChoice } from '@proj-airi/provider-inference'
 
-import { RadioCardManySelect, RadioCardSimple } from '@proj-airi/stage-ui/components'
+import { RadioCardManySelect, RadioCardSimple, ScrollRow } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
@@ -120,15 +120,9 @@ async function updateTopPEnabled(value: boolean) {
           </div>
         </div>
         <div max-w-full>
-          <!--
-          fieldset has min-width set to --webkit-min-container, in order to use over flow scroll,
-          we need to set the min-width to 0.
-          See also: https://stackoverflow.com/a/33737340
-        -->
-          <fieldset
+          <ScrollRow
             v-if="moduleChatProvidersMetadata.length > 0"
-            flex="~ row gap-4"
-            min-w-0 overflow-x-auto scroll-smooth
+            as="fieldset"
             role="radiogroup"
           >
             <RadioCardSimple
@@ -174,7 +168,7 @@ async function updateTopPEnabled(value: boolean) {
                 style="background-size: 10px 10px; mask-image: linear-gradient(165deg, white 30%, transparent 50%);"
               />
             </RouterLink>
-          </fieldset>
+          </ScrollRow>
           <div v-else>
             <RouterLink
               class="flex items-center gap-3 rounded-lg p-4"
@@ -198,7 +192,7 @@ async function updateTopPEnabled(value: boolean) {
     <div v-if="activeProvider && supportsModelListing">
       <div flex="~ col gap-4">
         <div>
-          <h2 class="text-lg md:text-2xl">
+          <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
             {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
           </h2>
           <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400">

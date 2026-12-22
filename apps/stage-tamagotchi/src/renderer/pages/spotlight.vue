@@ -19,7 +19,6 @@ import { artistryToolReferences } from '../stores/tools'
 
 const messageInput = shallowRef('')
 const isComposing = shallowRef(false)
-const sending = shallowRef(false)
 const inputRef = useTemplateRef<HTMLInputElement>('inputRef')
 // The card floats over the desktop in a transparent window, so the host can draw native glass behind its fill.
 useBackdropSurface(useTemplateRef<HTMLElement>('card'))
@@ -31,16 +30,14 @@ const hideSpotlightWindow = useElectronEventaInvoke(electronSpotlightHide)
 const showResultNotification = useElectronEventaInvoke(electronSpotlightShowResultNotification)
 const { t } = useI18n()
 
+// The window hides when it loses focus. A text that was not sent stays, selected, so typing replaces it.
 watch(useWindowFocus(), (focused) => {
-  if (!focused) {
-    messageInput.value = ''
-    return
-  }
-  requestAnimationFrame(() => inputRef.value?.focus())
+  if (focused)
+    requestAnimationFrame(() => inputRef.value?.select())
 })
 
 async function handleSend() {
-  if (isComposing.value || sending.value)
+  if (isComposing.value)
     return
 
   const text = messageInput.value.trim()
@@ -48,7 +45,6 @@ async function handleSend() {
     return
 
   messageInput.value = ''
-  sending.value = true
   trackSpotlightUsed()
 
   try {
@@ -75,9 +71,6 @@ async function handleSend() {
         message: errorMessageFrom(error) ?? t('tamagotchi.settings.spotlight.errors.unknown'),
       }),
     })
-  }
-  finally {
-    sending.value = false
   }
 }
 
@@ -120,10 +113,9 @@ function handleKeydown(event: KeyboardEvent) {
       <input
         ref="inputRef"
         v-model="messageInput"
-        :disabled="sending"
         autofocus
         type="text"
-        placeholder="Ask AIRI…"
+        :placeholder="t('tamagotchi.settings.spotlight.placeholder')"
         :class="[
           'relative z-1',
           'w-full bg-transparent',

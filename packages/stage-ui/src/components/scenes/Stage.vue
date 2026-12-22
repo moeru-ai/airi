@@ -867,8 +867,8 @@ defineExpose({
             'flex items-center justify-center',
           ]"
         >
-          <Callout label="Godot Stage (Experimental)">
-            <p>Godot Stage (experimental) is running...</p>
+          <Callout :label="$t('stage.godot.title')">
+            <p>{{ $t('stage.godot.running') }}</p>
           </Callout>
         </div>
       </div>

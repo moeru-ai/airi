@@ -51,8 +51,8 @@ async function deleteAll() {
 
       <div :class="['flex flex-col gap-5']">
         <div :class="['grid gap-5']">
-          <div :class="['grid grid-cols-1 items-start gap-2 md:grid-cols-[minmax(0,1fr)_auto]']">
-            <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
+          <div :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+            <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
               <div :class="['text-sm text-red-700 font-medium dark:text-red-200']">
                 {{ t('settings.pages.data.sections.providers.title') }}
               </div>
@@ -60,7 +60,7 @@ async function deleteAll() {
                 {{ t('settings.pages.data.sections.providers.description') }}
               </p>
             </div>
-            <div :class="['flex flex-col items-start gap-2']">
+            <div :class="['ml-auto flex flex-col items-end gap-2']">
               <DoubleCheckButton @confirm="resetProviders">
                 {{ t('settings.pages.data.sections.providers.reset') }}
                 <template #confirm>
@@ -73,8 +73,8 @@ async function deleteAll() {
             </div>
           </div>
 
-          <div :class="['grid grid-cols-1 items-start gap-2 md:grid-cols-[minmax(0,1fr)_auto]']">
-            <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
+          <div :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+            <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
               <div :class="['text-sm text-red-700 font-medium dark:text-red-200']">
                 {{ t('settings.pages.data.sections.all.title') }}
               </div>
@@ -82,7 +82,7 @@ async function deleteAll() {
                 {{ t('settings.pages.data.sections.all.description') }}
               </p>
             </div>
-            <div :class="['flex flex-col items-start gap-2']">
+            <div :class="['ml-auto flex flex-col items-end gap-2']">
               <DoubleCheckButton @confirm="deleteAll">
                 {{ t('settings.pages.data.sections.all.delete') }}
                 <template #confirm>

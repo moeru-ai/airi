@@ -199,9 +199,9 @@ export function streamTextProtocol(input: {
         return projected
       }
 
+      const contextWindowTokens = next ? next.contextWindowTokens : input.options?.contextWindowTokens
       let stepInput: Message[] | undefined
       if (dispatch || input.options?.prepareConversation || input.options?.prepareStringContent || next) {
-        const contextWindowTokens = next ? next.contextWindowTokens : input.options?.contextWindowTokens
         const modelMaxOutputTokens = next ? next.modelMaxOutputTokens : input.options?.modelMaxOutputTokens
         const requestedOutputTokens = typeof stepMaxOutputTokens === 'number' ? stepMaxOutputTokens : undefined
         const contextBudgetLimits = resolveContextBudgetLimits({
@@ -247,7 +247,11 @@ export function streamTextProtocol(input: {
         dispatch.expectInput(stepInput)
 
       stepCount += 1
-      generation.prepareStep({ model: next?.model ?? stepRequest.config.model, scope: input.scope })
+      generation.prepareStep({
+        model: next?.model ?? stepRequest.config.model,
+        providerId: next?.providerId ?? input.options?.providerId,
+        contextWindowTokens,
+      }, input.scope)
 
       return {
         model: guardModel(stepRequest.model),

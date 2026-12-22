@@ -32,8 +32,8 @@ async function triggerOpenDesktopUserDataFolder() {
 
 <template>
   <div :class="['border-2 border-neutral-200/50 rounded-xl bg-white/70 p-4 shadow-sm', 'dark:border-neutral-800/60 dark:bg-neutral-900/60']">
-    <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
-      <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
+    <div :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+      <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
         <div :class="['text-lg font-medium']">
           {{ t('settings.pages.data.sections.desktop-folder.title') }}
         </div>
@@ -41,7 +41,7 @@ async function triggerOpenDesktopUserDataFolder() {
           {{ t('settings.pages.data.sections.desktop-folder.description') }}
         </p>
       </div>
-      <div :class="['flex flex-col items-start gap-2']">
+      <div :class="['ml-auto flex flex-col items-end gap-2']">
         <Button @click="triggerOpenDesktopUserDataFolder">
           {{ t('settings.pages.data.sections.desktop-folder.open') }}
         </Button>

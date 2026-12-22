@@ -131,7 +131,7 @@ vi.mock('./chat/context-store', () => ({
 // IndexedDB is a browser boundary. Browser tests exercise the real sticker and recipe repositories.
 vi.mock('../database/repos/chat-assets.repo')
 vi.mock('../database/repos/chat-sessions.repo', () => ({
-  chatSessionsRepo: { getTaskScope: vi.fn(async () => null) },
+  chatSessionsRepo: { getTaskScope: vi.fn(async () => null), saveContextComposition: vi.fn(async () => {}) },
 }))
 vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')
@@ -1113,6 +1113,8 @@ describe('chat store contract', () => {
     })
     const store = useChatStore()
     await store.submit({ sessionId: 'session-2', messageId: 'bob-voice', text: 'For Bob' })
+    // The submission resolves with the stored message, before the model request starts.
+    await vi.waitFor(() => expect(llmStreamMock).toHaveBeenCalled())
 
     expect(getChatProviderInstanceMock).toHaveBeenCalledWith('bob-provider', { reasoning: 'disabled' })
     expect(llmStreamMock.mock.calls[0]?.[0]).toBe('bob-model')

@@ -3,7 +3,7 @@ import type { CardTimerView } from '../../../stores/chat/card-runtime'
 
 import { errorMessageFrom } from '@moeru/std'
 import { AnimatedHeight, Button } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { differenceInMinutes } from 'date-fns'
 import { millisecondsInHour, millisecondsInSecond } from 'date-fns/constants'
 import { ref, useTemplateRef } from 'vue'
@@ -32,7 +32,7 @@ const sessions = useChatSessionStore()
 const recipes = useRecipesStore()
 const { whenOf } = useCardTimerLabels()
 // "Tomorrow" turns into "today", and "in 4 minutes" counts down, so the rows read the clock twice a minute.
-const now = useNow({ interval: 30 * millisecondsInSecond })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 30 * millisecondsInSecond) })
 
 /**
  * The first line: the words of a repeating timer, or else when it fires. A timer that waits for the owner shows the

@@ -5,8 +5,8 @@ import { useTemplateRef } from 'vue'
 import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
 
 /**
- * The search field of the conversation list. It takes the place of the list title while the user searches, at the
- * height of that title, so the list does not move.
+ * The search field of a list. It takes the place of the list title while the user searches, at the height of that title,
+ * so the list does not move. `useTitleSearch` opens and closes it.
  *
  * Escape clears the text first, then closes the field. A field that loses focus with no text closes too.
  */

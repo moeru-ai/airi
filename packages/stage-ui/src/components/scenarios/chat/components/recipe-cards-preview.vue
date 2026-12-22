@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import type { BubblePart } from '../../../../libs/bubble-cards'
 import type { RecipeCard } from '../../../../stores/recipes'
+import type { LoadedRecipeCards } from '../recipe-cards'
 
+import { isEqual } from 'es-toolkit'
 import { computed } from 'vue'
 
 import ChatBubblePart from './bubble-part.vue'
@@ -25,14 +28,23 @@ const props = withDefaults(defineProps<{
    * @default true
    */
   interactive?: boolean
+  /**
+   * The cards of `source` that the caller loaded and disposes, so the preview draws them in its first frame.
+   * @default the preview loads them, and draws nothing until then
+   */
+  loaded?: LoadedRecipeCards
 }>(), { interactive: true })
 
-const entries = useRecipeCards(() => props.source)
-const parts = computed(() => props.source.cards.map(card => ({ id: `example:${card.name}`, kind: recipeCardKind(props.source.id, card.name), ...card.example })))
+const { entries, loaded: ready } = useRecipeCards(() => props.source, props.loaded)
+// The parts keep their objects while the examples stay the same, because a part with a new object runs its script again.
+const parts = computed<BubblePart[]>((previous) => {
+  const next = props.source.cards.map(card => ({ id: `example:${card.name}`, kind: recipeCardKind(props.source.id, card.name), ...card.example }))
+  return previous && isEqual(previous, next) ? previous : next
+})
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-2']">
+  <div v-if="ready" :class="['flex flex-col gap-2']">
     <ChatBubblePart
       v-for="part in parts"
       :key="part.id"

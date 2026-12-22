@@ -65,7 +65,7 @@ function handleMobilePick() {
       </div>
     </div>
     <div v-if="loading">
-      Loading display models...
+      {{ t('settings.model-select.select-model.loading') }}
     </div>
     <div class="flex-1 overflow-x-auto overflow-y-hidden md:flex-none sm:overflow-x-hidden sm:overflow-y-scroll" h-full w-full>
       <div class="w-full flex gap-2 md:grid lg:grid-cols-2 md:grid-cols-1 lg:max-h-80dvh">

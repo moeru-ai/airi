@@ -109,6 +109,9 @@ function stepMessages(step: StepResult): Message[] {
     : [step.message]
 }
 
+/** The part of a model call that is known before the provider answers. */
+type ModelRequest = Pick<NonNullable<GenerationRound['modelCall']>, 'model' | 'providerId' | 'contextWindowTokens'>
+
 /**
  * Saves the native step even when its portable content is unknown. A later protocol change reports
  * projectionIssues instead of silently omitting data. SDK tool failures stay attached to their call.
@@ -117,7 +120,7 @@ function recordRound(
   turn: AssistantTurn,
   continuation: Extract<ProviderContinuation, { version: 2 }>,
   step: StepResult,
-  model: string,
+  request: ModelRequest,
   roundOffset: number,
 ): GenerationRound {
   const id = `${turn.id}/${roundOffset + turn.rounds.length}`
@@ -130,7 +133,7 @@ function recordRound(
   }
   const round = readRound(id, entries)
   round.projectionIssues.push(...issues)
-  round.modelCall = { model, finishReason: step.reason, usage: step.usage }
+  round.modelCall = { ...request, finishReason: step.reason, usage: step.usage }
   round.continuation = continuation
   for (const result of step.toolResults) {
     const invocation = round.toolInvocations.find(call => call.callId === result.callId)
@@ -153,7 +156,7 @@ export function createGeneration(input: {
   roundOffset?: number
 }) {
   const turn = createAssistantTurn(input.turnId, input.runId)
-  const stepModels: string[] = []
+  const stepRequests: ModelRequest[] = []
   const stepScopes: string[] = []
 
   function snapshot(steps: readonly StepResult[]) {
@@ -167,14 +170,14 @@ export function createGeneration(input: {
         scope: stepScopes[index] ?? input.scope,
         data,
       }
-      recordRound(turn, continuation, step, stepModels[index] ?? step.model ?? input.model, input.roundOffset ?? 0)
+      recordRound(turn, continuation, step, stepRequests[index] ?? { model: step.model ?? input.model }, input.roundOffset ?? 0)
     }
     return structuredClone(turn)
   }
 
-  function prepareStep({ model, scope }: { model?: string, scope?: string }) {
-    stepModels.push(model ?? input.model)
-    stepScopes.push(scope ?? input.scope)
+  function prepareStep(request: ModelRequest, scope: string) {
+    stepRequests.push(request)
+    stepScopes.push(scope)
   }
 
   return { prepareStep, snapshot }

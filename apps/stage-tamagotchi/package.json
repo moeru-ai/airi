@@ -45,7 +45,7 @@
     "@xsai-apple-speech/transcription-native": "catalog:",
     "@xsai-apple-vision/vision-native": "catalog:",
     "electron-click-drag-plugin": "catalog:",
-    "electron-updater": "^6.8.9",
+    "electron-updater": "^6.8.11",
     "node-macos-disclaim": "catalog:",
     "node-pty": "catalog:",
     "uiohook-napi": "catalog:"

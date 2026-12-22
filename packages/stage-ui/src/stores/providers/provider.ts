@@ -9,6 +9,7 @@ import { getGenerationProvider, listDiscoveredModels, withReasoning } from '@pro
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
 import { models } from '@xsai/model'
+import { HttpError } from '@xsai/shared'
 import { uniqBy } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
@@ -67,6 +68,8 @@ export interface ProviderRuntimeState {
   /** When the recent checks finished, oldest first. The developer tools read it to measure how often checks run. */
   validationTimes?: number[]
   models: ModelInfo[]
+  /** The base URL that the last finished load of `models` asked. The provider can use another one since. */
+  modelsBaseUrl?: unknown
   defaultModel: string | null
   modelStatus: 'idle' | 'loading' | 'ready' | 'error'
   modelError: string | null
@@ -331,6 +334,22 @@ export const useProviderStore = defineStore('provider', () => {
 
   function supportsModelListing(providerId: string) {
     return findProviderDefinition(providerId) !== undefined
+  }
+
+  /** The status of the model list at the address that the provider uses now. A list from another address counts as idle. */
+  function modelListStatus(providerId: string) {
+    const state = providerRuntimeState.value[providerId]
+    return state && state.modelsBaseUrl === providerCredentials.value[providerId]?.baseUrl ? state.modelStatus : 'idle'
+  }
+
+  /**
+   * Whether a settings page offers the models of the provider as a list. An endpoint whose list is optional can answer
+   * without one. Then the user types the model name.
+   */
+  function offersModelList(providerId: string) {
+    const listsNone = modelListStatus(providerId) === 'ready' && getModelsForProvider(providerId).length === 0
+      && findProviderDefinition(providerId)?.modelListOptional
+    return !listsNone && supportsModelListing(providerId)
   }
 
   /**
@@ -730,6 +749,11 @@ export const useProviderStore = defineStore('provider', () => {
         }))),
       }
     }
+    catch (error) {
+      if (definition.modelListOptional && HttpError.isInstance(error) && error.status === 404)
+        return { models: [] }
+      throw error
+    }
     finally {
       await disposeTemporaryProvider(provider)
     }
@@ -837,8 +861,20 @@ export const useProviderStore = defineStore('provider', () => {
     }
   }
 
-  // Function to fetch models for a specific provider
-  async function fetchModelsForProvider(providerId: string) {
+  /** The model lists that load now, by provider and config. Every caller of the same list waits for one request. */
+  const modelListsInFlight = new Map<string, ReturnType<typeof loadModelList>>()
+
+  function fetchModelsForProvider(providerId: string) {
+    const key = JSON.stringify([providerId, providerCredentials.value[providerId] ?? null])
+    const pending = modelListsInFlight.get(key)
+    if (pending)
+      return pending
+    const load = loadModelList(providerId).finally(() => modelListsInFlight.delete(key))
+    modelListsInFlight.set(key, load)
+    return load
+  }
+
+  async function loadModelList(providerId: string) {
     const definition = findProviderDefinition(providerId)
     if (!definition)
       return { models: [] }
@@ -884,6 +920,7 @@ export const useProviderStore = defineStore('provider', () => {
           [providerId]: {
             ...currentRuntimeState,
             models: normalizedModels,
+            modelsBaseUrl: config?.baseUrl,
             defaultModel: catalog.defaultModel ?? null,
             modelStatus: 'ready',
             modelError: null,
@@ -907,6 +944,7 @@ export const useProviderStore = defineStore('provider', () => {
           ...providerRuntimeState.value,
           [providerId]: {
             ...currentRuntimeState,
+            modelsBaseUrl: config?.baseUrl,
             modelStatus: 'error',
             modelError: errorMessageFrom(error) ?? 'Unknown error',
           },
@@ -1243,6 +1281,8 @@ export const useProviderStore = defineStore('provider', () => {
     recordUnfinishedConfig,
     hasManualProviderValidators,
     supportsModelListing,
+    modelListStatus,
+    offersModelList,
     getTranscriptionFeatures,
     initializeProvider,
     validateProvider,

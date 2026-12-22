@@ -66,7 +66,8 @@ const label = computed(() => {
     <template v-if="text" #default>
       <ChatNoticeTerminalCard v-if="terminal" :notice="terminal" :raw="text" />
       <ChatNoticeTaskCard v-else-if="task" :name="sourceName" :ok="task.ok" :report="task.report" :raw="text" />
-      <p v-else :class="['m-0 rounded-lg px-2.5 py-2 text-xs', 'whitespace-pre-wrap break-words', 'bg-white/75 dark:bg-neutral-800/60']">
+      <!-- The framed panel is the only surface of a text notice. -->
+      <p v-else :class="['m-0 px-2.5 py-2 text-xs', 'whitespace-pre-wrap break-words']">
         {{ text }}
       </p>
     </template>

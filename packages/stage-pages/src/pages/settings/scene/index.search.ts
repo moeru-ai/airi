@@ -18,12 +18,12 @@ export function isSceneBackground(entry: { type: string }) {
 export default {
   routes: [{
     path: '/settings/scene',
-    items: async () => {
+    items: async ({ t }) => {
       const backgrounds = useBackgroundStore()
       await until(() => backgrounds.loading).toBe(false)
       return backgrounds.availableBackgrounds
         .filter(isSceneBackground)
-        .map(background => ({ title: background.title, key: sceneBackgroundSearchKey(background.id) }))
+        .map(background => ({ title: background.titleKey ? t(background.titleKey) : background.title, key: sceneBackgroundSearchKey(background.id) }))
     },
   }],
 } satisfies SettingsSearchModule

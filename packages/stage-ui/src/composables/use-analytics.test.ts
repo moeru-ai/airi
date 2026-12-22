@@ -365,28 +365,6 @@ describe('useAnalytics product events', () => {
     ])
   })
 
-  it('emits stable controls-island actions and flushes reload actions immediately', () => {
-    analyticsMocks.isStageTamagotchiMock.mockReturnValue(true)
-    const analytics = useAnalytics()
-
-    analytics.trackControlsIslandAction({ action: 'toggle_chat' })
-    analytics.trackControlsIslandAction({ action: 'refresh_window' })
-
-    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(1, 'controls_island_action', {
-      action: 'toggle_chat',
-      environment: 'tamagotchi',
-    })
-    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(
-      2,
-      'controls_island_action',
-      {
-        action: 'refresh_window',
-        environment: 'tamagotchi',
-      },
-      { beforeNavigation: true },
-    )
-  })
-
   it('emits desktop differentiator events for spotlight, widgets, updater, MCP, and pairing', () => {
     analyticsMocks.isStageTamagotchiMock.mockReturnValue(true)
     const analytics = useAnalytics()

@@ -396,6 +396,6 @@ onUnmounted(() => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Global Shortcut
+  titleKey: tamagotchi.settings.devtools.pages.global-shortcut.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

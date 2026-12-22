@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
 import { watch } from 'vue'
@@ -25,7 +25,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const inbox = useInboxStore()
 const { unread, messages, loading, error, hasMore, signedIn } = storeToRefs(inbox)
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 
 // The list loads only when the user looks at it. The anchor uses the polled count.
 watch(open, (value) => {

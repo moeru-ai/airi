@@ -17,7 +17,7 @@ import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { Alert, Button, FieldInput, FieldValues, GhostButton, IconButton } from '@proj-airi/ui'
+import { Alert, Button, FieldInput, FieldValues, GhostButton, IconButton, Input } from '@proj-airi/ui'
 import { ComboboxSelect } from '@proj-airi/ui/components/form'
 import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -182,6 +182,16 @@ const consciousnessModelOptions = computed(() => {
     value: model.id,
     label: model.name || model.id,
   })), selectedConsciousnessModel.value)
+})
+
+const consciousnessOffersModelList = computed(() => {
+  const provider = selectedConsciousnessProvider.value || consciousnessProvider.value
+  return !provider || providersStore.offersModelList(provider)
+})
+/** An empty model name inherits the global model only while the card uses the global provider. */
+const consciousnessModelPlaceholder = computed(() => {
+  const inherits = !selectedConsciousnessProvider.value || selectedConsciousnessProvider.value === consciousnessProvider.value
+  return inherits ? getDefaultPlaceholder() : t('settings.pages.card.consciousness.model_name_placeholder')
 })
 
 // Computed: available vision provider options
@@ -979,11 +989,13 @@ function handleBack() {
                       {{ t('settings.pages.card.consciousness.model') }}
                     </label>
                     <ComboboxSelect
+                      v-if="consciousnessOffersModelList"
                       v-model="consciousnessModelSelection"
                       :options="consciousnessModelOptions"
                       :placeholder="getDefaultPlaceholder()"
                       class="w-full"
                     />
+                    <Input v-else v-model="selectedConsciousnessModel" :placeholder="consciousnessModelPlaceholder" />
                   </div>
                 </div>
               </section>

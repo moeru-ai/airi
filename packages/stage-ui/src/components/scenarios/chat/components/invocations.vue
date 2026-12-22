@@ -45,7 +45,7 @@ function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['q
         <template #label>
           {{ t(`${KEY}.decision`, { name: entry.name }) }}
         </template>
-        <dl :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg px-2.5 py-2 text-xs', 'bg-white/75 dark:bg-neutral-800/60']">
+        <dl :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs']">
           <dt :class="['text-neutral-500 dark:text-neutral-400']">
             {{ t(`${KEY}.question`) }}
           </dt>
@@ -72,7 +72,7 @@ function answersOf(question: Extract<ChatInvokedRecipe, { kind: 'decision' }>['q
         <template #label>
           {{ t(`${KEY}.steps`, { name: entry.name }) }}
         </template>
-        <div :class="['rounded-lg px-2.5 py-2 text-xs', 'bg-white/75 dark:bg-neutral-800/60']">
+        <div :class="['px-2.5 py-2 text-xs']">
           <RecipeManual :instructions="entry.instructions" :reference="entry.reference" />
         </div>
       </HitPill>

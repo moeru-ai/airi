@@ -252,7 +252,11 @@ function decide(approved: boolean) {
               :key="`before-${lineIndex}`"
               :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
-            <span v-if="row.text" :id="rowIndex === 0 ? labelOf(index) : undefined" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
+            <!-- The main line, such as a command with a script in it, says what the owner approves, so it starts open until the
+              decision. A long one scrolls inside its height, so the card never fills the chat. -->
+            <CardBodyFold v-if="row.text" :starts-open="!settled" :body-class="['break-words text-xs font-medium whitespace-pre-wrap', 'text-neutral-800 dark:text-neutral-100']">
+              <span :id="rowIndex === 0 ? labelOf(index) : undefined">{{ row.text }}</span>
+            </CardBodyFold>
             <span v-if="row.meta?.length" :class="['break-words text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ row.meta.map(textOf).filter(Boolean).join(' · ') }}</span>
             <CardBodyFold
               v-if="row.body"

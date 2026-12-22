@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
 
-import { useScrollEdgeFade } from '../composables/use-scroll-edge-fade'
+import { useScrollEdgeFade } from '../../../../composables/use-scroll-edge-fade'
 
 /**
  * A part of an unfolded tool call that can grow long, such as a payload or a description.

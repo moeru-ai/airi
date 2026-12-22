@@ -122,7 +122,7 @@ const valueClass = ['m-0 break-all', 'text-neutral-700 dark:text-neutral-200']
   <ChatNoticeCard icon="i-tabler:terminal-2" :title="t('stage.chat.notice.terminal.title')" :outcome="outcome">
     <!-- The command sits on the light fill of an inset row, with its directory under it, as in the approval card. -->
     <span :class="['flex flex-col gap-0.5 rounded-lg px-2.5 py-2', 'bg-neutral-50 dark:bg-white/4']">
-      <span :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ props.notice.command }}</span>
+      <CardBodyFold :body-class="['break-words text-xs font-medium whitespace-pre-wrap', 'text-neutral-800 dark:text-neutral-100']">{{ props.notice.command }}</CardBodyFold>
       <span :class="['break-all text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ props.notice.effectiveCwd }}</span>
     </span>
     <dl v-if="facts.length" :class="fieldsClass">

@@ -1,4 +1,4 @@
-import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { GenerationRequest, ProviderContext, ProviderInstance } from '@proj-airi/provider-inference'
 
 import type { ProviderModelCatalog } from '../../types'
 
@@ -110,13 +110,13 @@ async function checkAvailability() {
 }
 
 /** Apple Foundation Models exposes one on-device model, so the catalog is fixed. */
-async function listModelCatalog(): Promise<ProviderModelCatalog> {
+async function listModelCatalog(_config: Config, _provider: ProviderInstance, contextOptions?: ProviderContext): Promise<ProviderModelCatalog> {
   return {
     models: [{
       id: APPLE_VISION_MODEL,
-      name: 'Apple Foundation Model',
+      name: contextOptions?.t('settings.pages.providers.provider.apple-vision.model.name') ?? 'Apple Foundation Model',
       provider: PROVIDER_ID,
-      description: 'The on-device model of Apple Foundation Models',
+      description: contextOptions?.t('settings.pages.providers.provider.apple-vision.model.description'),
     }],
     defaultModel: APPLE_VISION_MODEL,
   }

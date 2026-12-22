@@ -97,7 +97,7 @@ function handleLogin() {
     </ProviderSettingsContainer>
   </ProviderSettingsLayout>
   <div v-else class="p-8 text-center text-neutral-500">
-    Provider is not available.
+    {{ t('settings.pages.providers.provider.common.unavailable') }}
   </div>
 </template>
 

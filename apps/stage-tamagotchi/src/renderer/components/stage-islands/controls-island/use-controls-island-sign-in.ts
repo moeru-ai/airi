@@ -1,5 +1,4 @@
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
-import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { storeToRefs } from 'pinia'
 import { onScopeDispose, readonly, ref, watch } from 'vue'
@@ -13,7 +12,6 @@ import { electronAuthCallbackError, electronAuthStartLogin, electronAuthStatus }
  */
 export function useControlsIslandSignIn() {
   const context = useElectronEventaContext()
-  const { trackControlsIslandAction } = useAnalytics()
   const startSigningIn = useElectronEventaInvoke(electronAuthStartLogin)
   const authStore = useAuthStore()
   const { isAuthenticated, needsLogin } = storeToRefs(authStore)
@@ -21,7 +19,6 @@ export function useControlsIslandSignIn() {
 
   function signIn() {
     signingIn.value = true
-    trackControlsIslandAction({ action: 'sign_in' })
     startSigningIn()
   }
 

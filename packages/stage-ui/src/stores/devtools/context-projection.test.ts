@@ -154,7 +154,7 @@ describe('classifySerializedProjection', () => {
     const text = breakdown.sections.find(section => section.title === 'Text')
     const image = breakdown.sections.find(section => section.title === 'Inline image')
     const schema = breakdown.sections.find(section => section.kind === 'tool-schema')
-    const disguised = breakdown.sections.find(section => section.preview.includes('not-an-image-field'))
+    const disguised = breakdown.sections.find(section => section.preview?.includes('not-an-image-field'))
 
     expect(system).toMatchObject({ title: 'System', imageBytes: 0 })
     expect(text?.imageBytes).toBe(0)
