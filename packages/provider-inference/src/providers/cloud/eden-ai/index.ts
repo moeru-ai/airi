@@ -1,9 +1,11 @@
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+
+const DEFAULT_BASE_URL = 'https://api.edenai.run/v3/'
 
 const edenAIConfigSchema = z.object({
   apiKey: z
@@ -11,7 +13,7 @@ const edenAIConfigSchema = z.object({
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://api.edenai.run/v3/'),
+    .default(DEFAULT_BASE_URL),
 })
 
 type EdenAIConfig = z.input<typeof edenAIConfigSchema>
@@ -39,7 +41,10 @@ export const providerEdenAI = defineProvider<EdenAIConfig, 'eden-ai'>({
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey, config.baseUrl)
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? DEFAULT_BASE_URL,
+    })
   },
 
   validationRequiredWhen(config) {
