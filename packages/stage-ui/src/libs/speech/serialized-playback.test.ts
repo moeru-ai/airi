@@ -1,5 +1,6 @@
 import type { AudioPlayback, PlaybackGroup, PlaybackReceipt } from '@proj-airi/pipelines-audio'
 
+import { Playback } from '@proj-airi/pipelines-audio'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createSerializedPlayback } from './serialized-playback'
@@ -96,5 +97,58 @@ describe('createSerializedPlayback', () => {
     await first.finish()
     await Promise.all([b, c])
     expect(calls).toEqual(['a', 'b', 'c'])
+  })
+
+  it('lets a stopped waiting group discard its stream without starting the next group', async () => {
+    const play = vi.fn(() => ({
+      done: Promise.resolve({ throughMs: 1 }),
+      stop: async () => ({ throughMs: 0 }),
+    }))
+    const serialized = createSerializedPlayback(new Playback({ nowMs: () => 0, play }))
+    const first = serialized.openGroup('first')
+    const waiting = serialized.openGroup('waiting')
+    const last = serialized.openGroup('last')
+    await first.enqueue(clip('a'))
+
+    const cancel = vi.fn()
+    const pending = waiting.enqueue({ id: 'b', audio: new ReadableStream({ cancel }) })
+    const next = last.enqueue(clip('c'))
+    await waiting.stop({ fadeMs: 0 })
+    expect(await pending).toBe('stopped')
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(play).toHaveBeenCalledTimes(1)
+
+    await first.finish()
+    expect(await next).toBe('ended')
+    await last.finish()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3369
+  // ROOT CAUSE:
+  // An invalid fade threw before the driver sealed the group. The old finally block still released the queue.
+  // Start the release only after the driver accepts the stop.
+  it('keeps the queue locked after an invalid stop and through the fade (PR #3369)', async () => {
+    const silence = Promise.withResolvers<{ throughMs: number }>()
+    const play = vi.fn(() => ({
+      done: silence.promise,
+      stop: () => silence.promise,
+    }))
+    const serialized = createSerializedPlayback(new Playback({ nowMs: () => 0, play }))
+    const first = serialized.openGroup('first')
+    const second = serialized.openGroup('second')
+    const active = first.enqueue(clip('a'))
+    const next = second.enqueue(clip('b'))
+    await vi.waitFor(() => expect(play).toHaveBeenCalledOnce())
+
+    await expect(first.stop({ fadeMs: -1 })).rejects.toThrow('Fade duration')
+    const stopping = first.stop({ fadeMs: 20 })
+    await Promise.resolve()
+    expect(play).toHaveBeenCalledOnce()
+
+    silence.resolve({ throughMs: 20 })
+    await stopping
+    expect(await active).toBe('stopped')
+    expect(await next).toBe('ended')
+    await second.finish()
   })
 })
