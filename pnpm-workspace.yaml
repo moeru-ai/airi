@@ -65,7 +65,6 @@ overrides:
   # Remove when @huggingface/transformers declares the catalog version.
   '@huggingface/transformers>onnxruntime-web': 'catalog:'
   array-flatten: npm:@nolyfill/array-flatten@^1.0.44
-  axios: npm:feaxios@^0.0.23
   'eslint-plugin-sonarjs>typescript': 'catalog:'
   is-core-module: npm:@nolyfill/is-core-module@^1.0.39
   isarray: npm:@nolyfill/isarray@^1.0.44
@@ -114,7 +113,6 @@ catalog:
   '@duckdb/duckdb-wasm': 1.29.1-dev68.0
   '@electric-sql/pglite': ^0.5.17
   '@electric-sql/pglite-pgvector': 0.0.7
-  '@electron-toolkit/eslint-config-ts': ^4.0.0
   '@electron-toolkit/preload': ^3.0.2
   '@electron-toolkit/tsconfig': ^2.0.0
   '@electron-toolkit/utils': ^4.0.0
@@ -163,8 +161,6 @@ catalog:
   '@iconify/utils': ^3.1.8
   '@intlify/core': ^11.5.2
   '@intlify/unplugin-vue-i18n': ^11.2.9
-  '@laplace.live/event-bridge-sdk': ^1.3.0
-  '@laplace.live/event-types': ^2.0.21
   '@lemonneko/crop-empty-pixels': 0.1.1
   '@mediapipe/tasks-vision': ^1.5.0
   '@modelcontextprotocol/sdk': ^1.32.3
@@ -179,7 +175,6 @@ catalog:
   '@node-macos-disclaim/darwin-x64': ^0.0.1
   '@opentelemetry/api': ^1.10.0
   '@opentelemetry/api-logs': ^0.223.0
-  '@opentelemetry/auto-instrumentations-node': ^0.85.0
   '@opentelemetry/exporter-logs-otlp-proto': ^0.303.0
   '@opentelemetry/exporter-metrics-otlp-proto': ^0.303.0
   '@opentelemetry/exporter-trace-otlp-proto': ^0.303.0
@@ -238,7 +233,6 @@ catalog:
   '@sherpaw/xsai-transcription': 0.3.0
   '@shikijs/markdown-it': ^4.6.1
   '@shikijs/rehype': ^4.6.1
-  '@shopify/draggable': ^1.2.1
   '@snazzah/davey': ^0.2.1
   '@tresjs/cientos': ^5.14.0
   '@tresjs/core': ^5.13.0
@@ -262,7 +256,6 @@ catalog:
   '@types/ws': ^8.18.2
   '@types/xast': ^2.0.4
   '@types/yauzl': ^3.4.0
-  '@unocss/eslint-config': 66.7.5
   '@unocss/eslint-plugin': 66.7.5
   '@unocss/preset-mini': 66.7.5
   '@unocss/preset-web-fonts': 66.7.5
@@ -328,7 +321,6 @@ catalog:
   discord.js: ^14.28.1
   dockview-vue: ^8.11.1
   dompurify: ^3.5.1
-  driver.js: ^1.14.0
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   drizzle-valibot: ^0.4.2
@@ -336,7 +328,6 @@ catalog:
   electron-builder: ^26.18.0
   electron-click-drag-plugin: ^2.0.2
   electron-vite: ^6.0.0
-  embla-carousel-autoplay: 9.0.0-rc01
   embla-carousel-vue: 9.0.0-rc02
   es-toolkit: ^1.54.0
   eslint: ^10.17.0
@@ -347,7 +338,6 @@ catalog:
   eventemitter3: ^5.0.4
   fflate: ^0.8.4
   fft.js: ^4.0.4
-  floating-vue: ^5.4.0
   fluent-ffmpeg: ^2.1.3
   get-port-please: ^3.2.0
   gpuu: ^1.0.7
@@ -396,7 +386,6 @@ catalog:
   ofetch: ^1.5.1
   onnxruntime-web: ^1.31.1
   opusscript: ^0.1.1
-  oxc-minify: ^0.163.0
   oxlint: ^1.98.0
   p-limit: ^7.3.3
   pg: ^8.23.1
@@ -406,7 +395,6 @@ catalog:
   pixi-live2d-display: ^0.4.0
   playwright: ^1.66.1
   popmotion: ^11.0.5
-  postgres: ^3.4.11
   posthog-js: ^1.467.2
   posthog-node: ^5.74.0
   postprocessing: ^6.39.6
@@ -445,7 +433,6 @@ catalog:
   stripe: ^22.6.2
   superjson: ^2.2.7
   taze: ^21.3.0
-  telegram: ^2.26.22
   three: ^0.187.0
   three-stdlib: ^2.36.1
   thumbhash: 0.1.1
@@ -457,14 +444,11 @@ catalog:
   uiohook-napi: ^1.5.5
   uncrypto: ^0.1.3
   unified: ^11.0.5
-  unist-builder: ^4.0.0
   unist-util-visit: ^5.2.0
   unocss: 66.7.5
   unocss-preset-scrollbar: ^4.0.0
   unplugin-basemove: 0.0.1
   unplugin-info: ^1.4.0
-  unplugin-lightningcss: ^0.5.0
-  unplugin-raw: ^0.8.0
   unplugin-unused: ^0.6.0
   unplugin-vue-router: ^0.19.2
   unplugin-yaml: ^4.3.1
@@ -508,7 +492,6 @@ catalog:
   yaml: ^2.9.1
   yauzl: ^3.4.0
   zod: ^4.6.7
-  zod-to-json-schema: ^3.25.2
 catalogs:
   vitest:
     '@vitest/browser-playwright': ^4.1.12
@@ -528,7 +511,6 @@ allowBuilds:
   '@google/genai': false
   '@napi-rs/image': true
   '@openuidev/lang-core': false # Its postinstall only sends install telemetry.
-  '@parcel/watcher': true
   '@prisma/client': false
   '@sentry/capacitor': false # Its postinstall only checks the versions of the other Sentry packages.
   better-sqlite3: false
@@ -550,7 +532,6 @@ allowBuilds:
   protobufjs: true
   sharp: true
   simple-git-hooks: false # [workaround] With `shellEmulator: true`, simple-git-hooks install may fail when no .git dir exists.
-  spawn-sync: true
   stockfish: true
   uiohook-napi: true
   utf-8-validate: true
@@ -583,10 +564,6 @@ packageExtensions:
   '@unocss/eslint-plugin':
     peerDependencies:
       '@typescript-eslint/types': '*'
-  'vitepress':
-    peerDependencies:
-      vite: '*'
-      vue: '*'
   'vue-sonner':
     peerDependencies:
       vue: '^3.2.0'
