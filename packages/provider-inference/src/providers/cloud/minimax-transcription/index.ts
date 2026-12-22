@@ -1,11 +1,14 @@
-import { createModelProvider, merge } from '@xsai-ext/providers/utils'
+import { transcriptionsNonStreaming } from '@xsai/audio'
+import { models } from '@xsai/model'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
 
+const MINIMAX_BASE_URL = 'https://api.minimax.io/v1/'
+
 const minimaxTranscriptionConfigSchema = z.object({
   apiKey: z.string(),
-  baseUrl: z.string().default('https://api.minimax.io/v1/'),
+  baseUrl: z.string().default(MINIMAX_BASE_URL),
   // An empty language enables mixed-language recognition, which the API
   // documents as the default.
   language: z.string().default(''),
@@ -28,7 +31,7 @@ interface MinimaxAsrResponse {
 function createMinimaxAsrFetch(config: MinimaxTranscriptionConfig): typeof globalThis.fetch {
   return async (input, init) => {
     const request = new Request(input as RequestInfo, init)
-    const baseUrl = (config.baseUrl || 'https://api.minimax.io/v1/').replace(/\/$/, '')
+    const baseUrl = (config.baseUrl || MINIMAX_BASE_URL).replace(/\/$/, '')
     const source = await request.formData()
     const body = new FormData()
 
@@ -96,18 +99,16 @@ export const providerMinimaxTranscription = defineProvider<MinimaxTranscriptionC
   }),
 
   createProvider(config) {
-    return merge(
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      {
-        transcription: (model: string, extraOptions?: Record<string, unknown>) => ({
-          apiKey: config.apiKey,
-          baseURL: config.baseUrl!,
-          model,
-          fetch: createMinimaxAsrFetch(config),
-          ...extraOptions,
-        }),
-      },
-    )
+    const options = { apiKey: config.apiKey, baseURL: config.baseUrl || MINIMAX_BASE_URL }
+    return {
+      model: () => models(options),
+      transcription: (model: string, extraBody?: Record<string, unknown>) => transcriptionsNonStreaming({
+        ...options,
+        model,
+        extraBody,
+        fetch: createMinimaxAsrFetch(config),
+      }),
+    }
   },
 
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
