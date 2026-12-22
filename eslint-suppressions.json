@@ -54,11 +54,6 @@
       "count": 4
     }
   },
-  "apps/stage-tamagotchi/src/main/services/airi/widgets/providers/comfyui.ts": {
-    "ts/no-explicit-any": {
-      "count": 15
-    }
-  },
   "apps/stage-tamagotchi/src/main/services/airi/widgets/providers/nanobanana.ts": {
     "ts/no-explicit-any": {
       "count": 1
