@@ -88,6 +88,7 @@ export class AdaptiveInput extends EventTarget {
   private readonly visualViewport: VisualViewport | null
 
   private animationFrame: number | undefined
+  private closingFromKeyboard = false
   private focusPhase: AdaptiveInputFocusPhase = 'idle'
   private layoutValue: AdaptiveInputLayout
   private pendingWindowScrollRepair = false
@@ -225,11 +226,14 @@ export class AdaptiveInput extends EventTarget {
         this.pendingWindowScrollRepair = false
       }
 
-      if (this.focusPhase === 'closing' && !viewportLayout.heightLossExceedsThreshold)
+      if (this.focusPhase === 'closing' && !viewportLayout.heightLossExceedsThreshold) {
         this.focusPhase = 'idle'
+        this.closingFromKeyboard = false
+      }
     }
     else if (this.focusPhase === 'closing') {
       this.focusPhase = 'idle'
+      this.closingFromKeyboard = false
     }
 
     if (this.focusPhase === 'focused' && this.virtualKeyboard?.overlaysContent && this.virtualKeyboard.boundingRect.height > 0) {
@@ -270,15 +274,20 @@ export class AdaptiveInput extends EventTarget {
     const previousFocusPhase = this.focusPhase
     this.focusPhase = 'focused'
 
-    // WORKAROUND:
     // NOTICE:
     // Why: Preserve the idle layout height when moving focus between inputs while the keyboard stays open.
     // Root cause: Mobile browsers shrink the layout viewport when the virtual keyboard opens.
     // Source: https://github.com/moeru-ai/airi/issues/3502
     // Removal condition: Mobile browsers provide keyboard-independent layout viewport metrics.
-    if (previousFocusPhase === 'idle' && !this.layoutValue.keyboardVisible)
+    if (
+      (previousFocusPhase === 'idle' || (previousFocusPhase === 'closing' && !this.closingFromKeyboard))
+      && !this.layoutValue.keyboardVisible
+      && !this.pendingWindowScrollRepair
+    ) {
       this.referenceLayoutHeight = this.targetWindow.document.documentElement.clientHeight
+    }
 
+    this.closingFromKeyboard = false
     this.requestMeasurement()
   }
 
@@ -289,6 +298,7 @@ export class AdaptiveInput extends EventTarget {
     if (!this.area.contains(event.target) || !isTextEntry(event.target))
       return
 
+    this.closingFromKeyboard = this.layoutValue.keyboardVisible || this.pendingWindowScrollRepair
     this.focusPhase = 'closing'
 
     // NOTICE:
