@@ -5,7 +5,6 @@ import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/s
 import { CharacterRail, ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
-import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -18,7 +17,6 @@ import ChatPageShell from './chat-page-shell.vue'
 import { electronOpenSettings } from '../../shared/eventa'
 import { chatHeaderButtonClass } from '../components/chat-window/chat-header-button'
 import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
-import { useShownChatSessionReport } from '../composables/use-shown-chat-session'
 
 const { t } = useI18n()
 /** The title bar names the open chat, as a messenger names the channel above the messages. The column names the character. */
@@ -34,10 +32,6 @@ const sessionsToggleLabel = computed(() => sessionsCollapsed.value
   : t('tamagotchi.stage.chat-window.sessions-sidebar.hide'))
 
 useChatDraftHandover(interactiveArea)
-
-const sessions = useChatSessionStore()
-// The global Push to Talk shortcut of the stage window records for the chat that this window shows.
-useShownChatSessionReport(() => sessions.activeSessionId)
 </script>
 
 <template>

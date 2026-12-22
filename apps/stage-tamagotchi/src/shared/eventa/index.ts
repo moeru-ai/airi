@@ -855,6 +855,12 @@ export const electronGodotStageViewStateError = defineEventa<StageViewErrorPaylo
 
 // Global shortcut ->
 
+/** The shortcut keeps this ID when its key combination changes. */
+export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
+
+/** Each chat window reports its session on its own IPC context. An empty ID withdraws a hidden panel. */
+export const electronChatSessionShown = defineEventa<string>('eventa:event:electron:chat:session-shown')
+
 /**
  * Phase of a shortcut trigger event.
  *
@@ -871,6 +877,8 @@ export type ElectronShortcutTriggerPhase = 'down' | 'up'
 export interface ElectronShortcutTriggerPayload {
   id: string
   phase: ElectronShortcutTriggerPhase
+  /** Only the voice host receives a session on Push to Talk key down. */
+  sessionId?: string
 }
 
 export const electronShortcutRegister = defineInvokeEventa<ShortcutRegistrationResult, ShortcutBinding>('eventa:invoke:electron:shortcut:register')
@@ -880,25 +888,6 @@ export const electronShortcutList = defineInvokeEventa<ShortcutBinding[]>('event
 export const electronShortcutTriggered = defineEventa<ElectronShortcutTriggerPayload>('eventa:event:electron:shortcut:triggered')
 
 // <- Global shortcut
-
-/**
- * The chat session that the chat composer of one window shows. The stage window records Push to Talk for it.
- * These events go between renderers on the speech bus of `@proj-airi/stage-ui`, not through the main process.
- */
-export interface ShownChatSessionPayload {
-  /** Keeps the reports of different windows separate. */
-  originId: string
-  /** An empty string means that the window shows no chat now: it is hidden, or its chat closed. */
-  sessionId: string
-  /** When the shown session last changed, in milliseconds since the epoch. The newest change wins. Renewals keep it. */
-  changedAt: number
-  /** The report ends at this time, in milliseconds since the epoch, unless a renewal comes first. */
-  until: number
-}
-
-export const shownChatSessionChanged = defineEventa<ShownChatSessionPayload>('eventa:event:chat:shown-session-changed')
-/** The stage window asks every chat composer to report its session again, for example after a reload. */
-export const shownChatSessionRequest = defineEventa('eventa:event:chat:shown-session-request')
 
 export type StageThreeRuntimeTraceEnvelope
   = | { type: 'three-render-info', payload: ThreeSceneRenderInfoTracePayload }

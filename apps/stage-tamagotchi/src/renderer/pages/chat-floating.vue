@@ -12,7 +12,6 @@ import { CharacterRail, ChatSessionsDrawer, useSwipeBack } from '@proj-airi/stag
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
-import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { Dock, DockButton, dockItemClasses, DockSeparator, Tooltip, TransitionBud } from '@proj-airi/ui'
 import { refDebounced, useElementSize, useEventListener, useFocusWithin, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
@@ -48,7 +47,6 @@ import { dismissOverlays, useChatFloatingClickThrough } from '../composables/use
 import { useChatFloatingDragRegions } from '../composables/use-chat-floating-drag-regions'
 import { useChatMagnet } from '../composables/use-chat-magnet'
 import { useChatShell } from '../composables/use-chat-shell'
-import { useShownChatSessionReport } from '../composables/use-shown-chat-session'
 import { useControlsIslandStore } from '../stores/controls-island'
 
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -71,11 +69,6 @@ watch(listOpen, async (open) => {
     listLevel.value?.focus({ preventScroll: true })
 })
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
-
-const sessions = useChatSessionStore()
-// The global Push to Talk shortcut of the stage window records for the chat that this window shows. A folded chat
-// window is hidden, so its report ends.
-useShownChatSessionReport(() => sessions.activeSessionId)
 
 // Folded until the main process answers, so the first unfold plays the same
 // animation as every later one.
