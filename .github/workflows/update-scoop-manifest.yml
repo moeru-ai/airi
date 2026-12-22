@@ -20,12 +20,12 @@ concurrency:
 jobs:
   update:
     # Release Tamagotchi also uploads assets for a manual release run.
+    # The updater validates the latest stable release and its assets, so a failed release job does not gate it.
     if: >-
       github.repository == 'moeru-ai/airi' &&
       (github.event_name == 'workflow_dispatch' ||
-        (github.event.workflow_run.conclusion == 'success' &&
-         (github.event.workflow_run.event == 'release' ||
-          github.event.workflow_run.event == 'workflow_dispatch')))
+        github.event.workflow_run.event == 'release' ||
+        github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

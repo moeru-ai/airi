@@ -1,8 +1,8 @@
-import type { GitHubRelease, LatestYml, ScoopManifest } from './update-scoop-manifest'
+import type { GitHubRelease, LatestYml, ScoopManifest } from './scoop-manifest'
 
 import { describe, expect, it } from 'vitest'
 
-import { buildManifestUpdate, parseLatestYml, parseManifest, parseRelease, selectReleaseAssets } from './update-scoop-manifest'
+import { buildManifestUpdate, parseLatestYml, parseManifest, parseRelease, selectReleaseAssets } from './scoop-manifest'
 
 const SHA256 = 'b9a035db12d2469774cb0e8d4cad6f916cce47e0731981a260a84a0812750714'
 const OLD_SHA256 = '42a3b620322bcc30d6a5af7920e9bec734d4835d7dc7183321dacc5948c8dde6'
