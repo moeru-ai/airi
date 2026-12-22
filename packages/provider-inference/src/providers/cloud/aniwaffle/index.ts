@@ -1,5 +1,7 @@
+import type { SpeechProvider } from '../../../types'
+
 import { errorMessageFrom } from '@moeru/std'
-import { createSpeechProvider } from '@xsai-ext/providers/utils'
+import { speech } from '@xsai/audio'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
@@ -48,9 +50,18 @@ export const providerAniwaffle = defineProvider<AniwaffleConfig, 'aniwaffle'>({
   icon: 'i-solar:soundwave-bold-duotone',
   createProviderConfig: () => aniwaffleConfigSchema,
   // `POST /v1/audio/speech` takes the OpenAI speech body and returns a 48 kHz WAV.
-  createProvider: config => createSpeechProvider({
-    apiKey: config.apiKey.trim(),
-    baseURL: normalizeBaseUrl(config.baseUrl),
+  createProvider: (config): SpeechProvider => ({
+    speech(model) {
+      const synthesize = speech({
+        apiKey: config.apiKey.trim(),
+        baseURL: normalizeBaseUrl(config.baseUrl),
+        model,
+      })
+      return options => synthesize({
+        ...options,
+        providerOptions: { speech: { ...options.providerOptions?.speech, outputFormat: 'wav' } },
+      })
+    },
   }),
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: {
