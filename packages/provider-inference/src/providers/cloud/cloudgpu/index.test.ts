@@ -11,19 +11,23 @@ describe('cloudgpu provider', () => {
 
   it('keeps only chat models from the mixed model list', () => {
     const models = toCloudgpuChatModels([
-      { id: 'flux-1-schnell' },
+      { id: 'seedream-5-flash', type: 'image' },
+      { id: 'hailuo-2.3', type: 'video' },
+      { id: 'wan-3.0', type: 'video' },
+      { id: 'untyped-model' },
+      { id: 'flux-1-schnell', type: 'image' },
       { id: 'text-embedding-3' },
       { id: 'bge-reranker-v2' },
-      { id: 'kokoro-tts' },
-      { id: 'whisper-v3' },
+      { id: 'kokoro-tts', type: 'tts' },
+      { id: 'whisper-v3', type: 'transcription' },
       { id: 'asr-v3' },
       { id: 'studio-speech' },
       { id: 'clip-audio' },
       { id: 'photo-image' },
       { id: 'meeting-transcription' },
-      { id: 'deepseek-v4.1-flash' },
-      { id: 'glm-5.1' },
-      { id: 'auto', name: 'Auto' },
+      { id: 'deepseek-v4.1-flash', type: 'chat' },
+      { id: 'glm-5.1', type: 'chat' },
+      { id: 'auto', type: 'chat', name: 'Auto' },
     ])
 
     expect(models).toEqual([
@@ -42,6 +46,12 @@ describe('cloudgpu provider', () => {
         name: 'Auto',
         provider: 'cloudgpu',
       },
+    ])
+  })
+
+  it('keeps a chat model even when its ID contains a non-chat task name', () => {
+    expect(toCloudgpuChatModels([{ id: 'audio-chat', type: 'chat' }])).toEqual([
+      { id: 'audio-chat', name: 'audio-chat', provider: 'cloudgpu' },
     ])
   })
 })

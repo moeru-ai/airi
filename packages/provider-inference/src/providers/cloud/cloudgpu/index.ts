@@ -23,43 +23,12 @@ type CloudgpuConfig = z.input<typeof cloudgpuConfigSchema>
 interface CloudgpuModel {
   id: string
   name?: string
+  type?: string
 }
 
-/**
- * Id parts that name a non-chat task.
- *
- * The catalog has no capability field. An id is not a chat model when it
- * contains one of these parts. Image models in this catalog use `flux`.
- * Speech models use `whisper` or `asr`.
- */
-const NON_CHAT_MODEL_ID_PARTS = [
-  'embedding',
-  'rerank',
-  'image',
-  'audio',
-  'speech',
-  'tts',
-  'transcription',
-  'flux',
-  'whisper',
-  'asr',
-]
-
-function isChatModel(model: CloudgpuModel): boolean {
-  const id = model.id.toLowerCase()
-  return NON_CHAT_MODEL_ID_PARTS.every(part => !id.includes(part))
-}
-
-/**
- * Keeps chat models from a CloudGPU model list.
- *
- * @example
- * toCloudgpuChatModels([{ id: 'deepseek-v4.1-flash' }, { id: 'kokoro-tts' }])
- * // => [{ id: 'deepseek-v4.1-flash', name: 'deepseek-v4.1-flash', provider: 'cloudgpu' }]
- */
 export function toCloudgpuChatModels(models: CloudgpuModel[]): ModelInfo[] {
   return models
-    .filter(isChatModel)
+    .filter(model => model.type === 'chat')
     .map(model => ({
       id: model.id,
       name: model.name || model.id,
