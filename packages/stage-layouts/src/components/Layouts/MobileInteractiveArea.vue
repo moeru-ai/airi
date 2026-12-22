@@ -90,12 +90,13 @@ const canCaptureScreen = computed(() => isScreenCaptureSupported())
 async function handleCaptureScreen() {
   if (isCapturingScreen.value)
     return
+  const initiatingSessionId = activeSessionId.value
   isCapturingScreen.value = true
   try {
     const file = await captureScreenSnapshotFile()
-    if (file) {
-      await addFiles([file])
-    }
+    if (!file || activeSessionId.value !== initiatingSessionId)
+      return
+    await addFiles([file])
   }
   finally {
     isCapturingScreen.value = false

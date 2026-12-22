@@ -63,8 +63,10 @@
     "@electron-toolkit/preload": "catalog:",
     "@moeru/eventa": "catalog:",
     "@nekopaw/tempora": "catalog:",
+    "@proj-airi/electron-eventa": "workspace:^",
     "@proj-airi/electron-screen-capture": "workspace:^",
     "@sentry/bundler-plugins": "catalog:",
-    "@types/audioworklet": "catalog:"
+    "@types/audioworklet": "catalog:",
+    "@vitest/browser-playwright": "catalog:vitest"
   }
 }
