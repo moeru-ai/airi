@@ -7,8 +7,9 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import type { ChatDraftHandover } from '../../shared/eventa'
 
-import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
+import { captureScreenSnapshotFile } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
@@ -306,9 +307,46 @@ function sendFromKeyboard() {
 }
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const isCapturingScreen = shallowRef(false)
 
 function handleManualAttach() {
   fileInput.value?.click()
+}
+
+async function handleCaptureScreen(event?: MouseEvent) {
+  if (isCapturingScreen.value)
+    return
+
+  const initiatingSessionId = activeSessionId.value
+  isCapturingScreen.value = true
+  try {
+    const file = await captureScreenSnapshotFile({
+      context: getElectronEventaContext(),
+    })
+    if (!file || activeSessionId.value !== initiatingSessionId)
+      return
+
+    const initialCount = attachments.value.length
+    await handleFilePaste([file])
+    if (activeSessionId.value !== initiatingSessionId)
+      return
+
+    if (event?.shiftKey) {
+      await until(() => readingImages.value.length).toBe(0)
+      if (activeSessionId.value !== initiatingSessionId)
+        return
+
+      if (attachments.value.length > initialCount && !imageError.value) {
+        if (!messageInput.value.trim()) {
+          messageInput.value = t('stage.chat.images.screen-question')
+        }
+        await handleSend()
+      }
+    }
+  }
+  finally {
+    isCapturingScreen.value = false
+  }
 }
 
 function handleMessageInputKeydown(event: KeyboardEvent) {
@@ -727,6 +765,22 @@ defineExpose({
             @click="handleManualAttach"
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
+          </GhostButton>
+          <GhostButton
+            data-testid="chat-screen-capture-button"
+            size="unset"
+            :class="['size-9 transition-colors duration-200 motion-reduce:transition-none']"
+            :title="t('stage.chat.images.capture-screen')"
+            :aria-label="t('stage.chat.images.capture-screen')"
+            :disabled="isCapturingScreen"
+            @click="handleCaptureScreen"
+          >
+            <span
+              :class="[
+                isCapturingScreen ? 'i-svg-spinners:ring-resize' : 'i-solar:screencast-bold-duotone',
+                'h-5 w-5',
+              ]"
+            />
           </GhostButton>
           <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : (approval.consent.value = undefined)">
             <template #trigger>

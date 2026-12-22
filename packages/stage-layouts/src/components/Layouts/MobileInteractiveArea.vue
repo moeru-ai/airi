@@ -3,6 +3,7 @@ import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/sce
 import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
+import { captureScreenSnapshotFile, isScreenCaptureSupported } from '@proj-airi/stage-shared'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
@@ -83,6 +84,24 @@ const {
   sendError,
 } = composer
 const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
+const isCapturingScreen = shallowRef(false)
+const canCaptureScreen = computed(() => isScreenCaptureSupported())
+
+async function handleCaptureScreen() {
+  if (isCapturingScreen.value)
+    return
+  const initiatingSessionId = activeSessionId.value
+  isCapturingScreen.value = true
+  try {
+    const file = await captureScreenSnapshotFile()
+    if (!file || activeSessionId.value !== initiatingSessionId)
+      return
+    await addFiles([file])
+  }
+  finally {
+    isCapturingScreen.value = false
+  }
+}
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 /** A recording bar or the walkie-talkie bar covers the input bubble, so the text is hidden under it. */
 const voiceCovering = shallowRef(false)
@@ -579,12 +598,14 @@ onUnmounted(() => {
           size="md"
           :in-call="call.active"
           :recording="voiceRecording"
+          :can-capture-screen="canCaptureScreen"
           :class="[
             'self-end backdrop-blur-md',
             'border-2 border-solid border-neutral-200/60 bg-neutral-100/80',
             'dark:border-neutral-700/60 dark:bg-neutral-950/80',
           ]"
           @attach-images="imageInput?.click()"
+          @capture-screen="handleCaptureScreen"
           @call="startVoiceCall"
         />
         <input ref="imageInput" type="file" :accept="imageAccept" multiple :class="['hidden']" @change="selectFiles">

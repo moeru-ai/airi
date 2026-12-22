@@ -46,6 +46,7 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
   const { electronMcpGetRuntimeStatus } = await import('../../shared/eventa')
   const context = shallowRef(createContext())
   return {
+    getElectronEventaContext: () => context.value,
     useElectronEventaContext: () => context,
     useElectronEventaInvoke: (event: unknown) => {
       if (event === sessionApprovalGrant)

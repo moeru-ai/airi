@@ -1887,6 +1887,13 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.chat.images.capturing-screen",
+      "message": "\"stage.chat.images.capturing-screen\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.chat.judgment.invalid",
       "message": "\"stage.chat.judgment.invalid\" is not used.",
       "count": 1

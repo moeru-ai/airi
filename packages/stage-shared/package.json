@@ -40,6 +40,7 @@
     "./types/pinia-action-event": "./src/types/pinia-action-event.ts",
     "./electron-renderer": "./src/electron-renderer.d.ts",
     "./composables": "./src/composables/index.ts",
+    "./screen-capture": "./src/screen-capture/index.ts",
     "./webgpu": "./src/webgpu/index.ts"
   },
   "scripts": {
@@ -62,8 +63,10 @@
     "@electron-toolkit/preload": "catalog:",
     "@moeru/eventa": "catalog:",
     "@nekopaw/tempora": "catalog:",
+    "@proj-airi/electron-eventa": "workspace:^",
     "@proj-airi/electron-screen-capture": "workspace:^",
     "@sentry/bundler-plugins": "catalog:",
-    "@types/audioworklet": "catalog:"
+    "@types/audioworklet": "catalog:",
+    "@vitest/browser-playwright": "catalog:vitest"
   }
 }
