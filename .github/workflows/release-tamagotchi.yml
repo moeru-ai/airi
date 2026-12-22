@@ -178,7 +178,7 @@ jobs:
 
       - name: Free Disk Space
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm'
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
 
       - uses: actions/checkout@v6
 
@@ -359,8 +359,7 @@ jobs:
 
       - name: Rename Artifacts (Nightly)
         if: ${{ github.event_name == 'schedule' }}
-        run:
-          pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }}
+        run: pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }}
 
       - name: Get Linux Artifact Names (Nightly + Linux Only)
         if: ${{ github.event_name == 'schedule' && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
@@ -749,7 +748,7 @@ jobs:
   # - secret AIRI_UPDATES_R2_ENDPOINT: https://<account id>.r2.cloudflarestorage.com. A secret, as it names the account.
   publish-bundle:
     name: Publish Bundle
-    needs: [updates, build]
+    needs: [ updates, build ]
     # NOTICE: Forks have no secrets, and pull requests never run this workflow: it signs what it builds.
     # `always()` lets a push run it after the skipped build. A failed build of a release stops it.
     if: ${{ always() && github.repository == 'moeru-ai/airi' && needs.updates.outputs.channel != '' && needs.updates.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
