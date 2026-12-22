@@ -3740,10 +3740,10 @@ importers:
         version: 26.6.12
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.50.0)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
       vitest:
         specifier: catalog:vitest
-        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
 
   evals/tts-speech-formula:
     dependencies:
