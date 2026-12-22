@@ -446,8 +446,13 @@ function resetSpeakingState() {
 // A response leaves the active turns after its playback drains, or at once
 // when it is canceled or interrupted.
 watch(() => voice.activeTurns, (turns) => {
-  if (turns.length === 0)
+  if (turns.length === 0) {
     speechVoicing.value = false
+    return
+  }
+
+  setupAnalyser()
+  void setupLipSync()
 })
 
 const cards = useAiriCardStore()

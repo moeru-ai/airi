@@ -536,7 +536,7 @@ export const useVoiceStore = defineStore('voice', () => {
             return { status: producers.has(key) ? 'accepted' : 'closed' }
 
           opened.add(key)
-          const speech = getResponse(body.turn).response.openSpeech({ purpose: body.purpose })
+          const speech = getResponse(body.turn, body.recorded === false ? { recorded: false } : undefined).response.openSpeech({ purpose: body.purpose })
           producers.set(key, speech)
           void speech.done.then(() => producers.delete(key))
 

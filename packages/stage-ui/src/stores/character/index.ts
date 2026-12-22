@@ -49,8 +49,8 @@ export const useCharacterStore = defineStore('character', () => {
   const streamingReactions = ref<Map<string, StreamingReactionState>>(new Map())
   const sessions = useChatSessionStore()
 
-  async function emitTextOutput(text: string, options?: { sessionId?: string }) {
-    const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud')
+  async function emitTextOutput(text: string, options?: { sessionId?: string, recorded?: boolean }) {
+    const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud', { recorded: options?.recorded })
 
     const parser = parserFactory({
       onLiteral: async (literal) => {
@@ -134,11 +134,13 @@ export const useCharacterStore = defineStore('character', () => {
 
   const interruptVoice = defineInvoke(getSpeechBusContext(), voiceInterrupt)
   const getTurns = defineInvoke(getSpeechBusContext(), voiceGetTurns)
+  let replayRequestGeneration = 0
 
   async function replaySpeech(text: string, targetSessionId = sessions.activeSessionId) {
     if (!text.trim() || !targetSessionId)
       return
 
+    const generation = ++replayRequestGeneration
     const replaySessionId = targetSessionId
 
     try {
@@ -151,7 +153,10 @@ export const useCharacterStore = defineStore('character', () => {
       // Proceed even if voice host is detached or response times out
     }
 
-    await emitTextOutput(text, { sessionId: replaySessionId })
+    if (generation !== replayRequestGeneration)
+      return
+
+    await emitTextOutput(text, { sessionId: replaySessionId, recorded: false })
   }
 
   async function replayLastSpeech(): Promise<boolean> {
