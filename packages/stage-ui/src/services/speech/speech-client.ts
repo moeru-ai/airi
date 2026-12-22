@@ -17,14 +17,14 @@ export class SpeechClient {
   private readonly lifetime = new AbortController()
   private readonly stopHostListener: () => void
 
-  constructor(turn: TurnRef, purpose: string) {
+  constructor(turn: TurnRef, purpose: string, options?: { recorded?: boolean }) {
     // Each client opens one producer. The host matches all later commands with these same fields.
     this.identity = { turn: { ...turn }, originId: nanoid(), producerId: nanoid() }
     this.stopHostListener = getSpeechBusContext().on(voiceSnapshotChanged, ({ body }) => {
       if (body && !body.connected)
         this.close('Speech host disconnected')
     })
-    this.pending = this.invoke({ ...this.identity, type: 'open', purpose }, { signal: this.lifetime.signal })
+    this.pending = this.invoke({ ...this.identity, type: 'open', purpose, recorded: options?.recorded }, { signal: this.lifetime.signal })
     this.observeCompletion(this.pending)
   }
 

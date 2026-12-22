@@ -73,7 +73,7 @@ export type VoiceSpeechCommand = {
   /** Prevents commands from affecting another conversation turn. */
   turn: TurnRef
 } & (
-  { type: 'open', purpose: string }
+  { type: 'open', purpose: string, recorded?: boolean }
   | { type: 'text' | 'special', value: string }
   | { type: 'end' | 'finish' | 'flush' }
   | { type: 'cancel', reason: string }

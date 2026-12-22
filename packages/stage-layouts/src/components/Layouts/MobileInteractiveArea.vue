@@ -6,7 +6,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerImages, ChatComposerNotices, ChatComposerVoiceInput, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerImages, ChatComposerNotices, ChatComposerVoiceInput, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, getChatHistoryItemCopyText, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -14,7 +14,7 @@ import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
-import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
+import { useCharacterStore, useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
@@ -125,6 +125,11 @@ async function handleRetryMessage(index: number) {
   await chatOrchestrator.retry({ sessionId: activeSessionId.value, index })
 }
 
+async function handleReplayMessage(payload: { message: ChatHistoryItem }) {
+  const text = getChatHistoryItemCopyText(payload.message)
+  if (text)
+    await useCharacterStore().replaySpeech(text)
+}
 const mobileInteractiveArea = useTemplateRef<HTMLElement>('mobileInteractiveArea')
 const messageComposer = useTemplateRef<HTMLElement>('messageComposer')
 const inputBubble = useTemplateRef<HTMLElement>('inputBubble')
@@ -491,6 +496,7 @@ onUnmounted(() => {
             @delete-message="handleDeleteMessage"
             @reply-message="handleReplyMessage"
             @retry-message="handleRetryMessage($event.index)"
+            @replay-message="handleReplayMessage"
             @tool-call-rerun="rerunToolCall"
           />
         </Transition>

@@ -562,6 +562,7 @@ chat:
     description: 'Image attachment'
     view-full: View full size
   actions:
+    replay: Replay
     reply: Reply
     retry: Retry
     retry-busy: Wait for this chat to finish its current requests before retrying.

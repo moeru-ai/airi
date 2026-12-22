@@ -11,9 +11,9 @@ import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerImages, ChatComposerItemRow, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerImages, ChatComposerItemRow, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, getChatHistoryItemCopyText, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
-import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
+import { useCharacterStore, useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
@@ -242,6 +242,14 @@ const assistantLabel = computed(() => windowCharacter.value?.name?.trim() || und
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
 
+const character = useCharacterStore()
+
+async function handleReplayMessage(payload: { message: ChatHistoryItem }) {
+  const text = getChatHistoryItemCopyText(payload.message)
+  if (text)
+    await character.replaySpeech(text)
+}
+
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
   await chatStore.deleteMessage({
@@ -417,6 +425,7 @@ defineExpose({
         :passive="props.passive"
         :expired-before="props.expiredBefore"
         :readonly="chatArchived"
+        @replay-message="handleReplayMessage"
         @delete-message="handleDeleteMessage"
         @reply-message="handleReplyMessage"
         @retry-message="handleRetryMessage($event.index)"

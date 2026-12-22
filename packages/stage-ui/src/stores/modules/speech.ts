@@ -23,6 +23,7 @@ import { injectKeyPiniaSynced } from '../../libs/pinia/synced-context'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, pickOfficialSpeechVoice, picksSpeechVoiceAutomatically } from '../../libs/providers/providers/official'
 import { streamSpeech } from '../../libs/speech/streaming-pipeline'
+import { createSpeechAudioCacheKey, SpeechAudioCache } from '../../services/speech/audio-cache'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 
@@ -191,6 +192,7 @@ const useSpeechCatalog = defineStore('speech-catalog', () => {
 }, { synced: { state: true } })
 
 export const useSpeechStore = defineStore('speech', () => {
+  const defaultAudioCache = new SpeechAudioCache()
   const pinia = getActivePinia()
   const runtime = hasInjectionContext() ? inject(injectKeyPiniaSynced, undefined) : undefined
   const catalog = useSpeechCatalog()
@@ -794,9 +796,25 @@ export const useSpeechStore = defineStore('speech', () => {
     return { ...output, language, synthesize: async (request, signal) => {
       signal = AbortSignal.any([signal, synthesisSignal])
       signal.throwIfAborted()
+      const input = voice && useSSML && canUseSSML ? generateSSML(request.text, voice, { ...config, pitch: pitchValue }) : request.text
+      const useCache = !streamPcm
+      const cacheKey = createSpeechAudioCacheKey({
+        providerId,
+        model,
+        voiceId,
+        text: input,
+        pitch: pitchValue,
+        speed: typeof config.speed === 'number' ? config.speed : undefined,
+        ssml: useSSML && canUseSSML,
+        extra: toSpeechRequestOptions(config),
+      })
+      const cached = useCache ? defaultAudioCache.get(cacheKey) : undefined
+      if (cached) {
+        void provider.catch(() => {})
+        return cached
+      }
       const client = await provider
       signal.throwIfAborted()
-      const input = voice && useSSML && canUseSSML ? generateSSML(request.text, voice, { ...config, pitch: pitchValue }) : request.text
       const settings = providerId === OFFICIAL_SPEECH_PROVIDER_ID
         ? { ...config, airi_analytics: { trigger: 'auto', source: 'chat_auto_tts', voice_type: voiceType, turn_id: turn.turnId } }
         : config
@@ -830,6 +848,8 @@ export const useSpeechStore = defineStore('speech', () => {
       }
       const blob = await generateSpeech(model$, speechOptions)
       signal.throwIfAborted()
+      if (useCache && blob.size > 0)
+        defaultAudioCache.set(cacheKey, blob)
       return blob
     } }
   }
@@ -996,6 +1016,7 @@ export const useSpeechStore = defineStore('speech', () => {
     generateSSML,
     resolveSpeechInput,
     createOutput,
+    audioCache: defaultAudioCache,
     resetState,
     resetSettings,
   }
