@@ -5266,6 +5266,9 @@ importers:
       '@nekopaw/tempora':
         specifier: 'catalog:'
         version: 0.4.0-alpha.1
+      '@proj-airi/electron-eventa':
+        specifier: workspace:^
+        version: link:../electron-eventa
       '@proj-airi/electron-screen-capture':
         specifier: workspace:^
         version: link:../electron-screen-capture
@@ -5275,6 +5278,9 @@ importers:
       '@types/audioworklet':
         specifier: 'catalog:'
         version: 0.0.103
+      '@vitest/browser-playwright':
+        specifier: catalog:vitest
+        version: 4.1.12(bufferutil@4.1.0)(playwright@1.66.1)(utf-8-validate@5.0.10)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)
 
   packages/stage-ui:
     dependencies:

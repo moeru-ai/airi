@@ -317,22 +317,30 @@ async function handleCaptureScreen(event?: MouseEvent) {
   if (isCapturingScreen.value)
     return
 
+  const initiatingSessionId = activeSessionId.value
   isCapturingScreen.value = true
   try {
     const file = await captureScreenSnapshotFile({
       context: getElectronEventaContext(),
     })
-    if (file) {
-      const initialCount = attachments.value.length
-      await handleFilePaste([file])
-      if (event?.shiftKey) {
-        await until(() => readingImages.value.length).toBe(0)
-        if (attachments.value.length > initialCount && !imageError.value) {
-          if (!messageInput.value.trim()) {
-            messageInput.value = t('stage.chat.images.screen-question')
-          }
-          await handleSend()
+    if (!file || activeSessionId.value !== initiatingSessionId)
+      return
+
+    const initialCount = attachments.value.length
+    await handleFilePaste([file])
+    if (activeSessionId.value !== initiatingSessionId)
+      return
+
+    if (event?.shiftKey) {
+      await until(() => readingImages.value.length).toBe(0)
+      if (activeSessionId.value !== initiatingSessionId)
+        return
+
+      if (attachments.value.length > initialCount && !imageError.value) {
+        if (!messageInput.value.trim()) {
+          messageInput.value = t('stage.chat.images.screen-question')
         }
+        await handleSend()
       }
     }
   }

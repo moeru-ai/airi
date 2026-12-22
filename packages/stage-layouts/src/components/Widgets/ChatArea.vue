@@ -46,12 +46,13 @@ const canCaptureScreen = computed(() => isScreenCaptureSupported())
 async function handleCaptureScreen() {
   if (isCapturingScreen.value)
     return
+  const initiatingSessionId = chatSession.activeSessionId
   isCapturingScreen.value = true
   try {
     const file = await captureScreenSnapshotFile()
-    if (file) {
-      await addFiles([file])
-    }
+    if (!file || chatSession.activeSessionId !== initiatingSessionId)
+      return
+    await addFiles([file])
   }
   finally {
     isCapturingScreen.value = false

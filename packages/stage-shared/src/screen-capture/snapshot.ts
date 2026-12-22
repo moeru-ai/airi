@@ -1,8 +1,9 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/renderer'
-import type { SerializableDesktopCapturerSource } from '@proj-airi/electron-screen-capture'
 
 import process from 'node:process'
 
+import { defineInvoke } from '@moeru/eventa'
+import { electron } from '@proj-airi/electron-eventa'
 import { setupElectronScreenCapture } from '@proj-airi/electron-screen-capture/renderer'
 
 import { isStageTamagotchi } from '../environment'
@@ -59,14 +60,23 @@ export async function captureScreenSnapshotFile(options: ScreenSnapshotOptions =
           return null
         }
       }
-      const sources: SerializableDesktopCapturerSource[] = await capturer.getSources({
-        types: ['screen'],
-        thumbnailSize: { width, height },
-      })
+      const getPrimaryDisplay = defineInvoke(options.context, electron.screen.getPrimaryDisplay)
+      const [sources, primaryDisplay] = await Promise.all([
+        capturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width, height },
+        }),
+        getPrimaryDisplay().catch(() => undefined),
+      ])
 
-      const primary = sources.find(s => s.id.startsWith('screen:0'))
-        ?? sources.find(s => s.id.startsWith('screen:'))
-        ?? sources[0]
+      const primaryDisplayId = primaryDisplay?.id !== undefined ? String(primaryDisplay.id) : undefined
+      const primary = (primaryDisplayId
+        ? sources.find(s => s.display_id === primaryDisplayId)
+        : undefined)
+      ?? (sources.length === 1 ? sources[0] : undefined)
+      ?? sources.find(s => s.id.startsWith('screen:0'))
+      ?? sources.find(s => s.id.startsWith('screen:'))
+      ?? sources[0]
 
       if (primary?.thumbnail && primary.thumbnail.length > 0) {
         const buffer = new Uint8Array(primary.thumbnail)
