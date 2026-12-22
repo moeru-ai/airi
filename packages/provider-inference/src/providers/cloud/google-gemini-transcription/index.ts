@@ -1,6 +1,4 @@
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-
-import type { StreamTranscriptionSnapshot } from '../../../types'
+import type { StreamTranscriptionSnapshot, TranscriptionProvider } from '../../../types'
 
 import { z } from 'zod'
 
@@ -18,6 +16,21 @@ const googleGeminiTranscriptionConfigSchema = z.object({
 type GoogleGeminiTranscriptionConfig = z.input<typeof googleGeminiTranscriptionConfigSchema>
 
 type AudioChunk = ArrayBuffer | ArrayBufferView
+
+/**
+ * The request options the Hearing stream adapter reads from `provider.transcription(model)`.
+ *
+ * `fetch` stands in for the HTTP call: it opens a Live session and answers with SSE.
+ */
+export interface GeminiTranscriptionRequestOptions {
+  baseURL: string
+  model: string
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+}
+
+export interface GeminiTranscriptionProvider {
+  transcription: (model?: string) => GeminiTranscriptionRequestOptions
+}
 
 /**
  * Events of the SSE response that the Hearing stream adapter reads.
@@ -48,6 +61,10 @@ function audioStreamOf(body: RequestInit['body']): ReadableStream<AudioChunk> {
   throw new TypeError('Gemini Live transcription needs the audio as a stream or a buffer.')
 }
 
+function streamOnly(): never {
+  throw new Error('Gemini Live transcription only streams. Use the streaming transcription path.')
+}
+
 export const providerGoogleGeminiTranscription = defineProvider<GoogleGeminiTranscriptionConfig, 'google-gemini-transcription'>({
   id: 'google-gemini-transcription',
   name: 'Google Gemini',
@@ -75,7 +92,8 @@ export const providerGoogleGeminiTranscription = defineProvider<GoogleGeminiTran
     return {
       // The Hearing stream adapter calls `fetch` with the audio as the body and reads SSE events back.
       // This `fetch` opens one Live session per call and turns its transcripts into those events.
-      transcription: (model?: string) => ({
+      // The returned model is callable only to satisfy `TranscriptionModel`: Gemini Live streams, it has no one-shot output.
+      transcription: (model?: string) => Object.assign(streamOnly, {
         baseURL: baseUrl,
         model: model || DEFAULT_MODEL,
         fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -112,7 +130,7 @@ export const providerGoogleGeminiTranscription = defineProvider<GoogleGeminiTran
           })
         },
       }),
-    } as TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>
+    } satisfies GeminiTranscriptionProvider & TranscriptionProvider
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: {

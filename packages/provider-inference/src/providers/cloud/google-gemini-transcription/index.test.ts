@@ -1,5 +1,6 @@
 import type { LiveCallbacks, LiveConnectParameters, LiveServerMessage } from '@google/genai'
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+
+import type { GeminiTranscriptionProvider } from './index'
 
 import { decodeBase64 } from '@moeru/std/base64'
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
@@ -76,7 +77,7 @@ function fakeLiveSession(options: {
 
 /** Starts a transcription. The caller advances the fake timers until the session ends. */
 async function startTranscription(body: BodyInit) {
-  const provider = await providerGoogleGeminiTranscription.createProvider({ apiKey: 'test-key' }) as TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>
+  const provider = await providerGoogleGeminiTranscription.createProvider({ apiKey: 'test-key' }) as unknown as GeminiTranscriptionProvider
   const request = provider.transcription('gemini-transcribe-live-1')
   const response = await request.fetch!(new URL('https://example.com'), { method: 'POST', body })
   return response.text()
