@@ -59,10 +59,13 @@ function dispatchPointerSwipe(element: HTMLElement, startX: number, endX: number
 
 let wheelEventTimeStamp = 0
 
-function createWheelEvent(init: WheelEventInit) {
-  const event = new WheelEvent('wheel', init)
+function createWheelEvent(init: WheelEventInit & { momentum?: boolean }) {
+  const { momentum, ...wheelInit } = init
+  const event = new WheelEvent('wheel', wheelInit)
   wheelEventTimeStamp += 16
   Object.defineProperty(event, 'timeStamp', { value: wheelEventTimeStamp })
+  if (momentum !== undefined)
+    Object.defineProperty(event, 'momentum', { value: momentum })
   return event
 }
 
@@ -1035,10 +1038,13 @@ describe('chat history', () => {
     expect(swipeSurface.style.transform).not.toBe('translate3d(0px, 0px, 0px)')
     expect(screen.emitted('replyMessage')).toBeUndefined()
 
+    // Chromium 151+ sets WheelEvent.momentum to false on synthetic events, so
+    // wheel-gestures 2.3+ trusts the native flag instead of the deceleration heuristic.
     swipeRoot.dispatchEvent(createWheelEvent({
       bubbles: true,
       cancelable: true,
       deltaX: 2.62144,
+      momentum: true,
     }))
 
     expect(screen.emitted('replyMessage')).toEqual([[
