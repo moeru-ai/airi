@@ -8,17 +8,31 @@ import { join } from 'node:path'
 
 import { isWindows } from 'std-env'
 
+/** Options for cleaning redundant Windows pending installers. */
 export interface CleanupPendingInstallersOptions {
+  /** Override the updater cache directory. Enables execution outside Windows for tests. */
   cacheDir?: string
+  /**
+   * Retry count when a pending file is temporarily locked.
+   *
+   * @default 3
+   */
   retries?: number
+  /**
+   * Delay in milliseconds between lock retries.
+   *
+   * @default 500
+   */
   retryDelayMs?: number
 }
 
+/** Returns the Windows updater cache directory from `AIRI_UPDATER_CACHE_DIR` or `LOCALAPPDATA`. */
 export function getWindowsUpdaterCacheDir(): string {
   return process.env.AIRI_UPDATER_CACHE_DIR
     || join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'ai.moeru.airi-updater')
 }
 
+/** Computes the base64-encoded SHA-512 digest of a file. */
 export async function hashFileSha512(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha512')
@@ -34,6 +48,11 @@ export async function hashFileSha512(filePath: string): Promise<string> {
 // Root cause: NSIS copies the installer to installer.exe for differential updates. The downloaded installer remains in the pending directory.
 // Source: https://github.com/moeru-ai/airi/issues/3469
 // Removal condition: electron-updater cleans up matching pending installers on Windows.
+/**
+ * Removes pending installers that match `installer.exe` by SHA-512 hash.
+ *
+ * Runs only on Windows unless `options.cacheDir` is set. Deletion failures are suppressed and omitted from `cleaned`.
+ */
 export async function cleanupRedundantPendingInstallers(options?: CleanupPendingInstallersOptions): Promise<{ cleaned: string[] }> {
   const cleaned: string[] = []
   if (!isWindows && !options?.cacheDir)
