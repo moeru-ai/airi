@@ -260,8 +260,11 @@ Capable of
   - [x] Chat in [Discord](https://discord.com)
   - [x] Chat in iMessage (with the [Photon](https://photon.codes) API)
   - [ ] Memory
-    - [x] Pure in-browser database support (DuckDB WASM | `pglite`)
-    - [ ] Memory Alaya (WIP)
+    - [x] Persistent character and shared memories in IndexedDB
+    - [x] Bounded prompt indexes, searchable recall, and complete body paging
+    - [x] Full native [Subnext runtime](packages/subnext-runtime/README.md) integration for web and desktop renderers
+    - [x] Organized knowledge, companion preferences, boundaries, milestones, and lessons from mistakes
+    - [ ] Cross-platform CI, production desktop, and Cloud rollout checks. See the [memory roadmap](docs/ai/adr/2026-12-20-structured-memory-and-learning.md#roadmap).
   - [ ] Pure in-browser local (WebGPU) inference
 - [x] Ears
   - [x] Audio input from browser

@@ -782,6 +782,19 @@ pages:
   memory:
     description: Where memories got stored, and organized
     title: Memory
+    subnext:
+      enable: Use Subnext memory
+      description: Recall saved facts through the full local runtime, with source spans and correction history.
+      url: Service URL
+      url-description: Start the local Subnext service, then enter its WebSocket URL.
+      token: Service token
+      token-description: This credential stays on this device and profile. It is not synced to your account.
+      check: Check connection
+      connected: Connection verified. Saved facts are indexed when memory is used.
+      failed: Connection failed. Check the running service, token, and allowed app origins, then retry.
+      sync-failed: Local memory changed, but the native copy is not confirmed updated. Restore the service, then retry synchronization.
+      retry-sync: Retry native sync
+      empty: Enter the running service URL and token, then check the connection.
   data:
     title: Data
     description: Manage stored AIRI data, exports, and resets
@@ -1426,6 +1439,24 @@ pages:
         forget: 'Forget {name}'
         make_general: 'Share {name} with every character'
         general: Shared secrets
+        knowledge:
+          kinds:
+            fact: Fact
+            preference: Preference
+            relationship: Relationship
+            boundary: Boundary
+            milestone: Milestone
+            lesson: Lesson
+          importance:
+            low: Low priority
+            normal: Normal priority
+            high: High priority
+          content: Memory
+          evidence: Reported evidence
+          situation: Situation
+          mistake: Mistake
+          correction: Correction
+          applies-when: Applies when
         entry:
           title: Memories
           description: Each character's secrets, and the secrets that they share.
@@ -3115,6 +3146,9 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        subnext_memory:
+          title: Full Subnext memory
+          description: Use a local Subnext runtime for memory recall in the web and desktop apps.
         market_character_template:
           title: Character template from the market
           description: A new device that is online starts with the character that the market offers for its language. Offline, it uses the character built into the app.

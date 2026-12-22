@@ -16,12 +16,14 @@ import { CHARACTER_MEMORIES_FEED, createMirroredDocumentClient } from '../libs/a
 import { authedFetch } from '../libs/auth-fetch'
 import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
 import { ACCOUNT_SYNC_FLAG, MEMORY_SYNC_FLAG } from '../libs/feature-flags'
+import { memoryIndexFor, searchMemoryEntries } from '../libs/memory-context'
 import { deletedMemoryDocuments, memoryChangesOf, splitMemories } from '../libs/memory-sync'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
+import { useSubnextMemoryStore } from './subnext-memory'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 // The settings that this module reads and writes.
@@ -34,26 +36,16 @@ const SYNC_STATE_NAME = 'character-memories'
 const SYNC_LOCK_NAME = 'airi:memory-sync'
 
 /**
- * Long-term memory as a small index and one entry per fact, kept by the character itself.
- * IndexedDB keeps the entries. After each change, the other windows read them again.
- *
- * Use when:
- * - A run reads the index or an entry, writes or forgets a fact, or Settings lists the memories by card.
- *
- * Expects:
- * - Callers pass the character card of the run. It reads its own memories and the general ones.
- * - Only the owner makes a memory general or changes a general one, in Settings or on an approval card. A run writes
- *   and forgets only its own card's memories.
- *
- * Returns:
- * - Whether memory is on, entries, `ready` for the first read, the index for a card, and actions that change entries.
- *
- * A signed-in device syncs the entries to the account under the `characters` switch. Every window can start a run.
- * A Web Lock keeps one run at a time for all windows.
+ * IndexedDB keeps long-term memory entries, and other windows reload them after each write.
+ * Only the owner creates or edits general entries; character runs write and forget only their own card's entries.
+ * Signed-in devices sync entries under the `characters` switch, serialized across windows by a Web Lock.
  */
 export const useMemoryStore = defineStore('memory', () => {
   const enabled = useProfileSetting<boolean>('memory.enabled', true)
+  const subnext = useSubnextMemoryStore()
   const entries = ref<MemoryEntry[]>([])
+  // Prompt indexes belong to the last successful database read. Every reload invalidates all character projections.
+  const promptIndexes = new Map<string, string>()
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:memory' })
   let pendingLoad: Promise<void> = Promise.resolve()
 
@@ -61,6 +53,7 @@ export const useMemoryStore = defineStore('memory', () => {
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
       entries.value = await memoryRepo.list()
+      promptIndexes.clear()
     })
     return pendingLoad
   }
@@ -77,20 +70,45 @@ export const useMemoryStore = defineStore('memory', () => {
   async function publish(ids: string[]) {
     await load()
     post(ids)
+    if (subnext.active)
+      await synchronizeNative()
+  }
+
+  /** Each window reads the database under one lock, so an older window cannot resurrect facts removed elsewhere. */
+  function synchronizeNative() {
+    return navigator.locks.request('airi:subnext-memory', async () => {
+      await subnext.synchronize(await memoryRepo.list())
+    })
   }
 
   /**
-   * The index for a card: its own memories, then general ones, each as an id and its description.
+   * A bounded index for a card: its own memories, then general ones, each as an id and its description.
    * A run reads it when it starts, from the entries that the window read last.
    */
   function indexFor(personaId: string) {
-    const line = (entry: MemoryEntry) => `- ${entry.id}: ${entry.description}`
-    const own = entries.value.filter(entry => entry.persona === personaId).map(line)
-    const general = entries.value.filter(entry => !entry.persona).map(line)
-    return [
-      ...(own.length ? [`Your own:\n${own.join('\n')}`] : []),
-      ...(general.length ? [`General:\n${general.join('\n')}`] : []),
-    ].join('\n')
+    if (subnext.active)
+      return 'Subnext keeps the full persistent memory graph. Search memory to recall facts with their source spans.'
+    const cached = promptIndexes.get(personaId)
+    if (cached !== undefined)
+      return cached
+    const index = memoryIndexFor(entries.value, personaId)
+    promptIndexes.set(personaId, index)
+    return index
+  }
+
+  /** Searches the card's own facts and general facts, including entries omitted from the prompt index. */
+  function search(query: string, personaId: string, offset: number) {
+    if (subnext.active) {
+      if (!query.trim())
+        return 'Give keywords for native memory recall. Subnext returns a bounded working set for each query.'
+      if (offset !== 0)
+        return 'Native memory returns one bounded working set. Refine the query instead of requesting an offset page.'
+      return navigator.locks.request('airi:subnext-memory', async () => {
+        await subnext.synchronize(await memoryRepo.list())
+        return JSON.stringify(await subnext.recall(query, personaId, { budgetTokens: 2048, budgetBytes: 8192 }))
+      })
+    }
+    return searchMemoryEntries(entries.value, personaId, query, offset)
   }
 
   /** Reads an entry that the persona can see by its id: one of its own, or a general one. */
@@ -104,7 +122,7 @@ export const useMemoryStore = defineStore('memory', () => {
    */
   async function write(input: MemoryWrite, personaId: string) {
     const body = input.body.trim()
-    if (!body)
+    if (!body || !personaId.trim())
       return undefined
     const entry = await memoryRepo.write({ id: input.id, description: input.description.trim(), body }, personaId, Date.now())
     await publish([entry.id])
@@ -146,20 +164,10 @@ export const useMemoryStore = defineStore('memory', () => {
     await publish(ids)
   }
 
-  /**
-   * Changes general entries as the owner allowed on an approval card. Each change removes its entries and, unless it
-   * forgets them, adds one general entry in their place. Entries that are gone or no longer general stay out.
-   */
   async function changeGeneral(changes: Array<{ ids: string[], description: string | null, body: string | null }>) {
-    const general = new Set(entries.value.filter(entry => !entry.persona).map(entry => entry.id))
-    const ids = changes.flatMap(change => change.ids).filter(id => general.has(id))
-    const added = changes
-      .filter(change => change.body?.trim())
-      .map(change => ({ description: change.description ?? '', body: change.body ?? '' }))
-    if (ids.length)
-      await removeEntries(ids)
-    if (added.length)
-      await addEntries(added)
+    const changedIds = await memoryRepo.changeGeneral(changes, Date.now())
+    if (changedIds.length)
+      await publish(changedIds)
   }
 
   /** Makes a card's memory general, so every card reads it. */
@@ -176,6 +184,8 @@ export const useMemoryStore = defineStore('memory', () => {
 
   /** Forgets an entry of the card by its id. General memories belong to the owner, so a run cannot forget them. */
   async function forget(id: string, personaId: string) {
+    if (!personaId.trim())
+      return false
     if (!await memoryRepo.forget(id, personaId, Date.now()))
       return false
     await publish([id])
@@ -289,6 +299,9 @@ export const useMemoryStore = defineStore('memory', () => {
     entries: computed(() => entries.value),
     ready,
     indexFor,
+    search,
+    nativeRecall: computed(() => subnext.active),
+    synchronizeNative,
     read,
     write,
     addEntries,

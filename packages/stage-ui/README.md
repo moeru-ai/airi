@@ -2,6 +2,64 @@
 
 Shared core for stage
 
+## Persistent memory recall
+
+The existing memory module keeps facts in IndexedDB, scoped to each character. General memories are visible to every character.
+The memory switch controls the prompt and tools. Saved preferences survive a new conversation and an app restart.
+
+The prompt index has a 4,096-byte UTF-8 budget. An omission notice points the character to `builtIn_searchMemory`.
+Search covers descriptions and bodies, including entries absent from the index. It uses lexical matching and needs no embedding provider.
+Each search page includes at most 12 entries and fits in 8,192 bytes, including JSON framing.
+Results retain entry ids, ownership, saved times, and imported dates. A result identifies whether it contains the body or an index description.
+Structured results can contain a decoded knowledge document. Keyword matching excludes application origin ids.
+
+`builtIn_readMemory` takes `ids` and `offset`. Start at zero and follow each result's `nextOffset` to read a long fact.
+A call reads at most eight entries and returns at most 8,192 bytes. Offsets use JavaScript UTF-16 code units.
+Paging preserves the complete stored body and does not split Unicode characters.
+Corrections replace the current entry by id. Forgetting removes the fact from future recall.
+Writes without a character id are refused, so they cannot create general memories.
+
+The character can remember requested names, non-explicit affection preferences, and relationship boundaries through the existing write tool.
+It must not infer consent or relationship status. The owner can inspect and delete these facts in the existing memory settings.
+
+### Organized knowledge and lessons
+
+`builtIn_writeKnowledge` saves a fact, preference, relationship detail, boundary, or milestone with a topic, tags, importance, and reported evidence.
+`builtIn_rememberLesson` records a situation, mistake, correction, reported evidence, and applicability.
+The chat binds the saved origin to its actual session and turn. Tool arguments cannot choose another origin or claim independent verification.
+The plain-text write tool rejects structured documents. Imports remain untrusted source data, including any origin ids in their bodies.
+
+After explicit feedback or an observed failed outcome, the prompt directs the character to record a lesson.
+Before repeating a task, the character searches for relevant lessons and checks their applicability against the current request.
+These lessons support future recall. They do not train model weights or replace system instructions.
+Recipes remain the place for durable action rules and their approval flow.
+
+`builtIn_listMemory` browses the complete local catalog, including when native search is enabled.
+It accepts `kind`, `topic`, `tags`, and `offset`. Use `all`, an empty topic, empty tags, and zero for the first unfiltered page.
+Tags use Unicode normalization, lowercase text, unique values, and sorted order. A filter requires every requested tag.
+The catalog orders entries by category, topic, importance, last change, and id. Settings uses the same order within each character group.
+Each page fits in 8,192 UTF-8 bytes and contains at most 12 metadata entries. `nextOffset` skips no entries at byte boundaries.
+Reading an id supplies the complete fact or lesson, with paging when necessary.
+
+Plain text and versioned JSON knowledge documents are permanent supported body formats.
+Both use the existing IndexedDB, account-sync, sharing, correction, deletion, and native-source paths.
+The native graph retains the source document and its spans. Its `memoryIds` identify records for a structured read.
+Settings displays typed fields instead of serialized JSON. Invalid structured documents remain available as plain text for inspection.
+The [structured memory decision and roadmap](../../docs/ai/adr/2026-12-20-structured-memory-and-learning.md) describes the contract and release work.
+
+The allocator ports Subnext's multiple-choice knapsack from commit `89d4fc33ac0e25f04bfc054ae3fa06eaaf773ee0`.
+It reserves pinned summaries, selects richer representations when space permits, rounds costs upward, and reports overflow.
+Its MIT license is in [third-party/subnext-license.txt](third-party/subnext-license.txt).
+Source: [Subnext budget allocator](https://github.com/s-b-repo/subnext/blob/89d4fc33ac0e25f04bfc054ae3fa06eaaf773ee0/src/budget.rs).
+
+The optional full runtime uses the pinned upstream Rust crate through `packages/subnext-runtime`.
+It provides the native graph, source spans, correction history, verified `.context` containers, and optional semantic indexes.
+The web app and Electron renderer share one authenticated Eventa client to the local service.
+The `subnext-memory` Cloud rollout flag gates its settings and connection. Credentials and backend selection stay on this device and profile.
+Setup and recovery instructions are in [Subnext runtime](../subnext-runtime/README.md).
+Native search returns one bounded plan for a keyword query. Its node ids and scopes support `builtIn_explainMemory` audit requests.
+Byte limits are not model token limits. Earlier recall results remain in chat history and follow the existing history and Compact settings.
+
 ## MCP tool exposure
 
 The Desktop Host exposes the four stable Agent entrypoints (`computer_observe`, `computer_act`, `computer_verify`, and `terminal_exec`) as Direct before a user override. It keeps extensions behind the existing MCP discovery and call tools.
@@ -653,3 +711,17 @@ unmatched backups is not scope recovery. Do not downgrade or run a legacy
 client on an enabled chat profile: an older binary which ignores the marker
 cannot enforce this policy. Stop sends first, keep the compatible reader
 and the original records, or explicitly opt out before reusing that profile.
+
+## NVIDIA NIM Step 5 Preview
+
+On desktop, select the NVIDIA NIM provider and configure its API key.
+Use `https://integrate.api.nvidia.com/v1/` with model `stepfun-ai/step-5-preview`.
+Set an output budget that covers reasoning and the final answer. A small budget can finish before answer text arrives.
+
+Step 5 Preview always reasons. Its capability disables the reasoning-off control and omits the unsupported thinking switch.
+The Chat adapter preserves `reasoning_content` when a tool result continues an assistant turn.
+A local HTTP fixture verifies reasoning deltas, a memory tool call, continuation, and final text.
+Live hosted inference needs operator credentials and remains unverified here.
+
+Sources: [model reference](https://docs.api.nvidia.com/nim/reference/stepfun-ai-step-5-preview),
+[inference contract](https://docs.api.nvidia.com/nim/reference/stepfun-ai-step-5-preview-infer).

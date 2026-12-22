@@ -1,4 +1,4 @@
-import type { ChatReasoningCapability } from '../../types'
+import type { ChatReasoningCapability, ModelReasoning } from '../../types'
 
 import { createOpenAICompatibleProvider, REASONING_SWITCH } from '@proj-airi/provider-inference'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
@@ -19,8 +19,11 @@ const nvidiaConfigSchema = z.object({
 
 type NvidiaConfig = z.input<typeof nvidiaConfigSchema>
 
+// Step 5 keeps reasoning enabled. Sending enable_thinking=false does not disable it.
+// Source: https://docs.api.nvidia.com/nim/reference/stepfun-ai-step-5-preview-infer
+const stepPreviewReasoning: ModelReasoning = { choices: [], default: 'enabled' }
 const reasoning: ChatReasoningCapability = {
-  of: () => REASONING_SWITCH,
+  of: model => model === 'stepfun-ai/step-5-preview' ? stepPreviewReasoning : REASONING_SWITCH,
   switchBody: enabled => ({ chat_template_kwargs: { enable_thinking: enabled } }),
 }
 

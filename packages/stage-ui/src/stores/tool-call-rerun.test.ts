@@ -226,6 +226,13 @@ describe('replaceToolCallResult', () => {
 })
 
 describe('executeToolCallRerun', () => {
+  // ROOT CAUSE:
+  // The rerun list omitted run-bound memory calls. History resolved no tool and overwrote their successful results with errors.
+  // A shared memory tool list keeps their persona, origin, and approval binding within the original run.
+  it.each(['builtIn_searchMemory', 'builtIn_explainMemory', 'builtIn_listMemory', 'builtIn_writeKnowledge', 'builtIn_rememberLesson', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory'])('keeps %s bound to its originating run instead of offering a broken history rerun', (name) => {
+    expect(canRerunToolCall(name)).toBe(false)
+  })
+
   it.each(['computer_act', 'computer_observe', 'computer_verify'])('keeps the original %s evidence without resolving a rerun', async (toolName) => {
     const payload = { messageId: 'reply', toolName, toolCallId: 'call', args: '{}' }
     const message = assistantMessage({

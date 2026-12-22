@@ -44,6 +44,7 @@ import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
+import { memoryCatalogFor } from '../libs/memory-context'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -102,6 +103,7 @@ import { useStickersStore } from './modules/stickers'
 import { useWebSearchStore } from './modules/web-search'
 import { useRecipeStorageStore } from './recipe-storage'
 import { useRecipesStore } from './recipes'
+import { useSubnextMemoryStore } from './subnext-memory'
 import { executeToolCallRerun } from './tool-call-rerun'
 import { useToolCardsStore } from './tool-cards'
 import { useTrashStore } from './trash'
@@ -336,6 +338,7 @@ export const useChatStore = defineStore('chat', () => {
   const runtimeConfig = useCharacterRuntimeConfig()
   const recipes = useRecipesStore()
   const memory = useMemoryStore()
+  const subnextMemory = useSubnextMemoryStore()
   // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
   // the leader shows no tool call. Every window creates the chat store, so the chat store creates the card store too.
   const toolCards = useToolCardsStore()
@@ -906,7 +909,17 @@ export const useChatStore = defineStore('chat', () => {
     const persona = personaOf(sessionId)
     const sourceTools = async () => [
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
-      ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
+      ...memory.enabled
+        ? await createMemoryTools({
+            read: id => memory.read(id, persona),
+            search: (query, offset) => memory.search(query, persona, offset),
+            catalog: filter => memoryCatalogFor(memory.entries, persona, filter),
+            origin: { sessionId, turnId },
+            explain: memory.nativeRecall ? (nodeId, scope) => subnextMemory.explain(nodeId, persona, scope) : undefined,
+            write: entry => memory.write(entry, persona),
+            forget: id => memory.forget(id, persona),
+          })
+        : [],
     ]
     /**
      * A part of a card as it draws now, with the storage of its recipe. The tools of the turn keep the recipe of the
@@ -1307,14 +1320,15 @@ export const useChatStore = defineStore('chat', () => {
                 ? conversation
                 : await prepareTextOnlyAudioContext(conversation)
           }
-          const taskProjected = task && sessionId
-            ? projectTaskProviderContext(mediaProjected, {
-                scope: target.scope,
-                taskScope: task.id,
-                sessionId,
-                protocol: target.request.protocol,
-              })
-            : projectMcpCatalogHistory(mediaProjected)
+          let taskProjected: Conversation
+          if (task && sessionId) {
+            if (target.request.protocol === 'messages')
+              throw new TaskContextError('provider-private', 'Task working sets do not support the Messages protocol.')
+            taskProjected = projectTaskProviderContext(mediaProjected, { scope: target.scope, taskScope: task.id, sessionId, protocol: target.request.protocol })
+          }
+          else {
+            taskProjected = projectMcpCatalogHistory(mediaProjected)
+          }
           const projected = projectApprovalHistory(taskProjected)
           const tokenBudget = resolveContextTokenBudget({
             contextWindowTokens: target.contextWindowTokens,

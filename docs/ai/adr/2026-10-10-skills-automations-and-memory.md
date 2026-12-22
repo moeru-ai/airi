@@ -58,7 +58,17 @@ A recipe holds steps that the character can use again.
 
 ### Long-term memory
 
-- Memory is an index plus one entry per fact. The index lists every entry by its id and description, and joins the identity at the start of each run.
+- Memory is an index plus one entry per fact. A bounded index joins the identity at the start of each run.
+- The index fits in 4,096 UTF-8 bytes. Entries outside it stay stored and searchable with `builtIn_searchMemory`.
+- Search uses keywords across visible descriptions and bodies. Each page fits in 8,192 bytes and includes at most 12 entries.
+- Subnext's multiple-choice allocator reserves index representations and upgrades them to bodies within the search budget.
+- An optional full native backend uses the pinned Subnext crate through a local Eventa service, shared by web and desktop.
+- The `subnext-memory` Cloud rollout flag gates its configuration and connection. Its credentials remain on the device and profile.
+- Native stores separate profiles, characters, and general facts. Recall returns source spans and excludes superseded evidence.
+- Corrections append native evidence. Forgetting verifies a rebuilt container before removing the retired copy.
+- Native failures remain visible. Selecting the native backend never silently selects lexical recall instead.
+- Reads take an offset and return `nextOffset` for long facts. A call reads at most eight entries within 8,192 bytes.
+- Selection and paging change the request only. They never truncate or remove the stored facts or conversation history.
 - The store makes a UUIDv7 id when it adds an entry. A write with the id of the card's own entry changes that entry. A write without an id adds an entry.
 - IndexedDB keeps the entries on the device, one record for each entry. A removal leaves a tombstone. After a change, the other windows read the entries again.
 - A write reads the stored entry inside one lock for all windows, so a window that has not read a removal or a make-general never undoes it. A send waits until the window has read the entries.

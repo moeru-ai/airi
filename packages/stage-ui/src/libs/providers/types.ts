@@ -33,6 +33,7 @@ export type {
   ChatRequestOptions,
   InferenceServiceProvider,
   ModelInfo,
+  ModelReasoning,
   ProviderConfigContext,
   ProviderConfiguredBy,
   ProviderConfigValidator,

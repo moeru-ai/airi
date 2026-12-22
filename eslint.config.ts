@@ -101,6 +101,9 @@ export default defineConfig({
     '**/assets/js/**',
     'packages/cloud-client/src/generated/**', // Hey API owns these files.
     'packages/cloud-client/openapi.yaml', // Generated from the Cloud protobuf contract.
+    'packages/subnext-runtime/native/target/**', // Cargo owns these generated files.
+    'packages/subnext-runtime/bundle/**',
+    'packages/subnext-runtime/out/**',
     '**/assets/live2d/models/**',
     'apps/stage-tamagotchi/out/**',
     'apps/stage-tamagotchi-kirie/addons/**',
