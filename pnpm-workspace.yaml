@@ -13,6 +13,12 @@ minimumReleaseAgeExclude:
   # Source: https://github.com/proj-airi/unplugin-fetch/pull/4
   # Remove this exception after 2026-11-07T08:45:06Z.
   - '@proj-airi/unplugin-fetch@0.2.6'
+  # NOTICE:
+  # Install @sentry/electron 8.6.0 before the release-age delay ends.
+  # @sentry/bundler-plugins 11.28.0 breaks builds with @sentry/node 11.8.0 from @sentry/electron 8.3.0.
+  # Source: https://github.com/getsentry/sentry-javascript/issues/27653
+  # Remove this exception after 2026-12-24T12:44:45Z.
+  - '@sentry/electron@8.6.0'
   # Packages from the AIRI team must always be trusted
   - '@auv-js/*'
   - '@gd-kirie/*'
@@ -225,7 +231,7 @@ catalog:
   '@sentry/browser': ^11.28.0
   '@sentry/bundler-plugins': ^11.28.0
   '@sentry/capacitor': 4.5.0
-  '@sentry/electron': 8.3.0
+  '@sentry/electron': 8.6.0
   '@sherpaw/asr': 0.3.0
   '@sherpaw/kws': 0.3.0
   '@sherpaw/speaker-diarization': 0.3.0
