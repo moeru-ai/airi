@@ -14,7 +14,7 @@ import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { Avatar, Badge, DropdownMenu, MenuItem, menuItemClasses, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from 'reka-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
@@ -69,7 +69,7 @@ const {
   menuClaimedToday: checkInClaimedToday,
   menuCurrentStreak: checkInStreak,
 } = storeToRefs(checkInStore)
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 const notificationsOpen = ref(false)
 const checkInOpen = ref(false)
 watch(notificationsOpen, (opened) => {

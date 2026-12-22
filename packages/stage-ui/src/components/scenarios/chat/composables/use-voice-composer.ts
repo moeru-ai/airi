@@ -1,7 +1,7 @@
 import type { ChatToolReference } from '../../../../types/chat'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -124,7 +124,7 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
       stoppedAt.value = undefined
     }
   })
-  const now = useNow({ interval: 250 })
+  const now = useNow({ scheduler: cb => useIntervalFn(cb, 250) })
   /** The recording time as `m:ss`. It runs while capture runs and stops while the recording finishes. */
   const elapsed = computed(() => {
     if (!startedAt.value)

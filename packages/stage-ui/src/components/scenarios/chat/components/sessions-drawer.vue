@@ -4,7 +4,7 @@ import type { ChatSessionMeta, ChatSessionSummary } from '../../../../types/chat
 import type { SessionRow } from './session-row-model'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { compareDesc, max, startOfDay } from 'date-fns'
 import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -48,7 +48,7 @@ const showDialog = defineModel({ type: Boolean, default: false, required: false 
 
 const { isDesktop } = useBreakpoints()
 const { t, locale } = useI18n()
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 
 const chatSession = useChatSessionStore()
 const chat = useChatStore()

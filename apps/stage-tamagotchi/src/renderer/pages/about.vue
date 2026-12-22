@@ -10,7 +10,7 @@ import { AboutContent, BugReportDialog, createBugReportPageContext, MarkdownRend
 import { useAnalytics, useBuildInfo } from '@proj-airi/stage-ui/composables'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference/format-bytes'
 import { Alert, Button, ContainerError, DoubleCheckButton, FieldCheckbox, FieldSelect, GhostButton, Progress, ScrollableArea, Tooltip } from '@proj-airi/ui'
-import { useClipboard, useNow } from '@vueuse/core'
+import { useClipboard, useIntervalFn, useNow } from '@vueuse/core'
 import { intervalToDuration, intlFormat, intlFormatDistance } from 'date-fns'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -179,7 +179,7 @@ const channelBadgeClass: Record<ReturnType<typeof channelOfVersion>, string[]> =
 // The description names the versions of an update. A manual install names its version in its own message.
 const hasVersionChange = computed(() => ['available', 'downloading', 'downloaded'].includes(updateState.value.status))
 
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 const builtOnDate = computed(() => {
   const date = new Date(buildInfo.builtOn)
   return Number.isNaN(date.getTime()) ? undefined : date

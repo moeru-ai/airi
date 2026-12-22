@@ -81,7 +81,7 @@ const {
   hasMore: notificationsHasMore,
   signedIn: notificationsSignedIn,
 } = storeToRefs(inbox)
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 const notificationsLabel = computed(() => notificationsUnread.value > 0
   ? t('stage.notifications.open-unread', { count: notificationsUnread.value })
   : t('stage.notifications.open'))
