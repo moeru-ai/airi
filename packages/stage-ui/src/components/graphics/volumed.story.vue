@@ -6,7 +6,7 @@ import Volumed from './volumed.vue'
   <Story
     title="Volumed"
     group="graphics"
-    :layout="{ type: 'grid' }"
+    :layout="{ type: 'grid', width: 320, height: 160 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -16,7 +16,7 @@ import Volumed from './volumed.vue'
       id="basic"
       title="Basic 3D"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <Volumed :perspective="800">
           <div class="h-20 w-20 bg-primary-500/20" />
         </Volumed>
@@ -27,7 +27,7 @@ import Volumed from './volumed.vue'
       id="rotated"
       title="Rotated"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <Volumed
           :perspective="800"
           transform="rotateX(45deg) rotateY(45deg)"
@@ -41,7 +41,7 @@ import Volumed from './volumed.vue'
       id="nested"
       title="Nested 3D"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <Volumed :perspective="800">
           <Volumed transform="rotateX(45deg)">
             <div class="h-20 w-20 bg-primary-500/20" />

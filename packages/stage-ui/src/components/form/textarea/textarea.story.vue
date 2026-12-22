@@ -9,7 +9,6 @@ const input = ref('')
   <Story
     title="Textarea"
     group="form"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
