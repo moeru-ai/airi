@@ -479,6 +479,70 @@ describe('engine temporal semantics', () => {
     expect(firedLogPayloads[0]?.count).toBe(2)
   })
 
+  // https://github.com/moeru-ai/airi/pull/3903#discussion_r5008822639
+  // ROOT CAUSE:
+  // A sliding window stays at count === threshold when events expire as new ones arrive.
+  // Checking count === threshold still logs every plateau event.
+  // Fix: compare the prior active count (0 after full window expiry) to the new count.
+  it('logs sliding threshold edges once during steady-state plateaus and after dropping below threshold', () => {
+    const { eventBus, logger, signals } = createRuleEngineForTest(buildArmSwingRuleYaml('sliding'))
+
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 100 })
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 200 })
+    // Event at 100 expires while 200 stays active, holding count at threshold 2.
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 1100 })
+    // Event at 200 expires while 1100 stays active, holding count at threshold 2.
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 1200 })
+    // Idle gap expires both events, so count drops to 1 and crosses threshold again on the next hit.
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 2300 })
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 2400 })
+
+    expect(signals).toHaveLength(4)
+
+    const firedLogPayloads = logger.withFields.mock.calls
+      .map(([fields]) => fields as { decision?: string, count?: number, eventTs?: number } | undefined)
+      .filter((fields): fields is { decision: string, count?: number, eventTs?: number } => fields?.decision === 'fired')
+
+    expect(firedLogPayloads).toHaveLength(2)
+    expect(firedLogPayloads.map(payload => payload.eventTs)).toEqual([200, 2400])
+  })
+
+  it('logs threshold-1 sliding rules again only after the active window expires', () => {
+    const thresholdOneRule = `
+name: test-damage-sliding
+version: 1
+trigger:
+  modality: sighted
+  kind: arm_swing
+  where:
+    entityType: player
+detector:
+  threshold: 1
+  window: 500ms
+  mode: sliding
+signal:
+  type: entity_attention
+  description: "Player {{ displayName }} attention"
+`
+    const { eventBus, logger, signals } = createRuleEngineForTest(thresholdOneRule)
+
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 100 })
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 200 })
+    // Event at 100 expires while 200 remains active, keeping count at 2.
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 600 })
+    // Idle gap clears all slots before this event starts a new burst.
+    emitArmSwingEvent(eventBus, { entityId: 'alice', timestamp: 1200 })
+
+    expect(signals).toHaveLength(4)
+
+    const firedLogPayloads = logger.withFields.mock.calls
+      .map(([fields]) => fields as { decision?: string, eventTs?: number } | undefined)
+      .filter((fields): fields is { decision: string, eventTs?: number } => fields?.decision === 'fired')
+
+    expect(firedLogPayloads).toHaveLength(2)
+    expect(firedLogPayloads.map(payload => payload.eventTs)).toEqual([100, 1200])
+  })
+
   it('should default detector mode to sliding when mode is omitted', () => {
     const { engine, eventBus, signals } = createRuleEngineForTest(buildArmSwingRuleYamlWithoutMode())
 
