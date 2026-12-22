@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { createPinia, setActivePinia } from 'pinia'
@@ -44,24 +44,29 @@ describe('useTamagotchiMcpToolsStore', async () => {
   it('loads MCP tools, proxies execution, and clears them from the shared llm-tools store', async () => {
     const llmToolsStore = useLlmToolsStore()
     const store = useTamagotchiMcpToolsStore()
-    const toolOptions = {} as Parameters<Tool['execute']>[1]
+    const toolOptions = {} as Parameters<ExecutableTool['execute']>[1]
 
     await store.refresh()
 
     const mcpDefinitions = llmToolsStore.tools.filter(tool => tool.id.startsWith('mcp:'))
-    const listTools = llmToolsStore.activeTools.find(tool => tool.function.name === 'builtIn_mcpListTools')
-    const callTool = llmToolsStore.activeTools.find(tool => tool.function.name === 'builtIn_mcpCallTool')
+    const listTools = llmToolsStore.getToolsByNames('builtIn_mcpListTools')[0]
+    const callTool = llmToolsStore.getToolsByNames('builtIn_mcpCallTool')[0]
 
     expect(mcpDefinitions).toEqual([
       expect.objectContaining({
         id: 'mcp:builtIn_mcpListTools',
-        function: expect.objectContaining({ name: 'builtIn_mcpListTools' }),
+        name: 'builtIn_mcpListTools',
+        defaultActive: false,
+        requiresExplicitSelection: true,
       }),
       expect.objectContaining({
         id: 'mcp:builtIn_mcpCallTool',
-        function: expect.objectContaining({ name: 'builtIn_mcpCallTool' }),
+        name: 'builtIn_mcpCallTool',
+        defaultActive: false,
+        requiresExplicitSelection: true,
       }),
     ])
+    expect(llmToolsStore.activeTools).toEqual([])
     expect(JSON.stringify(llmToolsStore.$state)).not.toContain('execute')
 
     const listResult = await listTools?.execute({}, toolOptions)
@@ -75,7 +80,7 @@ describe('useTamagotchiMcpToolsStore', async () => {
       name: 'filesystem::search',
       arguments: { query: 'hello', limit: 10 },
     })
-    expect(listResult).toEqual([{
+    expect(listResult).toEqual(JSON.stringify([{
       serverName: 'filesystem',
       name: 'filesystem::search',
       toolName: 'search',
@@ -84,11 +89,11 @@ describe('useTamagotchiMcpToolsStore', async () => {
         type: 'object',
         properties: {},
       },
-    }])
-    expect(callResult).toEqual({
+    }]))
+    expect(callResult).toEqual(JSON.stringify({
       content: [{ type: 'text', text: 'ok' }],
       isError: false,
-    })
+    }))
 
     store.dispose()
 

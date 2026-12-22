@@ -66,10 +66,10 @@ function confirm() {
       >
         <div :class="['mb-4', 'flex items-center justify-between gap-2']">
           <DialogTitle class="text-lg text-neutral-900 font-semibold dark:text-neutral-100">
-            Tachie Model Audit Report
+            {{ t('settings.tachie.audit-report.title') }}
           </DialogTitle>
           <Button size="sm" @click="close">
-            Close
+            {{ t('settings.tachie.audit-report.close') }}
           </Button>
         </div>
 
@@ -80,17 +80,17 @@ function confirm() {
 
           <div :class="['grid grid-cols-2 gap-2', 'rounded bg-neutral-100/50 p-2 text-sm dark:bg-neutral-800/50']">
             <div>
-              Emotions: <span class="font-mono">{{ report.detected.length }}</span>
+              {{ t('settings.tachie.audit-report.emotions') }} <span class="font-mono">{{ report.detected.length }}</span>
             </div>
             <div>
-              Canvas:
+              {{ t('settings.tachie.audit-report.canvas') }}
               <span class="font-mono">
-                {{ report.canvas ? `${report.canvas.width}×${report.canvas.height}` : 'Unavailable' }}
+                {{ report.canvas ? `${report.canvas.width}×${report.canvas.height}` : t('settings.tachie.audit-report.unknown') }}
               </span>
             </div>
             <div class="col-span-2">
-              Detected:
-              <span class="font-mono">{{ report.detected.map(entry => entry.emotion).join(', ') || 'None' }}</span>
+              {{ t('settings.tachie.audit-report.detected') }}
+              <span class="font-mono">{{ report.detected.map(entry => entry.emotion).join(', ') || t('settings.tachie.audit-report.none') }}</span>
             </div>
           </div>
 
@@ -111,15 +111,15 @@ function confirm() {
           </Alert>
 
           <div v-if="report.ignoredEntries.length > 0" class="text-xs text-neutral-500 dark:text-neutral-400">
-            Ignored: {{ report.ignoredEntries.join(', ') }}
+            {{ t('settings.tachie.audit-report.ignored', { names: report.ignoredEntries.join(', ') }) }}
           </div>
 
           <div :class="['mt-2', 'flex justify-end gap-2']">
             <Button @click="close">
-              Cancel
+              {{ t('settings.tachie.audit-report.cancel') }}
             </Button>
             <Button v-if="report.status !== 'INVALID'" @click="confirm">
-              {{ report.status === 'WARNING' ? 'Import Anyway' : 'Confirm Import' }}
+              {{ report.status === 'WARNING' ? t('settings.tachie.audit-report.confirm-anyway') : t('settings.tachie.audit-report.confirm') }}
             </Button>
           </div>
         </div>
@@ -141,10 +141,10 @@ function confirm() {
         <DrawerHandle />
         <div :class="['mb-4', 'flex items-center justify-between gap-2']">
           <div class="text-lg text-neutral-900 font-semibold dark:text-neutral-100">
-            Tachie Model Audit Report
+            {{ t('settings.tachie.audit-report.title') }}
           </div>
           <Button size="sm" @click="close">
-            Close
+            {{ t('settings.tachie.audit-report.close') }}
           </Button>
         </div>
 
@@ -168,10 +168,10 @@ function confirm() {
           </Alert>
           <div :class="['mt-auto', 'flex flex-col gap-2 pt-4']">
             <Button v-if="report.status !== 'INVALID'" @click="confirm">
-              {{ report.status === 'WARNING' ? 'Import Anyway' : 'Confirm Import' }}
+              {{ report.status === 'WARNING' ? t('settings.tachie.audit-report.confirm-anyway') : t('settings.tachie.audit-report.confirm') }}
             </Button>
             <Button @click="close">
-              Cancel
+              {{ t('settings.tachie.audit-report.cancel') }}
             </Button>
           </div>
         </div>

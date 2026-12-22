@@ -39,7 +39,7 @@ pnpm -F @proj-airi/provider-inference build
 
 ## Generation protocols
 
-OpenAI and OpenAI Compatible configurations accept `api: 'chat-completions' | 'responses'`. OpenAI defaults to `responses`. OpenAI Compatible defaults to `chat-completions`. Saved protocol choices take precedence. The provider settings page renders this field as an API protocol selector.
+OpenAI and OpenAI Compatible configurations accept `api: 'chat-completions' | 'responses'`. OpenAI defaults to `responses`. OpenAI Compatible defaults to `chat-completions`. Anthropic accepts `api: 'messages' | 'chat-completions'` and defaults to `messages`. Saved protocol choices take precedence. The provider settings page renders this field as an API protocol selector.
 
 `ProviderDefinition` owns configuration and instance creation. `getGenerationProvider(instance)` adapts SDK Chat instances at that boundary.
 `GenerationProvider.generation(model, options)` selects a protocol and returns its request configuration.
@@ -76,6 +76,47 @@ Upgrade the pinned model-bank dependency to refresh metadata.
 Currency and fixed, tiered, or lookup pricing remain intact. Catalog prices are advisory data, not Flux billing quotes.
 Reported search abilities do not select a native tool implementation.
 
-OpenAI reasoning controls use the exact model entry and effort levels from the pinned catalog.
-Unsupported effort values are omitted. In particular, models without a `none` effort keep their server default when reasoning is disabled.
 Generation validation uses the configured model before consulting the endpoint model list.
+
+## Thinking controls
+
+`capabilities.chat.reasoning.of(model, config)` returns the thinking choices of a model: effort levels, `disabled`, or `enabled`, with the default of the model.
+The provider reads the saved config. A protocol without thinking controls lists no choices, and a thinking mode of the provider names the default.
+`catalogReasoning` reads them from the pinned `@xsai-ext/providers-data` catalog. Its options add levels for budget models and choices for unlisted models.
+`resolveReasoning` maps a requested choice to one that the model accepts. `disabled` becomes the lowest level on a model that always thinks.
+A provider without `reasoning` sends requests without a thinking field.
+
+Claude gets levels on the Messages API, for a model with a default effort or with effort levels and no token budget in the catalog.
+A chosen level sends `output_config.effort` and adaptive thinking with `display: 'summarized'`. `disabled` sends `thinking: { type: 'disabled' }`.
+`fitRequest` applies the catalog entry of the model: the output limit, tools without `strict`, and the tool choices and sampling settings that the model accepts.
+A request leaves out the thinking of earlier turns, because the system prompt of AIRI changes between turns.
+A thinking block that fails the [prefix check](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks) inside a turn gets one retry with `drop_block`.
+
+## OpenRouter speech
+
+The speech provider discovers dedicated speech and supported chat-audio models with one request to `models?output_modalities=speech,audio`.
+Dedicated speech models use `/audio/speech`. The discovered output modalities and endpoint declarations determine their route.
+The chat adapter supports `openai/gpt-audio` and `openai/gpt-audio-mini` when discovery confirms audio output and a chat endpoint.
+Other audio models, including Lyria music models, need a separate encoding and speech contract before this adapter can support them.
+
+Voice discovery uses the selected model's `supported_voices`.
+As supported policy, the two OpenAI chat-audio models retain their 13 voices when this field is absent or null.
+An explicit empty list remains empty. Dedicated speech models never inherit the OpenAI list.
+For Fish models without listed voices, select the model in Settings → Modules → Speech.
+Enter its voice ID in Voice Name.
+The existing manual control appears when the voice catalog is empty. An empty catalog does not select a provider default.
+The Speech module restores a saved custom voice after discovery confirms an empty catalog for the saved OpenRouter model.
+
+MP3 responses retain their original bytes.
+The documented HeyGen models use mono signed PCM16 LE at 44.1 kHz, and the documented Gemini models use 24 kHz.
+The adapter wraps these raw samples in WAV and preserves responses that already contain a WAV file.
+Unknown raw PCM encodings fail instead of receiving an assumed sample rate.
+The format table follows the [OpenRouter TTS contract](https://openrouter.ai/docs/guides/overview/multimodal/tts),
+[HeyGen encoding contract](https://developers.heygen.com/docs/voices/heygen-voice-speech#output-format),
+and [Gemini encoding contract](https://ai.google.dev/gemini-api/docs/speech-generation#audio-output-formats).
+
+Each provider instance owns its catalog for one API root and key. Model-list requests refresh it.
+Speech segments reuse known models and refresh a missing model, including models found by a temporary dropdown discovery instance.
+A successful, validated response replaces the entire catalog, including when it contains no models.
+Failed or canceled discovery leaves the last successful catalog unchanged and reports the error to the caller.
+The chat adapter accepts the xsAI WAV option and requires the stream's `[DONE]` marker before returning audio.

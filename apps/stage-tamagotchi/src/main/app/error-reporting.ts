@@ -1,7 +1,7 @@
 import type { globalAppConfigSchema } from '../configs/global'
 import type { Config } from '../libs/electron/persistence'
 
-import { SENTRY_PROJECTS, sharedSentryOptions } from '@proj-airi/stage-shared/analytics/sentry'
+import { createSentryBeforeSend, SENTRY_PROJECTS, sharedSentryOptions } from '@proj-airi/stage-shared/analytics/sentry'
 import { init } from '@sentry/electron/main'
 
 /**
@@ -32,8 +32,9 @@ export class ErrorReporting {
     init({
       ...sharedSentryOptions,
       dsn: SENTRY_PROJECTS.desktop.dsn,
+      sampleRate: SENTRY_PROJECTS.desktop.sampleRate,
       environment: import.meta.env.MODE,
-      beforeSend: event => this.enabled ? event : null,
+      beforeSend: createSentryBeforeSend(() => this.enabled),
     })
   }
 }

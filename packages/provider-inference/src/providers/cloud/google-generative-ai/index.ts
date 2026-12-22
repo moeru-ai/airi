@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createGoogleGenerativeAI } from '@xsai-ext/providers/create'
+import googleData from '@xsai-ext/providers-data/google'
+
 import { z } from 'zod'
 
+import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const googleGenerativeConfigSchema = z.object({
@@ -18,6 +21,16 @@ const googleGenerativeConfigSchema = z.object({
 
 type GoogleGenerativeConfig = z.input<typeof googleGenerativeConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(googleData, {
+    // The compatible endpoint turns a level into a thinking budget for Gemini 2.5.
+    // https://ai.google.dev/gemini-api/docs/openai#thinking
+    budgetLevels: ['minimal', 'low', 'medium', 'high'],
+    // Each Gemini model since 2.5 takes these levels, also a preview that the snapshot no longer lists.
+    unlisted: { choices: ['low', 'medium', 'high'] },
+  }),
+}
+
 export const providerGoogleGenerativeAI = defineProvider<GoogleGenerativeConfig, 'google-generative-ai'>({
   id: 'google-generative-ai',
   order: 8,
@@ -26,7 +39,7 @@ export const providerGoogleGenerativeAI = defineProvider<GoogleGenerativeConfig,
   description: 'ai.google.dev',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.google-generative-ai.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:gemini',
   iconColor: 'i-lobe-icons:gemini-color',
 
@@ -44,17 +57,11 @@ export const providerGoogleGenerativeAI = defineProvider<GoogleGenerativeConfig,
     }),
   }),
   createProvider(config) {
-    const provider = createGoogleGenerativeAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }
+    return createCatalogProvider(googleData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

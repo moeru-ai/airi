@@ -1,4 +1,4 @@
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '../../../types'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -25,16 +25,11 @@ describe('providerGoogleGeminiAudioSpeech', () => {
     const provider = await providerGoogleGeminiAudioSpeech.createProvider({
       apiKey: 'test-key',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    }) as SpeechProviderWithExtraOptions<string, { model?: string }>
-    const options = provider.speech('gemini-3.8-flash-tts')
-    const response = await options.fetch!(new URL('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent'), {
-      method: 'POST',
-      body: JSON.stringify({
-        input: 'Hello there',
-        model: options.model,
-        temperature: 0.4,
-        voice: 'Kore',
-      }),
+    }) as SpeechProvider
+    const speechModel = provider.speech('gemini-3.8-flash-tts', { temperature: 0.4 })
+    const response = await speechModel({
+      input: 'Hello there',
+      voice: 'Kore',
     })
 
     expect(fetchMock).toHaveBeenCalledOnce()
@@ -75,14 +70,11 @@ describe('providerGoogleGeminiAudioSpeech', () => {
     const provider = await providerGoogleGeminiAudioSpeech.createProvider({
       apiKey: 'test-key',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    }) as SpeechProviderWithExtraOptions<string, { model?: string }>
-    const options = provider.speech('gemini-3.8-flash-tts')
-    const response = await options.fetch!(new URL('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent'), {
-      method: 'POST',
-      body: JSON.stringify({
-        input: 'Test RIFF WAV',
-        model: options.model,
-      }),
+    }) as SpeechProvider
+    const speechModel = provider.speech('gemini-3.8-flash-tts')
+    const response = await speechModel({
+      input: 'Test RIFF WAV',
+      voice: '',
     })
 
     expect(response.headers.get('Content-Type')).toBe('audio/wav')

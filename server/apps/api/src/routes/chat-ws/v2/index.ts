@@ -61,10 +61,10 @@ export function createChatWsV2Handlers(
   // Eventa contexts in this process.
   const unauthenticatedPeers = createChatWsUnauthenticatedPeerLimit(MAX_UNAUTHENTICATED_CHAT_WS_CONNECTIONS)
 
-  return function setupPeer() {
+  return function setupPeer(preAuthenticatedUserId?: string) {
     let socket: WSContext | undefined
     let ownsUnauthenticatedSlot = false
-    let authenticated = false
+    let authenticated = Boolean(preAuthenticatedUserId)
 
     function releaseUnauthenticatedSlot(): void {
       if (!ownsUnauthenticatedSlot)
@@ -76,6 +76,15 @@ export function createChatWsV2Handlers(
 
     const { hooks } = createPeerHooks({
       onContext: (ctx) => {
+        if (preAuthenticatedUserId) {
+          registerChatWsPeer({ ctx, userId: preAuthenticatedUserId, chatService, runtime: chatRuntime, metrics })
+          const unregisterAuthenticate = defineInvokeHandler(ctx, authenticate, async () => ({ userId: preAuthenticatedUserId }))
+          ctx.on(wsDisconnectedEvent, () => {
+            unregisterAuthenticate()
+          })
+          return
+        }
+
         const authentication = createChatWsV2Authentication({
           socket,
           resolveUserId,
@@ -103,6 +112,13 @@ export function createChatWsV2Handlers(
     const v2Hooks: WSEvents = {
       ...hooks,
       onOpen(event, ws) {
+        socket = ws
+        if (preAuthenticatedUserId) {
+          restoreAuthenticatedPayloadLimit?.(ws.raw)
+          originalOnOpen?.(event, ws)
+          return
+        }
+
         if (!unauthenticatedPeers.tryAcquire()) {
           // Do not wait for a hostile peer to answer a close frame. The slot is
           // full, so terminating releases this connection immediately.
@@ -114,7 +130,6 @@ export function createChatWsV2Handlers(
         }
 
         ownsUnauthenticatedSlot = true
-        socket = ws
         originalOnOpen?.(event, ws)
       },
       onClose(event, ws) {

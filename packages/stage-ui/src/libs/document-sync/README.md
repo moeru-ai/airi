@@ -8,6 +8,7 @@ Synchronizes small documents of one user between devices. It resolves conflicts 
 - A field that one device changed takes that change.
 - A field that two devices changed takes the server value. The local document becomes a conflict copy, so no change is lost.
 - An edit has priority over a deletion from another device.
+- Only a deletion record of this device sends a deletion. A document that is missing on this device, with no deletion record, comes back from the server.
 - The module works offline. It sends the local changes on the next run.
 - The server keeps past revisions of each field. A feature that passes `history` to `createFieldSyncStore` can list them and read the content at a past revision.
 
@@ -25,19 +26,21 @@ Synchronizes small documents of one user between devices. It resolves conflicts 
 
 ## How to add a feature
 
-Each feature owns its tables and its routes. The server and the client share only the algorithm.
+Each feature owns its tables and its rules. The server and the client share the algorithm, the routes, and the change feed.
 
 Server, in `server/apps/api`:
 
-1. Declare two tables in the schema file of the feature, and generate the migration. Copy `server/apps/api/src/schemas/character-cards.ts` as the template. The tables need the columns of `FieldSyncTables` in `services/domain/field-sync/tables.ts`. The compiler rejects a table that misses one. The field table only appends rows, and its primary key includes `revision`. Its `value` column accepts `null`, which means that the revision removed the field.
-2. Create the service with `createFieldSyncStore(db, { documents, fields }, { validate, limits, history })`. Put every rule about the content in `validate`. Pass `history` to keep past revisions. Without it, the store keeps only the current value of each field.
-3. Write the routes of the feature. Call `list`, `push`, and `remove`, and parse the requests with `parseDocumentId`, `parsePushRequest`, and `parseDeleteRevision`. Call `history` and `snapshot` for routes that read past revisions, and parse their requests with `parseHistoryQuery` and `parseRevisionParam`.
+1. Add the category and its change set key to `documentChangeSetKeys` in `server/packages/server-sdk-shared/src/sync.ts`.
+2. Declare the tables with `defineFieldSyncTables('<name>')` in a schema file, and generate the migration. `schemas/account-documents.ts` is the example.
+3. Create the store with `createFieldSyncStore(db, { documents, fields }, { validate, limits, history, sync: { category } })`. Put every rule about the content in `validate`. Pass `history` to keep past revisions.
+4. Add the store to `createDocumentStores`, and its path to `documentRoutes`, in `services/domain/document-stores.ts`. The routes, the feed, the pushes, and the account deletion follow from there.
 
 Client, in `packages/stage-ui`:
 
 1. Write a function that splits a document into fields, and a function that joins the fields. Keep values that must change together in one field.
 2. Call `synchronize` with a client for the route, the stored sync state, and the functions that read and write the local documents.
-3. Call `history` and `snapshot` on the client of `createDocumentSyncClient` to read past revisions. Both return `null` when the document, or that revision of it, is gone.
+3. Keep a deletion record for each document that the user deletes, and return the ids from `readDeleted`. Do not infer a deletion from a missing document.
+4. Call `history` and `snapshot` on the client of `createDocumentSyncClient` to read past revisions. Both return `null` when the document, or that revision of it, is gone.
 
 `server/apps/api/src/services/domain/character-cards.ts`, `stores/modules/airi-card.ts`, and `libs/character-card-sync/card-fields.ts` are the reference use.
 
@@ -50,6 +53,7 @@ await synchronize({
   saveState: state => documentSyncRepo.saveState('character-cards', userId, state),
   isCurrent: () => currentUserId() === userId,
   readLocal: () => splitAll(localDocuments),
+  readDeleted: () => deletedDocumentIds(),
   applyLocal: async changes => ({ rejected: writeLocalDocuments(changes) }),
 })
 ```
@@ -65,7 +69,9 @@ For a required value, store it in a field, or in another table that has the key 
 - A field value must not be `null`. Omit the field.
 - Run one synchronization at a time for each feature and account. `libs/sync-runner` does this, and decides when a run starts.
 - `synchronize` returns the documents that the server refused with 400 or 413. Show the user that these documents stay on the device. The run does not stop for them.
-- `applyLocal` returns the ids of the documents that it could not apply, for example because the content is invalid. The run then keeps their sync state. Without it, the next run reads the missing document as a deletion and deletes the server copy.
-- A document that every device creates with the same id, such as the built-in character card, sends only its edits. `readLocal` leaves out the parts that equal the built-in content, and `applyLocal` adds them back. The built-in content can depend on the language of the device, so it must not leave the device.
+- `applyLocal` returns the ids of the documents that it could not apply, for example because the content is invalid. The run then keeps their sync state, so the next run compares them again.
+- A reset of the device data must remove the deletion records too. The reset keeps the copies in the account.
+- Do not create a document with the same id on every device. Two devices then send different content for one document, and the second device gets a conflict copy. Create the document on one device, or give each copy its own id.
+- The legacy built-in character card `default` is the one exception. Clients from before the starter template create it on every device and send only its edits. `readLocal` leaves out the parts that equal the built-in content, and `applyLocal` adds them back. See `docs/ai/adr/2026-11-24-starter-character-template.md`.
 
 The design record is `server/docs/ai/adr/2026-10-06-document-sync.md`.

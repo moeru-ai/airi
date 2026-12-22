@@ -1,12 +1,11 @@
-import type { GenerateTextOptions } from '@xsai/generate-text'
-import type { Message as LLMMessage } from '@xsai/shared-chat'
+import type { Message as LLMMessage } from '@xsai/text'
 
 import type { SatoriEvent } from '../../adapter/satori/types'
 import type { Action, StoredUnreadEvent } from '../types'
 
 import { useLogg } from '@guiiai/logg'
-import { generateText } from '@xsai/generate-text'
-import { message } from '@xsai/utils-chat'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 import { parse } from 'best-effort-json-parser'
 
 import * as v from 'valibot'
@@ -28,15 +27,18 @@ export async function imagineAnAction(
 
   let responseText = ''
 
-  const requestMessages = message.messages(
-    message.system(
-      [
+  const requestMessages: LLMMessage[] = [
+    {
+      role: 'system',
+      content: [
         await systemPrompt(),
         await personality(),
       ].join('\n\n'),
-    ),
+    },
     ...messages,
-    message.user(
+    {
+      role: 'user',
+      content:
       [
         globalStates?.incomingEvents?.length > 0
           ? `Incoming events:\n${globalStates.incomingEvents.filter(Boolean).map(event =>
@@ -52,39 +54,35 @@ export async function imagineAnAction(
         'Based on the context, what do you want to do? Choose a right action from the listing of the tools you want to take next.',
         'Respond with the action and parameters you choose in JSON only, without any explanation and markups.',
       ].filter(Boolean).join('\n\n'),
-    ),
-  )
+    },
+  ]
 
   try {
-    const req = {
+    const res = await generateText(chat({
       apiKey: config.llm.apiKey,
       baseURL: config.llm.baseUrl,
       model: config.llm.model,
-      messages: requestMessages,
-      abortSignal: currentAbortController?.signal,
-    } satisfies GenerateTextOptions
+      ...(config.llm.ollamaDisableThink ? { extraBody: { think: false } } : {}),
+    }), {
+      input: requestMessages,
+      signal: currentAbortController?.signal,
+    })
+    const text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
 
-    if (config.llm.ollamaDisableThink) {
-      (req as Record<string, unknown>).think = false
-    }
-
-    const res = await generateText(req)
-    res.text = res.text.replace(/<think>[\s\S]*?<\/think>/, '').trim()
-
-    if (!res.text) {
+    if (!text) {
       throw new Error('No response text')
     }
 
     logger.withFields({
-      response: res.text,
+      response: text,
       unreadEvents: Object.fromEntries(Object.entries(globalStates.unreadEvents).map(([key, value]) => [key, value.length])),
       now: new Date().toLocaleString(),
-      totalTokens: res.usage.totalTokens,
-      promptTokens: res.usage.inputTokens,
-      completion_tokens: res.usage.outputTokens,
+      totalTokens: res.totalUsage?.totalTokens,
+      promptTokens: res.totalUsage?.inputTokens,
+      completion_tokens: res.totalUsage?.outputTokens,
     }).log('Generated action')
 
-    responseText = res.text
+    responseText = text
       .replace(/^```(?:json)?\s*/m, '')
       .replace(/\s*```\s*$/m, '')
       .trim()

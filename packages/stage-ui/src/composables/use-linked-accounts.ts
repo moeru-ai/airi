@@ -61,7 +61,7 @@ export interface LinkedAccountsClient {
     }> | null
     error: LinkedAccountsClientError | null
   }>
-  unlinkAccount: (args: { providerId: string, accountId?: string }) => Promise<{
+  unlinkAccount: (args: { accountId: string }) => Promise<{
     data: unknown
     error: LinkedAccountsClientError | null
   }>
@@ -266,13 +266,20 @@ export function useLinkedAccounts(args: UseLinkedAccountsArgs) {
       return
     }
 
+    const linkedAccount = accountsByProvider.value.get(providerId)
+    if (!linkedAccount) {
+      error.value = args.messages.unlinkFailed
+      message.value = null
+      return
+    }
+
     inFlight.value = providerId
     error.value = null
     message.value = null
     needsLogin.value = false
 
     try {
-      const { error: apiError } = await args.client.unlinkAccount({ providerId })
+      const { error: apiError } = await args.client.unlinkAccount({ accountId: linkedAccount.id })
       if (apiError) {
         needsLogin.value = REAUTHENTICATE_ERROR_CODES.has(apiError.code ?? '')
         throw new Error(apiError.message ?? 'unlinkAccount failed')

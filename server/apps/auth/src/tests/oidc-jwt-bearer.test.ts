@@ -141,7 +141,7 @@ async function signOutWithJwt(sessions: AuthSession['session'][]) {
     session: sessions,
     account: [],
     verification: [],
-    jwks: [{ id: 'key-1', publicKey: JSON.stringify({ kty: 'RSA' }), privateKey: 'unused', createdAt: user.createdAt }],
+    jwks: [{ id: 'key-1', publicKey: JSON.stringify({ kty: 'RSA' }), privateKey: 'unused', alg: null, crv: null, createdAt: user.createdAt }],
   }
   const auth = betterAuth({
     baseURL: 'https://api.airi.test',

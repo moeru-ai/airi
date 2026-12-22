@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createXiaomi } from '@xsai-ext/providers/create'
+import xiaomiData from '@xsai-ext/providers-data/xiaomi'
+
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const mimoConfigSchema = z.object({
@@ -18,6 +21,11 @@ const mimoConfigSchema = z.object({
 
 type MimoConfig = z.input<typeof mimoConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(xiaomiData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
+}
+
 export const providerMimo = defineProvider<MimoConfig, 'mimo'>({
   id: 'mimo',
   order: 4,
@@ -26,7 +34,7 @@ export const providerMimo = defineProvider<MimoConfig, 'mimo'>({
   description: 'api.xiaomimimo.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.mimo.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-simple-icons:xiaomi',
 
   createProviderConfig: ({ t }) => mimoConfigSchema.extend({
@@ -43,17 +51,11 @@ export const providerMimo = defineProvider<MimoConfig, 'mimo'>({
     }),
   }),
   createProvider(config) {
-    const provider = createXiaomi(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, thinking: { type: options.reasoning } }
-      },
-    }
+    return createCatalogProvider(xiaomiData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.xiaomimimo.com/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

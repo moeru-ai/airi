@@ -64,6 +64,21 @@ prompt:
 toaster:
   pwaUpdateReady:
     message: New version ready, reload now?
+    downloading:
+      title: Downloading update
+      description: Getting the latest version in the background.
+    ready:
+      title: Update ready
+      description: Reload to switch to the latest version.
+    updating:
+      title: Updating AIRI
+      description: Reloading with the latest version.
+    error:
+      title: Update failed
+      description: Cannot finish downloading the update.
     action:
-      notNow: Not now
-      ok: OK
+      notNow: Later
+      ok: Reload
+      reloading: Reloading...
+      retry: Retry
+      dismiss: Dismiss

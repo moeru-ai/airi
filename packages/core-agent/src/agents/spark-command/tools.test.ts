@@ -57,7 +57,7 @@ describe('agents/spark-command/tools', () => {
     // The reported provider rejects the untyped wrapper as an object without
     // properties. Put null inside the union so each variant has an explicit type.
     const tools = await createSparkCommandTool({ sendSparkCommand: () => undefined })
-    const schema = tools[0].function.parameters as JsonSchema
+    const schema = tools[0].inputSchema.schema as JsonSchema
     const contexts = getArraySchema(schema.properties?.contexts as JsonSchema)
     const contextItem = contexts?.items as JsonSchema
     const destinations = contextItem.properties?.destinations as JsonSchema
@@ -78,8 +78,8 @@ describe('agents/spark-command/tools', () => {
       sendSparkCommand: () => undefined,
     })
 
-    expect(tools[0].function.name).toBe('builtIn_emitSparkCommand')
-    expect(tools[0].function.parameters.additionalProperties).toBe(false)
+    expect(tools[0].name).toBe('builtIn_emitSparkCommand')
+    expect(tools[0].inputSchema.schema.additionalProperties).toBe(false)
   })
 
   it('avoids propertyNames in provider-facing schema', async () => {
@@ -87,7 +87,7 @@ describe('agents/spark-command/tools', () => {
       sendSparkCommand: () => undefined,
     })
 
-    const schema = tools[0].function.parameters as JsonSchema
+    const schema = tools[0].inputSchema.schema as JsonSchema
     const guidance = getObjectSchema(schema.properties?.guidance as JsonSchema)
     const guidancePersona = guidance?.properties?.persona as JsonSchema
     const contexts = getArraySchema(schema.properties?.contexts as JsonSchema)
@@ -103,7 +103,7 @@ describe('agents/spark-command/tools', () => {
       sendSparkCommand: () => undefined,
     })
 
-    const schema = tools[0].function.parameters as JsonSchema
+    const schema = tools[0].inputSchema.schema as JsonSchema
     const contexts = getArraySchema(schema.properties?.contexts as JsonSchema)
     const contextItem = contexts?.items as JsonSchema
     const metadata = getArraySchema(contextItem.properties?.metadata as JsonSchema)
@@ -132,7 +132,7 @@ describe('agents/spark-command/tools', () => {
       sendSparkCommand: () => undefined,
     })
 
-    const schema = tools[0].function.parameters as JsonSchema
+    const schema = tools[0].inputSchema.schema as JsonSchema
     expect(schema.required).toEqual([
       'destinations',
       'interrupt',
@@ -223,7 +223,7 @@ describe('agents/spark-command/tools', () => {
           { key: 'urgent', value: true },
         ],
       }],
-    }, { messages: [], toolCallId: 'tool-call-id' })
+    }, { callId: 'tool-call-id' })
 
     expect(sendSparkCommand).toHaveBeenCalledTimes(1)
     expect(sendSparkCommand).toHaveBeenCalledWith(expect.objectContaining({
@@ -288,7 +288,7 @@ describe('agents/spark-command/tools', () => {
       parentEventId: null,
       guidance: null,
       contexts: null,
-    }, { messages: [], toolCallId: 'tool-call-id' })
+    }, { callId: 'tool-call-id' })
 
     expect(sendSparkCommand).toHaveBeenCalledOnce()
     expect(result).toContain('spark:command sent')

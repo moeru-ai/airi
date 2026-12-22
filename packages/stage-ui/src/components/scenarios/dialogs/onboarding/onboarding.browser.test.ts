@@ -7,6 +7,7 @@ import type { OnboardingStepLaterHandler, OnboardingStepNextHandler } from './ty
 import en from '@proj-airi/i18n/locales/en'
 
 import { PiniaColada } from '@pinia/colada'
+import { getDeviceSettingValue, getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -80,14 +81,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input)
     if (url.includes('/chat/completions')) {
-      return Response.json({
-        id: 'chatcmpl-test',
-        object: 'chat.completion',
-        created: 0,
-        model: 'grok-4.6',
-        choices: [{ index: 0, message: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      })
+      // `@xsai/text-chat` always requests a stream, so the stub answers with SSE.
+      const chunk = { id: 'chatcmpl-test', object: 'chat.completion.chunk', created: 0, model: 'grok-4.6', choices: [{ index: 0, delta: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' }] }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     }
     return Response.json({ object: 'list', data: [{ id: 'grok-4.6' }, { id: 'grok-4.5' }] })
   }))
@@ -169,7 +165,7 @@ it('persists configured credentials through the leader and loads the model list'
   await expect.poll(() => leader.providerConfigStore.providers[providerId]?.status).toBe('configured')
   await expect.poll(() => leader.providerConfigStore.addedProviders[providerId]).toBe(true)
 
-  await expect.poll(() => JSON.parse(localStorage.getItem('settings/providers/configured') ?? '{}')).toMatchObject({
+  await expect.poll(() => getProfileSettingValue<Record<string, unknown>>('providers.configured') ?? {}).toMatchObject({
     [providerId]: { config: expectedConfig },
   })
 
@@ -228,18 +224,18 @@ const HostStep = defineComponent(
 
 /** Records every shared step as done, as a device that finished the first onboarding. */
 function seedFinishedSharedSteps() {
-  localStorage.setItem('onboarding/steps', JSON.stringify(Object.fromEntries(
+  seedProfileSetting('onboarding.steps', Object.fromEntries(
     sharedOnboardingSteps.map(step => [step.id, { version: step.version, outcome: 'done', at: 0 }]),
-  )))
+  ))
 }
 
 function readStepRecords() {
-  return JSON.parse(localStorage.getItem('onboarding/steps') ?? '{}')
+  return getProfileSettingValue<Record<string, { version: number, outcome: string, at: number }>>('onboarding.steps') ?? {}
 }
 
 it('shows only the host step whose version increased, and records it through the leader at the finish', async () => {
   seedFinishedSharedSteps()
-  localStorage.setItem('onboarding/steps', JSON.stringify({ ...readStepRecords(), 'host-notice': { version: 1, outcome: 'done', at: 0 } }))
+  seedProfileSetting('onboarding.steps', { ...readStepRecords(), 'host-notice': { version: 1, outcome: 'done', at: 0 } })
   // The desktop onboarding window is a follower. The leader must persist the records.
   const namespace = `onboarding-versions:${crypto.randomUUID()}`
   const leader = createSyncedContext(namespace, 'leader-only')
@@ -337,9 +333,9 @@ it('goes on to the permissions step after sign-in', async () => {
  * a notifications permission. Its `request` grants it, as a user who allows the system prompt.
  */
 async function renderPermissionsFlow(permission?: DevicePermission) {
-  localStorage.setItem('onboarding/steps', JSON.stringify(Object.fromEntries(
+  seedProfileSetting('onboarding.steps', Object.fromEntries(
     sharedOnboardingSteps.filter(step => step.scope === 'provider-setup').map(step => [step.id, { version: step.version, outcome: 'done', at: 0 }]),
-  )))
+  ))
   const context = createSyncedContext(`onboarding-permissions:${crypto.randomUUID()}`, 'leader-only')
   await expect.poll(() => context.runtime.isLeader()).toBe(true)
   let status: DevicePermissionStatus = 'not-determined'
@@ -444,9 +440,9 @@ it('tells the user where to allow a denied permission when the host cannot open 
  */
 async function renderDeviceSetupFlow(permissions: DevicePermission[]) {
   vi.mocked(isSherpawModelBundled).mockReturnValue(true)
-  localStorage.setItem('onboarding/steps', JSON.stringify(Object.fromEntries(
+  seedProfileSetting('onboarding.steps', Object.fromEntries(
     sharedOnboardingSteps.filter(step => step.scope === 'provider-setup').map(step => [step.id, { version: step.version, outcome: 'done', at: 0 }]),
-  )))
+  ))
   const context = createSyncedContext(`onboarding-device-setup:${crypto.randomUUID()}`, 'leader-only')
   await expect.poll(() => context.runtime.isLeader()).toBe(true)
   useDevicePermissionsStore(context.pinia).register(permissions)
@@ -516,6 +512,6 @@ it('shows the voiceprint page on a host without a microphone page, and Skip chan
 
   await vi.waitFor(() => expect(configured).toHaveBeenCalled())
   expect(readStepRecords().permissions).toMatchObject({ version: 1, outcome: 'done' })
-  expect(JSON.parse(localStorage.getItem('settings/voice/voiceprints') ?? '[]')).toEqual([])
-  expect(localStorage.getItem('settings/hearing/speaker-recognition-enabled')).not.toBe('true')
+  expect(getDeviceSettingValue('voiceprint.records') ?? []).toEqual([])
+  expect(getProfileSettingValue('hearing.speaker-recognition-enabled')).not.toBe(true)
 })

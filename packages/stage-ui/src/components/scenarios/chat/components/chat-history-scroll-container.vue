@@ -10,8 +10,11 @@ const props = withDefaults(defineProps<{
   variant: 'desktop' | 'mobile'
   /** When the desktop scrollbar shows: while scrolling, or also while the pointer is over the history. */
   scrollbar?: 'scroll' | 'hover'
+  /** Space in pixels between the desktop scrollbar and the edge it sits on. The content keeps the full width. */
+  scrollbarInset?: number
 }>(), {
   scrollbar: 'scroll',
+  scrollbarInset: 0,
 })
 
 const desktopAreaRef = useTemplateRef<InstanceType<typeof ScrollableArea>>('desktop-area')
@@ -19,9 +22,14 @@ const mobileViewportRef = useTemplateRef<HTMLElement>('mobile-viewport')
 const viewport = computed<HTMLElement | null>(() => props.variant === 'desktop'
   ? desktopAreaRef.value?.viewport ?? null
   : mobileViewportRef.value)
+/** The element that holds the viewport and its scrollbar. The mobile viewport is its own, with the native scrollbar. */
+const area = computed<HTMLElement | null>(() => props.variant === 'desktop'
+  ? (desktopAreaRef.value?.$el as HTMLElement | undefined) ?? null
+  : mobileViewportRef.value)
 
 defineExpose({
   viewport,
+  area,
 })
 </script>
 
@@ -31,6 +39,7 @@ defineExpose({
     ref="desktop-area"
     v-bind="$attrs"
     :type="props.scrollbar"
+    :style="props.scrollbarInset ? { '--chat-history-scrollbar-inset': `${props.scrollbarInset}px` } : undefined"
     :viewport-class="[
       'chat-history-list',
     ]"
@@ -69,6 +78,7 @@ defineExpose({
 }
 
 .chat-history-scroll-area :deep(.scrollable-area-scrollbar--vertical) {
+  margin-inline-end: var(--chat-history-scrollbar-inset, 0px);
   will-change: opacity;
 }
 

@@ -1,5 +1,3 @@
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-
 import type { AliyunRealtimeSpeechExtraOptions } from './provider'
 
 import { z } from 'zod'
@@ -54,7 +52,7 @@ export const providerAliyunNlsTranscription = defineProvider<AliyunNlsConfig, 'a
     })
 
     return {
-      transcription: (model: string, extraOptions?: AliyunRealtimeSpeechExtraOptions) => provider.speech(model, {
+      transcription: (model: string, extraOptions?: AliyunRealtimeSpeechExtraOptions) => provider.transcription(model, {
         ...extraOptions,
         sessionOptions: {
           format: 'pcm',
@@ -65,7 +63,7 @@ export const providerAliyunNlsTranscription = defineProvider<AliyunNlsConfig, 'a
           ...extraOptions?.sessionOptions,
         },
       }),
-    } as TranscriptionProviderWithExtraOptions<string, AliyunRealtimeSpeechExtraOptions>
+    }
   },
   validationRequiredWhen: config => Boolean(config.accessKeyId?.trim() && config.accessKeySecret?.trim() && config.appKey?.trim()),
   validators: {

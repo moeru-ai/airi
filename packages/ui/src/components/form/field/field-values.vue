@@ -6,6 +6,8 @@ const props = defineProps<{
   description?: string
   name?: string
   valuePlaceholder?: string
+  /** Text before each field, outside it, for a part that every value has. The value itself holds no prefix. */
+  valuePrefix?: string
   required?: boolean
   inputClass?: string
 }>()
@@ -51,6 +53,7 @@ function removeItem(index: number) {
           :key="index"
           :class="['flex w-full items-center gap-2']"
         >
+          <span v-if="props.valuePrefix" :class="['shrink-0', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">{{ props.valuePrefix }}</span>
           <Input
             v-model="items[index]"
             :placeholder="props.valuePlaceholder"

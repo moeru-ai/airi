@@ -1,6 +1,8 @@
+import type { SpeechModel } from '@xsai/audio'
+
 import type { VoiceInfo } from '../../../types'
 
-import { EventSourceParserStream } from '@xsai/shared-stream'
+import { EventSourceParserStream } from '@xsai/shared'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
@@ -237,101 +239,95 @@ export const providerMinimaxSpeech = defineProvider<MinimaxSpeechConfig, 'minima
     return {
       // The caller owns the model choice. Returning a fixed one made the page
       // selector ineffective, because the request ignored the chosen model.
-      speech: (model: string) => ({
-        baseURL: `${baseUrl}/v1/`,
-        model: model || DEFAULT_SPEECH_MODEL,
-        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-          if (!init?.body || typeof init.body !== 'string')
-            throw new Error('Invalid request body')
-
-          const body = JSON.parse(init.body) as { input?: string, voice?: string, model?: string }
-          const response = await fetch(`${baseUrl}/v1/t2a_v2`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`,
+      speech: (model: string): SpeechModel => async (options) => {
+        const resolvedModel = model || DEFAULT_SPEECH_MODEL
+        const response = await fetch(`${baseUrl}/v1/t2a_v2`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+          },
+          signal: options.signal,
+          body: JSON.stringify({
+            model: resolvedModel,
+            text: options.input ?? '',
+            stream: true,
+            voice_setting: {
+              voice_id: options.voice || 'English_Graceful_Lady',
+              speed: 1,
+              vol: 1,
+              pitch: 0,
             },
-            body: JSON.stringify({
-              model: body.model || DEFAULT_SPEECH_MODEL,
-              text: body.input ?? '',
-              stream: true,
-              voice_setting: {
-                voice_id: body.voice || 'English_Graceful_Lady',
-                speed: 1,
-                vol: 1,
-                pitch: 0,
-              },
-              audio_setting: {
-                sample_rate: 32000,
-                bitrate: 128000,
-                format: 'mp3',
-                channel: 1,
-              },
-            }),
-          })
+            audio_setting: {
+              sample_rate: 32000,
+              bitrate: 128000,
+              format: 'mp3',
+              channel: 1,
+            },
+          }),
+        })
 
-          if (!response.ok || !response.body) {
-            throw new Error(await readMinimaxRefusal(response, `MiniMax TTS request failed: ${response.status} ${response.statusText}`))
+        if (!response.ok || !response.body) {
+          throw new Error(await readMinimaxRefusal(response, `MiniMax TTS request failed: ${response.status} ${response.statusText}`))
+        }
+
+        // A JSON body on a 200 is the refusal shape, and it carries the reason.
+        // An event stream would state the same outcome per event instead.
+        if ((response.headers.get('content-type') ?? '').includes('application/json'))
+          throw new Error(await readMinimaxRefusal(response, 'MiniMax rejected the synthesis request.'))
+
+        // MiniMax streams SSE events that contain hex-encoded audio chunks.
+        const audioChunks: Uint8Array[] = []
+        const events = response.body
+          .pipeThrough(new TextDecoderStream())
+          .pipeThrough(new EventSourceParserStream())
+        for await (const { data } of events) {
+          if (!data || data === '[DONE]')
+            continue
+
+          let event: MinimaxStreamEvent
+          try {
+            event = JSON.parse(data) as MinimaxStreamEvent
+          }
+          catch {
+            // A malformed SSE event does not invalidate earlier audio chunks.
+            continue
           }
 
-          // A JSON body on a 200 is the refusal shape, and it carries the reason.
-          // An event stream would state the same outcome per event instead.
-          if ((response.headers.get('content-type') ?? '').includes('application/json'))
-            throw new Error(await readMinimaxRefusal(response, 'MiniMax rejected the synthesis request.'))
+          // The HTTP status is already 200 by the time the stream opens, so
+          // each event carries the outcome on its own. A refusal here must
+          // not reach the player as silence.
+          const refusal = minimaxRefusal(event, 'MiniMax rejected the synthesis request.')
+          if (refusal)
+            throw new Error(refusal)
 
-          // MiniMax streams SSE events that contain hex-encoded audio chunks.
-          const audioChunks: Uint8Array[] = []
-          const events = response.body
-            .pipeThrough(new TextDecoderStream())
-            .pipeThrough(new EventSourceParserStream())
-          for await (const { data } of events) {
-            if (!data || data === '[DONE]')
-              continue
-
-            let event: MinimaxStreamEvent
-            try {
-              event = JSON.parse(data) as MinimaxStreamEvent
-            }
-            catch {
-              // A malformed SSE event does not invalidate earlier audio chunks.
-              continue
-            }
-
-            // The HTTP status is already 200 by the time the stream opens, so
-            // each event carries the outcome on its own. A refusal here must
-            // not reach the player as silence.
-            const refusal = minimaxRefusal(event, 'MiniMax rejected the synthesis request.')
-            if (refusal)
-              throw new Error(refusal)
-
-            // Status 2 is the final summary. Its audio duplicates prior chunks.
-            if (event.data?.audio && event.data.status !== 2) {
-              const bytes = new Uint8Array(event.data.audio.length / 2)
-              for (let index = 0; index < event.data.audio.length; index += 2)
-                bytes[index / 2] = Number.parseInt(event.data.audio.slice(index, index + 2), 16)
-              audioChunks.push(bytes)
-            }
+          // Status 2 is the final summary. Its audio duplicates prior chunks.
+          if (event.data?.audio && event.data.status !== 2) {
+            const bytes = new Uint8Array(event.data.audio.length / 2)
+            for (let index = 0; index < event.data.audio.length; index += 2)
+              bytes[index / 2] = Number.parseInt(event.data.audio.slice(index, index + 2), 16)
+            audioChunks.push(bytes)
           }
+        }
 
-          const combined = new Uint8Array(audioChunks.reduce((sum, chunk) => sum + chunk.length, 0))
-          let offset = 0
-          for (const chunk of audioChunks) {
-            combined.set(chunk, offset)
-            offset += chunk.length
-          }
+        const combined = new Uint8Array(audioChunks.reduce((sum, chunk) => sum + chunk.length, 0))
+        let offset = 0
+        for (const chunk of audioChunks) {
+          combined.set(chunk, offset)
+          offset += chunk.length
+        }
 
-          // A stream can end with no audio at all. Returning that as a success
-          // presents an empty player with no error, which reads as a working
-          // provider and hides the reason the request produced nothing.
-          if (combined.byteLength === 0)
-            throw new Error('MiniMax returned no audio for this request.')
+        // A stream can end with no audio at all. Returning that as a success
+        // presents an empty player with no error, which reads as a working
+        // provider and hides the reason the request produced nothing.
+        if (combined.byteLength === 0)
+          throw new Error('MiniMax returned no audio for this request.')
 
-          return new Response(combined.buffer, {
-            status: 200,
-            headers: { 'Content-Type': 'audio/mpeg' },
-          })
-        },
-      }),
+        return new Response(combined.buffer, {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        })
+      },
     }
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),

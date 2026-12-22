@@ -1,6 +1,6 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@xsai/text'
 
-import { tool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { z } from 'zod'
 
 import { fetchWeather, weatherForecastDays } from './weather-api'
@@ -21,7 +21,7 @@ const weatherParams = z.object({
   // Remove this rule when the tool resolves names in other languages, for example with a second search.
   city: z.string().describe('English name of the city, for example "Shanghai", "Tokyo", or "New York". Translate a city name in another language to English.'),
   days: z.number().int().min(weatherForecastDays.min).max(weatherForecastDays.max).describe('Number of forecast days from today. Use 1 for today only, 2 to include tomorrow.'),
-})
+}).strict()
 
 /**
  * Returns the weather as JSON for the model. It does not show a widget.
@@ -37,7 +37,7 @@ async function executeGetWeather(input: { city: string, days: number }): Promise
   return JSON.stringify(await fetchWeather(input.city, input.days))
 }
 
-const tools: Promise<Tool>[] = [
+const tools: ExecutableTool[] = [
   tool({
     name: WEATHER_TOOL_NAME,
     description: [
@@ -47,7 +47,8 @@ const tools: Promise<Tool>[] = [
       'and componentProps set to `current` or one `daily` entry, plus `city` from `location`.',
     ].join(' '),
     execute: executeGetWeather,
-    parameters: weatherParams,
+    inputSchema: weatherParams,
+    strict: true,
   }),
 ]
 

@@ -1,3 +1,5 @@
+import type { TranscriptionModel } from '@xsai/audio'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createAliyunNLSProvider } from './provider'
@@ -69,11 +71,11 @@ describe('aliyun NLS provider', () => {
 
     const inputAudioStream = new ReadableStream<ArrayBuffer>()
     const provider = createAliyunNLSProvider('access-key-id', 'access-key-secret', 'app-key')
-    const speech = provider.speech('aliyun-nls-v1', { inputAudioStream })
-    if (!speech.fetch)
+    const transcription = provider.transcription('aliyun-nls-v1', { inputAudioStream }) as TranscriptionModel & { fetch?: typeof fetch }
+    if (!transcription.fetch)
       throw new Error('The Aliyun provider did not create its streaming transport.')
 
-    const response = await speech.fetch(new URL('https://example.invalid/transcription'), {})
+    const response = await transcription.fetch(new URL('https://example.invalid/transcription'), {})
     const responseText = response.text()
 
     await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))

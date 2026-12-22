@@ -1,14 +1,18 @@
 import type { StickerEntry } from '../../types/sticker'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
-import { useBroadcastChannel } from '@vueuse/core'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { chatStickers } from '../../assets/stickers'
 import { stickersRepo } from '../../database/repos/stickers.repo'
 import { StickerValidationError, validateStickerImage, validateStickerMetadata } from '../../libs/stickers/import'
+
+// The settings that this module reads and writes.
+defineProfileSetting('stickers', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('stickers', 'frequency', { syncGroup: 'preferences' })
 
 /** The marker of a sticker's row in settings. The page and the settings search share it. */
 export function stickerSearchKey(id: string) {
@@ -23,12 +27,12 @@ export function stickerDisplayName(entry: StickerEntry, t: (key: string) => stri
 
 /** IndexedDB owns the library. Broadcasts invalidate snapshots without sending image bytes between windows. */
 export const useStickersStore = defineStore('stickers', () => {
-  const enabled = useLocalStorageManualReset('settings/stickers/enabled', false)
-  const frequency = useLocalStorageManualReset('settings/stickers/frequency', 50)
+  const enabled = useProfileSetting('stickers.enabled', false)
+  const frequency = useProfileSetting('stickers.frequency', 50)
   const overrides = ref<StickerEntry[]>([])
   const customArtwork = ref<Record<string, string>>({})
   const error = ref(false)
-  const { data, post } = useBroadcastChannel({ name: 'airi:sticker-library' })
+  const { data, post } = useCrossWindowChannel<{ id: string }>('airi:sticker-library')
   let disposed = false
   let pendingLoad = Promise.resolve()
 

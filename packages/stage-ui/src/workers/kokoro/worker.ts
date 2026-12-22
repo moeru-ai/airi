@@ -155,8 +155,12 @@ async function loadModel(request: LoadModelRequest): Promise<void> {
 
     let lastError: unknown
     for (const attempt of attempts) {
+      if (isCancelled(requestId)) {
+        clearCancelled(requestId)
+        return
+      }
       try {
-        ttsModel = await KokoroTTS.from_pretrained(
+        const loadedModel = await KokoroTTS.from_pretrained(
           MODEL_IDS.KOKORO,
           {
             dtype: attempt.dtype as 'fp32' | 'fp16' | 'q8' | 'q4' | 'q4f16',
@@ -180,13 +184,18 @@ async function loadModel(request: LoadModelRequest): Promise<void> {
           },
         )
 
-        currentQuantization = quantization
-        currentDevice = attempt.device
-
+        // NOTICE: A cancelled download may finish after a newer load replaced the
+        // active model. Check cancellation before touching the singleton so the
+        // stale result cannot overwrite the model and backend state.
         if (isCancelled(requestId)) {
           clearCancelled(requestId)
           return
         }
+
+        ttsModel = loadedModel
+        currentQuantization = quantization
+        currentDevice = attempt.device
+
         const ready: ModelReadyResponse = {
           type: 'model-ready',
           requestId,
@@ -202,6 +211,10 @@ async function loadModel(request: LoadModelRequest): Promise<void> {
         return
       }
       catch (error) {
+        if (isCancelled(requestId)) {
+          clearCancelled(requestId)
+          return
+        }
         lastError = error
         console.warn(
           `[Kokoro Worker] Failed with dtype=${attempt.dtype} device=${attempt.device}, trying next fallback...`,

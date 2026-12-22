@@ -3,6 +3,8 @@ import { syncCategories, useSyncPreferencesStore } from '@proj-airi/stage-ui/sto
 import { FieldCheckbox } from '@proj-airi/ui'
 import { useI18n } from 'vue-i18n'
 
+import SyncStatus from './sync-status.vue'
+
 import { syncItemKey, syncSearchKey } from '../index.search'
 
 const { t } = useI18n()
@@ -28,6 +30,8 @@ const items = syncCategories.map(category => ({
         {{ t('settings.pages.account.sync.description') }}
       </p>
     </header>
+
+    <SyncStatus />
 
     <ul :class="['flex flex-col gap-2 max-w-unset md:max-w-md']">
       <li

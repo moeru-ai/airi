@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { RadioCardManySelect, RadioCardSimple } from '@proj-airi/stage-ui/components'
+import type { ChatReasoningChoice } from '@proj-airi/provider-inference'
+
+import { RadioCardManySelect, RadioCardSimple, ScrollRow } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useConsciousnessSettingsStore } from '@proj-airi/stage-ui/stores/modules/consciousness-settings'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { Alert, FieldCheckbox, FieldRange, SettingsCard } from '@proj-airi/ui'
+import { Alert, FieldCheckbox, FieldRange, FieldSelect, SettingsCard } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -21,7 +23,7 @@ const consciousnessStore = useConsciousnessStore()
 const consciousnessSettingsStore = useConsciousnessSettingsStore()
 const { configuredProviders } = storeToRefs(providerStore)
 const { moduleChatProvidersMetadata } = storeToRefs(providersStore)
-const { reasoning, temperatureEnabled, topPEnabled } = storeToRefs(consciousnessSettingsStore)
+const { temperatureEnabled, topPEnabled } = storeToRefs(consciousnessSettingsStore)
 const {
   activeProvider,
   activeModel,
@@ -63,8 +65,37 @@ async function handleDeleteProvider(providerId: string) {
   await providersStore.deleteProvider(providerId)
 }
 
-async function updateReasoning(value: boolean) {
-  await consciousnessSettingsStore.setReasoning(value)
+/** The levels that have a name of their own. Another level that a provider lists shows as it is. */
+const NAMED_LEVELS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+function choiceLabel(choice: ChatReasoningChoice) {
+  if (choice === 'disabled' || choice === 'enabled' || NAMED_LEVELS.has(choice))
+    return t(`settings.pages.modules.consciousness.sections.section.model-options.thinking.options.${choice}`)
+  return choice
+}
+
+/** The thinking of the selected model, as each request of it carries it. */
+const reasoning = computed(() => consciousnessStore.reasoningOf(activeProvider.value, activeModel.value))
+
+/** The choice that requests of the selected model carry. A request without a choice shows as the default. */
+const shownReasoning = computed(() => reasoning.value.requested ?? 'default')
+
+const reasoningOptions = computed(() => {
+  const byDefault = reasoning.value.default
+  return [
+    {
+      label: byDefault
+        ? t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.default-with-level', { level: choiceLabel(byDefault) })
+        : t('settings.pages.modules.consciousness.sections.section.model-options.thinking.options.default'),
+      value: 'default',
+    },
+    ...reasoning.value.choices.map(choice => ({ label: choiceLabel(choice), value: choice })),
+  ]
+})
+
+async function updateReasoning(value: string | undefined) {
+  if (value)
+    await consciousnessSettingsStore.setReasoningLevel(activeProvider.value, activeModel.value, value)
 }
 
 async function updateTemperatureEnabled(value: boolean) {
@@ -89,15 +120,9 @@ async function updateTopPEnabled(value: boolean) {
           </div>
         </div>
         <div max-w-full>
-          <!--
-          fieldset has min-width set to --webkit-min-container, in order to use over flow scroll,
-          we need to set the min-width to 0.
-          See also: https://stackoverflow.com/a/33737340
-        -->
-          <fieldset
+          <ScrollRow
             v-if="moduleChatProvidersMetadata.length > 0"
-            flex="~ row gap-4"
-            min-w-0 overflow-x-auto scroll-smooth
+            as="fieldset"
             role="radiogroup"
           >
             <RadioCardSimple
@@ -143,7 +168,7 @@ async function updateTopPEnabled(value: boolean) {
                 style="background-size: 10px 10px; mask-image: linear-gradient(165deg, white 30%, transparent 50%);"
               />
             </RouterLink>
-          </fieldset>
+          </ScrollRow>
           <div v-else>
             <RouterLink
               class="flex items-center gap-3 rounded-lg p-4"
@@ -167,7 +192,7 @@ async function updateTopPEnabled(value: boolean) {
     <div v-if="activeProvider && supportsModelListing">
       <div flex="~ col gap-4">
         <div>
-          <h2 class="text-lg md:text-2xl">
+          <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
             {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
           </h2>
           <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400">
@@ -301,12 +326,25 @@ async function updateTopPEnabled(value: boolean) {
           {{ t('settings.pages.modules.consciousness.sections.section.model-options.thinking.provider-default-description') }}
         </span>
       </div>
-      <FieldCheckbox
+      <div
+        v-else-if="!reasoning.choices.length"
+        :class="['flex', 'flex-col', 'gap-1']"
+      >
+        <span class="text-sm font-medium">
+          {{ t('settings.pages.modules.consciousness.sections.section.model-options.thinking.label') }}
+        </span>
+        <span :class="['text-xs', 'text-neutral-500', 'dark:text-neutral-400']">
+          {{ t('settings.pages.modules.consciousness.sections.section.model-options.thinking.no-control-description') }}
+        </span>
+      </div>
+      <FieldSelect
         v-else
-        :model-value="reasoning || activeModelRequiresReasoning"
+        :model-value="shownReasoning"
         :label="t('settings.pages.modules.consciousness.sections.section.model-options.thinking.label')"
-        :description="activeModelRequiresReasoning ? t('settings.pages.modules.consciousness.sections.section.model-options.thinking.required-description') : undefined"
-        :disabled="activeModelRequiresReasoning"
+        :description="activeModelRequiresReasoning
+          ? t('settings.pages.modules.consciousness.sections.section.model-options.thinking.required-description')
+          : t('settings.pages.modules.consciousness.sections.section.model-options.thinking.description')"
+        :options="reasoningOptions"
         @update:model-value="updateReasoning"
       />
     </section>

@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createDeepSeek } from '@xsai-ext/providers/create'
+import deepseekData from '@xsai-ext/providers-data/deepseek'
+
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 type DeepSeekThinkingMode = 'auto' | 'disable' | 'enable'
@@ -48,6 +51,19 @@ function resolveDeepSeekThinking(modeRaw: unknown): { type: 'disabled' | 'enable
   }
 }
 
+const levelsOf = catalogReasoning(deepseekData, { unlisted: REASONING_SWITCH })
+const reasoning: ChatReasoningCapability = {
+  // The thinking mode of the provider settings decides a request that names no choice, so it names the default.
+  of: (model, config) => {
+    const levels = levelsOf(model)
+    const thinking = resolveDeepSeekThinking(config?.thinkingMode)
+    if (!thinking)
+      return levels
+    return { ...levels, default: thinking.type === 'disabled' ? 'disabled' : levels.default ?? 'enabled' }
+  },
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
+}
+
 export const providerDeepSeek = defineProvider<DeepSeekConfig, 'deepseek'>({
   id: 'deepseek',
   order: 4,
@@ -56,7 +72,7 @@ export const providerDeepSeek = defineProvider<DeepSeekConfig, 'deepseek'>({
   description: 'deepseek.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.deepseek.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:deepseek',
   iconColor: 'i-lobe-icons:deepseek-color',
 
@@ -94,23 +110,13 @@ export const providerDeepSeek = defineProvider<DeepSeekConfig, 'deepseek'>({
     }),
   }),
   createProvider(config) {
-    const baseProvider = createDeepSeek(config.apiKey, config.baseUrl)
-
-    return {
-      ...baseProvider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const chatOptions = baseProvider.chat(model)
-        if (options?.reasoning)
-          return { ...chatOptions, thinking: { type: options.reasoning } }
-
-        const thinking = resolveDeepSeekThinking(config.thinkingMode)
-
-        if (thinking === undefined)
-          return chatOptions
-
-        return { ...chatOptions, thinking }
-      },
-    }
+    const thinking = resolveDeepSeekThinking(config.thinkingMode)
+    return createCatalogProvider(deepseekData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.deepseek.com/',
+      reasoning,
+      reasoningDefault: thinking && { extraBody: { thinking } },
+    })
   },
 
   validationRequiredWhen(config) {

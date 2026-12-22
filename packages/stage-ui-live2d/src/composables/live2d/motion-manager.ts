@@ -8,9 +8,15 @@ import type { Live2DFocusBiasController, Live2DFocusTarget } from './focus-bias'
 import type { Live2DMotionSpringController } from './motion-control-spring'
 import type { Live2DTouchReactionOffsets } from './touch'
 
+import { defineProfileSetting, getProfileSettingValue } from '@proj-airi/stage-shared/storage'
+
 import { sampleLive2DBreath } from '../../stores/motion-control'
 import { useLive2DIdleEyeFocus } from './animation'
 import { live2DPoseAngleDegrees } from './focus-bias'
+
+// The settings that this module reads and writes.
+defineProfileSetting('avatar', 'selected-runtime-motion-group', { syncGroup: 'none' })
+defineProfileSetting('avatar', 'selected-runtime-motion-index', { syncGroup: 'none' })
 
 type CubismModel = Cubism4InternalModel['coreModel']
 type CubismEyeBlink = Cubism4InternalModel['eyeBlink']
@@ -99,6 +105,18 @@ export function useMotionUpdatePluginBreathControl(
   }
 }
 
+export function readSelectedIdleMotion(): { group: string, index: number } | undefined {
+  const group = getProfileSettingValue<string>('avatar.selected-runtime-motion-group')
+  const rawIndex = getProfileSettingValue<number | string>('avatar.selected-runtime-motion-index')
+  const index = typeof rawIndex === 'number'
+    ? rawIndex
+    : typeof rawIndex === 'string'
+      ? Number.parseInt(rawIndex, 10)
+      : Number.NaN
+  if (typeof group === 'string' && Number.isInteger(index) && index >= 0)
+    return { group, index }
+}
+
 export function useLive2DMotionManagerUpdate(options: UseLive2DMotionManagerUpdateOptions) {
   const {
     internalModel,
@@ -136,10 +154,11 @@ export function useLive2DMotionManagerUpdate(options: UseLive2DMotionManagerUpda
 
   function hookUpdate(model: CubismModel, now: number, hookedUpdate?: (model: CubismModel, now: number) => boolean) {
     const timeDelta = lastUpdateTime.value ? now - lastUpdateTime.value : 0
-    const selectedMotionGroup = localStorage.getItem('selected-runtime-motion-group')
-    const isIdleMotion = !motionManager.state.currentGroup
-      || motionManager.state.currentGroup === motionManager.groups.idle
-      || (!!selectedMotionGroup && motionManager.state.currentGroup === selectedMotionGroup)
+    const selectedIdle = readSelectedIdleMotion()
+    const { currentGroup, currentIndex } = motionManager.state
+    const isIdleMotion = currentGroup === undefined
+      || currentGroup === motionManager.groups.idle
+      || (selectedIdle !== undefined && currentGroup === selectedIdle.group && currentIndex === selectedIdle.index)
 
     const ctx: MotionManagerPluginContext = {
       model,

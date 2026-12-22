@@ -140,7 +140,7 @@ chat:
     disabled: 이 레시피는 꺼져 있습니다.
     unknown: 이 이름의 레시피가 없습니다.
     refused: 레시피를 시작하지 못했습니다.
-  invoked-skill:
+  invoked-recipe:
     steps: '{name} 레시피 사용함'
     background: '{name} 레시피에 맡김'
     decision: '{name} 레시피 사용함'

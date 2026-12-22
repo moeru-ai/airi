@@ -2,10 +2,14 @@ import type { ChatSendPayload } from '../../../../stores/chat'
 import type { ChatComposerController } from './use-chat-composer'
 
 import { errorMessageFrom } from '@moeru/std'
+import { ChatImageMimeTypeSchema } from '@proj-airi/server-sdk-shared/v2'
 import { nanoid } from 'nanoid/non-secure'
-import { onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import * as v from 'valibot'
+
+const IMAGE_ACCEPT = ChatImageMimeTypeSchema.options.join(',')
 const MAX_IMAGE_COUNT = 4
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 const MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024
@@ -66,14 +70,34 @@ export type ChatImageAttachment = Extract<NonNullable<ChatSendPayload['attachmen
 export function useChatImages(composer: ChatComposerController<ChatImageAttachment>, getSessionId: () => string) {
   const { t } = useI18n()
   const error = shallowRef('')
-  const pending = shallowRef(0)
+  /** The preview ids of the images that are being read. An image keeps its id once it is attached. */
+  const reading = shallowRef<readonly string[]>([])
+  // Reads run side by side, so a small image can end before a large one that was picked first. The picks set the order
+  // until the last read ends. After that, the attachments are in this order.
+  let picked: readonly string[] = []
+
+  function inPickedOrder<T>(images: readonly T[], idOf: (image: T) => string) {
+    return images.toSorted((left, right) => picked.indexOf(idOf(left)) - picked.indexOf(idOf(right)))
+  }
+
+  /** The images of the composer in the order of the picks. An image has no file while it is being read. */
+  const images = computed(() => inPickedOrder([
+    ...composer.attachments.value.map(({ previewId, file }) => ({ id: previewId, file })),
+    ...reading.value.map(id => ({ id, file: undefined })),
+  ], image => image.id))
+
+  function remove(id: string) {
+    composer.removeAttachment(composer.attachments.value.findIndex(attachment => attachment.previewId === id))
+  }
+
   let disposed = false
   let generation = 0
   let reservedImageCount = 0
   let reservedImageBytes = 0
   watch(getSessionId, () => {
     generation++
-    pending.value = 0
+    picked = []
+    reading.value = []
     reservedImageCount = 0
     reservedImageBytes = 0
     composer.attachments.value = []
@@ -88,7 +112,7 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
     const readGeneration = generation
     error.value = ''
     for (const file of files) {
-      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+      if (!v.is(ChatImageMimeTypeSchema, file.type)) {
         error.value = t('stage.chat.images.unsupported')
         return
       }
@@ -107,7 +131,9 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
     // Reserve the number of slots before decoding. Image decoding is asynchronous,
     // so a concurrent paste must see the in-flight picker batch.
     reservedImageCount += files.length
-    pending.value++
+    const previewIds = files.map(() => nanoid())
+    picked = [...picked, ...previewIds]
+    reading.value = [...reading.value, ...previewIds]
     const preparedFiles: File[] = []
     let batchBytes = 0
     let reservedBatchBytes = false
@@ -131,8 +157,8 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
       }
       reservedImageBytes += batchBytes
       reservedBatchBytes = true
-      const images: ChatImageAttachment[] = []
-      for (const file of preparedFiles) {
+      const attachments: ChatImageAttachment[] = []
+      for (const [index, file] of preparedFiles.entries()) {
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader()
           reader.onload = () => typeof reader.result === 'string'
@@ -141,10 +167,10 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
           reader.onerror = () => reject(new Error(t('stage.chat.images.read-failed')))
           reader.readAsDataURL(file)
         })
-        images.push({ type: 'image', data: dataUrl.slice(dataUrl.indexOf(',') + 1), mimeType: file.type, file, previewId: nanoid() })
+        attachments.push({ type: 'image', data: dataUrl.slice(dataUrl.indexOf(',') + 1), mimeType: file.type, file, previewId: previewIds[index]! })
       }
       if (!disposed && readGeneration === generation && sessionId === getSessionId())
-        composer.addAttachments(...images)
+        composer.attachments.value = inPickedOrder([...composer.attachments.value, ...attachments], attachment => attachment.previewId)
     }
     catch (cause) {
       if (!disposed && readGeneration === generation && sessionId === getSessionId())
@@ -155,7 +181,9 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
         reservedImageCount -= files.length
         if (reservedBatchBytes)
           reservedImageBytes -= batchBytes
-        pending.value--
+        reading.value = reading.value.filter(id => !previewIds.includes(id))
+        if (!reading.value.length)
+          picked = []
       }
     }
   }
@@ -168,5 +196,5 @@ export function useChatImages(composer: ChatComposerController<ChatImageAttachme
     input.value = ''
   }
 
-  return { addFiles, selectFiles, error, pending }
+  return { accept: IMAGE_ACCEPT, addFiles, selectFiles, error, reading, images, remove }
 }

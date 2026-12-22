@@ -1,16 +1,22 @@
 <script setup lang="ts">
+import type { McpToolExposureMode } from '@proj-airi/stage-ui/types/mcp'
+
 import type {
   ElectronMcpConfigFile,
   ElectronMcpRuntimeStatus,
   ElectronMcpTestResult,
+  ElectronMcpToolDescriptor,
 } from '../../../../shared/eventa'
 import type { ServerForm } from './mcp-config'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
-import { useAnalytics } from '@proj-airi/stage-ui/composables'
-import { Alert, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
-import { computed, onMounted, ref } from 'vue'
+import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
+import { TitleSearchField } from '@proj-airi/stage-ui/components'
+import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion, useTitleSearch } from '@proj-airi/stage-ui/composables'
+import { Alert, AnimatedHeight, Button, Checkbox, FieldCheckbox, GhostButton, IconButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
+import { useIntervalFn } from '@vueuse/core'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import McpConnectionTestPanel from './components/McpConnectionTestPanel.vue'
@@ -20,12 +26,15 @@ import McpServerForm from './components/McpServerForm.vue'
 import {
   electronMcpApplyAndRestart,
   electronMcpGetRuntimeStatus,
+  electronMcpListTools,
   electronMcpOpenConfigFile,
   electronMcpReadConfigText,
   electronMcpTestServer,
   electronMcpWriteConfigText,
 } from '../../../../shared/eventa'
 import { parseElectronMcpConfigText } from '../../../../shared/mcp-config'
+import { useRememberedApprovalConsents } from '../../../composables/use-session-approval'
+import { useTamagotchiMcpToolsStore } from '../../../stores/tools/mcp'
 import {
   buildConfigFile,
   buildServerConfig,
@@ -40,17 +49,45 @@ import { mcpServerSearchKey } from './mcp.search'
 
 const { t } = useI18n()
 const { trackMcpServerRemoved, trackMcpConnectionTestRun } = useAnalytics()
+const mcpTools = useTamagotchiMcpToolsStore()
 const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.modules.mcp-server.${key}`, params ?? {})
+// The modes whose note the chat menu skips. Each row shows its note again. A row that leaves fades where it was, and
+// the rows below slide up while the height of the list follows.
+const approvalConsents = useRememberedApprovalConsents()
+const consentKeyOf = (item: { lane: string, mode: string }) => `${item.lane}:${item.mode}`
+const consentBox = useTemplateRef<HTMLElement>('consentBox')
+const { holdLeavingItem: holdLeavingConsent } = useListReorderMotion({
+  list: () => consentBox.value?.querySelector('ul'),
+  keys: () => approvalConsents.remembered.value.map(consentKeyOf),
+  keyOf: item => item.dataset.consentKey,
+})
 
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
 const invokeApplyAndRestart = useElectronEventaInvoke(electronMcpApplyAndRestart)
 const invokeGetRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
+const invokeListTools = useElectronEventaInvoke(electronMcpListTools)
 const invokeReadConfigText = useElectronEventaInvoke(electronMcpReadConfigText)
 const invokeWriteConfigText = useElectronEventaInvoke(electronMcpWriteConfigText)
 const invokeTestServer = useElectronEventaInvoke(electronMcpTestServer)
 
 const servers = ref<ServerForm[]>([])
+const terminalEnabled = ref<boolean>()
+const toolExposureOverrides = ref<Record<string, McpToolExposureMode>>({})
 const runtime = ref<ElectronMcpRuntimeStatus>()
+const availableTools = ref<ElectronMcpToolDescriptor[]>([])
+const toolSearch = ref('')
+const toolSearchField = useTemplateRef<InstanceType<typeof TitleSearchField>>('toolSearchField')
+const toolSearchButton = useTemplateRef<InstanceType<typeof IconButton>>('toolSearchButton')
+const { open: toolSearchOpen, show: openToolSearch, hide: hideToolSearch } = useTitleSearch(
+  toolSearchField,
+  computed(() => (toolSearchButton.value?.$el as HTMLElement | undefined) ?? null),
+)
+
+function closeToolSearch() {
+  toolSearch.value = ''
+  void hideToolSearch()
+}
+const collapsedToolServers = ref<Set<string>>(new Set())
 const infoMessage = ref('')
 const errorMessage = ref('')
 const isBusy = ref(false)
@@ -69,12 +106,15 @@ const testRunning = ref(false)
 const testResult = ref<ElectronMcpTestResult>()
 
 function buildConfig() {
-  return buildConfigFile(servers.value, tn)
+  const exposure = Object.keys(toolExposureOverrides.value).length ? { toolExposure: toolExposureOverrides.value } : {}
+  return { ...(terminalEnabled.value === undefined ? {} : { terminalEnabled: terminalEnabled.value }), ...exposure, ...buildConfigFile(servers.value, tn) }
 }
 
 function applyLoadedConfig(config: ElectronMcpConfigFile) {
   const selectedIdentifier = findServerIdentifierByRowId(servers.value, testRowId.value)
   const loaded = loadServerForms(config, { selectedIdentifier })
+  terminalEnabled.value = config.terminalEnabled
+  toolExposureOverrides.value = { ...config.toolExposure }
   servers.value = loaded.servers
   savedIds.value = loaded.savedIds
   expandedIds.value = new Set()
@@ -124,6 +164,9 @@ const RUNTIME_BADGE: Record<'running' | 'stopped' | 'error', string> = {
   stopped: 'bg-neutral-400/20 text-neutral-600 dark:text-neutral-300',
 }
 
+/** The shape of a connection state beside the name of its server. */
+const STATUS_BADGE = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase'
+
 function badgeClass(state: 'running' | 'stopped' | 'error' | undefined) {
   return RUNTIME_BADGE[state ?? 'stopped']
 }
@@ -138,6 +181,80 @@ const CARD_MUTED = 'flex flex-col gap-3 rounded-xl border-2 border-solid border-
 
 async function refreshRuntime() {
   runtime.value = await invokeGetRuntimeStatus()
+}
+
+async function refreshToolCatalog() {
+  availableTools.value = await invokeListTools(undefined)
+}
+
+function toolExposure(tool: ElectronMcpToolDescriptor): McpToolExposureMode {
+  if (isHostDisabled(tool))
+    return 'disabled'
+  const configured = toolExposureOverrides.value[tool.name]
+  if (configured === 'disabled')
+    return 'disabled'
+  if (configured === 'router-only')
+    return 'router-only'
+  if (configured === 'direct')
+    return tool.serverName === bundledTerminalServerName ? 'direct' : 'router-only'
+  return tool.exposure ?? 'router-only'
+}
+
+function setToolExposure(tool: ElectronMcpToolDescriptor, exposure: McpToolExposureMode) {
+  toolExposureOverrides.value = { ...toolExposureOverrides.value, [tool.name]: exposure }
+}
+
+/**
+ * Whether the Host owns this `disabled` and the settings page must not undo it.
+ * A tool the user disabled still reports `disabled`, but its default is not, so
+ * that one stays reversible.
+ */
+function isHostDisabled(tool: ElectronMcpToolDescriptor) {
+  return tool.defaultExposure === 'disabled'
+}
+
+function setToolEnabled(tool: ElectronMcpToolDescriptor, enabled: boolean) {
+  if (isHostDisabled(tool))
+    return
+  if (!enabled) {
+    setToolExposure(tool, 'disabled')
+    return
+  }
+  // Re-enabling returns the tool to its Host policy instead of guessing the
+  // exposure it had before: the disabled descriptor no longer carries it.
+  const next = { ...toolExposureOverrides.value }
+  delete next[tool.name]
+  toolExposureOverrides.value = next
+}
+
+function setToolRouterOnly(tool: ElectronMcpToolDescriptor, routerOnly: boolean) {
+  if (isHostDisabled(tool))
+    return
+  if (toolExposure(tool) === 'disabled')
+    return setToolExposure(tool, routerOnly ? 'router-only' : (tool.serverName === bundledTerminalServerName ? 'direct' : 'router-only'))
+  setToolExposure(tool, routerOnly ? 'router-only' : (tool.serverName === bundledTerminalServerName ? 'direct' : 'router-only'))
+}
+
+const filteredToolGroups = computed(() => {
+  const needle = toolSearch.value.trim().toLocaleLowerCase()
+  const groups = new Map<string, ElectronMcpToolDescriptor[]>()
+  for (const tool of availableTools.value) {
+    if (needle && !`${tool.serverName} ${tool.toolName} ${tool.description ?? ''}`.toLocaleLowerCase().includes(needle))
+      continue
+    const tools = groups.get(tool.serverName) ?? []
+    tools.push(tool)
+    groups.set(tool.serverName, tools)
+  }
+  return [...groups.entries()].map(([serverName, tools]) => ({ serverName, tools }))
+})
+
+function toggleToolServer(serverName: string) {
+  const next = new Set(collapsedToolServers.value)
+  if (next.has(serverName))
+    next.delete(serverName)
+  else
+    next.add(serverName)
+  collapsedToolServers.value = next
 }
 
 async function loadFromDisk() {
@@ -158,6 +275,7 @@ async function loadFromDisk() {
     jsonOpen.value = true
     servers.value = []
     savedIds.value = new Set()
+    toolExposureOverrides.value = {}
     expandedIds.value = new Set()
     savedSig.value = emptyConfigSignature
     testRowId.value = ''
@@ -172,6 +290,8 @@ function syncJsonDraft() {
     error => errorMessageFrom(error) ?? 'Unknown error',
   )
   jsonDraft.value = result.draft
+  if (!result.error)
+    jsonDraft.value = `${JSON.stringify(buildConfig(), null, 2)}\n`
   jsonError.value = result.error
 }
 
@@ -228,60 +348,32 @@ function removeServer(rowId: string) {
     testRowId.value = servers.value[0]?.rowId ?? ''
 }
 
-async function saveAndRestart() {
-  isBusy.value = true
-  errorMessage.value = ''
-  infoMessage.value = ''
-  try {
-    const text = `${JSON.stringify(buildConfig(), null, 2)}\n`
-    const written = await invokeWriteConfigText({ text })
-    const parsed = parseElectronMcpConfigText(written.text)
-    applyLoadedConfig(parsed)
-    savedSig.value = JSON.stringify(parsed)
-    const result = await invokeApplyAndRestart()
-    await refreshRuntime()
-    infoMessage.value = tn('messages.restarted', {
-      started: result.started.length,
-      failed: result.failed.length,
-      skipped: result.skipped.length,
-    })
-  }
-  catch (e) {
-    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
-  }
-  finally {
-    isBusy.value = false
-  }
-}
-
-async function restartServers() {
-  isBusy.value = true
-  errorMessage.value = ''
-  infoMessage.value = ''
-  try {
-    const result = await invokeApplyAndRestart()
-    await refreshRuntime()
-    infoMessage.value = tn('messages.restarted', {
-      started: result.started.length,
-      failed: result.failed.length,
-      skipped: result.skipped.length,
-    })
-  }
-  catch (e) {
-    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
-  }
-  finally {
-    isBusy.value = false
-  }
-}
-
 async function applyRestartAction() {
-  if (isDirty.value) {
-    await saveAndRestart()
-    return
+  isBusy.value = true
+  errorMessage.value = ''
+  infoMessage.value = ''
+  try {
+    if (isDirty.value) {
+      const text = `${JSON.stringify(buildConfig(), null, 2)}\n`
+      const written = await invokeWriteConfigText({ text })
+      const parsed = parseElectronMcpConfigText(written.text)
+      applyLoadedConfig(parsed)
+      savedSig.value = JSON.stringify(parsed)
+    }
+    const result = await invokeApplyAndRestart()
+    await Promise.all([refreshRuntime(), refreshToolCatalog(), mcpTools.refresh()])
+    infoMessage.value = tn('messages.restarted', {
+      started: result.started.length,
+      failed: result.failed.length,
+      skipped: result.skipped.length,
+    })
   }
-
-  await restartServers()
+  catch (e) {
+    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
+  }
+  finally {
+    isBusy.value = false
+  }
 }
 
 async function openConfigInSystem() {
@@ -328,7 +420,7 @@ async function runConnectionTest() {
 }
 
 onMounted(async () => {
-  const results = await Promise.allSettled([refreshRuntime(), loadFromDisk()])
+  const results = await Promise.allSettled([refreshRuntime(), loadFromDisk(), refreshToolCatalog()])
   const reasons = results
     .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
     .map(r => errorMessageFrom(r.reason) ?? 'Unknown error')
@@ -337,6 +429,12 @@ onMounted(async () => {
   if (!testRowId.value && servers.value[0])
     testRowId.value = servers.value[0].rowId
 })
+
+useIntervalFn(() => {
+  void refreshRuntime().catch((error) => {
+    errorMessage.value = errorMessageFrom(error) ?? tn('status-refresh-error')
+  })
+}, 2000)
 </script>
 
 <template>
@@ -362,6 +460,126 @@ onMounted(async () => {
           :label="jsonOpen ? tn('actions.close-json') : tn('actions.edit-json')"
           @click="toggleJsonPanel"
         />
+      </div>
+    </SettingsCard>
+
+    <SettingsCard>
+      <FieldCheckbox data-testid="terminal-enabled-switch" :model-value="terminalEnabled ?? false" :description="tn('terminal.description')" @update:model-value="terminalEnabled = $event">
+        <template #label>
+          {{ tn('terminal.title') }}
+          <span :class="[STATUS_BADGE, badgeClass(runtimeStateOf('airi-terminal'))]" data-testid="terminal-connection-status">
+            <span :class="['size-1 rounded-full bg-current opacity-80']" aria-hidden="true" />
+            {{ tn(`status.${runtimeStateOf('airi-terminal') ?? 'unknown'}`) }}
+          </span>
+        </template>
+      </FieldCheckbox>
+      <p v-if="runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError" :class="['text-xs', 'text-red-600']" role="alert">
+        {{ runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError }}
+      </p>
+    </SettingsCard>
+
+    <SettingsCard data-testid="approval-consents">
+      <div :class="['flex flex-col gap-1']">
+        <h3 :class="['text-sm font-semibold']">
+          {{ tn('approval-consents.title') }}
+        </h3>
+        <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          {{ tn('approval-consents.description') }}
+        </p>
+      </div>
+      <AnimatedHeight>
+        <div ref="consentBox">
+          <TransitionGroup
+            v-bind="LIST_ROW_TRANSITION"
+            tag="ul"
+            :class="['relative m-0 flex list-none flex-col gap-2 p-0']"
+            @before-leave="holdLeavingConsent"
+          >
+            <li
+              v-for="item in approvalConsents.remembered.value"
+              :key="consentKeyOf(item)"
+              :data-consent-key="consentKeyOf(item)"
+              :class="['flex items-center gap-2.5 rounded-lg py-1.5 pl-3 pr-1.5', 'bg-white dark:bg-white/5']"
+            >
+              <span aria-hidden="true" :class="[item.lane === 'terminal' ? 'i-mingcute:terminal-box-line' : 'i-mingcute:cursor-line', 'size-4 shrink-0 text-primary-500 dark:text-primary-300']" />
+              <span :class="['text-sm text-neutral-800 dark:text-neutral-100']">{{ tn(`approval-consents.lanes.${item.lane}`) }}</span>
+              <span :class="['text-xs text-neutral-500 dark:text-neutral-400']">{{ tn(`approval-consents.modes.${item.mode}`) }}</span>
+              <GhostButton
+                size="sm"
+                :class="['ml-auto']"
+                :data-testid="`approval-consent-reset-${consentKeyOf(item)}`"
+                :label="tn('approval-consents.reset')"
+                @click="approvalConsents.forget(item)"
+              />
+            </li>
+            <li
+              v-if="!approvalConsents.remembered.value.length"
+              key="empty"
+              :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']"
+            >
+              {{ tn('approval-consents.none') }}
+            </li>
+          </TransitionGroup>
+        </div>
+      </AnimatedHeight>
+    </SettingsCard>
+
+    <SettingsCard>
+      <div flex="~ col gap-1">
+        <TitleSearchField
+          v-if="toolSearchOpen"
+          ref="toolSearchField"
+          v-model="toolSearch"
+          compact
+          :placeholder="tn('tools.search')"
+          :close-label="t('stage.chat.sessions.search-close')"
+          @close="closeToolSearch"
+        />
+        <div v-else :class="['min-h-8 flex items-center justify-between gap-2']">
+          <h3 class="text-sm font-semibold">
+            {{ tn('tools.title') }}
+          </h3>
+          <IconButton ref="toolSearchButton" icon="i-mingcute:search-line" size="sm" :aria-label="tn('tools.search')" :title="tn('tools.search')" @click="openToolSearch" />
+        </div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400">
+          {{ tn('tools.description') }}
+        </p>
+      </div>
+      <div v-if="!filteredToolGroups.length" :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']">
+        {{ tn('tools.empty') }}
+      </div>
+      <div v-for="group in filteredToolGroups" :key="group.serverName" class="flex flex-col gap-2">
+        <button
+          type="button"
+          :aria-expanded="!collapsedToolServers.has(group.serverName)"
+          class="flex items-center justify-between rounded-lg bg-neutral-100/70 px-3 py-2 text-left text-sm font-medium dark:bg-neutral-800/70"
+          @click="toggleToolServer(group.serverName)"
+        >
+          <span>{{ group.serverName }}</span>
+          <span :class="collapsedToolServers.has(group.serverName) ? 'i-solar:alt-arrow-right-line-duotone' : 'i-solar:alt-arrow-down-line-duotone'" class="size-4 text-neutral-500" />
+        </button>
+        <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
+          <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2', 'bg-white dark:bg-white/5']">
+            <div class="min-w-0 flex-1 basis-48">
+              <div class="break-words text-xs font-medium font-mono">
+                {{ tool.toolName }}
+              </div>
+              <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
+                {{ tool.description }}
+              </div>
+            </div>
+            <div class="ml-auto flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
+              <label class="flex items-center gap-1.5">
+                <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
+                <span>{{ tn('tools.enabled') }}</span>
+              </label>
+              <label class="flex items-center gap-1.5">
+                <Checkbox :model-value="toolExposure(tool) === 'router-only'" :disabled="isHostDisabled(tool)" @update:model-value="setToolRouterOnly(tool, $event)" />
+                <span>{{ tn('tools.router-only') }}</span>
+              </label>
+            </div>
+          </div>
+        </div>
       </div>
     </SettingsCard>
 
@@ -393,7 +611,7 @@ onMounted(async () => {
         </p>
       </div>
 
-      <div v-if="!savedServers.length" class="border-2 border-neutral-200 rounded-lg border-dashed p-6 text-center text-xs text-neutral-500 dark:border-neutral-800">
+      <div v-if="!savedServers.length" :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']">
         {{ tn('existing.empty') }}
       </div>
 
@@ -418,12 +636,9 @@ onMounted(async () => {
               <span class="truncate text-sm font-medium">
                 {{ server.identifier || tn('test.untitled') }}
               </span>
-              <span
-                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase"
-                :class="badgeClass(runtimeStateOf(server.identifier))"
-              >
-                <span class="size-1 rounded-full bg-current opacity-80" />
-                {{ runtimeStateOf(server.identifier) ?? tn('status.unknown') }}
+              <span :class="[STATUS_BADGE, badgeClass(runtimeStateOf(server.identifier))]">
+                <span :class="['size-1 rounded-full bg-current opacity-80']" aria-hidden="true" />
+                {{ tn(`status.${runtimeStateOf(server.identifier) ?? 'unknown'}`) }}
               </span>
             </div>
             <div class="truncate text-xs text-neutral-500 font-mono dark:text-neutral-400">

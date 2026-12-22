@@ -1,13 +1,14 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import openRouterModels from 'model-bank/openrouter'
+import openrouterData from '@xsai-ext/providers-data/openrouter'
 
-import { createOpenRouter } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { listModelCatalog } from '../../../model-catalog'
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
@@ -26,6 +27,8 @@ const openRouterConfigSchema = z.object({
 
 type OpenRouterConfig = z.input<typeof openRouterConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(openrouterData, { unlisted: REASONING_SWITCH }) }
+
 export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter-ai'>({
   id: 'openrouter-ai',
   order: 0,
@@ -34,7 +37,7 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
   description: 'openrouter.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.openrouter.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:openrouter',
 
   createProviderConfig: ({ t }) => openRouterConfigSchema.extend({
@@ -51,32 +54,18 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
     }),
   }),
   createProvider(config) {
-    const base = createOpenRouter(config.apiKey, config.baseUrl)
-    return {
-      ...base,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = {
-          ...base.chat(model),
-          fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-            const headers = new Headers(init?.headers)
-            for (const [k, v] of Object.entries(OPENROUTER_ATTRIBUTION_HEADERS))
-              headers.set(k, v)
-            return globalThis.fetch(input, { ...init, headers })
-          },
-        }
-
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoning: { effort: options.reasoning === 'enabled' ? 'medium' : 'none' } }
-      },
-    }
+    return createCatalogProvider(openrouterData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl,
+      headers: OPENROUTER_ATTRIBUTION_HEADERS,
+      reasoning,
+    })
   },
 
   extraMethods: {
     listModelCatalog: config => listModelCatalog(
       { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://openrouter.ai/api/v1/', headers: OPENROUTER_ATTRIBUTION_HEADERS },
-      { models: openRouterModels.filter(model => model.type === 'chat'), providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
+      { provider: openrouterData, providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
     ),
   },
 

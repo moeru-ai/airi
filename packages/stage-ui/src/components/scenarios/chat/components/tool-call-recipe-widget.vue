@@ -3,7 +3,7 @@ import type { UseRecipeResult } from '../../../../tools/use-recipe'
 
 import { useI18n } from 'vue-i18n'
 
-import ToolCallScrollArea from './tool-call-scroll-area.vue'
+import RecipeManual from './recipe-manual.vue'
 
 /**
  * The outcome of a recipe call: the steps that the recipe gave, the task handed to a background recipe,
@@ -19,11 +19,7 @@ const KEY = 'stage.chat.recipe-tool-call'
 
 <template>
   <div :class="['flex flex-col gap-1.5 rounded-lg px-2.5 py-2 text-xs', 'bg-white/75 dark:bg-neutral-800/60']">
-    <ToolCallScrollArea v-if="props.outcome.status === 'loaded'">
-      <p :class="['m-0 whitespace-pre-wrap break-words']">
-        {{ props.outcome.instructions }}
-      </p>
-    </ToolCallScrollArea>
+    <RecipeManual v-if="props.outcome.status === 'loaded'" :instructions="props.outcome.instructions" :reference="props.outcome.cards" />
     <dl v-else-if="props.outcome.status === 'started'" :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3']">
       <dt :class="['text-neutral-500 dark:text-neutral-400']">
         {{ t(`${KEY}.task`) }}

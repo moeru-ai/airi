@@ -1,16 +1,13 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@xsai/text'
 
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-function executableTool(name: string): Tool {
+function executableTool(name: string): ExecutableTool {
   return {
-    type: 'function',
-    function: {
-      name,
-      parameters: { type: 'object', properties: {} },
-    },
+    name,
+    inputSchema: { schema: { type: 'object', properties: {} } },
     execute: vi.fn(),
   }
 }
@@ -46,6 +43,6 @@ describe('useTamagotchiBuiltinToolsStore', async () => {
       { id: 'tamagotchi:stage_widgets', defaultActive: false },
       { id: 'tamagotchi:get_weather', defaultActive: false },
     ])
-    expect(toolsStore.getToolsByNames('get_weather')[0]?.function.name).toBe('get_weather')
+    expect(toolsStore.getToolsByNames('get_weather')[0]?.name).toBe('get_weather')
   })
 })

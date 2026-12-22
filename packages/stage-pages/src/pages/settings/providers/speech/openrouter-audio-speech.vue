@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import {
   SpeechPlayground,
@@ -11,7 +11,9 @@ import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { FieldCombobox } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const speechStore = useSpeechStore()
 const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
@@ -44,7 +46,7 @@ onMounted(async () => {
 })
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
-  const provider = await providersStore.getProviderInstance<SpeechProvider<string>>(providerId)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(providerId)
   if (!provider)
     throw new Error('Failed to initialize speech provider')
 
@@ -66,11 +68,11 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
     <template #voice-settings>
       <FieldCombobox
         v-model="model"
-        label="Model"
-        description="Select the audio-capable model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.openrouter-audio-speech.fields.field.model.description')"
         :options="providerModels.map(m => ({ value: m.id, label: m.name }))"
         :disabled="isLoadingModels || providerModels.length === 0"
-        placeholder="Select a model..."
+        :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
       />
     </template>
 
@@ -79,7 +81,6 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
         :available-voices="availableVoices"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        default-text="Hello! This is a test of OpenRouter Speech."
       />
     </template>
   </SpeechProviderSettings>

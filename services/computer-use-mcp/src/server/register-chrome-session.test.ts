@@ -12,7 +12,7 @@ import {
   createTerminalState,
   createTestConfig,
 } from '../test-fixtures'
-import { registerChromeSessionTools } from './register-chrome-session'
+import { executeChromeEnsure, registerChromeSessionTools } from './register-chrome-session'
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<CallToolResult>
 
@@ -51,7 +51,6 @@ describe('registerChromeSessionTools', () => {
       }),
       stateManager: new RunStateManager(),
       session: {
-        getBudgetState: vi.fn(() => ({ operationsExecuted: 0, operationUnitsConsumed: 0 })),
         getLastScreenshot: vi.fn(() => undefined),
         listPendingActions: vi.fn(() => pendingActions),
         createPendingAction: vi.fn((record: Record<string, unknown>) => {
@@ -64,7 +63,6 @@ describe('registerChromeSessionTools', () => {
           return pending
         }),
         record: vi.fn().mockResolvedValue(undefined),
-        consumeOperation: vi.fn(),
       },
       executor: {
         getExecutionTarget: vi.fn().mockResolvedValue(createLocalExecutionTarget({
@@ -114,6 +112,44 @@ describe('registerChromeSessionTools', () => {
     } as unknown as ComputerUseServerRuntime
   })
 
+  it('passes the abort signal into Chrome startup', async () => {
+    const controller = new AbortController()
+    vi.mocked(runtime.chromeSessionManager.ensureAgentWindow).mockResolvedValue({
+      ensureOutcome: 'launched',
+      wasAlreadyRunning: false,
+      windowId: 'chrome-window-1',
+      pid: 4242,
+      agentOwned: true,
+      cdpUrl: 'http://127.0.0.1:9333',
+      initialUrl: 'https://example.com',
+      createdAt: new Date().toISOString(),
+    })
+    vi.mocked(runtime.cdpBridgeManager.probeAvailability).mockResolvedValue({
+      endpoint: 'ws://127.0.0.1/devtools/browser/1',
+      connected: false,
+      connectable: true,
+    })
+
+    await executeChromeEnsure(runtime, { url: 'https://example.com', cdpPort: 9333 }, controller.signal)
+
+    expect(runtime.chromeSessionManager.ensureAgentWindow).toHaveBeenCalledWith({
+      url: 'https://example.com',
+      cdpPort: 9333,
+      signal: controller.signal,
+    })
+  })
+
+  it('does not start Chrome when the abort signal is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('Host approval was cancelled'))
+
+    await expect(executeChromeEnsure(runtime, { url: 'https://example.com' }, controller.signal))
+      .rejects
+      .toThrow('Host approval was cancelled')
+
+    expect(runtime.chromeSessionManager.ensureAgentWindow).not.toHaveBeenCalled()
+  })
+
   it('returns approval_required instead of launching Chrome when approvals are enabled', async () => {
     runtime.config = createTestConfig({
       executor: 'macos-local',
@@ -146,11 +182,10 @@ describe('registerChromeSessionTools', () => {
         },
       },
     }))
-    expect(runtime.session.consumeOperation).not.toHaveBeenCalled()
     expect(runtime.stateManager.getState().pendingApprovalCount).toBe(1)
   })
 
-  it('consumes operation budget and persists chrome session when approvals are disabled', async () => {
+  it('persists chrome session when approvals are disabled', async () => {
     vi.mocked(runtime.chromeSessionManager.ensureAgentWindow).mockResolvedValue({
       ensureOutcome: 'launched',
       wasAlreadyRunning: false,
@@ -170,7 +205,6 @@ describe('registerChromeSessionTools', () => {
 
     expect(result.isError).not.toBe(true)
     expect((result.content?.[0] as Record<string, unknown>)?.text).toContain('Chrome session launched')
-    expect(runtime.session.consumeOperation).toHaveBeenCalledWith(2)
     expect(runtime.stateManager.getState().chromeSession).toMatchObject({
       windowId: 'chrome-window-1',
       pid: 4242,

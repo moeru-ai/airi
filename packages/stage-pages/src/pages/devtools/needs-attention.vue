@@ -8,7 +8,7 @@ import { speechFieldsKeyOf } from '@proj-airi/stage-ui/stores/modules/speech'
 import { PULL_INTERVAL_MS, useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { Button, Checkbox, GhostButton } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -27,7 +27,7 @@ const {
   setSimulatedVoiceInputGap,
 } = useSettingsNeedsAttention()
 const dismissedCount = computed(() => entries.value.filter(entry => entry.dismissed).length)
-const now = useNow({ interval: 1000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 1000) })
 const checking = shallowRef(false)
 
 /** The provider kinds in the order that the page lists them. Other kinds come last, together. */

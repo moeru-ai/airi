@@ -49,10 +49,12 @@ const { lastClickedIndex, setLastClickedIndex } = useRippleGridState()
 
 const {
   allChatProvidersMetadata,
+  configuredChatProvidersMetadata,
   allAudioSpeechProvidersMetadata,
   allAudioTranscriptionProvidersMetadata,
   allVisionProvidersMetadata,
 } = storeToRefs(providersStore)
+// A quiet state shows nothing. Only a provider that is known not to sync gets a mark.
 const { replicaSyncState } = storeToRefs(providerConfigStore)
 
 const allArtistryProvidersMetadata = computed<ProviderSourceCard[]>((): ProviderSourceCard[] => {
@@ -201,7 +203,8 @@ const providerBlocks = computed(() => {
 
 <template>
   <div :class="['mb-6', 'flex', 'flex-col', 'gap-5', 'pb-10']">
-    <div bg="primary-500/10 dark:primary-800/25" rounded-lg p-4>
+    <!-- The hint explains the first step, so it shows until a chat provider is configured. -->
+    <div v-if="!configuredChatProvidersMetadata.length" bg="primary-500/10 dark:primary-800/25" rounded-lg p-4>
       <div mb-2 text-xl font-normal text="primary-800 dark:primary-100">
         {{ $t('settings.pages.providers.helpinfo.title') }}
       </div>
@@ -210,7 +213,7 @@ const providerBlocks = computed(() => {
           <template #chat>
             <div bg="primary-500/10 dark:primary-800/25" inline-flex items-center gap-1 rounded-lg px-2 py-0.5 translate-y="[0.25lh]">
               <div i-solar:chat-square-like-bold-duotone />
-              <strong class="font-normal">Chat</strong>
+              <strong class="font-normal">{{ $t('settings.pages.providers.helpinfo.chat') }}</strong>
             </div>
           </template>
         </i18n-t>
@@ -296,7 +299,7 @@ const providerBlocks = computed(() => {
           :icon-image="provider.iconImage"
           :to="providerSettingsRouteOf(provider)"
           :configured="provider.configured"
-          :sync-state="replicaSyncState[provider.id]"
+          :sync-state="replicaSyncState[provider.id] === 'not-uploaded' ? 'not-uploaded' : undefined"
           :pricing="provider.pricing"
           :deployment="provider.deployment"
           :beginner-recommended="provider.beginnerRecommended"

@@ -5,6 +5,9 @@ Scope: `packages/i18n/**`, and every string that a user sees. The root `AGENTS.m
 ## Keys
 
 - After you add, rename, or delete a key, run `pnpm i18n:check` in the repository root. Fix each error that it reports.
+- Examine each unused key that your change adds. The key can be in the wrong file, or the code can ask for a different key.
+- Give a key to a component or a table in a field whose name ends with `Key`, for example `titleKey`.
+  x18n does not find a missing key in a field with a different name.
 - Do not edit `.x18n/check-baseline.json` or run `x18n check --update-baseline`. The autofix.ci workflow updates the baseline.
   The update also writes new errors into the baseline, and then CI does not report them.
 - Before you delete a key that x18n reports as unused, search the code for its parent key. x18n cannot follow keys built at runtime.

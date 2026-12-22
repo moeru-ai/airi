@@ -11,6 +11,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { selectProviderMetadata } from '../libs/providers/metadata'
+import { useConsciousnessStore } from '../stores/modules/consciousness'
 import { useProviderConfigStore } from '../stores/providers/config'
 import { useProviderStore } from '../stores/providers/provider'
 import { useAnalytics } from './use-analytics'
@@ -32,10 +33,10 @@ export function useProviderValidation(providerId: string) {
   const router = useRouter()
   const providersStore = useProviderStore()
   const providerStore = useProviderConfigStore()
+  const consciousnessStore = useConsciousnessStore()
   const {
     trackProviderConfigured,
     trackProviderConnectionTestCompleted,
-    trackProviderConnectionTestStarted,
   } = useAnalytics()
   const { configs: providers } = storeToRefs(providerStore) as { configs: RemovableRef<Record<string, any>> }
 
@@ -162,10 +163,13 @@ export function useProviderValidation(providerId: string) {
     isManualTesting.value = true
     manualTestMessage.value = ''
     const startedAt = performance.now()
-    trackProviderConnectionTestStarted(providerConnectionTestAnalyticsBase())
 
     try {
-      const result = await providersStore.validateProviderConfig(providerId, configToValidate(), {
+      const config = configToValidate()
+      // The test goes to the model that chats use. An endpoint without a model list gives the test no other model.
+      if (consciousnessStore.activeProvider === providerId && consciousnessStore.activeModel)
+        config.model ||= consciousnessStore.activeModel
+      const result = await providersStore.validateProviderConfig(providerId, config, {
         onlyChatPingCheck: true,
       })
       manualTestPassed.value = result.valid

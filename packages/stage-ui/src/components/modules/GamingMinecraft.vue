@@ -65,7 +65,12 @@ onMounted(() => {
       </div>
       <div :class="['flex flex-col gap-2 text-sm text-neutral-600 dark:text-neutral-300']">
         <p>{{ t('settings.pages.modules.gaming-minecraft.setup.description') }}</p>
-        <code :class="['w-fit rounded-md bg-neutral-950/90 px-2 py-1 text-xs text-neutral-100']">integrations/minecraft/README.md</code>
+        <a
+          href="https://github.com/moeru-ai/airi/blob/main/integrations/minecraft/README.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          :class="['w-fit font-mono text-xs underline', 'hover:text-primary-500']"
+        >integrations/minecraft/README.md</a>
       </div>
     </div>
 
@@ -86,7 +91,7 @@ onMounted(() => {
           </div>
           <pre
             :class="[
-              'mt-2 whitespace-pre-wrap rounded-lg bg-neutral-950/90 p-3 text-xs text-neutral-100',
+              'mt-2 whitespace-pre-wrap rounded-lg bg-white p-3 text-xs font-mono dark:bg-neutral-800',
             ]"
           >{{ latestRuntimeContextText || t('settings.pages.modules.gaming-minecraft.runtime.waiting') }}</pre>
         </div>
@@ -107,7 +112,7 @@ onMounted(() => {
         <div
           v-for="entry in [...trafficEntries].reverse()"
           :key="entry.id"
-          :class="['rounded-xl border border-neutral-200 bg-white/80 p-3 dark:border-neutral-800 dark:bg-black/20']"
+          :class="['rounded-xl bg-white p-3 dark:bg-neutral-800']"
         >
           <div :class="['flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400']">
             <span>{{ entry.type }}</span>
@@ -119,7 +124,7 @@ onMounted(() => {
           <div :class="['mt-1 text-xs text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.modules.gaming-minecraft.debug.source', { source: entry.source }) }}
           </div>
-          <pre :class="['mt-3 overflow-x-auto rounded-lg bg-neutral-950/90 p-3 text-xs text-neutral-100']">{{ formatTrafficPayload(entry.payload) }}</pre>
+          <pre :class="['mt-3 overflow-x-auto rounded-lg bg-neutral-100 p-3 text-xs font-mono dark:bg-neutral-900']">{{ formatTrafficPayload(entry.payload) }}</pre>
         </div>
       </div>
     </div>

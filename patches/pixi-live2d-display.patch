@@ -11,10 +11,24 @@ diff --git a/cubism/.vscode/tasks.json b/cubism/.vscode/tasks.json
 deleted file mode 100644
 index 7cd3fffed85da69d5af154f63480bce8766a038f..0000000000000000000000000000000000000000
 diff --git a/dist/cubism2.es.js b/dist/cubism2.es.js
-index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61745102f7 100644
+index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..fded49c8eac05c68be5340cb4cd325145a2ea3f8 100644
 --- a/dist/cubism2.es.js
 +++ b/dist/cubism2.es.js
-@@ -1373,7 +1373,7 @@ const _FileLoader = class {
+@@ -577,6 +577,13 @@ class MotionManager extends EventEmitter {
+           yield readyToPlay;
+         }
+       }
++      if (this.destroyed) {
++        if (audio) {
++          SoundManager.dispose(audio);
++          this.currentAudio = void 0;
++        }
++        return false;
++      }
+       if (!this.state.start(motion, group, index, priority)) {
+         if (audio) {
+           SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -23,7 +37,7 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -1411,7 +1411,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -1411,7 +1418,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -32,7 +46,7 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -1458,7 +1458,7 @@ const _ZipLoader = class {
+@@ -1458,7 +1465,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -42,10 +56,24 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
          throw new Error("Settings file not found");
        }
 diff --git a/dist/cubism2.js b/dist/cubism2.js
-index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7bcfe145c 100644
+index c3db490f8dbfdd63ad40648fe0e0325604f22e95..9b4e14f38eaa8026df710b751764725c417972ea 100644
 --- a/dist/cubism2.js
 +++ b/dist/cubism2.js
-@@ -1373,7 +1373,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -577,6 +577,13 @@ var __async = (__this, __arguments, generator) => {
+             yield readyToPlay;
+           }
+         }
++        if (this.destroyed) {
++          if (audio) {
++            SoundManager.dispose(audio);
++            this.currentAudio = void 0;
++          }
++          return false;
++        }
+         if (!this.state.start(motion, group, index, priority)) {
+           if (audio) {
+             SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ var __async = (__this, __arguments, generator) => {
      }
      static createSettings(files) {
        return __async(this, null, function* () {
@@ -54,7 +82,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
          if (!settingsFile) {
            throw new TypeError("Settings file not found");
          }
-@@ -1411,7 +1411,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1411,7 +1418,7 @@ var __async = (__this, __arguments, generator) => {
        } else if (!settings._objectURL) {
          throw new Error('"_objectURL" must be specified in ModelSettings');
        }
@@ -63,7 +91,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
        yield _FileLoader.upload(files, settings);
        settings.resolveURL = function(url) {
          return _FileLoader.resolveURL(this._objectURL, url);
-@@ -1458,7 +1458,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1458,7 +1465,7 @@ var __async = (__this, __arguments, generator) => {
      static createSettings(reader) {
        return __async(this, null, function* () {
          const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -73,7 +101,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
            throw new Error("Settings file not found");
          }
 diff --git a/dist/cubism4.es.js b/dist/cubism4.es.js
-index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89faee3294435 100644
+index f21619f5794c00542bb2a9df340e50d4453a0367..9a066d85f3ba17c359467d43105ec191a8d4ebc5 100644
 --- a/dist/cubism4.es.js
 +++ b/dist/cubism4.es.js
 @@ -3186,7 +3186,7 @@ class CubismShader_WebGL {
@@ -121,29 +149,148 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
  class CubismRenderer_WebGL extends CubismRenderer {
    constructor() {
      super();
-@@ -3527,10 +3536,10 @@ class CubismRenderer_WebGL extends CubismRenderer {
+@@ -3509,28 +3518,88 @@ class CubismRenderer_WebGL extends CubismRenderer {
+     self._bufferData = void 0;
+     self._textures = void 0;
+   }
++  canShareBuffers(model, clips, a, b) {
++    if (clips?.[a] !== clips?.[b] ||
++        model.getDrawableTextureIndices(a) !== model.getDrawableTextureIndices(b) ||
++        model.getDrawableBlendMode(a) !== model.getDrawableBlendMode(b) ||
++        model.getDrawableOpacity(a) !== model.getDrawableOpacity(b) ||
++        model.getDrawableCulling(a) !== model.getDrawableCulling(b) ||
++        model.getDrawableInvertedMaskBit(a) !== model.getDrawableInvertedMaskBit(b)) {
++      return false;
++    }
++    const { multiplyColors, screenColors } = model.getModel().drawables;
++    for (let c = 0; c < 4; ++c) {
++      if (multiplyColors[a * 4 + c] !== multiplyColors[b * 4 + c] ||
++          screenColors[a * 4 + c] !== screenColors[b * 4 + c]) {
++        return false;
++      }
++    }
++    return true;
++  }
+   doDrawModel() {
+     this.preDraw();
+-    if (this._clippingManager != null) {
+-      this._clippingManager.setupClippingContext(this.getModel(), this);
+-    }
+-    const drawableCount = this.getModel().getDrawableCount();
+-    const renderOrder = this.getModel().getDrawableRenderOrders();
+-    for (let i = 0; i < drawableCount; ++i) {
+-      const order = renderOrder[i];
+-      this._sortedDrawableIndexList[order] = i;
+-    }
+-    for (let i = 0; i < drawableCount; ++i) {
+-      const drawableIndex = this._sortedDrawableIndexList[i];
+-      if (!this.getModel().getDrawableDynamicFlagIsVisible(drawableIndex)) {
+-        continue;
++    const model = this.getModel();
++    this._clippingManager?.setupClippingContext(model, this);
++    const clips = this._clippingManager?.getClippingContextListForDraw();
++    const order = model.getDrawableRenderOrders();
++    const sorted = this._sortedDrawableIndexList;
++    const count = model.getDrawableCount();
++    for (let i = 0; i < count; ++i) {
++      sorted[order[i]] = i;
++    }
++    let visible = 0;
++    for (let i = 0; i < count; ++i) {
++      if (model.getDrawableDynamicFlagIsVisible(sorted[i])) {
++        sorted[visible++] = sorted[i];
++      }
++    }
++    for (let start = 0; start < visible;) {
++      const first = sorted[start];
++      let vertexCount = model.getDrawableVertexCount(first);
++      let indexCount = model.getDrawableVertexIndexCount(first);
++      let end = start + 1;
++      // WebGL 2 reserves 0xffff for primitive restart.
++      while (end < visible && vertexCount + model.getDrawableVertexCount(sorted[end]) <= 65535 &&
++             this.canShareBuffers(model, clips, first, sorted[end])) {
++        vertexCount += model.getDrawableVertexCount(sorted[end]);
++        indexCount += model.getDrawableVertexIndexCount(sorted[end]);
++        ++end;
++      }
++      let positions = model.getDrawableVertices(first);
++      let uvs = model.getDrawableVertexUvs(first);
++      let indices = model.getDrawableVertexIndices(first);
++      if (end > start + 1) {
++        if (!this._positions || this._positions.length < vertexCount * 2) {
++          this._positions = new Float32Array(vertexCount * 2);
++          this._uvs = new Float32Array(vertexCount * 2);
++        }
++        if (!this._indices || this._indices.length < indexCount) {
++          this._indices = new Uint16Array(indexCount);
++        }
++        positions = this._positions.subarray(0, vertexCount * 2);
++        uvs = this._uvs.subarray(0, vertexCount * 2);
++        indices = this._indices.subarray(0, indexCount);
++        let vertexOffset = 0;
++        let indexOffset = 0;
++        for (let j = start; j < end; ++j) {
++          const i = sorted[j];
++          positions.set(model.getDrawableVertices(i), vertexOffset * 2);
++          uvs.set(model.getDrawableVertexUvs(i), vertexOffset * 2);
++          const source = model.getDrawableVertexIndices(i);
++          for (let k = 0; k < source.length; ++k) {
++            indices[indexOffset++] = source[k] + vertexOffset;
++          }
++          vertexOffset += model.getDrawableVertexCount(i);
++        }
        }
-       this.setClippingContextBufferForDraw(this._clippingManager != null ? this._clippingManager.getClippingContextListForDraw()[drawableIndex] : null);
-       this.setIsCulling(this.getModel().getDrawableCulling(drawableIndex));
+-      this.setClippingContextBufferForDraw(this._clippingManager != null ? this._clippingManager.getClippingContextListForDraw()[drawableIndex] : null);
+-      this.setIsCulling(this.getModel().getDrawableCulling(drawableIndex));
 -      this.drawMesh(this.getModel().getDrawableTextureIndices(drawableIndex), this.getModel().getDrawableVertexIndexCount(drawableIndex), this.getModel().getDrawableVertexCount(drawableIndex), this.getModel().getDrawableVertexIndices(drawableIndex), this.getModel().getDrawableVertices(drawableIndex), this.getModel().getDrawableVertexUvs(drawableIndex), this.getModel().getDrawableOpacity(drawableIndex), this.getModel().getDrawableBlendMode(drawableIndex), this.getModel().getDrawableInvertedMaskBit(drawableIndex));
-+      this.drawMesh(this.getModel().getDrawableTextureIndices(drawableIndex), this.getModel().getDrawableVertexIndexCount(drawableIndex), this.getModel().getDrawableVertexCount(drawableIndex), this.getModel().getDrawableVertexIndices(drawableIndex), this.getModel().getDrawableVertices(drawableIndex), this.getModel().getDrawableVertexUvs(drawableIndex), this.getModel().getDrawableOpacity(drawableIndex), this.getModel().getDrawableBlendMode(drawableIndex), this.getModel().getDrawableInvertedMaskBit(drawableIndex), drawableIndex);
++      this.setClippingContextBufferForDraw(clips?.[first] ?? null);
++      this.setIsCulling(model.getDrawableCulling(first));
++      this.drawMesh(model.getDrawableTextureIndices(first), indexCount, vertexCount, indices, positions, uvs,
++        model.getDrawableOpacity(first), model.getDrawableBlendMode(first), model.getDrawableInvertedMaskBit(first), first, start, end);
++      start = end;
      }
    }
 -  drawMesh(textureNo, indexCount, vertexCount, indexArray, vertexArray, uvArray, opacity, colorBlendMode, invertedMask) {
-+  drawMesh(textureNo, indexCount, vertexCount, indexArray, vertexArray, uvArray, opacity, colorBlendMode, invertedMask, drawableIndex) {
++  drawMesh(textureNo, indexCount, vertexCount, indexArray, vertexArray, uvArray, opacity, colorBlendMode, invertedMask, drawableIndex, start = 0, end = 1) {
      if (this.isCulling()) {
        this.gl.enable(this.gl.CULL_FACE);
      } else {
-@@ -3550,7 +3559,7 @@ class CubismRenderer_WebGL extends CubismRenderer {
+@@ -3550,8 +3619,18 @@ class CubismRenderer_WebGL extends CubismRenderer {
      if (this._textures[textureNo] != null) {
        drawtexture = this._textures[textureNo];
      }
 -    CubismShader_WebGL.getInstance().setupShaderProgram(this, drawtexture, vertexCount, vertexArray, indexArray, uvArray, this._bufferData, opacity, colorBlendMode, modelColorRGBA, this.isPremultipliedAlpha(), this.getMvpMatrix(), invertedMask);
+-    this.gl.drawElements(this.gl.TRIANGLES, indexCount, this.gl.UNSIGNED_SHORT, 0);
 +    CubismShader_WebGL.getInstance().setupShaderProgram(this, drawtexture, vertexCount, vertexArray, indexArray, uvArray, this._bufferData, opacity, colorBlendMode, modelColorRGBA, this.isPremultipliedAlpha(), this.getMvpMatrix(), invertedMask, drawableIndex);
-     this.gl.drawElements(this.gl.TRIANGLES, indexCount, this.gl.UNSIGNED_SHORT, 0);
++    if (end === start + 1) {
++      this.gl.drawElements(this.gl.TRIANGLES, indexCount, this.gl.UNSIGNED_SHORT, 0);
++    } else {
++      // Separate draws preserve the original rasterization and blending at mesh edges.
++      let offset = 0;
++      for (let j = start; j < end; ++j) {
++        const count = this.getModel().getDrawableVertexIndexCount(this._sortedDrawableIndexList[j]);
++        this.gl.drawElements(this.gl.TRIANGLES, count, this.gl.UNSIGNED_SHORT, offset);
++        offset += count * Uint16Array.BYTES_PER_ELEMENT;
++      }
++    }
      this.gl.useProgram(null);
      this.setClippingContextBufferForDraw(null);
-@@ -5012,7 +5021,7 @@ const _FileLoader = class {
+     this.setClippingContextBufferForMask(null);
+@@ -4216,6 +4295,13 @@ class MotionManager extends EventEmitter {
+           yield readyToPlay;
+         }
+       }
++      if (this.destroyed) {
++        if (audio) {
++          SoundManager.dispose(audio);
++          this.currentAudio = void 0;
++        }
++        return false;
++      }
+       if (!this.state.start(motion, group, index, priority)) {
+         if (audio) {
+           SoundManager.dispose(audio);
+@@ -5012,7 +5098,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -152,7 +299,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -5050,7 +5059,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -5050,7 +5136,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -161,7 +308,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -5097,7 +5106,7 @@ const _ZipLoader = class {
+@@ -5097,7 +5183,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -170,11 +317,48 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
        if (!settingsFilePath) {
          throw new Error("Settings file not found");
        }
+@@ -5365,8 +5451,9 @@ class Cubism4InternalModel extends InternalModel {
+   }
+   setupLayout() {
+     super.setupLayout();
+-    this.pixelsPerUnit = this.coreModel.getModel().canvasinfo.PixelsPerUnit;
+-    this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(this.originalWidth / 2, this.originalHeight / 2);
++    const canvas = this.coreModel.getModel().canvasinfo;
++    this.pixelsPerUnit = canvas.PixelsPerUnit;
++    this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(canvas.CanvasOriginX, canvas.CanvasOriginY);
+   }
+   updateWebGLContext(gl, glContextID) {
+     this.renderer.firstDraw = true;
+@@ -5405,8 +5492,8 @@ class Cubism4InternalModel extends InternalModel {
+     }
+     const arr = this.coreModel.getDrawableVertices(drawIndex).slice();
+     for (let i = 0; i < arr.length; i += 2) {
+-      arr[i] = arr[i] * this.pixelsPerUnit + this.originalWidth / 2;
+-      arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.originalHeight / 2;
++      arr[i] = arr[i] * this.pixelsPerUnit + this.centeringTransform.tx;
++      arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.centeringTransform.ty;
+     }
+     return arr;
+   }
 diff --git a/dist/cubism4.js b/dist/cubism4.js
-index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e480a10c25a 100644
+index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..774e64804f624a7c63f23ff0f498879885254cb9 100644
 --- a/dist/cubism4.js
 +++ b/dist/cubism4.js
-@@ -5012,7 +5012,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -4216,6 +4216,13 @@ var __async = (__this, __arguments, generator) => {
+             yield readyToPlay;
+           }
+         }
++        if (this.destroyed) {
++          if (audio) {
++            SoundManager.dispose(audio);
++            this.currentAudio = void 0;
++          }
++          return false;
++        }
+         if (!this.state.start(motion, group, index, priority)) {
+           if (audio) {
+             SoundManager.dispose(audio);
+@@ -5012,7 +5019,7 @@ var __async = (__this, __arguments, generator) => {
      }
      static createSettings(files) {
        return __async(this, null, function* () {
@@ -183,7 +367,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e48
          if (!settingsFile) {
            throw new TypeError("Settings file not found");
          }
-@@ -5050,7 +5050,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -5050,7 +5057,7 @@ var __async = (__this, __arguments, generator) => {
        } else if (!settings._objectURL) {
          throw new Error('"_objectURL" must be specified in ModelSettings');
        }
@@ -192,7 +376,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e48
        yield _FileLoader.upload(files, settings);
        settings.resolveURL = function(url) {
          return _FileLoader.resolveURL(this._objectURL, url);
-@@ -5097,7 +5097,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -5097,7 +5104,7 @@ var __async = (__this, __arguments, generator) => {
      static createSettings(reader) {
        return __async(this, null, function* () {
          const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -201,11 +385,48 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e48
          if (!settingsFilePath) {
            throw new Error("Settings file not found");
          }
+@@ -5365,8 +5372,9 @@ var __async = (__this, __arguments, generator) => {
+     }
+     setupLayout() {
+       super.setupLayout();
+-      this.pixelsPerUnit = this.coreModel.getModel().canvasinfo.PixelsPerUnit;
+-      this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(this.originalWidth / 2, this.originalHeight / 2);
++      const canvas = this.coreModel.getModel().canvasinfo;
++      this.pixelsPerUnit = canvas.PixelsPerUnit;
++      this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(canvas.CanvasOriginX, canvas.CanvasOriginY);
+     }
+     updateWebGLContext(gl, glContextID) {
+       this.renderer.firstDraw = true;
+@@ -5405,8 +5413,8 @@ var __async = (__this, __arguments, generator) => {
+       }
+       const arr = this.coreModel.getDrawableVertices(drawIndex).slice();
+       for (let i = 0; i < arr.length; i += 2) {
+-        arr[i] = arr[i] * this.pixelsPerUnit + this.originalWidth / 2;
+-        arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.originalHeight / 2;
++        arr[i] = arr[i] * this.pixelsPerUnit + this.centeringTransform.tx;
++        arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.centeringTransform.ty;
+       }
+       return arr;
+     }
 diff --git a/dist/index.es.js b/dist/index.es.js
-index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd291fc551 100644
+index f969d304f346c4e420b6798dbd4dec81b902a5e4..2fdf78c92ac7dbf3353a49812fb5f1c100e26167 100644
 --- a/dist/index.es.js
 +++ b/dist/index.es.js
-@@ -1373,7 +1373,7 @@ const _FileLoader = class {
+@@ -577,6 +577,13 @@ class MotionManager extends EventEmitter {
+           yield readyToPlay;
+         }
+       }
++      if (this.destroyed) {
++        if (audio) {
++          SoundManager.dispose(audio);
++          this.currentAudio = void 0;
++        }
++        return false;
++      }
+       if (!this.state.start(motion, group, index, priority)) {
+         if (audio) {
+           SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -214,7 +435,7 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -1411,7 +1411,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -1411,7 +1418,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -223,7 +444,7 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -1458,7 +1458,7 @@ const _ZipLoader = class {
+@@ -1458,7 +1465,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -233,10 +454,24 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
          throw new Error("Settings file not found");
        }
 diff --git a/dist/index.js b/dist/index.js
-index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4aa16696a 100644
+index bc3d800c45889979190175cc88cdd8251feb9b5e..d7d80c0238c2bcfc270710e27bc186169a50ee16 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1373,7 +1373,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -577,6 +577,13 @@ var __async = (__this, __arguments, generator) => {
+             yield readyToPlay;
+           }
+         }
++        if (this.destroyed) {
++          if (audio) {
++            SoundManager.dispose(audio);
++            this.currentAudio = void 0;
++          }
++          return false;
++        }
+         if (!this.state.start(motion, group, index, priority)) {
+           if (audio) {
+             SoundManager.dispose(audio);
+@@ -1373,7 +1380,7 @@ var __async = (__this, __arguments, generator) => {
      }
      static createSettings(files) {
        return __async(this, null, function* () {
@@ -245,7 +480,7 @@ index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4
          if (!settingsFile) {
            throw new TypeError("Settings file not found");
          }
-@@ -1411,7 +1411,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1411,7 +1418,7 @@ var __async = (__this, __arguments, generator) => {
        } else if (!settings._objectURL) {
          throw new Error('"_objectURL" must be specified in ModelSettings');
        }
@@ -254,7 +489,7 @@ index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4
        yield _FileLoader.upload(files, settings);
        settings.resolveURL = function(url) {
          return _FileLoader.resolveURL(this._objectURL, url);
-@@ -1458,7 +1458,7 @@ var __async = (__this, __arguments, generator) => {
+@@ -1458,7 +1465,7 @@ var __async = (__this, __arguments, generator) => {
      static createSettings(reader) {
        return __async(this, null, function* () {
          const filePaths = yield _ZipLoader.getFilePaths(reader);

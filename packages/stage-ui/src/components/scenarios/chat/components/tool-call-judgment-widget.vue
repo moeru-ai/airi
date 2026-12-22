@@ -6,9 +6,12 @@ import { useI18n } from 'vue-i18n'
 
 import HitPill from './hit-pill.vue'
 
-import { SKILL_ICONS } from '../../../../tools/icons'
+import { RECIPE_ICONS } from '../../../../tools/icons'
 
-/** The answer of a judgment and what follows it, for example another recipe. A call that went wrong shows why. */
+/**
+ * The answer of a judgment and what follows it, for example another recipe. A question that went back to the character
+ * says so, and a call that went wrong shows why.
+ */
 const props = defineProps<{
   outcome: JudgeResult
 }>()
@@ -23,7 +26,7 @@ const follow = computed(() => {
   const value = props.outcome.follow
   switch (value.kind) {
     case 'recipe':
-      return { icon: value.mode === 'decision' ? SKILL_ICONS.decision : SKILL_ICONS.instructions, text: t(`${KEY}.recipe-${value.mode}`, { name: value.name }) }
+      return { icon: value.mode === 'decision' ? RECIPE_ICONS.decision : RECIPE_ICONS.instructions, text: t(`${KEY}.recipe-${value.mode}`, { name: value.name }) }
     case 'hint':
       return { text: t(`${KEY}.hint`, { text: value.text }) }
     default:
@@ -53,6 +56,10 @@ const follow = computed(() => {
         <span v-else :class="['break-words']">{{ follow.text }}</span>
       </dd>
     </dl>
+    <p v-else-if="props.outcome.status === 'reread'" :class="['m-0 flex items-start gap-1.5']">
+      <span :class="['i-mingcute:refresh-2-line', 'mt-0.5 shrink-0 text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+      <span :class="['min-w-0 break-words']">{{ t(`${KEY}.reread`) }}</span>
+    </p>
     <p v-else-if="props.outcome.status === 'invalid'" :class="['m-0 flex items-start gap-1.5']">
       <span :class="['i-mingcute:close-circle-line', 'mt-0.5 shrink-0 text-red-500 dark:text-red-400']" aria-hidden="true" />
       <span :class="['min-w-0 break-words']">{{ props.outcome.reason }}</span>
