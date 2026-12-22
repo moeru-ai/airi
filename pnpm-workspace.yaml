@@ -114,9 +114,9 @@ catalog:
   '@electron-toolkit/utils': ^4.0.0
   '@electron/notarize': ^3.1.2
   '@ergosphere-it/electron': ^0.0.17
-  '@esotericsoftware/spine-webgl': ~4.2.121
-  '@esotericsoftware/spine-webgl-4-0': npm:@esotericsoftware/spine-webgl@~4.3.14
-  '@esotericsoftware/spine-webgl-4-1': npm:@esotericsoftware/spine-webgl@~4.3.14
+  '@esotericsoftware/spine-webgl': ~4.2.0
+  '@esotericsoftware/spine-webgl-4-0': npm:@esotericsoftware/spine-webgl@~4.0.31
+  '@esotericsoftware/spine-webgl-4-1': npm:@esotericsoftware/spine-webgl@~4.1.56
   '@ffmpeg-installer/ffmpeg': ^1.1.0
   '@flowershow/remark-wiki-link': 3.4.0
   '@fontsource-variable/comfortaa': ^5.3.1
@@ -476,7 +476,7 @@ catalog:
   vite-plugin-pwa: ^2.0.0
   vite-plugin-vue-devtools: ^8.2.1
   vite-plugin-vue-layouts: ^0.11.0
-  vitest-browser-vue: ^3.1.0
+  vitest-browser-vue: ^2.1.0
   vscode-ext-gen: ^1.6.0
   vue: ^3.5.48
   vue-demi: ^0.14.10
@@ -505,9 +505,9 @@ catalog:
   zod-to-json-schema: ^3.25.2
 catalogs:
   vitest:
-    '@vitest/browser-playwright': ^5.1.2
-    '@vitest/coverage-v8': ^5.1.2
-    vitest: ^5.1.2
+    '@vitest/browser-playwright': ^4.1.12
+    '@vitest/coverage-v8': ^4.1.12
+    vitest: ^4.1.12
   xsai:
     unspeech: ^0.1.20
 
