@@ -2053,7 +2053,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /**
    * The name of a send error that the chat history already shows.
-   * A synced action that runs in another window gives the caller only the name and the message of its rejection.
+   * A synced action that runs in another window gives the caller only a copy of its rejection.
    * So the composer reads this name, not the error object.
    */
   const SHOWN_SEND_ERROR_NAME = 'ChatSendErrorShown'
@@ -2098,9 +2098,12 @@ export const useChatStore = defineStore('chat', () => {
       createdAt: Date.now(),
     }).catch(storeError => console.error('[chat] Failed to store a send error:', errorMessageFrom(storeError)))
 
-    const shown = new Error(content, { cause: error })
-    shown.name = SHOWN_SEND_ERROR_NAME
-    return shown
+    // NOTICE:
+    // A routed rejection crosses a BroadcastChannel. A cloned Error keeps only a built-in name.
+    // A cloned DOMException keeps any name.
+    // Source: `Tab._onCall` in tab-election, under pinia-plugin-synced.
+    // Remove when pinia-plugin-synced sends a routed rejection's name itself.
+    return new DOMException(content, SHOWN_SEND_ERROR_NAME)
   }
 
   /** Options that only the host sets: a background recipe task, a notice, and what the command of the message gave it. */
