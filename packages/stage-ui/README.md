@@ -460,7 +460,7 @@ Run `story:test-all` to diagnose collection across the full catalog.
 
 Register an interaction with `onTest` from `histoire/client`.
 Use `variant.id` to select a scenario and `canvas` to interact with that variant.
-For example, the `mixed` variant in [Model Asset Progress](src/components/scenarios/status/model-asset-progress.story.vue) checks which model receives the retry request.
+For example, the `interactive` variant in [Checkbox](src/components/form/checkbox/checkbox.story.vue) checks that the switch updates its bound value and accessibility state.
 Keep storage, service and store tests in Vitest.
 
 The **Misc → Swipe Actions** story renders one row with two start actions and three end actions. Its **Show labels** control switches between

@@ -5,6 +5,6 @@ import config from './histoire.config'
 export default defineConfig({
   ...config,
   storyMatch: [
-    'src/components/scenarios/status/model-asset-progress.story.vue',
+    'src/components/form/checkbox/checkbox.story.vue',
   ],
 })
