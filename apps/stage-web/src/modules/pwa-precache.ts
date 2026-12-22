@@ -15,7 +15,7 @@ export function filterShellPrecache<TEntry extends { url: string }>(
   shellEntries: string[],
 ): TEntry[] {
   const shellFiles = new Set(shellResources.map(normalizePath).filter(file => !file.endsWith('.wasm')))
-  const requiredFiles = new Set([...shellFiles])
+  const requiredFiles = new Set(shellFiles)
   const visited = new Set<string>()
 
   function visit(key: string) {
