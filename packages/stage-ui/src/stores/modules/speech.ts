@@ -191,9 +191,8 @@ const useSpeechCatalog = defineStore('speech-catalog', () => {
   return { availableVoices, voiceCatalogIdentities, resetGeneration }
 }, { synced: { state: true } })
 
-const defaultAudioCache = new SpeechAudioCache()
-
 export const useSpeechStore = defineStore('speech', () => {
+  const defaultAudioCache = new SpeechAudioCache()
   const pinia = getActivePinia()
   const runtime = hasInjectionContext() ? inject(injectKeyPiniaSynced, undefined) : undefined
   const catalog = useSpeechCatalog()
@@ -798,6 +797,7 @@ export const useSpeechStore = defineStore('speech', () => {
       signal = AbortSignal.any([signal, synthesisSignal])
       signal.throwIfAborted()
       const input = voice && useSSML && canUseSSML ? generateSSML(request.text, voice, { ...config, pitch: pitchValue }) : request.text
+      const useCache = !streamPcm
       const cacheKey = createSpeechAudioCacheKey({
         providerId,
         model,
@@ -808,7 +808,7 @@ export const useSpeechStore = defineStore('speech', () => {
         ssml: useSSML && canUseSSML,
         extra: toSpeechRequestOptions(config),
       })
-      const cached = defaultAudioCache.get(cacheKey)
+      const cached = useCache ? defaultAudioCache.get(cacheKey) : undefined
       if (cached) {
         void provider.catch(() => {})
         return cached
@@ -832,18 +832,11 @@ export const useSpeechStore = defineStore('speech', () => {
           signal.throwIfAborted()
           // Some servers ignore `pcm` and send their default format without a media type. Played as samples, an MP3 file is loud noise.
           const format = detectEncodedAudio(head)
-          if (!format) {
-            const decoded = decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
-            if (decoded.size > 0)
-              defaultAudioCache.set(cacheKey, decoded)
-            return decoded
-          }
+          if (!format)
+            return decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
           console.warn(`[Speech] The server ignored the pcm format and sent ${format}. Speech plays after each complete file.`)
           pcmRejected = true
-          const fallbackBlob = new Blob([await new Response(bytes).arrayBuffer()])
-          if (fallbackBlob.size > 0)
-            defaultAudioCache.set(cacheKey, fallbackBlob)
-          return fallbackBlob
+          return new Blob([await new Response(bytes).arrayBuffer()])
         }
         catch (error) {
           // xsAI rejects a response whose media type is not PCM. Such a server ignores `pcm`, so later segments use the default format.
@@ -855,7 +848,7 @@ export const useSpeechStore = defineStore('speech', () => {
       }
       const blob = await generateSpeech(model$, speechOptions)
       signal.throwIfAborted()
-      if (blob.size > 0)
+      if (useCache && blob.size > 0)
         defaultAudioCache.set(cacheKey, blob)
       return blob
     } }
