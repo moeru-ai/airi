@@ -85,6 +85,9 @@
     "test": "vitest",
     "test:run": "vitest run"
   },
+  "peerDependencies": {
+    "vue-router": "catalog:"
+  },
   "dependencies": {
     "@date-fns/tz": "catalog:",
     "@date-fns/utc": "catalog:",
@@ -201,7 +204,6 @@
     "virtua": "catalog:",
     "vue-i18n": "catalog:",
     "vue-json-pretty": "catalog:",
-    "vue-router": "catalog:",
     "vue-sonner": "catalog:",
     "web-haptics": "catalog:",
     "wheel-gestures": "catalog:",
