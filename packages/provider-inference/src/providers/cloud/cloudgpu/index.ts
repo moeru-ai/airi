@@ -1,10 +1,10 @@
 import type { ModelInfo } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 export const CLOUDGPU_DEFAULT_BASE_URL = 'https://cloudgpu.app/v1/'
@@ -90,7 +90,10 @@ export const providerCloudgpu = defineProvider<CloudgpuConfig, 'cloudgpu'>({
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey, config.baseUrl)
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl || CLOUDGPU_DEFAULT_BASE_URL,
+    })
   },
 
   extraMethods: {
