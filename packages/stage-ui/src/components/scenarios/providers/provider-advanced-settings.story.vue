@@ -6,7 +6,7 @@ import ProviderAdvancedSettings from './provider-advanced-settings.vue'
   <Story
     title="Advanced Settings"
     group="providers"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

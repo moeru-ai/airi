@@ -2,7 +2,8 @@
 import type { ModelAssetStatus } from '@proj-airi/stage-shared/model-assets'
 
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
-import { logEvent } from 'histoire/client'
+import { logEvent, onTest } from 'histoire/client'
+import { expect, it, vi } from 'vitest'
 
 import ModelAssetProgress from './model-asset-progress.vue'
 
@@ -41,6 +42,18 @@ const failures: ModelAssetStatus[] = [
 ]
 
 const mixed: ModelAssetStatus[] = [downloading[0]!, failures[0]!]
+
+const retry = vi.fn((id: string) => logEvent('retry', { id }))
+
+onTest(({ canvas, variant }) => {
+  if (variant.id !== 'mixed')
+    return
+
+  it('retries only the failed model while another model downloads', () => {
+    canvas.querySelector('button')?.click()
+    expect(retry.mock.calls).toEqual([[speakerModel.id]])
+  })
+})
 </script>
 
 <template>
@@ -53,12 +66,12 @@ const mixed: ModelAssetStatus[] = [downloading[0]!, failures[0]!]
     </Variant>
     <Variant id="failures" title="Each failure reason">
       <div :class="['m-4 max-w-120 rounded-xl p-3 shadow-md backdrop-blur-md', 'bg-white/80 dark:bg-neutral-900/80']">
-        <ModelAssetProgress :statuses="failures" @retry="logEvent('retry', { id: $event })" />
+        <ModelAssetProgress :statuses="failures" @retry="retry" />
       </div>
     </Variant>
     <Variant id="mixed" title="One download and one failure">
       <div :class="['m-4 max-w-120 rounded-xl p-3 shadow-md backdrop-blur-md', 'bg-white/80 dark:bg-neutral-900/80']">
-        <ModelAssetProgress :statuses="mixed" @retry="logEvent('retry', { id: $event })" />
+        <ModelAssetProgress :statuses="mixed" @retry="retry" />
       </div>
     </Variant>
   </Story>

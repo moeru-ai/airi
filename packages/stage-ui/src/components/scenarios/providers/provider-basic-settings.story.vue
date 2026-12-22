@@ -6,7 +6,7 @@ import ProviderBasicSettings from './provider-basic-settings.vue'
   <Story
     title="Basic Settings"
     group="providers"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

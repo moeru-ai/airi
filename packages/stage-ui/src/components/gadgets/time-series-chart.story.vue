@@ -97,7 +97,7 @@ const formatDecimal = (value: number) => value.toFixed(3)
   <Story
     title="Time Series Chart"
     group="gadgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

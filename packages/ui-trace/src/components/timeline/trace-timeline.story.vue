@@ -3,7 +3,7 @@ import TimelineFrame from '../../stories/timeline-frame.vue'
 </script>
 
 <template>
-  <Story title="Trace timeline" group="devtools" :layout="{ type: 'single', iframe: true }">
+  <Story title="Trace timeline" group="devtools" :layout="{ type: 'single' }">
     <Variant id="voice-turn" title="Voice turn">
       <div :class="['flex h-screen flex-col gap-3 p-4 text-xs text-neutral-500']">
         <p>One voice turn with a real recording. Drag to pan, wheel to zoom, and click the lanes to move the cursor. Each lane label can collapse its lane and hide its tracks. Hover an item for its card, and click it to select it.</p>

@@ -448,6 +448,21 @@ https://histoire.dev/
 pnpm -F @proj-airi/stage-ui run story:dev
 ```
 
+Run the story tests in Chromium with Playwright installed.
+
+```shell
+pnpm -F @proj-airi/stage-ui run story:test
+```
+
+Histoire loads each matched story in Chromium before it runs tests.
+Add stories with `onTest` to [the test configuration](histoire.test.config.ts).
+Run `story:test-all` to diagnose collection across the full catalog.
+
+Register an interaction with `onTest` from `histoire/client`.
+Use `variant.id` to select a scenario and `canvas` to interact with that variant.
+For example, the `mixed` variant in [Model Asset Progress](src/components/scenarios/status/model-asset-progress.story.vue) checks which model receives the retry request.
+Keep storage, service and store tests in Vitest.
+
 The **Misc → Swipe Actions** story renders one row with two start actions and three end actions. Its **Show labels** control switches between
 text labels and surfaces that fill the available height. Use this story to
 compare gesture presentation, not conversation storage behavior.

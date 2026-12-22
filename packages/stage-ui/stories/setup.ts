@@ -4,6 +4,7 @@ import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { defineSetupVue3 } from '@histoire/plugin-vue'
 import { useMutationObserver } from '@vueuse/core'
 import { MotionPlugin } from '@vueuse/motion'
+import { onDarkChange } from 'histoire/client'
 import { createPinia } from 'pinia'
 
 import CharacterCardColorControls from './components/CharacterCardColorControls.vue'
@@ -29,20 +30,20 @@ import '@fontsource/m-plus-rounded-1c/index.css'
 import '@fontsource/maple-mono/index.css'
 import '@fontsource-variable/nunito/index.css'
 
-// NOTICE:
-// `useTheme` re-applies its stored scheme and removes the Histoire `dark` class.
-// Mirror the Histoire `htw-dark` state (@histoire/app/dist/bundled/util/dark.js) to `dark`.
-// Do not write `useTheme`: stories share an origin with stage-web and would change its saved theme.
-// Remove when Histoire can drive an app-owned theme store.
-function syncHistoireDark() {
-  const root = document.documentElement
-  root.classList.toggle('dark', root.classList.contains('htw-dark'))
-}
-
-// `setup.server.ts` re-exports this module for story collection in Node, where `document` does not exist.
 if (typeof document !== 'undefined') {
-  syncHistoireDark()
-  useMutationObserver(document.documentElement, syncHistoireDark, { attributeFilter: ['class'] })
+  const root = document.documentElement
+  let dark = false
+
+  // Keep the preview theme local. Writing to useTheme changes the saved stage-web preference.
+  function syncHistoireDark() {
+    root.classList.toggle('dark', dark)
+  }
+
+  onDarkChange((value) => {
+    dark = value
+    syncHistoireDark()
+  })
+  useMutationObserver(root, syncHistoireDark, { attributeFilter: ['class'] })
 }
 
 export const setupVue3 = defineSetupVue3(({ app }) => {

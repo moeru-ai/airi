@@ -82,7 +82,7 @@ onMounted(async () => {
   <Story
     title="Chat Bubble (Minimalism)"
     group="gadgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

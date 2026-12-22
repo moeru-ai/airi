@@ -44,7 +44,7 @@ const formatScore = (value: number) => `${value.toFixed(3)}`
   <Story
     title="Threshold Meter"
     group="gadgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

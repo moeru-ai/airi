@@ -6,7 +6,7 @@ import CursorFloating from './cursor-floating.vue'
   <Story
     title="Cursor Floating"
     group="physics"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <Variant
       id="basic"

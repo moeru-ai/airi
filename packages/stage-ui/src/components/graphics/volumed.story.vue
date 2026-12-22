@@ -6,7 +6,7 @@ import Volumed from './volumed.vue'
   <Story
     title="Volumed"
     group="graphics"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

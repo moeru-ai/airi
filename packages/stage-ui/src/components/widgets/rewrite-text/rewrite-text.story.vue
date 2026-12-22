@@ -34,7 +34,7 @@ const replay = shallowRef(0)
 </script>
 
 <template>
-  <Story title="Rewrite Text" group="widgets" :layout="{ type: 'single', iframe: false }">
+  <Story title="Rewrite Text" group="widgets" :layout="{ type: 'single' }">
     <Variant id="live-transcript" title="Live transcript (blur fade)">
       <div :class="['flex flex-col items-start gap-4 p-4']">
         <Button label="Speak" @click="speak" />

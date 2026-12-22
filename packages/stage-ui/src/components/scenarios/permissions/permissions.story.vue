@@ -187,7 +187,7 @@ const notificationsPermission = fakePermission('notifications', () => notificati
 </script>
 
 <template>
-  <Story title="Permissions" group="scenarios" :layout="{ type: 'single', iframe: true }">
+  <Story title="Permissions" group="scenarios" :layout="{ type: 'single' }">
     <Variant id="flow" title="Onboarding step (whole flow)">
       <template #controls>
         <HstSelect v-model="flow.microphone" title="Microphone" :options="statusOptions" />

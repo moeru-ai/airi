@@ -6,7 +6,7 @@ import { Callout } from '@proj-airi/ui'
   <Story
     title="Callout"
     group="common"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

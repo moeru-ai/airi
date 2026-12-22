@@ -13,7 +13,7 @@ function note(message: string) {
   <Story
     title="Double Check Button"
     group="misc"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

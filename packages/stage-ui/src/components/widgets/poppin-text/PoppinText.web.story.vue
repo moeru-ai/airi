@@ -43,7 +43,7 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
   <Story
     title="Poppin'Text"
     group="widgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <div px-2>

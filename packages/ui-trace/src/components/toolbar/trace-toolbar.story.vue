@@ -9,7 +9,7 @@ const hasCursor = ref(true)
 </script>
 
 <template>
-  <Story title="Trace toolbar" group="devtools" :layout="{ type: 'single', iframe: false }">
+  <Story title="Trace toolbar" group="devtools" :layout="{ type: 'single' }">
     <Variant id="recording" title="Recording">
       <div :class="['p-4']">
         <div :class="['rounded-md border border-neutral-200 dark:border-neutral-800']">

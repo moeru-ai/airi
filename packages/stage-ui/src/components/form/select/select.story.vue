@@ -62,7 +62,7 @@ const statusOptions = [
   <Story
     title="Select"
     group="form"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
