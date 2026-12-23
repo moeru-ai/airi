@@ -895,6 +895,197 @@ describe('vOICEVOX provider defaults', () => {
   })
 })
 
+describe('official voice catalog ownership', () => {
+  const now = new Date('2026-01-01T00:00:00.000Z')
+  const credentials = new Map<string, string>()
+  let account: { userId: string, jti: string, sid?: string }
+  let voices: Array<{ id: string, name: string, languages: [] }>
+  let voiceRequests: number
+  /** Holds each voice response until it settles, so a test can change the session during a load. */
+  let voiceGate: Promise<void> | undefined
+
+  /** Issues an unsigned access token with the claims of `account`. Only the server verifies signatures. */
+  function issueAccessToken(): string {
+    const encode = (part: object) => btoa(JSON.stringify(part)).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_')
+    return `${encode({ alg: 'EdDSA' })}.${encode({ sub: account.userId, jti: account.jti, sid: account.sid })}.${encode({})}`
+  }
+
+  beforeEach(() => {
+    credentials.clear()
+    account = { userId: 'user-1', jti: 'token-1', sid: 'login-1' }
+    voices = [{ id: 'selected', name: 'Selected', languages: [] }]
+    voiceRequests = 0
+    voiceGate = undefined
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => credentials.get(key) ?? null,
+      setItem: (key: string, value: string) => credentials.set(key, value),
+      removeItem: (key: string) => credentials.delete(key),
+    })
+    // The Auth service answers `/get-session` with the `jti` of the access token as the session ID.
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.includes('/oauth2/token')) {
+        return Response.json({
+          access_token: issueAccessToken(),
+          refresh_token: `refresh-${account.jti}`,
+          token_type: 'Bearer',
+          expires_in: 3600,
+        })
+      }
+      if (url.includes('/get-session')) {
+        return Response.json({
+          user: { id: account.userId, name: 'AIRI User', email: 'user@example.com', emailVerified: true, createdAt: now, updatedAt: now },
+          session: { id: account.jti, token: issueAccessToken(), userId: account.userId, expiresAt: now, createdAt: now, updatedAt: now },
+        })
+      }
+      if (url.includes('/audio/voices')) {
+        voiceRequests++
+        await voiceGate
+        options?.signal?.throwIfAborted()
+        return Response.json({ voices, recommended: {} })
+      }
+      return Response.json({ flux: 0 })
+    }))
+    setActivePinia(createPinia())
+  })
+
+  afterEach(async () => {
+    await useAuthStore().clearAllAuthState()
+    vi.unstubAllGlobals()
+  })
+
+  async function signIn(): Promise<void> {
+    await useAuthStore().completeSignIn({
+      accessToken: issueAccessToken(),
+      refreshToken: `refresh-${account.jti}`,
+      expiresIn: 3600,
+      clientId: 'airi-stage-web',
+    })
+  }
+
+  /** Signs in and selects a voice from a loaded official catalog. */
+  async function selectOfficialVoice() {
+    await signIn()
+    const speech = useSpeechStore()
+    await speech.selectProviderModel(OFFICIAL_SPEECH_PROVIDER_ID, 'model-a')
+    await vi.waitFor(() => expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toHaveLength(1))
+    speech.activeSpeechVoiceId = 'selected'
+    await speech.ensureActiveSpeechVoice()
+    expect(speech.configured).toBe(true)
+    return speech
+  }
+
+  function catalogOwner() {
+    return useProviderStore().voiceCatalogOwners[OFFICIAL_SPEECH_PROVIDER_ID]
+  }
+
+  // https://github.com/moeru-ai/airi/issues/3896
+  // ROOT CAUSE:
+  //
+  // A token refresh cleared the official catalog and the selected voice.
+  // The catalog owner contained the session ID, which is the `jti` of a JWT.
+  //
+  // We fixed this by using the user and the session version as the owner of a JWT login.
+  it.each([
+    ['keeps its sid', 'login-1'],
+    ['omits its sid', undefined],
+  ])('keeps the catalog and the selected voice when a refreshed token %s — Issue #3896', async (_claim, sid) => {
+    const speech = await selectOfficialVoice()
+    const auth = useAuthStore()
+    const owners = { ...useProviderStore().voiceCatalogOwners }
+    const catalog = [...speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]]
+
+    account = { userId: 'user-1', jti: 'token-2', sid }
+    expect(await auth.refreshTokenNow()).toBe(issueAccessToken())
+    expect(auth.session?.id).toBe('token-2')
+    await nextTick()
+    await speech.invalidateVoiceCatalogs()
+
+    expect(useProviderStore().voiceCatalogOwners).toEqual(owners)
+    expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toEqual(catalog)
+    expect(speech.activeSpeechVoiceId).toBe('selected')
+    expect(speech.configured).toBe(true)
+  })
+
+  // The interrupted load must retry. An expired result clears the selected voice, even with an unchanged owner.
+  it('keeps the selected voice when a token refresh interrupts a catalog reload — Issue #3896', async () => {
+    const speech = await selectOfficialVoice()
+    const { promise, resolve: releaseVoices } = Promise.withResolvers<void>()
+    voiceGate = promise
+    const requestsBeforeReload = voiceRequests
+    const reload = speech.loadVoicesForProvider(OFFICIAL_SPEECH_PROVIDER_ID, 'model-a')
+    await vi.waitFor(() => expect(voiceRequests).toBeGreaterThan(requestsBeforeReload))
+
+    account = { userId: 'user-1', jti: 'token-2', sid: 'login-1' }
+    await useAuthStore().refreshTokenNow()
+    releaseVoices()
+
+    expect(await reload).toHaveLength(1)
+    expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toHaveLength(1)
+    expect(speech.activeSpeechVoiceId).toBe('selected')
+  })
+
+  it('rejects a catalog load of the previous login after the same user signs in again', async () => {
+    const speech = await selectOfficialVoice()
+    const { promise, resolve: releaseVoices } = Promise.withResolvers<void>()
+    voiceGate = promise
+    const requestsBeforeReload = voiceRequests
+    const reload = speech.loadVoicesForProvider(OFFICIAL_SPEECH_PROVIDER_ID, 'model-a')
+    await vi.waitFor(() => expect(voiceRequests).toBeGreaterThan(requestsBeforeReload))
+
+    account = { userId: 'user-1', jti: 'token-2', sid: 'login-2' }
+    await signIn()
+    releaseVoices()
+
+    expect(await reload).toEqual([])
+    expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toEqual([])
+  })
+
+  it('clears the catalog and the selected voice on sign-out', async () => {
+    const speech = await selectOfficialVoice()
+    const owner = catalogOwner()
+
+    await useAuthStore().signOut()
+
+    await vi.waitFor(() => expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toEqual([]))
+    expect(catalogOwner()).not.toBe(owner)
+    expect(speech.activeSpeechVoiceId).toBe('')
+    expect(speech.configured).toBe(false)
+  })
+
+  it.each([
+    ['the same user signs in again', 'user-1'],
+    ['another user signs in', 'user-2'],
+  ])('clears the catalog and the selected voice when %s', async (_transition, userId) => {
+    const speech = await selectOfficialVoice()
+    const owner = catalogOwner()
+
+    account = { userId, jti: 'token-2', sid: 'login-2' }
+    await signIn()
+
+    await vi.waitFor(() => expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toEqual([]))
+    expect(catalogOwner()).not.toBe(owner)
+    expect(speech.activeSpeechVoiceId).toBe('')
+  })
+
+  it('clears the catalog when the server session ID changes without a JWT', async () => {
+    const speech = await selectOfficialVoice()
+    const auth = useAuthStore()
+    auth.$patch({ token: 'opaque-session-token', session: { ...auth.session!, id: 'server-session-1' } })
+    await vi.waitFor(() => expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toEqual([]))
+    await speech.loadVoicesForProvider(OFFICIAL_SPEECH_PROVIDER_ID, 'model-a')
+    expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toHaveLength(1)
+    speech.activeSpeechVoiceId = 'selected'
+    const owner = catalogOwner()
+
+    auth.$patch({ session: { ...auth.session!, id: 'server-session-2' } })
+
+    await vi.waitFor(() => expect(speech.availableVoices[OFFICIAL_SPEECH_PROVIDER_ID]).toEqual([]))
+    expect(catalogOwner()).not.toBe(owner)
+    expect(speech.activeSpeechVoiceId).toBe('')
+  })
+})
+
 describe('openAI-compatible PCM speech', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
