@@ -1,10 +1,11 @@
 import type { ChatHistoryItem } from '@proj-airi/core-agent'
 
+import type { MemoryRedaction } from '../../database/repos/chat-sessions.repo'
 import type { MemoryMessageSession as MemoryChatSession } from '../../stores/chat/session-store'
 import type { MemoryEntry, MemoryErasureItem, MemoryRange, MemoryRevision, MemorySource } from '../../types/memory'
 import type { MessageText } from './message-text'
 
-import { mapMessageText } from './message-text'
+import { mapMessageText, unrelatedCallsByMessage } from './message-text'
 
 export type { MemoryChatSession }
 
@@ -12,13 +13,11 @@ type Scope = Omit<MemoryChatSession, 'messages'>
 
 const marker = '[…]'
 
-function versions(entry: MemoryEntry): MemoryRevision[] {
-  return entry.history ? [entry, ...entry.history] : [entry]
-}
-
-function bindings(entry: MemoryEntry) {
-  return versions(entry).flatMap(({ body, source, requestSource }) =>
+function revisionSources(entry: MemoryEntry) {
+  const revisions: MemoryRevision[] = [entry, ...entry.history ?? []]
+  const sources = revisions.flatMap(({ body, source, requestSource }) =>
     [source, requestSource].flatMap(origin => origin ? [{ source: origin, body }] : []))
+  return { revisions, sources }
 }
 
 /** A clause boundary requires an owner selection. Commas inside a number are part of its value. */
@@ -26,7 +25,7 @@ export function includesMultipleFacts(text: string) {
   return /[，。、！？!?；;\n]\s*\S|,(?!\d{3}\b)\s*\S|\.\s+\S|\s+(?:and|but)\s+|\p{Script=Han}\s+\p{Script=Han}|以及|而且|同时/iu.test(text)
 }
 
-/** Finds one literal occurrence in the exact source version the owner reviews. */
+// Repeated text or a partial word requires the owner to choose a fragment.
 function uniqueRange(text: string, body: string): MemoryRange | undefined {
   const fragment = body.trim()
   if (!/\p{L}/u.test(fragment) || !/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(fragment) || includesMultipleFacts(fragment))
@@ -62,8 +61,7 @@ function terms(text: string) {
 }
 
 /** A lexical match can suggest a review. It never authorizes deletion. A shared amount alone is insufficient. */
-function matcher(entry: MemoryEntry) {
-  const values = versions(entry)
+function matcher(values: MemoryRevision[]) {
   const evidence = values.map(item => [item.body, item.description, item.source?.quote, item.requestSource?.quote].join(' ')).join(' ')
   const words = terms(evidence)
   return (text: string, automatic = false) => {
@@ -86,28 +84,24 @@ function matcher(entry: MemoryEntry) {
   }
 }
 
-/** Tests an unlinked note for the owner's optional review list. */
+/** An erased placeholder retains only source IDs. It cannot suggest further deletions. */
 export function isMemoryCandidate(text: string, entry: MemoryEntry) {
-  return !entry.erasurePending && matcher(entry)(text)
+  return !entry.erasurePending && matcher(revisionSources(entry).revisions)(text)
 }
 
 /** Limits discovery to the original task, or to ordinary chats of the card for a personal memory. */
 export function inMemoryScope(session: Scope, entry: MemoryEntry) {
   if (entry.persona && session.persona !== entry.persona)
     return false
-  const sources = bindings(entry).map(binding => binding.source)
-  if (session.task || sources.some(source => source.task) || !entry.persona)
-    return sources.some(source => source.sessionId === session.sessionId && !!source.task === session.task)
+  const { sources } = revisionSources(entry)
+  if (session.task || sources.some(({ source }) => source.task) || !entry.persona)
+    return sources.some(({ source }) => source.sessionId === session.sessionId && !!source.task === session.task)
   return true
 }
 
 function validBoundary(text: string, offset: number) {
   return Number.isSafeInteger(offset) && offset >= 0 && offset <= text.length
     && (!(offset > 0) || !/[\uD800-\uDBFF]/u.test(text[offset - 1]) || !/[\uDC00-\uDFFF]/u.test(text[offset]))
-}
-
-function replaceRange(text: string, range: MemoryRange) {
-  return text.slice(0, range.start) + marker + text.slice(range.end)
 }
 
 function selectedRange(item: MemoryErasureItem, range?: MemoryRange): MemoryRange {
@@ -129,21 +123,16 @@ function redact(text: string, ranges: MemoryRange[]) {
         continue
       throw new RangeError('Select separate fragments of this message.')
     }
-    text = replaceRange(text, range)
+    text = text.slice(0, range.start) + marker + text.slice(range.end)
     previous = range
   }
   return text
 }
 
-function changedSession(session: MemoryChatSession, after: ChatHistoryItem[]) {
-  return { sessionId: session.sessionId, persona: session.persona, task: session.task, before: session.messages, after }
-}
-
 function evidenceFor(entry: MemoryEntry) {
-  const revisions = versions(entry)
+  const { revisions, sources } = revisionSources(entry)
   const ids = new Set([entry.id, ...entry.mergedIds ?? []])
-  const sources = bindings(entry)
-  const matches = matcher(entry)
+  const matches = matcher(revisions)
   const literals = revisions.flatMap(v => [v.body, v.description, v.source?.quote, v.requestSource?.quote])
     .filter((literal): literal is string => !!literal && [...literal.trim()].length > 1 && /\p{L}/u.test(literal))
     .sort((a, b) => b.length - a.length)
@@ -274,12 +263,13 @@ export function planMemoryRedactions(entry: MemoryEntry, sessions: readonly Memo
   const targets: MemoryErasureItem[] = []
   const candidates: MemoryErasureItem[] = []
   const facts = [entry, ...additional].map(evidenceFor)
-  const changes: Array<(selected: Set<string>, ranges?: Record<string, MemoryRange>) => ReturnType<typeof changedSession> | undefined> = []
+  const changes: Array<(selected: Set<string>, ranges?: Record<string, MemoryRange>) => Required<MemoryRedaction> | undefined> = []
   for (const session of sessions) {
     const active = facts.map(fact => ({ fact, scoped: inMemoryScope(session, fact.entry) }))
       .filter(({ fact, scoped }) => expanded || scoped || !fact.entry.persona)
     if (!active.length)
       continue
+    const calls = unrelatedCallsByMessage(session.messages)
     const edits = new Map<number, Map<string, MemoryErasureItem[]>>()
     for (const [index, message] of session.messages.entries()) {
       const fields = new Map<string, MemoryErasureItem[]>()
@@ -316,7 +306,7 @@ export function planMemoryRedactions(entry: MemoryEntry, sessions: readonly Memo
         if (items.length)
           fields.set(key, items)
         return text
-      })
+      }, calls[index])
       if (fields.size)
         edits.set(index, fields)
     }
@@ -332,10 +322,10 @@ export function planMemoryRedactions(entry: MemoryEntry, sessions: readonly Memo
           if (!items)
             return field.text
           return redact(field.text, items.filter(item => selected.has(item.key)).map(item => selectedRange(item, ranges?.[item.key])))
-        })
+        }, calls[index])
       })
       if (after.some((message, index) => message !== session.messages[index]))
-        return changedSession(session, after)
+        return { sessionId: session.sessionId, persona: session.persona, task: session.task, before: session.messages, after }
     })
   }
 
@@ -420,6 +410,7 @@ export function maskMemoryMessages(messages: ChatHistoryItem[], session: Scope, 
   let projected = messages
   const pendingMedia = new Set<number>()
   const boundMedia = new Set<number>()
+  const calls = disabled.length ? unrelatedCallsByMessage(messages) : []
   for (const entry of disabled) {
     if (entry.persona && entry.persona !== session.persona)
       continue
@@ -455,7 +446,7 @@ export function maskMemoryMessages(messages: ChatHistoryItem[], session: Scope, 
         if ((message.role === 'assistant' || kind === 'tool' || kind === 'media') && evidence.matches(masked, true))
           return marker
         return masked
-      })
+      }, calls[index])
     })
   }
   projected = projected.map((message, index) => projectMedia(message, pendingMedia.has(index), boundMedia.has(index)))

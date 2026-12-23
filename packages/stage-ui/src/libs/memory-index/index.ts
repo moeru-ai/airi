@@ -8,8 +8,9 @@ import { description, is, maxLength, minLength, nullable, pipe, safeParse, stric
 import { toJsonSchema } from 'xsschema'
 
 import { memoryIdSchema } from '../memory-sync/protocol'
+import { SEARCH_MEMORY_TOOL_NAME } from '../memory-tool-names'
 
-export const SEARCH_MEMORY_TOOL_NAME = 'builtIn_searchMemory'
+export { SEARCH_MEMORY_TOOL_NAME }
 
 /** Cap the repeated prompt prefix even when the provider reports a large context window. */
 const MAX_INDEX_BYTES = 8 * 1024

@@ -8,15 +8,11 @@ import { tool } from '@xsai/text'
 import { array, description, integer, maxLength, minLength, minValue, nullable, number, picklist, pipe, regex, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
+import { CHANGE_GENERAL_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_HISTORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from '../libs/memory-tool-names'
 import { approvalProblems, approvalSettled, keptUnits, requestApproval } from './approval'
 import { PROPOSE_RECIPE_TOOL_NAME } from './propose-recipe'
 
-export const READ_MEMORY_TOOL_NAME = 'builtIn_readMemory'
-export const READ_MEMORY_HISTORY_TOOL_NAME = 'builtIn_readMemoryHistory'
-export const WRITE_MEMORY_TOOL_NAME = 'builtIn_writeMemory'
-export const FORGET_MEMORY_TOOL_NAME = 'builtIn_forgetMemory'
-export const SHARE_MEMORY_TOOL_NAME = 'builtIn_shareMemory'
-export const CHANGE_GENERAL_MEMORY_TOOL_NAME = 'builtIn_changeGeneralMemory'
+export { CHANGE_GENERAL_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_HISTORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME }
 
 const idSchema = pipe(string(), minLength(1), description('The entry id, as the memory index shows it.'))
 const readParameters = strictObject({

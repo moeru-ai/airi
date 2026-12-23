@@ -1,8 +1,12 @@
-import type { ChatSessionMeta } from '../../types/chat-session'
+import type { ChatSessionMeta, ChatSessionRecord } from '../../types/chat-session'
 import type { MemoryErasureCommit } from '../../types/memory'
 
-import { expect, it, vi } from 'vitest'
+import { assert, expect, it, vi } from 'vitest'
 
+import { isCloudSyncableMessage } from '../../libs/chat-sync/wire-message'
+import { maskMemoryMessages, planMemoryRedactions } from '../../libs/memory-redaction'
+import { summarizeSessionMessages } from '../../stores/chat/session-summary'
+import { classifySerializedProjection } from '../../stores/devtools/context-projection'
 import { delivered, liveReply } from '../../stores/fixtures/computer-use'
 import { storage } from '../storage'
 import { chatSessionsRepo } from './chat-sessions.repo'
@@ -27,6 +31,74 @@ it('restores the desktop transcript from IndexedDB without its live delivery', a
   }
   finally {
     await chatSessionsRepo.deleteSession(sessionId, meta)
+  }
+})
+
+it('requires a new review when a Spark reaction repeats a fact after the preview', async () => {
+  const userId = crypto.randomUUID()
+  const sessionId = crypto.randomUUID()
+  const meta = { sessionId, userId, characterId: 'default', createdAt: 1, updatedAt: 1 }
+  const scope = { sessionId, persona: meta.characterId, task: false }
+  const fact = {
+    id: 'budget',
+    persona: meta.characterId,
+    description: 'Budget',
+    body: '5000 credits',
+    updatedAt: 1,
+    source: { sessionId, messageId: 'source', quote: '5000 credits' },
+  }
+  const source = { id: 'source', role: 'user' as const, content: 'Budget 5000 credits' }
+  const content = 'Due Monday, budget 5000 credits.'
+  const reaction = {
+    id: 'notification',
+    role: 'assistant' as const,
+    proactive: { turnId: 'spark:reminder', source: 'spark:notify' },
+    content,
+    slices: [{ type: 'text' as const, text: content }],
+    tool_results: [],
+  }
+  const messages = [source, reaction]
+  const prepare = (record: ChatSessionRecord) => ({
+    ...record.meta,
+    summary: summarizeSessionMessages(record.messages),
+  })
+  try {
+    await chatSessionsRepo.saveIndex({ userId, characters: { default: { activeSessionId: sessionId, sessions: { [sessionId]: meta } } } })
+    await chatSessionsRepo.saveSession(sessionId, { meta, messages: [source] })
+    const first = planMemoryRedactions(fact, [{ ...scope, messages: [source] }], false)
+    await chatSessionsRepo.saveSession(sessionId, { meta, messages })
+    const breakdown = classifySerializedProjection({ messages })
+    expect(breakdown.sections[1].preview).toContain(fact.body)
+    await chatSessionsRepo.saveContextComposition(sessionId, { roundId: 'reply', breakdown })
+    expect(await chatSessionsRepo.redactMessages(userId, userId, first.apply([]), prepare, () => true)).toBeNull()
+    expect(await chatSessionsRepo.getSessionMessages(sessionId)).toEqual(messages)
+    expect(JSON.stringify(maskMemoryMessages(messages, scope, [fact]))).not.toContain(fact.body)
+
+    const review = planMemoryRedactions(fact, [{ ...scope, messages }], false)
+    expect(review.candidates).toHaveLength(1)
+    expect(review.apply([])[0].after[1]).toEqual(reaction)
+    const changes = review.apply([review.candidates[0].key])
+    expect(await chatSessionsRepo.redactMessages(userId, userId, changes, prepare, () => true)).toHaveLength(1)
+    const saved = await chatSessionsRepo.getSession(sessionId)
+    expect(JSON.stringify(saved)).not.toContain(fact.body)
+    const composition = await chatSessionsRepo.getContextComposition(sessionId)
+    expect(composition?.breakdown.totalBytes).toBe(breakdown.totalBytes)
+    expect(JSON.stringify(composition)).not.toContain(fact.body)
+    expect(saved?.meta.summary?.lastText).toContain('Monday')
+    const reply = saved?.messages[1]
+    assert(reply)
+    expect(reply).toMatchObject({
+      id: reaction.id,
+      proactive: reaction.proactive,
+      content: 'Due Monday, budget […].',
+      slices: [{ type: 'text', text: 'Due Monday, budget […].' }],
+    })
+    expect(isCloudSyncableMessage(reply)).toBe(false)
+    expect(await chatSessionsRepo.getOutbox(userId)).toEqual([])
+  }
+  finally {
+    await chatSessionsRepo.deleteSession(sessionId, meta)
+    await storage.removeItem(`local:chat/index/${userId}`)
   }
 })
 

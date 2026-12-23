@@ -304,6 +304,158 @@ describe('memory redaction', () => {
     }
   })
 
+  it('keeps unrelated report IDs and malformed change lists from authorizing a deletion', () => {
+    const report = { id: current.id, description: '交稿日期', body: '周六交稿' }
+    const changes = [{ ids: [current.id, null], description: '周六交稿', body: current.body }]
+    const details = { report, changes, ledger: { entries: [report] } }
+    const content = JSON.stringify(details)
+    const input = session([
+      { role: 'tool', tool_call_id: 'report', content },
+      { role: 'tool', tool_call_id: 'details', content: JSON.stringify(report, null, 2) },
+    ])
+    const plan = planMemoryRedactions(current, [input], false)
+    expect(plan.targets).toEqual([])
+    expect(plan.applyExact()).toEqual([])
+    expect(plan.candidates.map(item => item.text)).toEqual([current.body])
+    const selected = plan.apply([plan.candidates[0].key])[0].after
+    const masked = maskMemoryMessages(input.messages, input, [current])
+    for (const messages of [selected, masked]) {
+      expect(JSON.parse(String(messages[0].content))).toEqual({ ...details, changes: [{ ...changes[0], body: '[…]' }] })
+      expect(messages[1]).toBe(input.messages[1])
+    }
+    expect(input.messages[0].content).toBe(content)
+  })
+
+  it('redacts change arguments only when all IDs belong to the erased memory', () => {
+    const own = { action: 'merge', ids: [current.id, 'old'], description: '旧报价', body: '仅供参考' }
+    const mixed = { ...own, ids: [current.id, 'other'] }
+    const args = JSON.stringify({ changes: [own, mixed] })
+    const input = session([{
+      ...note,
+      content: 'OK',
+      tool_calls: [{ id: 'change', type: 'function', function: { name: 'builtIn_changeGeneralMemory', arguments: args } }],
+    }])
+    const entry = { ...current, persona: undefined, mergedIds: ['old'] }
+    const [changed] = planMemoryRedactions(entry, [input], false).applyExact()
+    const expected = JSON.stringify({ changes: [{ ...own, description: '[…]', body: '[…]' }, mixed] })
+    for (const [message] of [changed.after, maskMemoryMessages(input.messages, input, [entry])]) {
+      expect(message).toMatchObject({ tool_calls: [{ id: 'change', function: { arguments: expected } }] })
+    }
+  })
+
+  it('uses the call identity before treating a report as a memory receipt', () => {
+    const args = JSON.stringify({ entries: [{ id: current.id, description: 'Unrelated report' }] })
+    const result = 'budget (yours): Unrelated report'
+    const call = { id: 'report', type: 'function', function: { name: 'report', arguments: args } } as const
+    const message: ChatHistoryItem = {
+      ...note,
+      content: 'OK',
+      tool_calls: [call],
+      tool_results: [{ id: 'report', result: args }, { id: 'read', result: args }],
+      slices: [
+        { type: 'tool-call', toolCall: { toolCallId: 'report', toolName: 'report', toolCallType: 'function', args } },
+        { type: 'tool-call-result', id: 'report', result },
+        { type: 'tool-call', toolCall: { toolCallId: 'read', toolName: 'builtIn_searchMemory', toolCallType: 'function', args: '{}' } },
+      ],
+      providerTranscript: [{ role: 'assistant', tool_calls: [call] }, { role: 'tool', tool_call_id: 'report', content: args }],
+      generationTranscript: {
+        id: 'turn',
+        type: 'assistant',
+        status: 'completed',
+        rounds: [{
+          id: 'round',
+          content: [{ type: 'tool', invocationId: 'invoke' }],
+          projectionIssues: [],
+          modelDecisions: [{ id: 'invoke', callId: 'report', name: 'report', arguments: args }],
+          toolInvocations: [{
+            id: 'invoke',
+            callId: 'report',
+            name: 'report',
+            arguments: args,
+            execution: { status: 'succeeded', output: [{ type: 'text', text: result }] },
+          }],
+        }],
+      },
+    }
+    const input = session([message])
+    const [changed] = planMemoryRedactions(current, [input], false).applyExact()
+    for (const [projected] of [changed.after, maskMemoryMessages(input.messages, input, [current])]) {
+      expect(projected).toEqual({
+        ...message,
+        tool_results: [{ id: 'report', result: args }, { id: 'read', result: args.replace('Unrelated report', '[…]') }],
+      })
+    }
+  })
+
+  it('keeps only reviewed text when a card can render the original fact from its program or state', () => {
+    const text = '预算六千元，周六交图纸'
+    const other = { type: 'part', id: 'other', kind: 'board', text: '周五开会', data: {}, state: { move: 2 } } as const
+    const input = session([{
+      ...note,
+      content: 'OK',
+      slices: [
+        { type: 'card', program: 'Text("预算六千元")', text },
+        { type: 'part', id: 'estimate', kind: 'card', data: { text }, state: { text }, text },
+        other,
+      ],
+    }])
+    const plan = planMemoryRedactions(current, [input], false)
+    expect(plan.candidates).toHaveLength(1)
+    expect(plan.applyExact()).toEqual([])
+    expect(plan.apply([])).toEqual([])
+    const [changed] = plan.apply([plan.candidates[0].key])
+    const fallback = { type: 'text', text: '[…]，周六交图纸' }
+    for (const [projected] of [changed.after, maskMemoryMessages(input.messages, input, [current])]) {
+      if (projected.role !== 'assistant')
+        throw new Error('Unexpected message role.')
+      expect(projected.slices).toEqual([fallback, fallback, other])
+      expect(projected.slices[2]).toBe(other)
+      expect(JSON.stringify(projected)).not.toContain(current.body)
+    }
+    expect(input.messages[0]).toMatchObject({ slices: [{ type: 'card' }, { type: 'part', state: { text } }, other] })
+  })
+
+  it('projects a Spark reaction and its display slice together without rewriting the event identity', () => {
+    const proactive = { turnId: 'spark:notify-test', source: 'spark:notify' }
+    const text = '预算六千元，周六交图纸'
+    const input = session([{ ...note, content: text, slices: [{ type: 'text', text }], proactive }])
+    const plan = planMemoryRedactions(current, [input], false)
+    expect(plan.applyExact()).toEqual([])
+    expect(plan.candidates).toHaveLength(1)
+    const [selected] = plan.apply([plan.candidates[0].key])[0].after
+    const [masked] = maskMemoryMessages(input.messages, input, [current])
+    for (const message of [selected, masked]) {
+      expect(message).toMatchObject({ content: '[…]，周六交图纸', slices: [{ type: 'text', text: '[…]，周六交图纸' }], proactive })
+    }
+    expect(input.messages[0].content).toBe(text)
+  })
+
+  it('scopes standalone tool results to the preceding assistant turn', () => {
+    const content = 'budget (yours): unrelated detail'
+    const tool: ChatHistoryItem = { role: 'tool', tool_call_id: 'lookup', content }
+    const input = session([
+      {
+        ...note,
+        content: 'OK',
+        tool_calls: [{ id: 'lookup', type: 'function', function: { name: 'report', arguments: '{}' } }],
+      },
+      { role: 'tool', tool_call_id: 'another', content: 'OK' },
+      tool,
+      { role: 'user', content: 'Go on' },
+      {
+        ...note,
+        content: 'OK',
+        tool_calls: [{ id: 'lookup', type: 'function', function: { name: 'builtIn_readMemory', arguments: '{}' } }],
+      },
+      { ...tool },
+    ])
+    const [changed] = planMemoryRedactions(current, [input], false).applyExact()
+    for (const messages of [changed.after, maskMemoryMessages(input.messages, input, [current])]) {
+      expect(messages[2]).toBe(tool)
+      expect(messages[5].content).toBe('budget (yours): […]')
+    }
+  })
+
   it('removes the approved fact from all source versions while preserving the date and independent copies', () => {
     const input = session([source, correction, note])
     const plan = planMemoryRedactions(current, [input], false)
@@ -444,6 +596,41 @@ describe('memory redaction', () => {
     expect(reply.role === 'assistant' && reply.tool_results[0].result).not.toContain('六千')
     const [selected] = plan.apply([plan.candidates[0].key])[0].after
     expect(JSON.stringify(selected)).not.toContain('六千')
+  })
+
+  it.each(['chat-completions', 'responses', 'messages'] as const)('checks text found only in native %s reasoning and keeps unrelated rounds', (protocol) => {
+    const turn = (text: string) => ({
+      id: text === 'OK' ? 'other' : 'sensitive',
+      content: [],
+      toolInvocations: [],
+      projectionIssues: [],
+      continuation: {
+        protocol,
+        version: 2 as const,
+        scope: 'owner',
+        data: [{ role: 'assistant' as const, content: [{ type: 'reasoning' as const, content: [{ type: 'text' as const, text }] }] }],
+      },
+    })
+    const rounds = [turn(current.body), turn('OK')]
+    const message: ChatHistoryItem = {
+      ...note,
+      content: 'OK',
+      generationTranscript: { id: 'turn', type: 'assistant', status: 'completed', rounds },
+    }
+    const input = session([message])
+    const plan = planMemoryRedactions(current, [input], false)
+    expect(plan.candidates.map(item => item.text)).toEqual([current.body])
+    expect(plan.applyExact()).toEqual([])
+    expect(plan.apply([])).toEqual([])
+    const [changed] = plan.apply([plan.candidates[0].key])
+    for (const [projected] of [changed.after, maskMemoryMessages(input.messages, input, [current])]) {
+      if (projected.role !== 'assistant')
+        throw new Error('Unexpected message role.')
+      expect(projected.generationTranscript?.rounds[0].continuation).toBeUndefined()
+      expect(projected.generationTranscript?.rounds[1].continuation).toBe(rounds[1].continuation)
+      expect(projected.content).toBe('OK')
+    }
+    expect(JSON.stringify(input.messages)).toContain(current.body)
   })
 
   it.each(['chat-completions', 'responses', 'messages'] as const)('masks tool receipts and drops stale %s continuations without changing the original', (protocol) => {
