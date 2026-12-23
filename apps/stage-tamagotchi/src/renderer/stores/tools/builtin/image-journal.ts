@@ -11,7 +11,7 @@ import { useCharacterRuntimeConfig } from '@proj-airi/stage-ui/stores/character'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { resolveArtistryConfigFromStore, useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
 import { tool } from '@xsai/text'
-import { format } from 'date-fns'
+import { intlFormat } from 'date-fns'
 
 import * as v from 'valibot'
 
@@ -117,7 +117,14 @@ async function executeCreateImageJournalEntry(params: v.InferOutput<typeof actio
   const targetCardId = resolved?.characterId
   const artistryConfig = resolved?.artistry ?? runtimeConfig.resolveAccountDefaults().artistry
 
-  const title = params.title || `Generation ${format(new Date(), 'Pp')}`
+  const title = params.title || `Generation ${intlFormat(new Date(), {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  })}`
 
   // Resolve mode: explicit param > character fallback > global default (inline)
   const mode = params.mode || artistryConfig.spawnMode || 'inline'
