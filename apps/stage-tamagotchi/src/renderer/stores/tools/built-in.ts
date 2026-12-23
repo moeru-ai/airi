@@ -5,21 +5,10 @@ import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { TOOL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { defineStore } from 'pinia'
 
-import { computerUseTools } from './builtin/computer-use'
 import { imageJournalTools } from './builtin/image-journal'
 import { routineTools } from './builtin/routines'
 import { weatherTools } from './builtin/weather'
 import { widgetsTools } from './builtin/widgets'
-
-export const computerUseToolReferences = [
-  { name: 'computer_use' },
-  { name: 'computer_use_read_image' },
-] satisfies ChatToolReference[]
-
-export const routineToolReferences = [
-  { name: 'routine_query' },
-  { name: 'routine_propose_change' },
-] satisfies ChatToolReference[]
 
 export const widgetToolReferences = [
   { name: 'stage_widgets' },
@@ -29,6 +18,17 @@ export const widgetToolReferences = [
 export const artistryToolReferences = [
   { name: 'image_journal' },
   ...widgetToolReferences,
+] satisfies ChatToolReference[]
+
+export const routineToolReferences = [
+  { name: 'routine_query' },
+  { name: 'routine_propose_change' },
+] satisfies ChatToolReference[]
+
+/** The tools of a new turn in the desktop chat, typed or spoken. */
+export const chatToolReferences = [
+  ...artistryToolReferences,
+  ...routineToolReferences,
 ] satisfies ChatToolReference[]
 
 export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-tools', () => {
@@ -47,7 +47,6 @@ export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-to
       imageJournalTools().then(tools => ({ tools, icon: TOOL_ICONS.imageJournal })),
       widgetsTools().then(tools => ({ tools, icon: TOOL_ICONS.widgets })),
       weatherTools().then(tools => ({ tools, icon: TOOL_ICONS.weather })),
-      computerUseTools().then(tools => ({ tools, icon: TOOL_ICONS.computerUse })),
       routineTools().then(tools => ({ tools, icon: TOOL_ICONS.routines })),
     ])
 
@@ -56,8 +55,7 @@ export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-to
       ...tool,
       icon,
       defaultActive: false,
-      requiresExplicitSelection: computerUseToolReferences.some(reference => reference.name === tool.function.name),
-      id: `${toolIdPrefix}${tool.function.name}`,
+      id: `${toolIdPrefix}${tool.name}`,
     } satisfies ExecutableTool))))
   }
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createWebSearchTools, parseWebSearchResults } from './web-search'
 
-const context = { messages: [], toolCallId: 'search' }
+const context = { callId: 'search' }
 const hit = {
   title: 'AIRI news',
   url: 'https://example.com/news',
@@ -40,13 +40,13 @@ describe('deepSeek web search', () => {
 
   it('exposes only supported parameters with strict function-call requirements', async () => {
     const [tool] = await createWebSearchTools({ provider: 'deepseek', apiKey: 'key' })
-    expect(tool.function.parameters).toMatchObject({
+    expect(tool.inputSchema.schema).toMatchObject({
       type: 'object',
       additionalProperties: false,
       required: ['query', 'max_results'],
       properties: { query: { type: 'string', minLength: 1, maxLength: 128 } },
     })
-    expect(Object.keys(tool.function.parameters!.properties!)).toEqual(['query', 'max_results'])
+    expect(Object.keys(tool.inputSchema.schema!.properties!)).toEqual(['query', 'max_results'])
   })
 
   it.each(['中', '😀'.repeat(128)])('accepts Unicode queries within the limit', async (query) => {

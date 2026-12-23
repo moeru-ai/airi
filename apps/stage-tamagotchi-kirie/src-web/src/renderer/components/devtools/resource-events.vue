@@ -9,7 +9,15 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const columns = ['time', 'phase', 'reason', 'textures', 'geometries', 'meshes', 'materials'] as const
+const columns = computed(() => [
+  { id: 'time', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.time') },
+  { id: 'phase', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.phase') },
+  { id: 'reason', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.reason') },
+  { id: 'textures', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.textures') },
+  { id: 'geometries', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.geometries') },
+  { id: 'meshes', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.meshes') },
+  { id: 'materials', label: t('tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.materials') },
+])
 
 // History follows receipt order. Trace timestamps use performance.now() in the
 // source renderer, so sorting them across renderers can reorder received events.
@@ -54,11 +62,11 @@ const rows = computed(() => props.snapshots.toReversed().map(snapshot => [
           <tr>
             <th
               v-for="(column, index) in columns"
-              :key="column"
+              :key="column.id"
               scope="col"
               :class="['px-3 py-2 font-medium', index === 1 || index === 2 ? 'text-left' : 'text-right']"
             >
-              {{ t(`tamagotchi.settings.devtools.pages.performance-visualizer.resource-events.columns.${column}`) }}
+              {{ column.label }}
             </th>
           </tr>
         </thead>
@@ -66,7 +74,7 @@ const rows = computed(() => props.snapshots.toReversed().map(snapshot => [
           <tr v-for="(row, rowIndex) in rows" :key="rowIndex" :class="['border-t border-neutral-200 dark:border-neutral-700/40']">
             <td
               v-for="(cell, columnIndex) in row"
-              :key="columns[columnIndex]"
+              :key="columns[columnIndex].id"
               :class="['px-3 py-2', columnIndex === 1 || columnIndex === 2 ? 'text-left' : 'text-right']"
             >
               {{ cell }}

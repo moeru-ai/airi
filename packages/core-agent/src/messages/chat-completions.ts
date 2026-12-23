@@ -1,10 +1,9 @@
-import type { Message as ChatMessage, CommonContentPart, RefusalContentPart } from '@xsai/shared-chat'
-
+import type { Message as ChatMessage, CommonContentPart, RefusalContentPart } from '../types/chat'
 import type { ProjectionEntry } from './turns'
 import type { Conversation, InputSegment, MessageSegment, Turn } from './types'
 
 import { renderSegmentText } from './render-context'
-import { projectInput, projectRound, readTurns } from './turns'
+import { projectInput, projectRound, projectStopReason, readTurns } from './turns'
 
 /**
  * Converts Chat content at storage and SDK boundaries without inventing a message envelope.
@@ -174,20 +173,14 @@ export function conversationToChatMessages(conversation: Conversation, supportsC
   return conversation.turns.flatMap((turn) => {
     if (turn.type !== 'assistant')
       return renderEntry(projectInput(turn), supportsContentArray)
-    return turn.rounds.flatMap((round) => {
-      const continuation = round.continuation
-      if (scope && continuation?.protocol === 'chat-completions' && continuation.scope === scope) {
-        // Native reasoning and provider extensions cannot be reconstructed from portable content.
-        if (!Array.isArray(continuation.data))
-          throw new Error('Chat continuation must contain a message array')
-        return continuation.data.map((message) => {
-          if (Array.isArray(message.content) && (!supportsContentArray || message.content.every(part => part.type === 'text'))) {
-            return { ...message, content: chatContentToString(message.content) }
-          }
-          return message
-        })
-      }
+    const messages = turn.rounds.flatMap((round) => {
+      // TODO: Remove v0 continuation fallback once stored histories have migrated.
+      // v0 continuations have no `version: 2` marker and must fall back to portable projection.
+      // v1 continuations store `@xsai/text` `Message[]` and are replayed by the v1 runtime adapter.
+      void scope
       return projectRound(round).flatMap(entry => renderEntry(entry, supportsContentArray))
     })
+    const stopReason = projectStopReason(turn)
+    return stopReason ? [...messages, ...renderEntry(stopReason, supportsContentArray)] : messages
   })
 }

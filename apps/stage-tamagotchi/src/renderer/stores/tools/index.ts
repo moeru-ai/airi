@@ -1,6 +1,6 @@
 export {
   artistryToolReferences,
-  computerUseToolReferences,
+  chatToolReferences,
   routineToolReferences,
   useTamagotchiBuiltinToolsStore,
   widgetToolReferences,
@@ -8,4 +8,3 @@ export {
 export { useTamagotchiHomeAssistantStore } from './home-assistant'
 export { useTamagotchiMcpToolsStore } from './mcp'
 export { useTamagotchiPluginToolsStore } from './plugins'
-export { useToolSelectionStore } from './selection'

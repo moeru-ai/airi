@@ -3,6 +3,7 @@ import type { LeadershipMode } from 'pinia-plugin-synced'
 import en from '@proj-airi/i18n/locales/en'
 
 import { PiniaColada } from '@pinia/colada'
+import { getDeviceSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -23,8 +24,8 @@ import { useFactorioStore } from '../stores/modules/gaming-factorio'
 import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
+import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
-import { useTwitterStore } from '../stores/modules/twitter'
 import { useVisionStore } from '../stores/modules/vision'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { useProviderConfigStore } from '../stores/providers/config'
@@ -199,8 +200,8 @@ it.each(['leader-only', 'follower-only'] as const)('clears unavailable module pr
 // https://github.com/moeru-ai/airi/issues/3154
 // ROOT CAUSE:
 // Clearing every selection also removes usable local providers. Clear only providers that need removed settings.
-// An unavailable explicit override becomes None instead of inheriting a different voice.
-it('preserves usable local selections and disables unavailable card overrides (Issue #3154)', async () => {
+// An unavailable explicit override inherits the global speech setting. A card has no None for speech.
+it('preserves usable local selections and clears unavailable card overrides (Issue #3154)', async () => {
   localStorage.clear()
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [], data: [] })))
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
@@ -224,7 +225,8 @@ it('preserves usable local selections and disables unavailable card overrides (I
   expect(speech.activeSpeechVoiceId).toBe('af_heart')
   expect(hearing.activeTranscriptionProvider).toBe('browser-web-speech-api')
   expect(hearing.activeTranscriptionModel).toBe('web-speech-api')
-  expect(cards.getModules(unavailableId)?.speech).toEqual({ provider: 'speech-noop', model: '', voice_id: '' })
+  expect(cards.getCard(unavailableId)?.extensions.airi.modules.speech).toMatchObject({ provider: '', model: '', voice_id: '' })
+  expect(cards.getModules(unavailableId)?.speech).toEqual({ provider: 'kokoro-local', model: 'fp32', voice_id: 'af_heart' })
   const snapshot = structuredClone(toRaw(cards.cards))
   await maintenance.resetProvidersSettings()
   await nextTick()
@@ -304,9 +306,9 @@ it.each(['resetSettings', 'resetState'])('continues independent module resets wh
     homeAssistant,
     useSpeechStore(pinia),
     useConsciousnessStore(pinia),
-    useTwitterStore(pinia),
     useWebSearchStore(pinia),
     useDiscordStore(pinia),
+    usePhotonStore(pinia),
     useFactorioStore(pinia),
     useMinecraftStore(pinia),
   ]
@@ -367,7 +369,7 @@ it('removes downloaded speech models when all data is deleted', async () => {
 
 it('removes the voiceprints when all data is deleted', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
-  localStorage.setItem('settings/voice/voiceprints', JSON.stringify([toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })]))
+  seedDeviceSetting('voiceprint.records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
   expect(useVoiceprintStore(pinia).records).toHaveLength(1)
@@ -375,19 +377,19 @@ it('removes the voiceprints when all data is deleted', async () => {
   await maintenance.deleteAllData()
 
   expect(useVoiceprintStore(pinia).records).toEqual([])
-  expect(JSON.parse(localStorage.getItem('settings/voice/voiceprints') ?? '[]')).toEqual([])
+  expect(getDeviceSettingValue('voiceprint.records') ?? []).toEqual([])
 })
 
 it('removes the voiceprints when an earlier cleanup fails', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
-  localStorage.setItem('settings/voice/voiceprints', JSON.stringify([toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })]))
+  seedDeviceSetting('voiceprint.records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
   vi.spyOn(useDisplayModelsStore(pinia), 'resetDisplayModels').mockRejectedValue(new Error('Model storage unavailable'))
 
   await expect(maintenance.deleteAllData()).rejects.toThrow('Model storage unavailable')
 
-  expect(JSON.parse(localStorage.getItem('settings/voice/voiceprints') ?? '[]')).toEqual([])
+  expect(getDeviceSettingValue('voiceprint.records') ?? []).toEqual([])
 })
 
 // ROOT CAUSE:
@@ -429,7 +431,7 @@ it.each(['allow', 'deny'] as const)('preserves the Home Assistant %s policy thro
 
   expect(homeAssistant.exposureMode).toBe(mode)
   expect(homeAssistant.exposure).toEqual({ mode, entityIds: mode === 'allow' ? ['light.living_room'] : ['lock.front_door'] })
-  expect(localStorage.getItem('settings/home-assistant/exposure-mode')).toBe(mode)
+  expect(getDeviceSettingValue('home-assistant.exposure-mode')).toBe(mode)
   expect(homeAssistant.enabled).toBe(true)
 })
 

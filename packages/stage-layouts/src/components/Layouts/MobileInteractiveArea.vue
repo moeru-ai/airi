@@ -1,26 +1,33 @@
 <script setup lang="ts">
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
-import { CharacterSwitcherDrawer, ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
-import { ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerImages, ChatComposerNotices, ChatComposerVoiceInput, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
-import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
+import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
+import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
+import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
+import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useL2dViewControl } from '@proj-airi/stage-ui/stores/live2d'
 import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/context-bridge'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { BasicButton, BasicTextarea, ProgressiveBlur } from '@proj-airi/ui'
+import { Alert, Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer, TransitionVertical } from '@proj-airi/ui'
 import { useFocusWithin } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -29,10 +36,19 @@ import MobileSettingsDrawer from './mobile-settings-drawer.vue'
 import MobileHeader from './MobileHeader.vue'
 
 import { useChatInterruption } from '../../composables/use-chat-interruption'
+import { useDrawerPush } from '../../composables/use-drawer-push'
 import { useMobileInteractiveAreaLayout } from '../../composables/use-mobile-interactive-area-layout'
+import { publishStagePush } from '../../composables/use-stage-push'
 import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
 import { useStageChatComposerStore } from '../../stores/chat-composer'
+
+const props = defineProps<{
+  /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
+  announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
+}>()
 
 const emit = defineEmits<{
   /** Reports the stable height and offset that keep the Stage in the same screen position. */
@@ -46,26 +62,27 @@ const { activeSessionId, messages } = storeToRefs(chatSession)
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatOrchestrator)
 const { isReceivingRemoteStream } = storeToRefs(useContextBridgeStore())
-const { activeChatReady: chatReady } = storeToRefs(chatOrchestrator)
+const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatOrchestrator)
 const historyMessages = computed(() => messages.value)
 const isActiveSessionSending = computed(() => (
   (activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
   || isReceivingRemoteStream.value
 ))
 const visibleStreamingMessage = streamingMessage
-const { trackChatMessageDeleted } = useAnalytics()
 const { rerunToolCall } = useChatToolCallRerun()
-const { composer } = useStageChatComposerStore()
+const { composer, send: sendToChat } = useStageChatComposerStore()
+// The actions of a reply send through the send of the composer, so they take the same path as a typed message.
+provide(chatOwnerSendKey, sendToChat)
 const {
   attachments,
-  removeAttachment,
   clearReplyForMessage,
   draft: messageInput,
   isComposing,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
-const { addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 /** A recording bar or the walkie-talkie bar covers the input bubble, so the text is hidden under it. */
 const voiceCovering = shallowRef(false)
@@ -81,6 +98,7 @@ const authStore = useAuthStore()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useChatInterruption({
   sessionId: activeSessionId,
   generating: isActiveSessionSending,
@@ -95,14 +113,10 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
-  await chatSession.deleteMessage({
+  await chatOrchestrator.deleteMessage({
     sessionId: activeSessionId.value,
     messageId: message?.id,
     index,
-  })
-  trackChatMessageDeleted({
-    source: 'history',
-    message_role: message?.role ?? 'unknown',
   })
   clearReplyForMessage(message)
 }
@@ -111,7 +125,6 @@ async function handleRetryMessage(index: number) {
   await chatOrchestrator.retry({ sessionId: activeSessionId.value, index })
 }
 
-const sessionsDrawerOpen = shallowRef(false)
 const mobileInteractiveArea = useTemplateRef<HTMLElement>('mobileInteractiveArea')
 const messageComposer = useTemplateRef<HTMLElement>('messageComposer')
 const inputBubble = useTemplateRef<HTMLElement>('inputBubble')
@@ -182,6 +195,37 @@ const settingsAudioDevice = useSettingsAudioDevice()
 const { listening, stream } = storeToRefs(settingsAudioDevice)
 
 const { t } = useI18n()
+const muteLabel = computed(() => call.muted ? t('stage.chat.call.unmute') : t('stage.chat.call.mute'))
+
+/** The side drawer with the characters and the chats of the current character. */
+const contactsOpen = shallowRef(false)
+const { windowCharacter, windowCharacterId } = storeToRefs(useWindowCharacterStore())
+const characterPreviews = useCharacterPreviews()
+const activeCharacterName = computed(() => windowCharacter.value?.name ?? t('stage.character-switcher.empty'))
+const assistantLabel = computed(() => windowCharacter.value?.name?.trim() || undefined)
+const cardsReady = computed(() => useAiriCardStore().ready)
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => cardsReady.value && !windowCharacter.value)
+/** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
+const activeChatName = useActiveChatName()
+/** A pick on the rail of the drawer opens the last chat of the character, as the panel of a wide screen does. See `useCharacterPick`. */
+const { selectCharacter } = useCharacterPick()
+
+/** The drawer pushes the conversation toward the end, as the list does in the chat panel of a wide screen. */
+const { style: drawerPushStyle } = useDrawerPush({
+  open: contactsOpen,
+  drawer: () => document.querySelector<HTMLElement>('[data-testid="contacts-drawer"]'),
+})
+
+// A prompt of the app over the stage reads the same push, so the drawer moves it with the buttons of the stage.
+publishStagePush(drawerPushStyle)
+
+/** Settings are a page of their own, so the drawer closes before the page opens. */
+function openFromContacts(path: string) {
+  contactsOpen.value = false
+  void router.push(path)
+}
+
 const { audioContext } = useAudioContext()
 const { startAnalyzer, stopAnalyzer } = useAudioAnalyzer()
 let analyzerSource: MediaStreamAudioSourceNode | undefined
@@ -267,13 +311,28 @@ async function handleSubmit() {
   }
 }
 
+/**
+ * The keys of the message field that the `/` menu leaves. An Enter submits as the field does on its own: without Shift,
+ * and `handleSubmit` sends on a desktop only.
+ */
+function handleMessageKeydown(event: KeyboardEvent) {
+  if (event.code === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    void handleSubmit()
+  }
+}
+
 async function handleSend() {
-  // The draft stays in the composer while the setup callout is shown.
-  if (voiceRecording.value || pendingImages.value || !chatReady.value)
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
+    return
+
+  // The draft stays in the composer while the setup callout or the archived callout is shown.
+  if (voiceRecording.value || readingImages.value.length || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceInput.value?.sendPending(messageInput.value)
+  const voice = await voiceInput.value?.sendPending(messageInput.value, composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -320,7 +379,7 @@ onUnmounted(() => {
     ref="mobileInteractiveArea"
     data-testid="mobile-interactive-area"
     :class="mobileInteractiveAreaClass"
-    :style="mobileInteractiveAreaStyle"
+    :style="[mobileInteractiveAreaStyle, drawerPushStyle]"
     @keydown="handleViewControlsKeydown"
   >
     <ModelPlacementSurface
@@ -331,28 +390,58 @@ onUnmounted(() => {
       :class="['pointer-events-auto']"
     />
     <MobileHeader v-if="!viewControlsEnabled">
+      <!-- The avatar of the current character opens the side drawer, as a swipe to the right over the chat does. -->
       <BasicButton
         size="unset"
-        data-testid="conversation-selector-button"
+        data-testid="contacts-drawer-button"
         :class="[
-          'pointer-events-auto size-11 shrink-0 rounded-full backdrop-blur-md',
+          'pointer-events-auto size-11 shrink-0 rounded-full p-0.5 backdrop-blur-md',
           'bg-neutral-50/70 text-neutral-600 dark:bg-neutral-900/70 dark:text-neutral-300',
           'focus-visible:outline-2 focus-visible:outline-primary-500',
         ]"
         :title="t('stage.chat.sessions.title')"
         :aria-label="t('stage.chat.sessions.title')"
         aria-haspopup="dialog"
-        :aria-expanded="sessionsDrawerOpen"
-        @click="sessionsDrawerOpen = true"
+        :aria-expanded="contactsOpen"
+        @click="contactsOpen = true"
       >
-        <span aria-hidden="true" :class="['i-solar:dialog-2-outline size-6']" />
+        <!-- Display model previews are portrait. Align them to the top so the circle keeps the head. -->
+        <Avatar
+          :src="characterPreviews.get(windowCharacterId)"
+          :class="['block size-10 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300', '[&_[data-avatar-image]]:object-top']"
+        >
+          <template #fallback>
+            <span v-if="noCharacter" aria-hidden="true" :class="['i-solar:user-plus-linear size-5']" />
+            <span v-else :class="['text-base font-semibold']">{{ activeCharacterName.slice(0, 1) }}</span>
+          </template>
+        </Avatar>
       </BasicButton>
-      <CharacterSwitcherDrawer />
-      <MobileSettingsDrawer
-        v-model:character-voice-enabled="characterVoiceEnabled"
-        :view-controls-available="viewControlsAvailable"
-        @open-view-controls="openViewControls"
-      />
+      <!-- The name is the title of the stage, and the line below it names the open chat. The side drawer changes both. -->
+      <div :class="['min-w-0 flex flex-1 flex-col items-center px-2 leading-tight']">
+        <span data-testid="active-character-name" :class="['max-w-full truncate text-base font-semibold text-neutral-700 dark:text-neutral-200']">
+          {{ activeCharacterName }}
+        </span>
+        <span
+          v-if="!noCharacter"
+          data-testid="active-chat-title"
+          :class="[
+            'max-w-full truncate text-xs',
+            activeChatName ? 'text-neutral-600 dark:text-neutral-400' : 'text-neutral-500 dark:text-neutral-500',
+          ]"
+        >
+          {{ activeChatName ?? t('stage.chat.sessions.new-chat-fallback') }}
+        </span>
+      </div>
+      <div :class="['flex shrink-0 items-center gap-2']">
+        <slot name="header-actions" />
+        <MobileSettingsDrawer
+          v-model:character-voice-enabled="characterVoiceEnabled"
+          :view-controls-available="viewControlsAvailable"
+          :announcements-client="props.announcementsClient"
+          :announcements-client-version="props.announcementsClientVersion"
+          @open-view-controls="openViewControls"
+        />
+      </div>
     </MobileHeader>
     <MobileHeader v-else>
       <BasicButton
@@ -370,19 +459,32 @@ onUnmounted(() => {
         <span aria-hidden="true" :class="['i-solar:close-circle-outline size-6']" />
       </BasicButton>
     </MobileHeader>
-    <div
+    <!-- A swipe to the right over the chat opens the side drawer. A swipe to the left on a message still replies to it. -->
+    <Swipeable
+      direction="right"
+      :threshold="56"
+      :enabled="!viewControlsEnabled && !contactsOpen"
       :class="[
         'min-h-0 flex flex-1 flex-col justify-end overflow-hidden',
       ]"
+      @commit="contactsOpen = true"
     >
+      <NoCharacterState
+        v-if="noCharacter && !viewControlsEnabled"
+        :class="['mx-3 mb-3 rounded-2xl', 'bg-white/90 dark:bg-neutral-900/90']"
+        @manage="router.push('/settings/airi-card')"
+      />
       <KeepAlive>
         <Transition name="fade">
           <ChatHistory
-            v-if="!viewControlsEnabled"
+            v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
+            :session-id="activeSessionId"
+            :assistant-label="assistantLabel"
             :sending="isActiveSessionSending"
             :streaming-message="visibleStreamingMessage"
+            :readonly="chatArchived"
             class="chat-history"
             :style="chatHistoryStyle"
             :class="chatHistoryClass"
@@ -393,7 +495,7 @@ onUnmounted(() => {
           />
         </Transition>
       </KeepAlive>
-    </div>
+    </Swipeable>
     <div
       v-show="!viewControlsEnabled"
       ref="interactionControls"
@@ -427,20 +529,43 @@ onUnmounted(() => {
             'flex flex-col gap-1',
           ]"
         >
-          <ChatSessionsDrawer v-model="sessionsDrawerOpen" />
+          <!-- Discord on a phone: the characters on the left, the chats of the current character beside them. -->
+          <SideDrawer v-model="contactsOpen" :title="t('stage.chat.sessions.title')">
+            <div data-testid="contacts-drawer" :class="['min-h-0 flex flex-1']">
+              <CharacterRail
+                variant="docked"
+                :class="['bg-neutral-100 dark:bg-neutral-950/60']"
+                @select="selectCharacter"
+                @manage="openFromContacts('/settings/airi-card')"
+              />
+              <ChatSessionsDrawer
+                v-model="contactsOpen"
+                desktop-mode="inline"
+                touch
+                :class="['min-w-0 flex-1']"
+                @open-character-settings="characterId => openFromContacts(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
+              />
+            </div>
+          </SideDrawer>
         </div>
       </div>
       <!-- Speech and drafts show above the composer, also during a call. The call itself is the capsule at the top. -->
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
       </div>
+      <div :class="['px-3']">
+        <ChatComposerNotices />
+      </div>
       <ChatProviderSetupCallout
-        v-if="!chatReady"
+        v-if="!chatReady && !noCharacter"
         :class="['mx-3']"
         @configure="router.push('/settings/providers')"
         @sign-in="authStore.requestLogin()"
       />
+      <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-3']" />
+      <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
       <div
+        v-show="!noCharacter"
         ref="messageComposer"
         data-testid="mobile-message-composer"
         :class="[
@@ -463,7 +588,7 @@ onUnmounted(() => {
           @attach-images="imageInput?.click()"
           @call="startVoiceCall"
         />
-        <input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple :class="['hidden']" @change="selectFiles">
+        <input ref="imageInput" type="file" :accept="imageAccept" multiple :class="['hidden']" @change="selectFiles">
         <div
           ref="inputBubble"
           data-testid="mobile-input-bubble"
@@ -479,44 +604,53 @@ onUnmounted(() => {
             @cancel="handleCancelReply"
           />
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatOrchestrator.stopBackgroundTask(task.sessionId)" @dismiss="task => chatOrchestrator.dismissBackgroundTask(task.sessionId)" />
-          <div v-if="attachments.length" :class="['flex gap-2 overflow-x-auto p-2', voiceCovering && 'invisible']">
-            <ChatImageAttachmentPreview v-for="(attachment, index) in attachments" :key="attachment.previewId" :file="attachment.file" @remove="removeAttachment(index)" />
-          </div>
-          <div ref="voiceAttachment" :class="['px-2 pt-2 empty:hidden', voiceCovering && 'invisible']" />
-          <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
-            {{ imageError }}
-          </p>
-          <p v-if="pendingImages" role="status" :class="['px-3 py-1 text-xs text-neutral-500']">
-            {{ t('stage.chat.images.reading') }}
-          </p>
+          <ChatComposerImages :images="composerImages" :class="[voiceCovering && 'invisible']" @remove="removeImage" />
+          <div ref="voiceAttachment" :class="['px-2', voiceCovering && 'invisible']" />
+          <TransitionVertical>
+            <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
+              {{ imageError }}
+            </p>
+          </TransitionVertical>
+          <TransitionVertical>
+            <div v-if="sendError">
+              <Alert tone="danger" live="assertive">
+                {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+              </Alert>
+            </div>
+          </TransitionVertical>
           <div :class="['flex items-end']">
             <!-- The recording status and the walkie-talkie bar cover the text here. The microphone stays beside it. -->
             <div ref="voiceSurface" :class="['relative min-w-0 flex flex-1 rounded-[1lh]']">
-              <BasicTextarea
-                v-model="messageInput"
-                autocomplete="off"
-                autocapitalize="off"
-                autocorrect="off"
-                :spellcheck="false"
-                :placeholder="t('stage.message')"
-                :class="[
-                  'font-cute',
-                  'max-h-[10lh] min-h-[calc(1lh+4px+4px)] min-w-0 flex-1 resize-none overflow-y-scroll scrollbar-none',
-                  // The 2px margins center one line of text against the 36px microphone in the bubble.
-                  'my-0.5 border-2 border-solid border-transparent bg-transparent py-0.5 pl-4 pr-1 outline-none',
-                  'text-neutral-500 dark:text-neutral-100',
-                  'transition-colors duration-250 ease-in-out hover:text-neutral-600 dark:hover:text-neutral-200',
-                  'placeholder:text-[14px] placeholder:vertical-middle placeholder:leading-6 placeholder:text-neutral-400',
-                  'placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out placeholder:hover:text-neutral-500 dark:placeholder:text-neutral-500 dark:placeholder:hover:text-neutral-400',
-                  themeColorsHueDynamic ? 'transition-colors-none placeholder:transition-colors-none' : undefined,
-                  voiceCovering && 'invisible',
-                ]"
-                default-height="1lh"
-                @submit="handleSubmit"
-                @paste-file="addFiles"
-                @compositionstart="isComposing = true"
-                @compositionend="isComposing = false"
-              />
+              <!-- The open `/` menu takes its keys first, so one key never picks a row and sends. -->
+              <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="composer">
+                <BasicTextarea
+                  v-bind="attrs"
+                  v-model="messageInput"
+                  :submit-on-enter="false"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  :spellcheck="false"
+                  :placeholder="t('stage.message')"
+                  :class="[
+                    'font-cute',
+                    'max-h-[10lh] min-h-[calc(1lh+4px+4px)] min-w-0 flex-1 resize-none overflow-y-scroll scrollbar-none',
+                    // The 2px margins center one line of text against the 36px microphone in the bubble.
+                    'my-0.5 border-2 border-solid border-transparent bg-transparent py-0.5 pl-4 pr-1 outline-none',
+                    'text-neutral-500 dark:text-neutral-100',
+                    'transition-colors duration-250 ease-in-out hover:text-neutral-600 dark:hover:text-neutral-200',
+                    'placeholder:text-[14px] placeholder:vertical-middle placeholder:leading-6 placeholder:text-neutral-400',
+                    'placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out placeholder:hover:text-neutral-500 dark:placeholder:text-neutral-500 dark:placeholder:hover:text-neutral-400',
+                    themeColorsHueDynamic ? 'transition-colors-none placeholder:transition-colors-none' : undefined,
+                    voiceCovering && 'invisible',
+                  ]"
+                  default-height="1lh"
+                  @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageKeydown(event)"
+                  @paste-file="addFiles"
+                  @compositionstart="isComposing = true"
+                  @compositionend="isComposing = false"
+                />
+              </ChatCommandMenu>
             </div>
             <!-- A call listens already, so the microphone becomes the mute button of the call. -->
             <BasicButton
@@ -525,8 +659,8 @@ onUnmounted(() => {
               type="button"
               data-testid="mobile-call-mute"
               :aria-pressed="call.muted"
-              :aria-label="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
-              :title="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
+              :aria-label="muteLabel"
+              :title="muteLabel"
               :class="[
                 'mr-0.5 size-9 shrink-0 flex items-center justify-center rounded-full outline-none',
                 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-500',
@@ -543,6 +677,7 @@ onUnmounted(() => {
             <ChatComposerVoiceInput
               ref="voiceInput"
               v-model="messageInput"
+              variant="mobile-hold"
               :hidden="call.active"
               size="md"
               :class="['mr-0.5']"
@@ -553,7 +688,7 @@ onUnmounted(() => {
               @active-change="voiceCovering = $event"
               @recording-change="voiceRecording = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => router.push(route)"
             />
@@ -579,7 +714,7 @@ onUnmounted(() => {
           <button
             v-else
             data-testid="mobile-send-button"
-            :disabled="voiceRecording || !!pendingImages || (!hasSubmission && !voicePending)"
+            :disabled="voiceRecording || !!readingImages.length || (!hasSubmission && !voicePending)"
             :aria-label="t('stage.chat.actions.send')"
             :class="[
               'size-10 flex items-center justify-center rounded-full bg-primary-500 text-white outline-none',

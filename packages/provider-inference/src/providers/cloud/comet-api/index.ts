@@ -1,8 +1,8 @@
-import { createChatProvider, createModelProvider, createSpeechProvider, createTranscriptionProvider, merge } from '@xsai-ext/providers/utils'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const cometApiConfigSchema = z.object({
@@ -40,10 +40,10 @@ export const providerCometAPI = defineProvider<CometApiConfig, 'comet-api'>({
     }),
   }),
   createProvider(config) {
-    return merge(
-      createChatProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-    )
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.cometapi.com/v1/',
+    })
   },
 
   validationRequiredWhen(config) {
@@ -66,10 +66,10 @@ export const providerCometAPISpeech = defineProvider<CometApiConfig, 'comet-api-
   icon: 'i-lobe-icons:cometapi',
   createProviderConfig: providerCometAPI.createProviderConfig,
   createProvider(config) {
-    return merge(
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createSpeechProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-    )
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.cometapi.com/v1/',
+    })
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: createOpenAICompatibleValidators({ checks: [ProviderValidationCheck.ModelList] }),
@@ -88,16 +88,10 @@ export const providerCometAPITranscription = defineProvider<CometApiConfig, 'com
   },
   createProviderConfig: providerCometAPI.createProviderConfig,
   createProvider(config) {
-    const provider = merge(
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createTranscriptionProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-    )
-    const transcription = provider.transcription.bind(provider)
-    provider.transcription = (model: string, extraOptions?: Record<string, unknown>) => ({
-      ...transcription(model),
-      ...extraOptions,
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.cometapi.com/v1/',
     })
-    return provider
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: createOpenAICompatibleValidators({ checks: [ProviderValidationCheck.ModelList] }),

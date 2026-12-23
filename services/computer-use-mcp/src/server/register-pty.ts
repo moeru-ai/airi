@@ -58,7 +58,6 @@ function buildPtyApprovalDecision(): PolicyDecision {
     reason: 'Creating an interactive PTY session requires approval.',
     reasons: ['Creating an interactive PTY session requires approval.'],
     riskLevel: 'high',
-    estimatedOperationUnits: 4,
   }
 }
 
@@ -119,6 +118,7 @@ export async function executeApprovedPtyCreate(
     workflowStepLabel,
     approvalSessionId,
   }: PtyCreateApprovalInput,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const availability = await getPtyAvailabilityInfo()
   if (!availability.available) {
@@ -133,6 +133,7 @@ export async function executeApprovedPtyCreate(
   }
 
   try {
+    signal?.throwIfAborted()
     const session = await createPtySession(runtime.config, { rows, cols, cwd })
 
     runtime.stateManager.registerPtySession({

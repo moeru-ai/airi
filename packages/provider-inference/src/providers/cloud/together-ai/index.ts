@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createTogetherAI } from '@xsai-ext/providers/create'
+import togetheraiData from '@xsai-ext/providers-data/togetherai'
+
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const togetherConfigSchema = z.object({
@@ -18,6 +21,11 @@ const togetherConfigSchema = z.object({
 
 type TogetherConfig = z.input<typeof togetherConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(togetheraiData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ reasoning: { enabled } }),
+}
+
 export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>({
   id: 'together-ai',
   name: 'Together.ai',
@@ -25,7 +33,7 @@ export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>(
   description: 'together.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.together.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:together',
   iconColor: 'i-lobe-icons:together-color',
 
@@ -43,17 +51,11 @@ export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>(
     }),
   }),
   createProvider(config) {
-    const provider = createTogetherAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoning: { enabled: options.reasoning === 'enabled' } }
-      },
-    }
+    return createCatalogProvider(togetheraiData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.together.xyz/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

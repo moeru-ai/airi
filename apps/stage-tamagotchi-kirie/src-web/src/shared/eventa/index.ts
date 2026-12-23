@@ -26,7 +26,7 @@ import type {
   VrmLoadStartTracePayload,
   VrmUpdateFrameTracePayload,
 } from '@proj-airi/stage-ui-three/trace'
-import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { ChatComposerCommand, ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { McpDispatchOutcome } from '@proj-airi/stage-ui/tools/mcp'
 import type { Rectangle } from 'electron'
 
@@ -235,6 +235,8 @@ export interface ChatDraftHandover {
   replyTarget?: ChatHistoryReplyPayload
   /** Images as the composer sends them: base64 data without the data URL prefix. */
   attachments: { data: string, mimeType: string, name: string }[]
+  /** The recipe that the owner picked in the `/` menu for the code word of `text`. */
+  command?: ChatComposerCommand
 }
 
 /**

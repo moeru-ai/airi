@@ -1,9 +1,9 @@
 {
   "name": "@proj-airi/computer-use-mcp",
   "type": "module",
-  "version": "0.15.4",
+  "version": "0.16.2",
   "private": true,
-  "description": "AIRI-specific macOS desktop orchestration MCP service",
+  "description": "AIRI-specific desktop orchestration MCP service with a Windows AUV executor",
   "author": {
     "name": "Moeru AI Project AIRI Team",
     "email": "airi@moeru.ai",
@@ -31,6 +31,8 @@
     "e2e:airi-chat": "tsx ./src/bin/e2e-airi-chat-observable.ts",
     "e2e:airi-chat-terminal-self-acquire": "tsx ./src/bin/e2e-airi-chat-terminal-self-acquire.ts",
     "demo:terminal-self-acquire": "tsx ./src/bin/e2e-airi-chat-terminal-self-acquire.ts",
+    "demo:task-recovery": "tsx ./src/bin/demo-export-recovery-acceptance.ts",
+    "check:task-recovery-preview": "tsx ./src/bin/check-task-recovery-preview.ts",
     "e2e:airi-discord": "tsx ./src/bin/e2e-airi-discord-observable.ts",
     "e2e:airi-discord-agentic": "tsx ./src/bin/e2e-airi-discord-agentic.ts",
     "e2e:developer-workflow": "tsx ./src/bin/e2e-developer-workflow.ts",
@@ -50,13 +52,20 @@
     "test": "vitest run --config ./vitest.config.ts"
   },
   "dependencies": {
+    "@auv-js/cli": "catalog:",
+    "@auv-js/sdk": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@moeru/std": "catalog:",
+    "@proj-airi/stage-shared": "workspace:^",
+    "date-fns": "catalog:",
     "node-pty": "catalog:",
+    "valibot": "catalog:",
     "ws": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@intlify/core": "catalog:",
+    "@proj-airi/i18n": "workspace:^",
     "@types/ws": "catalog:"
   }
 }

@@ -21,11 +21,11 @@ describe('routine conversation capabilities', () => {
       }),
       propose,
     })
-    expect(tools.map(tool => tool.function.name)).toEqual(['routine_query', 'routine_propose_change'])
-    const result = await tools[1].execute({ action: 'mute-today', activityId: null, date: null, startTime: null }, { toolCallId: 'test', messages: [] })
+    expect(tools.map(tool => tool.name)).toEqual(['routine_query', 'routine_propose_change'])
+    const result = await tools[1].execute({ action: 'mute-today', activityId: null, date: null, startTime: null }, { callId: 'test' })
     expect(propose).toHaveBeenCalledExactlyOnceWith({ kind: 'mute-today' })
     expect(String(result)).toContain('pending')
-    await expect(tools[1].execute({ action: 'delete', approved: true }, { toolCallId: 'bad', messages: [] })).rejects.toThrow()
+    await expect(tools[1].execute({ action: 'delete', approved: true }, { callId: 'bad' })).rejects.toThrow()
     expect(propose).toHaveBeenCalledTimes(1)
   })
 })
@@ -50,7 +50,7 @@ it.each(['America/Sao_Paulo', 'Asia/Tokyo'])('returns local overnight times with
   const schedule = querySchedule(state, Date.parse(timeZone === 'Asia/Tokyo' ? '2026-10-21T14:40:00Z' : '2026-10-22T02:40:00Z'))
   const view: RoutineView = { state, schedule, proposals: [], storageError: null }
   const tools = await routineTools({ read: async () => view, propose: vi.fn() })
-  const result = await tools[0].execute({}, { toolCallId: 'query', messages: [] })
+  const result = await tools[0].execute({}, { callId: 'query' })
   const value = JSON.parse(String(result))
   expect(value.routine.timeZone).toBe(timeZone)
   expect(value.routine.enabled).toBe(false)
@@ -67,9 +67,9 @@ it('chooses the visual mode in the same trusted query and rejects model-supplied
   const state = emptyState()
   const read = vi.fn(async () => ({ state, schedule: querySchedule(state, Date.now()), proposals: [], storageError: null }))
   const tools = await routineTools({ read, propose: vi.fn() })
-  await tools[0].execute({ view: 'next' }, { toolCallId: 'next', messages: [] })
+  await tools[0].execute({ view: 'next' }, { callId: 'next' })
   expect(read).toHaveBeenCalledExactlyOnceWith('next')
-  await expect(tools[0].execute({ view: 'day', events: [{ label: 'invented' }] }, { toolCallId: 'forged', messages: [] })).rejects.toThrow()
+  await expect(tools[0].execute({ view: 'day', events: [{ label: 'invented' }] }, { callId: 'forged' })).rejects.toThrow()
   expect(read).toHaveBeenCalledTimes(1)
 })
 
@@ -78,7 +78,7 @@ it('keeps source and display labels separate and does not imply the UI locale is
   const routine = importMaru(`https://kxn4t.github.io/maru-ichinichi/#d=${code}`, 'Asia/Tokyo')
   const state = { ...emptyState(), routine }
   const tools = await routineTools({ read: async () => ({ state, schedule: querySchedule(state, Date.parse('2026-10-21T14:00Z')), proposals: [], storageError: null, locale: 'en' }), propose: vi.fn() })
-  const value = JSON.parse(String(await tools[0].execute({ view: 'next' }, { toolCallId: 'localized', messages: [] })))
+  const value = JSON.parse(String(await tools[0].execute({ view: 'next' }, { callId: 'localized' })))
   expect(value.uiLocale).toBe('en')
   expect(value.next).toMatchObject({ activityId: routine.activities[0].id, sourceLabel: '睡眠', displayLabel: 'Sleep', startTime: '02:00' })
 })
@@ -87,8 +87,8 @@ it('keeps source and display labels separate and does not imply the UI locale is
 it('declares every property as required so strict providers accept the routine tools', async () => {
   const tools = await routineTools({ read: vi.fn(), propose: vi.fn() })
   for (const tool of tools) {
-    const parameters = tool.function.parameters as { properties: Record<string, unknown>, required: string[] }
-    expect([...parameters.required].sort(), tool.function.name).toEqual(Object.keys(parameters.properties).sort())
+    const parameters = tool.inputSchema.schema as { properties: Record<string, unknown>, required: string[] }
+    expect([...parameters.required].sort(), tool.name).toEqual(Object.keys(parameters.properties).sort())
   }
 })
 
@@ -96,6 +96,6 @@ it('treats a null view as the daily agenda', async () => {
   const state = emptyState()
   const read = vi.fn(async (_mode: 'next' | 'day'): Promise<RoutineView> => ({ state, schedule: querySchedule(state, Date.now()), proposals: [], storageError: null }))
   const tools = await routineTools({ read, propose: vi.fn() })
-  await tools[0].execute({ view: null }, { toolCallId: 'null-view', messages: [] })
+  await tools[0].execute({ view: null }, { callId: 'null-view' })
   expect(read).toHaveBeenCalledWith('day')
 })

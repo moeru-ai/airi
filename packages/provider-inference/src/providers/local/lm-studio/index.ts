@@ -1,8 +1,8 @@
-import { createChatProvider, createEmbedProvider, createModelProvider, merge } from '@xsai-ext/providers/utils'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const lmStudioConfigSchema = z.object({
@@ -42,11 +42,10 @@ export const providerLmStudio = defineProvider<LMStudioConfig, 'lm-studio'>({
     }),
   }),
   createProvider(config) {
-    return merge(
-      createChatProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createEmbedProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-      createModelProvider({ apiKey: config.apiKey, baseURL: config.baseUrl! }),
-    )
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'http://localhost:1234/v1/',
+    })
   },
 
   validationRequiredWhen(config) {

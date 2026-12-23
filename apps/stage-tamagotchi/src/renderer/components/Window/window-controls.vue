@@ -33,8 +33,8 @@ const buttonClasses = [
       v-if="state.maximizable"
       type="button"
       :icon="state.maximized ? 'i-ph:copy' : 'i-ph:square'"
-      :aria-label="t(state.maximized ? 'tamagotchi.stage.window.restore' : 'tamagotchi.stage.window.maximize')"
-      :title="t(state.maximized ? 'tamagotchi.stage.window.restore' : 'tamagotchi.stage.window.maximize')"
+      :aria-label="state.maximized ? t('tamagotchi.stage.window.restore') : t('tamagotchi.stage.window.maximize')"
+      :title="state.maximized ? t('tamagotchi.stage.window.restore') : t('tamagotchi.stage.window.maximize')"
       :class="[buttonClasses, 'hover:bg-neutral-500/15']"
       @click="toggleMaximize()"
     />

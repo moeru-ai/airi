@@ -1,9 +1,9 @@
 import type { ProviderContext, ProviderTranslator } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
-import { listModels } from '@xsai/model'
+import { listModels, models } from '@xsai/model'
 import { z } from 'zod'
 
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1/'
@@ -44,17 +44,10 @@ function normalizeBaseUrl(baseUrl: string | undefined) {
 }
 
 function createAudioProvider(config: AudioConfig) {
-  return createOpenAI(config.apiKey.trim(), normalizeBaseUrl(config.baseUrl))
-}
-
-function createTranscriptionProvider(config: AudioConfig) {
-  const provider = createAudioProvider(config)
-  const transcription = provider.transcription.bind(provider)
-  provider.transcription = (model: string, extraOptions?: Record<string, unknown>) => ({
-    ...transcription(model),
-    ...extraOptions,
+  return createOpenAICompatibleProvider({
+    apiKey: config.apiKey.trim(),
+    baseURL: normalizeBaseUrl(config.baseUrl),
   })
-  return provider
 }
 
 function createAudioValidators<TConfig extends AudioConfig>() {
@@ -213,8 +206,8 @@ export const providerOpenAICompatibleAudioSpeech = defineProvider<OpenAICompatib
       if (!apiKey || !baseUrl)
         return []
 
-      const models = await listModels({ apiKey, baseURL: baseUrl })
-      return models
+      const listedModels = await listModels(models({ apiKey, baseURL: baseUrl }))
+      return listedModels
         .filter(model => model.id.toLowerCase().includes('tts'))
         .map(model => ({
           id: model.id,
@@ -240,7 +233,7 @@ export const providerOpenAIAudioTranscription = defineProvider<OpenAIAudioConfig
     transcription: { protocol: 'http', generateOutput: true, streamOutput: false, streamInput: false },
   },
   createProviderConfig: ({ t }) => createAudioConfigSchema(openAIAudioConfigSchema, t),
-  createProvider: createTranscriptionProvider,
+  createProvider: createAudioProvider,
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createAudioValidators<OpenAIAudioConfig>(),
   extraMethods: {
@@ -260,7 +253,7 @@ export const providerOpenAICompatibleAudioTranscription = defineProvider<OpenAIC
     transcription: { protocol: 'http', generateOutput: true, streamOutput: false, streamInput: false },
   },
   createProviderConfig: ({ t }) => createAudioConfigSchema(openAICompatibleAudioConfigSchema, t),
-  createProvider: createTranscriptionProvider,
+  createProvider: createAudioProvider,
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createAudioValidators<OpenAICompatibleAudioConfig>(),
   // Transcription model names are not reliably available from /v1/models.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { GhostButton } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -17,8 +17,8 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{ data?: unknown }>()
 const { t, locale } = useI18n()
 const clock = ref(false)
-const now = useNow({ interval: 15000 })
-const { now: handsNow, pause: pauseHands, resume: resumeHands } = useNow({ interval: 1000, controls: true, immediate: false })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 15000) })
+const { now: handsNow, pause: pauseHands, resume: resumeHands } = useNow({ scheduler: cb => useIntervalFn(cb, 1000, { immediate: false }), controls: true })
 const value = computed(() => {
   const parsed = v.safeParse(routineWidgetSchema, props.data)
   return parsed.success ? parsed.output : null

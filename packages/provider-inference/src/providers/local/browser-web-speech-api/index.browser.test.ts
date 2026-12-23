@@ -37,11 +37,11 @@ describe('browser Web Speech provider', () => {
     if (!('transcription' in provider))
       throw new Error('Web Speech API did not create a transcription provider.')
 
-    const request = provider.transcription?.('web-speech-api')
-    if (!request?.fetch)
-      throw new Error('Web Speech API did not create a transcription request.')
+    const model = provider.transcription?.('web-speech-api')
+    if (typeof model !== 'function')
+      throw new Error('Web Speech API did not create a transcription model.')
 
-    await expect(request.fetch(new URL('https://provider.test/transcription'), {})).rejects.toThrow('requires a native MediaStream')
+    await expect(model({ audio: new Blob() })).rejects.toThrow('requires a native MediaStream')
   })
 })
 

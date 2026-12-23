@@ -9,6 +9,7 @@ import type { IOTraceRecordingService } from '../../services/airi/io-trace-recor
 import type { McpManager } from '../../services/airi/mcp-servers'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
+import type { OpenAnnouncementsWindow } from '../announcements'
 import type { ChatWindowManager } from '../chat'
 import type { ControlsMenuWindowManager } from '../controls-menu'
 import type { DevtoolsWindowManager } from '../devtools'
@@ -19,6 +20,8 @@ import type { SettingsWindowManager } from '../settings'
 import type { FullscreenPlace } from '../shared/fullscreen'
 import type { SpotlightWindowManager } from '../spotlight'
 import type { WidgetsWindowManager } from '../widgets'
+
+import { argv } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
@@ -76,6 +79,8 @@ export async function setupMainWindow(params: {
   ioTraceRecording: IOTraceRecordingService
   globalShortcut: GlobalShortcutService
   inlayWindow: () => Promise<BrowserWindow>
+  /** Opens the announcements window. The stage opens it by itself only for an announcement marked to open on desktop. */
+  openAnnouncementsWindow: OpenAnnouncementsWindow
   devtoolsWindow: DevtoolsWindowManager
   spotlightWindow: SpotlightWindowManager
   /**
@@ -229,7 +234,10 @@ export async function setupMainWindow(params: {
   }
   applyPin()
 
-  window.on('ready-to-show', () => showWindow(window!))
+  window.on('ready-to-show', () => {
+    if (!argv.includes('--start-hidden'))
+      showWindow(window!)
+  })
   protectPrivilegedWindowNavigation(window)
 
   await setupMainWindowElectronInvokes({
@@ -249,19 +257,20 @@ export async function setupMainWindow(params: {
     ioTraceRecording: params.ioTraceRecording,
     inlayWindow: params.inlayWindow,
     globalShortcut: params.globalShortcut,
+    openAnnouncementsWindow: params.openAnnouncementsWindow,
     setPinned,
     center: centerWindow,
   })
 
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
     // The main window page hosts the fullscreen mode, so it routes the fullscreen surfaces under its own page.
-    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window' },
+    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window', ...(argv.includes('--start-hidden') ? { 'start-hidden': 'true' } : {}) },
   }))
 
   // The inlay loads once and stays shown, so the first speech does not wait for a window and a page load.
   // It is transparent and click-through until speech starts. Showing it inactive keeps focus in the main window.
   void params.inlayWindow().then((inlay) => {
-    if (!inlay.isDestroyed())
+    if (!inlay.isDestroyed() && !argv.includes('--start-hidden'))
       inlay.showInactive()
   }).catch(error => console.error('Failed to prepare the inlay window', error))
   // The app menu loads once and stays hidden until the user opens it, so the menu opens without a page load.

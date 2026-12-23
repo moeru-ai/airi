@@ -1,3 +1,5 @@
+import { TransferRequestError } from './request-error'
+
 export interface UploadTarget {
   url: string
   method: 'PUT'
@@ -47,7 +49,7 @@ export function putToTarget(blob: Blob, target: UploadTarget, options: PutToTarg
       if (request.status >= 200 && request.status < 300)
         resolve()
       else
-        reject(new Error(`Upload failed with status ${request.status}`))
+        reject(new TransferRequestError(request.status, `Upload failed with status ${request.status}`, false))
     })
     // The browser does not tell why the request failed, for example an offline device or a refused CORS preflight.
     request.addEventListener('error', () => reject(new Error('Upload failed because the request did not reach the storage')))
@@ -59,12 +61,28 @@ export function putToTarget(blob: Blob, target: UploadTarget, options: PutToTarg
 }
 
 /** Downloads a file and rejects bytes that differ from the expected size or SHA-256. */
-export async function downloadVerified(source: DownloadSource, signal?: AbortSignal) {
+/** Reads a response body to the end, and reports the bytes received so far after each chunk. */
+async function readWithProgress(body: ReadableStream<Uint8Array>, onProgress: (receivedBytes: number) => void) {
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let received = 0
+  const reader = body.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done)
+      break
+    chunks.push(new Uint8Array(value))
+    received += value.byteLength
+    onProgress(received)
+  }
+  return new Blob(chunks)
+}
+
+export async function downloadVerified(source: DownloadSource, signal?: AbortSignal, onProgress?: (receivedBytes: number) => void) {
   const response = await fetch(source.url, { signal })
   if (!response.ok)
     throw new Error(`Download failed with status ${response.status}`)
 
-  const blob = await response.blob()
+  const blob = onProgress && response.body ? await readWithProgress(response.body, onProgress) : await response.blob()
   if (blob.size !== source.byteSize || await sha256Hex(blob) !== source.sha256)
     throw new Error('The downloaded file does not match the expected checksum')
   return blob

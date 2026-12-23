@@ -1,8 +1,6 @@
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { ProviderTranslator, SpeechProvider } from '../../../types'
 
-import type { ProviderTranslator } from '../../../types'
-
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -165,32 +163,28 @@ describe('vOICEVOX voice catalogue', () => {
 })
 
 describe('vOICEVOX speech provider', () => {
-  it('reads input and voice out of the body that generateSpeech builds', async () => {
-    // `requestBody` in `@xsai/shared` runs the options through `objCamelToSnake`,
-    // so a key of more than one word arrives renamed. The adapter depends only
-    // on the two single-word keys that survive that transform.
+  it('synthesizes speech through the VOICEVOX engine endpoints', async () => {
     const calls = installEngine()
     const provider = await providerVoicevox.createProvider({
       baseUrl: 'http://localhost:50021/',
       voiceSettings: { intonation: 1, pitch: 0, speed: 1.25, volume: 1 },
     }) as SpeechProvider
 
-    const audio = await generateSpeech({
-      ...provider.speech('default'),
+    const audio = await generateSpeech(provider.speech('default'), {
       input: 'こんにちは',
       voice: '3',
     })
 
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({ speaker: '3', text: 'こんにちは' })
     expect(JSON.parse(String(calls[1].init.body))).toMatchObject({ speedScale: 1.25 })
-    expect(Array.from(new Uint8Array(audio))).toEqual([82, 73, 70, 70])
+    expect(Array.from(new Uint8Array(await audio.arrayBuffer()))).toEqual([82, 73, 70, 70])
   })
 
   it('refuses to synthesize without a selected voice', async () => {
     installEngine()
     const provider = await providerVoicevox.createProvider({ baseUrl: 'http://localhost:50021/' }) as SpeechProvider
 
-    await expect(generateSpeech({ ...provider.speech('default'), input: 'あ', voice: '' }))
+    await expect(generateSpeech(provider.speech('default'), { input: 'あ', voice: '' }))
       .rejects
       .toThrow(/No voice selected/)
   })

@@ -33,7 +33,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 // Playground state
-const testText = ref(props.defaultText || 'Hello! This is a test of the voice synthesis.')
+const testText = ref(props.defaultText || t('settings.pages.modules.speech.sections.section.playground.default-text'))
 const isGenerating = ref(false)
 const audioUrl = ref('')
 const errorMessage = ref('')

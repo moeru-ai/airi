@@ -2,6 +2,90 @@
 
 Shared core for stage
 
+## MCP tool exposure
+
+The Desktop Host exposes the four stable Agent entrypoints (`computer_observe`, `computer_act`, `computer_verify`, and `terminal_exec`) as Direct before a user override. It keeps extensions behind the existing MCP discovery and call tools.
+A service support label does not add a tool to this catalog. A user configuration can change the catalog after this default.
+Direct calls use the same Main request binding, approval, cancellation, execution slot and settlement path.
+Exposure metadata grants no execution permission. External server metadata cannot opt into the Desktop Host's Direct policy.
+The Host rejects disabled bundled Desktop tools even when a caller invokes them through MCP directly.
+Unadmitted native AUV tools are absent from normal Chat registration. Their Main observation gates remain closed.
+
+The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are disabled by default. A Host that needs secondary MCP work registers them with `proxy: 'explicit'` and passes the allowed external names in `proxyServers`.
+This keeps them out of the default Agent catalog and blocks generic routing to the bundled Computer Use server. `proxy: 'active'` is reserved for an intentional model-visible route.
+
+`builtIn_mcpListTools` returns the live catalog. Supply an exact `name` for one current schema, or null for the full catalog.
+Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.
+MCP schemas retain optional arguments. Direct definitions use non-strict provider schemas and retain server validation.
+
+If cancellation precedes the call to `runtime.callTool`, Stage reports `failed_before_dispatch`.
+If `runtime.callTool` throws, Stage reports `outcome_unknown`, even on cancellation.
+A Host reply keeps its reported outcome. Before you repeat an uncertain action, inspect the current state.
+
+`projectMcpCatalogHistory` keeps fresh discovery results intact for the next decision.
+Later request copies omit old schemas while retaining tool names, descriptions, identities and result links.
+The projection marks historical catalogs as snapshots and points to live schema discovery.
+It updates both portable output and correlated native continuation output. Stored history, generation records and unrelated provider fields remain intact.
+Failed results and other tools never enter this projection. Compact receives the projected copy and retains its existing scheduling modes.
+
+## Approval cards
+
+A tool can ask the owner before it makes a change. The chat shows the request on an approval card.
+The tool waits for the decision. Then the reply continues in the same turn.
+
+To add an approval to a tool:
+
+1. Check the input first. If the input does not fit, return `approvalProblems(problems)`. The owner then sees no card,
+   and the call shows as a row of its tool call group.
+2. Build an `ApprovalRequest`. It has a `kind`, the i18n keys of the head and the buttons, and the units.
+   The owner can keep or leave out each unit, for example one memory entry.
+3. Call `requestApproval(toolCallId, request, abortSignal)`. It resolves with the decision. It resolves undefined when the run stops.
+4. Make the change for the kept units. `keptUnits(decision, count)` gives their indexes.
+   Check again that the change still fits, because the owner can change the data while the card waits.
+5. Return `approvalSettled(toolCallId, decision, done)`. The model reads the decision. The card reads the request and the decision from this result.
+   Before each request, `projectApprovalHistory` reduces this result to `status`, `note`, and `decision` for the model.
+   The stored result keeps the request and the batch for the card.
+6. Add the tool name to `builtinApprovalTools` in `approval-tools.ts`.
+
+The texts of a request are i18n keys with params, so a card in the history follows the locale.
+Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
+A result keeps its keys, so keep a key in the locale files after a release uses it. A card skips a text whose key is gone.
+A param can be a plain value, another text, a date (`{ date }`), a time of day (`{ time }`), or a list of words (`{ list }`).
+Plain strings show as they are. Use them for the words of the owner or the model.
+A row can show `fields`: each label is a text, and it sits in a light column beside its value. A value is a param.
+
+The calls of one kind that wait at the same time share one card, for example the calls of one model step.
+A call of a later step starts a new card. Each call gets its own decision.
+A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
+
+The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
+Any page of the app origin can use that channel, also a plugin frame.
+The Desktop Host also shows its Terminal and Computer Use approvals on this card. `apps/stage-tamagotchi/README.md` describes them.
+It calls `requestLocalApproval`, so each window keeps its host card to itself, and the decision goes to Main over IPC.
+
+## Recipe cards
+
+A recipe can bring cards. Each card is a card script in the module of the recipe. It runs in QuickJS and draws its own HTML and SVG elements, which the host reads through an allow-list. The tag `card` gives it the frame of the other cards, and `icon` gives it a Tabler icon. `docs/ai/adr/2026-12-15-bubble-cards.md` gives the full contract.
+
+The chat offers these tools while a usable recipe brings cards or tools:
+
+- `builtIn_showPart` shows a new part that a card of a recipe draws.
+- `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation. The card script changes the part in place, so a game keeps one board.
+- `recipe_<n>_<name>` runs a tool that the module of a recipe exports in `tools`. It computes in QuickJS and returns JSON.
+
+A card can ask the character through the effect `ask`, fetch through `fetch`, open or save a file through `open` and `save`, and set a timer through `wake`. The recipe must declare the capabilities `model`, `network`, `files`, and, for a timer that repeats, `timers`. A use of `model`, `network`, or `timers` asks the owner first unless the owner turned the asking off. An ask of an event that the model sends in its turn goes back to that model, so it makes no call and asks the owner nothing.
+
+`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the one context that holds `card-timers`, keeps the timers, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute.
+
+The timers live in the ledger of the timers of the local profile (`libs/bubble-cards/card-ledger.ts`, saved by `database/repos/card-ledger.repo.ts`), so a restart, an archived chat, or a deleted chat does not stop them. The ledger also keeps the questions that wait for the owner, the work of the cards, and the budgets of presses, and each change of it is one transaction. `CardTimerScheduler` (`libs/bubble-cards/card-timer-scheduler.ts`) runs the ledger, in the chat and in a preview alike, and `CardTimerOwner` (`stores/chat/card-timer-owner.ts`) says which window runs it. A part records the ledger that runs it, so a part that sync brings from another device only shows. One context runs them and the parts of the cards: the one that the coordination of the windows gives the actions of the speech player to. It holds the role `card-timers`, and the events of cards, the answers of the owner, and the writes and the stops of timers go to that role. When the part of a timer is gone, a new part of the card shows in the conversation that the character uses now and goes on from the last state of the old part. A timer that repeats waits for the capability `timers`.
+
+The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one with the other timers of its chain (`tools/card-timers.ts`). A recipe in its own session reaches only its own timers.
+
+## Account usage
+
+`FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.
+`FluxUsageHistory` displays ledger entries and owns pagination. Both components cancel pending requests when they unmount.
+
 ## Optional modules
 
 Provider lists expose `None` for optional features. Switches control module activation.
@@ -16,13 +100,17 @@ Disabling Speech stops its producers and playback. Text generation and tool work
 
 ## Experimental features
 
+Conversation Compact starts Off. Enable its local experiment and select Synchronous or Background to summarize older observations.
+The soft byte estimate only schedules compaction. Off mode and failed summaries still send the request to the provider, which decides whether it fits.
+Background compaction never pauses a request; Synchronous waits only for a summary started at the soft threshold. Disabling Compact invalidates summaries without cancelling tool execution.
+
 Register flags in `libs/feature-flags.ts`. Read their state through `useFeatureFlagsStore().isEnabled(key)`.
 Set `availability` to `local` or `cloud`. Local flags expose device switches without Cloud access.
 Cloud decides whether each granted Cloud flag allows account opt-in or uses direct control. Client registrations do not duplicate this mode.
 `cloud-opt-in` flags expose switches only after Cloud grants access to a verified account. They start disabled and retain choices per account on this device.
 `cloud-controlled` flags follow Cloud grants directly and never expose a switch.
 Missing Cloud grants disable Cloud features. Refresh failures and account changes clear grants, not local choices.
-`useCloudFetch()` in `composables/cloud.ts` shares the Cloud origin and authenticated fetch boundary. The store reads `GET /v1/feature-flags`.
+`useCloudFetch()` in `composables/cloud.ts` shares the Cloud origin and authenticated fetch boundary. The store reads `GET /v1/feature-flags` with `client` (`web`, `desktop`, or `mobile`) and, on desktop and mobile builds, the normalized SemVer `clientVersion`.
 Set `VITE_CLOUD_URL` for a custom Cloud origin. Deploy its migration and API before the client.
 Keep authorization checks on the server.
 
@@ -38,6 +126,25 @@ The store keeps only kinds that `inbox-presentation.ts` can render. It skips unk
 Entry points: the web account menu opens `InboxPopover` anchored to the account pill.
 The mobile menu opens `InboxDrawer` as a sub-panel with a back button. The Electron island shows `InboxPanel` in place.
 Entry points show nothing while the user is signed out. Announcements are a separate public surface.
+
+## Announcements
+
+Announcements are public Cloud messages for all users on a stage surface.
+`useAnnouncements(client, locale, options)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials, forwarding an optional normalized SemVer `clientVersion` query parameter when provided (`null` pauses the initial request while an async host such as Electron IPC resolves the installed app version).
+The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
+It polls every minute and filters expired entries every second.
+Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
+
+`StageAnnouncements` displays active announcements and reports active count and unread status to its host menu.
+Host menus show an unread dot until the user views every active announcement.
+An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
+`useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
+Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
+
+Desktop Web places the announcement entry inside the account dropdown menu (`HeaderAvatar`) with `presentation="modal"` and `hide-trigger`.
+Selecting the entry opens a centered translucent dialog with a sidebar list for multiple entries and a single column for one entry.
+Mobile Web places the announcement entry inside the mobile menu drawer (`MobileSettingsDrawer`) with `presentation="drawer"` and `hide-trigger`, so the stage header stays uncluttered.
+`StageAnnouncements` emits `announcement_viewed` (with `trigger: 'auto' | 'manual' | 'switch'`) and `announcement_action_clicked` through `useAnalytics()`. Reach denominators come from existing `app_loaded` events instead of passive delivery events.
 
 ## Message times
 
@@ -120,7 +227,7 @@ A voice call always listens. Disposing the scope also ends the call, because the
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 
-`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the active session, so a session switch during the hold does not move the speech.
+`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the supplied session or the active local session. A session switch during the hold leaves that target unchanged.
 `useVoiceHold` owns the hold lifecycle: it ignores key repeats, cancels a tap shorter than 300 ms, and cancels on disable or disposal.
 `useVoiceHoldKey` drives a hold with an in-page key, Space by default. It ignores text fields, controls, and modified keys, and cancels when the page loses focus.
 The web stage uses Space. The desktop stage uses a configurable global shortcut.
@@ -199,6 +306,23 @@ Disabling a parameter keeps its slider value but omits it from chat requests.
 Previously saved values remain disabled until the user enables them. Explicit
 per-request overrides still take precedence over these settings.
 
+## Chat thinking
+
+In **Settings → Modules → Consciousness**, **Thinking** lists the levels that the selected model accepts.
+The provider catalog gives the list. The choice belongs to the provider and model, and backups carry it.
+**Model default** sends no choice. The model, or the thinking mode in the provider settings, decides. The option names that default level.
+`consciousnessStore.reasoningOf(provider, model)` resolves the choices once. The settings page and each request read this result.
+A model without its own choice uses the stored Thinking switch, mapped to the choices of the model. Off on a model that always thinks sends its lowest level.
+On OpenRouter, Off on a model that the live catalog marks as `mandatory` leaves the thinking to the provider.
+
+## Message receipts
+
+`chatStore.submit` resolves when the chat stores the message. It returns the session and message IDs.
+`chatStore.send` resolves when the reply ends.
+A synced action fails after five minutes, and a reply can take longer. For a call from another window, use `submit`.
+A reply that fails after the chat stores the message shows as an error message in the chat.
+`chatStore.replyOf(receipt)` waits for the end of the turn. It returns the finished reply, which carries the turn id, or the error of the turn.
+
 ## Chat images
 
 Web and Electron composers share image drafts and previews. They accept PNG,
@@ -224,6 +348,7 @@ images with a short note. Stored history keeps the images.
 
 Disable these options to send images directly to a chat model that supports them.
 Without a configured vision model, images also go directly to the chat model.
+Stage sends MCP images as image parts in tool results. The chat endpoint must support images in tool results.
 Use this flow for chat attachments and tool images, not periodic screen capture.
 
 ## Character-card module settings
@@ -252,9 +377,11 @@ chat or vision provider unless that model can be inherited safely.
 Versions before this design kept the defaults in the `airi-card-module-defaults` key. The first start moves
 them into the module stores one time. A selection that a user made on a module settings page in those versions
 stays a value of the character that was active at that time.
-Existing `speech-noop` selections are preserved because they may represent
-intentional silence. Users can explicitly choose **Inherit global settings**
-in the editor; importing or saving an unrelated card field does not change it.
+A card has no None for speech. Its speech inherits the global speech setting or names a provider.
+Versions before v0.12.0 copied the global speech setting into cards, and its unset value is `speech-noop`.
+The card store reads a stored `speech-noop` as inheritance, so these cards speak after the user sets up speech.
+A cleared card speech selection, for example after a provider reset, also inherits the global setting.
+None stays an option of the global speech setting, and it turns speech off.
 
 ## Character sessions
 
@@ -320,6 +447,21 @@ https://histoire.dev/
 ```shell
 pnpm -F @proj-airi/stage-ui run story:dev
 ```
+
+Run the story tests in Chromium with Playwright installed.
+
+```shell
+pnpm -F @proj-airi/stage-ui run story:test
+```
+
+Histoire loads each matched story in Chromium before it runs tests.
+Add stories with `onTest` to [the test configuration](histoire.test.config.ts).
+Run `story:test-all` to diagnose collection across the full catalog.
+
+Register an interaction with `onTest` from `histoire/client`.
+Use `variant.id` to select a scenario and `canvas` to interact with that variant.
+For example, the `interactive` variant in [Checkbox](src/components/form/checkbox/checkbox.story.vue) checks that the switch updates its bound value and accessibility state.
+Keep storage, service and store tests in Vitest.
 
 The **Misc → Swipe Actions** story renders one row with two start actions and three end actions. Its **Show labels** control switches between
 text labels and surfaces that fill the available height. Use this story to
@@ -403,3 +545,126 @@ The default pack contains twelve generated chibi reactions of AIRI's official bl
 See [artwork provenance](src/assets/stickers/README.md) for references, exact prompts, and inspection notes.
 These are static assets. No runtime image-generation dependency is included.
 The four development-only Fluent Emoji images are removed. No old-ID migration is included.
+
+## Experimental task working sets (desktop)
+
+The Windows desktop chat composer offers **Task working sets · Experimental** in a
+private local chat. It is off by default. Enable it in an existing chat, create and
+name a task, send typed text, then create or choose another task in that same chat.
+Choose the first task again to resume. The visible chat remains a single unchanged
+transcript. Only new, explicitly routed turns enter a task's provider context.
+Turning the experiment off restores ordinary conversation behavior, which can
+include the full chat again. It does not merge the task indexes.
+
+This is an opt-in Stage slice, not an automatic task classifier. It supports private
+stateless Chat Completions and Responses endpoints (for Responses, `store: false`),
+owner text, validated image attachments, completed voice transcripts, and settled
+textual tool receipts. A task image must be a verified local asset and the selected
+request must support vision with image content; image-free fallback is not allowed.
+Voice uses the exact previously completed transcript, not raw audio or another ASR call.
+An unfinished recording can be sent after transcription finishes.
+
+To move the current task to a different model, protocol, endpoint, or credential
+configuration, select that route before submitting a **new turn**. This is a
+fresh stateless request built from the task's own portable history. Opaque
+reasoning, stored-response pointers and old provider call IDs do not move across
+routes; locally regenerated call/result correlations preserve exact arguments and
+textual receipts. Native continuation is only reused on the very same task and
+versioned route (including an identity tag for the configured credentials and
+headers). If a source round cannot be represented without its old provider,
+or the route changes once a turn is in progress, the send pauses rather than
+dropping evidence or replaying a tool.
+
+Official/cloud or scene/recipe sessions, provider-managed tools and stored
+Responses conversations, file/URL attachments, raw-audio inference, late voice
+transcription, and historical retry/rerun/fork are outside this slice.
+Tools must be selected normally; task history and the summary cannot grant a tool
+or reuse an approval. Changing tasks does not change the Host's existing per-session
+approval scope. For this slice, unrelated context registries, personalized
+memory retrieval/recipe side effects and autonomous artist prompts are not fed
+into the task request. Character identity and the actual current user send remain.
+
+Only a task's fully stored, explicitly bound records enter its request. IDs and a
+v1 Handoff pointer are persisted in a separate device-local key; no tool action,
+execution state, receipt, or summary is saved in that pointer. On selection or
+reload, Stage uses the bound owner's current session records and verifies the
+whole selected prefix. Stable session and task identity, the explicitly selected
+request route, and the raw message contents are checked; this does not validate repository HEAD or other
+external tool state. A deleted, edited, or interrupted bound turn may pause that
+task. Raw history is never rewritten by task switching. Another task can be chosen
+after the foreground turn settles; there is no automatic retry. Leaving Web Locks
+unavailable disables this experiment rather than falling back unsafely.
+
+A foreground run holds a device-local writer lock. It records the pending owner
+turn before dispatch. The marker clears after a settled assistant transcript,
+or when an orderly stop/failure occurred before any local tool entered its
+executor and no untracked tool left the device. Merely advertising a local tool
+does not count as execution. Partial replies remain visible in the raw chat but
+the task does not treat them as completed turns. Once a tool enters execution
+(including waiting for pre-existing Host approval), stopping the foreground
+stream does not certify that effects or approval rolled back; its task remains
+paused without settled evidence. The provider adapter checks the live binding and the actual
+serialized messages or input items again immediately before each fetch, including
+a tool continuation. Switching discards the old task's disposable summary cache. Existing
+background Compact can summarize older eligible observations for the selected task;
+user goals and exact text call/results stay. Provider bounds are enforced when
+there is a trusted exact count; no live-model quality or speedup is claimed.
+
+### Exact task references and foreground priority
+
+Open **Exact task references** inside the selected working set. Pick a short,
+already completed text-only assistant reply and give it a key. Compact keeps
+that original reply byte-for-byte as quoted task context, independently of
+any model summary. It is not an external fact check, an execution receipt, or
+authorization. The code does not guess which sentences are essential. A reply
+with tools, opaque continuation or a transient/interrupted execution is not a
+valid source.
+
+Use the same key with a newer reply to correct a value, or revoke it. Referenced
+source messages always remain in the original transcript, including previous
+versions. They are no longer separately copied into the task's normal prompt
+or subsequent summaries. Only the current version and revocations appear in
+the exact context block. It does not erase an unrelated mention from user
+messages or certify how a model interprets a quote. The bounded sidecar stores
+the task-local keys, ordered source pointers and hashes, not another copy of
+the replies. Reopening revalidates those pointers against the original local
+history; a stale or missing source stops the scoped request. The feature
+accepts up to eight keys, 24 changes, 2 KiB per source and 8 KiB of exact
+reference data. It does not cut an oversized exact block, and a known context
+overflow does not fall back to the shared chat.
+
+A background summary waits until foreground chat work in this runtime has
+settled, including tool follow-up streams. A new foreground send does not wait
+for that summary; it asks the client to abort an already-running summary.
+This is not GPU preemption: a provider may continue working or already have
+its own queue. Summary attempts have bounded wait/run time and remain
+disposable across restarts. Synchronous Compact keeps its existing behavior.
+
+For Windows development, build workspace packages and run the desktop Stage as
+usual. A controlled browser/provider fixture can validate isolation and local
+reload without signing in or making a live provider call. This slice does not
+migrate mixed legacy history, synchronize task handoffs between devices, or
+support imported approval/workspace identity reconciliation.
+
+### Task scope recovery and upgrade
+
+The device also records whether scope is required in the chat IndexedDB.
+This marker contains the bound session identity and task incarnation, not
+message text. Before any ordinary dispatch, Stage checks that policy against
+the optional sidecar. If an enabled sidecar is lost, unreadable or replaced,
+the owning chat pauses, including after a cold reload; a missing record
+does not silently admit the full transcript. A confirmed Turn Off records
+the owner's choice in IndexedDB; only then can the chat use full history
+again. If a mode change is interrupted and the two stores disagree, the
+reader pauses rather than widening the request. Restore the matching local
+sidecar or confirm Turn Off if full-history projection is intended.
+
+A valid enabled prototype sidecar without a marker is anchored on its next
+verified send or explicit settings update. This cannot reconstruct a
+prototype sidecar already missing before upgrade. The marker is scoped
+to this device's actor, session creation identity and incarnation; deleting
+the local session deletes its marker. Losing both stores or restoring
+unmatched backups is not scope recovery. Do not downgrade or run a legacy
+client on an enabled chat profile: an older binary which ignores the marker
+cannot enforce this policy. Stop sends first, keep the compatible reader
+and the original records, or explicitly opt out before reusing that profile.

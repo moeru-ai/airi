@@ -41,11 +41,13 @@ function getChromeSessionAction(runtime: ComputerUseServerRuntime): ActionInvoca
 export async function executeChromeEnsure(
   runtime: ComputerUseServerRuntime,
   input: DesktopEnsureChromeApprovalInput,
-  operationUnits?: number,
+  signal?: AbortSignal,
 ): Promise<CallToolResult> {
+  signal?.throwIfAborted()
   const sessionInfo = await runtime.chromeSessionManager.ensureAgentWindow({
     url: input.url,
     cdpPort: input.cdpPort,
+    signal,
   })
 
   // Persist in state
@@ -81,6 +83,7 @@ export async function executeChromeEnsure(
   // Best-effort only: Chrome may need a moment before the DevTools server answers.
   let cdpStatus = 'not applicable'
   if (sessionInfo.cdpUrl) {
+    signal?.throwIfAborted()
     try {
       const probe = await runtime.cdpBridgeManager.probeAvailability(sessionInfo.cdpUrl)
       if (probe.connectable) {
@@ -112,10 +115,6 @@ export async function executeChromeEnsure(
 
   if (sessionInfo.initialUrl) {
     lines.push(`  Navigated to: ${sessionInfo.initialUrl}`)
-  }
-
-  if (operationUnits !== undefined) {
-    runtime.session.consumeOperation(operationUnits)
   }
 
   return {
@@ -165,13 +164,10 @@ export function registerChromeSessionTools(params: {
         context = refreshed.context
         executionTarget = refreshed.executionTarget
 
-        const budget = runtime.session.getBudgetState()
         decision = evaluateActionPolicy({
           action: policyAction,
           config: runtime.config,
           context,
-          operationsExecuted: budget.operationsExecuted,
-          operationUnitsConsumed: budget.operationUnitsConsumed,
         })
         runtime.stateManager.updatePolicyDecision(decision)
 
@@ -233,7 +229,7 @@ export function registerChromeSessionTools(params: {
           })
         }
 
-        const result = await executeChromeEnsure(runtime, ensureAction.input, decision.estimatedOperationUnits)
+        const result = await executeChromeEnsure(runtime, ensureAction.input)
         await runtime.session.record({
           event: 'executed',
           toolName: TOOL_NAME,

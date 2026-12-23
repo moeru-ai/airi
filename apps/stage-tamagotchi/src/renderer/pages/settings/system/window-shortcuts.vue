@@ -22,32 +22,31 @@ const getShortcut = useElectronEventaInvoke(electronSpotlightShortcutGet)
 const setShortcut = useElectronEventaInvoke(electronSpotlightShortcutSet)
 const { trackSettingsChanged } = useAnalytics()
 const { t } = useI18n()
-const tt = (key: string) => t(`tamagotchi.settings.pages.system.window-shortcuts.${key}`)
 
 const accelerator = shallowRef<ShortcutAccelerator>()
 const recording = shallowRef(false)
 
 const shortcutLabel = computed(() => {
   if (recording.value)
-    return tt('actions.recording')
+    return t('tamagotchi.settings.pages.system.window-shortcuts.actions.recording')
   return accelerator.value
     ? formatAccelerator(accelerator.value).replaceAll('Key', '').replaceAll('Digit', '').replaceAll('+', ' + ')
-    : tt('empty')
+    : t('tamagotchi.settings.pages.system.window-shortcuts.empty')
 })
 
-function errorKeyForReason(reason: ShortcutFailureReason) {
+function errorForReason(reason: ShortcutFailureReason) {
   if (reason === ShortcutFailureReasons.Conflict)
-    return 'errors.conflict'
+    return t('tamagotchi.settings.pages.system.window-shortcuts.errors.conflict')
   if (reason === ShortcutFailureReasons.Invalid)
-    return 'errors.requiresModifier'
-  return 'errors.failed'
+    return t('tamagotchi.settings.pages.system.window-shortcuts.errors.requiresModifier')
+  return t('tamagotchi.settings.pages.system.window-shortcuts.errors.failed')
 }
 
 async function saveShortcut(next: ShortcutAccelerator | null) {
   try {
     const result = await setShortcut({ accelerator: next })
     if (!result.ok) {
-      toast.error(tt(errorKeyForReason(result.reason)))
+      toast.error(errorForReason(result.reason))
       return
     }
     accelerator.value = result.actualAccelerator ?? next ?? accelerator.value
@@ -60,7 +59,7 @@ async function saveShortcut(next: ShortcutAccelerator | null) {
     })
   }
   catch {
-    toast.error(tt('errors.failed'))
+    toast.error(t('tamagotchi.settings.pages.system.window-shortcuts.errors.failed'))
   }
 }
 
@@ -81,7 +80,7 @@ function recordShortcut(event: KeyboardEvent) {
     return
   recording.value = false
   if (!isSafeSpotlightAccelerator(next)) {
-    toast.error(tt('errors.requiresModifier'))
+    toast.error(t('tamagotchi.settings.pages.system.window-shortcuts.errors.requiresModifier'))
     return
   }
   void saveShortcut(next)
@@ -92,7 +91,7 @@ onMounted(async () => {
     accelerator.value = await getShortcut()
   }
   catch {
-    toast.error(tt('errors.load'))
+    toast.error(t('tamagotchi.settings.pages.system.window-shortcuts.errors.load'))
   }
 })
 </script>
@@ -105,10 +104,10 @@ onMounted(async () => {
     <div :class="['flex items-start gap-3']">
       <div :class="['min-w-0 flex-1']">
         <h2 :class="['text-sm text-neutral-900 font-medium dark:text-neutral-50']">
-          {{ tt('spotlight.title') }}
+          {{ t('tamagotchi.settings.pages.system.window-shortcuts.spotlight.title') }}
         </h2>
         <p :class="['mt-1 text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
-          {{ tt('spotlight.description') }}
+          {{ t('tamagotchi.settings.pages.system.window-shortcuts.spotlight.description') }}
         </p>
       </div>
     </div>
@@ -129,7 +128,7 @@ onMounted(async () => {
       </button>
       <Button
         size="md"
-        :label="tt('actions.reset')"
+        :label="t('tamagotchi.settings.pages.system.window-shortcuts.actions.reset')"
         @click="saveShortcut(null)"
       />
     </div>

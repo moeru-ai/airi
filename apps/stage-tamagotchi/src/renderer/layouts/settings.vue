@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translateMetadata } from '@proj-airi/i18n'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { PageHeader } from '@proj-airi/stage-ui/components'
 import { useSettingsSearchReveal } from '@proj-airi/stage-ui/composables/use-settings-search'
@@ -46,8 +47,8 @@ const providerTitle = computed(() => {
 // const activeSettingsTutorial = ref('default')
 const routeHeaderMetadata = computed(() => {
   const { titleKey, subtitleKey, title, subtitle } = routeMeta.value
-  const resolvedTitle = titleKey ? t(titleKey) : title
-  const resolvedSubtitle = subtitleKey ? t(subtitleKey) : subtitle
+  const resolvedTitle = titleKey ? translateMetadata(t, titleKey) : title
+  const resolvedSubtitle = subtitleKey ? translateMetadata(t, subtitleKey) : subtitle
 
   if (resolvedTitle || resolvedSubtitle) {
     return {

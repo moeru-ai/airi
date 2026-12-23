@@ -6,6 +6,12 @@ import { useVoiceControlsStore } from '../../../../stores/voice-controls'
 import { useWakeWordDetectionStore } from '../../../../stores/wake-word-detection'
 
 const { t } = useI18n()
+
+const preparationLabels = {
+  unconfigured: () => t('settings.pages.modules.hearing.sections.section.input-mode.wake-word-status.unconfigured'),
+  preparing: () => t('settings.pages.modules.hearing.sections.section.input-mode.wake-word-status.preparing'),
+  ready: () => t('settings.pages.modules.hearing.sections.section.input-mode.wake-word-status.ready'),
+}
 const wakeWordDetection = useWakeWordDetectionStore()
 const voiceControls = useVoiceControlsStore()
 
@@ -21,7 +27,7 @@ const status = computed<{ tone: 'error' | 'ready' | 'hint', text: string }>(() =
   const preparation = host?.preparation ?? 'unconfigured'
   if (preparation === 'error')
     return { tone: 'error', text: t('settings.pages.modules.hearing.sections.section.input-mode.wake-word-status.error', { error: host?.error ?? '' }) }
-  return { tone: preparation === 'ready' ? 'ready' : 'hint', text: t(`settings.pages.modules.hearing.sections.section.input-mode.wake-word-status.${preparation}`) }
+  return { tone: preparation === 'ready' ? 'ready' : 'hint', text: preparationLabels[preparation]() }
 })
 const toneClasses = {
   error: ['text-red-500 dark:text-red-400'],

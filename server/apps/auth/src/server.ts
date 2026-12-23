@@ -1,10 +1,14 @@
 import type { Logger } from '@guiiai/logg'
+import type { InternalRequestVerifier } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
 import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
 import type { AuthEnv } from './env'
 import type { RateLimitMetrics } from './otel'
+import type { ProcessShutdownSignal } from './process-shutdown'
 import type { HonoEnv } from './routes'
+import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import process from 'node:process'
 
@@ -13,7 +17,14 @@ import Redis from 'ioredis'
 import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger } from '@guiiai/logg'
 import { serve } from '@hono/node-server'
 import { withRetry } from '@moeru/std'
-import { createErrorHandler } from '@proj-airi/http-error-shared'
+import { createErrorHandler, ok } from '@proj-airi/backend-shared/http'
+import {
+  createInternalRequestVerifier,
+  createRedisReplayStore,
+  INTERNAL_SCOPES,
+  INTERNAL_SERVICES,
+} from '@proj-airi/backend-shared/internal-auth'
+import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -26,8 +37,9 @@ import { createEmailService } from './email'
 import { parseAuthEnv } from './env'
 import { getTrustedOrigin } from './origin'
 import { emitOtelLog, initAuthOtel } from './otel'
-import { createResourceApi } from './resource-api'
+import { claimProcessShutdown, shutdownTelemetry } from './process-shutdown'
 import { createAuthRoutes } from './routes'
+import { createSocialAuthorizationRevoker } from './social-authorization'
 
 const EXTERNAL_DEPENDENCY_INIT_MAX_ATTEMPTS = 5
 const EXTERNAL_DEPENDENCY_INIT_BASE_DELAY_MS = 5000
@@ -62,6 +74,9 @@ export interface AuthAppDeps {
   db: AuthDatabase
   redis: Redis
   env: AuthEnv
+  internalAuthVerifier: InternalRequestVerifier
+  socialAuthorization: SocialAuthorizationRevoker
+  accountEvents: Pick<AccountEventPublisher, 'publish'>
   rateLimitMetrics?: RateLimitMetrics | null
 }
 
@@ -86,6 +101,7 @@ export async function buildAuthApp(deps: AuthAppDeps) {
     .use(honoLogger())
     .use('*', bodyLimit({ maxSize: 1024 * 1024 }))
     .onError(createErrorHandler(logger))
+    // eslint-disable-next-line no-restricted-syntax -- The health probe contract owns this body.
     .get('/livez', c => c.json({ status: 'live' }))
     .get('/readyz', async (c) => {
       const [dbResult, redisResult] = await Promise.allSettled([
@@ -98,12 +114,13 @@ export async function buildAuthApp(deps: AuthAppDeps) {
       const redisReady = redisResult.status === 'fulfilled'
       const ready = dbReady && redisReady
 
+      // eslint-disable-next-line no-restricted-syntax -- The health probe contract owns this body and its 503.
       return c.json({
         status: ready ? 'ready' : 'not_ready',
         checks: { db: dbReady ? 'ok' : 'fail', redis: redisReady ? 'ok' : 'fail' },
       }, ready ? 200 : 503)
     })
-    .get('/', c => c.json({
+    .get('/', c => ok(c, {
       service: 'airi-auth',
       issuer: `${deps.env.PUBLIC_URL}/api/auth`,
       accounts: deps.env.AUTH_UI_URL,
@@ -112,6 +129,9 @@ export async function buildAuthApp(deps: AuthAppDeps) {
       auth: deps.auth,
       db: deps.db,
       env: deps.env,
+      internalAuthVerifier: deps.internalAuthVerifier,
+      socialAuthorization: deps.socialAuthorization,
+      accountEvents: deps.accountEvents,
       rateLimitMetrics: deps.rateLimitMetrics,
     }))
 
@@ -189,12 +209,35 @@ export async function createAuthServer() {
       fromName: dependsOn.env.RESEND_FROM_NAME,
     }, undefined, dependsOn.otel?.email),
   })
-  const resourceApi = provide(container, 'services:resourceApi', {
-    dependsOn: { env },
-    build: ({ dependsOn }) => createResourceApi(dependsOn.env.RESOURCE_SERVER_URL),
+  const internalAuthVerifier = provide(container, 'security:internalAuthVerifier', {
+    dependsOn: { env, redis },
+    build: ({ dependsOn }) => createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [{
+        issuer: INTERNAL_SERVICES.API,
+        publicKeys: dependsOn.env.INTERNAL_AUTH_PUBLIC_JWKS.keys,
+        allowedScopes: [
+          INTERNAL_SCOPES.AUTH_SESSION_READ,
+          INTERNAL_SCOPES.AUTH_ACCOUNT_DELETE,
+        ],
+      }],
+      replayStore: createRedisReplayStore(dependsOn.redis),
+    }),
+  })
+  const socialAuthorization = provide(container, 'services:socialAuthorization', {
+    dependsOn: { db, env },
+    build: ({ dependsOn }) => createSocialAuthorizationRevoker(dependsOn.db, dependsOn.env),
+  })
+  const accountEvents = provide(container, 'adapters:accountEvents', {
+    dependsOn: { redis },
+    build: ({ dependsOn }) => createStreamPublisher(dependsOn.redis, accountEventsStream),
+  })
+  const authEvents = provide(container, 'adapters:authEvents', {
+    dependsOn: { redis },
+    build: ({ dependsOn }) => createStreamPublisher(dependsOn.redis, authEventsStream),
   })
   const auth = provide(container, 'services:auth', {
-    dependsOn: { db, env, email, otel, resourceApi },
+    dependsOn: { db, env, email, otel, authEvents },
     build: async ({ dependsOn }) => {
       await seedTrustedClients(dependsOn.db, dependsOn.env)
       for (const client of getTrustedClientSeedSummaries(dependsOn.env)) {
@@ -209,19 +252,33 @@ export async function createAuthServer() {
         dependsOn.env,
         dependsOn.email,
         dependsOn.otel?.auth,
-        dependsOn.resourceApi,
+        {
+          authEvents: dependsOn.authEvents,
+        },
       )
     },
   })
 
   await start(container)
-  const dependencies = await resolve(container, { auth, db, redis, env, otel })
+  const dependencies = await resolve(container, {
+    auth,
+    db,
+    redis,
+    env,
+    otel,
+    internalAuthVerifier,
+    socialAuthorization,
+    accountEvents,
+  })
 
   const { app } = await buildAuthApp({
     auth: dependencies.auth,
     db: dependencies.db,
     redis: dependencies.redis,
     env: dependencies.env,
+    internalAuthVerifier: dependencies.internalAuthVerifier,
+    socialAuthorization: dependencies.socialAuthorization,
+    accountEvents: dependencies.accountEvents,
     rateLimitMetrics: dependencies.otel?.rateLimit,
   })
 
@@ -248,14 +305,42 @@ function handleProcessError(error: unknown, type: string) {
  *       -> Better Auth / OIDC routes
  */
 export async function runAuthServer(): Promise<void> {
+  const logger = useLogger('auth-server').useGlobalConfig()
   const runtime = await createAuthServer()
   const server = serve({ fetch: runtime.app.fetch, port: runtime.port, hostname: runtime.hostname })
+
+  let shutdownSignal: ProcessShutdownSignal | null = null
+  let drainTimer: ReturnType<typeof setTimeout> | null = null
+  const releaseShutdown = claimProcessShutdown((signal) => {
+    shutdownSignal = signal
+    logger.withFields({ signal }).log('Shutting down Auth server')
+    server.close()
+    if ('closeIdleConnections' in server && typeof server.closeIdleConnections === 'function')
+      server.closeIdleConnections()
+    drainTimer = setTimeout(() => {
+      if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function')
+        server.closeAllConnections()
+    }, 5000)
+    drainTimer.unref()
+  })
 
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
   process.on('unhandledRejection', error => handleProcessError(error, 'Unhandled rejection'))
 
-  await new Promise<void>((resolvePromise, reject) => {
-    server.once('close', () => resolvePromise())
-    server.once('error', error => reject(error))
-  }).finally(runtime.stop)
+  try {
+    await new Promise<void>((resolvePromise, reject) => {
+      server.once('close', () => resolvePromise())
+      server.once('error', error => reject(error))
+    })
+  }
+  finally {
+    if (drainTimer)
+      clearTimeout(drainTimer)
+    releaseShutdown()
+    await runtime.stop()
+    await shutdownTelemetry()
+  }
+
+  if (shutdownSignal)
+    process.exit(0)
 }

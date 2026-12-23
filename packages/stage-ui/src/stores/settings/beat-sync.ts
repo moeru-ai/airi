@@ -1,16 +1,20 @@
 import type { AnalyserWorkletParameters, BeatSyncSpectrumScale } from '@proj-airi/stage-shared/beat-sync'
 
 import { DEFAULT_BEAT_SYNC_PARAMETERS } from '@proj-airi/stage-shared/beat-sync'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
+// The settings that this module reads and writes.
+defineDeviceSetting('beat-sync', 'parameters')
+defineDeviceSetting('beat-sync', 'spectrum-scale')
+
 export const useSettingsBeatSync = defineStore('settings-beat-sync', () => {
-  const parameters = useLocalStorageManualReset<AnalyserWorkletParameters>(
-    'settings/beat-sync/parameters',
+  const parameters = useDeviceSetting<AnalyserWorkletParameters>(
+    'beat-sync.parameters',
     { ...DEFAULT_BEAT_SYNC_PARAMETERS },
   )
-  const spectrumScale = useLocalStorageManualReset<BeatSyncSpectrumScale>(
-    'settings/beat-sync/spectrum-scale',
+  const spectrumScale = useDeviceSetting<BeatSyncSpectrumScale>(
+    'beat-sync.spectrum-scale',
     'logarithm',
   )
 

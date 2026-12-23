@@ -9,10 +9,24 @@ import * as userCharacterSchema from '../../schemas/user-character'
 
 const logger = useLogger('characters')
 
+function characterForViewer<T extends { ownerId: string, capabilities: Array<typeof schema.characterCapabilities.$inferSelect> }>(character: T, viewerId?: string) {
+  if (viewerId === character.ownerId)
+    return character
+
+  return {
+    ...character,
+    capabilities: character.capabilities.map(capability => ({
+      ...capability,
+      // The discovery schema requires these fields even when the provider configuration is private.
+      config: { apiKey: '', apiBaseUrl: '' },
+    })),
+  }
+}
+
 export function createCharacterService(db: Database, metrics?: EngagementMetrics | null) {
   return {
-    async findById(id: string) {
-      return await db.query.character.findFirst({
+    async findById(id: string, viewerId?: string) {
+      const character = await db.query.character.findFirst({
         where: and(
           eq(schema.character.id, id),
           isNull(schema.character.deletedAt),
@@ -27,6 +41,7 @@ export function createCharacterService(db: Database, metrics?: EngagementMetrics
           cover: true,
         },
       })
+      return character ? characterForViewer(character, viewerId) : undefined
     },
 
     async findByOwnerId(ownerId: string) {
@@ -45,8 +60,8 @@ export function createCharacterService(db: Database, metrics?: EngagementMetrics
       })
     },
 
-    async findAll() {
-      return await db.query.character.findMany({
+    async findAll(viewerId?: string) {
+      const characters = await db.query.character.findMany({
         where: isNull(schema.character.deletedAt),
         with: {
           i18n: true,
@@ -56,6 +71,7 @@ export function createCharacterService(db: Database, metrics?: EngagementMetrics
           cover: true,
         },
       })
+      return characters.map(character => characterForViewer(character, viewerId))
     },
 
     async like(userId: string, characterId: string) {

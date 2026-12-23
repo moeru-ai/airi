@@ -15,7 +15,12 @@ import { useHearingStore } from '../stores/modules/hearing'
  * `autoSend` decides, for each spoken input, whether it is sent at once or kept as a draft for review. It receives the
  * submission, so the host can decide by the input that produced it. Without it, the Hearing auto send setting decides.
  */
-export function useVoiceDrafts(report: (cause: unknown) => void, tools: () => readonly ChatToolReference[] | undefined, autoSend?: (submission: SpeechSubmission) => boolean) {
+export function useVoiceDrafts(
+  report: (cause: unknown) => void,
+  tools: () => readonly ChatToolReference[] | undefined,
+  autoSend?: (submission: SpeechSubmission) => boolean,
+  inputModeOf?: (submission: SpeechSubmission) => 'voice_call' | 'voice_dictation',
+) {
   const chat = useChatStore()
   const hearing = useHearingStore()
   const sendsAtOnce = autoSend ?? (() => hearing.autoSendEnabled)
@@ -23,6 +28,7 @@ export function useVoiceDrafts(report: (cause: unknown) => void, tools: () => re
   const frontDraftId = ref<string>()
   const sending = new Map<string, ReturnType<typeof chat.submit>>()
   const sources = new Map<string, readonly SpeechSubmission[]>()
+  const inputModes = new Map<string, 'voice_call' | 'voice_dictation'>()
 
   function formatSpeechContext(submissions: readonly SpeechSubmission[] | undefined) {
     if (!submissions)
@@ -47,6 +53,7 @@ export function useVoiceDrafts(report: (cause: unknown) => void, tools: () => re
   async function acceptSpeech(submission: SpeechSubmission, signal: AbortSignal) {
     signal.throwIfAborted()
     const text = submission.text.trim()
+    const inputMode = inputModeOf?.(submission) ?? 'voice_dictation'
     const sendNow = sendsAtOnce(submission)
     const existing = sendNow
       ? undefined
@@ -63,6 +70,8 @@ export function useVoiceDrafts(report: (cause: unknown) => void, tools: () => re
     }
 
     sources.set(id, evidence)
+    if (inputMode === 'voice_call' || !inputModes.has(id))
+      inputModes.set(id, inputMode)
     drafts.value = [...drafts.value.filter(item => item.id !== id), draft]
     frontDraftId.value = id
     if (!sendNow || !text)
@@ -86,11 +95,12 @@ export function useVoiceDrafts(report: (cause: unknown) => void, tools: () => re
     }
 
     const speechContext = formatSpeechContext(sources.get(id))
+    const inputMode = inputModes.get(id) ?? 'voice_dictation'
     // The send crosses windows as a synced action, so it takes a plain copy of the references.
     const requestTools = tools()?.map(tool => ({ ...tool }))
     signal?.addEventListener('abort', cancel, { once: true })
     markSending(id, true)
-    const committed = chat.submit({ sessionId: draft.sessionId, messageId: draft.id, text: draft.text, speechContext, ...(requestTools ? { tools: requestTools } : {}) }).then((receipt) => {
+    const committed = chat.submit({ sessionId: draft.sessionId, messageId: draft.id, text: draft.text, inputMode, speechContext, ...(requestTools ? { tools: requestTools } : {}) }).then((receipt) => {
       removeDraft(id)
       return receipt
     }).catch((error: unknown) => {
@@ -113,6 +123,7 @@ export function useVoiceDrafts(report: (cause: unknown) => void, tools: () => re
   function removeDraft(id: string) {
     drafts.value = drafts.value.filter(item => item.id !== id)
     sources.delete(id)
+    inputModes.delete(id)
     if (frontDraftId.value === id)
       frontDraftId.value = drafts.value.at(-1)?.id
   }

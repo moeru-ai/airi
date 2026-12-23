@@ -54,7 +54,6 @@ const groupedOptions = [
   <Story
     title="Field Select"
     group="form"
-    :layout="{ type: 'grid', width: '100%' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

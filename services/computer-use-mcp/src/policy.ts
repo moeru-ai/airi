@@ -10,23 +10,27 @@ function includesPattern(value: string | undefined, patterns: string[]) {
   return patterns.some(pattern => normalizedValue.includes(pattern.toLowerCase()))
 }
 
-function isMutatingAction(action: ActionInvocation) {
+export function isDeniedWindowTitle(windowTitle: string | undefined, denyWindowTitles: string[]) {
+  return includesPattern(windowTitle, denyWindowTitles)
+}
+
+/** Some reads still need approval even though they do not mutate the desktop. */
+export function isMutatingAction(action: ActionInvocation) {
   return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
 }
 
 function isUiInteractionAction(action: ActionInvocation) {
-  return ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll', 'open_app', 'focus_app'].includes(action.kind)
+  // Browser DOM writes share the same denyApps / denyWindowTitles gate as desktop input.
+  return action.kind.startsWith('browser_dom_')
+    || ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll', 'open_app', 'focus_app'].includes(action.kind)
 }
 
-function getCoordinate(action: ActionInvocation) {
+/** Bounds checks and display routing use the same point. A single axis does not specify a point. */
+export function getActionCoordinate(action: ActionInvocation): { x: number, y: number } | undefined {
   switch (action.kind) {
     case 'click':
       return { x: action.input.x, y: action.input.y }
     case 'type_text':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
     case 'scroll':
       if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
         return { x: action.input.x, y: action.input.y }
@@ -34,38 +38,6 @@ function getCoordinate(action: ActionInvocation) {
       return undefined
     default:
       return undefined
-  }
-}
-
-function estimateOperationUnits(action: ActionInvocation) {
-  switch (action.kind) {
-    case 'screenshot':
-      return 3
-    case 'observe_windows':
-      return 1
-    case 'open_app':
-    case 'focus_app':
-      return 2
-    case 'clipboard_read_text':
-    case 'secret_read_env_value':
-      return 1
-    case 'clipboard_write_text':
-      return Math.max(2, Math.ceil(action.input.text.length / 64))
-    case 'click':
-    case 'desktop_click_target':
-      return 1
-    case 'type_text':
-      return Math.max(2, Math.ceil(action.input.text.length / 48))
-    case 'press_keys':
-      return 1
-    case 'scroll':
-      return 1
-    case 'wait':
-      return 1
-    case 'terminal_exec':
-      return Math.max(4, Math.ceil(action.input.command.length / 48))
-    case 'terminal_reset':
-      return 1
   }
 }
 
@@ -101,27 +73,14 @@ export function evaluateActionPolicy(params: {
   action: ActionInvocation
   config: ComputerUseConfig
   context: ForegroundContext
-  operationsExecuted: number
-  operationUnitsConsumed: number
 }): PolicyDecision {
   const reasons: string[] = []
-  const estimatedOperationUnits = estimateOperationUnits(params.action)!
   const mutating = isMutatingAction(params.action)
   let allowed = true
   let requiresApproval = false
   let riskLevel: PolicyDecision['riskLevel'] = 'low'
 
-  if (params.operationsExecuted >= params.config.maxOperations) {
-    reasons.push('session operation budget exhausted')
-    allowed = false
-  }
-
-  if ((params.operationUnitsConsumed + estimatedOperationUnits) > params.config.maxOperationUnits) {
-    reasons.push('session operation-unit budget exhausted')
-    allowed = false
-  }
-
-  const coordinate = getCoordinate(params.action)
+  const coordinate = getActionCoordinate(params.action)
   if (coordinate && params.config.allowedBounds) {
     const { x, y } = coordinate
     const { allowedBounds } = params.config
@@ -142,7 +101,7 @@ export function evaluateActionPolicy(params: {
       allowed = false
     }
 
-    if (includesPattern(params.context.windowTitle, params.config.denyWindowTitles)) {
+    if (isDeniedWindowTitle(params.context.windowTitle, params.config.denyWindowTitles)) {
       reasons.push(`foreground window denied: ${params.context.windowTitle}`)
       allowed = false
     }
@@ -157,7 +116,6 @@ export function evaluateActionPolicy(params: {
       reasons.push('linux-x11 executor does not support app open/focus actions in this legacy path')
       allowed = false
     }
-
     const resolvedApp = resolveConfiguredOpenableApp(params.action.input.app, params.config.openableApps)
     if (!resolvedApp) {
       reasons.push(`app is not in COMPUTER_USE_OPENABLE_APPS: ${params.action.input.app}`)
@@ -203,6 +161,10 @@ export function evaluateActionPolicy(params: {
     riskLevel = 'high'
   }
 
+  const isBrowserDomAction = params.action.kind.startsWith('browser_dom_')
+  if (isBrowserDomAction)
+    riskLevel = params.action.kind === 'browser_dom_set_input_value' && params.action.input.value.length > 160 ? 'high' : 'medium'
+
   if (params.config.approvalMode === 'never') {
     // NOTICE: 'never' mode overrides all per-action approval flags.
     // This is intentional for automated/demo scenarios.
@@ -221,6 +183,5 @@ export function evaluateActionPolicy(params: {
     reason: reasons[0],
     reasons,
     riskLevel,
-    estimatedOperationUnits,
   }
 }

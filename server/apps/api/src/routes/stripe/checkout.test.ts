@@ -211,7 +211,7 @@ describe('stripe checkout', () => {
     expect(order?.processorOrderId).toBe('cs_test_race')
   })
 
-  it('stores browser OpenPanel identity in Checkout Session metadata', async () => {
+  it('stores browser PostHog identity in Checkout Session metadata', async () => {
     const create = vi.fn(async () => ({
       id: 'cs_test_ph',
       url: 'https://checkout.stripe.test/cs_test_ph',
@@ -227,8 +227,6 @@ describe('stripe checkout', () => {
       { stripePriceId: 'price_starter' },
       new Request('http://localhost/api/v1/stripe/checkout', {
         headers: {
-          'x-openpanel-device-id': 'anon-browser-1',
-          'x-openpanel-session-id': 'ph-session-1',
           'x-posthog-distinct-id': 'posthog-browser-1',
           'x-posthog-session-id': 'posthog-session-1',
         },
@@ -237,8 +235,6 @@ describe('stripe checkout', () => {
 
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({
-        openpanelDeviceId: 'anon-browser-1',
-        openpanelSessionId: 'ph-session-1',
         posthogDistinctId: 'posthog-browser-1',
         posthogSessionId: 'posthog-session-1',
       }),
@@ -246,7 +242,6 @@ describe('stripe checkout', () => {
     expect(productEventService.track).toHaveBeenCalledWith(expect.objectContaining({
       action: 'checkout_started',
       metadata: expect.objectContaining({
-        openpanel_device_id: 'anon-browser-1',
         posthog_distinct_id: 'posthog-browser-1',
         posthog_session_id: 'posthog-session-1',
         stripe_price_id: 'price_starter',

@@ -1,4 +1,4 @@
-import { foreignKey, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, foreignKey, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { jsonValue } from '../libs/json-value'
 
@@ -39,6 +39,8 @@ export const characterCardFields = pgTable(
     documentId: text('document_id').notNull(),
     key: text('key').notNull(),
     value: jsonValue('value'),
+    /** `true` when `value` is a sealed credential. See `services/domain/field-sync/tables.ts`. */
+    secret: boolean('secret').notNull().default(false),
     revision: integer('revision').notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

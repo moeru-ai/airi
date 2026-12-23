@@ -47,17 +47,16 @@ const modelOptions = computed<SelectTabOption<Live2DMotionMagicMethod>[]>(() => 
   },
 ])
 
-const translationPrefix = computed(() => motion.method.value === 'var'
-  ? 'tamagotchi.settings.devtools.pages.live2d-motion.var'
-  : 'tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm')
+const isVar = computed(() => motion.method.value === 'var')
 
 const recordingSummary = computed(() => {
   if (!props.recording)
-    return t(`${translationPrefix.value}.status.no-source`)
-  return t(`${translationPrefix.value}.status.source-ready`, {
+    return isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.status.no-source') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.no-source')
+  const params = {
     count: props.recording.samples.length,
     duration: (props.recording.durationMs / 1000).toFixed(1),
-  })
+  }
+  return isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.status.source-ready', params) : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.source-ready', params)
 })
 
 const diagnostics = computed(() => {
@@ -65,7 +64,7 @@ const diagnostics = computed(() => {
   const items = [
     {
       id: 'source',
-      label: t(`${translationPrefix.value}.diagnostics.source`),
+      label: isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.source') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.source'),
       value: recordingSummary.value,
     },
   ]
@@ -74,16 +73,16 @@ const diagnostics = computed(() => {
     items.push(
       {
         id: 'model',
-        label: t(`${translationPrefix.value}.diagnostics.model`),
-        value: t(`${translationPrefix.value}.values.model`, {
+        label: t('tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.model'),
+        value: t('tamagotchi.settings.devtools.pages.live2d-motion.var.values.model', {
           channels: model.diagnostics.channelCount,
           features: model.diagnostics.featureCount,
         }),
       },
       {
         id: 'fit',
-        label: t(`${translationPrefix.value}.diagnostics.fit`),
-        value: t(`${translationPrefix.value}.values.fit`, {
+        label: t('tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.fit'),
+        value: t('tamagotchi.settings.devtools.pages.live2d-motion.var.values.fit', {
           frames: model.diagnostics.sourceFrameCount,
           error: model.diagnostics.residualRootMeanSquare.toFixed(3),
           duration: motion.fitDurationMs.value.toFixed(0),
@@ -98,8 +97,8 @@ const diagnostics = computed(() => {
     items.push(
       {
         id: 'model',
-        label: t(`${translationPrefix.value}.diagnostics.model`),
-        value: t(`${translationPrefix.value}.values.model`, {
+        label: t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.model'),
+        value: t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.model', {
           states: model.diagnostics.stateCount,
           channels: model.diagnostics.channelCount,
           features: model.diagnostics.featureCount,
@@ -107,16 +106,16 @@ const diagnostics = computed(() => {
       },
       {
         id: 'fit',
-        label: t(`${translationPrefix.value}.diagnostics.fit`),
-        value: t(`${translationPrefix.value}.values.fit`, {
+        label: t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.fit'),
+        value: t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.fit', {
           likelihood: model.diagnostics.meanLogLikelihoodPerFrame.toFixed(2),
           duration: motion.fitDurationMs.value.toFixed(0),
         }),
       },
       {
         id: 'states',
-        label: t(`${translationPrefix.value}.diagnostics.states`),
-        value: t(`${translationPrefix.value}.values.states`, {
+        label: t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.states'),
+        value: t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.states', {
           occupancy,
           dwell: model.diagnostics.meanDwellSeconds.toFixed(1),
         }),
@@ -127,12 +126,12 @@ const diagnostics = computed(() => {
     items.push(
       {
         id: 'model',
-        label: t(`${translationPrefix.value}.diagnostics.model`),
+        label: isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.model') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.model'),
         value: '—',
       },
       {
         id: 'fit',
-        label: t(`${translationPrefix.value}.diagnostics.fit`),
+        label: isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.fit') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.fit'),
         value: '—',
       },
     )
@@ -140,13 +139,13 @@ const diagnostics = computed(() => {
 
   items.push({
     id: 'run',
-    label: t(`${translationPrefix.value}.diagnostics.run`),
+    label: isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.run') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.run'),
     value: motion.method.value === 'var'
-      ? t(`${translationPrefix.value}.values.run`, {
+      ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.values.run', {
           seed: motion.seed.value,
           duration: `${motion.generatedDurationSeconds.value.toFixed(1)}s`,
         })
-      : t(`${translationPrefix.value}.values.run`, {
+      : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.run', {
           state: motion.currentState.value === undefined ? '—' : motion.currentState.value + 1,
           seed: motion.seed.value,
           duration: `${motion.generatedDurationSeconds.value.toFixed(1)}s`,
@@ -156,7 +155,7 @@ const diagnostics = computed(() => {
 })
 
 function formatOrder(value: number): string {
-  return t(`${translationPrefix.value}.values.frames`, { count: value })
+  return isVar.value ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.values.frames', { count: value }) : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.frames', { count: value })
 }
 
 function formatStateCount(value: number): string {
@@ -186,10 +185,10 @@ function formatStrength(value: number): string {
     <div :class="['flex flex-wrap items-start justify-between gap-3']">
       <div :class="['min-w-0 flex-1']">
         <h3 :class="['mb-1 font-medium text-neutral-900 dark:text-neutral-100']">
-          {{ t(`${translationPrefix}.title`) }}
+          {{ isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.title') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.title') }}
         </h3>
         <p :class="['max-w-3xl text-xs text-neutral-500 dark:text-neutral-400']">
-          {{ t(`${translationPrefix}.description`) }}
+          {{ isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.description') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.description') }}
         </p>
       </div>
 
@@ -201,8 +200,8 @@ function formatStrength(value: number): string {
         >
           <span :class="['i-mingcute:chart-line-line']" />
           {{ motion.model.value
-            ? t(`${translationPrefix}.actions.refit`)
-            : t(`${translationPrefix}.actions.fit`) }}
+            ? isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.actions.refit') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.refit')
+            : isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.actions.fit') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.fit') }}
         </BasicButton>
         <BasicButton
           v-if="!motion.playing.value"
@@ -210,15 +209,15 @@ function formatStrength(value: number): string {
           @click="motion.start"
         >
           <span :class="['i-mingcute:play-line']" />
-          {{ t(`${translationPrefix}.actions.generate`) }}
+          {{ isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.actions.generate') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.generate') }}
         </BasicButton>
         <BasicButton v-else @click="motion.stop">
           <span :class="['i-mingcute:stop-circle-line']" />
-          {{ t(`${translationPrefix}.actions.stop`) }}
+          {{ isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.actions.stop') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.stop') }}
         </BasicButton>
         <BasicButton :disabled="props.disabled" @click="motion.randomizeSeed">
           <span :class="['i-mingcute:shuffle-line']" />
-          {{ t(`${translationPrefix}.actions.new-seed`) }}
+          {{ isVar ? t('tamagotchi.settings.devtools.pages.live2d-motion.var.actions.new-seed') : t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.new-seed') }}
         </BasicButton>
       </div>
     </div>

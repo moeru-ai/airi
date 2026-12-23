@@ -23,8 +23,8 @@ describe('createTrackButtonDirective', () => {
   it('captures the current descriptor before the button handler runs', async () => {
     const calls: string[] = []
     const event = ref<TrackButtonEvent>({
-      name: 'controls_island_action',
-      action: 'switch_to_dark_mode',
+      name: 'mcp_server_updated',
+      action: 'add',
     })
     const capture = vi.fn((value: TrackButtonEvent) => calls.push(`track:${'action' in value ? value.action : value.name}`))
     const directive = createTrackButtonDirective(capture)
@@ -42,16 +42,16 @@ describe('createTrackButtonDirective', () => {
     const button = host.querySelector('button')!
 
     button.click()
-    expect(calls).toEqual(['track:switch_to_dark_mode', 'handler'])
+    expect(calls).toEqual(['track:add', 'handler'])
 
     calls.length = 0
     event.value = {
-      name: 'controls_island_action',
-      action: 'switch_to_light_mode',
+      name: 'mcp_server_updated',
+      action: 'remove',
     }
     await nextTick()
     button.click()
-    expect(calls).toEqual(['track:switch_to_light_mode', 'handler'])
+    expect(calls).toEqual(['track:remove', 'handler'])
 
     app.unmount()
   })

@@ -24,14 +24,14 @@ async function tools(client: HomeAssistantClient, options?: { entityLimit?: numb
     ...(options?.readInstance === undefined ? {} : { readInstance: options.readInstance }),
     ...(exposure === undefined ? {} : { exposure: typeof exposure === 'function' ? exposure : () => exposure }),
   })
-  return new Map(created.map(entry => [entry.function.name, entry]))
+  return new Map(created.map(entry => [entry.name, entry]))
 }
 
 function execute(entry: { execute?: unknown } | undefined, input: unknown) {
   if (!entry?.execute)
     throw new Error('Expected the tool to define an execute function.')
 
-  return (entry.execute as (value: unknown, options: unknown) => Promise<unknown>)(input, { messages: [], toolCallId: 'call-1' })
+  return (entry.execute as (value: unknown, options: unknown) => Promise<unknown>)(input, { callId: 'call-1' })
 }
 
 describe('home assistant tools', () => {
@@ -157,7 +157,7 @@ describe('home assistant tools', () => {
     const mounted = await tools(createClient())
 
     for (const entry of mounted.values()) {
-      const parameters = entry.function.parameters as {
+      const parameters = entry.inputSchema.schema as {
         properties?: Record<string, unknown>
         required?: string[]
       }
@@ -197,7 +197,7 @@ describe('home assistant tools', () => {
   it('requires a target entity, so no call reaches a whole domain', async () => {
     const mounted = await tools(createClient())
 
-    const parameters = mounted.get('home_assistant_call_service')?.function.parameters as {
+    const parameters = mounted.get('home_assistant_call_service')?.inputSchema.schema as {
       required?: string[]
     }
 
@@ -409,11 +409,11 @@ describe('home assistant tools', () => {
   it('states the policy in every tool description', async () => {
     const allowing = await tools(createClient(), { exposure: allow('light.kitchen') })
     for (const entry of allowing.values())
-      expect(entry.function.description).toContain('The user exposes only 1 chosen device.')
+      expect(entry.description).toContain('The user exposes only 1 chosen device.')
 
     const denying = await tools(createClient(), { exposure: deny('lock.front_door', 'cover.garage') })
     for (const entry of denying.values())
-      expect(entry.function.description).toContain('The user blocks 2 devices.')
+      expect(entry.description).toContain('The user blocks 2 devices.')
   })
 
   it('refuses a script that names itself as the service', async () => {

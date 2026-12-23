@@ -120,6 +120,7 @@ describe('useLinkedAccounts', () => {
 
     await holder.linkedAccounts.refresh()
     await holder.linkedAccounts.unlink('github', 'GitHub')
+    expect(unlinkAccount).toHaveBeenCalledWith({ accountId: '1' })
     expect(onUnlinked).toHaveBeenCalledTimes(1)
     expect(onUnlinked).toHaveBeenCalledWith('github')
 

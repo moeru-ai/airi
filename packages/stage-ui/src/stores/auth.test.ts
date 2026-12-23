@@ -143,6 +143,46 @@ describe('auth store sign-in requests', () => {
     await authStore.clearAllAuthState()
   })
 
+  it('waits for verification before exposing a replacement session', async () => {
+    const authStore = useAuthStore()
+    await authStore.completeSignIn({ accessToken: 'first-access-token', expiresIn: 3600, clientId: 'airi-stage-web' })
+    const firstSession = authStore.verifiedSession
+    expect(firstSession?.userId).toBe(user.id)
+
+    const pending = Promise.withResolvers<{ user: User, session: Session }>()
+    vi.mocked(requestAuthSession).mockReturnValueOnce(pending.promise)
+    const signingIn = authStore.completeSignIn({ accessToken: 'next-access-token', expiresIn: 3600, clientId: 'airi-stage-web' })
+    expect(authStore.verifiedSession).toBeNull()
+
+    pending.resolve({ user, session: { ...session, id: 'session-2' } })
+    await signingIn
+    expect(authStore.verifiedSession?.userId).toBe(user.id)
+    expect(authStore.verifiedSession).not.toEqual(firstSession)
+
+    await authStore.clearAllAuthState()
+  })
+
+  it('marks the session as restored after the startup request ends, for every caller', async () => {
+    storage.values.set('auth/v1/token', 'persisted-access-token')
+    let answer!: (value: null) => void
+    vi.mocked(requestAuthSession).mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve
+    }))
+    const authStore = useAuthStore()
+
+    const first = authStore.initialize()
+    const second = authStore.initialize()
+    await vi.waitFor(() => expect(requestAuthSession).toHaveBeenCalled())
+    expect(authStore.sessionRestored).toBe(false)
+
+    answer(null)
+    await second
+
+    expect(authStore.sessionRestored).toBe(true)
+    expect(requestAuthSession).toHaveBeenCalledTimes(1)
+    await first
+  })
+
   it('loads persisted credentials only when the store initializes', async () => {
     storage.values.set('auth/v1/token', 'persisted-access-token')
     storage.values.set('auth/v1/refresh-token', 'persisted-refresh-token')
@@ -170,6 +210,23 @@ describe('auth store sign-in requests', () => {
     expect(authStore.capacitorPercent).toBe(40)
     expect(authStore.capacitorRechargesAt).toBe('2026-10-11T06:00:00.000Z')
     expect(authStore.fallbackToFlux).toBe(true)
+  })
+
+  it('keeps the last balance when the balance request cannot reach the server', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ flux: 5, capacitorPercent: 40, capacitorRechargesAt: null, fallbackToFlux: false })))
+    const authStore = useAuthStore()
+    authStore.$patch({ user, session })
+    await authStore.updateCredits()
+
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(authStore.updateCredits()).resolves.toBeUndefined()
+    expect(authStore.credits).toBe(5)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
   })
 
   it('does not persist state patches received from another window', async () => {
@@ -437,5 +494,36 @@ describe('auth store refresh failures', () => {
     expect(requestAuthSession).toHaveBeenCalledTimes(3)
     expect(authStore.token).toBeNull()
     expect(storage.values.size).toBe(0)
+  })
+
+  it('adopts tokens rotated in storage by another tab without replaying the stale refresh token', async () => {
+    const authStore = await signIn()
+    storage.values.set('auth/v1/token', 'other-tab-access-token')
+    storage.values.set('auth/v1/refresh-token', 'other-tab-refresh-token')
+    storage.values.set('auth/v1/oidc-token-expiry', String(Date.now() + 3_600_000))
+
+    expect(await authStore.refreshTokenNow()).toBe('other-tab-access-token')
+
+    expect(refreshAccessToken).not.toHaveBeenCalled()
+    expectCredentialsKept(authStore, 'other-tab-access-token', 'other-tab-refresh-token')
+    expect(authStore.isAuthenticated).toBe(true)
+  })
+
+  it('uses the newest persisted refresh token when another tab rotated earlier and that token also expired', async () => {
+    const authStore = await signIn()
+    storage.values.set('auth/v1/token', 'other-tab-expired-access')
+    storage.values.set('auth/v1/refresh-token', 'other-tab-refresh-token')
+    storage.values.set('auth/v1/oidc-token-expiry', String(Date.now() - 1000))
+    vi.mocked(refreshAccessToken).mockResolvedValue({
+      access_token: 'fresh-access-token',
+      refresh_token: 'fresh-refresh-token',
+      token_type: 'Bearer',
+      expires_in: 3600,
+    })
+
+    expect(await authStore.refreshTokenNow()).toBe('fresh-access-token')
+
+    expect(refreshAccessToken).toHaveBeenCalledExactlyOnceWith('airi-stage-web', 'other-tab-refresh-token')
+    expectCredentialsKept(authStore, 'fresh-access-token', 'fresh-refresh-token')
   })
 })

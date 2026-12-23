@@ -5,12 +5,13 @@ import type { ChatHistoryItem, ChatStreamEventContext } from '../types/chat'
 import type { StreamOptions } from '../types/llm'
 import type { ChatOrchestratorRuntimeDeps } from './chat-orchestrator-runtime'
 
+import { chat } from '@xsai/text-chat'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createChatOrchestratorRuntime } from './chat-orchestrator-runtime'
 
 const provider: GenerationProvider = {
-  generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+  generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
 }
 
 type Stream = (model: string, chatProvider: GenerationProvider, conversation: Conversation, options?: StreamOptions) => Promise<void>
@@ -45,6 +46,14 @@ function createHarness(options: Partial<Pick<ChatOrchestratorRuntimeDeps, 'getSy
 }
 
 describe('chat orchestrator host options', () => {
+  it('forwards the decision-step budget to the Core Agent stream', async () => {
+    const harness = createHarness()
+
+    await harness.runtime.ingest('Continue the task.', { model: 'test', chatProvider: provider, maxSteps: 12 })
+
+    expect(harness.stream.mock.calls[0]?.[3]?.maxSteps).toBe(12)
+  })
+
   // A notice tells the conversation about earlier work. History keeps it marked as a notice, never as owner speech.
   it('stores a notice with its source, marks it in every prompt, and marks the reply as proactive', async () => {
     const harness = createHarness()
@@ -61,6 +70,7 @@ describe('chat orchestrator host options', () => {
     // A later turn still knows the result, and only the request that delivered the notice offers silence.
     expect(harness.prompt(1)).toContain('[Notice from recipe:Research, not a message from the owner.]')
     expect(harness.prompt(1)).not.toContain('Speak about this notice only if it fits now')
+    expect(harness.stream.mock.calls[1]?.[2].turns.find(turn => turn.type === 'user' && turn.notice)).toMatchObject({ notice: { source: 'recipe:Research' } })
   })
 
   it('leaves stored system messages out of the prompt, and reads identity per session', async () => {
@@ -76,16 +86,16 @@ describe('chat orchestrator host options', () => {
     expect(harness.prompt()).toContain('main question')
   })
 
-  // Like a slash command, an invoked skill joins the owner's message and stays there for later requests.
-  it('stores invoked skills with the user message and keeps their steps in later prompts', async () => {
+  // A recipe that the owner starts with `/` joins the owner's message and stays there for later requests.
+  it('stores invoked recipes with the user message and keeps their steps in later prompts', async () => {
     const harness = createHarness()
 
-    await harness.runtime.ingest('/focus plan my day', { model: 'test', chatProvider: provider, skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
+    await harness.runtime.ingest('/focus plan my day', { model: 'test', chatProvider: provider, invoked: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
     await harness.runtime.ingest('and then?', { model: 'test', chatProvider: provider })
 
-    expect(harness.messages['session-1']?.[0]).toMatchObject({ role: 'user', content: '/focus plan my day', skills: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
+    expect(harness.messages['session-1']?.[0]).toMatchObject({ role: 'user', content: '/focus plan my day', invoked: [{ kind: 'steps', name: 'Focus', instructions: 'Give one next step.' }] })
     expect(harness.prompt(0)).toContain('Give one next step.')
-    expect(harness.prompt(1)).toContain('[The owner used the skill \\"Focus\\".')
+    expect(harness.prompt(1)).toContain('[The owner used the recipe \\"Focus\\".')
   })
 
   it('stores no reply for an empty answer, but keeps a notice reply that only called a tool', async () => {
@@ -157,18 +167,25 @@ describe('chat orchestrator host options', () => {
     expect(harness.messages['session-1']?.[1]).toMatchObject({ slices: [{ type: 'sticker', stickerId: 'wave' }] })
   })
 
-  // The owner hears local replies. A scene reply returns as text, and background work stays silent.
-  it('speaks only the replies to the owner', async () => {
+  // The owner hears local replies and notice replies. A scene reply returns as text, and background work stays silent.
+  // The context marks a notice, so the host can tell it from a reply to the owner.
+  it('speaks only the replies to the owner, and marks a notice reply', async () => {
     const harness = createHarness()
-    const speaks: ChatStreamEventContext['speaks'][] = []
+    const replies: Array<Pick<ChatStreamEventContext, 'speaks'> & { notice?: unknown }> = []
     harness.runtime.hooks.onBeforeSend(async (_message, context) => {
-      speaks.push(context.speaks)
+      replies.push({ speaks: context.speaks, notice: context.message.role === 'user' ? context.message.notice : undefined })
     })
 
     await harness.runtime.ingest('local', { model: 'test', chatProvider: provider })
     await harness.runtime.ingest('scene', { model: 'test', chatProvider: provider, scene: true }, 'scene-session')
     await harness.runtime.ingest('task', { model: 'test', chatProvider: provider, background: true }, 'recipe-session')
+    await harness.runtime.ingest('The task finished.', { model: 'test', chatProvider: provider, notice: { source: 'recipe:Research' } })
 
-    expect(speaks).toEqual([true, false, false])
+    expect(replies).toEqual([
+      { speaks: true, notice: undefined },
+      { speaks: false, notice: undefined },
+      { speaks: false, notice: undefined },
+      { speaks: true, notice: { source: 'recipe:Research' } },
+    ])
   })
 })

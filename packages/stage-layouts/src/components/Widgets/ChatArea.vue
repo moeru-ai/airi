@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { ChatComposerController, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
 
-import { ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerImages, ChatComposerVoiceInput, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { BasicButton, BasicTextarea } from '@proj-airi/ui'
-import { useLocalStorage } from '@vueuse/core'
+import { Alert, BasicButton, BasicTextarea, TransitionVertical } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -29,29 +31,36 @@ const voiceButton = useTemplateRef<InstanceType<typeof ChatComposerVoiceInput>>(
 const voicePending = shallowRef(false)
 /** A recording is open. Its transcript is not in the text yet, so send waits until it closes. */
 const voiceRecording = shallowRef(false)
+defineExpose({ voiceRecording })
 const router = useRouter()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
 
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 const chatSession = useChatSessionStore()
-const { addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(props.composer, () => chatSession.activeSessionId)
-const { attachments, removeAttachment } = props.composer
+const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(props.composer, () => chatSession.activeSessionId)
+const { attachments, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
-const sendMode = useLocalStorage<SendMode>('ui/chat/settings/send-mode', 'enter')
+const sendMode = useProfileSetting<SendMode>(defineProfileSetting('chat', 'send-mode', { syncGroup: 'preferences' }), 'enter')
 const lastEnterTime = ref(0)
 
 const { themeColorsHueDynamic } = storeToRefs(useSettings())
-const { activeChatReady: chatReady } = storeToRefs(useChatStore())
+const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(useChatStore())
+const cardStore = useAiriCardStore()
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
+// Without a character the history shows the empty state. A provider callout would point at the wrong fix.
+const noCharacter = computed(() => cardStore.ready && !windowCharacter.value)
 const authStore = useAuthStore()
 
 const replyTarget = props.composer.replyTarget
 const { t } = useI18n()
+const muteLabel = computed(() => call.muted ? t('stage.chat.call.unmute') : t('stage.chat.call.mute'))
 
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
 const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useChatInterruption({
@@ -72,12 +81,16 @@ const composerActionButtonClass = [
 ]
 
 async function handleSend() {
-  // The draft stays in the composer while the setup callout is shown.
-  if (voiceRecording.value || pendingImages.value || !chatReady.value)
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
+    return
+
+  // The draft stays in the composer while the setup callout or the archived callout is shown.
+  if (voiceRecording.value || readingImages.value.length || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceButton.value?.sendPending(messageInput.value)
+  const voice = await voiceButton.value?.sendPending(messageInput.value, props.composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -166,7 +179,7 @@ watch(replyTarget, async (target) => {
     </VoicePresence>
   </div>
   <div
-    v-if="!chatReady"
+    v-if="!chatReady && !noCharacter"
     :class="[
       'mb-1 px-2',
       // The callout takes the panel width. Its content must not widen the panel.
@@ -175,11 +188,15 @@ watch(replyTarget, async (target) => {
   >
     <ChatProviderSetupCallout @configure="router.push('/settings/providers')" @sign-in="authStore.requestLogin()" />
   </div>
+  <div v-else-if="chatArchived" :class="['mb-1 px-2', 'w-0 min-w-full']">
+    <ChatArchivedSessionCallout />
+  </div>
   <!--
     The composer keeps a 0.5rem inset from the panel edges, like the chat history above it.
     The corner radius is the `rounded-xl` of ChatContainer minus this inset, so the two corners stay concentric.
   -->
-  <div ref="composer" :class="['flex gap-2 px-2 pb-2 <md:h-full', 'ph-no-capture']">
+  <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
+  <div v-show="!noCharacter" ref="composer" :class="['flex gap-2 px-2 pb-2 <md:h-full', 'ph-no-capture']">
     <div
       :class="[
         'relative w-full overflow-hidden rounded',
@@ -191,35 +208,43 @@ watch(replyTarget, async (target) => {
         :target="replyTarget"
         @cancel="handleCancelReply"
       />
-      <div v-if="attachments.length" :class="['flex gap-2 overflow-x-auto p-2']">
-        <ChatImageAttachmentPreview v-for="(attachment, index) in attachments" :key="attachment.previewId" :file="attachment.file" @remove="removeAttachment(index)" />
-      </div>
-      <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600']">
-        {{ imageError }}
-      </p>
-      <p v-if="pendingImages" role="status" :class="['px-3 text-xs text-neutral-500']">
-        {{ t('stage.chat.images.reading') }}
-      </p>
+      <ChatComposerImages :images="composerImages" @remove="removeImage" />
+      <TransitionVertical>
+        <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600']">
+          {{ imageError }}
+        </p>
+      </TransitionVertical>
+      <TransitionVertical>
+        <div v-if="sendError">
+          <Alert tone="danger" live="assertive">
+            {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+          </Alert>
+        </div>
+      </TransitionVertical>
 
-      <div ref="voiceAttachment" :class="['px-2 pt-2 empty:hidden']" />
+      <div ref="voiceAttachment" :class="['px-2']" />
 
-      <input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple :class="['hidden']" @change="selectFiles">
-      <BasicTextarea
-        v-model="messageInput"
-        :submit-on-enter="false"
-        :placeholder="t('stage.message')"
-        :class="[
-          'max-h-[300px] min-h-[82px] w-full px-3 pb-12 pt-2.5 font-medium outline-none',
-          'bg-transparent text-primary-600 dark:text-primary-100',
-          'placeholder:text-primary-500 dark:placeholder:text-primary-200',
-          'transition-all duration-250 ease-in-out placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out',
-          themeColorsHueDynamic && 'transition-colors-none placeholder:transition-colors-none',
-        ]"
-        @keydown="handleMessageInputKeydown"
-        @paste-file="addFiles"
-        @compositionstart="isComposing = true"
-        @compositionend="isComposing = false"
-      />
+      <input ref="imageInput" type="file" :accept="imageAccept" multiple :class="['hidden']" @change="selectFiles">
+      <!-- The open `/` menu takes its keys first, so Enter picks a row instead of sending. -->
+      <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="props.composer">
+        <BasicTextarea
+          v-bind="attrs"
+          v-model="messageInput"
+          :submit-on-enter="false"
+          :placeholder="t('stage.message')"
+          :class="[
+            'max-h-[300px] min-h-[82px] w-full px-3 pb-12 pt-2.5 font-medium outline-none',
+            'bg-transparent text-primary-600 dark:text-primary-100',
+            'placeholder:text-primary-500 dark:placeholder:text-primary-200',
+            'transition-all duration-250 ease-in-out placeholder:transition-all placeholder:duration-250 placeholder:ease-in-out',
+            themeColorsHueDynamic && 'transition-colors-none placeholder:transition-colors-none',
+          ]"
+          @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageInputKeydown(event)"
+          @paste-file="addFiles"
+          @compositionstart="isComposing = true"
+          @compositionend="isComposing = false"
+        />
+      </ChatCommandMenu>
 
       <!-- The toolbar inside the composer, like the desktop app: add menu, recording status, microphone, and send. -->
       <div :class="['absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1.5']">
@@ -232,8 +257,8 @@ watch(replyTarget, async (target) => {
           size="unset"
           type="button"
           :aria-pressed="call.muted"
-          :aria-label="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
-          :title="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
+          :aria-label="muteLabel"
+          :title="muteLabel"
           :class="[
             composerActionButtonClass,
             'shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-500',
@@ -256,7 +281,7 @@ watch(replyTarget, async (target) => {
           :reply-to-message-id="replyTarget?.message.id"
           @recording-change="voiceRecording = $event"
           @pending-change="voicePending = $event"
-          @sent="props.composer.clearReply()"
+          @sent="props.composer.markSentElsewhere()"
           @submit="handleSend"
           @configure="route => router.push(route)"
         />
@@ -271,13 +296,13 @@ watch(replyTarget, async (target) => {
           :aria-label="t('stage.chat.actions.stop')"
           @click="stopActiveResponse"
         >
-          <div class="i-solar:stop-outline size-5" />
+          <div :class="['i-solar:stop-outline size-5']" />
         </button>
         <!-- Hover or right-click the send button to choose the send key. -->
         <ChatSendButton
           v-else
           v-model:send-mode="sendMode"
-          :disabled="voiceRecording || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
+          :disabled="voiceRecording || !!readingImages.length || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
           :button-class="[composerActionButtonClass, 'bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-40']"
           @send="handleSend"
         />

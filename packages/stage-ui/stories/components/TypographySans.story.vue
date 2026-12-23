@@ -2,7 +2,6 @@
   <Story
     title="Typography Sans"
     group="design-system"
-    :layout="{ type: 'grid', width: 350 }"
   >
     <Variant title="Sans">
       <div flex flex-col gap-1>

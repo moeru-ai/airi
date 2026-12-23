@@ -24,7 +24,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const key = (name: string) => `tamagotchi.settings.devtools.pages.io-tracer.${name}`
 </script>
 
 <template>
@@ -34,14 +33,14 @@ const key = (name: string) => `tamagotchi.settings.devtools.pages.io-tracer.${na
       <UtilityButton
         :icon="recording ? 'i-mingcute:pause-fill' : 'i-mingcute:radiobox-fill'"
         :icon-class="recording ? '' : 'text-red-500'"
-        :label="recording ? t(key('actions.pause')) : t(key('actions.record'))"
+        :label="recording ? t('tamagotchi.settings.devtools.pages.io-tracer.actions.pause') : t('tamagotchi.settings.devtools.pages.io-tracer.actions.record')"
         :pressed="recording"
         @click="emit('toggleRecording')"
       />
       <UtilityButton
         icon="i-mingcute:refresh-anticlockwise-1-line"
-        :label="t(key('actions.start-from-now'))"
-        :description="t(key('actions.start-from-now-description'))"
+        :label="t('tamagotchi.settings.devtools.pages.io-tracer.actions.start-from-now')"
+        :description="t('tamagotchi.settings.devtools.pages.io-tracer.actions.start-from-now-description')"
         @click="emit('startFromNow')"
       />
 
@@ -49,14 +48,14 @@ const key = (name: string) => `tamagotchi.settings.devtools.pages.io-tracer.${na
 
       <UtilityButton
         icon="i-mingcute:live-line"
-        :label="t(key('toggles.follow'))"
+        :label="t('tamagotchi.settings.devtools.pages.io-tracer.toggles.follow')"
         :pressed="following"
         :disabled="!recording"
         @click="emit('toggleFollow')"
       />
-      <UtilityButton icon="i-mingcute:fullscreen-line" :label="t(key('actions.fit'))" @click="emit('fit')" />
-      <UtilityButton icon="i-mingcute:eraser-line" :label="t(key('actions.clear-cursor'))" :disabled="!hasCursor" @click="emit('clearCursor')" />
-      <UtilityButton icon="i-mingcute:download-2-line" :label="t(key('actions.export'))" @click="emit('export')" />
+      <UtilityButton icon="i-mingcute:fullscreen-line" :label="t('tamagotchi.settings.devtools.pages.io-tracer.actions.fit')" @click="emit('fit')" />
+      <UtilityButton icon="i-mingcute:eraser-line" :label="t('tamagotchi.settings.devtools.pages.io-tracer.actions.clear-cursor')" :disabled="!hasCursor" @click="emit('clearCursor')" />
+      <UtilityButton icon="i-mingcute:download-2-line" :label="t('tamagotchi.settings.devtools.pages.io-tracer.actions.export')" @click="emit('export')" />
     </div>
   </TooltipProvider>
 </template>

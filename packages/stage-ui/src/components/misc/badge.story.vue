@@ -3,7 +3,7 @@ import { Badge, IconButton } from '@proj-airi/ui'
 </script>
 
 <template>
-  <Story title="Badge" group="misc" :layout="{ type: 'grid', width: '100%' }">
+  <Story title="Badge" group="misc">
     <Variant id="counts" title="Counts and cap">
       <div :class="['flex flex-wrap items-center gap-4 text-sm text-neutral-600 dark:text-neutral-300']">
         <span :class="['flex items-center gap-2']">3 <Badge :count="3" /></span>

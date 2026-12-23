@@ -16,7 +16,7 @@ function setupApp({ app }: { app: App }) {
 </script>
 
 <template>
-  <Story title="IO tracer" group="devtools" :layout="{ type: 'single', iframe: true }" :setup-app="setupApp">
+  <Story title="IO tracer" group="devtools" :layout="{ type: 'grid', width: 1024, height: 720 }" :setup-app="setupApp">
     <Variant id="workbench" title="Workbench">
       <div :class="['h-screen']">
         <IOTracerDevtools />

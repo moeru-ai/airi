@@ -1,5 +1,6 @@
 import type { SettingsSearchModule } from '@proj-airi/stage-ui/libs/settings-search'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 
@@ -12,6 +13,6 @@ export function experimentSearchKey(key: string) {
 export default {
   routes: [{
     path: '/settings/system/experimental',
-    items: ({ t }) => useFeatureFlagsStore().features.map(feature => ({ title: t(feature.titleKey), key: experimentSearchKey(feature.key) })),
+    items: ({ t }) => useFeatureFlagsStore().features.map(feature => ({ title: translateMetadata(t, feature.titleKey), key: experimentSearchKey(feature.key) })),
   }],
 } satisfies SettingsSearchModule

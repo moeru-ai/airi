@@ -8,8 +8,10 @@ import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 
+import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { storage } from '../database/storage'
 import { useAuthStore } from './auth'
+import { useDisplayModelCloudStore } from './display-model-cloud'
 import { DisplayModelFormat, useDisplayModelsStore } from './display-models'
 import { useSyncPreferencesStore } from './sync-preferences'
 
@@ -56,7 +58,7 @@ async function openWindow(runtime: SyncedPiniaRuntime) {
   const auth = useAuthStore(pinia)
   auth.user = user
   auth.session = session
-  useSyncPreferencesStore(pinia).setEnabled('display-models', true)
+  useSyncPreferencesStore(pinia).setEnabled('characters', true)
 
   const store = useDisplayModelsStore(pinia)
   await store.initialize().catch(() => {})
@@ -109,6 +111,26 @@ describe('display model sync across windows', () => {
     await vi.waitFor(() => expect(leader.syncStatuses[modelId]).toBe('synced'))
     await vi.waitFor(() => expect(follower.syncStatuses[modelId]).toBe('synced'))
     expect(server.reservations).toBe(1)
+  })
+
+  // With the account sync, no poll retries a failed upload. The engine asks for a model run while one waits.
+  it('reports an upload that waits until it ends', async () => {
+    const server = createFakeServer()
+    let release = () => {}
+    server.holdReservation = new Promise((resolve) => {
+      release = resolve
+    })
+    await device.setItemRaw(modelId, { id: modelId, format: DisplayModelFormat.VRM, type: 'file', file: new File(['m'], 'x.vrm'), name: 'x.vrm', importedAt: 1 })
+    await device.setItemRaw(`transfer-task-${modelId}`, { id: modelId, kind: 'upload-display-model', ownerId: 'owner-a', payload: { modelId }, status: 'queued' })
+    await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+    const cloud = useDisplayModelCloudStore(pinias[0])
+
+    await vi.waitFor(() => expect(server.reservations).toBe(1))
+    expect(cloud.accountSyncPending).toBe(1)
+
+    server.directory = [directoryEntry('x.vrm')]
+    release()
+    await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(0))
   })
 
   // `completeSignIn` replaces the token first. `user` still names the previous account until the session request answers.
@@ -189,5 +211,38 @@ describe('display model sync across windows', () => {
 
     await vi.waitFor(() => expect(leader.displayModels.find(model => model.id === modelId)?.name).toBe('renamed'))
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
+  })
+
+  it('writes a deletion only into the mirror of the account that sent it', async () => {
+    const server = createFakeServer()
+    server.directory = [directoryEntry('x.vrm')]
+    await device.setItemRaw(modelId, { id: modelId, format: DisplayModelFormat.VRM, type: 'file', file: new File(['m'], 'x.vrm'), name: 'x.vrm', importedAt: 1, cloudOwnerId: 'owner-a', syncedName: 'x.vrm' })
+    const store = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+    const cloud = useDisplayModelCloudStore(pinias[0])
+    cloud.attachAccountSync(true)
+    await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+
+    let answerDelete = () => {}
+    const fetchMock = vi.mocked(globalThis.fetch)
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') {
+        await new Promise<void>((resolve) => {
+          answerDelete = resolve
+        })
+        return new Response(null, { status: 204 })
+      }
+      return String(input).includes('/display-models') ? Response.json({ models: server.directory }) : Response.json({})
+    })
+    const deletion = cloud.deleteModel(modelId)
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true))
+
+    // Another account signs in while the request runs.
+    const auth = useAuthStore(pinias[0])
+    auth.user = { ...auth.user!, id: 'owner-b' }
+    auth.session = { ...auth.session!, userId: 'owner-b' }
+    answerDelete()
+    await deletion.catch(() => {})
+
+    expect((await itemMirrorRepo.get<{ deletedAt: string | null }>('display-models', 'owner-b')).items[modelId]).toBeUndefined()
   })
 })

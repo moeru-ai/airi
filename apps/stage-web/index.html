@@ -70,6 +70,8 @@
       #boot-splash .boot-error { display: none; position: absolute; bottom: max(calc(env(safe-area-inset-bottom) + 48px), 8vh); flex-direction: column; align-items: center; gap: 12px; max-width: 80vw; text-align: center; font-size: 13px; }
       #boot-splash .boot-error button { padding: 10px 20px; border: 0; border-radius: 12px; background: oklch(65% 0.16 var(--chromatic-hue, 220.44)); color: #fff; font: inherit; cursor: pointer; }
       #boot-splash.failed .boot-error { display: flex; }
+      #boot-splash .boot-migrating { display: none; margin-top: 12px; font-size: 13px; opacity: 0.7; }
+      html[data-boot-phase='migrating'] #boot-splash .boot-migrating { display: block; }
       #app:not(:empty) + #boot-splash { display: none; }
       html.dark #boot-splash { background: #171717; color: #f5f5f5; }
     </style>
@@ -82,7 +84,7 @@
         <img src="/favicon.svg" alt="" />
         <strong>AIRI</strong>
       </div>
-      <div class="status"><span class="track-space" aria-hidden="true"></span></div>
+      <div class="status"><span class="track-space" aria-hidden="true"></span><span class="boot-migrating">Updating your data…</span></div>
       <div class="boot-error" role="alert"><span>AIRI could not start.</span><button type="button" onclick="location.reload()">Retry</button></div>
     </div>
     <script src="/assets/js/CubismSdkForWeb-5-r.3/Core/live2dcubismcore.min.js"></script>
@@ -96,14 +98,26 @@
         const labels = data.labels[locale] || data.labels.en
         document.querySelector('#boot-splash .boot-error span').textContent = labels.failed
         document.querySelector('#boot-splash .boot-error button').textContent = labels.retry
+        document.querySelector('#boot-splash .boot-migrating').textContent = labels.migrating
 
-        setTimeout(() => {
-          if (document.querySelector('#app:empty')) {
-            const splash = document.querySelector('#boot-splash')
-            splash?.classList.add('failed')
-            splash?.setAttribute('aria-busy', 'false')
+        // The app has 15 seconds to mount. The first start after an update moves the data of the old version first,
+        // which can take longer on a large library, and that time does not count.
+        let waitedMs = 0
+        const timer = setInterval(() => {
+          if (!document.querySelector('#app:empty')) {
+            clearInterval(timer)
+            return
           }
-        }, 15000)
+          if (document.documentElement.dataset.bootPhase === 'migrating')
+            return
+          waitedMs += 1000
+          if (waitedMs < 15000)
+            return
+          clearInterval(timer)
+          const splash = document.querySelector('#boot-splash')
+          splash?.classList.add('failed')
+          splash?.setAttribute('aria-busy', 'false')
+        }, 1000)
       })()
     </script>
     <noscript> This website requires JavaScript to function properly. Please enable JavaScript to continue. </noscript>

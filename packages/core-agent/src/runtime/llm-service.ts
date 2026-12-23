@@ -1,14 +1,17 @@
-import type { Usage } from '@xsai/shared-chat'
+import type { Usage } from '@xsai/text'
 
 import type { AssistantTurn, GenerationRound } from '../messages/types'
-import type { StreamEvent, StreamFromOptions, StreamOptions } from '../types/llm'
+import type { StreamFromOptions, StreamOptions } from '../types/llm'
 
-import { APICallError } from '@xsai/shared'
+import { HttpError, XSAIError } from '@xsai/shared'
 
 import { streamChatCompletions } from './chat-completions'
+import { DecisionStepLimitReached, DEFAULT_MAX_STEPS } from './decision-budget'
+import { NetworkFailure } from './failure'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
 import { streamResponses } from './responses'
+import { streamTextProtocol } from './text-stream'
 
 export { modelKey } from './request-context'
 
@@ -25,17 +28,17 @@ const transientRetry = {
 
 /** Returns the wait before the next attempt, or `undefined` when the failure is permanent or retries are spent. */
 function transientRetryDelayMs(error: unknown, attempt: number): number | undefined {
-  if (attempt >= transientRetry.backoffMs.length || !(error instanceof APICallError))
+  if (attempt >= transientRetry.backoffMs.length || !HttpError.isInstance(error))
     return undefined
   // Timeout, rate limit, and server-side failures can succeed later. Other
   // 4xx statuses (auth, validation, unknown model) fail the same way again.
-  if (error.statusCode !== 408 && error.statusCode !== 429 && error.statusCode < 500)
+  if (error.status !== 408 && error.status !== 429 && error.status < 500)
     return undefined
 
   // NOTICE:
   // Browsers hide `Retry-After` from cross-origin responses unless the provider
   // lists it in `Access-Control-Expose-Headers`, so the backoff is the common path.
-  const retryAfter = error.responseHeaders['retry-after']
+  const retryAfter = error.headers.get('retry-after')
   if (!retryAfter)
     return transientRetry.backoffMs[attempt]
   // `Retry-After` is either delay seconds or an HTTP date.
@@ -71,6 +74,14 @@ async function resolveTools(options?: StreamOptions) {
   return tools ?? []
 }
 
+function wrapProviderError(error: unknown): unknown {
+  if (error instanceof TypeError)
+    return new NetworkFailure(error)
+  if (XSAIError.isInstance(error) && error.code === 'network-error')
+    return new NetworkFailure(error)
+  return error
+}
+
 /** Runs the selected protocol adapter and waits for its generated turn and event consumers. */
 async function streamOnce({
   model,
@@ -84,13 +95,8 @@ async function streamOnce({
   const currentProvider = initialStep?.chatProvider ?? chatProvider
   // Resolve before async tool loading so all decisions use this request's configuration.
   const request = currentProvider.generation(currentModel)
-  if (options?.prepareConversation) {
-    conversation = await options.prepareConversation(conversation, {
-      model: currentModel,
-      providerId: initialStep?.providerId ?? options.providerId,
-      request,
-    })
-  }
+  if (options?.contextDispatch && request.protocol === 'responses' && request.webSearch)
+    throw new Error('Task-scoped Responses cannot resume provider-managed tools')
   const supportedTools = supportsTools(currentModel, request, options)
   const contentArraySupported = supportsContentArray(currentModel, request, options)
   if (request.protocol === 'chat-completions' && !contentArraySupported && options?.prepareStringContent)
@@ -107,126 +113,87 @@ async function streamOnce({
 
   const scope = createContinuationScope(request.config, { ...options, providerId: initialStep?.providerId ?? options?.providerId })
 
-  return new Promise<void>((resolve, reject) => {
-    let settled = false
-    let stepsSettled = false
-    const resolveOnce = () => {
-      if (settled)
-        return
-      settled = true
-      resolve()
-    }
-    const rejectOnce = (error: unknown) => {
-      if (settled || stepsSettled)
-        return
-      settled = true
-      reject(error)
-    }
-    // A request switch retries the request, and a caller abort is a cancellation that the caller already knows about.
-    // Logging either one as a failure fills the console during normal speech, for example when a voice plugin
-    // cancels a judgement because the speaker continued.
-    const reportsFailure = (error: unknown) => !(error instanceof RequestSwitch) && !options?.abortSignal?.aborted
+  const streamResult = request.protocol === 'responses'
+    ? streamResponses({
+        request,
+        webSearch: supportedTools && options?.providerTools !== false && request.webSearch,
+        conversation,
+        scope,
+        options,
+        tools,
+        initialStep,
+      })
+    : request.protocol === 'chat-completions'
+      ? streamChatCompletions({
+          request,
+          conversation,
+          scope,
+          options,
+          tools,
+          initialStep,
+          supportsContentArray: contentArraySupported,
+        })
+      : streamTextProtocol({ request, conversation, scope, options, tools, initialStep, supportsContentArray: true })
 
-    const onEvent = async (streamEvent: StreamEvent) => {
+  const reader = streamResult.stream.getReader()
+  try {
+    while (true) {
+      let next: ReadableStreamReadResult<import('@xsai/text').TextEvent>
       try {
-        if (streamEvent != null)
-          await options?.onStreamEvent?.(streamEvent)
-        if (streamEvent?.type === 'error')
-          rejectOnce(streamEvent.error)
+        next = await reader.read()
       }
       catch (error) {
-        rejectOnce(error)
-        if (request.protocol === 'responses')
-          throw error
+        throw wrapProviderError(error)
       }
-    }
+      if (next.done)
+        break
 
-    try {
-      const streamResult = request.protocol === 'responses'
-        ? streamResponses({ config: request.config, webSearch: supportedTools && options?.providerTools !== false && request.webSearch, conversation, scope, options, tools, initialStep, onEvent })
-        : streamChatCompletions({ config: request.config, conversation, scope, options, tools, initialStep, onEvent, supportsContentArray: contentArraySupported })
+      const event = next.value
+      if (event.type === 'step.end') {
+        if (event.status === 'failed') {
+          const mapped = streamResult.mapEvent(event)
+          if (mapped)
+            await options?.onStreamEvent?.(mapped)
+          throw wrapProviderError(event.error)
+        }
+        streamResult.recordStepEnd(event)
+      }
+      else if (event.type === 'content.end' && event.content.type === 'tool-result') {
+        streamResult.recordToolResult(event.content)
+      }
 
-      // NOTICE:
-      // `steps` settles after all tool rounds, while provider finish events can arrive earlier.
-      // Await it and consume other SDK promises to prevent stalled evals and unhandled rejections.
-      // Source: @xsai/stream-text 0.5 steps and AIRI eval runners.
-      // Remove this path when xsAI emits one terminal event after all tool rounds.
-      void streamResult.steps.then(async () => {
-        if (settled)
-          return
-        // Ignore any late provider error event emitted after xsAI has already
-        // resolved the authoritative full-step lifecycle.
-        stepsSettled = true
-        try {
-          const generatedTurn = await streamResult.generatedTurn
-          await options?.onStreamEvent?.({ type: 'finish' })
-          if (options?.abortSignal?.aborted)
-            throw options.abortSignal.reason
-          await options?.onGeneratedTurn?.(generatedTurn)
-        }
-        catch (error) {
-          // Terminal consumers and generated turn persistence belong to generation
-          // completion. Their failures are not ignorable late provider events.
-          if (!settled) {
-            settled = true
-            reject(error)
-          }
-          return
-        }
-        let usage: Usage | undefined
-        try {
-          usage = await streamResult.totalUsage
-        }
-        catch (error) {
-          console.error('Stream totalUsage error:', error)
-        }
-        try {
-          const normalizedUsage = !usage
-            || (usage.inputTokens == null && usage.outputTokens == null && usage.totalTokens == null)
-            ? { source: 'unavailable' as const }
-            : { ...usage, source: 'reported' as const }
-          await options?.onUsage?.(normalizedUsage)
-        }
-        catch (error) {
-          // Usage observers are telemetry-only and must not turn a completed
-          // provider response into a failed user message.
-          console.error('Stream usage callback error:', error)
-        }
-        resolveOnce()
-      }).catch((error) => {
-        // A failure after `steps` resolved belongs to optional usage
-        // observation and cannot invalidate the completed response.
-        if (stepsSettled) {
-          console.error('Stream usage observation error:', error)
-          resolveOnce()
-          return
-        }
-        rejectOnce(error)
-        if (reportsFailure(error))
-          console.error('Stream steps error:', error)
-      })
-      // `steps` can reject before the success path awaits `messages`.
-      // Keep this rejection sink so xsAI cannot create an unhandled rejection.
-      void streamResult.generatedTurn.catch((error) => {
-        if (reportsFailure(error))
-          console.error('Stream generated turn error:', error)
-      })
-      void streamResult.usage.catch((error) => {
-        if (reportsFailure(error))
-          console.error('Stream usage error:', error)
-      })
-      // `steps` and `totalUsage` reject independently when xsAI fails a
-      // stream. The success path awaits `totalUsage`, but if `steps` rejects
-      // first that await never runs, so keep this unconditional rejection sink.
-      void streamResult.totalUsage.catch((error) => {
-        if (reportsFailure(error))
-          console.error('Stream totalUsage error:', error)
-      })
+      const mapped = streamResult.mapEvent(event)
+      if (mapped)
+        await options?.onStreamEvent?.(mapped)
     }
-    catch (error) {
-      rejectOnce(error)
-    }
-  })
+  }
+  catch (error) {
+    await reader.cancel(error).catch(() => undefined)
+    throw error
+  }
+  finally {
+    reader.releaseLock()
+  }
+
+  const { generatedTurn, totalUsage } = streamResult.finalize()
+  await options?.onStreamEvent?.({ type: 'finish' })
+  if (options?.abortSignal?.aborted)
+    throw options.abortSignal.reason
+  await options?.onGeneratedTurn?.(generatedTurn)
+
+  try {
+    const usage: Usage | undefined = totalUsage
+    const normalizedUsage = !usage
+      || (usage.inputTokens == null && usage.outputTokens == null && usage.totalTokens == null)
+      ? { source: 'unavailable' as const }
+      : { ...usage, source: 'reported' as const }
+    await options?.onUsage?.(normalizedUsage)
+  }
+  catch (error) {
+    // Usage observers are telemetry-only and must not turn a completed
+    // provider response into a failed user message.
+    console.error('Stream usage callback error:', error)
+  }
 }
 
 /**
@@ -275,14 +242,65 @@ function mergeGenerationUsage(rounds: GenerationRound[], last?: Parameters<NonNu
   }
 }
 
+async function finishAtDecisionStepLimit(options: StreamOptions | undefined, reached: DecisionStepLimitReached, previousRounds: GenerationRound[] = []) {
+  options?.abortSignal?.throwIfAborted()
+  const turn: AssistantTurn = {
+    ...reached.partialTurn,
+    rounds: [...previousRounds, ...reached.partialTurn.rounds],
+    stopReason: {
+      type: 'step-limit',
+      maxSteps: reached.maxSteps,
+      completedSteps: reached.completedSteps,
+    },
+  }
+
+  // Settle the checkpoint before notifying observers. Observer failures cannot undo completed tool calls.
+  await options?.onGeneratedTurn?.(turn)
+  try {
+    await options?.onStreamEvent?.({ type: 'step-limit', maxSteps: reached.maxSteps, completedSteps: reached.completedSteps })
+  }
+  catch (error) {
+    console.error('Step-limit event callback error:', error)
+  }
+  try {
+    await options?.onStreamEvent?.({ type: 'finish' })
+  }
+  catch (error) {
+    console.error('Stream finish callback error:', error)
+  }
+  try {
+    await options?.onUsage?.(mergeGenerationUsage(turn.rounds) ?? { source: 'unavailable' })
+  }
+  catch (error) {
+    console.error('Stream usage callback error:', error)
+  }
+}
+
 /** Keeps one assistant turn across xsAI tool loops when the next request changes provider scope. */
 export async function streamFrom(input: StreamFromOptions): Promise<void> {
-  if (!input.options?.resolveStep)
-    return streamWithTransientRetry(input)
+  const maxSteps = input.options?.maxSteps ?? DEFAULT_MAX_STEPS
+  if (!Number.isSafeInteger(maxSteps) || maxSteps < 1)
+    throw new RangeError('maxSteps must be a positive safe integer')
+
+  const requestInput: StreamFromOptions = {
+    ...input,
+    options: { ...input.options, maxSteps },
+  }
+  if (!requestInput.options?.resolveStep) {
+    try {
+      await streamWithTransientRetry(requestInput)
+    }
+    catch (error) {
+      if (!(error instanceof DecisionStepLimitReached))
+        throw error
+      await finishAtDecisionStepLimit(input.options, error)
+    }
+    return
+  }
 
   const completedRounds: GenerationRound[] = []
-  let turnId = input.options.requestCorrelation?.turnId
-  let request = input
+  let turnId = requestInput.options.requestCorrelation?.turnId
+  let request = requestInput
   while (true) {
     let finalTurn: AssistantTurn | undefined
     let lastUsage: Parameters<NonNullable<StreamOptions['onUsage']>>[0] | undefined
@@ -298,25 +316,29 @@ export async function streamFrom(input: StreamFromOptions): Promise<void> {
         },
       })
       if (finalTurn)
-        await input.options.onGeneratedTurn?.({ ...finalTurn, rounds: [...completedRounds, ...finalTurn.rounds] })
+        await requestInput.options.onGeneratedTurn?.({ ...finalTurn, rounds: [...completedRounds, ...finalTurn.rounds] })
       const usage = mergeGenerationUsage(completedRounds, lastUsage)
       if (usage)
-        await input.options.onUsage?.(usage)
+        await requestInput.options.onUsage?.(usage)
       return
     }
     catch (error) {
+      if (error instanceof DecisionStepLimitReached) {
+        await finishAtDecisionStepLimit(requestInput.options, error, completedRounds)
+        return
+      }
       if (!(error instanceof RequestSwitch))
         throw error
       turnId = error.partialTurn.id
       completedRounds.push(...error.partialTurn.rounds)
       request = {
-        ...input,
+        ...requestInput,
         model: error.next.model,
         chatProvider: error.next.chatProvider,
-        options: { ...input.options, providerId: error.next.providerId, headers: error.next.headers },
+        options: { ...requestInput.options, providerId: error.next.providerId, headers: error.next.headers },
         conversation: {
           turns: [
-            ...input.conversation.turns,
+            ...requestInput.conversation.turns,
             { ...error.partialTurn, rounds: [...completedRounds] },
           ],
         },
@@ -343,17 +365,9 @@ export function isToolRelatedError(error: unknown): boolean {
   return TOOLS_RELATED_ERROR_PATTERNS.some(pattern => pattern.test(message))
 }
 
-// Runtime auto-degrade: patterns that indicate the provider rejected
-// content-part arrays and only accepts a plain string for `messages[].content`.
-//
-// The first pattern matches the Rust/serde wire-level error format used by
-// many strict OpenAI-compatible gateways (e.g. DeepSeek-style servers):
-//   "Failed to deserialize the JSON body into the target type:
-//    messages[7]: invalid type: sequence, expected a string at line 1 column …"
-// The second pattern covers Python/Pydantic-style errors like
-//   "messages.0.content: Input should be a valid string"
-// and other variants that surface the same root cause.
-//
+// Some OpenAI-compatible providers reject content-part arrays.
+// Strict Rust gateways can return `invalid type: sequence, expected a string`.
+// Python gateways can return `messages.0.content: Input should be a valid string`.
 // See: https://github.com/moeru-ai/airi/issues/1500
 const CONTENT_ARRAY_RELATED_ERROR_PATTERNS: RegExp[] = [
   /messages\[\d+\][^"]*invalid type:\s*sequence,\s*expected\s+a\s+string/i,

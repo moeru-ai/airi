@@ -3,6 +3,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import type { Router } from 'vue-router'
 
 import { errorMessageFrom } from '@moeru/std'
+import { translateMetadata } from '@proj-airi/i18n'
 import { SETTINGS_SEARCH_ATTRIBUTE, settingsSearchLocation, settingsSearchTargetOf } from '@proj-airi/stage-shared/settings-search'
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -179,7 +180,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
     const pages = new Map<string, SearchPage>()
     for (const route of settingsRoutesOf(router)) {
       const meta = route.meta as SettingsSearchRouteMeta
-      const title = meta.titleKey ? t(meta.titleKey) : meta.title ?? ''
+      const title = meta.titleKey ? translateMetadata(t, meta.titleKey) : meta.title ?? ''
       pages.set(route.path, {
         title,
         location: [],
@@ -279,7 +280,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
       // One result per name and page lists all those keys, so the page highlights whichever one it shows.
       const keysByTitle = new Map<string, string[]>()
       for (const key of page.searchKeys) {
-        const title = t(key)
+        const title = translateMetadata(t, key)
         if (title !== page.title)
           keysByTitle.set(title, [...keysByTitle.get(title) ?? [], key])
       }
@@ -418,7 +419,12 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
     const gateKeys = [...new Set([...gates, ...gatesOf([...keys, ...gates], meta?.searchGates ?? {})])]
     const findAny = (candidates: string[]) => {
       for (const key of candidates) {
-        const row = root.querySelector<HTMLElement>(`[${SETTINGS_SEARCH_ATTRIBUTE}~="${CSS.escape(key)}"]`)
+        const rows = root.querySelectorAll<HTMLElement>(`[${SETTINGS_SEARCH_ATTRIBUTE}~="${CSS.escape(key)}"]`)
+        // A list can draw a row before the row has its place, for example a `CardWall`. The row is inert until then.
+        const row = [...rows].find((candidate) => {
+          const inert = candidate.closest('[inert]')
+          return !inert || inert.contains(root)
+        })
         if (row)
           return row
       }
@@ -438,8 +444,10 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
     // When the row is missing, the nearest gate on the page decides the next step. A collapsed section opens, because that changes
     // only the view, and the search waits for the row again. Any other gate, such as a switch, only gets the highlight:
     // search never changes a setting.
+    // A list that still draws the rows before this one, for example a `CardWall`, says so. The search waits for it.
+    const drawing = () => !shownRow && root.querySelector('[aria-busy="true"]') !== null
     const settle = () => {
-      if (shownRow)
+      if (shownRow || drawing())
         return
       for (const key of gateKeys) {
         const gate = findAny([key])
@@ -480,23 +488,36 @@ export function useSettingsSearchReveal(container: MaybeRefOrGetter<HTMLElement 
       showRow(row)
     else
       quiet = setTimeout(settle, REVEAL_QUIET_MS)
-    const timeout = setTimeout(() => {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const giveUp = () => {
       if (shownRow)
         return
+      if (drawing()) {
+        timeout = setTimeout(giveUp, REVEAL_TIMEOUT_MS)
+        return
+      }
       const gate = findAny(gateKeys)
       if (gate && !gateShown) {
         gateShown = true
         highlight(gate, root)
       }
       else if (!gate) {
-        toast.info(t('settings.search.not-shown', { name: t(keys[0] ?? '') }))
+        toast.info(t('settings.search.not-shown', { name: translateMetadata(t, keys[0] ?? '') }))
       }
-    }, REVEAL_TIMEOUT_MS)
+    }
+    timeout = setTimeout(giveUp, REVEAL_TIMEOUT_MS)
     // The search stops following after a while, or as soon as the person scrolls, clicks, or types.
-    const follow = setTimeout(() => stopWaiting?.(), REVEAL_FOLLOW_MS)
+    let follow: ReturnType<typeof setTimeout> | undefined
+    const endFollow = () => {
+      if (drawing())
+        follow = setTimeout(endFollow, REVEAL_FOLLOW_MS)
+      else
+        stopWaiting?.()
+    }
+    follow = setTimeout(endFollow, REVEAL_FOLLOW_MS)
     const takeOver = () => stopWaiting?.()
     TAKE_OVER_EVENTS.forEach(type => root.addEventListener(type, takeOver, { passive: true }))
-    observer.observe(root, { childList: true, subtree: true })
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['inert'] })
     stopWaiting = () => {
       observer.disconnect()
       clearTimeout(timeout)

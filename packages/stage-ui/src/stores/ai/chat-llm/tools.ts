@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { JSONSchema7, Tool, ExecutableTool as XsaiExecutableTool } from '@xsai/text'
 import type {} from 'pinia-plugin-synced'
 
 import { defineStore } from 'pinia'
@@ -20,7 +20,7 @@ export interface ToolDefinition extends Omit<Tool, 'execute'> {
 }
 
 /** A tool definition with the executor that is available in the current runtime. */
-export interface ExecutableTool extends Tool {
+export interface ExecutableTool extends XsaiExecutableTool {
   /** A stable application id. This id does not need to match the model-facing name. */
   id: string
   /** Includes this tool when a request does not select it explicitly. */
@@ -32,6 +32,26 @@ export interface ExecutableTool extends Tool {
    * Use a value of `TOOL_ICONS` from `tools/icons`, where UnoCSS can find the class. Without it, the chat picks a default.
    */
   icon?: string
+}
+
+// TODO: Remove the v0 tool shape once every producer and synced definition uses @xsai/text tools.
+// Older synced state carries `function: { name, description, parameters }` instead of the v1 fields.
+function legacyFunctionOf(value: unknown): { description?: string, name?: string, parameters?: unknown, strict?: boolean } | undefined {
+  if (typeof value !== 'object' || value === null || !('function' in value))
+    return undefined
+  const legacy = (value as { function?: unknown }).function
+  return typeof legacy === 'object' && legacy !== null
+    ? legacy as { description?: string, name?: string, parameters?: unknown, strict?: boolean }
+    : undefined
+}
+
+function toolNameOf(value: unknown): string | undefined {
+  const legacy = legacyFunctionOf(value)
+  if (legacy?.name)
+    return legacy.name
+  return typeof value === 'object' && value !== null && 'name' in value && typeof value.name === 'string'
+    ? value.name
+    : undefined
 }
 
 function unavailableToolResult(name: string) {
@@ -47,27 +67,33 @@ function unavailableToolResult(name: string) {
  */
 export const useLlmToolsStore = defineStore('llm-tools', () => {
   const tools = ref<ToolDefinition[]>([])
-  const executors = new Map<string, Tool['execute']>()
+  const executors = new Map<string, XsaiExecutableTool['execute']>()
 
-  function executableToolFrom(definition: ToolDefinition): Tool {
+  function executableToolFrom(definition: ToolDefinition): XsaiExecutableTool {
     const execute = executors.get(definition.id)
-      ?? (() => unavailableToolResult(definition.function.name))
+      ?? (() => unavailableToolResult(toolNameOf(definition) ?? definition.id))
+    // TODO: Remove the v0 function shape once synced definitions only carry v1 fields.
+    const legacy = legacyFunctionOf(definition)
+    const schema = definition.inputSchema?.schema ?? legacy?.parameters as JSONSchema7 | undefined
 
     return {
-      type: definition.type,
-      function: definition.function,
+      name: toolNameOf(definition) ?? '',
+      description: definition.description ?? legacy?.description,
+      inputSchema: { schema: schema ?? { type: 'object', properties: {} } as JSONSchema7 },
+      strict: definition.strict ?? legacy?.strict,
+      ...(definition.outputSchema ? { outputSchema: { schema: definition.outputSchema.schema } } : {}),
       execute,
     }
   }
 
-  const activeTools = computed<Tool[]>(() => tools.value
+  const activeTools = computed<XsaiExecutableTool[]>(() => tools.value
     .filter(tool => tool.defaultActive !== false && !tool.requiresExplicitSelection)
     .map(executableToolFrom))
 
   /** Resolves registered tools in the requested model-facing name order. */
-  function getToolsByNames(...names: string[]): Tool[] {
+  function getToolsByNames(...names: string[]): XsaiExecutableTool[] {
     return names.flatMap((name) => {
-      const definition = tools.value.findLast(tool => tool.function.name === name)
+      const definition = tools.value.findLast(tool => toolNameOf(tool) === name)
       return definition ? [executableToolFrom(definition)] : []
     })
   }
@@ -77,10 +103,15 @@ export const useLlmToolsStore = defineStore('llm-tools', () => {
     const definitions = [...tools.value]
 
     for (const tool of nextTools) {
+      // TODO: Remove the v0 function shape once every producer passes @xsai/text tools.
+      const legacy = legacyFunctionOf(tool)
       const definition = structuredClone<ToolDefinition>({
         id: tool.id,
-        type: tool.type,
-        function: tool.function,
+        name: tool.name ?? legacy?.name ?? '',
+        description: tool.description ?? legacy?.description,
+        inputSchema: { schema: (tool.inputSchema?.schema ?? legacy?.parameters ?? { type: 'object', properties: {} }) as JSONSchema7 },
+        strict: tool.strict ?? legacy?.strict,
+        ...(tool.outputSchema ? { outputSchema: { schema: tool.outputSchema.schema } } : {}),
         ...(tool.defaultActive === undefined ? {} : { defaultActive: tool.defaultActive }),
         ...(tool.requiresExplicitSelection === undefined ? {} : { requiresExplicitSelection: tool.requiresExplicitSelection }),
         ...(tool.icon === undefined ? {} : { icon: tool.icon }),

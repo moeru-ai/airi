@@ -16,6 +16,7 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.ts'],
           exclude: ['src/**/*.browser.test.ts'],
+          setupFiles: ['../../packages/stage-ui/src/test/setup-client-storage.ts'],
         },
       },
       mergeConfig(stageWebConfig, defineConfig({
@@ -25,7 +26,10 @@ export default defineConfig({
           // Live2D Polaroid and VRM rendering compete for Chromium GPU resources.
           fileParallelism: false,
           include: ['src/**/*.browser.test.ts'],
-          setupFiles: ['./src/test/setup-live2d.browser.ts'],
+          setupFiles: [
+            '../../packages/stage-ui/src/test/setup-client-storage.ts',
+            './src/test/setup-live2d.browser.ts',
+          ],
           browser: {
             enabled: true,
             headless: true,

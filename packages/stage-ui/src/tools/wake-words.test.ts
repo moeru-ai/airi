@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@xsai/text'
 
 import type { useWakeWordsStore } from '../stores/wake-words'
 
@@ -11,7 +11,7 @@ import { createWakeWordTool } from './wake-words'
 
 type SetWords = ReturnType<typeof useWakeWordsStore>['setWords']
 
-const toolOptions = {} as Parameters<Tool['execute']>[1]
+const toolOptions = { callId: 'call-1' } satisfies Parameters<ExecutableTool['execute']>[1]
 
 /** Validates like the store and resolves conflicts against one other card that already claims `AE1 L IH0 S`. */
 function createSetWords() {
@@ -31,7 +31,7 @@ describe('configure_wake_words tool', () => {
     const result = await agentTool.execute({ words: [{ text: 'Alice', pronunciations: [['AE1', 'L', 'IH0', 'S'], ['ài', 'l', 'ì', 's', 'ī']] }] }, toolOptions)
 
     expect(setWords).toHaveBeenCalledWith('turn-character', [{ text: 'Alice', modelId: kwsModel.id, pronunciations: [['AE1', 'L', 'IH0', 'S'], ['ài', 'l', 'ì', 's', 'ī']] }], expect.objectContaining({ id: kwsModel.id }))
-    expect(result).toEqual({
+    expect(JSON.parse(String(result))).toEqual({
       status: 'saved',
       conflicts: [{
         tokens: ['AE1', 'L', 'IH0', 'S'],
@@ -67,13 +67,13 @@ describe('configure_wake_words tool', () => {
 
     const result = await agentTool.execute({ words: [{ text: 'Alice', pronunciations: [['alice']] }] }, toolOptions)
 
-    expect(result).toEqual({ status: 'rejected', reason: 'Wake word pronunciation does not match the selected model vocabulary' })
+    expect(JSON.parse(String(result))).toEqual({ status: 'rejected', reason: 'Wake word pronunciation does not match the selected model vocabulary' })
   })
 
   // A live wake word failed because the character wrote "Hey" as EY1 without HH, and a called name changed its tone.
   // The description keeps the examples that prevent these mistakes.
   it('teaches complete English phones, separate pinyin tokens, and automatic tone variants', async () => {
-    const { description } = (await createWakeWordTool({ characterId: 'turn-character', setWords: createSetWords() })).function
+    const { description } = await createWakeWordTool({ characterId: 'turn-character', setWords: createSetWords() })
 
     expect(description).toContain('HH EY1')
     expect(description).toContain('h ēi y ī l ū')
@@ -83,9 +83,9 @@ describe('configure_wake_words tool', () => {
   it('does not offer model control tokens as pronunciations', async () => {
     const agentTool = await createWakeWordTool({ characterId: 'turn-character', setWords: createSetWords() })
 
-    expect(agentTool.function.description).toContain('AE1')
-    expect(agentTool.function.description).not.toContain('<unk>')
-    expect(agentTool.function.parameters).toMatchObject({
+    expect(agentTool.description).toContain('AE1')
+    expect(agentTool.description).not.toContain('<unk>')
+    expect(agentTool.inputSchema.schema).toMatchObject({
       type: 'object',
       required: ['words'],
       properties: { words: { items: { required: expect.arrayContaining(['text', 'pronunciations']) } } },
@@ -96,7 +96,7 @@ describe('configure_wake_words tool', () => {
   it('closes every object in the parameter schema', async () => {
     const agentTool = await createWakeWordTool({ characterId: 'turn-character', setWords: createSetWords() })
 
-    expect(agentTool.function.parameters).toMatchObject({
+    expect(agentTool.inputSchema.schema).toMatchObject({
       additionalProperties: false,
       properties: { words: { items: { additionalProperties: false } } },
     })

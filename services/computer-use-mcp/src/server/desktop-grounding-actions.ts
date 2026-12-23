@@ -1,16 +1,23 @@
-import type { ExecutorActionResult } from '../types'
+import type { CdpBridge } from '../browser-dom/cdp-bridge'
+import type { DesktopGroundingSnapshot, DesktopTargetCandidate } from '../desktop-grounding-types'
+import type { ExecutorActionResult, ExecutorCallOptions } from '../types'
 import type { ComputerUseServerRuntime } from './runtime'
 
 import { errorMessageFrom } from '@moeru/std'
+import { differenceInMilliseconds } from 'date-fns'
 
 import { appNamesMatch } from '../app-aliases'
 import { decideBrowserAction } from '../browser-action-router'
 import { getUnsupportedBrowserDomActions, isBrowserDomActionSupported } from '../browser-dom/capabilities'
-import { resolveSnapByCandidate } from '../snap-resolver'
+import { captureDesktopGrounding } from '../desktop-grounding'
+import { isDeniedWindowTitle } from '../policy'
+import { boundsIoU, resolveSnapByCandidate } from '../snap-resolver'
 import { sleep } from '../utils/sleep'
+import { assertApprovedForeground } from './approved-foreground'
 import { decideDesktopExecutionMode } from './desktop-scheduler'
 
 const DESKTOP_CLICK_SNAPSHOT_MAX_AGE_MS = 5000
+const BOUND_REFRESH_MIN_IOU = 0.85
 
 export interface DesktopClickTargetExecution {
   summary: string
@@ -24,31 +31,55 @@ export async function executeDesktopClickTarget(
     clickCount?: number
     button?: 'left' | 'right' | 'middle'
   },
+  beginDispatch: () => void,
+  executorOptions: ExecutorCallOptions = {},
+  policyOptions: { browserDomTabId?: number, browserDomPageUrl?: string, denyWindowTitles?: string[] } = {},
 ): Promise<DesktopClickTargetExecution> {
-  const { candidateId, clickCount, button } = input
+  const { clickCount, button } = input
+  let candidateId = input.candidateId
   const state = runtime.stateManager.getState()
 
   if (!state.lastGroundingSnapshot) {
-    throw new Error('No desktop_observe snapshot available. Call desktop_observe first to get a list of target candidates.')
+    throw new Error('No computer_observe snapshot available. Call computer_observe first to get a list of target candidates.')
   }
 
-  const snapshot = state.lastGroundingSnapshot
+  let snapshot = state.lastGroundingSnapshot
+  const boundGrounding = executorOptions.boundGrounding
+  let candidate = snapshot.targetCandidates.find(item => item.id === candidateId)
+
+  if (boundGrounding) {
+    if (snapshot.snapshotId !== boundGrounding.snapshotId) {
+      throw new Error(`Grounding snapshot changed during approval. Expected "${boundGrounding.snapshotId}", but the current snapshot is "${snapshot.snapshotId}". Call computer_observe and request approval again.`)
+    }
+    if (boundGrounding.candidateId !== candidateId) {
+      throw new Error(`Prepared grounding candidate "${boundGrounding.candidateId}" does not match the requested candidate "${candidateId}".`)
+    }
+    if (!candidate || candidate.label.trim() !== boundGrounding.candidateLabel) {
+      throw new Error(`Grounding candidate "${boundGrounding.candidateId}" in snapshot "${boundGrounding.snapshotId}" no longer matches the prepared target "${boundGrounding.candidateLabel}". Call computer_observe and request approval again.`)
+    }
+  }
 
   if (state.lastClickedCandidateId === candidateId) {
-    throw new Error(`You already clicked candidate "${candidateId}" without calling desktop_observe again. Call desktop_observe to refresh the state before clicking the same target.`)
+    throw new Error(`You already clicked candidate "${candidateId}" without calling computer_observe again. Call computer_observe to refresh the state before clicking the same target.`)
   }
 
-  const snapshotAge = Date.now() - new Date(snapshot.capturedAt).getTime()
-  if (snapshotAge > DESKTOP_CLICK_SNAPSHOT_MAX_AGE_MS) {
-    throw new Error(`Grounding snapshot "${snapshot.snapshotId}" is ${Math.round(snapshotAge / 1000)}s old. Call desktop_observe to get a fresh snapshot before clicking.`)
+  const snapshotAge = differenceInMilliseconds(new Date(), new Date(snapshot.capturedAt))
+  const needsRefresh = snapshotAge > DESKTOP_CLICK_SNAPSHOT_MAX_AGE_MS
+  if (needsRefresh && !boundGrounding)
+    throw new Error(`Grounding snapshot "${snapshot.snapshotId}" is ${Math.round(snapshotAge / 1000)}s old. Call computer_observe to get a fresh snapshot before clicking.`)
+  if (!candidate)
+    throw new Error(`Candidate "${candidateId}" not found in snapshot "${snapshot.snapshotId}". Available candidates: ${snapshot.targetCandidates.map(candidate => candidate.id).join(', ')}`)
+
+  beginDispatch()
+  if (needsRefresh && boundGrounding) {
+    const refreshed = await refreshBoundGroundingTarget(runtime, boundGrounding.candidateLabel, candidate)
+    snapshot = refreshed.snapshot
+    candidateId = refreshed.candidate.id
+    candidate = refreshed.candidate
+    runtime.stateManager.updateGroundingSnapshot(snapshot)
   }
 
   const snap = resolveSnapByCandidate(candidateId, snapshot)
-  if (snap.source === 'none' && !snap.candidateId) {
-    throw new Error(`Candidate "${candidateId}" not found in snapshot "${snapshot.snapshotId}". Available candidates: ${snapshot.targetCandidates.map(c => c.id).join(', ')}`)
-  }
-
-  const candidate = snapshot.targetCandidates.find(c => c.id === candidateId)
   const intent = {
     mode: 'execute' as const,
     candidateId,
@@ -69,19 +100,58 @@ export async function executeDesktopClickTarget(
   let routeReason = 'candidate not found'
   let osInputResult: ExecutorActionResult | undefined
   let executionMode: 'background' | 'browser_surface' | 'foreground' = 'foreground'
-  let executionModeReason = 'desktop_click_target uses native input and needs foreground access'
+  let executionModeReason = 'A grounded target click uses native input and needs foreground access'
   let fallbackForegroundApp: string | undefined
 
   const executeOsClick = async () => {
+    await assertApprovedForeground(runtime, executorOptions.approvedForeground)
     const result = await runtime.executor.click({
       x: snap.snappedPoint.x,
       y: snap.snappedPoint.y,
       button: button || 'left',
       clickCount: clickCount ?? 1,
       pointerTrace: intent.path,
-    })
+    }, executorOptions)
     runtime.session.setPointerPosition({ x: snap.snappedPoint.x, y: snap.snappedPoint.y })
     return result
+  }
+
+  const assertForegroundPolicyContext = async () => {
+    const denyWindowTitles = policyOptions.denyWindowTitles ?? []
+    if (denyWindowTitles.length === 0)
+      return
+
+    const foreground = await runtime.executor.getForegroundContext()
+    if (!foreground.available || !foreground.windowTitle) {
+      throw new Error('The target window title is unavailable for denyWindowTitles policy; no click was sent.')
+    }
+    if (isDeniedWindowTitle(foreground.windowTitle, denyWindowTitles)) {
+      throw new Error(`The target window is denied by policy: ${foreground.windowTitle}`)
+    }
+  }
+
+  const assertBrowserTabPolicyContext = async () => {
+    const tabId = policyOptions.browserDomTabId
+    if (tabId === undefined) {
+      throw new Error('The grounded browser tab could not be bound to the click; call desktop_observe again before clicking.')
+    }
+
+    const tab = await runtime.browserDomBridge.getActiveTab(tabId)
+    if (!tab || typeof tab !== 'object' || tab.id !== tabId) {
+      throw new Error('The grounded browser tab is no longer available; call desktop_observe again before clicking.')
+    }
+    if (policyOptions.browserDomPageUrl && tab.url !== policyOptions.browserDomPageUrl) {
+      throw new Error('The grounded browser page changed after observation; call desktop_observe again before clicking.')
+    }
+    const denyWindowTitles = policyOptions.denyWindowTitles ?? []
+    if (denyWindowTitles.length > 0) {
+      if (typeof tab.title !== 'string' || !tab.title) {
+        throw new Error('The target browser tab title is unavailable for denyWindowTitles policy; no click was sent.')
+      }
+      if (isDeniedWindowTitle(tab.title, denyWindowTitles)) {
+        throw new Error(`The target browser tab is denied by policy: ${tab.title}`)
+      }
+    }
   }
 
   const ensureForegroundForOsInput = async () => {
@@ -90,18 +160,20 @@ export async function executeDesktopClickTarget(
     if (!activeSession?.controlledApp) {
       const candidateApp = candidate?.appName?.trim()
       if (!candidateApp || candidateApp === 'unknown') {
-        throw new Error('desktop_click_target cannot fall back to OS input without a controlled app session or a concrete target app.')
+        throw new Error('A grounded target click cannot fall back to OS input without a controlled app session or a concrete target app.')
       }
 
       const currentForeground = await runtime.executor.getForegroundContext()
       if (currentForeground.available && currentForeground.appName === candidateApp) {
         fallbackForegroundApp = candidateApp
+        await assertForegroundPolicyContext()
         return
       }
 
-      await runtime.executor.focusApp({ app: candidateApp })
+      await runtime.executor.focusApp({ app: candidateApp }, executorOptions)
       fallbackForegroundApp = candidateApp
       await sleep(200)
+      await assertForegroundPolicyContext()
       return
     }
 
@@ -114,13 +186,14 @@ export async function executeDesktopClickTarget(
       currentForeground,
       chromeSessionManager: runtime.chromeSessionManager,
       activateApp: async (appName) => {
-        await runtime.executor.focusApp({ app: appName })
+        await runtime.executor.focusApp({ app: appName }, executorOptions)
       },
     })
     fallbackForegroundApp = activeSession.controlledApp
     if (!wasAlreadyInFront) {
       await sleep(200)
     }
+    await assertForegroundPolicyContext()
     sessionCtrl.touch()
   }
 
@@ -161,17 +234,20 @@ export async function executeDesktopClickTarget(
         osInputResult = await executeOsClick()
       }
       else {
+        const frameIds = routeDecision.frameId !== undefined ? [routeDecision.frameId] : undefined
+        await assertBrowserTabPolicyContext()
         try {
-          const frameIds = routeDecision.frameId !== undefined ? [routeDecision.frameId] : undefined
           if (routeDecision.bridgeMethod === 'checkCheckbox') {
             await runtime.browserDomBridge.checkCheckbox({
               selector: routeDecision.selector,
+              tabId: policyOptions.browserDomTabId,
               frameIds,
             })
           }
           else {
             await runtime.browserDomBridge.clickSelector({
               selector: routeDecision.selector,
+              tabId: policyOptions.browserDomTabId,
               frameIds,
             })
           }
@@ -217,7 +293,7 @@ export async function executeDesktopClickTarget(
     }
 
     if (snap.reason.includes('stale')) {
-      lines.push('  ⚠ WARNING: Target source is stale. Consider calling desktop_observe again.')
+      lines.push('  ⚠ WARNING: Target source is stale. Consider calling computer_observe again.')
     }
 
     return {
@@ -246,4 +322,42 @@ export async function executeDesktopClickTarget(
     runtime.stateManager.updatePointerIntent(failedIntent)
     throw error
   }
+}
+
+async function refreshBoundGroundingTarget(
+  runtime: ComputerUseServerRuntime,
+  candidateLabel: string,
+  prepared: DesktopTargetCandidate,
+): Promise<{ snapshot: DesktopGroundingSnapshot, candidate: DesktopTargetCandidate }> {
+  let cdpBridge: CdpBridge | undefined
+  try {
+    const cdpStatus = runtime.cdpBridgeManager.getStatus()
+    if (cdpStatus.connected) {
+      cdpBridge = await runtime.cdpBridgeManager.ensureBridge(cdpStatus.cdpUrl)
+    }
+    else {
+      const chromeSession = runtime.chromeSessionManager.getSessionInfo()
+      if (chromeSession?.cdpUrl)
+        cdpBridge = await runtime.cdpBridgeManager.ensureBridge(chromeSession.cdpUrl)
+    }
+  }
+  catch {
+    // Keep the same AX-only fallback used by computer_observe when CDP is unavailable.
+  }
+  const snapshot = await captureDesktopGrounding({
+    config: runtime.config,
+    executor: runtime.executor,
+    input: {},
+    extensionBridge: runtime.browserDomBridge,
+    cdpBridge,
+  })
+  const matches = snapshot.targetCandidates.filter(item => item.label.trim() === candidateLabel
+    && item.source === prepared.source
+    && appNamesMatch(item.appName, prepared.appName)
+    && item.role === prepared.role
+    && (prepared.selector === undefined || item.selector === prepared.selector)
+    && boundsIoU(item.bounds, prepared.bounds) >= BOUND_REFRESH_MIN_IOU)
+  if (matches.length !== 1)
+    throw new Error(`The grounded target "${candidateLabel}" moved during approval. Call computer_observe and request approval again.`)
+  return { snapshot, candidate: matches[0] }
 }

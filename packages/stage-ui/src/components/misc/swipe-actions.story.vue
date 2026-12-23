@@ -7,9 +7,9 @@ const { t } = useI18n()
 const showLabel = ref(true)
 const open = ref(false)
 const endActions = [
-  { id: 'delete', color: 'bg-red-500', icon: 'i-solar:trash-bin-trash-outline' },
-  { id: 'archive', color: 'bg-neutral-500', icon: 'i-solar:archive-outline' },
-  { id: 'pin', color: 'bg-green-500', icon: 'i-solar:pin-outline' },
+  { id: 'delete', label: () => t('stage.chat.swipe-demo.delete'), color: 'bg-red-500', icon: 'i-solar:trash-bin-trash-outline' },
+  { id: 'archive', label: () => t('stage.chat.swipe-demo.archive'), color: 'bg-neutral-500', icon: 'i-solar:archive-outline' },
+  { id: 'pin', label: () => t('stage.chat.swipe-demo.pin'), color: 'bg-green-500', icon: 'i-solar:pin-outline' },
 ]
 const lists = [
   { side: 'start', actions: endActions.filter(action => action.id !== 'delete') },
@@ -42,7 +42,7 @@ const lists = [
             v-slot="{ takeover, edge }" :value="action.id" as-child
           >
             <SwipeActionButton
-              :label="t(`stage.chat.swipe-demo.${action.id}`)"
+              :label="action.label()"
               :icon="action.icon"
               :surface-class="`${action.color} text-white`"
               :show-label="showLabel"

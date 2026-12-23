@@ -7,9 +7,44 @@ import type {
   ModulePermissionError,
   ModulePermissionGrant,
 } from '@proj-airi/extension-protocol'
-import type { AssistantMessage, CommonContentPart, Message, ToolMessage, UserMessage } from '@xsai/shared-chat'
 
 import { defineEventa } from '@moeru/eventa'
+
+/** Wire content part carried across plugin chat and context events. */
+export type CommonContentPart
+  = | { type: 'text', text: string }
+    | { type: 'image_url', image_url: { url: string, detail?: 'auto' | 'high' | 'low' } }
+    | { type: 'input_audio', input_audio: { data: string, format: 'mp3' | 'wav' } }
+    | { type: 'file', file: { file_data?: string, file_id?: string, filename?: string } }
+
+export interface SystemMessage {
+  role: 'system'
+  content: string | Array<{ type: 'text', text: string }>
+}
+
+export interface UserMessage {
+  role: 'user'
+  content: string | CommonContentPart[]
+}
+
+export interface AssistantMessage {
+  role: 'assistant'
+  content?: string | Array<{ type: 'text', text: string } | { type: 'refusal', refusal: string }> | null
+  refusal?: string | null
+  tool_calls?: Array<{
+    id: string
+    type: 'function'
+    function: { name: string, arguments: string }
+  }>
+}
+
+export interface ToolMessage {
+  role: 'tool'
+  tool_call_id: string
+  content: string | CommonContentPart[]
+}
+
+export type Message = SystemMessage | UserMessage | AssistantMessage | ToolMessage
 
 export type {
   ExtensionIdentity,

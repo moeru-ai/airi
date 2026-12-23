@@ -32,15 +32,51 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   edit: [cardId: string]
+  /** The user asked for the display model editor of this character. Only the active character offers it. */
+  model: [cardId: string]
 }>()
 
 const { t, te, locale } = useI18n()
+const characterLabels = computed(() => ({
+  personality: t('settings.pages.card.personality'),
+  scenario: t('settings.pages.card.scenario'),
+  systemPrompt: t('settings.pages.card.systemprompt'),
+  postHistoryInstructions: t('settings.pages.card.posthistoryinstructions'),
+}))
+const historyLabels = new Map<string, () => string | undefined>([
+  ['name', () => te('settings.pages.card.sync.history.fields.name') ? t('settings.pages.card.sync.history.fields.name') : undefined],
+  ['nickname', () => te('settings.pages.card.sync.history.fields.nickname') ? t('settings.pages.card.sync.history.fields.nickname') : undefined],
+  ['version', () => te('settings.pages.card.sync.history.fields.version') ? t('settings.pages.card.sync.history.fields.version') : undefined],
+  ['creator', () => te('settings.pages.card.sync.history.fields.creator') ? t('settings.pages.card.sync.history.fields.creator') : undefined],
+  ['description', () => te('settings.pages.card.sync.history.fields.description') ? t('settings.pages.card.sync.history.fields.description') : undefined],
+  ['personality', () => te('settings.pages.card.sync.history.fields.personality') ? t('settings.pages.card.sync.history.fields.personality') : undefined],
+  ['scenario', () => te('settings.pages.card.sync.history.fields.scenario') ? t('settings.pages.card.sync.history.fields.scenario') : undefined],
+  ['systemPrompt', () => te('settings.pages.card.sync.history.fields.systemPrompt') ? t('settings.pages.card.sync.history.fields.systemPrompt') : undefined],
+  ['postHistoryInstructions', () => te('settings.pages.card.sync.history.fields.postHistoryInstructions') ? t('settings.pages.card.sync.history.fields.postHistoryInstructions') : undefined],
+  ['notes', () => te('settings.pages.card.sync.history.fields.notes') ? t('settings.pages.card.sync.history.fields.notes') : undefined],
+  ['greetings', () => te('settings.pages.card.sync.history.fields.greetings') ? t('settings.pages.card.sync.history.fields.greetings') : undefined],
+  ['tags', () => te('settings.pages.card.sync.history.fields.tags') ? t('settings.pages.card.sync.history.fields.tags') : undefined],
+  ['metadata', () => te('settings.pages.card.sync.history.fields.metadata') ? t('settings.pages.card.sync.history.fields.metadata') : undefined],
+  ['assets', () => te('settings.pages.card.sync.history.fields.assets') ? t('settings.pages.card.sync.history.fields.assets') : undefined],
+  ['characterBook', () => te('settings.pages.card.sync.history.fields.characterBook') ? t('settings.pages.card.sync.history.fields.characterBook') : undefined],
+  ['source', () => te('settings.pages.card.sync.history.fields.source') ? t('settings.pages.card.sync.history.fields.source') : undefined],
+  ['wakeWords', () => te('settings.pages.card.sync.history.fields.wakeWords') ? t('settings.pages.card.sync.history.fields.wakeWords') : undefined],
+  ['agents', () => te('settings.pages.card.sync.history.fields.agents') ? t('settings.pages.card.sync.history.fields.agents') : undefined],
+  ['consciousness', () => te('settings.pages.card.sync.history.fields.consciousness') ? t('settings.pages.card.sync.history.fields.consciousness') : undefined],
+  ['vision', () => te('settings.pages.card.sync.history.fields.vision') ? t('settings.pages.card.sync.history.fields.vision') : undefined],
+  ['speech', () => te('settings.pages.card.sync.history.fields.speech') ? t('settings.pages.card.sync.history.fields.speech') : undefined],
+  ['vrm', () => te('settings.pages.card.sync.history.fields.vrm') ? t('settings.pages.card.sync.history.fields.vrm') : undefined],
+  ['live2d', () => te('settings.pages.card.sync.history.fields.live2d') ? t('settings.pages.card.sync.history.fields.live2d') : undefined],
+  ['displayModelId', () => te('settings.pages.card.sync.history.fields.displayModelId') ? t('settings.pages.card.sync.history.fields.displayModelId') : undefined],
+  ['activeBackgroundId', () => te('settings.pages.card.sync.history.fields.activeBackgroundId') ? t('settings.pages.card.sync.history.fields.activeBackgroundId') : undefined],
+  ['artistry', () => te('settings.pages.card.sync.history.fields.artistry') ? t('settings.pages.card.sync.history.fields.artistry') : undefined],
+])
 const { trackSceneBackgroundSet } = useAnalytics()
 const cardStore = useAiriCardStore()
 const backgroundStore = useBackgroundStore()
 const displayModelsStore = useDisplayModelsStore()
 
-const { activeCardId, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
+const { activeCardId, cards, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
 const { isAuthenticated } = storeToRefs(useAuthStore())
 
 const selectedCard = computed<AiriCard | undefined>(() => cardStore.getCard(props.cardId))
@@ -50,12 +86,6 @@ const displayModelId = computed(() => selectedCard.value
   ? getAiriCardEditorModuleSettings(selectedCard.value).displayModelId
   : '')
 const displayModel = computed(() => displayModelsStore.displayModels.find(model => model.id === displayModelId.value))
-
-const syncIcons = {
-  synced: 'i-solar:cloud-check-outline',
-  pending: 'i-solar:cloud-upload-outline',
-  refused: 'i-solar:cloud-cross-outline',
-} as const
 
 const isActivating = shallowRef(false)
 const isExportingCard = shallowRef(false)
@@ -246,8 +276,7 @@ function formatHistoryRelative(at: string) {
 // the last segment, with the raw segment as the fallback for unknown fields.
 function historyFieldLabel(pointer: string) {
   const segment = pointer.split('/').pop() || pointer
-  const key = `settings.pages.card.sync.history.fields.${segment}`
-  return te(key) ? t(key) : segment
+  return historyLabels.get(segment)?.() ?? segment
 }
 
 async function loadHistory() {
@@ -301,7 +330,7 @@ async function confirmRestoreVersion() {
   restoringRevision.value = entry.revision
   try {
     const restored = await cardStore.restoreCardVersion(props.cardId, entry.revision)
-    toast(t(restored ? 'settings.pages.card.sync.history.restore_success' : 'settings.pages.card.sync.history.restore_failed', { name: selectedCard.value.name }))
+    toast(restored ? t('settings.pages.card.sync.history.restore_success', { name: selectedCard.value.name }) : t('settings.pages.card.sync.history.restore_failed', { name: selectedCard.value.name }))
     if (restored)
       await loadHistory()
   }
@@ -379,17 +408,15 @@ const proseClasses = [
             <span v-if="selectedCard.creator">
               {{ t('settings.pages.card.created_by') }} {{ selectedCard.creator }}
             </span>
+            <!-- A quiet state shows nothing. Only a card that the account refused gets a mark. -->
             <span
-              v-if="syncState"
-              :class="[
-                'flex items-center text-base',
-                syncState === 'refused' ? 'text-amber-600 dark:text-amber-400' : '',
-              ]"
-              :title="t(`settings.pages.card.sync.state.${syncState}`)"
-              :aria-label="t(`settings.pages.card.sync.state.${syncState}`)"
-              :data-sync-state="syncState"
+              v-if="syncState === 'refused'"
+              :class="['flex items-center text-base text-amber-600 dark:text-amber-400']"
+              :title="t('settings.pages.card.sync.state.refused')"
+              :aria-label="t('settings.pages.card.sync.state.refused')"
+              data-sync-state="refused"
             >
-              <span :class="syncIcons[syncState]" aria-hidden="true" />
+              <span :class="['i-solar:cloud-cross-outline']" aria-hidden="true" />
             </span>
           </div>
           <p v-if="selectedCard.description" :class="['line-clamp-2 max-w-[46ch] text-[15px] text-primary-800 dark:text-primary-300']">
@@ -410,6 +437,13 @@ const proseClasses = [
               :label="t('settings.pages.card.edit_card')"
               @click="emit('edit', cardId)"
             />
+            <!-- The model editor and its preview show the model of the active character, so only that character offers it. -->
+            <Button
+              v-if="isActive"
+              icon="i-solar:people-nearby-linear"
+              :label="t('settings.pages.card.edit_model')"
+              @click="emit('model', cardId)"
+            />
             <Button
               icon="i-solar:download-minimalistic-linear"
               :label="t('settings.pages.card.export')"
@@ -418,7 +452,7 @@ const proseClasses = [
               @click="handleExportCard"
             />
             <Button
-              v-if="cardId !== 'default'"
+              v-if="cards.has(props.cardId)"
               shape="circle"
               icon="i-solar:trash-bin-trash-linear"
               :aria-label="t('settings.pages.card.delete')"
@@ -458,7 +492,7 @@ const proseClasses = [
               <template v-for="(value, key) in characterSettings" :key="key">
                 <div v-if="value" :class="['border-b border-neutral-200 py-3 last:border-b-0 dark:border-neutral-800']">
                   <dt :class="['mb-1 text-sm text-neutral-500 dark:text-neutral-400']">
-                    {{ t(`settings.pages.card.${key.toLowerCase()}`) }}
+                    {{ characterLabels[key] }}
                   </dt>
                   <dd :class="proseClasses" v-html="highlightTagToHtml(value)" />
                 </div>
@@ -540,8 +574,8 @@ const proseClasses = [
                     color="primary"
                     variant="primary"
                     :icon="activeBackgroundId === entry.id ? 'i-solar:pin-bold' : 'i-solar:pin-linear'"
-                    :aria-label="t(activeBackgroundId === entry.id ? 'settings.pages.card.active_background' : 'settings.pages.card.set_as_background')"
-                    :title="t(activeBackgroundId === entry.id ? 'settings.pages.card.active_background' : 'settings.pages.card.set_as_background')"
+                    :aria-label="activeBackgroundId === entry.id ? t('settings.pages.card.active_background') : t('settings.pages.card.set_as_background')"
+                    :title="(activeBackgroundId === entry.id ? t('settings.pages.card.active_background') : t('settings.pages.card.set_as_background'))"
                     @click="handleSetAsBackground(entry.id)"
                   />
                   <Button

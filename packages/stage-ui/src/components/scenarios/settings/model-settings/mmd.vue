@@ -163,7 +163,7 @@ function removeMotion(id: string) {
       <PropertyNumber
         v-model="cameraFov"
         :config="{ min: 10, max: 120, step: 1, label: 'FOV' }"
-        label="Camera FOV"
+        :label="t('settings.mmd.scale-and-position.camera-fov')"
       />
       <PropertyNumber
         v-model="rotationY"
@@ -189,47 +189,47 @@ function removeMotion(id: string) {
       <PropertyNumber
         v-model="directionalPosition.x"
         :config="{ min: -10, max: 10, step: 0.1, label: 'X' }"
-        label="Directional Light - X"
+        :label="t('settings.mmd.light.directional-x')"
       />
       <PropertyNumber
         v-model="directionalPosition.y"
         :config="{ min: -10, max: 10, step: 0.1, label: 'Y' }"
-        label="Directional Light - Y"
+        :label="t('settings.mmd.light.directional-y')"
       />
       <PropertyNumber
         v-model="directionalPosition.z"
         :config="{ min: -10, max: 10, step: 0.1, label: 'Z' }"
-        label="Directional Light - Z"
+        :label="t('settings.mmd.light.directional-z')"
       />
       <PropertyColor
         v-model="directionalColor"
-        label="Directional Light Color"
+        :label="t('settings.mmd.light.directional-color')"
       />
       <PropertyNumber
         v-model="directionalIntensity"
         :config="{ min: 0, max: 3, step: 0.01, label: 'Intensity' }"
-        label="Directional Light Intensity"
+        :label="t('settings.mmd.light.directional-intensity')"
       />
 
       <PropertyNumber
         v-model="ambientIntensity"
         :config="{ min: 0, max: 3, step: 0.01, label: 'Intensity' }"
-        label="Ambient Light Intensity"
+        :label="t('settings.mmd.light.ambient-intensity')"
       />
       <PropertyColor
         v-model="ambientColor"
-        label="Ambient Light Color"
+        :label="t('settings.mmd.light.ambient-color')"
       />
 
       <PropertyNumber
         v-model="albedoGlow"
         :config="{ min: 0, max: 1, step: 0.01, label: 'Glow', formatValue: val => val?.toFixed(2) }"
-        label="Albedo Glow"
+        :label="t('settings.mmd.render.albedo-glow')"
       />
       <PropertyNumber
         v-model="renderScale"
         :config="{ min: 0.5, max: 2, step: 0.1, label: 'Scale' }"
-        label="Render Scale"
+        :label="t('settings.mmd.render.scale')"
       />
     </div>
   </Container>

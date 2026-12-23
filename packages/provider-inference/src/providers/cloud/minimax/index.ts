@@ -1,8 +1,14 @@
-import { createMinimax, createMinimaxCn } from '@xsai-ext/providers/create'
+import type { ChatReasoningCapability } from '../../../types'
+
+import minimaxData from '@xsai-ext/providers-data/minimax'
+import minimaxCnData from '@xsai-ext/providers-data/minimax-cn'
+
 import { z } from 'zod'
 
+import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const minimaxCnConfigSchema = z.object({
@@ -27,6 +33,10 @@ const minimaxGlobalConfigSchema = z.object({
 
 type MinimaxGlobalConfig = z.input<typeof minimaxGlobalConfigSchema>
 
+const switchBody: ChatReasoningCapability['switchBody'] = enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } })
+const minimaxReasoning: ChatReasoningCapability = { of: catalogReasoning(minimaxCnData), switchBody }
+const minimaxGlobalReasoning: ChatReasoningCapability = { of: catalogReasoning(minimaxData), switchBody }
+
 export const providerMinimax = defineProvider<MinimaxCnConfig, 'minimax'>({
   id: 'minimax',
   name: 'MiniMax',
@@ -34,6 +44,7 @@ export const providerMinimax = defineProvider<MinimaxCnConfig, 'minimax'>({
   description: 'minimaxi.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.minimax.description'),
   tasks: ['chat'],
+  capabilities: { chat: { reasoning: minimaxReasoning } },
   icon: 'i-lobe-icons:minimax',
   iconColor: 'i-lobe-icons:minimax-color',
 
@@ -51,7 +62,11 @@ export const providerMinimax = defineProvider<MinimaxCnConfig, 'minimax'>({
     }),
   }),
   createProvider(config) {
-    return createMinimaxCn(config.apiKey, config.baseUrl)
+    return createCatalogProvider(minimaxCnData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.minimaxi.com/v1/',
+      reasoning: minimaxReasoning,
+    })
   },
 
   validationRequiredWhen(config) {
@@ -71,6 +86,7 @@ export const providerMinimaxGlobal = defineProvider<MinimaxGlobalConfig, 'minima
   description: 'minimax.io',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.minimax-global.description'),
   tasks: ['chat'],
+  capabilities: { chat: { reasoning: minimaxGlobalReasoning } },
   icon: 'i-lobe-icons:minimax',
   iconColor: 'i-lobe-icons:minimax-color',
 
@@ -88,7 +104,11 @@ export const providerMinimaxGlobal = defineProvider<MinimaxGlobalConfig, 'minima
     }),
   }),
   createProvider(config) {
-    return createMinimax(config.apiKey, config.baseUrl)
+    return createCatalogProvider(minimaxData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.minimax.io/v1/',
+      reasoning: minimaxGlobalReasoning,
+    })
   },
 
   validationRequiredWhen(config) {

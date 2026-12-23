@@ -7,8 +7,8 @@ import { USE_RECIPE_TOOL_NAME } from './use-recipe'
 // UnoCSS generates an icon only for a class that a scanned file writes out. Every app scans stage-ui, but only some of
 // its own folders. So every tool icon class lives here, and a tool registration refers to one of these values.
 
-/** The icon of each kind of skill. The skills settings page and the chat show the same icons. */
-export const SKILL_ICONS = {
+/** The icon of each kind of recipe. The recipes settings page and the chat show the same icons. */
+export const RECIPE_ICONS = {
   instructions: 'i-tabler:file-text',
   decision: 'i-tabler:git-branch',
 } as const
@@ -31,17 +31,17 @@ export const TOOL_ICONS = {
   search: 'i-tabler:search',
   /** Every tool that an MCP server provides. */
   mcp: 'i-tabler:server',
-  /** Every tool of the skills feature that has no kind of its own. */
-  skill: SKILL_ICONS.instructions,
+  /** Every tool of the recipes feature that has no kind of its own. */
+  recipe: RECIPE_ICONS.instructions,
   /** A tool that matches nothing else. */
   generic: 'i-tabler:wand',
 } as const
 
 /** Tools that stage-ui and core-agent create for each send. They never enter the tool registry, so their icons live here. */
 const SEND_TOOL_ICONS: Record<string, string> = {
-  [USE_RECIPE_TOOL_NAME]: TOOL_ICONS.skill,
-  [PROPOSE_RECIPE_TOOL_NAME]: TOOL_ICONS.skill,
-  [JUDGE_RECIPE_TOOL_NAME]: SKILL_ICONS.decision,
+  [USE_RECIPE_TOOL_NAME]: TOOL_ICONS.recipe,
+  [PROPOSE_RECIPE_TOOL_NAME]: TOOL_ICONS.recipe,
+  [JUDGE_RECIPE_TOOL_NAME]: RECIPE_ICONS.decision,
   [READ_MEMORY_TOOL_NAME]: TOOL_ICONS.memory,
   [WRITE_MEMORY_TOOL_NAME]: TOOL_ICONS.memory,
   [FORGET_MEMORY_TOOL_NAME]: TOOL_ICONS.memory,

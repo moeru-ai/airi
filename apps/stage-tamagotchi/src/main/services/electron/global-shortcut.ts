@@ -8,16 +8,18 @@ import process from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
-import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
+import { isRendererUnavailable, onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { formatElectronAccelerator, isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { globalShortcut } from 'electron'
 
 import {
+  electronChatSessionShown,
   electronShortcutList,
   electronShortcutRegister,
   electronShortcutTriggered,
   electronShortcutUnregister,
   electronShortcutUnregisterAll,
+  PUSH_TO_TALK_SHORTCUT_ID,
 } from '../../../shared/eventa'
 import { onAppBeforeQuit } from '../../libs/bootkit/lifecycle'
 
@@ -34,7 +36,8 @@ export interface RegisterMainShortcutParams {
 }
 
 export interface GlobalShortcutService {
-  registerWindow: (params: RegisterWindowParams) => void
+  registerWindow: (params: RegisterWindowParams & { voiceHost?: boolean }) => void
+  registerChatWindow: (params: RegisterWindowParams) => void
   registerMainShortcut: (params: RegisterMainShortcutParams) => ShortcutRegistrationResult
   dispose: () => void
 }
@@ -48,6 +51,38 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
   const log = useLogg('global-shortcut').useGlobalConfig()
 
   const contexts = new Set<EventaContext>()
+  let voiceHost: EventaContext | undefined
+  // Insertion order tracks the last session change or window reveal. Stage can reload without asking chats to report again.
+  const chats = new Map<BrowserWindow, string>()
+
+  function registerChatWindow({ window, context }: RegisterWindowParams) {
+    function report(sessionId?: string) {
+      chats.delete(window)
+      if (sessionId)
+        chats.set(window, sessionId)
+    }
+
+    // Only the chat manager supplies these window-scoped IPC contexts. The renderer never chooses a window ID.
+    context.on(electronChatSessionShown, ({ body }) => report(body))
+    const reveal = () => report(chats.get(window))
+    window.on('show', reveal)
+    window.on('restore', reveal)
+    const clear = () => chats.delete(window)
+    window.webContents.on('did-navigate', clear)
+    window.webContents.on('render-process-gone', clear)
+    onWindowClosed(window, clear)
+  }
+
+  function shownSession() {
+    let latest: string | undefined
+    for (const [window, sessionId] of chats) {
+      // Electron can report a visible document before the native window first appears.
+      if (!isRendererUnavailable(window) && window.isVisible() && !window.isMinimized())
+        latest = sessionId
+    }
+    return latest
+  }
+
   const active = new Map<string, ActiveBinding>()
   /** The window context that registered each renderer binding. A closed window releases its bindings. */
   const owners = new Map<string, EventaContext>()
@@ -55,7 +90,8 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
   function broadcastTriggered(id: string, phase: 'down' | 'up') {
     for (const context of contexts) {
       try {
-        context.emit(electronShortcutTriggered, { id, phase })
+        const sessionId = context === voiceHost && id === PUSH_TO_TALK_SHORTCUT_ID && phase === 'down' ? shownSession() : undefined
+        context.emit(electronShortcutTriggered, sessionId ? { id, phase, sessionId } : { id, phase })
       }
       catch (error) {
         log.withError(error).warn(`Failed to emit shortcut trigger for "${id}"`)
@@ -199,10 +235,14 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
     }
   }
 
-  const registerWindow: GlobalShortcutService['registerWindow'] = ({ context, window }) => {
+  const registerWindow: GlobalShortcutService['registerWindow'] = ({ context, window, voiceHost: hostsVoice }) => {
+    if (hostsVoice)
+      voiceHost = context
     contexts.add(context)
     onWindowClosed(window, () => {
       contexts.delete(context)
+      if (context === voiceHost)
+        voiceHost = undefined
       // A binding of a closed window has no listener left. It would also block its key combination for other windows.
       for (const [id, owner] of owners) {
         if (owner === context)
@@ -250,9 +290,11 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
     unregisterAll(true)
     uiohookDriver?.dispose()
     contexts.clear()
+    chats.clear()
+    voiceHost = undefined
   }
 
   onAppBeforeQuit(() => dispose())
 
-  return { registerWindow, registerMainShortcut, dispose }
+  return { registerWindow, registerChatWindow, registerMainShortcut, dispose }
 }

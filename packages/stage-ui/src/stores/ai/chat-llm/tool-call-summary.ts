@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7, Tool } from '@xsai/text'
 
 import { isPlainObject, omit } from 'es-toolkit'
 import { array, fallback, looseObject, optional, parseJson, pipe, safeParse, string } from 'valibot'
@@ -58,24 +58,38 @@ function withoutSummary(input: unknown) {
  * - A tool goes to the chat model. `resolveLlmTools` applies it to every tool.
  *
  * Expects:
- * - xsAI checks the input with `validate` before `execute`, and a rerun calls only `execute`. Both get the input
- *   without the summary, so a strict schema of the tool still accepts it.
+ * - `@xsai/text` checks the input with the input schema `validate` before `execute`, and a rerun calls only
+ *   `execute`. Both get the input without the summary, so a strict schema of the tool still accepts it.
  *
  * Returns:
  * - The tool with the summary arguments. A tool that declares one of them itself stays as it is.
  */
 export function withCallSummary(tool: Tool): Tool {
-  const parameters = parametersWithSummary(tool.function?.parameters)
+  // TODO: Remove the v0 `function.parameters` shape once every tool source passes @xsai/text tools.
+  const legacy = (tool as Tool & { function?: { description?: string, name?: string, parameters?: Record<string, unknown>, strict?: boolean } }).function
+  const parameters = parametersWithSummary(tool.inputSchema?.schema as Record<string, unknown> | undefined ?? legacy?.parameters)
   if (!parameters)
     return tool
 
-  const { validate } = tool
-  return {
+  const { validate } = tool.inputSchema
+  const execute = (tool as ExecutableTool).execute
+  const wrapped: Tool = {
     ...tool,
-    function: { ...tool.function, parameters },
-    ...(validate ? { validate: async (input: unknown) => await validate(withoutSummary(input)) } : {}),
-    execute: async (input, options) => await tool.execute(withoutSummary(input), options),
+    name: tool.name ?? legacy?.name ?? '',
+    description: tool.description ?? legacy?.description,
+    inputSchema: {
+      schema: parameters as JSONSchema7,
+      ...(validate ? { validate: async (input: unknown) => await validate(withoutSummary(input)) } : {}),
+    },
+    strict: tool.strict ?? legacy?.strict,
+    ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+    ...(execute
+      ? {
+          execute: async (input: unknown, options?: Parameters<typeof execute>[1]) => await execute(withoutSummary(input), options),
+        }
+      : {}),
   }
+  return wrapped
 }
 
 // A finished call holds its arguments as JSON text, as the model wrote them. A malformed argument reads as missing, so

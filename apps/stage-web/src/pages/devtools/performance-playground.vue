@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { EmotionPayload } from '@proj-airi/stage-ui/constants/emotions'
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import { createPlaybackManager, createSpeechPipeline } from '@proj-airi/pipelines-audio'
 import { ThreeScene } from '@proj-airi/stage-ui-three'
@@ -18,7 +18,7 @@ import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/con
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { createQueue } from '@proj-airi/stream-kit'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
@@ -96,7 +96,7 @@ const chatMessages = computed(() => {
       const text = typeof msg.content === 'string'
         ? msg.content
         : Array.isArray(msg.content)
-          ? msg.content.map((part: any) => typeof part === 'string' ? part : part.text ?? '').join('')
+          ? msg.content.map(part => typeof part === 'string' ? part : 'text' in part ? part.text : '').join('')
           : JSON.stringify(msg.content ?? '')
       return { role: msg.role as 'user' | 'assistant', text }
     })
@@ -151,7 +151,7 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
       return null
     }
 
-    const provider = await providersStore.getProviderInstance(activeSpeechProvider.value) as SpeechProviderWithExtraOptions<string, any>
+    const provider = await providersStore.getProviderInstance(activeSpeechProvider.value) as SpeechProvider<Record<string, unknown>>
     if (!provider) {
       console.error('Failed to initialize speech provider')
       return null
@@ -165,17 +165,17 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
       ? speechStore.generateSSML(request.text, activeSpeechVoice.value, { ...providerConfig, pitch: pitch.value })
       : request.text
 
-    const res = await generateSpeech({
-      ...provider.speech(activeSpeechModel.value, providerConfig),
+    const res = await generateSpeech(provider.speech(activeSpeechModel.value, providerConfig), {
       input,
       voice: activeSpeechVoice.value.id,
+      signal,
     })
 
     if (signal.aborted)
       return null
 
     log(`    - 排队：${request.text}${request.special ? ` [special: ${request.special}]` : ''}`)
-    return audioContext.decodeAudioData(res)
+    return audioContext.decodeAudioData(await res.arrayBuffer())
   },
   playback: playbackManager,
 })

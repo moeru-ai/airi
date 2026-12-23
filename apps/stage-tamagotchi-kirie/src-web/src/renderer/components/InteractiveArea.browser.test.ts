@@ -267,11 +267,11 @@ describe('interactive area synchronized state', () => {
     }
   })
 
-  it('places the conversation selector opposite settings in the mobile header', async () => {
+  it('places the button of the characters and chats drawer opposite settings in the mobile header', async () => {
     await page.viewport(390, 844)
     const { screen } = await renderArea(MobileInteractiveArea)
     const composer = screen.getByTestId('mobile-message-composer').element()
-    const conversations = screen.getByTestId('conversation-selector-button').element()
+    const conversations = screen.getByTestId('contacts-drawer-button').element()
     const bounds = conversations.getBoundingClientRect()
     const settingsBounds = screen.getByTestId('mobile-settings-button').element().getBoundingClientRect()
     expect(composer.contains(conversations)).toBe(false)
@@ -280,8 +280,9 @@ describe('interactive area synchronized state', () => {
     expect(bounds.width).toBe(44)
     expect(bounds.height).toBe(44)
     expect(bounds.left).toBe(390 - settingsBounds.right)
-    expect(conversations.textContent?.trim()).toBe('')
-    await screen.getByTestId('conversation-selector-button').click()
+    // The button shows the avatar of the current character. The middle of the header names the character.
+    await expect.element(screen.getByTestId('active-character-name')).toBeVisible()
+    await screen.getByTestId('contacts-drawer-button').click()
     await expect.element(screen.getByRole('dialog')).toBeVisible()
   })
 
@@ -307,7 +308,7 @@ describe('interactive area synchronized state', () => {
 
     await expect.element(screen.getByRole('dialog', { name: 'stage.mobile-tools.title' })).not.toBeInTheDocument()
     await expect.element(screen.getByTestId('mobile-message-composer')).not.toBeVisible()
-    await expect.element(screen.getByTestId('conversation-selector-button')).not.toBeInTheDocument()
+    await expect.element(screen.getByTestId('contacts-drawer-button')).not.toBeInTheDocument()
     await expect.element(screen.getByRole('button', { name: 'settings.pages.models.editor.tools.size', exact: true })).toBeVisible()
     await expect.element(screen.getByRole('button', { name: 'settings.pages.models.editor.tools.position', exact: true })).toBeVisible()
     await expect.element(screen.getByRole('slider', { name: 'settings.pages.models.editor.tools.size', exact: true })).toBeVisible()
@@ -323,7 +324,7 @@ describe('interactive area synchronized state', () => {
     await screen.getByRole('button', { name: 'stage.mobile-tools.close-view', exact: true }).click()
 
     await expect.element(screen.getByTestId('mobile-message-composer')).toBeVisible()
-    await expect.element(screen.getByTestId('conversation-selector-button')).toBeVisible()
+    await expect.element(screen.getByTestId('contacts-drawer-button')).toBeVisible()
     await expect.element(screen.getByRole('button', { name: 'settings.pages.models.editor.tools.size', exact: true })).not.toBeInTheDocument()
     await expect.element(screen.getByTestId('mobile-settings-button')).toHaveFocus()
     expect(viewControl.viewControlsEnabled.value).toBe(false)
@@ -472,7 +473,7 @@ describe('interactive area synchronized state', () => {
     chatSession.$patch((state) => {
       state.sessionMessages['session-b'] = [{ id: 'reply-target', role: 'user', content: 'Reply target' }]
     })
-    const send = vi.spyOn(chat, 'send').mockResolvedValueOnce({ messages: [], sessionId: 'session-b' })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValueOnce({ messageId: 'message-1', sessionId: 'session-b' })
 
     await vi.waitFor(() => {
       expect(screen.container.querySelector('[data-swipeable]')).not.toBeNull()
@@ -499,7 +500,7 @@ describe('interactive area synchronized state', () => {
 
   it('keeps the draft and offers provider settings when no chat provider is configured', async () => {
     const { chat, screen } = await renderArea(InteractiveArea, { providerConfigured: false })
-    const send = vi.spyOn(chat, 'send')
+    const send = vi.spyOn(chat, 'submit')
 
     const input = await submitDraft(screen, 'Hello')
 
@@ -516,7 +517,7 @@ describe('interactive area synchronized state', () => {
     ['web', SharedInteractiveArea],
   ] as const)('keeps the draft and offers provider settings in %s when no chat provider is configured', async (_name, component) => {
     const { chat, router, screen } = await renderArea(component, { providerConfigured: false })
-    const send = vi.spyOn(chat, 'send')
+    const send = vi.spyOn(chat, 'submit')
 
     const input = await submitDraft(screen, 'Hello')
 
@@ -853,12 +854,13 @@ describe('interactive area synchronized state', () => {
 
   it('routes a stage-web send through the synchronized chat action', async () => {
     const { chat, screen } = await renderArea(SharedInteractiveArea)
-    const send = vi.spyOn(chat, 'send').mockResolvedValueOnce({ messages: [], sessionId: 'session-b' })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValueOnce({ messageId: 'message-1', sessionId: 'session-b' })
 
     await submitDraft(screen, 'web follower message')
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith({
       attachments: [],
+      messageId: expect.any(String),
       replyToMessageId: undefined,
       sessionId: 'session-b',
       text: 'web follower message',
@@ -867,12 +869,13 @@ describe('interactive area synchronized state', () => {
 
   it('routes a mobile send through the synchronized chat action', async () => {
     const { chat, screen } = await renderArea(MobileInteractiveArea)
-    const send = vi.spyOn(chat, 'send').mockResolvedValueOnce({ messages: [], sessionId: 'session-b' })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValueOnce({ messageId: 'message-1', sessionId: 'session-b' })
 
     await submitDraft(screen, 'mobile follower message')
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith({
       attachments: [],
+      messageId: expect.any(String),
       replyToMessageId: undefined,
       sessionId: 'session-b',
       text: 'mobile follower message',
@@ -892,7 +895,7 @@ describe('interactive area synchronized state', () => {
   it('keeps a failed mobile draft out of a newly selected session for Issue #2085', async () => {
     const { chat, chatSession, screen } = await renderArea(MobileInteractiveArea)
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -906,7 +909,7 @@ describe('interactive area synchronized state', () => {
   it('does not restore a deleted-session draft in the shared chat widget', async () => {
     const { chat, screen } = await renderArea(SharedInteractiveArea)
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -919,7 +922,7 @@ describe('interactive area synchronized state', () => {
   it('does not restore a failed draft into a newly selected session for Issue #2085', async () => {
     const { chat, chatSession, screen } = await renderArea()
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -933,7 +936,7 @@ describe('interactive area synchronized state', () => {
 
   it('restores a failed draft when its captured session is still active for Issue #2085', async () => {
     const { chat, screen } = await renderArea()
-    vi.spyOn(chat, 'send').mockRejectedValueOnce(new Error('send failed'))
+    vi.spyOn(chat, 'submit').mockRejectedValueOnce(new Error('send failed'))
 
     const input = await submitDraft(screen, 'retry this draft')
     await expect.element(input).toHaveValue('retry this draft')
@@ -942,7 +945,7 @@ describe('interactive area synchronized state', () => {
   it('keeps a newer draft when an earlier send fails', async () => {
     const { chat, screen } = await renderArea()
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -956,7 +959,7 @@ describe('interactive area synchronized state', () => {
   it('discards a queued draft when deletion cancels its send for Issue #2085', async () => {
     const { chat, screen } = await renderArea()
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 

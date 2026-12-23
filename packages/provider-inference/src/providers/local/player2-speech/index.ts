@@ -1,7 +1,7 @@
 import { errorMessageFrom } from '@moeru/std'
-import { createPlayer2 } from '@xsai-ext/providers/special/create'
 import { z } from 'zod'
 
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const player2ConfigSchema = z.object({
@@ -37,7 +37,10 @@ export const providerPlayer2Speech = defineProvider<Player2Config, 'player2-spee
   tasks: ['text-to-speech'],
   icon: 'i-lobe-icons:player2',
   createProviderConfig: () => player2ConfigSchema,
-  createProvider: config => createPlayer2(normalizeBaseUrl(config.baseUrl), 'airi'),
+  createProvider: config => createOpenAICompatibleProvider({
+    baseURL: normalizeBaseUrl(config.baseUrl),
+    headers: { 'player2-game-key': 'airi' },
+  }),
   validationRequiredWhen: config => Boolean(config.baseUrl?.trim()),
   validators: {
     validateConfig: [

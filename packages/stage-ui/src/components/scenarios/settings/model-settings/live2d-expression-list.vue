@@ -21,15 +21,11 @@ defineEmits<{
 const { t } = useI18n()
 
 function activationLabel(name: string, active: boolean) {
-  return t(active
-    ? 'settings.live2d.expressions.actions.deactivate'
-    : 'settings.live2d.expressions.actions.activate', { name })
+  return active ? t('settings.live2d.expressions.actions.deactivate', { name }) : t('settings.live2d.expressions.actions.activate', { name })
 }
 
 function availabilityLabel(name: string, available: boolean) {
-  return t(available
-    ? 'settings.live2d.expressions.actions.hide-from-airi'
-    : 'settings.live2d.expressions.actions.show-to-airi', { name })
+  return available ? t('settings.live2d.expressions.actions.hide-from-airi', { name }) : t('settings.live2d.expressions.actions.show-to-airi', { name })
 }
 </script>
 

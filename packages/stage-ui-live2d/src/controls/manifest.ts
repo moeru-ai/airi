@@ -115,15 +115,21 @@ export function resolveLive2DModelControls(
   )
   const expressionNames = new Set(expressions.map(expression => expression.name))
 
-  for (const filePath of filePaths.filter(path => path.toLowerCase().endsWith('.exp3.json'))) {
-    if (referencedExpressionPaths.has(filePath))
-      continue
+  // ZIP entry order can change when a model is repacked. Give the short name to the first path in lexical order.
+  const discoveredExpressions = filePaths
+    .filter(path => path.toLowerCase().endsWith('.exp3.json') && !referencedExpressionPaths.has(path))
+    .sort()
 
+  for (const filePath of discoveredExpressions) {
     const fileName = toModelResourceReference(settingsPath, filePath)
-    const baseName = expressionNameFromPath(filePath)
-    const name = expressionNames.has(baseName)
-      ? fileName.replace(/\.exp3\.json$/i, '')
-      : baseName
+    let name = expressionNameFromPath(filePath)
+    if (expressionNames.has(name)) {
+      // A configured name can also match the relative path or one of its numbered variants.
+      const pathName = fileName.replace(/\.exp3\.json$/i, '')
+      name = pathName
+      for (let suffix = 2; expressionNames.has(name); suffix++)
+        name = `${pathName} (${suffix})`
+    }
 
     expressions.push({ name, fileName })
     expressionNames.add(name)

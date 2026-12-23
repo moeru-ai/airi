@@ -1,7 +1,9 @@
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-import type { StreamTranscriptionDelta } from '@xsai/stream-transcription'
+import type { StreamTranscriptionSnapshot, TranscriptionProvider } from '../../../types'
 
-import type { StreamTranscriptionSnapshot } from '../../../types'
+export interface StreamTranscriptionDelta {
+  delta: string
+  type: 'transcript.text.delta' | 'transcript.text.done'
+}
 
 export interface WebSpeechAPIExtraOptions {
   language?: string
@@ -12,20 +14,16 @@ export interface WebSpeechAPIExtraOptions {
 }
 
 /** The catalog exposes settings here. Recognition requires the native media entry point below. */
-export function createWebSpeechAPIProvider(): TranscriptionProviderWithExtraOptions<string, WebSpeechAPIExtraOptions> {
+export function createWebSpeechAPIProvider(): TranscriptionProvider<WebSpeechAPIExtraOptions> {
   const available = typeof window !== 'undefined'
     && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)
   if (!available)
     throw new Error('Web Speech API is not available in this browser')
 
   return {
-    transcription: model => ({
-      baseURL: 'about:blank',
-      model: model || 'web-speech-api',
-      fetch: async () => {
-        throw new Error('Web Speech API requires a native MediaStream. Use streamWebSpeechAPITranscription.')
-      },
-    }),
+    transcription: () => async () => {
+      throw new Error('Web Speech API requires a native MediaStream. Use streamWebSpeechAPITranscription.')
+    },
   }
 }
 

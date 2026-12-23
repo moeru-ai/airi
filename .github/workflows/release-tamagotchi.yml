@@ -120,15 +120,17 @@ jobs:
     # release builds nothing, and promote-to-stable moves canary to stable.
     if: ${{ needs.updates.outputs.build-installers == 'true' }}
     continue-on-error: ${{ matrix.skip }} # WORKAROUND: Skipping subsequent steps without failing the whole workflow
+    # A normal build takes less than one hour. A stuck build stops after two hours, not after the 6-hour default.
+    timeout-minutes: 120
     env:
-      VITE_ENABLE_ANALYTICS: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only && 'false' || 'true' }}
       # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      VITE_REVENUECAT_WEB_KEY: ${{ vars.VITE_REVENUECAT_WEB_KEY }}
       ERGOSPHERE_IT_RELEASE_ID: ${{ needs.updates.outputs.bundle-release-id }}
       ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ needs.updates.outputs.installer-release-id }}
       ERGOSPHERE_IT_VERSION: ${{ needs.updates.outputs.version }}
     strategy:
+      # One platform can fail on a network error. The other platforms finish, so a rerun of the failed job completes the release.
+      fail-fast: false
       matrix:
         include:
 
@@ -178,7 +180,7 @@ jobs:
 
       - name: Free Disk Space
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm'
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
 
       - uses: actions/checkout@v6
 
@@ -194,44 +196,17 @@ jobs:
           xcodebuild -version
           actool --version
 
-      # NOTICE:
-      # pnpm 11 does not ship a working standalone executable for Intel macOS.
-      # Install pnpm through npm so it uses the Node.js runtime from setup-node.
-      # https://github.com/pnpm/pnpm/issues/11423
-      # Remove this branch when the project uses pnpm 12 or later.
-      - uses: actions/setup-node@v6
-        if: matrix.os == 'macos-15-intel'
-        with:
-          node-version: '^26.12.1'
-          check-latest: true
-
-      - name: Install pnpm with npm
-        if: matrix.os == 'macos-15-intel'
-        run: npm install --global pnpm@11.24.0
-
-      - name: Get pnpm store path
-        if: matrix.os == 'macos-15-intel'
-        id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache pnpm store
-        if: matrix.os == 'macos-15-intel'
-        uses: actions/cache@v5
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
-
-      - uses: pnpm/setup@v2
-        if: matrix.os != 'macos-15-intel'
+      - uses: pnpm/setup@v3
         with:
           runtime: node@^26.12.1
           cache: true
           install: false
 
+      # Intel macOS skips this step. Homebrew builds no bottles for Intel macOS, so brew compiles these libraries from
+      # source, and the job runs past its time limit. canvas does not need them there: its prebuilt darwin-x64 binary
+      # contains these libraries.
       - name: Install macOS System Dependencies for node-canvas
-        if: runner.os == 'macOS'
+        if: matrix.os == 'macos-26'
         run: |
           brew install pkg-config cairo pango jpeg giflib librsvg
 
@@ -356,8 +331,7 @@ jobs:
 
       - name: Rename Artifacts (Nightly)
         if: ${{ github.event_name == 'schedule' }}
-        run:
-          pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }}
+        run: pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }}
 
       - name: Get Linux Artifact Names (Nightly + Linux Only)
         if: ${{ github.event_name == 'schedule' && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
@@ -746,7 +720,7 @@ jobs:
   # - secret AIRI_UPDATES_R2_ENDPOINT: https://<account id>.r2.cloudflarestorage.com. A secret, as it names the account.
   publish-bundle:
     name: Publish Bundle
-    needs: [updates, build]
+    needs: [ updates, build ]
     # NOTICE: Forks have no secrets, and pull requests never run this workflow: it signs what it builds.
     # `always()` lets a push run it after the skipped build. A failed build of a release stops it.
     if: ${{ always() && github.repository == 'moeru-ai/airi' && needs.updates.outputs.channel != '' && needs.updates.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
@@ -756,10 +730,8 @@ jobs:
     environment: Release
     env:
       # The same build as the installers of this run, so the channel serves the bundle that they ship.
-      VITE_ENABLE_ANALYTICS: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only && 'false' || 'true' }}
       # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      VITE_REVENUECAT_WEB_KEY: ${{ vars.VITE_REVENUECAT_WEB_KEY }}
       ERGOSPHERE_IT_RELEASE_ID: ${{ needs.updates.outputs.bundle-release-id }}
       ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ needs.updates.outputs.installer-release-id }}
       ERGOSPHERE_IT_VERSION: ${{ needs.updates.outputs.version }}
@@ -780,6 +752,8 @@ jobs:
 
       - name: Publish the bundle
         working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
         env:
           CHANNEL: ${{ needs.updates.outputs.channel }}
           ERGOSPHERE_IT_SIGNING_KEY: ${{ secrets.ERGOSPHERE_IT_SIGNING_KEY }}
@@ -812,6 +786,8 @@ jobs:
       - name: Register the installers
         if: ${{ needs.updates.outputs.installer-channels != '' }}
         working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
         env:
           INSTALLER_CHANNELS: ${{ needs.updates.outputs.installer-channels }}
           FILES_URL: ${{ needs.updates.outputs.installer-files-url }}
@@ -856,6 +832,8 @@ jobs:
 
       - name: Promote
         working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
         env:
           FROM: ${{ needs.updates.outputs.promote-from }}
           VERSION: ${{ needs.updates.outputs.version }}

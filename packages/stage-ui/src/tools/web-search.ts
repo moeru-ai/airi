@@ -1,7 +1,7 @@
-import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { InferOutput } from 'valibot'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { toJsonSchema } from 'xsschema'
 import { z } from 'zod/v4'
 
@@ -307,7 +307,7 @@ export function parseWebSearchResults(text: string): { query: string, links: Web
  * @param options.apiKey - The selected service's API key.
  * @param options.timeoutMs - Request timeout in milliseconds. Defaults to 15000.
  */
-export async function createWebSearchTools(options: { provider: WebSearchProvider, apiKey: string, timeoutMs?: number }): Promise<Tool[]> {
+export async function createWebSearchTools(options: { provider: WebSearchProvider, apiKey: string, timeoutMs?: number }): Promise<ExecutableTool[]> {
   const { provider, apiKey, timeoutMs = DEFAULT_TIMEOUT_MS } = options
 
   // NOTICE:
@@ -320,15 +320,17 @@ export async function createWebSearchTools(options: { provider: WebSearchProvide
         ...deepSeekParameters.entries,
         query: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.description(deepSeekQueryDescription)),
       })
-    : webSearchParameters)
+    : webSearchParameters) as JSONSchema7
 
   return [
-    rawTool({
+    tool({
       // The chat widget recognizes this name across both search services.
       name: WEB_SEARCH_TOOL_NAME,
       description: 'Search the web for current or unfamiliar information and return a list of results with source URLs. Prefer what you already know; use this when the user asks or when the answer needs up-to-date facts.',
-      parameters,
-      execute: async (rawInput, { abortSignal }: ToolExecuteOptions) => {
+      inputSchema: parameters,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
+        const abortSignal = executeOptions?.signal
         // Compose the caller's abort (turn cancelled) with our own timeout so
         // either can cancel the outbound fetch.
         const timeout = AbortSignal.timeout(timeoutMs)
@@ -344,7 +346,7 @@ export async function createWebSearchTools(options: { provider: WebSearchProvide
         }
 
         const input = rawInput as WebSearchInput
-        // rawTool does not validate Tavily input, so enforce the result-count bounds here.
+        // The JSON Schema does not validate Tavily input at runtime, so enforce the result-count bounds here.
         const maxResults = Math.min(Math.max(MIN_MAX_RESULTS, Math.trunc(input.max_results ?? DEFAULT_MAX_RESULTS)), MAX_MAX_RESULTS)
         const results = await searchTavily(apiKey, input, maxResults, signal)
         return formatResults(input.query, results)

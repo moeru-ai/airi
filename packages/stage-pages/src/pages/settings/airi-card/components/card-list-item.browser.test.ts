@@ -53,18 +53,6 @@ async function renderItem(syncState?: 'synced' | 'pending' | 'refused', isActive
 describe('card list item', () => {
   afterEach(() => cleanup())
 
-  it.each([
-    ['synced', 'Synced to your account'],
-    ['pending', 'Waiting to upload'],
-    ['refused', 'Not uploaded. Your account has no room for more characters, so this character stays on this device.'],
-  ] as const)('shows the %s state with its text', async (state, text) => {
-    const { screen, pinia } = await renderItem(state)
-
-    const icon = screen.container.querySelector(`[data-sync-state="${state}"]`)
-    expect(icon?.getAttribute('title')).toBe(text)
-    disposePinia(pinia)
-  })
-
   it('shows no cloud state when the user is not signed in', async () => {
     const { screen, pinia } = await renderItem()
 

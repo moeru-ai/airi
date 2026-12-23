@@ -10,23 +10,28 @@
 
 <script setup lang="ts">
 import type { ChatToolReference } from '../../../../types/chat'
+import type { MobileVoiceHoldZone } from '../composables/mobile-voice-hold-gesture'
 import type { VoiceComposerSend } from '../composables/use-voice-composer'
 
-import { BasicButton, DropdownMenu, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
-import { onLongPress, useEventListener, useLocalStorage } from '@vueuse/core'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { BasicButton, DropdownMenu, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem, TransitionVertical } from '@proj-airi/ui'
+import { onLongPress, useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuRadioGroup } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
+import MobileVoiceHoldOverlay from './mobile-voice-hold-overlay.vue'
 import VoiceMessagePlayer from './voice-message-player.vue'
 import VoiceWaveform from './voice-waveform.vue'
 
 import { useHearingStore } from '../../../../stores/modules/hearing'
+import { resolveMobileVoiceHoldZone } from '../composables/mobile-voice-hold-gesture'
 import { useVoiceComposer } from '../composables/use-voice-composer'
 
 export type ComposerVoiceMode = 'transcription' | 'walkie' | 'audio'
+export type ComposerVoiceVariant = 'default' | 'mobile-hold'
 
 // The control also teleports its bars into the host surface, so host classes go to the microphone wrapper.
 defineOptions({ inheritAttrs: false })
@@ -57,7 +62,18 @@ const props = withDefaults(defineProps<{
    * @default false
    */
   hidden?: boolean
-}>(), { size: 'sm', hidden: false })
+  /**
+   * `default` keeps the three-mode menu used on desktop.
+   * `mobile-hold` toggles directly into a WeChat-style hold-to-talk bar with a full-screen overlay for send, cancel, and transcribe.
+   * @default 'default'
+   */
+  variant?: ComposerVoiceVariant
+  /**
+   * Releases shorter than this duration in `mobile-hold` mode discard accidental taps.
+   * @default 300
+   */
+  minHoldMs?: number
+}>(), { size: 'sm', hidden: false, variant: 'default', minHoldMs: 300 })
 
 const emit = defineEmits<{
   /** The host started to send a voice message. */
@@ -89,7 +105,13 @@ const WALKIE_CANCEL_DISTANCE_PX = 56
 const MODES = ['transcription', 'walkie', 'audio'] as const satisfies readonly ComposerVoiceMode[]
 
 const { t } = useI18n()
-const storedMode = useLocalStorage<ComposerVoiceMode>('ui/chat/composer-voice-mode', 'transcription')
+
+const modeLabels = {
+  audio: () => t('stage.chat.voice-composer.audio'),
+  transcription: () => t('stage.chat.voice-composer.transcription'),
+  walkie: () => t('stage.chat.voice-composer.walkie'),
+}
+const storedMode = useProfileSetting<ComposerVoiceMode>(defineProfileSetting('chat', 'composer-voice-mode', { syncGroup: 'preferences' }), 'transcription')
 /** A stored value from another release can be unknown. It falls back to dictation, which is the default. */
 const mode = computed<ComposerVoiceMode>({
   get: () => (MODES as readonly string[]).includes(storedMode.value) ? storedMode.value : 'transcription',
@@ -112,10 +134,16 @@ const recording = computed(() => phase.value !== 'idle')
 
 /** The input surface shows the hold-to-talk bar instead of the text. */
 const walkie = shallowRef(false)
-/** The pointer that holds the walkie-talkie bar, and where the hold started. */
-const hold = shallowRef<{ pointerId: number, startY: number }>()
+/** The pointer that holds the walkie-talkie bar, where the hold started, and when it started. */
+const hold = shallowRef<{ pointerId: number, startY: number, startedAt: number }>()
 /** The hold moved far enough up that a release cancels it. */
 const cancelling = shallowRef(false)
+/** Active release target in `mobile-hold` overlay mode. */
+const holdZone = shallowRef<MobileVoiceHoldZone>('send')
+/** Keeps the overlay visible briefly after release on "To text" while parallel ASR settles. */
+const transcribingHold = shallowRef(false)
+const holdOverlay = useTemplateRef<InstanceType<typeof MobileVoiceHoldOverlay>>('holdOverlay')
+const isMobileHold = computed(() => props.variant === 'mobile-hold')
 
 /** A tap started this recording, so the recording bar with its stop button covers the surface. */
 const tapRecording = computed(() => recording.value && !walkie.value)
@@ -129,8 +157,15 @@ onBeforeUnmount(() => {
 
 const menuOpen = shallowRef(false)
 watch(recording, (value) => {
-  if (value)
+  if (value) {
     menuOpen.value = false
+    return
+  }
+  if (hold.value) {
+    hold.value = undefined
+    cancelling.value = false
+    holdZone.value = 'send'
+  }
 })
 
 const modeIcons = {
@@ -165,6 +200,10 @@ async function finishDictation() {
 
 /** Triggering workflow: microphone tap -> act on the mode, or stop the recording that a tap started. */
 async function tap() {
+  if (isMobileHold.value) {
+    walkie.value = true
+    return
+  }
   if (tapRecording.value) {
     if (voice.mode.value === 'audio')
       await voice.finish({ send: autoSendEnabled.value })
@@ -185,6 +224,8 @@ async function tap() {
 async function cancel() {
   hold.value = undefined
   cancelling.value = false
+  holdZone.value = 'send'
+  transcribingHold.value = false
   await voice.cancel()
 }
 
@@ -198,7 +239,7 @@ const microphone = useTemplateRef<InstanceType<typeof BasicButton>>('microphone'
 // A long press that ends away from the button produces no click, so each new press resets the flag.
 let suppressClick = false
 onLongPress(microphone, () => {
-  if (recording.value)
+  if (recording.value || isMobileHold.value)
     return
   suppressClick = true
   menuOpen.value = true
@@ -216,32 +257,108 @@ function click() {
   void tap()
 }
 
-/** Triggering workflow: walkie-talkie bar pointerdown -> capture the pointer -> dictate until the release. */
+/** Triggering workflow: walkie-talkie bar pointerdown -> capture the pointer -> record until the release. */
 function holdStart(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0 || recording.value)
     return
   const target = event.currentTarget
-  if (target instanceof HTMLElement)
-    target.setPointerCapture(event.pointerId)
-  hold.value = { pointerId: event.pointerId, startY: event.clientY }
+  if (target instanceof HTMLElement) {
+    try {
+      target.setPointerCapture(event.pointerId)
+    }
+    catch {}
+  }
+  hold.value = { pointerId: event.pointerId, startY: event.clientY, startedAt: Date.now() }
   cancelling.value = false
-  void voice.start('transcription')
+  holdZone.value = 'send'
+  void voice.start(isMobileHold.value ? 'audio' : 'transcription')
 }
 
 function holdMove(event: PointerEvent) {
   if (event.pointerId !== hold.value?.pointerId)
     return
+  if (isMobileHold.value) {
+    const rects = holdOverlay.value?.getActionRects()
+    const nextZone = resolveMobileVoiceHoldZone({
+      clientX: event.clientX,
+      clientY: event.clientY,
+      startY: hold.value.startY,
+      viewportWidth: window.innerWidth,
+      cancelRect: rects?.cancel,
+      transcribeRect: rects?.transcribe,
+      currentZone: holdZone.value,
+    })
+    if (nextZone !== holdZone.value) {
+      holdZone.value = nextZone
+      try {
+        navigator.vibrate?.(10)
+      }
+      catch {}
+    }
+    cancelling.value = nextZone === 'cancel'
+    return
+  }
   cancelling.value = hold.value.startY - event.clientY > WALKIE_CANCEL_DISTANCE_PX
 }
 
 /**
- * Triggering workflow: the hold ends -> finish or cancel.
- * Without Auto send the text goes into the composer, and the surface returns to the keyboard so the text can be edited.
+ * Triggering workflow: the hold ends -> send, transcribe to text, or cancel.
+ * In `mobile-hold` mode, releasing in the bottom arc sends the voice message with automatic parallel ASR.
+ * Sliding to Cancel discards it, and sliding to To text converts the same recording into composer text.
  */
 async function releaseHold() {
+  const currentHold = hold.value
   const cancelled = cancelling.value
+  const zone = holdZone.value
   hold.value = undefined
   cancelling.value = false
+
+  if (isMobileHold.value) {
+    if (zone === 'cancel') {
+      holdZone.value = 'send'
+      await voice.cancel()
+      return
+    }
+
+    const tooShort = currentHold && currentHold.pointerId !== KEYBOARD_HOLD && (Date.now() - currentHold.startedAt < props.minHoldMs)
+    if (tooShort || phase.value === 'starting') {
+      holdZone.value = 'send'
+      const shouldNotify = Boolean(tooShort && phase.value !== 'idle')
+      await voice.cancel()
+      if (shouldNotify)
+        toast(t('stage.chat.voice-composer.hold-too-short'))
+      return
+    }
+
+    if (zone === 'transcribe') {
+      if (!voice.transcriptionConfigured.value) {
+        holdZone.value = 'send'
+        await voice.cancel()
+        needsTranscriber('transcription')
+        return
+      }
+      transcribingHold.value = true
+      try {
+        const outcome = await voice.finishAsText()
+        if (outcome === 'inserted')
+          walkie.value = false
+        else if (outcome === 'empty')
+          toast.error(t('stage.chat.voice-composer.failed'), { description: t('stage.chat.voice-message.no-speech') })
+      }
+      finally {
+        if (transcribingHold.value) {
+          transcribingHold.value = false
+          holdZone.value = 'send'
+        }
+      }
+      return
+    }
+
+    holdZone.value = 'send'
+    await voice.finish({ send: true })
+    return
+  }
+
   if (cancelled) {
     await voice.cancel()
     return
@@ -261,11 +378,33 @@ const KEYBOARD_HOLD = -1
 
 // Keyboard users hold Space or Enter on the focused walkie-talkie bar.
 function holdKeyDown(event: KeyboardEvent) {
+  if (isMobileHold.value && hold.value?.pointerId === KEYBOARD_HOLD) {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      holdZone.value = 'cancel'
+      cancelling.value = true
+      return
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      holdZone.value = 'transcribe'
+      cancelling.value = false
+      return
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      holdZone.value = 'send'
+      cancelling.value = false
+      return
+    }
+  }
   if ((event.key !== ' ' && event.key !== 'Enter') || event.repeat || recording.value)
     return
   event.preventDefault()
-  hold.value = { pointerId: KEYBOARD_HOLD, startY: 0 }
-  void voice.start('transcription')
+  hold.value = { pointerId: KEYBOARD_HOLD, startY: 0, startedAt: Date.now() }
+  holdZone.value = 'send'
+  cancelling.value = false
+  void voice.start(isMobileHold.value ? 'audio' : 'transcription')
 }
 function holdKeyUp(event: KeyboardEvent) {
   if ((event.key !== ' ' && event.key !== 'Enter') || hold.value?.pointerId !== KEYBOARD_HOLD)
@@ -286,8 +425,12 @@ watch(() => props.hidden, (hidden) => {
     walkie.value = false
 })
 
+const root = useTemplateRef<HTMLElement>('root')
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key !== 'Escape' || event.isComposing || !active.value)
+    return
+  // A composer in inert content, for example the hidden level of a chat panel, is not on screen.
+  if (root.value?.closest('[inert]'))
     return
   if (walkie.value && !recording.value)
     walkie.value = false
@@ -303,12 +446,13 @@ watch(() => !!pendingMessage.value, value => emit('pendingChange', value), { imm
  * Sends the waiting voice message with the composer text in one user message.
  * `none` means that no voice message waits, so the host sends its composer as usual.
  * The host clears its text only on `sent`. On `failed` the text and the recording stay for a retry.
+ * `recipeId` is the recipe that the owner picked in the `/` menu for the code word of the text.
  */
-async function sendPending(text: string): Promise<'none' | VoiceComposerSend> {
+async function sendPending(text: string, recipeId?: string): Promise<'none' | VoiceComposerSend> {
   const message = pendingMessage.value
   if (!message)
     return 'none'
-  return voice.send(message.id, text)
+  return voice.send(message.id, text, recipeId)
 }
 
 defineExpose({ sendPending })
@@ -316,24 +460,35 @@ defineExpose({ sendPending })
 /** The microphone acts on the mode while idle, stops a tap recording, and returns to the keyboard from walkie-talkie. */
 const buttonLabel = computed(() => {
   if (tapRecording.value)
-    return t(autoSendEnabled.value ? 'stage.chat.voice-composer.stop-send' : 'stage.chat.voice-composer.stop')
+    return autoSendEnabled.value ? t('stage.chat.voice-composer.stop-send') : t('stage.chat.voice-composer.stop')
   if (walkie.value)
     return t('stage.chat.voice-composer.keyboard')
-  return t(`stage.chat.voice-composer.${mode.value}`)
+  if (isMobileHold.value)
+    return t('stage.chat.voice-composer.hold-to-talk')
+  return modeLabels[mode.value]()
 })
 const buttonIcon = computed(() => {
   if (tapRecording.value)
     return phase.value === 'recording' ? 'i-mingcute:stop-fill' : 'i-svg-spinners:ring-resize'
   if (walkie.value)
     return 'i-mingcute:keyboard-line'
+  if (isMobileHold.value)
+    return 'i-mingcute:mic-line'
   return modeIcons[mode.value]
 })
 const walkieLabel = computed(() => {
   if (!hold.value)
     return t('stage.chat.voice-composer.hold-to-talk')
+  if (isMobileHold.value) {
+    if (holdZone.value === 'cancel')
+      return t('stage.chat.voice-composer.release-to-cancel')
+    if (holdZone.value === 'transcribe')
+      return t('stage.chat.voice-composer.release-to-transcribe')
+    return t('stage.chat.voice-composer.release-to-send')
+  }
   if (cancelling.value)
     return t('stage.chat.voice-composer.release-to-cancel')
-  return t(autoSendEnabled.value ? 'stage.chat.voice-composer.release-to-send' : 'stage.chat.voice-composer.release-to-insert')
+  return autoSendEnabled.value ? t('stage.chat.voice-composer.release-to-send') : t('stage.chat.voice-composer.release-to-insert')
 })
 
 const sizeClass = computed(() => props.size === 'md' ? 'size-9' : 'size-8')
@@ -362,19 +517,19 @@ const quietButtonClasses = computed(() => [
 
 <template>
   <!-- The slot keeps the size of the microphone, so the smaller stop button stays centered in the same place. -->
-  <div v-show="!props.hidden" v-bind="$attrs" :class="['relative shrink-0 flex items-center justify-center', sizeClass]">
+  <div v-show="!props.hidden" ref="root" v-bind="$attrs" :class="['relative shrink-0 flex items-center justify-center', sizeClass]">
     <BasicButton
       ref="microphone"
       size="unset"
       type="button"
       data-testid="composer-voice-button"
-      :data-mode="mode"
+      :data-mode="isMobileHold ? 'mobile-hold' : mode"
       :data-state="tapRecording ? 'recording' : walkie ? 'walkie' : 'idle'"
-      :disabled="!voice.available.value || (tapRecording && phase !== 'recording') || !!hold"
+      :disabled="!voice.available.value || (tapRecording && phase !== 'recording') || !!hold || transcribingHold"
       :aria-label="buttonLabel"
-      :title="active ? buttonLabel : `${buttonLabel} · ${t('stage.chat.voice-composer.mode-hint')}`"
-      aria-haspopup="menu"
-      :aria-expanded="menuOpen"
+      :title="active || isMobileHold ? buttonLabel : `${buttonLabel} · ${t('stage.chat.voice-composer.mode-hint')}`"
+      :aria-haspopup="isMobileHold ? undefined : 'menu'"
+      :aria-expanded="isMobileHold ? undefined : menuOpen"
       :class="[
         tapRecording ? stopButtonClasses : quietButtonClasses,
         'touch-none select-none [-webkit-touch-callout:none]',
@@ -382,12 +537,12 @@ const quietButtonClasses = computed(() => [
       ]"
       @pointerdown="suppressClick = false"
       @click="click"
-      @contextmenu.prevent="menuOpen = true"
-      @keydown.up.prevent="menuOpen = true"
+      @contextmenu.prevent="!isMobileHold && (menuOpen = true)"
+      @keydown.up.prevent="!isMobileHold && (menuOpen = true)"
     >
       <span :class="[buttonIcon, tapRecording ? 'size-3' : 'size-5']" aria-hidden="true" />
     </BasicButton>
-    <DropdownMenu v-model:open="menuOpen" :modal="false" side="top" align="end" variant="blurry" :content-class="['min-w-[240px]']">
+    <DropdownMenu v-if="!isMobileHold" v-model:open="menuOpen" :modal="false" side="top" align="end" variant="blurry" :content-class="['min-w-[240px]']">
       <template #trigger>
         <!-- The menu anchors to the microphone. The button keeps its tap for recording, so this anchor takes no pointer input. -->
         <span aria-hidden="true" tabindex="-1" :class="['pointer-events-none absolute inset-0']" />
@@ -396,7 +551,7 @@ const quietButtonClasses = computed(() => [
       <DropdownMenuRadioGroup v-model="mode">
         <MenuRadioItem v-for="item in MODES" :key="item" :value="item" :data-testid="`composer-voice-mode-${item}`">
           <span :class="[modeIcons[item], 'size-4 shrink-0']" />
-          <span :class="['flex-1']">{{ t(`stage.chat.voice-composer.${item}`) }}</span>
+          <span :class="['flex-1']">{{ modeLabels[item]() }}</span>
         </MenuRadioItem>
       </DropdownMenuRadioGroup>
       <MenuSeparator />
@@ -417,7 +572,7 @@ const quietButtonClasses = computed(() => [
       v-if="tapRecording"
       data-testid="composer-voice-recording"
       role="status"
-      :aria-label="t(phase === 'processing' ? 'stage.chat.voice-composer.processing' : voice.mode.value === 'audio' ? 'stage.chat.voice-composer.recording' : 'stage.chat.voice-composer.listening')"
+      :aria-label="phase === 'processing' ? t('stage.chat.voice-composer.processing') : voice.mode.value === 'audio' ? t('stage.chat.voice-composer.recording') : t('stage.chat.voice-composer.listening')"
       :data-phase="phase"
       :class="['absolute inset-0 z-10 flex items-center gap-2 pl-1 pr-1.5', 'text-neutral-500 dark:text-neutral-400', 'animate-fadeIn motion-reduce:animate-none']"
     >
@@ -464,33 +619,48 @@ const quietButtonClasses = computed(() => [
       @keydown="holdKeyDown"
       @keyup="holdKeyUp"
     >
-      <VoiceWaveform v-if="hold && phase === 'recording'" :level="level" :active="true" :class="['max-w-24 text-current']" />
-      <span v-else-if="hold" :class="['i-svg-spinners:ring-resize size-4 shrink-0']" aria-hidden="true" />
+      <VoiceWaveform v-if="hold && phase === 'recording' && !isMobileHold" :level="level" :active="true" :class="['max-w-24 text-current']" />
+      <span v-else-if="hold && !isMobileHold" :class="['i-svg-spinners:ring-resize size-4 shrink-0']" aria-hidden="true" />
       <span :class="['truncate']">{{ walkieLabel }}</span>
     </button>
   </Teleport>
+  <MobileVoiceHoldOverlay
+    v-if="isMobileHold"
+    ref="holdOverlay"
+    :open="!!hold || transcribingHold"
+    :zone="holdZone"
+    :phase="phase"
+    :level="level"
+    :elapsed="elapsed"
+    :transcript="voice.transcript.value"
+    :transcription-configured="voice.transcriptionConfigured.value"
+    @cancel="cancel"
+  />
   <!-- A recorded voice message that waits for the host's send button: Auto send was off, or the send failed. -->
   <Teleport v-if="attachmentElement" :to="attachmentElement">
-    <VoiceMessagePlayer
-      v-if="pendingMessage"
-      data-testid="composer-voice-pending"
-      :audio="pendingMessage.audio"
-      :class="[pendingMessage.error && 'ring-1 ring-red-500/60', 'animate-fadeIn motion-reduce:animate-none']"
-    >
-      <template #actions>
-        <span v-if="pendingMessage.error" role="alert" :title="pendingMessage.error" :class="['i-mingcute:warning-line size-4 shrink-0 text-red-500']" />
-        <BasicButton
-          size="unset"
-          type="button"
-          data-testid="composer-voice-pending-discard"
-          :aria-label="t('stage.chat.voice-composer.discard')"
-          :title="t('stage.chat.voice-composer.discard')"
-          :class="quietButtonClasses"
-          @click="voice.discard(pendingMessage.id)"
+    <TransitionVertical>
+      <div v-if="pendingMessage" :class="['pt-2']">
+        <VoiceMessagePlayer
+          data-testid="composer-voice-pending"
+          :audio="pendingMessage.audio"
+          :class="[pendingMessage.error && 'ring-1 ring-red-500/60']"
         >
-          <span :class="['i-mingcute:close-line size-4.5']" aria-hidden="true" />
-        </BasicButton>
-      </template>
-    </VoiceMessagePlayer>
+          <template #actions>
+            <span v-if="pendingMessage.error" role="alert" :title="pendingMessage.error" :class="['i-mingcute:warning-line size-4 shrink-0 text-red-500']" />
+            <BasicButton
+              size="unset"
+              type="button"
+              data-testid="composer-voice-pending-discard"
+              :aria-label="t('stage.chat.voice-composer.discard')"
+              :title="t('stage.chat.voice-composer.discard')"
+              :class="quietButtonClasses"
+              @click="voice.discard(pendingMessage.id)"
+            >
+              <span :class="['i-mingcute:close-line size-4.5']" aria-hidden="true" />
+            </BasicButton>
+          </template>
+        </VoiceMessagePlayer>
+      </div>
+    </TransitionVertical>
   </Teleport>
 </template>

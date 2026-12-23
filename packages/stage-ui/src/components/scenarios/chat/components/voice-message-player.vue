@@ -163,7 +163,7 @@ function seekByKey(event: KeyboardEvent) {
     <BasicButton
       size="unset"
       type="button"
-      :aria-label="t(playing ? 'stage.chat.voice-composer.pause' : 'stage.chat.voice-composer.play')"
+      :aria-label="playing ? t('stage.chat.voice-composer.pause') : t('stage.chat.voice-composer.play')"
       :class="[
         'size-6 shrink-0 flex items-center justify-center rounded-full outline-none',
         'bg-neutral-900/8 hover:bg-neutral-900/14 dark:bg-white/12 dark:hover:bg-white/20',

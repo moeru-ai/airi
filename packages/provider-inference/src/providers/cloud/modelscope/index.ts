@@ -1,8 +1,10 @@
-import { createOpenAI } from '@xsai-ext/providers/create'
+import modelscopeData from '@xsai-ext/providers-data/modelscope'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const modelscopeConfigSchema = z.object({
@@ -40,7 +42,10 @@ export const providerModelScope = defineProvider<ModelscopeConfig, 'modelscope'>
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey, config.baseUrl)
+    return createCatalogProvider(modelscopeData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api-inference.modelscope.cn/v1/',
+    })
   },
 
   validationRequiredWhen(config) {

@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { configureAnalyticsAdapter } from '@proj-airi/stage-ui/libs/product-signals'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
@@ -29,6 +30,7 @@ beforeAll(() => {
     getIdentityHeaders: () => null,
     identify: () => {},
     registerBuildInfo: () => {},
+    registerFeatureFlags: () => {},
     resetIdentity: () => {},
     setCaptureEnabled: () => true,
   }))
@@ -47,7 +49,8 @@ let authRequests: Array<{ path: string, authorization: string | null }>
 beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
-  vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+  // A dev build sends no product events. Act as a release build.
+  vi.stubEnv('DEV', false)
   capture.mockClear()
   requests = []
   authRequests = []
@@ -60,7 +63,7 @@ beforeEach(() => {
     const url = new URL(input instanceof Request ? input.url : input)
     if (url.pathname.startsWith('/api/auth/'))
       authRequests.push({ path: url.pathname, authorization: new Headers(init?.headers).get('authorization') })
-    if (url.pathname.endsWith('/delete-account')) {
+    if (url.pathname.endsWith('/api/v1/account/delete')) {
       requests.push(init ?? {})
       return deletion()
     }
@@ -72,6 +75,8 @@ beforeEach(() => {
       return tokenRefresh()
     if (url.pathname.endsWith('/get-session'))
       return Response.json({ user: { id: 'owner', name: 'Owner', email: 'person@example.com', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }, session: { id: 'session-owner', userId: 'owner', token: 'renewed-token', createdAt: new Date(), updatedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) } })
+    if (url.pathname.endsWith('/flux/usage/daily'))
+      return Response.json({ days: [] })
     return Response.json({ flux: 150, capacitorPercent: null, capacitorRechargesAt: null, fallbackToFlux: false })
   })
 })
@@ -79,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   disposePinia(pinia)
+  // The sign-in tokens stay in `localStorage`.
   localStorage.clear()
   network.fetch.mockImplementation((...args) => network.original(...args))
   vi.restoreAllMocks()
@@ -121,17 +127,17 @@ describe('sync section', () => {
   it('shows each sync on by default and saves a change on this device', async () => {
     const { screen } = await renderSignedIn()
     const switches = screen.getByRole('switch')
-    const providers = screen.getByRole('switch', { name: 'Providers' })
+    const settings = screen.getByRole('switch', { name: /^Settings/ })
 
-    await expect.element(providers).toHaveAttribute('aria-checked', 'true')
-    expect(switches.elements()).toHaveLength(4)
+    await expect.element(settings).toHaveAttribute('aria-checked', 'true')
+    expect(switches.elements()).toHaveLength(2)
     for (const item of switches.elements())
       expect(item.getAttribute('aria-checked')).toBe('true')
 
-    await providers.click()
+    await settings.click()
 
-    await expect.element(providers).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => JSON.parse(localStorage.getItem('settings/sync') ?? '{}')).toEqual({ providers: false })
+    await expect.element(settings).toHaveAttribute('aria-checked', 'false')
+    await expect.poll(() => getProfileSettingValue('sync.preferences')).toEqual({ settings: false })
   })
 })
 
@@ -153,7 +159,7 @@ describe('unified account deletion', () => {
   })
 
   it('starts login for a stale session without automatically retrying deletion', async () => {
-    deletion.mockResolvedValue(Response.json({ code: 'SESSION_NOT_FRESH' }, { status: 403 }))
+    deletion.mockResolvedValue(Response.json({ error: 'SESSION_NOT_FRESH' }, { status: 403 }))
     const { screen, store, onLogin } = await openDeletion()
     await screen.getByRole('dialog').getByRole('textbox').fill('person@example.com')
     await screen.getByRole('button', { name: 'Delete permanently' }).click()
@@ -166,7 +172,7 @@ describe('unified account deletion', () => {
   })
 
   it('keeps the account and confirmation when a subscription blocks deletion', async () => {
-    deletion.mockResolvedValue(Response.json({ code: 'SUBSCRIPTION_ACTIVE' }, { status: 409 }))
+    deletion.mockResolvedValue(Response.json({ error: 'SUBSCRIPTION_ACTIVE' }, { status: 409 }))
     const { screen, store } = await openDeletion()
     await screen.getByRole('dialog').getByRole('textbox').fill('person@example.com')
     await screen.getByRole('button', { name: 'Delete permanently' }).click()
@@ -301,10 +307,10 @@ describe('account requests after an expired access token', () => {
     expect(store.isAuthenticated).toBe(false)
   })
 
-  // `/delete-account` uses Better Auth's `sensitiveSessionMiddleware`. It answers 401 for a valid
-  // token without an active session. A refresh cannot fix that, and its second 401 signs the user out.
+  // `/api/v1/account/delete` forwards credentials to Auth for authoritative session verification.
+  // A 401 means the token has no active session. A refresh cannot fix that, and its second 401 signs the user out.
   it('keeps the session without a refresh when deletion answers 401', async () => {
-    deletion.mockResolvedValue(Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }))
+    deletion.mockResolvedValue(Response.json({ error: 'UNAUTHORIZED' }, { status: 401 }))
     const { screen, store } = await openDeletion()
     await screen.getByRole('dialog').getByRole('textbox').fill('person@example.com')
     await screen.getByRole('button', { name: 'Delete permanently' }).click()
