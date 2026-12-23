@@ -17,10 +17,7 @@ import { artistryGenerateHeadless, artistrySyncConfig, artistrySyncConfigPayload
 import { injeca } from 'injeca'
 import { getDotPath, safeParse } from 'valibot'
 
-import { ComfyUIProvider } from './providers/comfyui'
-import { NanoBananaProvider } from './providers/nanobanana'
-import { OpenAIImageProvider } from './providers/openai-image'
-import { ReplicateProvider } from './providers/replicate'
+import { resolveArtistryProvider } from './providers/registry'
 
 const log = useLogg('artistry-bridge').useGlobalConfig()
 const DEFAULT_REMIX_ID = '48250602'
@@ -102,17 +99,6 @@ function supportsJobCallback(provider: ArtistryProvider): provider is ArtistryPr
   return typeof provider.setJobCallback === 'function'
 }
 
-// Maintaining a registry of providers
-export const artistryProviders = new Map<string, ArtistryProvider>()
-artistryProviders.set('comfyui', new ComfyUIProvider())
-artistryProviders.set('replicate', new ReplicateProvider())
-artistryProviders.set('nanobanana', new NanoBananaProvider())
-
-function providerForRun(id: string): ArtistryProvider | undefined {
-  // Concurrent sessions can use different API keys and endpoints between initialization and generation.
-  return id === 'openai-image' ? new OpenAIImageProvider() : artistryProviders.get(id)
-}
-
 // Deduplication map for headless requests
 const pendingHeadlessRequests = new Map<string, Promise<{ imageUrl?: string, base64?: string, error?: string }>>()
 
@@ -128,9 +114,8 @@ export async function generateHeadless(params: {
   const activeGlobals: Record<string, unknown> = params.globals ?? artistryConfig.get()?.artistryGlobals ?? {}
 
   // Create a fingerprint for deduplication
-  const sourceImage = activeGlobals?.image
-  const imageHash = typeof sourceImage === 'string'
-    ? createHash('sha256').update(sourceImage).digest('hex')
+  const imageHash = typeof activeGlobals.image === 'string'
+    ? createHash('sha256').update(activeGlobals.image).digest('hex')
     : 'NONE'
 
   // We hash the globals (excluding the heavy image already covered by imageHash)
@@ -158,16 +143,10 @@ export async function generateHeadless(params: {
       throw new Error('Artistry provider is disabled.')
     }
 
-    const provider = providerForRun(requestedProvider)
+    const provider = await resolveArtistryProvider(requestedProvider, activeGlobals)
     if (!provider) {
       log.error(`[Headless] Provider '${requestedProvider}' not found in registry.`)
       throw new Error(`Provider '${requestedProvider}' not found.`)
-    }
-
-    // Initialize the provider
-    if (provider.initialize && activeGlobals) {
-      log.log(`[Headless] Initializing provider ${requestedProvider} with globals...`)
-      await provider.initialize(activeGlobals)
     }
 
     log.log(`[Headless] Globals keys: ${Object.keys(activeGlobals || {}).join(', ')}`)
@@ -268,16 +247,6 @@ export async function generateHeadless(params: {
   }
 }
 
-/**
- * Starts the newest requested widget generation and reports its terminal state.
- *
- * Triggering workflow:
- * {@link setupArtistryBridge} -> `widgetsManager.pushWidget/updateWidget` -> {@link handleArtistryTrigger}
- *
- * Downstream:
- * - `artistryProviders` initializes and generates the image.
- * - `widgetsManager.updateWidget` publishes progress or an error.
- */
 async function handleArtistryTrigger(params: {
   id: string
   componentName?: string
@@ -336,22 +305,10 @@ async function handleArtistryTrigger(params: {
     const runId = createRunId(params.id)
     activeRunMap.set(params.id, runId)
 
-    const provider = providerForRun(providerId)
-    if (!provider) {
-      log.error(`🔴 Provider '${providerId}' not found.`)
-      params.widgetsManager.updateWidget({
-        id: params.id,
-        componentProps: { status: 'error', actionLabel: `Provider '${providerId}' not available` },
-      })
-      return
-    }
-
     try {
-      const activeGlobals = config.globals || artistryConfig.get()?.artistryGlobals
-      if (provider.initialize && activeGlobals) {
-        log.log(`[Artistry Bridge] Initializing provider ${providerId} with ${config.globals ? 'provided' : 'fallback'} globals...`)
-        await provider.initialize(activeGlobals)
-      }
+      const provider = await resolveArtistryProvider(providerId, config.globals ?? artistryConfig.get()?.artistryGlobals ?? {})
+      if (!provider)
+        throw new Error(`Provider '${providerId}' not available`)
 
       const extra: Record<string, unknown> = {
         ...options,

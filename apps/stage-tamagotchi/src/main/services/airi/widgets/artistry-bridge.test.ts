@@ -89,6 +89,30 @@ describe('artistry widget bridge', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it('allows the same prompt after replacing an unknown provider', async () => {
+    const { id, widgetsManager, updateWidget } = await setupWidget()
+    const componentProps = { status: 'generating', prompt: 'A small cat.' }
+    await widgetsManager.pushWidget({
+      id,
+      componentName: 'artistry',
+      componentProps: { ...componentProps, _artistryConfig: { provider: 'unknown' } },
+    })
+    expect(updateWidget).toHaveBeenCalledWith({
+      id,
+      componentProps: { status: 'error', actionLabel: 'Provider \'unknown\' not available' },
+    })
+    expect(fetch).not.toHaveBeenCalled()
+
+    await widgetsManager.updateWidget({
+      id,
+      componentProps: { ...componentProps, _artistryConfig: { provider: 'openai-image', globals } },
+    })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(updateWidget).toHaveBeenLastCalledWith(expect.objectContaining({
+      componentProps: expect.objectContaining({ status: 'done' }),
+    }))
+  })
+
   // ROOT CAUSE:
   // Initialization outside the error handler left widgets generating and blocked identical retries. The handler now covers initialization.
   it.each([

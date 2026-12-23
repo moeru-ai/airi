@@ -16,11 +16,7 @@ const imageSize = pipe(
   check(({ width, height }) => width * height >= 655_360 && width * height <= 8_294_400),
 )
 
-/**
- * Checks the custom raster size limits for GPT Image generation and editing.
- * @see https://developers.openai.com/api/reference/resources/images/methods/generate
- * @example isValidOpenAIImageSize(1536, 1024) // true
- */
+/** @see https://developers.openai.com/api/reference/resources/images/methods/generate */
 export function isValidOpenAIImageSize(width: number | undefined, height: number | undefined) {
   return is(imageSize, { width, height })
 }
