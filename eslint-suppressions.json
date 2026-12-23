@@ -44,11 +44,6 @@
       "count": 2
     }
   },
-  "apps/stage-tamagotchi/src/main/services/airi/widgets/artistry-bridge.ts": {
-    "ts/no-explicit-any": {
-      "count": 10
-    }
-  },
   "apps/stage-tamagotchi/src/main/services/airi/widgets/providers/base.ts": {
     "ts/no-explicit-any": {
       "count": 4
@@ -622,11 +617,6 @@
   "packages/stage-ui/src/stores/modules/artistry-autonomous.ts": {
     "ts/no-explicit-any": {
       "count": 3
-    }
-  },
-  "packages/stage-ui/src/stores/modules/artistry.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
     }
   },
   "packages/stage-ui/src/stores/modules/gaming-minecraft.ts": {

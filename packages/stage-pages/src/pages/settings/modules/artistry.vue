@@ -2,7 +2,7 @@
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { RadioCardSimple } from '@proj-airi/stage-ui/components'
 import { useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
-import { SettingsCard } from '@proj-airi/ui'
+import { GhostButton, SettingsCard } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -31,6 +31,13 @@ const availableProviders = computed(() => [
   ...(isCustomProvidersDisabled()
     ? []
     : [
+        {
+          id: 'openai-image',
+          name: t('settings.pages.providers.provider.openai-image.title'),
+          description: t('settings.pages.providers.provider.openai-image.description'),
+          icon: 'i-solar:gallery-bold-duotone',
+          configRoute: '/settings/providers/artistry/openai-image',
+        },
         {
           id: 'replicate',
           name: t('settings.pages.modules.artistry.providers.replicate.name'),
@@ -85,8 +92,17 @@ const availableProviders = computed(() => [
             :value="provider.id"
             :title="provider.name"
             :description="provider.description"
-            @click="router.push(provider.configRoute)"
-          />
+          >
+            <template v-if="provider.id !== 'none'" #topRight>
+              <GhostButton
+                size="sm"
+                icon="i-solar:settings-bold-duotone"
+                :aria-label="t('settings.dialogs.onboarding.configureProvider', { provider: provider.name })"
+                :title="t('settings.dialogs.onboarding.configureProvider', { provider: provider.name })"
+                @click.stop.prevent="router.push(provider.configRoute)"
+              />
+            </template>
+          </RadioCardSimple>
         </fieldset>
       </div>
     </SettingsCard>
