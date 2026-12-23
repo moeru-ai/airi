@@ -300,11 +300,14 @@ jobs:
         working-directory: ./apps/stage-tamagotchi
         run: |
           mkdir -p dist
-          # Auto-install required SDK/Platform/BaseApp from Flathub in user scope
-          flatpak-builder --user --install-deps-from=flathub ./flatpak ai.moeru.airi.flatpak.yml --force-clean
-          flatpak build-export ./flatpak-repo ./flatpak
+          FLATPAK_WORK_DIR="${RUNNER_TEMP}/flatpak-build"
+          rm -rf "${FLATPAK_WORK_DIR}"
+          mkdir -p "${FLATPAK_WORK_DIR}"
+          # Keep Flatpak's build, state, and OSTree repo directories outside the repository so pnpm v12 workspace discovery does not hit restricted sandbox permissions.
+          flatpak-builder --user --install-deps-from=flathub --state-dir="${FLATPAK_WORK_DIR}/state" "${FLATPAK_WORK_DIR}/build" ai.moeru.airi.flatpak.yml --force-clean
+          flatpak build-export "${FLATPAK_WORK_DIR}/repo" "${FLATPAK_WORK_DIR}/build"
           export FLATPAK_OUTPUT_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-output-filename flatpak)
-          flatpak build-bundle ./flatpak-repo dist/${FLATPAK_OUTPUT_NAME} ai.moeru.airi
+          flatpak build-bundle "${FLATPAK_WORK_DIR}/repo" "dist/${FLATPAK_OUTPUT_NAME}" ai.moeru.airi
 
       # ---------
       # Nightly (schedule) builds only

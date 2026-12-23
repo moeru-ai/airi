@@ -29,7 +29,7 @@ jobs:
           install: false
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - run: pnpm run build:web
         env:
           TARGET_HUGGINGFACE_SPACE: 'true'
           VITE_APP_TARGET_HUGGINGFACE_SPACE: 'true'
