@@ -16,8 +16,6 @@ const { t } = useI18n()
 const fullscreen = useFullscreenStore()
 const { surface } = storeToRefs(fullscreen)
 
-const KEY = 'tamagotchi.stage.fullscreen-island'
-
 const surfaces = Object.entries(fullscreenSurfaces).map(([id, definition]) => ({ id: id as FullscreenSurfaceId, ...definition }))
 
 function show(id: FullscreenSurfaceId) {
@@ -31,10 +29,10 @@ const themeIcon = computed(() => ({
   dark: 'i-mingcute:moon-line',
   auto: 'i-lucide:contrast',
 })[themeMode.value])
-const themeLabel = computed(() => t({
-  light: `${KEY}.switch-to-dark-mode`,
-  dark: `${KEY}.switch-to-system-mode`,
-  auto: `${KEY}.switch-to-light-mode`,
+const themeLabel = computed(() => ({
+  light: t('tamagotchi.stage.fullscreen-island.switch-to-dark-mode'),
+  dark: t('tamagotchi.stage.fullscreen-island.switch-to-system-mode'),
+  auto: t('tamagotchi.stage.fullscreen-island.switch-to-light-mode'),
 }[themeMode.value]))
 </script>
 
@@ -45,7 +43,7 @@ const themeLabel = computed(() => t({
         v-for="entry in surfaces"
         :key="entry.id"
         :icon="entry.icon"
-        :label="t(entry.label)"
+        :label="entry.label(t)"
         :pressed="surface === entry.id"
         @click="show(entry.id)"
       />
@@ -53,7 +51,7 @@ const themeLabel = computed(() => t({
       <DockButton :icon="themeIcon" :label="themeLabel" @click="switchToNextTheme" />
     </Dock>
     <Dock orientation="vertical" size="md" variant="blurry">
-      <DockButton icon="i-mingcute:fullscreen-exit-line" :label="t(`${KEY}.exit`)" @click="fullscreen.close()" />
+      <DockButton icon="i-mingcute:fullscreen-exit-line" :label="t('tamagotchi.stage.fullscreen-island.exit')" @click="fullscreen.close()" />
     </Dock>
   </div>
 </template>

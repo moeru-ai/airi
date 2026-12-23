@@ -30,6 +30,7 @@
     "./utils/opfs-loader": "./src/utils/opfs-loader.ts"
   },
   "scripts": {
+    "test:run": "vitest run",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
@@ -40,16 +41,14 @@
     "@proj-airi/stage-shared": "workspace:^",
     "@proj-airi/ui": "workspace:^",
     "@vueuse/core": "catalog:",
-    "@xsai/tool": "catalog:",
+    "@xsai/text": "catalog:",
     "culori": "catalog:",
     "es-toolkit": "catalog:",
-    "idb-keyval": "catalog:",
     "jszip": "catalog:",
     "nanoid": "catalog:",
     "pinia": "catalog:",
     "three": "catalog:",
     "three-stdlib": "catalog:",
-    "unstorage": "catalog:",
     "vue": "catalog:"
   },
   "devDependencies": {

@@ -16,7 +16,6 @@ const props = defineProps<{
 }>()
 
 const { t, te, locale } = useI18n()
-const KEY = 'tamagotchi.stage.weather-tool-call'
 
 const drawers = computed(() => {
   // The weather tool names the days "Today", "Tomorrow", and then dates. The browser words them in the user's language.
@@ -32,10 +31,10 @@ const drawers = computed(() => {
       condition: current.condition,
       temperature: current.temperature,
       facts: [
-        { icon: 'i-iconify-meteocons:thermometer-fill', value: current.feelsLike, label: t(`${KEY}.feels-like`) },
-        { icon: 'i-iconify-meteocons:humidity-fill', value: current.humidity, label: t(`${KEY}.humidity`) },
-        { icon: 'i-iconify-meteocons:wind-fill', value: current.wind, label: t(`${KEY}.wind`) },
-        { icon: 'i-iconify-meteocons:raindrops-fill', value: current.precipitation, label: t(`${KEY}.precipitation`) },
+        { icon: 'i-iconify-meteocons:thermometer-fill', value: current.feelsLike, label: t('tamagotchi.stage.weather-tool-call.feels-like') },
+        { icon: 'i-iconify-meteocons:humidity-fill', value: current.humidity, label: t('tamagotchi.stage.weather-tool-call.humidity') },
+        { icon: 'i-iconify-meteocons:wind-fill', value: current.wind, label: t('tamagotchi.stage.weather-tool-call.wind') },
+        { icon: 'i-iconify-meteocons:raindrops-fill', value: current.precipitation, label: t('tamagotchi.stage.weather-tool-call.precipitation') },
       ],
     },
     ...daily.map((day, index) => ({
@@ -45,10 +44,10 @@ const drawers = computed(() => {
       condition: day.condition,
       temperature: day.temperature,
       facts: [
-        { icon: 'i-iconify-meteocons:thermometer-warmer-fill', value: day.high, label: t(`${KEY}.high`) },
-        { icon: 'i-iconify-meteocons:thermometer-colder-fill', value: day.low, label: t(`${KEY}.low`) },
-        { icon: 'i-iconify-meteocons:wind-fill', value: day.wind, label: t(`${KEY}.wind`) },
-        { icon: 'i-iconify-meteocons:raindrops-fill', value: day.precipitation, label: t(`${KEY}.precipitation`) },
+        { icon: 'i-iconify-meteocons:thermometer-warmer-fill', value: day.high, label: t('tamagotchi.stage.weather-tool-call.high') },
+        { icon: 'i-iconify-meteocons:thermometer-colder-fill', value: day.low, label: t('tamagotchi.stage.weather-tool-call.low') },
+        { icon: 'i-iconify-meteocons:wind-fill', value: day.wind, label: t('tamagotchi.stage.weather-tool-call.wind') },
+        { icon: 'i-iconify-meteocons:raindrops-fill', value: day.precipitation, label: t('tamagotchi.stage.weather-tool-call.precipitation') },
       ],
     })),
   ]
@@ -61,8 +60,22 @@ function conditionIcon(code: string) {
 
 // The icon table knows more codes than the weather tool sends today. A code without words here shows the condition text of the tool.
 function conditionLabel(drawer: { conditionCode: string, condition: string }) {
-  const key = `${KEY}.conditions.${drawer.conditionCode}`
-  return te(key) ? t(key) : drawer.condition
+  switch (drawer.conditionCode) {
+    case 'clear-day': return te('tamagotchi.stage.weather-tool-call.conditions.clear-day') ? t('tamagotchi.stage.weather-tool-call.conditions.clear-day') : drawer.condition
+    case 'clear-night': return te('tamagotchi.stage.weather-tool-call.conditions.clear-night') ? t('tamagotchi.stage.weather-tool-call.conditions.clear-night') : drawer.condition
+    case 'partly-cloudy-day': return te('tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-day') ? t('tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-day') : drawer.condition
+    case 'partly-cloudy-night': return te('tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-night') ? t('tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-night') : drawer.condition
+    case 'overcast': return te('tamagotchi.stage.weather-tool-call.conditions.overcast') ? t('tamagotchi.stage.weather-tool-call.conditions.overcast') : drawer.condition
+    case 'fog': return te('tamagotchi.stage.weather-tool-call.conditions.fog') ? t('tamagotchi.stage.weather-tool-call.conditions.fog') : drawer.condition
+    case 'drizzle': return te('tamagotchi.stage.weather-tool-call.conditions.drizzle') ? t('tamagotchi.stage.weather-tool-call.conditions.drizzle') : drawer.condition
+    case 'sleet': return te('tamagotchi.stage.weather-tool-call.conditions.sleet') ? t('tamagotchi.stage.weather-tool-call.conditions.sleet') : drawer.condition
+    case 'rain': return te('tamagotchi.stage.weather-tool-call.conditions.rain') ? t('tamagotchi.stage.weather-tool-call.conditions.rain') : drawer.condition
+    case 'extreme-rain': return te('tamagotchi.stage.weather-tool-call.conditions.extreme-rain') ? t('tamagotchi.stage.weather-tool-call.conditions.extreme-rain') : drawer.condition
+    case 'snow': return te('tamagotchi.stage.weather-tool-call.conditions.snow') ? t('tamagotchi.stage.weather-tool-call.conditions.snow') : drawer.condition
+    case 'extreme-snow': return te('tamagotchi.stage.weather-tool-call.conditions.extreme-snow') ? t('tamagotchi.stage.weather-tool-call.conditions.extreme-snow') : drawer.condition
+    case 'thunderstorm': return te('tamagotchi.stage.weather-tool-call.conditions.thunderstorm') ? t('tamagotchi.stage.weather-tool-call.conditions.thunderstorm') : drawer.condition
+    default: return drawer.condition
+  }
 }
 
 const openKey = ref<string>('now')

@@ -161,7 +161,7 @@ function summarizeCommand(command: string) {
 }
 
 export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunner {
-  const active = new Set<{ stop: () => void, lifecycle: TerminalExecution['lifecycle'] }>()
+  const active = new Set<{ stop: () => void, lifecycle: TerminalExecution['lifecycle'], termination: Promise<void> }>()
   let closing: Promise<void> | undefined
   const state: TerminalState = {
     effectiveCwd: processCwd(),
@@ -217,12 +217,25 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       let timedOut = false
       let lifecycleEnded = false
       let escalationTimer: ReturnType<typeof setTimeout> | undefined
+      let escalationPending = false
+      let escalationSent = false
       let drainTimer: ReturnType<typeof setTimeout> | undefined
-      const stop = () => {
-        if (lifecycleEnded || escalationTimer)
+      const { promise: termination, resolve: settleTermination } = Promise.withResolvers<void>()
+      const owned = { stop, lifecycle, termination }
+      function stop() {
+        if (lifecycleEnded || escalationTimer || escalationSent)
           return
         signalProcessGroup(child, 'SIGTERM')
-        escalationTimer = setTimeout(signalProcessGroup, PROCESS_GROUP_KILL_GRACE_MS, child, 'SIGKILL')
+        escalationPending = true
+        escalationTimer = setTimeout(() => {
+          escalationTimer = undefined
+          signalProcessGroup(child, 'SIGKILL')
+          escalationPending = false
+          escalationSent = true
+          if (lifecycleEnded)
+            active.delete(owned)
+          settleTermination()
+        }, PROCESS_GROUP_KILL_GRACE_MS)
         escalationTimer.unref()
       }
       function boundOutputDrain(code: number | null) {
@@ -239,7 +252,6 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
           child.unref()
         }, OUTPUT_DRAIN_MS)
       }
-      const owned = { stop, lifecycle }
       active.add(owned)
       signal?.addEventListener('abort', stop, { once: true })
       if (signal?.aborted)
@@ -284,13 +296,17 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
         if (lifecycleEnded)
           return
         lifecycleEnded = true
-        active.delete(owned)
         signal?.removeEventListener('abort', stop)
         clearTimeout(stopTimer)
         clearTimeout(drainTimer)
-        // Forced drain does not cancel a pending POSIX process-group termination.
-        if (status === 'closed' || platform === 'win32')
+        if (status === 'closed' || platform === 'win32') {
           clearTimeout(escalationTimer)
+          escalationTimer = undefined
+          escalationPending = false
+          settleTermination()
+        }
+        if (!escalationPending)
+          active.delete(owned)
         settleLifecycle(status)
         if (finished)
           return
@@ -333,7 +349,7 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
           const executions = [...active]
           for (const execution of executions)
             execution.stop()
-          await Promise.all(executions.map(execution => execution.lifecycle))
+          await Promise.all(executions.flatMap(execution => [execution.lifecycle, execution.termination]))
         })
       }
       return closing

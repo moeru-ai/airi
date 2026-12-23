@@ -1,6 +1,9 @@
+import type { ImageThumbnail } from '@proj-airi/server-sdk-shared/v2'
 import type { InferOutput } from 'valibot'
 
 import type { UploadTarget } from '../libs/file-transfer/transfer'
+
+import { DisplayModelPreviewSchema } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
@@ -15,6 +18,8 @@ const CloudDisplayModelSchema = v.object({
   originalFilename: v.string(),
   byteSize: v.number(),
   sha256: v.string(),
+  /** The preview image in object storage, or null until a device that has the model sends one. */
+  preview: v.nullish(DisplayModelPreviewSchema),
   revision: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
@@ -36,11 +41,17 @@ const DownloadResponseSchema = v.object({
   sha256: v.string(),
 })
 
+const PreviewDownloadResponseSchema = v.object({
+  url: v.string(),
+  expiresInSeconds: v.number(),
+  sha256: v.string(),
+})
+
 export type CloudDisplayModel = InferOutput<typeof CloudDisplayModelSchema>
 
 export interface ReserveUploadInput {
   id: string
-  /** Idempotency key of one attempt. The server returns the same session for the same key. */
+  /** Idempotency key of a reservation, reused when the upload retries. */
   requestId: string
   format: CloudDisplayModel['format']
   name: string
@@ -88,6 +99,22 @@ export async function requestDisplayModelDownload(id: string, signal?: AbortSign
 
 export async function renameCloudDisplayModel(id: string, name: string, revision: number, signal?: AbortSignal) {
   return readJson(await authedFetch(`${base}/${encodeURIComponent(id)}`, jsonRequest('PATCH', { name, revision }, signal)), CloudDisplayModelSchema)
+}
+
+/** Signs the upload of the preview image. `upload` is null when the model already has these bytes. */
+export async function reserveDisplayModelPreview(id: string, input: { requestId: string, contentType: string, byteSize: number, sha256: string }, signal?: AbortSignal): Promise<{ uploadId: string } & UploadTarget | null> {
+  const { upload } = await readJson(await authedFetch(`${base}/${encodeURIComponent(id)}/preview/uploads`, jsonRequest('POST', input, signal)), ReserveUploadResponseSchema)
+  return upload
+}
+
+/** Publishes an uploaded preview on the model. On this route, 409 can also mean that another device published one first. */
+export async function completeDisplayModelPreview(id: string, uploadId: string, thumbnail: ImageThumbnail | undefined, signal?: AbortSignal) {
+  return readJson(await authedFetch(`${base}/${encodeURIComponent(id)}/preview/uploads/${encodeURIComponent(uploadId)}/complete`, jsonRequest('POST', { thumbnail }, signal)), CloudDisplayModelSchema)
+}
+
+/** Signs a short-lived link to the preview image. */
+export async function requestDisplayModelPreviewDownload(id: string, signal?: AbortSignal) {
+  return readJson(await authedFetch(`${base}/${encodeURIComponent(id)}/preview/download`, { method: 'POST', signal }), PreviewDownloadResponseSchema)
 }
 
 export async function deleteCloudDisplayModel(id: string, revision: number) {

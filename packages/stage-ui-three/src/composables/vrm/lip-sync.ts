@@ -1,121 +1,83 @@
 import type { VRMCore } from '@pixiv/three-vrm-core'
-import type { Profile, WLipSyncAudioNode, WLipSyncVowel } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
+import type { LipSyncAnalyzer } from '@proj-airi/model-driver-lipsync/runtime'
+import type { Vowel } from '@proj-airi/model-driver-lipsync/shared'
 import type { Ref } from 'vue'
 
-import { createWLipSyncNode } from '@proj-airi/model-driver-lipsync/runtime/wlipsync'
-import {
-  createWLipSyncVowelDriver,
-  WLIP_SYNC_VOWELS,
-  wlipsyncProfile,
-} from '@proj-airi/model-driver-lipsync/shared/wlipsync'
-import { ref, shallowRef, watch } from 'vue'
+import { observeLipSync } from '@proj-airi/model-driver-lipsync/runtime'
+import { VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
+import { shallowRef, watch } from 'vue'
 
-const VRM_EXPRESSION_BY_VOWEL: Record<WLipSyncVowel, string> = {
-  A: 'aa',
-  E: 'ee',
-  I: 'ih',
-  O: 'oh',
-  U: 'ou',
+const VRM_EXPRESSION_BY_VOWEL: Record<Vowel, string> = {
+  a: 'aa',
+  i: 'ih',
+  u: 'ou',
+  e: 'ee',
+  o: 'oh',
 }
 
-/**
- * Applies shared wLipSync vowel weights to a VRM expression manager.
- *
- * The caller owns the AudioContext and the played speech. `connectSpeech`
- * connects the wLipSync node to that speech and returns the disconnection.
- */
+/** Apply vowel weights to VRM expressions while speech owns the mouth. */
 export function useVRMLipSync(
   audioContext: Readonly<Ref<AudioContext | undefined>>,
   connectSpeech: Readonly<Ref<((node: AudioNode) => () => void) | undefined>>,
   speechActive: Readonly<Ref<boolean | undefined>>,
 ) {
-  const isLipSyncActive = ref(false)
-  const lipSyncNode = shallowRef<WLipSyncAudioNode>()
-  const ownsVisemes = ref(false)
-  const vowelDriver = createWLipSyncVowelDriver()
+  const isLipSyncActive = shallowRef(false)
+  const blend = new VowelBlend()
+  let analyzer: LipSyncAnalyzer | undefined
+  let ownedExpressions: VRMCore['expressionManager']
 
-  watch(audioContext, (context, _, onCleanup) => {
-    lipSyncNode.value = undefined
-    vowelDriver.reset()
+  function releaseVisemes() {
     isLipSyncActive.value = false
-    if (!context)
+    if (!ownedExpressions)
       return
 
-    let active = true
-    let createdNode: undefined | WLipSyncAudioNode
+    for (const vowel of vowels)
+      ownedExpressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], 0)
+    ownedExpressions = undefined
+  }
+
+  watch([audioContext, connectSpeech], ([context, connect], _, onCleanup) => {
+    if (!context || !connect)
+      return
+
+    const stop = observeLipSync(context, connect, (result) => {
+      analyzer = result
+    }, error => console.error('[stage-ui-three] Failed to start VRM lip sync.', error))
+
     onCleanup(() => {
-      active = false
-      createdNode?.disconnect()
+      analyzer = undefined
+      releaseVisemes()
+      blend.clear()
+      stop()
     })
-
-    void createWLipSyncNode(context, wlipsyncProfile as Profile)
-      .then((node) => {
-        createdNode = node
-        if (!active) {
-          node.disconnect()
-          return
-        }
-        lipSyncNode.value = node
-      })
-      .catch((error) => {
-        if (active)
-          console.error('[stage-ui-three] Failed to create the VRM lip-sync node.', error)
-      })
   }, { immediate: true })
 
-  watch([lipSyncNode, connectSpeech], ([node, connect], _, onCleanup) => {
-    if (!node || !connect)
-      return
+  watch(speechActive, (active) => {
+    if (!active)
+      analyzer?.reset()
+  }, { flush: 'sync' })
 
-    try {
-      onCleanup(connect(node))
-    }
-    catch (error) {
-      console.error('[stage-ui-three] Failed to connect the VRM lip-sync node.', error)
-    }
-  }, { immediate: true })
-
-  function clearVisemes(vrm?: VRMCore) {
-    if (!vrm?.expressionManager)
-      return
-    for (const vowel of WLIP_SYNC_VOWELS)
-      vrm.expressionManager.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], 0)
-  }
-
-  function releaseVisemes(vrm?: VRMCore) {
-    if (!ownsVisemes.value)
-      return
-    ownsVisemes.value = false
-    clearVisemes(vrm)
-  }
-
-  function update(vrm?: VRMCore, delta = 0.016) {
-    if (!vrm?.expressionManager)
-      return
-
-    const node = lipSyncNode.value
-    if (!node || speechActive.value === false) {
-      isLipSyncActive.value = false
-      vowelDriver.reset()
-      releaseVisemes(vrm)
+  function update(vrm?: Pick<VRMCore, 'expressionManager'>, deltaSeconds = 0.016) {
+    const expressions = vrm?.expressionManager
+    if (ownedExpressions !== expressions)
+      releaseVisemes()
+    if (!expressions) {
+      blend.clear()
       return
     }
 
-    ownsVisemes.value = true
-    const weights = vowelDriver.update(node, delta)
-    let hasActiveVisemes = false
-    for (const vowel of WLIP_SYNC_VOWELS) {
-      const weight = weights[vowel]
-      if (weight > 0.01)
-        hasActiveVisemes = true
-      vrm.expressionManager.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], weight)
+    const active = speechActive.value === true
+    const strength = blend.update(active, active ? analyzer?.read(deltaSeconds) : undefined, deltaSeconds)
+    if (strength === 0) {
+      releaseVisemes()
+      return
     }
 
-    isLipSyncActive.value = hasActiveVisemes
+    ownedExpressions = expressions
+    for (const vowel of vowels)
+      expressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], blend.weights[vowel] * strength)
+    isLipSyncActive.value = true
   }
 
-  return {
-    isLipSyncActive,
-    update,
-  }
+  return { isLipSyncActive, update }
 }

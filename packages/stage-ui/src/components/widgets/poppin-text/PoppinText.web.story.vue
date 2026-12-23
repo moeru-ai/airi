@@ -43,7 +43,7 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
   <Story
     title="Poppin'Text"
     group="widgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid', width: 500, height: 112 }"
   >
     <template #controls>
       <div px-2>
@@ -61,98 +61,82 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
       id="fade"
       title="Fade"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="text" :animator="createFadeAnimator({ duration })"
-          font-m-plus-rounded text-2xl font-bold
-        />
-      </div>
+      <PoppinText
+        :text="text" :animator="createFadeAnimator({ duration })"
+        font-m-plus-rounded text-2xl font-bold
+      />
     </Variant>
 
     <Variant
       id="stream"
       title="Stream"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="textStream"
-          :animator="createFloatAnimator({ duration })"
-          font-m-plus-rounded text-2xl font-bold
-        />
-      </div>
+      <PoppinText
+        :text="textStream"
+        :animator="createFloatAnimator({ duration })"
+        font-m-plus-rounded text-2xl font-bold
+      />
     </Variant>
 
     <Variant
       id="emoji-stream"
       title="Emoji stream"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="emojiStream"
-          :animator="createFloatAnimator({ duration })"
-          font-m-plus-rounded text-2xl font-bold
-        />
-      </div>
+      <PoppinText
+        :text="emojiStream"
+        :animator="createFloatAnimator({ duration })"
+        font-m-plus-rounded text-2xl font-bold
+      />
     </Variant>
 
     <Variant
       id="mixed-language-stream"
       title="Mixed language stream"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="mixedLanguageStream"
-          :animator="createFloatAnimator({ duration })"
-        />
-      </div>
+      <PoppinText
+        :text="mixedLanguageStream"
+        :animator="createFloatAnimator({ duration })"
+      />
     </Variant>
 
     <Variant
       id="popup"
       title="Popup"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="text"
-          :animator="createPopupAnimator({ duration })"
-        />
-      </div>
+      <PoppinText
+        :text="text"
+        :animator="createPopupAnimator({ duration })"
+      />
     </Variant>
 
     <Variant
       id="cute-popup"
       title="Cute Popup"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="text"
-          :animator="createCutePopupAnimator({ duration })"
-        />
-      </div>
+      <PoppinText
+        :text="text"
+        :animator="createCutePopupAnimator({ duration })"
+      />
     </Variant>
 
     <Variant
       id="float"
       title="Float"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="text"
-          :animator="createFloatAnimator({ duration })"
-        />
-      </div>
+      <PoppinText
+        :text="text"
+        :animator="createFloatAnimator({ duration })"
+      />
     </Variant>
 
     <Variant
       id="stack"
       title="Stack"
     >
-      <div h-auto w-full p-4>
-        <PoppinText
-          :text="text"
-          :animator="createStackAnimator({ duration })"
-        />
-      </div>
+      <PoppinText
+        :text="text"
+        :animator="createStackAnimator({ duration })"
+      />
     </Variant>
   </Story>
 </template>

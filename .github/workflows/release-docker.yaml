@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Free Disk Space
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
 
       - uses: actions/checkout@v6
 
@@ -41,8 +41,6 @@ jobs:
         with:
           context: ./
           file: ./apps/stage-web/Dockerfile
-          build-args: |
-            VITE_ENABLE_ANALYTICS=true
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max

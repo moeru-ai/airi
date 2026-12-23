@@ -1,6 +1,6 @@
 import type { BaseIssue, BaseSchema } from 'valibot'
 
-import { createBadRequestError } from '@proj-airi/http-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 
 import * as v from 'valibot'
 
@@ -21,12 +21,16 @@ const SetFieldSchema = v.object({
   /** The field revision that the client last received. Zero means that the client never received the field. */
   baseRevision: RevisionSchema,
   value: FieldValueSchema,
+  /** The value is a credential, for example an API key. A store that takes secrets seals it before it stores it. */
+  secret: v.optional(v.literal(true)),
 })
 
 const RemoveFieldSchema = v.object({
   key: FieldKeySchema,
   baseRevision: RevisionSchema,
   removed: v.literal(true),
+  /** The client knows that the field is a credential. A sealed field takes a removal only with this mark. */
+  secret: v.optional(v.literal(true)),
 })
 
 const PushRequestSchema = v.object({

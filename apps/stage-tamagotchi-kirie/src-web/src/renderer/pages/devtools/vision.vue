@@ -623,4 +623,6 @@ onBeforeUnmount(() => {
 <route lang="yaml">
 meta:
   layout: settings
+  titleKey: tamagotchi.settings.devtools.pages.vision-capture.title
+  subtitleKey: tamagotchi.settings.devtools.title
 </route>

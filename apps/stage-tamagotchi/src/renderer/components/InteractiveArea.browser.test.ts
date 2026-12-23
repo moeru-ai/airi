@@ -6,6 +6,8 @@ import SharedInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/I
 import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/MobileInteractiveArea'
 
 import { PiniaColada } from '@pinia/colada'
+import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
 import { trackPendingActions } from '@proj-airi/stage-ui/libs/pinia/pending-actions'
@@ -25,24 +27,40 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import InteractiveArea from './InteractiveArea.vue'
 
+import { electronChatSessionShown } from '../../shared/eventa'
+
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 
-const { openSettings, sessionApprovalGrantInvoke } = vi.hoisted(() => ({
+const { mcpRuntimeStatusInvoke, openSettings, sessionApprovalGrantInvoke, sessionApprovalDetailsInvoke, sessionApprovalPreviewInvoke, hostApprovalListInvoke } = vi.hoisted(() => ({
+  // The bundled Terminal is off, so chat has no desktop tools.
+  mcpRuntimeStatusInvoke: vi.fn(async () => ({ path: '', servers: [], updatedAt: 0 })),
   openSettings: vi.fn(),
   sessionApprovalGrantInvoke: vi.fn(),
+  sessionApprovalDetailsInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use' }): Promise<{ mode: 'ask' | 'auto' | 'full' }> => ({ mode: 'ask' })),
+  sessionApprovalPreviewInvoke: vi.fn(async () => ({ token: 'preview-token' })),
+  hostApprovalListInvoke: vi.fn(async () => []),
 }))
 
 vi.mock('@proj-airi/electron-vueuse', async () => {
   const { createContext } = await import('@moeru/eventa')
   const { shallowRef } = await import('vue')
-  const { sessionApprovalGrant } = await import('../../shared/eventa/terminal-approval')
+  const { hostApprovalList, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview } = await import('../../shared/eventa/terminal-approval')
+  const { electronMcpGetRuntimeStatus } = await import('../../shared/eventa')
   const context = shallowRef(createContext())
   return {
     useElectronEventaContext: () => context,
     useElectronEventaInvoke: (event: unknown) => {
       if (event === sessionApprovalGrant)
         return sessionApprovalGrantInvoke
+      if (event === sessionApprovalGrantDetails)
+        return sessionApprovalDetailsInvoke
+      if (event === sessionApprovalGrantPreview)
+        return sessionApprovalPreviewInvoke
+      if (event === hostApprovalList)
+        return hostApprovalListInvoke
+      if (event === electronMcpGetRuntimeStatus)
+        return mcpRuntimeStatusInvoke
       return openSettings
     },
   }
@@ -93,9 +111,8 @@ async function renderArea(component: Component = InteractiveArea, options: { pro
     },
   }
   // The consciousness store reads these keys when the area first uses it.
-  localStorage.setItem('settings/consciousness/active-provider', options.providerConfigured === false ? '' : 'openai')
-  localStorage.setItem('settings/consciousness/active-model', options.providerConfigured === false ? '' : 'gpt-test')
-  onTestFinished(() => localStorage.clear())
+  seedProfileSetting('consciousness.active-provider', options.providerConfigured === false ? '' : 'openai')
+  seedProfileSetting('consciousness.active-model', options.providerConfigured === false ? '' : 'gpt-test')
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -217,13 +234,35 @@ async function expectElectronReplyBubble(screen: Awaited<ReturnType<typeof rende
 }
 
 describe('interactive area synchronized state', () => {
+  // https://github.com/moeru-ai/airi/issues/3655
+  it('reports only the session shown by this chat for Push to Talk (Issue #3655)', async () => {
+    const reports: string[] = []
+    onTestFinished(useElectronEventaContext().value.on(electronChatSessionShown, ({ body }) => {
+      if (body !== undefined)
+        reports.push(body)
+    }))
+    const { screen, chatSession } = await renderArea()
+    expect(reports.at(-1)).toBe('session-b')
+
+    chatSession.activeSessionId = 'session-a'
+    await nextTick()
+    expect(reports.at(-1)).toBe('session-a')
+
+    await screen.rerender({ chatVisible: false })
+    expect(reports.at(-1)).toBe('')
+    await screen.rerender({ chatVisible: true })
+    expect(reports.at(-1)).toBe('session-a')
+    screen.unmount()
+    expect(reports.at(-1)).toBe('')
+  })
+
   beforeEach(async () => {
     await page.viewport(1280, 720)
   })
 
   it('keeps the confirmed Computer Use Full grant for the selected conversation across messages', async () => {
     const { chat, chatSession, screen, tools } = await renderArea()
-    const send = vi.spyOn(chat, 'send').mockResolvedValue({ sessionId: 'session-b', messages: [] })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValue({ sessionId: 'session-b', messageId: 'message-1' })
     const modes = new Map<string, 'ask' | 'full'>()
     sessionApprovalGrantInvoke.mockReset().mockImplementation(async ({ sessionId, lane, mode }: { sessionId: string, lane: 'terminal' | 'computer_use', mode?: 'ask' | 'auto' | 'full' }) => {
       const key = `${sessionId}:${lane}`
@@ -233,20 +272,25 @@ describe('interactive area synchronized state', () => {
         modes.set(key, 'full')
       return modes.get(key) ?? 'ask'
     })
+    sessionApprovalDetailsInvoke.mockReset().mockImplementation(async ({ sessionId, lane }: { sessionId: string, lane: 'terminal' | 'computer_use' }) => ({ mode: modes.get(`${sessionId}:${lane}`) ?? 'ask' }))
     const toolButton = screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.label' })
     const activeButton = screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.approval-active' })
     await toolButton.click()
-    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable')).toBeVisible()
+    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).toBeVisible()
     await userEvent.keyboard('{Escape}')
     tools.addTools(
-      { id: 'mcp:computer_act', type: 'function', function: { name: 'computer_act', parameters: { type: 'object' } }, execute: async () => '' },
-      { id: 'mcp:computer_observe', type: 'function', function: { name: 'computer_observe', parameters: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_act', name: 'computer_act', inputSchema: { schema: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_observe', name: 'computer_observe', inputSchema: { schema: { type: 'object' } }, execute: async () => '' },
     )
     await toolButton.click()
-    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable')).not.toBeInTheDocument()
+    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).not.toBeInTheDocument()
     const fullGrant = screen.getByTestId('approval-computer_use-full')
     await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
+    // The first switch to Full opens its note in the menu. Full applies after the owner agrees.
     await fullGrant.click()
+    await expect.element(screen.getByTestId('approval-computer_use-consent')).toBeVisible()
+    await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
+    await screen.getByTestId('approval-computer_use-approve').click()
     await expect.element(fullGrant).toHaveAttribute('aria-checked', 'true')
     await userEvent.keyboard('{Escape}')
     await submitDraft(screen, 'Read the local time')
@@ -254,7 +298,7 @@ describe('interactive area synchronized state', () => {
     await submitDraft(screen, 'Read the local time again')
     await expect.poll(() => send.mock.calls.length).toBe(2)
     const changes = () => sessionApprovalGrantInvoke.mock.calls.map(([input]) => input).filter(input => input.mode !== undefined)
-    expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full' }])
+    expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full', token: 'preview-token' }])
     chatSession.activeSessionId = 'session-a'
     await expect.element(toolButton).toBeVisible()
     chatSession.activeSessionId = 'session-b'
@@ -264,7 +308,7 @@ describe('interactive area synchronized state', () => {
     const askGrant = screen.getByTestId('approval-computer_use-ask')
     await askGrant.click()
     await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
-    expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full' }, { sessionId: 'session-b', lane: 'computer_use', mode: 'ask' }])
+    expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full', token: 'preview-token' }, { sessionId: 'session-b', lane: 'computer_use', mode: 'ask' }])
   })
 
   it('centers the mobile textarea when no reply preview is visible', async () => {
@@ -495,6 +539,15 @@ describe('interactive area synchronized state', () => {
     const { screen } = await renderArea(MobileInteractiveArea)
     const bubble = screen.getByTestId('mobile-input-bubble').element()
     const input = screen.getByRole('textbox').element()
+    // ROOT CAUSE:
+    //
+    // A focused composer expands, and its padding has a transition of 250ms. The width was read before the focus, so a
+    // slow run compared it with a width in the middle of that transition.
+    //
+    // We fixed this by waiting until the focused composer is fully expanded.
+    const composer = bubble.parentElement!
+    await userEvent.click(input)
+    await expect.poll(() => getComputedStyle(composer).paddingLeft).toBe('12px')
     const emptyWidth = bubble.getBoundingClientRect().width
 
     await userEvent.fill(input, 'hi')
@@ -588,7 +641,7 @@ describe('interactive area synchronized state', () => {
     chatSession.$patch((state) => {
       state.sessionMessages['session-b'] = [{ id: 'reply-target', role: 'user', content: 'Reply target' }]
     })
-    const send = vi.spyOn(chat, 'send').mockResolvedValueOnce({ messages: [], sessionId: 'session-b' })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValueOnce({ messageId: 'message-1', sessionId: 'session-b' })
 
     await vi.waitFor(() => {
       expect(screen.container.querySelector('[data-swipeable]')).not.toBeNull()
@@ -615,7 +668,7 @@ describe('interactive area synchronized state', () => {
 
   it('keeps the draft and offers provider settings when no chat provider is configured', async () => {
     const { chat, screen } = await renderArea(InteractiveArea, { providerConfigured: false })
-    const send = vi.spyOn(chat, 'send')
+    const send = vi.spyOn(chat, 'submit')
 
     const input = await submitDraft(screen, 'Hello')
 
@@ -638,7 +691,7 @@ describe('interactive area synchronized state', () => {
     ['web', SharedInteractiveArea],
   ] as const)('keeps the draft and offers provider settings in %s when no chat provider is configured', async (_name, component) => {
     const { chat, router, screen } = await renderArea(component, { providerConfigured: false })
-    const send = vi.spyOn(chat, 'send')
+    const send = vi.spyOn(chat, 'submit')
 
     const input = await submitDraft(screen, 'Hello')
 
@@ -1035,12 +1088,13 @@ describe('interactive area synchronized state', () => {
 
   it('routes a stage-web send through the synchronized chat action', async () => {
     const { chat, screen } = await renderArea(SharedInteractiveArea)
-    const send = vi.spyOn(chat, 'send').mockResolvedValueOnce({ messages: [], sessionId: 'session-b' })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValueOnce({ messageId: 'message-1', sessionId: 'session-b' })
 
     await submitDraft(screen, 'web follower message')
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith({
       attachments: [],
+      messageId: expect.any(String),
       replyToMessageId: undefined,
       sessionId: 'session-b',
       text: 'web follower message',
@@ -1049,12 +1103,13 @@ describe('interactive area synchronized state', () => {
 
   it('routes a mobile send through the synchronized chat action', async () => {
     const { chat, screen } = await renderArea(MobileInteractiveArea)
-    const send = vi.spyOn(chat, 'send').mockResolvedValueOnce({ messages: [], sessionId: 'session-b' })
+    const send = vi.spyOn(chat, 'submit').mockResolvedValueOnce({ messageId: 'message-1', sessionId: 'session-b' })
 
     await submitDraft(screen, 'mobile follower message')
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith({
       attachments: [],
+      messageId: expect.any(String),
       replyToMessageId: undefined,
       sessionId: 'session-b',
       text: 'mobile follower message',
@@ -1079,7 +1134,7 @@ describe('interactive area synchronized state', () => {
     // without checking whether the window still displayed the target session.
     const { chat, chatSession, screen } = await renderArea(MobileInteractiveArea)
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -1093,7 +1148,7 @@ describe('interactive area synchronized state', () => {
   it('does not restore a deleted-session draft in the shared chat widget', async () => {
     const { chat, screen } = await renderArea(SharedInteractiveArea)
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -1111,7 +1166,7 @@ describe('interactive area synchronized state', () => {
     // captured by the send, so a late rejection could move a draft.
     const { chat, chatSession, screen } = await renderArea()
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -1126,7 +1181,7 @@ describe('interactive area synchronized state', () => {
   // https://github.com/moeru-ai/airi/pull/2086#discussion_r3629004140
   it('restores a failed draft when its captured session is still active for Issue #2085', async () => {
     const { chat, screen } = await renderArea()
-    vi.spyOn(chat, 'send').mockRejectedValueOnce(new Error('send failed'))
+    vi.spyOn(chat, 'submit').mockRejectedValueOnce(new Error('send failed'))
 
     const input = await submitDraft(screen, 'retry this draft')
     await expect.element(input).toHaveValue('retry this draft')
@@ -1139,7 +1194,7 @@ describe('interactive area synchronized state', () => {
     // while the request was pending was lost with its attachment previews.
     const { chat, screen } = await renderArea()
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 
@@ -1154,7 +1209,7 @@ describe('interactive area synchronized state', () => {
   it('discards a queued draft when deletion cancels its send for Issue #2085', async () => {
     const { chat, screen } = await renderArea()
     let rejectSend: ((error: Error) => void) | undefined
-    vi.spyOn(chat, 'send').mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    vi.spyOn(chat, 'submit').mockImplementationOnce(() => new Promise((_resolve, reject) => {
       rejectSend = reject
     }))
 

@@ -3,7 +3,6 @@ import type { ChatAssistantMessage, ChatHistoryItem } from '../../../../types/ch
 
 import { computed, ref } from 'vue'
 
-import ChatScrollVisualizer from '../composables/use-element-scroll-visualize.vue'
 import ChatHistory from './history.vue'
 
 const comprehensiveMessages = ref<ChatHistoryItem[]>([
@@ -251,6 +250,15 @@ const errorMessages = ref<ChatHistoryItem[]>([
     role: 'error',
     content: 'Deployment failed: upstream gateway timed out. Please try again in a minute.',
   },
+  {
+    role: 'user',
+    content: 'Open the browser and read the trending list.',
+  },
+  {
+    role: 'error',
+    content: 'Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}',
+    failure: { origin: 'upstream', status: 413, official: true },
+  },
 ])
 
 const interruptedResponseMessages = ref<ChatHistoryItem[]>([
@@ -273,6 +281,20 @@ const interruptedResponseMessages = ref<ChatHistoryItem[]>([
   },
 ])
 
+const desktopRetry: ChatHistoryItem[] = [
+  { role: 'user', content: 'Save the file.' },
+  {
+    role: 'assistant',
+    content: '',
+    interrupted: true,
+    slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act', toolCallId: 'save', toolCallType: 'function', args: '{}' } }],
+    tool_results: [],
+  },
+  { role: 'error', content: 'The connection closed after the desktop call.', failure: { origin: 'network', timeout: true } },
+  { role: 'user', content: 'What does the document say?' },
+  { role: 'error', content: 'The connection closed before the reply.', failure: { origin: 'network', timeout: true } },
+]
+
 const errorOverflowMessages = ref<ChatHistoryItem[]>([
   {
     role: 'user',
@@ -292,12 +314,36 @@ const streamingMessage = ref<ChatAssistantMessage>({
   ],
   tool_results: [],
 })
+
+const customCharacterMessages = ref<ChatHistoryItem[]>([
+  {
+    id: 'custom-user-1',
+    role: 'user',
+    content: 'hi',
+  },
+  {
+    id: 'custom-assistant-1',
+    role: 'assistant',
+    content: 'Hello! Nice to meet you.',
+    slices: [
+      { type: 'text', text: 'Hello! Nice to meet you.' },
+    ],
+    tool_results: [],
+  },
+  {
+    id: 'custom-user-2',
+    role: 'user',
+    content: 'Glad the custom character name shows up here too.',
+    replyToMessageId: 'custom-assistant-1',
+  },
+])
 </script>
 
 <template>
   <Story
     title="Chat / History"
     group="chat"
+    :layout="{ type: 'grid', width: 720, height: 640 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -307,7 +353,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="all-normal-message-parts"
       title="All Normal Message Parts"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="comprehensiveMessages" />
       </div>
     </Variant>
@@ -316,7 +362,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="with-tools-desktop"
       title="With Tools"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="markdownMessages" />
       </div>
     </Variant>
@@ -325,7 +371,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="with-tools-desktop-multiple-languages"
       title="With Tools (Multiple Languages)"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="markdownMessagesMultipleLanguage" />
       </div>
     </Variant>
@@ -334,7 +380,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="with-tools-desktop-long"
       title="With Tools (Long)"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="markdownMessagesLong" />
       </div>
     </Variant>
@@ -343,7 +389,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="with-tools-mobile"
       title="With Tools (Mobile)"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="markdownMessages"
           variant="mobile"
@@ -355,7 +401,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="multiple-tools"
       title="Multiple Tools"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="toolHeavyMessages" />
       </div>
     </Variant>
@@ -364,7 +410,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="hybrid-tool-failure"
       title="Hybrid Tool Failure"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="hybridToolFailureMessages" />
       </div>
     </Variant>
@@ -373,7 +419,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="streaming"
       title="Streaming"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="[]"
           :sending="true"
@@ -387,10 +433,16 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="error"
       title="Error"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="errorMessages"
         />
+      </div>
+    </Variant>
+
+    <Variant id="desktop-retry" title="Interrupted desktop action and a later retry">
+      <div :class="['h-screen font-cute']">
+        <ChatHistory :messages="desktopRetry" />
       </div>
     </Variant>
 
@@ -398,7 +450,7 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="error-overflow"
       title="Error (Overflow)"
     >
-      <div :class="['font-cute', 'w-72', 'max-w-full']">
+      <div :class="['h-screen font-cute', 'w-72', 'max-w-full']">
         <ChatHistory
           :messages="errorOverflowMessages"
           variant="mobile"
@@ -410,16 +462,34 @@ const streamingMessage = ref<ChatAssistantMessage>({
       id="interrupted-response"
       title="Interrupted Response"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="interruptedResponseMessages" />
       </div>
     </Variant>
 
     <Variant
-      id="scroll-visualizer"
-      title="Scroll Visualizer"
+      id="custom-character-name-desktop"
+      title="Custom Character Name"
     >
-      <ChatScrollVisualizer />
+      <div :class="['h-screen font-cute']">
+        <ChatHistory
+          :messages="customCharacterMessages"
+          assistant-label="Luna"
+        />
+      </div>
+    </Variant>
+
+    <Variant
+      id="custom-character-name-mobile"
+      title="Custom Character Name (Mobile)"
+    >
+      <div :class="['h-screen font-cute']">
+        <ChatHistory
+          :messages="customCharacterMessages"
+          assistant-label="Luna"
+          variant="mobile"
+        />
+      </div>
     </Variant>
   </Story>
 </template>

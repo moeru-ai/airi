@@ -21,22 +21,22 @@ const overlay = useTemplateRef<HTMLElement>('overlay')
 const dragHandle = useTemplateRef<HTMLElement>('dragHandle')
 const positionInitialized = shallowRef(false)
 
-const metrics: Array<{ key: LagMetric, labelKey: string }> = [
+const metrics: Array<{ key: LagMetric, label: () => string }> = [
   {
     key: 'fps',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.label',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.label'),
   },
   {
     key: 'frameDuration',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.label',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.label'),
   },
   {
     key: 'longtask',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.label',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.label'),
   },
   {
     key: 'memory',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.label',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.label'),
   },
 ]
 
@@ -201,7 +201,7 @@ function resetPosition() {
         >
           <div :class="['flex items-center justify-between gap-3']">
             <span :class="['min-w-0 truncate text-xs text-neutral-100']">
-              {{ t(metric.labelKey) }}
+              {{ metric.label() }}
             </span>
             <span :class="['shrink-0 font-mono text-xs text-neutral-300 tabular-nums']">
               <template v-if="metric.hasSamples">

@@ -1,8 +1,8 @@
 import type { ProviderDefinition, ProviderTranslator } from '../types'
 
-import { createChatProvider } from '@xsai-ext/providers/utils'
 import { describe, expect, it, vi } from 'vitest'
 
+import { createOpenAICompatibleProvider } from '../xsai'
 import { getValidatorsOfProvider, validateProvider } from './run'
 
 const mockT = ((key: string) => key) as ProviderTranslator
@@ -17,7 +17,7 @@ describe('validateProvider', () => {
       descriptionLocalize: input => input.t('async-example'),
       tasks: [],
       createProviderConfig: async () => ({}) as never,
-      createProvider: async () => createChatProvider({ apiKey: 'test', baseURL: 'https://example.com/v1' }),
+      createProvider: async () => createOpenAICompatibleProvider({ apiKey: 'test', baseURL: 'https://example.com/v1' }),
       validationRequiredWhen: async () => true,
       validators: {
         validateConfig: [async () => ({
@@ -42,7 +42,7 @@ describe('validateProvider', () => {
   it('disposes the temporary provider after runtime validation', async () => {
     const dispose = vi.fn()
     const provider = Object.assign(
-      createChatProvider({ apiKey: 'test', baseURL: 'https://example.com/v1' }),
+      createOpenAICompatibleProvider({ apiKey: 'test', baseURL: 'https://example.com/v1' }),
       { dispose },
     )
     const definition: ProviderDefinition<Record<string, unknown>> = {

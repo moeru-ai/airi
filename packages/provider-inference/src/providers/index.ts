@@ -4,6 +4,7 @@ import { provider302AI } from './cloud/302-ai'
 import { providerAIHubMix } from './cloud/aihubmix'
 import { providerAmazonBedrock } from './cloud/amazon-bedrock'
 import { providerAnthropic } from './cloud/anthropic'
+import { providerAnthropicCompatible } from './cloud/anthropic-compatible'
 import { providerAtlasCloud } from './cloud/atlascloud'
 import { providerAzureAIFoundry } from './cloud/azure-ai-foundry'
 import { providerAzureOpenAI } from './cloud/azure-openai'
@@ -17,6 +18,7 @@ import { providerElevenLabs } from './cloud/elevenlabs'
 import { providerFeatherlessAI } from './cloud/featherless-ai'
 import { providerFireworksAI } from './cloud/fireworks-ai'
 import { providerGoogleGeminiAudioSpeech } from './cloud/google-gemini-audio-speech'
+import { providerGoogleGeminiTranscription } from './cloud/google-gemini-transcription'
 import { providerGoogleGenerativeAI } from './cloud/google-generative-ai'
 import { providerGroq } from './cloud/groq'
 import { providerMimo } from './cloud/mimo'
@@ -90,6 +92,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerAIHubMix,
   providerAmazonBedrock,
   providerAnthropic,
+  providerAnthropicCompatible,
   providerAtlasCloud,
   providerAzureAIFoundry,
   providerAzureOpenAI,
@@ -105,6 +108,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerFeatherlessAI,
   providerFireworksAI,
   providerGoogleGeminiAudioSpeech,
+  providerGoogleGeminiTranscription,
   providerGoogleGenerativeAI,
   providerGroq,
   providerMinimax,

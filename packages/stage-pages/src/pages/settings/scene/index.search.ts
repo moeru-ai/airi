@@ -1,5 +1,6 @@
 import type { SettingsSearchModule } from '@proj-airi/stage-ui/libs/settings-search'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores'
 import { until } from '@vueuse/core'
@@ -18,12 +19,12 @@ export function isSceneBackground(entry: { type: string }) {
 export default {
   routes: [{
     path: '/settings/scene',
-    items: async () => {
+    items: async ({ t }) => {
       const backgrounds = useBackgroundStore()
       await until(() => backgrounds.loading).toBe(false)
       return backgrounds.availableBackgrounds
         .filter(isSceneBackground)
-        .map(background => ({ title: background.title, key: sceneBackgroundSearchKey(background.id) }))
+        .map(background => ({ title: background.titleKey ? translateMetadata(t, background.titleKey) : background.title, key: sceneBackgroundSearchKey(background.id) }))
     },
   }],
 } satisfies SettingsSearchModule

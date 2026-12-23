@@ -3,6 +3,7 @@ import type { StoreGeneric } from 'pinia'
 import type { DataExportAdapter, DataImportAdapter } from '../libs/data-transfer'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import { clearActiveProfileSettings, purgeLegacyV0Storage } from '@proj-airi/stage-shared/storage'
 import { useSettingsScreenAmbientLight } from '@proj-airi/stage-shared/stores/screen-ambient-light'
 import { useSettingsLive2d } from '@proj-airi/stage-ui-live2d/composables/live2d'
 import { useLive2dParams } from '@proj-airi/stage-ui-live2d/stores/model-parameters'
@@ -29,12 +30,13 @@ import { useHearingStore } from '../stores/modules/hearing'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
 import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
-import { useTwitterStore } from '../stores/modules/twitter'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { useOnboardingStore } from '../stores/onboarding'
+import { useProfilesStore } from '../stores/profiles'
 import { useProviderStore } from '../stores/providers/provider'
 import { useRecipesStore } from '../stores/recipes'
 import { useSettings, useSettingsAudioDevice } from '../stores/settings'
+import { useTrashStore } from '../stores/trash'
 import { useVoiceprintStore } from '../stores/voiceprint'
 import { moduleSettingsSchema, moduleSettingsSchemas } from './data-maintenance-schemas'
 
@@ -68,10 +70,6 @@ function isNonEmptyString(value: unknown): boolean {
 
 function moduleBundleContainsCredentials(bundle: ExportStoreBundle): boolean {
   return [
-    bundle.twitter?.apiKey,
-    bundle.twitter?.apiSecret,
-    bundle.twitter?.accessToken,
-    bundle.twitter?.accessTokenSecret,
     bundle.webSearch?.apiKey,
     bundle.discord?.token,
   ].some(isNonEmptyString)
@@ -116,7 +114,6 @@ export function useDataMaintenance() {
   const speechStore = useSpeechStore()
   const consciousnessStore = useConsciousnessStore()
   const consciousnessSettingsStore = useConsciousnessSettingsStore()
-  const twitterStore = useTwitterStore()
   const webSearchStore = useWebSearchStore()
   const discordStore = useDiscordStore()
   const photonStore = usePhotonStore()
@@ -124,10 +121,12 @@ export function useDataMaintenance() {
   const minecraftStore = useMinecraftStore()
   const mcpStore = useMcpStore()
   const onboardingStore = useOnboardingStore()
+  const profilesStore = useProfilesStore()
   const airiCardStore = useAiriCardStore()
   const memoryStore = useMemoryStore()
   const recipesStore = useRecipesStore()
   const voiceprintStore = useVoiceprintStore()
+  const trashStore = useTrashStore()
 
   async function deleteAllModels() {
     await displayModelsStore.resetDisplayModels()
@@ -150,7 +149,6 @@ export function useDataMaintenance() {
       () => speechStore.resetState(),
       () => consciousnessStore.resetState(),
       () => consciousnessSettingsStore.resetState(),
-      () => twitterStore.resetState(),
       () => webSearchStore.resetState(),
       () => discordStore.resetState(),
       () => photonStore.resetState(),
@@ -191,7 +189,12 @@ export function useDataMaintenance() {
     await resetModulesSettings()
     await deleteAllChatSessions()
     await resetSettingsState()
+    await trashStore.resetState()
     await clearSherpawModelAssets()
+    await clearActiveProfileSettings()
+    await profilesStore.resetAllProfiles()
+    // The records of the earlier storage layout stay after the upgrade. They hold the same chats, cards, and API keys.
+    await purgeLegacyV0Storage()
   }
 
   async function resetDesktopApplicationState() {
@@ -223,15 +226,22 @@ export function useDataMaintenance() {
       restore: async (state) => {
         const settings = state as v.InferOutput<typeof moduleSettingsSchemas.consciousnessSettings>
         await consciousnessSettingsStore.setReasoning(settings.reasoning)
+        await consciousnessSettingsStore.setReasoningLevels(settings.reasoningLevels)
         await consciousnessSettingsStore.setTemperatureEnabled(settings.temperatureEnabled)
         await consciousnessSettingsStore.setTopPEnabled(settings.topPEnabled)
       },
     },
-    twitter: bindStoreFromSchema(twitterStore, moduleSettingsSchemas.twitter),
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
-    recipes: bindStoreFromSchema(recipesStore, moduleSettingsSchemas.recipes),
+    // An old file also carries `proposalsEnabled`, which nothing reads. See `recipesStateSchema`.
+    recipes: {
+      state: () => ({ recipes: recipesStore.recipes }),
+      restore: (state) => {
+        const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
+        recipesStore.$patch((current: object) => Object.assign(current, { recipes }))
+      },
+    },
     memory: {
       ...bindStoreFromSchema(memoryStore, moduleSettingsSchemas.memory),
       restore: (state) => {
@@ -295,7 +305,6 @@ export function useDataMaintenance() {
 
   function createModuleSettingsImportAdapter() {
     return createStoreImportAdapter(moduleSettingsSchema, moduleSettingsOwners, () => {
-      twitterStore.saveSettings()
       discordStore.saveSettings()
       factorioStore.saveSettings()
     })

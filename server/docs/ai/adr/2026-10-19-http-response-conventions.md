@@ -60,6 +60,8 @@ These deployed routes break the rules. Each change is a breaking change for depl
 | `GET /api/v1/chats` | `{ chats }` | `{ records }` |
 | `GET /api/v1/character-cards` | `{ documents }` | `{ records }` |
 | `GET /api/v1/character-cards/:id/history` | `{ history }` | `{ records }` |
+| `GET /api/v1/character-memories` | `{ documents }` | `{ records }` |
+| `GET /api/v1/character-memories/:id/history` | `{ history }` | `{ records }` |
 | `GET /api/v1/display-models` | `{ models }` | `{ records }` |
 | `GET /api/v1/revenuecat/capacitors` | `{ productIds }` | `{ records }` |
 | `GET /api/v1/revenuecat/catalog` | `{ capacitors, resetInterval }` | `{ records }` and other fields |

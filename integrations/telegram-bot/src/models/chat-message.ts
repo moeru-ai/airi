@@ -5,7 +5,7 @@ import type { Message, UserFromGetMe } from 'grammy/types'
 import { env } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
-import { embed } from '@xsai/embed'
+import { embed, embeddings } from '@xsai/embed'
 import { and, cosineDistance, desc, eq, gt, inArray, lt, ne, notInArray, sql } from 'drizzle-orm'
 
 import { useDrizzle } from '../db'
@@ -34,12 +34,11 @@ export async function recordMessage(botInfo: UserFromGetMe, message: Message) {
     return
   }
   else {
-    embedding = await embed({
+    embedding = await embed(embeddings({
       baseURL: env.EMBEDDING_API_BASE_URL!,
       apiKey: env.EMBEDDING_API_KEY!,
       model: env.EMBEDDING_MODEL!,
-      input: text,
-    })
+    }), { input: text })
   }
 
   const values: Partial<Omit<typeof chatMessagesTable.$inferSelect, 'id' | 'created_at' | 'updated_at'>> = {

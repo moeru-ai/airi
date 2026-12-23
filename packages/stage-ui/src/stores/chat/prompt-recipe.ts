@@ -23,10 +23,9 @@ export function composeSystemPrompt(identity: string) {
 
 /**
  * Prompt part of a session that is a recipe's own space. It follows the identity and stays the same for every run there, so the prefix stays cacheable.
- * The recipe reports a result to the conversation.
+ * The manual of the recipe comes with the task message (see `recipeManualOf`). The recipe reports a result to the conversation.
  */
 export function composeRecipeSpacePrompt(recipe: Recipe) {
-  const purpose = recipe.description.trim() ? `Purpose: ${recipe.description.trim()}\n` : ''
-  const steps = `${purpose}Recipe steps:\n${recipe.instructions.trim()}`
-  return `\n\nYou run the recipe "${recipe.name}" in its own space for your conversation with the owner. Each message here is a task from that conversation. Your reply is the recipe's result: the conversation receives it and decides what to tell the owner, so report what you found or did, briefly.\n\n${steps}`
+  const purpose = recipe.description.trim() ? `\n\nPurpose: ${recipe.description.trim()}` : ''
+  return `\n\nYou run the recipe "${recipe.name}" in its own space for your conversation with the owner. Each message here is a task from that conversation, with the manual of the recipe. Your reply is the recipe's result: the conversation receives it and decides what to tell the owner, so report what you found or did, briefly.${purpose}`
 }

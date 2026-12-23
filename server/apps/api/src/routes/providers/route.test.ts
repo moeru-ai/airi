@@ -3,12 +3,13 @@ import type { HonoEnv } from '../../types/hono'
 
 import { Buffer } from 'node:buffer'
 
-import { ApiError } from '@proj-airi/http-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { createProviderRoutes } from '.'
 import { mockDB } from '../../libs/mock-db'
+import { createAccountSettingService } from '../../services/domain/account-documents'
 import { createProviderService } from '../../services/domain/providers'
 import { createEnvelopeCrypto } from '../../utils/envelope-crypto'
 
@@ -21,7 +22,7 @@ describe('providerRoutes', () => {
 
   beforeAll(async () => {
     db = await mockDB(schema)
-    const providerService = createProviderService(db, createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) }))
+    const providerService = createProviderService(db, createAccountSettingService(db, createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) })))
 
     const [user] = await db.insert(schema.user).values({
       id: 'user-1',

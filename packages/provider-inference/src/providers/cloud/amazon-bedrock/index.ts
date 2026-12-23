@@ -1,8 +1,8 @@
 import type { ModelInfo } from '../../../types'
 
-import { createModelProvider, merge } from '@xsai-ext/providers/utils'
 import { z } from 'zod'
 
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const amazonBedrockConfigSchema = z.object({
@@ -57,129 +57,126 @@ function fallbackModels(): ModelInfo[] {
   ]
 }
 
-function createBedrockConverseProvider(config: {
+function createBedrockConverseFetch(config: {
   apiKey: string
   region: string
 }) {
   const { apiKey, region } = config
-  // baseURL is a placeholder; all actual requests go through the custom fetch interceptor below
-  const baseURL = `https://bedrock-runtime.${region}.amazonaws.com/v1/`
 
   const bedrockHeaders = () => ({
     'authorization': `Bearer ${apiKey}`,
     'content-type': 'application/json',
   })
 
-  return {
-    chat: (model: string) => ({
-      apiKey,
-      baseURL,
-      model,
-      fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-        // Parse xsai chat request body (messages array + model)
-        const body = JSON.parse((init?.body as string) || '{}') as any
-        const messages: any[] = body.messages || []
-        const modelId: string = body.model || model
+  return async (request: Request) => {
+    if (request.method.toUpperCase() !== 'POST') {
+      return fetch(request)
+    }
 
-        // Separate system messages
-        const systemMessages = messages.filter(m => m.role === 'system')
-        const chatMessages = messages.filter(m => m.role !== 'system')
+    // Parse xsai chat request body (messages array + model)
+    const rawBody = await request.clone().text()
+    const body = JSON.parse(rawBody || '{}') as any
+    const messages: any[] = body.messages || []
+    const modelId: string = body.model || ''
 
-        // Convert to Converse messages format
-        const converseMessages = mergeConsecutiveRoles(
-          chatMessages.map(m => ({
-            role: m.role as 'user' | 'assistant',
-            content: toConverseContent(m.content),
-          })),
-        )
+    // Separate system messages
+    const systemMessages = messages.filter(m => m.role === 'system')
+    const chatMessages = messages.filter(m => m.role !== 'system')
 
-        // Build system prompt
-        const system = systemMessages.length > 0
-          ? systemMessages.map(m => ({
-              text: typeof m.content === 'string'
-                ? m.content
-                : (Array.isArray(m.content) ? m.content.map((c: any) => c.text || '').join('') : String(m.content)),
-            }))
-          : undefined
+    // Convert to Converse messages format
+    const converseMessages = mergeConsecutiveRoles(
+      chatMessages.map(m => ({
+        role: m.role as 'user' | 'assistant',
+        content: toConverseContent(m.content),
+      })),
+    )
 
-        // Build Converse request body
-        const converseBody: any = {
-          messages: converseMessages,
-          inferenceConfig: {
-            maxTokens: body.max_tokens || 4096,
-            ...(body.temperature !== undefined && { temperature: body.temperature }),
-            ...(body.top_p !== undefined && { topP: body.top_p }),
-          },
-        }
-        if (system)
-          converseBody.system = system
+    // Build system prompt
+    const system = systemMessages.length > 0
+      ? systemMessages.map(m => ({
+          text: typeof m.content === 'string'
+            ? m.content
+            : (Array.isArray(m.content) ? m.content.map((c: any) => c.text || '').join('') : String(m.content)),
+        }))
+      : undefined
 
-        // Use /converse (non-streaming) — bearer-token auth does not support
-        // the binary event-stream protocol required by /converse-stream.
-        // We fetch the complete response and then re-emit it as an SSE stream
-        // so the rest of the xsai pipeline sees a standard streaming response.
-        const converseUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(modelId)}/converse`
-
-        const response = await fetch(converseUrl, {
-          method: 'POST',
-          headers: bedrockHeaders(),
-          body: JSON.stringify(converseBody),
-        })
-
-        if (!response.ok) {
-          return response
-        }
-
-        const data = await response.json() as {
-          output: { message: { content: Array<{ text?: string }> } }
-          stopReason?: string
-        }
-
-        const fullText = (data.output?.message?.content ?? [])
-          .filter(c => c.text)
-          .map(c => c.text!)
-          .join('')
-
-        const stopReason = data.stopReason === 'end_turn' ? 'stop' : (data.stopReason ?? 'stop')
-        const id = `chatcmpl-bedrock-${Date.now()}`
-        const encoder = new TextEncoder()
-
-        // Emit the full response as a single SSE chunk (non-streaming Converse API response).
-        const stream = new ReadableStream({
-          start(controller) {
-            const enqueue = (chunk: object) =>
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
-
-            enqueue({
-              id,
-              object: 'chat.completion.chunk',
-              choices: [{ delta: { role: 'assistant' }, index: 0, finish_reason: null }],
-            })
-
-            enqueue({
-              id,
-              object: 'chat.completion.chunk',
-              choices: [{ delta: { content: fullText }, index: 0, finish_reason: null }],
-            })
-
-            enqueue({
-              id,
-              object: 'chat.completion.chunk',
-              choices: [{ delta: {}, index: 0, finish_reason: stopReason }],
-            })
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-            controller.close()
-          },
-        })
-
-        return new Response(stream, {
-          headers: {
-            'content-type': 'text/event-stream',
-            'cache-control': 'no-cache',
-          },
-        })
+    // Build Converse request body
+    const converseBody: any = {
+      messages: converseMessages,
+      inferenceConfig: {
+        maxTokens: body.max_tokens || 4096,
+        ...(body.temperature !== undefined && { temperature: body.temperature }),
+        ...(body.top_p !== undefined && { topP: body.top_p }),
       },
-    }),
+    }
+    if (system)
+      converseBody.system = system
+
+    // Use /converse (non-streaming) — bearer-token auth does not support
+    // the binary event-stream protocol required by /converse-stream.
+    // We fetch the complete response and then re-emit it as an SSE stream
+    // so the rest of the xsai pipeline sees a standard streaming response.
+    const converseUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(modelId)}/converse`
+
+    const response = await fetch(converseUrl, {
+      method: 'POST',
+      headers: bedrockHeaders(),
+      body: JSON.stringify(converseBody),
+      signal: request.signal,
+    })
+
+    if (!response.ok) {
+      return response
+    }
+
+    const data = await response.json() as {
+      output: { message: { content: Array<{ text?: string }> } }
+      stopReason?: string
+    }
+
+    const fullText = (data.output?.message?.content ?? [])
+      .filter(c => c.text)
+      .map(c => c.text!)
+      .join('')
+
+    const stopReason = data.stopReason === 'end_turn' ? 'stop' : (data.stopReason ?? 'stop')
+    const id = `chatcmpl-bedrock-${Date.now()}`
+    const encoder = new TextEncoder()
+
+    // Emit the full response as a single SSE chunk (non-streaming Converse API response).
+    const stream = new ReadableStream({
+      start(controller) {
+        const enqueue = (chunk: object) =>
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
+
+        enqueue({
+          id,
+          object: 'chat.completion.chunk',
+          choices: [{ delta: { role: 'assistant' }, index: 0, finish_reason: null }],
+        })
+
+        enqueue({
+          id,
+          object: 'chat.completion.chunk',
+          choices: [{ delta: { content: fullText }, index: 0, finish_reason: null }],
+        })
+
+        enqueue({
+          id,
+          object: 'chat.completion.chunk',
+          choices: [{ delta: {}, index: 0, finish_reason: stopReason }],
+        })
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+        controller.close()
+      },
+    })
+
+    return new Response(stream, {
+      headers: {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+      },
+    })
   }
 }
 
@@ -230,14 +227,14 @@ export const providerAmazonBedrock = defineProvider<AmazonBedrockConfig, 'amazon
   createProvider(config) {
     const region = config.region
     const baseURL = `https://bedrock-runtime.${region}.amazonaws.com/v1/`
-    const chatProvider = createBedrockConverseProvider({
+    return createOpenAICompatibleProvider({
       apiKey: config.apiKey,
-      region,
+      baseURL,
+      fetch: createBedrockConverseFetch({
+        apiKey: config.apiKey,
+        region,
+      }),
     })
-    return merge(
-      chatProvider,
-      createModelProvider({ apiKey: config.apiKey, baseURL }),
-    )
   },
 
   extraMethods: {

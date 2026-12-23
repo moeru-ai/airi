@@ -4,8 +4,9 @@ import type { ChatSessionMeta, ChatSessionSummary } from '../../../../types/chat
 import type { SessionRow } from './session-row-model'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useNow } from '@vueuse/core'
-import { compareDesc, max } from 'date-fns'
+import { useIntervalFn, useNow } from '@vueuse/core'
+import { compareDesc, max, startOfDay } from 'date-fns'
+import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -16,14 +17,13 @@ import SessionsDialog from './sessions-dialog.vue'
 import { useAnalytics } from '../../../../composables/use-analytics'
 import { useBreakpoints } from '../../../../composables/use-breakpoints'
 import { chatSessionsRepo } from '../../../../database/repos/chat-sessions.repo'
-import { useAuthStore } from '../../../../stores/auth'
+import { useWindowCharacterStore } from '../../../../stores/character/window-character'
 import { useChatStore } from '../../../../stores/chat'
 import { normalizeSessionQuery, searchSessions } from '../../../../stores/chat/session-search'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { chatNameOf, chatSummaryOf } from '../../../../stores/chat/session-summary'
 import { useChatSessionsViewStore } from '../../../../stores/chat/sessions-view-store'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
-import { useConsciousnessStore } from '../../../../stores/modules/consciousness'
 import { formatSessionFullTime, formatSessionRowTime } from './session-time'
 
 const props = withDefaults(defineProps<{
@@ -48,25 +48,22 @@ const showDialog = defineModel({ type: Boolean, default: false, required: false 
 
 const { isDesktop } = useBreakpoints()
 const { t, locale } = useI18n()
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 
 const chatSession = useChatSessionStore()
 const chat = useChatStore()
 const { sessionMetas, sessionMessages, activeSessionId } = storeToRefs(chatSession)
-const { activeCardId, cards } = storeToRefs(useAiriCardStore())
+const { cards } = storeToRefs(useAiriCardStore())
+const { windowCharacterId } = storeToRefs(useWindowCharacterStore())
 // The list keeps its place in memory, so a closed and reopened list shows it again.
 const { place: listPlace } = storeToRefs(useChatSessionsViewStore())
-const { userId } = storeToRefs(useAuthStore())
-const { activeModel } = storeToRefs(useConsciousnessStore())
-const { trackChatSessionSelected, trackChatSessionStarted, trackConversationRenamed } = useAnalytics()
+const { trackChatSessionSelected } = useAnalytics()
 
 // Creating includes persistence and cloud reconciliation, so prevent a
 // second click from creating an orphan session while the first is pending.
 const isCreatingSession = ref(false)
 
-const effectiveUserId = computed(() => userId.value || 'local')
-
-const currentCharacterId = computed(() => activeCardId.value || 'default')
+const currentCharacterId = computed(() => windowCharacterId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
 const currentCharacter = computed(() => {
   const card = cards.value.get(currentCharacterId.value)
@@ -74,10 +71,9 @@ const currentCharacter = computed(() => {
 })
 
 // The list shows the conversations of the current character only. The user changes the character to see the others.
-// Keep another account's sessions hidden while an account swap rehydrates.
 // Background recipe sessions are hidden too. Their results reach the conversation as notices.
 const ownedSessions = computed(() => Object.values(sessionMetas.value)
-  .filter(meta => meta.userId === effectiveUserId.value && !meta.hidden && chatSession.characterMembersOf(meta.sessionId).includes(currentCharacterId.value)))
+  .filter(meta => !meta.hidden && chatSession.characterMembersOf(meta.sessionId).includes(currentCharacterId.value)))
 
 /** The summary of a conversation for its row. The list reads stored summaries, so it needs no message records. */
 function summaryFor(meta: ChatSessionMeta): ChatSessionSummary {
@@ -161,9 +157,38 @@ const searchMatches = computed(() => {
   }))
 })
 
-const rows = computed<SessionRow[]>(() => {
+/**
+ * The two times of each row, by the time of its last message. Most work of a row is in them, so each time is formatted
+ * once for a day and a locale. The short time depends only on the calendar day of the reference time.
+ */
+const rowTimes = new Map<number, Pick<SessionRow, 'activityAtLabel' | 'activityAtTitle'>>()
+let rowTimesFor = ''
+function rowTimesOf(activityAt: number, referenceTime: Date, localeName: string) {
+  const formatFor = `${localeName} ${startOfDay(referenceTime).getTime()}`
+  if (formatFor !== rowTimesFor) {
+    rowTimes.clear()
+    rowTimesFor = formatFor
+  }
+  let times = rowTimes.get(activityAt)
+  if (!times) {
+    times = {
+      activityAtLabel: formatSessionRowTime(activityAt, referenceTime, localeName),
+      activityAtTitle: formatSessionFullTime(activityAt, localeName),
+    }
+    rowTimes.set(activityAt, times)
+  }
+  return times
+}
+
+/**
+ * The rows of the conversations, newest first. A row that reads the same as before stays the same object, so a new
+ * message renders only the rows that it changes, also in a list of hundreds of conversations. A window that follows the
+ * leader gets new meta objects with each update, so the rows compare by value.
+ */
+const rows = computed<SessionRow[]>((previous) => {
   const referenceTime = max([now.value, Date.now()])
   const matches = searchMatches.value
+  const before = new Map(previous?.map(row => [row.meta.sessionId, row]))
   return ownedSessions.value
     .filter(meta => !matches || matches.has(meta.sessionId))
     .map((meta) => {
@@ -171,17 +196,20 @@ const rows = computed<SessionRow[]>(() => {
       return { meta, summary, activityAt: summary.lastAt ?? meta.createdAt }
     })
     .sort((first, second) => compareDesc(first.activityAt, second.activityAt))
-    .map(({ meta, summary, activityAt }) => ({
-      meta,
-      preview: previewFor(meta, summary),
-      lastMessage: lastMessageFor(summary),
-      isActive: meta.sessionId === activeSessionId.value,
-      activityAt,
-      activityAtLabel: formatSessionRowTime(activityAt, referenceTime, locale.value),
-      activityAtTitle: formatSessionFullTime(activityAt, locale.value),
-      characterName: cards.value.get(meta.characterId)?.name ?? t('stage.chat.sessions.unknown-character'),
-      match: matches?.get(meta.sessionId),
-    }))
+    .map(({ meta, summary, activityAt }) => {
+      const row: SessionRow = {
+        meta,
+        preview: previewFor(meta, summary),
+        lastMessage: lastMessageFor(summary),
+        isActive: meta.sessionId === activeSessionId.value,
+        activityAt,
+        ...rowTimesOf(activityAt, referenceTime, locale.value),
+        characterName: cards.value.get(meta.characterId)?.name ?? t('stage.chat.sessions.unknown-character'),
+        match: matches?.get(meta.sessionId),
+      }
+      const kept = before.get(meta.sessionId)
+      return kept && isEqual(kept, row) ? kept : row
+    })
 })
 
 /**
@@ -233,9 +261,6 @@ async function startNewSession() {
     // not let that stale continuation replace a newer local user selection.
     if (activeSessionId.value === selectionBeforeCreation)
       await chatSession.setActiveSession(sessionId)
-    // Store-created sessions also include restore and fork flows; only this
-    // user action belongs in the retention denominator.
-    trackChatSessionStarted(activeModel.value || 'unknown')
     showDialog.value = false
   }
   finally {
@@ -259,13 +284,7 @@ async function archiveSessions(payload: { sessionIds: string[], archived: boolea
 }
 
 async function renameSession(payload: { sessionId: string, title: string }) {
-  if (!await chatSession.renameSession(payload.sessionId, payload.title))
-    return
-
-  trackConversationRenamed({
-    conversation_id: payload.sessionId,
-    source: 'sessions_drawer',
-  })
+  await chatSession.renameSession(payload.sessionId, payload.title)
 }
 </script>
 

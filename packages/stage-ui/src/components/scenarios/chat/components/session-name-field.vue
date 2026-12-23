@@ -2,7 +2,7 @@
 import { Input } from '@proj-airi/ui'
 import { useTemplateRef } from 'vue'
 
-import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
+import { iconButtonClasses, quietIconClasses } from '../../../misc/icon-button-classes'
 
 /**
  * A name field with Save and Cancel, for a conversation of the conversation list.

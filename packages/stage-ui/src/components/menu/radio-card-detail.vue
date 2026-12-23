@@ -97,14 +97,13 @@ function toggleExpansion() {
         <TransitionVertical>
           <div
             v-if="!isExpanded || !showExpandCollapse"
-            class="line-clamp-2 cursor-pointer text-xs"
+            class="line-clamp-2 text-xs"
             :class="[
               modelValue === value
                 ? 'text-neutral-600 dark:text-neutral-400'
                 : 'text-neutral-500 dark:text-neutral-500',
             ]"
             :title="description"
-            @click.prevent="toggleExpansion"
           >
             {{ description }}
           </div>
@@ -112,13 +111,12 @@ function toggleExpansion() {
           <!-- Expanded description -->
           <div
             v-else
-            class="cursor-pointer text-xs"
+            class="text-xs"
             :class="[
               modelValue === value
                 ? 'text-neutral-600 dark:text-neutral-400'
                 : 'text-neutral-500 dark:text-neutral-500',
             ]"
-            @click.prevent="toggleExpansion"
           >
             {{ description }}
           </div>

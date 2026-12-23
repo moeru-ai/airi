@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool as XsaiExecutableTool } from '@xsai/text'
 
 import type { ExecutableTool, ToolDefinition } from './tools'
 
@@ -10,16 +10,15 @@ import { useLlmToolsStore } from './tools'
 function createExecutableTool(id: string, name = id): ExecutableTool {
   return {
     id,
-    type: 'function',
-    function: {
-      name,
-      description: `Execute ${name}.`,
-      parameters: {
+    name,
+    description: `Execute ${name}.`,
+    inputSchema: {
+      schema: {
         type: 'object',
         properties: {},
       },
     },
-    execute: vi.fn(async () => ({ ok: true })),
+    execute: vi.fn(async () => 'ok'),
   }
 }
 
@@ -31,24 +30,23 @@ describe('useLlmToolsStore', () => {
   it('stores serializable definitions and keeps executors outside Pinia state', async () => {
     const store = useLlmToolsStore()
     const executableTool = createExecutableTool('plugin:chess:play', 'play_chess')
-    const toolOptions = {} as Parameters<Tool['execute']>[1]
+    const toolOptions = { callId: 'call-1' } satisfies Parameters<XsaiExecutableTool['execute']>[1]
 
     store.addTools(executableTool)
 
     expect(store.tools).toEqual([{
       id: 'plugin:chess:play',
-      type: 'function',
-      function: {
-        name: 'play_chess',
-        description: 'Execute play_chess.',
-        parameters: {
+      name: 'play_chess',
+      description: 'Execute play_chess.',
+      inputSchema: {
+        schema: {
           type: 'object',
           properties: {},
         },
       },
     }])
     expect(JSON.stringify(store.$state)).not.toContain('execute')
-    await expect(store.activeTools[0]?.execute({}, toolOptions)).resolves.toEqual({ ok: true })
+    await expect(store.activeTools[0]?.execute({}, toolOptions)).resolves.toBe('ok')
   })
 
   it('replaces a tool with the same id and keeps its list position', () => {
@@ -64,7 +62,7 @@ describe('useLlmToolsStore', () => {
       'plugin:chess:play',
       'mcp:list',
     ])
-    expect(store.tools[0]?.function.name).toBe('play_chess_v2')
+    expect(store.tools[0]?.name).toBe('play_chess_v2')
     expect(store.activeTools[0]?.execute).toBe(second.execute)
   })
 
@@ -91,16 +89,15 @@ describe('useLlmToolsStore', () => {
     const store = useLlmToolsStore()
     const definition: ToolDefinition = {
       id: 'plugin:chess:play',
-      type: 'function',
-      function: {
-        name: 'play_chess',
-        parameters: {
+      name: 'play_chess',
+      inputSchema: {
+        schema: {
           type: 'object',
           properties: {},
         },
       },
     }
-    const toolOptions = {} as Parameters<Tool['execute']>[1]
+    const toolOptions = { callId: 'call-1' } satisfies Parameters<XsaiExecutableTool['execute']>[1]
 
     store.$patch((state) => {
       state.tools = [definition]
@@ -119,8 +116,8 @@ describe('useLlmToolsStore', () => {
 
     store.addTools(defaultTool, explicitTool)
 
-    expect(store.activeTools.map(tool => tool.function.name)).toEqual(['play_chess'])
-    expect(store.getToolsByNames('image_journal').map(tool => tool.function.name)).toEqual(['image_journal'])
+    expect(store.activeTools.map(tool => tool.name)).toEqual(['play_chess'])
+    expect(store.getToolsByNames('image_journal').map(tool => tool.name)).toEqual(['image_journal'])
   })
   it('keeps request-only tools out of defaults after definition replication', () => {
     const store = useLlmToolsStore()

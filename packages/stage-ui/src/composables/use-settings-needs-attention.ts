@@ -4,7 +4,7 @@ import type { HearingInputMode } from '../stores/modules/hearing'
 import type { MissingSpeechField } from '../stores/modules/speech'
 
 import { SETTINGS_SEARCH_QUERY } from '@proj-airi/stage-shared/settings-search'
-import { useLocalStorage } from '@vueuse/core'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -18,6 +18,9 @@ import { useVisionStore } from '../stores/modules/vision'
 import { useProviderConfigStore } from '../stores/providers/config'
 import { useProviderStore } from '../stores/providers/provider'
 import { useSettingsAudioDevice } from '../stores/settings/audio-device'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('settings', 'needs-attention-dismissed')
 
 /** A setting that keeps a feature in use from working. The settings home lists it. */
 export interface SettingsNeedsAttentionItem {
@@ -267,6 +270,19 @@ function fingerprintOf(text: string) {
  */
 export function useSettingsNeedsAttention() {
   const { t, locale } = useI18n()
+
+  const speechTitles = {
+    'model': (params: { name: string }) => t('settings.needs-attention.speech-no-model', params),
+    'voice': (params: { name: string }) => t('settings.needs-attention.speech-no-voice', params),
+    'model-voice': (params: { name: string }) => t('settings.needs-attention.speech-no-model-voice', params),
+  }
+
+  const moduleTitles = {
+    consciousness: () => t('settings.pages.modules.consciousness.title'),
+    speech: () => t('settings.pages.modules.speech.title'),
+    hearing: () => t('settings.pages.modules.hearing.title'),
+    vision: () => t('settings.pages.modules.vision.title'),
+  }
   const providersStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
   const consciousnessStore = useConsciousnessStore()
@@ -276,14 +292,14 @@ export function useSettingsNeedsAttention() {
   const cardStore = useAiriCardStore()
   const audioDevice = useSettingsAudioDevice()
   /** The fingerprint of the cause at the time of the dismissal, by item id. */
-  const dismissed = useLocalStorage<Record<string, string>>('settings/needs-attention/dismissed', {})
+  const dismissed = useDeviceSetting<Record<string, string>>('settings.needs-attention-dismissed', {})
 
   function listOf(names: string[]) {
     return new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(names)
   }
 
   function moduleTitleOf(module: Module) {
-    return t(`settings.pages.modules.${module}.title`)
+    return moduleTitles[module]()
   }
 
   function providerNameOf(provider: string) {
@@ -516,7 +532,7 @@ export function useSettingsNeedsAttention() {
     return [{
       item: {
         id: speechItemIdOf(speech.id),
-        title: t(`settings.needs-attention.speech-no-${fieldsKey}`, { name: speech.name }),
+        title: speechTitles[fieldsKey]({ name: speech.name }),
         detail: [t('settings.needs-attention.text-only'), cause].filter(Boolean).join(' · '),
         fallbackIcon: providerKindIconOf('speech'),
         modules: [moduleTitleOf('speech')],
@@ -556,7 +572,7 @@ export function useSettingsNeedsAttention() {
     return [{
       item: {
         id: 'hearing',
-        title: t(provider ? 'settings.needs-attention.hearing-no-model' : 'settings.needs-attention.hearing-no-provider'),
+        title: provider ? t('settings.needs-attention.hearing-no-model') : t('settings.needs-attention.hearing-no-provider'),
         detail: [t('settings.needs-attention.not-transcribed'), simulated ? t('settings.needs-attention.simulated') : ''].filter(Boolean).join(' · '),
         fallbackIcon: providerKindIconOf('transcription'),
         modules: [moduleTitleOf('hearing')],

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { Alert, Button, Callout, FieldRange } from '@proj-airi/ui'
 import { computed, watch } from 'vue'
@@ -73,9 +74,9 @@ async function handleGenerateSpeech(input: string, voiceId: string) {
   <Callout
     v-if="showOriginCallout"
     theme="violet"
-    :label="t(`settings.pages.providers.provider.${props.providerId}.callout_origin_title`)"
+    :label="props.providerId === 'voicevox' ? t('settings.pages.providers.provider.voicevox.callout_origin_title') : t('settings.pages.providers.provider.aivis-speech.callout_origin_title')"
   >
-    {{ t(`settings.pages.providers.provider.${props.providerId}.callout_origin`) }}
+    {{ props.providerId === 'voicevox' ? t('settings.pages.providers.provider.voicevox.callout_origin') : t('settings.pages.providers.provider.aivis-speech.callout_origin') }}
   </Callout>
 
   <SpeechProviderSettings :provider-id="props.providerId" default-model="default" hide-api-key>
@@ -116,8 +117,8 @@ async function handleGenerateSpeech(input: string, voiceId: string) {
 
         <FieldRange
           v-model="voiceSettings.intonation"
-          :label="t(props.intonationLabelKey)"
-          :description="t(props.intonationDescriptionKey)"
+          :label="translateMetadata(t, props.intonationLabelKey)"
+          :description="translateMetadata(t, props.intonationDescriptionKey)"
           :min="0" :max="2" :step="0.01"
         />
 

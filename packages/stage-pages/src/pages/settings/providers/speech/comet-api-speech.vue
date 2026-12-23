@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { SpeechPlaygroundOpenAICompatible, SpeechProviderSettings } from '@proj-airi/stage-ui/components'
 import { useProviderValidation } from '@proj-airi/stage-ui/composables/use-provider-validation'
@@ -94,7 +94,7 @@ onMounted(() => {
 
 // Generate speech with OpenAI-compatible parameters
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean, modelId?: string) {
-  const provider = await providersStore.getProviderInstance<SpeechProvider<string>>(providerId)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(providerId)
   if (!provider) {
     throw new Error('Failed to initialize speech provider')
   }
@@ -156,8 +156,8 @@ const {
       <!-- Model input -->
       <FieldInput
         v-model="model"
-        label="Model"
-        description="Enter the TTS model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description-manual')"
         placeholder="gpt-4o-mini-tts"
       />
       <!-- Speed control - common to most providers -->
@@ -176,7 +176,6 @@ const {
         v-model:voice="voice as any"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        default-text="Hello! This is a test of the CometAPI Speech."
       />
     </template>
 

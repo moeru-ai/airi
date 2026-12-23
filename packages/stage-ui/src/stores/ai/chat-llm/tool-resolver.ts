@@ -1,6 +1,6 @@
 import type { StreamOptions } from '@proj-airi/core-agent'
 import type { WebSocketEvents } from '@proj-airi/server-sdk'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, Tool } from '@xsai/text'
 
 import type { ToolAttributionContext } from '../../../types/chat'
 import type { DescribeToolImage } from './tool-images'
@@ -8,7 +8,7 @@ import type { DescribeToolImage } from './tool-images'
 import { createSparkCommandTool } from '@proj-airi/core-agent/agents/spark-command'
 import { uniqBy } from 'es-toolkit'
 
-import { createWebSearchTools, debug, mcp } from '../../../tools'
+import { createWebSearchTools, mcp } from '../../../tools'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useWebSearchStore } from '../../modules/web-search'
 import { withCallSummary } from './tool-call-summary'
@@ -30,12 +30,6 @@ export interface ResolveLlmToolsOptions {
    * @default mcp()
    */
   builtInTools?: ToolSource
-  /**
-   * Debug tools exposed to the LLM.
-   *
-   * @default debug()
-   */
-  debugTools?: ToolSource
   /**
    * Spark command tools. Supplying this also avoids creating the mods server
    * channel store.
@@ -79,17 +73,17 @@ export interface ResolveLlmToolsOptions {
 }
 
 /**
- * Reads the provider-visible name from an xsai tool.
+ * Reads the provider-visible name from a tool.
  */
 export function toolNameFrom(tool: Tool): string | undefined {
+  // TODO: Remove the v0 `function.name` shape once every tool source passes @xsai/text tools.
   const candidate = tool as Tool & {
-    name?: string
     function?: {
       name?: string
     }
   }
 
-  return candidate.function?.name ?? candidate.name
+  return candidate.name ?? candidate.function?.name
 }
 
 async function resolveToolSource(source: ToolSource): Promise<Tool[]> {
@@ -149,27 +143,30 @@ async function resolveWebSearchTools(webSearchTools?: ToolSource): Promise<Tool[
 
 /**
  * Binds request-level provenance (sessionId, turnId) into the tool's execution closure,
- * merging the actual model toolCallId from execution options at runtime.
+ * merging the actual model call id from execution options at runtime.
  */
 function withToolAttribution(tool: Tool, attribution?: ToolAttributionContext): Tool {
-  if (!attribution || !tool.execute)
+  const execute = (tool as ExecutableTool).execute
+  if (!attribution || !execute)
     return tool
 
   const request = { ...attribution }
-  return {
-    ...tool,
+  const wrapped: ExecutableTool = {
+    ...(tool as ExecutableTool),
     execute: (input, options) => {
       const mergedOptions = {
         ...options,
+        callId: options?.callId ?? '',
         attribution: {
           sessionId: request.sessionId,
           turnId: request.turnId,
-          toolCallId: options?.toolCallId,
+          toolCallId: options?.callId,
         },
       }
-      return tool.execute(input, mergedOptions)
+      return execute(input, mergedOptions)
     },
   }
+  return wrapped
 }
 
 /**
@@ -181,17 +178,15 @@ function withToolAttribution(tool: Tool, attribution?: ToolAttributionContext): 
  *
  * Every tool asks the model for a summary of each call. See {@link withCallSummary}.
  */
-export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Promise<Tool[]> {
+export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Promise<ExecutableTool[]> {
   const activeTools = await resolveActiveTools(options.activeTools)
   const [
     builtInTools,
-    debugTools,
     sparkCommandTools,
     webSearchTools,
     customTools,
   ] = await Promise.all([
     resolveToolSource(options.builtInTools ?? mcp),
-    resolveToolSource(options.debugTools ?? debug),
     resolveSparkCommandTools(options.sparkCommandTools),
     resolveWebSearchTools(options.webSearchTools),
     resolveCustomTools(options.customTools),
@@ -200,7 +195,6 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
   const tools = uniqBy(
     [
       ...builtInTools,
-      ...debugTools,
       ...sparkCommandTools,
       ...webSearchTools,
       ...customTools,
@@ -210,5 +204,5 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
   ).toReversed().map(tool => withToolAttribution(tool, options.attribution)).map(withCallSummary)
 
   const describeImage = options.describeImage
-  return describeImage ? tools.map(tool => withDescribedImages(tool, describeImage)) : tools
+  return (describeImage ? tools.map(tool => withDescribedImages(tool as ExecutableTool, describeImage)) : tools) as ExecutableTool[]
 }

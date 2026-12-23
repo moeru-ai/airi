@@ -1,10 +1,12 @@
 import type { ModelInfo } from '../../../types'
 
-import { createPerplexity } from '@xsai-ext/providers/create'
+import perplexityData from '@xsai-ext/providers-data/perplexity'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const perplexityConfigSchema = z.object({
@@ -42,7 +44,10 @@ export const providerPerplexityAI = defineProvider<PerplexityConfig, 'perplexity
     }),
   }),
   createProvider(config) {
-    return createPerplexity(config.apiKey, config.baseUrl)
+    return createCatalogProvider(perplexityData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.perplexity.ai/',
+    })
   },
 
   validationRequiredWhen(config) {

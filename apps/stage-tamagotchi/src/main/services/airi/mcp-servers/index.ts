@@ -17,18 +17,19 @@ import type {
 import type { InvocationAttribution } from '../computer-use/attribution'
 import type { GroundingSnapshotLike } from '../computer-use/auto-policy'
 import type { TerminalApprovalOptions } from './terminal-approval'
+import type { McpTransport } from './transport'
 
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { execPath, platform } from 'node:process'
+import { env, execPath, platform } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
+import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
 import { bundledTerminalServerName, computerUseApprovalExecuteMethod, computerUseApprovalRejectMethod, computerUseControlEnabledEnv, computerUseControlNonceEnv, terminalControlEnabledEnv, terminalControlNonceEnv, terminalOriginMetaKey } from '@proj-airi/stage-shared/terminal-approval'
 import { app, shell } from 'electron'
 
@@ -49,11 +50,10 @@ import { validateAttribution } from '../computer-use/attribution'
 import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesComputerCard } from '../computer-use/auto-policy'
 import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
+import { forRenderer, markBundledAction } from './renderer-receipt'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
-
-/** A transport that the MCP client can drive. Both kinds expose `close`. */
-type McpTransport = StdioClientTransport | StreamableHTTPClientTransport
+import { createTransport } from './transport'
 
 /**
  * Picks the Computer Use executor that the current host can actually construct.
@@ -71,9 +71,22 @@ function bundledComputerUseExecutor() {
       return 'auv'
     case 'darwin':
       return 'macos-local'
+    case 'linux':
+      return env.WAYLAND_DISPLAY?.trim() ? 'auv-wayland' : 'dry-run'
     default:
       return 'dry-run'
   }
+}
+
+function waylandSessionEnv(): Record<string, string> {
+  const sessionEnv: Record<string, string> = {}
+  // The SDK's stdio transport inherits shell variables, but not the display or portal session.
+  for (const key of ['WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'PIPEWIRE_REMOTE']) {
+    const value = env[key]
+    if (value !== undefined)
+      sessionEnv[key] = value
+  }
+  return sessionEnv
 }
 
 interface McpServerSession {
@@ -84,6 +97,12 @@ interface McpServerSession {
   terminalNonce?: string
   computerUseNonce?: string
   bundledTerminal: boolean
+}
+
+function isBundledWaylandSession(session: McpServerSession) {
+  return session.bundledTerminal
+    && !isHttpServerConfig(session.config)
+    && session.config.env?.COMPUTER_USE_EXECUTOR === 'auv-wayland'
 }
 
 interface ComputerUseApprovalOwner {
@@ -118,6 +137,7 @@ export interface McpManager {
 const toolNameSeparator = '::'
 const mcpRequestTimeoutMsec = 10_000
 const mcpRequestMaxTotalTimeoutMsec = 15_000
+const waylandMcpRequestTimeoutMsec = waylandCaptureTimeoutMs + mcpRequestTimeoutMsec
 const mcpTestStderrMaxChars = 16_000
 function stringifyError(error: unknown) {
   if (error instanceof Error) {
@@ -200,35 +220,6 @@ async function closeSession(session: McpServerSession) {
 }
 
 /**
- * Creates the transport for one server configuration.
- *
- * Use when:
- * - Starting a server from `mcp.json` or from a connection test
- *
- * Expects:
- * - `config` already passed the MCP config schema
- *
- * Returns:
- * - A stdio transport that spawns `config.command`, or a streamable HTTP
- *   transport that reaches `config.url` and sends `config.headers` on every request
- */
-function createTransport(config: ElectronMcpServerConfig): McpTransport {
-  if (isHttpServerConfig(config)) {
-    return new StreamableHTTPClientTransport(new URL(config.url), {
-      requestInit: { headers: config.headers },
-    })
-  }
-
-  return new StdioClientTransport({
-    command: config.command,
-    args: config.args ?? [],
-    env: config.env,
-    cwd: config.cwd,
-    stderr: 'pipe',
-  })
-}
-
-/**
  * Builds the runtime status row for one server.
  *
  * Use when:
@@ -273,6 +264,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   const log = useLogg('main/mcp').useGlobalConfig()
   const sessions = new Map<string, McpServerSession>()
   const computerUseApprovals = new Map<string, ComputerUseApprovalOwner>()
+  // The desktop outlives a server connection. Reconnecting cannot confirm that a dispatched action stopped.
+  let desktopLease: 'busy' | 'unknown' | undefined
   let toolExposureOverrides: Record<string, NonNullable<ElectronMcpToolDescriptor['exposure']>> = {}
   const runtimeStatuses = new Map<string, ElectronMcpServerRuntimeStatus>()
   let updatedAt = Date.now()
@@ -382,16 +375,18 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     if (config.terminalEnabled) {
       if (bundledTerminalServerName in servers)
         throw new Error(`The server name "${bundledTerminalServerName}" is reserved for the bundled Terminal. Rename the external server or disable the bundled Terminal.`)
+      const executor = bundledComputerUseExecutor()
       servers[bundledTerminalServerName] = {
         command: execPath,
         args: [join(app.getAppPath(), 'out', 'bundle', 'main', 'terminal.mjs')],
         cwd: app.getPath('userData'),
         env: {
+          ...(executor === 'auv-wayland' ? waylandSessionEnv() : undefined),
           ELECTRON_RUN_AS_NODE: '1',
           [terminalControlEnabledEnv]: '1',
           [computerUseControlEnabledEnv]: '1',
           COMPUTER_USE_APPROVAL_MODE: 'actions',
-          COMPUTER_USE_EXECUTOR: bundledComputerUseExecutor(),
+          COMPUTER_USE_EXECUTOR: executor,
           COMPUTER_USE_BROWSER_DOM_BRIDGE_ENABLED: 'false',
           COMPUTER_USE_DEFAULT_CAPTURE_AFTER: 'true',
           COMPUTER_USE_SESSION_ROOT: join(app.getPath('userData'), 'terminal-sessions'),
@@ -471,7 +466,9 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         description: session.bundledTerminal && item.name === 'terminal_exec'
           ? [
               item.description ?? 'Run a command in a local Shell.',
-              'The bundled MCP includes AUV desktop observation and input. Use it for visual work. AIRI asks before each change unless Computer Use full mode is on for this conversation. Terminal permission is separate.',
+              isBundledWaylandSession(session)
+                ? 'On Wayland, computer_observe can return a display screenshot. The bundled backend does not send desktop input.'
+                : 'The bundled MCP includes AUV desktop observation and input. Use it for visual work. AIRI asks before each change unless Computer Use full mode is on for this conversation. Terminal permission is separate.',
               'Use confirmed facts to work toward the user’s goal.',
               'If evidence is incomplete, choose an observation that can resolve the gap.',
               'Verify the requested outcome before reporting completion.',
@@ -546,13 +543,15 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
     }
 
+    const capturesWaylandDisplay = isBundledWaylandSession(session)
+      && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
     const result = await session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
       ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId } } } : {}),
     }, undefined, {
-      timeout: mcpRequestTimeoutMsec,
-      maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
+      timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
+      maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
       ...(callSignal ? { signal: callSignal } : {}),
     })
 
@@ -578,7 +577,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       if (computerUseApprovals.has(pendingActionId))
         throw new Error('The Computer Use approval is already bound to another Chat request.')
       computerUseApprovals.set(pendingActionId, owner)
-      const mode = terminalApproval.actions.grantMode('computer_use', attribution.sessionId, senderWebContentsId)
+      const mode = terminalApproval.actions.modeForRequest('computer_use', requestId!, attribution.sessionId, senderWebContentsId)
       const fullSignal = mode === 'full' ? terminalApproval.actions.computerUseTurboSignal(attribution.sessionId, senderWebContentsId) : undefined
       const autoGrant = mode === 'auto' ? terminalApproval.actions.autoGrant('computer_use', attribution.sessionId, senderWebContentsId) : undefined
       const authorizationSignal = combineSignals(callSignal, fullSignal, autoGrant?.signal)
@@ -596,6 +595,16 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
         })
       }
+      if (desktopLease) {
+        computerUseApprovals.delete(pendingActionId)
+        const reason = desktopLease === 'busy'
+          ? 'Another desktop action is awaiting approval or execution.'
+          : 'A previous desktop action has an unknown outcome. Check the desktop and restart AIRI before continuing.'
+        await reject().catch(() => {})
+        return failedBeforeDispatchResult(new Error(reason))
+      }
+      desktopLease = 'busy'
+      let settled = false
       try {
         if (mode === 'auto') {
           const contextRecord = normalized.structuredContent.context
@@ -638,6 +647,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
             decision,
             signal: autoGrant?.signal ?? AbortSignal.abort(),
             sessionId: attribution.sessionId,
+            turnId: attribution.turnId,
             cacheScope: `${attribution.turnId ?? ''}\0${pendingActionId}`,
             timeoutMs: terminalApproval.reviewTimeoutMs,
             cacheGet: key => terminalApproval.actions.cachedReview('computer_use', attribution.sessionId, senderWebContentsId, key),
@@ -720,7 +730,37 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           timeout: mcpRequestMaxTotalTimeoutMsec,
           maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
         })
-        return normalizeCallToolResult(executed)
+        const reply = normalizeCallToolResult(executed)
+        const result = reply.structuredContent
+        if (result?.pendingActionId !== undefined && result.pendingActionId !== pendingActionId)
+          throw new Error('The Computer Use reply belongs to another action.')
+        const execution = result?.execution
+        const outcomeUnresolved = execution !== null
+          && typeof execution === 'object'
+          && 'doNotReplay' in execution
+          && execution.doNotReplay === true
+        settled = typeof result?.status === 'string'
+          && ['executed', 'rejected', 'denied', 'cancelled', 'failed', 'ok', 'error', 'unavailable'].includes(result.status)
+          && !outcomeUnresolved
+        if (serverName === bundledTerminalServerName && toolName === 'computer_act' && requestId && attribution.turnId && attribution.toolCallId) {
+          const decision = normalized.structuredContent.modelDecision
+          const receipt = markBundledAction(reply, {
+            sessionId: attribution.sessionId,
+            turnId: attribution.turnId,
+            requestId,
+            toolCallId: attribution.toolCallId,
+          }, {
+            actionKind,
+            decisionId: decision && typeof decision === 'object' && 'decisionId' in decision ? decision.decisionId : undefined,
+            bundled: session.bundledTerminal,
+            direct: exposureOf(serverName, session, toolName) === 'direct',
+            current: sessions.get(serverName) === session && computerUseApprovals.get(pendingActionId) === owner,
+            aborted: authorizationSignal?.aborted === true,
+          })
+          if (receipt && senderWebContentsId !== undefined)
+            terminalApproval.actions.recordDelivery(receipt, senderWebContentsId)
+        }
+        return reply
       }
       catch (error) {
         if (!privateRequestSent && sessions.get(serverName) === session)
@@ -744,6 +784,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         throw error
       }
       finally {
+        desktopLease = dispatched && !settled ? 'unknown' : undefined
         if (computerUseApprovals.get(pendingActionId) === owner)
           computerUseApprovals.delete(pendingActionId)
       }
@@ -996,7 +1037,8 @@ export function createMcpServersService(params: { context: ReturnType<typeof cre
   })
 
   defineInvokeHandler(params.context, electronMcpCallTool, async (payload, options) => {
-    return params.manager.callTool(payload, requireMainFrameSender(options).id, options?.abortController?.signal)
+    const result = await params.manager.callTool(payload, requireMainFrameSender(options).id, options?.abortController?.signal)
+    return forRenderer(result)
   })
 
   defineInvokeHandler(params.context, electronMcpReadConfigText, async () => {

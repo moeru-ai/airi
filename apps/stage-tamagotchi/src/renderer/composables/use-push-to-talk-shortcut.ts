@@ -4,18 +4,21 @@ import type { ShortcutTryEvent } from '@proj-airi/stage-ui/stores/device-permiss
 import { errorMessageFrom } from '@moeru/std'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
-import { useLocalStorage } from '@vueuse/core'
 import { isMacOS } from 'std-env'
 import { onScopeDispose, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
-import { electronShortcutList, electronShortcutRegister, electronShortcutTriggered, electronShortcutUnregister } from '../../shared/eventa'
+import { electronShortcutList, electronShortcutRegister, electronShortcutTriggered, electronShortcutUnregister, PUSH_TO_TALK_SHORTCUT_ID } from '../../shared/eventa'
 import { isSafeSpotlightAccelerator } from '../../shared/spotlight-shortcut'
 
-/** Stable binding ID. A changed accelerator keeps this ID, so the main process replaces the earlier binding. */
-export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
+// The settings that this module reads and writes.
+defineDeviceSetting('hearing', 'push-to-talk-shortcut')
+defineDeviceSetting('hearing', 'push-to-talk-shortcut-error')
+
+export { PUSH_TO_TALK_SHORTCUT_ID }
 
 /** Returns the default hold shortcut. Ctrl+Shift+Space has no default system meaning on macOS, Windows, or common Linux desktops. */
 export function defaultPushToTalkAccelerator(): ShortcutAccelerator {
@@ -35,20 +38,20 @@ export function isHoldableAccelerator(accelerator: ShortcutAccelerator) {
 /**
  * Push to Talk shortcut settings that the settings window edits and the stage window applies.
  *
- * Both windows share one origin, so localStorage events carry each change to the other window.
+ * Both windows share one origin, so client storage broadcast events carry each change to the other window.
  * `registrationError` is the latest result of the stage window. An empty string means that the shortcut is registered or not needed.
  */
 export function usePushToTalkShortcutSettings() {
   return {
-    accelerator: useLocalStorage<ShortcutAccelerator>('settings/hearing/push-to-talk-shortcut', defaultPushToTalkAccelerator()),
-    registrationError: useLocalStorage<ShortcutFailureReason | ''>('settings/hearing/push-to-talk-shortcut-error', ''),
+    accelerator: useDeviceSetting<ShortcutAccelerator>('hearing.push-to-talk-shortcut', defaultPushToTalkAccelerator()),
+    registrationError: useDeviceSetting<ShortcutFailureReason | ''>('hearing.push-to-talk-shortcut-error', ''),
   }
 }
 
 /**
  * Registers the global Push to Talk hold shortcut while the Hearing input mode is `push-to-talk`, and drives the voice host with it.
  *
- * Call it once in the stage window, which owns the voice host. Key down begins a speech input for the active session.
+ * Call it once in the stage window, which owns the voice host. Key down captures the shown chat or the stage session.
  * Key up ends it. The uiohook driver in the main process delivers both phases and suppresses key repeats.
  * Scope disposal cancels a running hold and removes the registration.
  */
@@ -95,7 +98,7 @@ export function usePushToTalkShortcut() {
     if (body?.id !== PUSH_TO_TALK_SHORTCUT_ID)
       return
     if (body.phase === 'down')
-      hold.press()
+      hold.press(body.sessionId)
     else
       hold.release()
   })

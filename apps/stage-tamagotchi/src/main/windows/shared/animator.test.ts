@@ -2,7 +2,7 @@ import type { BrowserWindow, Rectangle } from 'electron'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { Animator } from './animator'
+import { Animator, toWindowPixel } from './animator'
 
 function createWindow(initialBounds: Rectangle) {
   const bounds = { ...initialBounds }
@@ -66,5 +66,13 @@ describe('window bounds animator', () => {
 
     expect(window.setPosition).not.toHaveBeenCalled()
     expect(window.setSize).not.toHaveBeenCalled()
+  })
+
+  it('never passes -0 to Electron when a window slides to the zero edge', () => {
+    expect(Object.is(Math.round(-0.3), -0)).toBe(true)
+    expect(Object.is(toWindowPixel(-0.3), 0)).toBe(true)
+    expect(Object.is(toWindowPixel(-0), 0)).toBe(true)
+    expect(toWindowPixel(-0.6)).toBe(-1)
+    expect(toWindowPixel(12.5)).toBe(13)
   })
 })

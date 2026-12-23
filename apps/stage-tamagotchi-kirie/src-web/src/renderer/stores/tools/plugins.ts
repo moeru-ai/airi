@@ -1,10 +1,11 @@
 import type { ExecutableTool } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
+import type { JSONSchema7 } from '@xsai/text'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/toolset-prompts'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { defineStore } from 'pinia'
 
 import { electronPluginInvokeTool, electronPluginListXsaiTools } from '../../../shared/eventa/plugin/tools'
@@ -45,15 +46,18 @@ export const useTamagotchiPluginToolsStore = defineStore('tamagotchi-plugin-tool
     )
 
     const tools = definitions.tools.map((definition): ExecutableTool => ({
-      ...rawTool({
+      ...tool({
         name: definition.name,
         description: definition.description,
-        parameters: definition.parameters,
-        execute: async input => invokePluginTool({
-          ownerExtensionId: definition.ownerExtensionId,
-          name: definition.name,
-          input,
-        }),
+        inputSchema: definition.parameters as JSONSchema7,
+        execute: async (input) => {
+          const result = await invokePluginTool({
+            ownerExtensionId: definition.ownerExtensionId,
+            name: definition.name,
+            input,
+          })
+          return typeof result === 'string' ? result : JSON.stringify(result)
+        },
       }),
       id: `${toolIdPrefix}${definition.ownerExtensionId}:${definition.name}`,
     }))

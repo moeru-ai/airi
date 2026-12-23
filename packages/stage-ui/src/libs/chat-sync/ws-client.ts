@@ -1,10 +1,10 @@
-import type { NewMessagesPayload, PullMessagesRequest, PullMessagesResponse, SendMessagesRequest, SendMessagesResponse } from '@proj-airi/server-sdk-shared/v2'
+import type { NewMessagesPayload, PullMessagesRequest, PullMessagesResponse, SendMessagesRequest, SendMessagesResponse, SyncChangesEvent } from '@proj-airi/server-sdk-shared/v2'
 import type { ComputedRef, Ref } from 'vue'
 
 import { defineInvoke } from '@moeru/eventa'
 import { createContext as createWsContext, wsErrorEvent } from '@moeru/eventa/adapters/websocket/native'
 import { errorMessageFrom } from '@moeru/std'
-import { authenticate, newMessages, NewMessagesPayloadSchema, parseAuthenticateResponse, pullMessages, sendMessages } from '@proj-airi/server-sdk-shared/v2'
+import { authenticate, newMessages, NewMessagesPayloadSchema, parseAuthenticateResponse, pullMessages, sendMessages, subscribeSync, syncChanges, SyncChangesEventSchema } from '@proj-airi/server-sdk-shared/v2'
 import { useWebSocket } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
 
@@ -52,15 +52,22 @@ export type ChatWsUnsubscribe = () => void
 
 export interface CreateChatWsClientOptions {
   /**
-   * Base server URL, e.g. `https://api.airi.build`. The client appends
-   * `/ws/v2/chat` to build the WebSocket URL.
+   * Base server URL, for example `https://api.airi.build` or the same-origin BFF URL.
+   * The client appends `/ws/v2/chat` to build the WebSocket URL.
    */
   serverUrl: string
   /**
    * Resolves the current bearer token at connect/reconnect time. Returning
-   * `null` skips connecting (the user is not authenticated).
+   * `null` skips connecting in token mode.
    */
   getToken: () => string | null
+  /**
+   * Authentication mode for the socket. In `cookie` mode, the browser sends the
+   * same-origin session cookie on upgrade and skips post-connect token auth.
+   */
+  getAuthMode?: () => 'cookie' | 'token'
+  /** Reactive authentication state used in `cookie` mode when no bearer token exists. */
+  isAuthenticated?: () => boolean
 }
 
 export interface ChatWsClient {
@@ -84,6 +91,13 @@ export interface ChatWsClient {
   onNewMessages: (handler: (payload: NewMessagesPayload) => void) => ChatWsUnsubscribe
   /** Subscribe to status transitions for UI / catchup orchestration. */
   onStatusChange: (handler: (status: ChatWsStatus) => void) => ChatWsUnsubscribe
+  /**
+   * RPC: asks the server to send `sync:changes` to this connection in place of `chat:new-messages`.
+   * A connection needs it again after each reconnect. Rejects if disconnected mid-flight.
+   */
+  subscribeSync: () => Promise<void>
+  /** Subscribe to the `sync:changes` events of the account change feed. */
+  onSyncChanges: (handler: (event: SyncChangesEvent) => void) => ChatWsUnsubscribe
 }
 
 /**
@@ -177,10 +191,19 @@ export function createChatWsUrlRef(
   enabled: Ref<boolean>,
   getToken: () => string | null,
   serverUrl: string,
+  options?: {
+    getAuthMode?: () => 'cookie' | 'token'
+    isAuthenticated?: () => boolean
+  },
 ): ComputedRef<string | undefined> {
   return computed(() => {
     if (!enabled.value)
       return undefined
+    if (options?.getAuthMode?.() === 'cookie') {
+      if (options.isAuthenticated && !options.isAuthenticated())
+        return undefined
+      return buildChatWsUrl(serverUrl)
+    }
     const token = getToken()
     if (!token)
       return undefined
@@ -194,7 +217,12 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
   // close cleanly without firing the auto-reconnect loop.
   const enabled = ref(false)
   const tokenRef = computed(options.getToken)
-  const urlRef = createChatWsUrlRef(enabled, () => tokenRef.value, options.serverUrl)
+  const authModeRef = computed(() => options.getAuthMode?.() ?? 'token')
+  const authenticatedRef = computed(() => options.isAuthenticated?.() ?? true)
+  const urlRef = createChatWsUrlRef(enabled, () => tokenRef.value, options.serverUrl, {
+    getAuthMode: () => authModeRef.value,
+    isAuthenticated: () => authenticatedRef.value,
+  })
   const authenticated = ref(false)
   let authenticationFailures = 0
   let reopenAfterDisconnect = false
@@ -211,6 +239,7 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
   const contextDisposers: Array<() => void> = []
   const newMessagesHandlers = new Set<(payload: NewMessagesPayload) => void>()
   const statusHandlers = new Set<(status: ChatWsStatus) => void>()
+  const syncChangesHandlers = new Set<(event: SyncChangesEvent) => void>()
 
   function notifyStatus(next: ChatWsStatus) {
     // Surface every transition in console so v1 reconnect / reconcile traces
@@ -261,6 +290,22 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
       }
     }))
 
+    contextDisposers.push(ctx.on(syncChanges, (event) => {
+      const result = v.safeParse(SyncChangesEventSchema, event.body)
+      if (!result.success) {
+        console.warn('[chat-ws] dropped malformed sync:changes payload:', result.issues[0]?.message)
+        return
+      }
+      for (const handler of syncChangesHandlers) {
+        try {
+          handler(result.output)
+        }
+        catch (err) {
+          console.warn('[chat-ws] sync:changes handler threw:', errorMessageFrom(err))
+        }
+      }
+    }))
+
     contextDisposers.push(ctx.on(wsErrorEvent, (event) => {
       console.warn('[chat-ws] socket error:', event.body)
     }))
@@ -284,6 +329,14 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
       const created = createWsContext(rawWs)
       context.value = created.context
       attachContextListeners(created.context)
+
+      // Cookie-mode WebSockets authenticate on HTTP upgrade via the Better Auth cookie.
+      if (authModeRef.value === 'cookie') {
+        authenticated.value = true
+        authenticationFailures = 0
+        return
+      }
+
       authenticated.value = false
 
       const token = tokenRef.value
@@ -398,6 +451,7 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
   // a response arrives rejects with a real Error instead of hanging.
   const invokeSendMessages = defineInvoke(getContext, sendMessages)
   const invokePullMessages = defineInvoke(getContext, pullMessages)
+  const invokeSubscribeSync = defineInvoke(getContext, subscribeSync)
 
   return {
     status: () => mapStatus(ws.status.value, enabled.value, authenticated.value),
@@ -441,6 +495,15 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
       statusHandlers.add(handler)
       return () => {
         statusHandlers.delete(handler)
+      }
+    },
+    async subscribeSync() {
+      await invokeSubscribeSync({})
+    },
+    onSyncChanges(handler) {
+      syncChangesHandlers.add(handler)
+      return () => {
+        syncChangesHandlers.delete(handler)
       }
     },
   }

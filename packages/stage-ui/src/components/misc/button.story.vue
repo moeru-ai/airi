@@ -15,7 +15,6 @@ const starIcon = computed(() => favorited.value ? 'i-ph:star-fill' : 'i-ph:star'
   <Story
     title="Button"
     group="misc"
-    :layout="{ type: 'grid', width: '100%' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -64,6 +63,15 @@ const starIcon = computed(() => favorited.value ? 'i-ph:star-fill' : 'i-ph:star'
         <Button label="Small" size="sm" />
         <Button label="Medium" size="md" />
         <Button label="Large" size="lg" />
+      </div>
+    </Variant>
+
+    <Variant id="icon-position" title="Icon Position">
+      <div :class="['flex flex-wrap items-center gap-4 p-4']">
+        <Button label="Back" icon="i-solar:arrow-left-linear" color="primary" />
+        <Button label="Read the release notes" icon="i-solar:arrow-right-up-linear" icon-position="end" shape="rounded" color="primary" />
+        <GhostButton label="View receipt" icon="i-solar:arrow-right-up-linear" icon-position="end" size="sm" />
+        <Button label="Saving" loading icon-position="end" color="primary" variant="primary" />
       </div>
     </Variant>
 

@@ -39,7 +39,7 @@ const readableLabel = computed(() => {
 </script>
 
 <template>
-  <div :class="['w-full py-3 text-center text-xs', 'text-neutral-500 dark:text-neutral-400']">
+  <div :class="['chat-time-separator', 'w-full py-3 text-center text-xs', 'text-neutral-500 dark:text-neutral-400']">
     <BasicButton
       type="button"
       size="unset"

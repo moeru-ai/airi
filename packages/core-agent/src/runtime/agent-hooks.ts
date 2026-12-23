@@ -1,7 +1,5 @@
-import type { ToolMessage } from '@xsai/shared-chat'
-
 import type { AgentHookRegistry, ChatHookRegistry, ChatToolCallRerunContext } from '../contracts/hook-types'
-import type { ChatStreamEventContext, StreamingAssistantMessage } from '../types/chat'
+import type { ChatStreamEventContext, StreamingAssistantMessage, ToolMessage } from '../types/chat'
 
 export function createChatHooks(): ChatHookRegistry {
   const onBeforeMessageComposedHooks: Array<(message: string, context: Omit<ChatStreamEventContext, 'composedMessage'>) => Promise<void>> = []

@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createZai } from '@xsai-ext/providers/create'
+import zaiData from '@xsai-ext/providers-data/zai'
+
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const zaiConfigSchema = z.object({
@@ -18,6 +21,11 @@ const zaiConfigSchema = z.object({
 
 type ZaiConfig = z.input<typeof zaiConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: catalogReasoning(zaiData, { unlisted: REASONING_SWITCH }),
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
+}
+
 export const providerZai = defineProvider<ZaiConfig, 'zai'>({
   id: 'zai',
   name: 'Z.ai',
@@ -25,7 +33,7 @@ export const providerZai = defineProvider<ZaiConfig, 'zai'>({
   description: 'z.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.zai.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:zai',
 
   createProviderConfig: ({ t }) => zaiConfigSchema.extend({
@@ -42,17 +50,11 @@ export const providerZai = defineProvider<ZaiConfig, 'zai'>({
     }),
   }),
   createProvider(config) {
-    const provider = createZai(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, thinking: { type: options.reasoning } }
-      },
-    }
+    return createCatalogProvider(zaiData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.z.ai/api/paas/v4',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

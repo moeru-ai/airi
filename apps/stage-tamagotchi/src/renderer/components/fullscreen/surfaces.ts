@@ -16,8 +16,8 @@ const SETTINGS_HOME = '/settings'
 export interface FullscreenSurface {
   /** The icon of its island button. */
   icon: string
-  /** The i18n key of its island button. */
-  label: string
+  /** The translated label of its island button. */
+  label: (t: (key: string) => string) => string
   /**
    * The panel on the right. It mounts the first time the surface shows and stays mounted until the mode closes, so
    * switching to another surface and back keeps what it holds, such as an unsent message or an unsaved form.
@@ -35,7 +35,7 @@ export interface FullscreenSurface {
 export const fullscreenSurfaces: Record<FullscreenSurfaceId, FullscreenSurface> = {
   settings: {
     icon: 'i-mingcute:settings-3-line',
-    label: 'tamagotchi.stage.fullscreen-island.settings',
+    label: t => t('tamagotchi.stage.fullscreen-island.settings'),
     panel: defineAsyncComponent(() => import('./settings-panel.vue')),
     // Devtools pages open from the developer settings, so they show in the same surface.
     prefixes: ['/settings', '/devtools'],
@@ -51,7 +51,7 @@ export const fullscreenSurfaces: Record<FullscreenSurfaceId, FullscreenSurface> 
   },
   chat: {
     icon: 'i-mingcute:chat-2-line',
-    label: 'tamagotchi.stage.fullscreen-island.chat',
+    label: t => t('tamagotchi.stage.fullscreen-island.chat'),
     panel: defineAsyncComponent(() => import('./chat-panel.vue')),
   },
 }

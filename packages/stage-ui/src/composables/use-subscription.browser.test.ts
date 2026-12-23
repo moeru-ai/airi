@@ -102,8 +102,6 @@ describe('subscription account ownership', () => {
   let requests: string[]
 
   beforeEach(() => {
-    vi.stubEnv('VITE_REVENUECAT_WEB_KEY', 'public-test-key')
-    vi.stubEnv('VITE_DISABLE_FLUX_PURCHASE', 'false')
     sdk.getCustomerInfo.mockResolvedValue(customer('account-a'))
     pinia = createPinia()
     setActivePinia(pinia)

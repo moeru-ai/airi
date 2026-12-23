@@ -1,7 +1,7 @@
 import type { Database } from '../../libs/db'
 import type { PushedField } from './field-sync'
 
-import { createBadRequestError } from '@proj-airi/http-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 
 import * as v from 'valibot'
 
@@ -98,6 +98,7 @@ const CARD_HISTORY_MAX_BYTES = 64 * 1024 * 1024
 export function createCharacterCardService(db: Database) {
   return createFieldSyncStore(db, { documents: characterCards, fields: characterCardFields }, {
     validate: assertCardFields,
+    sync: { category: 'character-card' },
     limits: CARD_LIMITS,
     history: {
       revisionsPerKey: CARD_HISTORY_REVISIONS_PER_KEY,

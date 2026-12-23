@@ -89,6 +89,10 @@ export function projectRound(round: GenerationRound): ProjectionEntry[] {
   const entries: ProjectionEntry[] = []
   const segments: Extract<ProjectionEntry, { role: 'assistant' }>['segments'] = []
   for (const part of round.content) {
+    // Empty text says nothing, and some providers reject an assistant message with empty content. A reply that holds
+    // only a card, or only reasoning, has such text and no call, so it sends no assistant message.
+    if (part.type === 'text' && !part.text)
+      continue
     if (part.type !== 'tool') {
       segments.push(part)
       continue

@@ -3,7 +3,7 @@ import type { TerminalSnapshot, TerminalSpawnInput } from '@proj-airi/stage-shar
 import type { AgentExecutionContracts } from './contracts/agent-execution'
 
 export type ApprovalMode = 'never' | 'actions' | 'all'
-export type ExecutorKind = 'auv' | 'dry-run' | 'macos-local' | 'linux-x11'
+export type ExecutorKind = 'auv' | 'auv-wayland' | 'dry-run' | 'macos-local' | 'linux-x11'
 export type ExecutionMode = 'dry-run' | 'local-windowed' | 'remote'
 export type ExecutionTransport = 'local' | 'ssh-stdio'
 export type RiskLevel = 'low' | 'medium' | 'high'
@@ -293,6 +293,7 @@ export interface DesktopEnsureChromeApprovalInput {
 
 export interface ScreenshotRequest {
   label?: string
+  preserveRunnerTaint?: boolean
 }
 
 export interface TerminalExecActionInput {
@@ -450,13 +451,12 @@ export interface PolicyDecision {
   reason?: string
   reasons: string[]
   riskLevel: RiskLevel
-  estimatedOperationUnits: number
 }
 
 export interface SessionTraceEntry {
   id: string
   at: string
-  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'executed' | 'denied' | 'failed'
+  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'dispatching' | 'executed' | 'denied' | 'failed'
   toolName: string
   action: PendingExecutableAction
   context: ForegroundContext
@@ -664,8 +664,6 @@ export interface ComputerUseConfig {
   executor: ExecutorKind
   approvalMode: ApprovalMode
   defaultCaptureAfter: boolean
-  maxOperations: number
-  maxOperationUnits: number
   maxPendingActions: number
   allowedBounds?: Bounds
   allowApps: string[]
@@ -673,6 +671,8 @@ export interface ComputerUseConfig {
   denyWindowTitles: string[]
   openableApps: string[]
   timeoutMs: number
+  /** Time to wait for a tool screenshot. Uses timeoutMs when omitted. */
+  screenshotTimeoutMs?: number
   sessionTag?: string
   launchHostProcess: string
   permissionChainHint: string

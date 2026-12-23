@@ -87,6 +87,11 @@ export async function loadVrmModelPreview(file: File) {
         const action = mixer.clipAction(clip)
         action.play()
         mixer.update(previewDelta)
+        // The clip moves the normalized rig. The meshes follow the raw bones and the constrained nodes,
+        // so give them the pose as the stage render loop does. One spring bone step from the rest pose
+        // can distort clothes, so the preview does not run VRM.update(delta).
+        vrmData._vrm.humanoid.update()
+        vrmData._vrm.nodeConstraintManager?.update()
       }
     }
     catch (err) {

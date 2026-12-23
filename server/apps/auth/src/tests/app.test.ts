@@ -1,3 +1,4 @@
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildAuthApp } from '../server'
@@ -23,6 +24,16 @@ function createTestDeps() {
       AUTH_UI_URL: 'https://accounts.airi.build/ui',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as any,
+    internalAuthVerifier: createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [],
+    }),
+    socialAuthorization: {
+      revokeForUser: vi.fn(async () => {}),
+    },
+    accountEvents: {
+      publish: vi.fn(async () => '1-0'),
+    },
     rateLimitMetrics: null,
   }
 }

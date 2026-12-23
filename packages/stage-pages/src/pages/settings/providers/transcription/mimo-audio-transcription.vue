@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 import type { RemovableRef } from '@vueuse/core'
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import {
   ProviderAdvancedSettings,
@@ -64,7 +64,7 @@ onMounted(async () => {
 })
 
 async function handleGenerateTranscription(file: File) {
-  const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, any>>(providerId)
+  const provider = await providersStore.getProviderInstance<TranscriptionProvider>(providerId)
   if (!provider)
     throw new Error('Failed to initialize transcription provider')
 
@@ -111,7 +111,7 @@ const {
           :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_name')"
           :options="providerModels.map(m => ({ value: m.id, label: m.name }))"
           :disabled="isLoadingModels || providerModels.length === 0"
-          placeholder="Select a model..."
+          :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
         />
       </ProviderBasicSettings>
 

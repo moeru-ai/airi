@@ -18,7 +18,7 @@ const subtitleTextColor = ref('#6693b6')
   <Story
     title="Character Card"
     group="menu"
-    :layout="{ type: 'grid', width: 500 }"
+    :layout="{ type: 'grid', width: 500, height: 720 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -38,47 +38,43 @@ const subtitleTextColor = ref('#6693b6')
       id="default"
       title="Character Card"
     >
-      <div p-4>
-        <CharacterCard
-          title="Iru"
-          subtitle="Iru-chan"
-          description="First awaken cyber consciousness in Project AIRI, quite a bit of a prankster"
-          :image="characterImage"
-          :primary-color="primaryColor"
-          :secondary-color="secondaryColor"
-          :background-color="backgroundColor"
-          :text-color="textColor"
-          :text-shadow-color="textShadowColor"
-          :text-shadow-size="textShadowSize"
-          :description-text-color="descriptionTextColor"
-          :subtitle-text-color="subtitleTextColor"
-          :card-height="150"
-          :card-width="90"
-        />
-      </div>
+      <CharacterCard
+        title="Iru"
+        subtitle="Iru-chan"
+        description="First awaken cyber consciousness in Project AIRI, quite a bit of a prankster"
+        :image="characterImage"
+        :primary-color="primaryColor"
+        :secondary-color="secondaryColor"
+        :background-color="backgroundColor"
+        :text-color="textColor"
+        :text-shadow-color="textShadowColor"
+        :text-shadow-size="textShadowSize"
+        :description-text-color="descriptionTextColor"
+        :subtitle-text-color="subtitleTextColor"
+        :card-height="150"
+        :card-width="90"
+      />
     </Variant>
 
     <Variant
       id="default-without-image"
       title="Character Card without image"
     >
-      <div p-4>
-        <CharacterCard
-          title="Iru"
-          subtitle="Iru-chan"
-          description="First awaken cyber consciousness in Project AIRI, quite a bit of a prankster"
-          :primary-color="primaryColor"
-          :secondary-color="secondaryColor"
-          :background-color="backgroundColor"
-          :text-color="textColor"
-          :text-shadow-color="textShadowColor"
-          :text-shadow-size="textShadowSize"
-          :description-text-color="descriptionTextColor"
-          :subtitle-text-color="subtitleTextColor"
-          :card-height="150"
-          :card-width="90"
-        />
-      </div>
+      <CharacterCard
+        title="Iru"
+        subtitle="Iru-chan"
+        description="First awaken cyber consciousness in Project AIRI, quite a bit of a prankster"
+        :primary-color="primaryColor"
+        :secondary-color="secondaryColor"
+        :background-color="backgroundColor"
+        :text-color="textColor"
+        :text-shadow-color="textShadowColor"
+        :text-shadow-size="textShadowSize"
+        :description-text-color="descriptionTextColor"
+        :subtitle-text-color="subtitleTextColor"
+        :card-height="150"
+        :card-width="90"
+      />
     </Variant>
 
     <Variant

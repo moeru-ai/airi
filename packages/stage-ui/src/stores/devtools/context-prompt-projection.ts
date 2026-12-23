@@ -1,5 +1,4 @@
-import type { ContextBudgetLimits } from '@proj-airi/core-agent'
-import type { Message } from '@xsai/shared-chat'
+import type { ContextBudgetLimits, ContextTokenSource, Message } from '@proj-airi/core-agent'
 
 import type { ContextMessage } from '../../types/chat'
 import type { SerializedProjectionBreakdown } from './context-projection'
@@ -17,12 +16,14 @@ export type {
   ContextProjectionSectionKind,
   SerializedProjectionBreakdown,
 } from './context-projection'
-export { groupProjectionSections, reportedWindowUsage } from './context-projection'
+export { contextWindowFill, describeContextTokenReadings, groupProjectionSections, reportedWindowUsage } from './context-projection'
 
 /** Model metadata captured with one provider projection. Token fields come from the catalog, not from bytes. */
 export interface PromptProjectionRequest {
   model: string
   providerId?: string
+  /** The base URL of the request. The provider can point to another one later. */
+  endpoint?: string
   /** Present only when the model catalog reported a positive context window. */
   contextWindowTokens?: number
   modelMaxOutputTokens?: number
@@ -43,19 +44,49 @@ export interface ReportedPromptUsage {
   capturedAt: number
 }
 
+/** Input-token measurement for the projected request that was sent. */
+export interface MeasuredPromptUsage {
+  inputTokens: number
+  outputReserveTokens: number
+  contextWindowTokens: number
+  source: ContextTokenSource
+  model: string
+  providerId: string
+  /** Local estimate of the same payload when its content can be estimated. */
+  estimateTokens?: number
+  capturedAt: number
+}
+
+/** Reported input tokens minus the measured input tokens for the same projection. */
+export interface PromptUsageComparison {
+  measuredInputTokens: number
+  reportedInputTokens: number
+  deltaTokens: number
+  measuredSource: ContextTokenSource
+}
+
 /** Optional metadata passed with the provider messages for the active request. */
 export interface ProviderProjectionCapture {
   model: string
   providerId?: string
+  endpoint?: string
   contextWindowTokens?: number
   modelMaxOutputTokens?: number
   requestedOutputTokens?: number
   budgetLimits?: ContextBudgetLimits
   /** The object measured for this request. Falls back to the display messages when omitted. */
   serializedProjection?: unknown
+  measuredUsage?: Omit<MeasuredPromptUsage, 'capturedAt'>
 }
 
-export interface PromptProjectionSnapshot {
+/** The part of a request that its reply does not keep. The reply keeps the model and the reported usage. */
+export interface RequestComposition {
+  /** UTF-8 breakdown of the serialized projection. This is not a token count. */
+  breakdown: SerializedProjectionBreakdown
+  measuredUsage?: MeasuredPromptUsage
+}
+
+export interface PromptProjectionSnapshot extends Partial<RequestComposition> {
   capturedAt: number
   sessionId: string
   message: string
@@ -66,9 +97,9 @@ export interface PromptProjectionSnapshot {
   /** True after a provider request projection replaces the display composition. */
   providerCaptured?: boolean
   request?: PromptProjectionRequest
-  /** UTF-8 breakdown of the serialized projection. This is not a token count. */
-  breakdown?: SerializedProjectionBreakdown
   reportedUsage?: ReportedPromptUsage
+  /** Present after the provider reports usage for this measured projection. */
+  usageComparison?: PromptUsageComparison
 }
 
 function projectionRequest(details: ProviderProjectionCapture): PromptProjectionRequest {
@@ -82,6 +113,7 @@ function projectionRequest(details: ProviderProjectionCapture): PromptProjection
   return {
     model: details.model,
     providerId: details.providerId,
+    endpoint: details.endpoint,
     contextWindowTokens,
     modelMaxOutputTokens,
     requestedOutputTokens,
@@ -130,20 +162,32 @@ export const useContextPromptProjectionStore = defineStore('devtools:context-pro
     }
   }
 
-  function captureProviderPromptProjection(sessionId: string, composedMessage: Message[], details?: ProviderProjectionCapture) {
+  /**
+   * Shows the request in the live projection, unless a request of another chat started in the meantime.
+   * The composition returns in both cases, so each chat can keep its own.
+   */
+  function captureProviderPromptProjection(sessionId: string, composedMessage: Message[], details?: ProviderProjectionCapture): RequestComposition {
+    const composition: RequestComposition = {
+      breakdown: classifySerializedProjection(details?.serializedProjection ?? composedMessage),
+      measuredUsage: details?.measuredUsage
+        ? { ...details.measuredUsage, capturedAt: Date.now() }
+        : undefined,
+    }
     if (lastPromptProjection.value?.sessionId !== sessionId)
-      return
+      return composition
 
     lastPromptProjection.value = {
       ...lastPromptProjection.value,
+      ...composition,
       capturedAt: Date.now(),
       composedMessage: cloneValue(composedMessage),
       providerCaptured: true,
       request: details ? projectionRequest(details) : lastPromptProjection.value.request,
-      breakdown: classifySerializedProjection(details?.serializedProjection ?? composedMessage),
       // The previous request's reported tokens do not describe this projection.
       reportedUsage: undefined,
+      usageComparison: undefined,
     }
+    return composition
   }
 
   /**
@@ -161,6 +205,8 @@ export const useContextPromptProjectionStore = defineStore('devtools:context-pro
     if (lastPromptProjection.value?.sessionId !== sessionId || !lastPromptProjection.value.providerCaptured)
       return
 
+    const measured = lastPromptProjection.value.measuredUsage
+    const reportedInputTokens = usage.inputTokens
     lastPromptProjection.value = {
       ...lastPromptProjection.value,
       reportedUsage: {
@@ -170,6 +216,14 @@ export const useContextPromptProjectionStore = defineStore('devtools:context-pro
         source: 'reported',
         capturedAt: Date.now(),
       },
+      usageComparison: measured && measured.source !== 'unavailable' && reportedInputTokens !== undefined
+        ? {
+            measuredInputTokens: measured.inputTokens,
+            reportedInputTokens,
+            deltaTokens: reportedInputTokens - measured.inputTokens,
+            measuredSource: measured.source,
+          }
+        : undefined,
     }
   }
 

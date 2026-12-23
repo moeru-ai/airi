@@ -22,6 +22,14 @@ character-switcher:
   on-stage: '{name} · on stage'
   empty: No characters yet
   failed: Could not switch characters. Try again.
+  edit: Edit character
+no-character:
+  title: No character yet
+  description: Create a character to chat and to see it on the Stage.
+  create: Create from template
+  creating: Creating…
+  manage: Create or import
+  failed: Could not create the character. Try again.
 mobile-tools:
   sign-in: Sign in to AIRI
   account-description: Account and preferences
@@ -40,6 +48,111 @@ mobile-tools:
   menu: Menu
   menu-unread: Menu, {count} unread notifications
 chat:
+  card-permission:
+    model: 'Ask the character: {purpose}'
+    network: 'Load from the network: {purpose}'
+    timers: 'Set a repeating timer ({every}): {purpose}'
+    allow-once: Allow once
+    allow-always: Always allow
+    deny: Don't allow
+  timers:
+    title: Timers
+    count: '{count} timer | {count} timers'
+    empty: No timers
+    groups:
+      repeating: Repeating
+      once: One-time
+    next: 'Next: {when}'
+    missed: 'Missed: {when}'
+    in: in "{title}"
+    stalled:
+      missed: Missed
+      failed: Failed
+      character: Character deleted
+    stop: Stop
+    remove: Remove
+    waiting: Waiting for approval
+    stops-with: 'Stop or Remove also stops 1 other timer | Stop or Remove also stops {count} other timers'
+    failed: The timers did not start
+    retry: Retry
+    stop-failed: The timer stopped, but the card failed to show it.
+    stop-not-running: The timer cannot stop now. Try again soon.
+    when:
+      yesterday: Yesterday {time}
+      today: Today {time}
+      tomorrow: Tomorrow {time}
+      in-two-days: '{day} {time}'
+      day: '{day} {time}'
+
+  task-contexts:
+    title: Task working sets · Experimental
+    on: ' · On'
+    description: New turns go to the chosen task. The original chat stays visible, and older messages are not assigned automatically.
+    limits: 'Use a private stateless Chat Completions or Responses provider. Images require a vision-capable model, and voice needs a completed transcript.'
+    enable: Enable in this chat
+    active: Active task
+    empty: Create a task for your next message.
+    choose: Select a task
+    unsettled: '{title} (unsettled)'
+    name: New task name
+    create: Create task
+    turn-off: Turn off
+    turn-off-prompt: Turn off…
+    turn-off-warning: Ordinary chat can use the full conversation again.
+    cancel: Cancel
+    busy: Wait for the current chat request and its tools to finish.
+    update-failed: AIRI cannot save this change. Try again.
+    unreadable: Task working-set state is unreadable. No task messages will be sent.
+    exact-title: Exact task references
+    exact-help: Keep the original text of a short reply when a detail must survive summarization. Use the same key with a newer reply to replace it. This is a reference, not verification or approval.
+    exact-empty: This task has no short text replies left to keep.
+    exact-key: Reference key
+    exact-source: Select an original reply
+    exact-pin: Keep exact reply
+    exact-revoke: Revoke
+    exact-revoked: Revoked
+    errors:
+      provider-url: Task working sets require a stateless provider URL without embedded credentials or query
+      provider-private: Task working sets require a private stateless provider
+      provider-tools: Task-scoped Responses cannot resume provider-managed tools
+      route-changed: The provider route changed during this send; choose it before starting a new turn
+      no-task-selected: Choose a task working set before sending
+      task-changed: The selected task changed before this send finished; send again
+      history-reordered: Task history was reordered or contains a duplicate identity
+      history-edited: Task history is unavailable or was edited; inspect the original chat
+      history-changed: Task history changed while sending; inspect the original chat and try again
+      state-unavailable: The stored task working set is unavailable or changed; no task messages were sent.
+      state-lost: The enabled task working set lost its local state
+      storage-unavailable: Local task storage is unavailable
+      storage-unverifiable: Cannot verify the enabled task working set on this device
+      session-unavailable: Task working sets require an open, private local chat session
+      session-changed: The live task session changed
+      locking-unavailable: Task working sets require single-writer locking on this device
+      already-sending: Another window is already sending to this task session
+      mode-changed: Task working sets changed while preparing this send; send again
+      invalid-index: Invalid task working-set index
+      notice-or-recipe: A task working set cannot use a stored notice or recipe
+      owner-input-only: Task working sets support only direct owner input, not scenes, notices or recipes
+      unsettled-turn: The previous task turn has no complete execution receipt
+      turn-unsettled: A turn in this task has no settled receipt. Choose another task or turn the experiment off.
+      nonportable-receipt: This task contains a nonportable tool receipt
+      unsettled-tool-receipt: Task working sets cannot send an unsettled or non-text tool receipt
+      ambiguous-message: Ambiguous identity for a task message
+      request-settled: The task request has already settled
+      state-changed: Task working-set state changed while saving
+      journal-changed: Task journal changed while validating its handoff
+      retry-unsupported: Retry is not supported inside experimental task working sets
+      voice-transcript: Task voice input requires a completed transcript
+      media-unsupported: This task message cannot use that attachment.
+      media-too-large: The task media is over the chat attachment size limit.
+      media-missing: The task media is missing or not owned by this chat.
+      media-mismatch: The task media does not match the original message in this task.
+      vision-unsupported: The selected model must explicitly support task image input
+      evidence-limit: Task exact references reached their limit. Revoke one or use a new working set.
+      evidence-key: Invalid task exact-reference key
+      evidence-source-missing: Task exact-reference revocation has no current source
+      evidence-mismatch: Task exact reference does not match a current original reply in this task
+      evidence-budget: Task exact references exceed their byte budget. Revoke a reference before adding another.
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'
@@ -55,6 +168,11 @@ chat:
     description: This chat is archived. Restore it to continue.
     restore: Restore
     restore-failed: The chat could not be restored
+  daily-check-in:
+    granted: 'Daily check-in · +{amount} Flux'
+    granted-with-streak: 'Daily check-in · +{amount} Flux · {streak}-day streak'
+    dont-show-again: Don't show again
+    dismiss: Dismiss
   voice-message:
     recording: Recording
     starting: Starting microphone
@@ -69,9 +187,12 @@ chat:
     walkie: Walkie-talkie
     mode-hint: Long-press or right-click to choose the voice input
     hold-to-talk: Hold to talk
+    hold-too-short: Hold longer to record
     release-to-send: Release to send
     release-to-insert: Release to insert the text
     release-to-cancel: Release to cancel
+    release-to-transcribe: Release to transcribe
+    to-text: To text
     keyboard: Use the keyboard
     listening: Listening…
     processing: Finishing…
@@ -132,6 +253,7 @@ chat:
     add: Add
     images: Images
     call: Voice call
+    send-failed: 'The message was not sent. {error}'
   call:
     mute: Mute the microphone
     unmute: Unmute the microphone
@@ -141,8 +263,38 @@ chat:
     microphone-off: The microphone is turned off. Turn it on in Hearing to start a voice call.
     busy: Finish or cancel the recording first, then start the voice call.
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
+  card-preview-note: This is a preview. What you do here is not saved, and the stored data of the cards stays the same.
   notice:
     label: 'Background report from {name}'
+    card: 'Card report from {name}'
+    report: Full report
+    task:
+      subtitle: Background task
+    terminal:
+      title: Terminal command
+      exit-code: Exit code
+      duration: Duration
+      timed-out: '{duration}, hit the time limit'
+      error: Error
+      output: Output
+      error-output: Error output
+      truncated: 'Too long. This keeps the first {shown} of {total} characters.'
+      ids:
+        session: Session
+        turn: Turn
+        call: Call
+        request: Request
+        action: Action
+      outcome:
+        executed: 'Ran · exit code {code}'
+        executed-plain: Ran
+        failed: 'Failed · exit code {code}'
+        failed-plain: Failed
+        timed-out: 'Timed out · exit code {code}'
+        rejected: Rejected. It did not run.
+        cancelled: Cancelled before it ran.
+        expired: The approval expired. It did not run.
+        unknown: Result unknown
   background-tasks:
     label: Background tasks
     stop: 'Stop {name}'
@@ -155,6 +307,7 @@ chat:
   judgment:
     running: 'Judging {name}'
     judged: 'Judged {name}'
+    reread: 'Asked {name} again'
     invalid: 'Could not judge {name}'
   judgment-tool-call:
     answer: Answer
@@ -165,6 +318,7 @@ chat:
     recipe-steps: 'Use recipe {name}'
     recipe-decision: 'Judge {name}'
     recipe-background: 'Hand to recipe {name}'
+    reread: The character had not read this version of the question, so it got the question again.
   recipe:
     using: 'Using recipe {name}'
     loaded: 'Used recipe {name}'
@@ -181,7 +335,9 @@ chat:
     disabled: This recipe is turned off.
     unknown: No recipe has this name.
     refused: The recipe could not start.
-  invoked-skill:
+  command-menu:
+    label: Recipes
+  invoked-recipe:
     steps: 'Used recipe {name}'
     background: 'Handed to recipe {name}'
     decision: 'Used recipe {name}'
@@ -192,7 +348,69 @@ chat:
     shown: 'Showing {count} of {total} devices'
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
+  export-recovery-preview:
+    local:
+      product: Computer Use
+      scope: Local demo
+      heading: Check drawing exports
+      intro: This demo checks the SVG files it creates. It does not open your drawings.
+      files: Files
+      loading: Reading records
+      writes: Write attempts
+      reads: Read-only checks
+      connecting: Connecting
+      reconnect: Reconnect and check C.svg
+      edit: Change the source of C.svg
+      close: End this check
+      refresh: Read the status again
+      basis: The check compares the source version and the SHA-256 file digest. It does not assess the drawing.
+      javascript: Turn on JavaScript and open the local demo again.
+      unknown: Progress unknown
+      ended: This check ended
+      ended-detail: The records expired. You can close this page.
+      waiting: Check paused
+      waiting-detail: The export request for C.svg arrived, but the connection closed before the reply. Reconnect to read the file without another export.
+      checked: All three files match
+      checked-detail: The version and digest of C.svg match. Change its source to see which records expire.
+      edited: Only the record for C.svg expired
+      edited-detail: The source version changed. The checks for A.svg and B.svg still apply. The demo does not export the files again.
+      mismatch: File digest mismatch
+      mismatch-detail: Check the source of C.svg. The result of the export is unknown.
+      offline: Progress unavailable
+      offline-detail: Read the local status again. This action does not repeat the last request.
+    title: Drawing export
+    sample: Preview with sample data
+    progress: '{count}/{total} checked'
+    closed: Check ended
+    closed-note: No current records are available. This does not mean the export failed.
+    matched-note: All versions and file digests match. This check does not open the PDFs.
+    waiting-note: 'Check the version and file digest of {name} before you export it again.'
+    stale-note: 'Only {name} needs a new check. The other two records are still current.'
+    unknown-note: Check the current files before you export them again.
+    state:
+      matched: Version and digest match
+      waiting: Request delivered, file not checked
+      stale: Previous check out of date
+      unknown: No current evidence
+      not-sent: Request not sent
+      mismatch: Check did not match
+      unavailable: Record unavailable
   tool-calls:
+    computer-use:
+      review: 'Check desktop results. Tool calls: {count}.'
+      review-failed: 'Check desktop results. Other tool failures: {failed}.'
+      rejected: The tool reports a rejected action.
+      unknown: Outcome unknown. Check the current state before retrying.
+      manual-check: Check the expected result in the app, such as the saved file or changed value. A matching window title alone does not verify it. If you cannot tell, do not repeat the action.
+      cancelled: The tool reports cancellation before dispatch.
+      denied: The tool reports no authorization or input delivery.
+      pending: The tool is waiting for authorization.
+      authorized: The tool reports authorization and input delivery. Task not verified.
+      observed: Observation call returned. Task not verified.
+      matched: The tool reports a window match. Task not verified.
+      mismatch: The tool reports a window mismatch. Task not verified.
+      png: The tool reports matching PNG markers. Task not verified.
+      invalid-png: The tool reports a failed PNG check. Task not verified.
     running-one: 'Using {name}'
     failed-one: "{name} didn't finish"
     combo-running: 'Combo ×{count}'
@@ -219,9 +437,115 @@ chat:
     drawing: Drawing a card…
     raw: Raw data
     card: Card
+  card:
+    previous-page: Previous page
+    next-page: Next page
+    page: 'Page {current} of {total}'
+    show-all: 'Show all {count}'
+    show-less: Show less
+    show-full: Show all
+    send: Send
+    next-steps: Keep talking
+  reply-approval:
+    label: Needs your approval
+    waiting: The reply goes on after your approval
+    writing-recipe: Writing the recipe…
+    result:
+      approved: Approved
+      partly: Approved {count}/{total}
+      rejected: Not approved
+      stopped: Reply stopped
+      changes: Asked for changes
+    revise:
+      placeholder: What to change
+      send: Send
+      cancel: Cancel
+    memory-share:
+      title: Add a memory to shared secrets | Add {count} memories to shared secrets
+      from: "{name}'s memory, {time}"
+      approve: Share | Share {count}
+      reject: Do not share
+    memory-change:
+      title: Change a shared secret | Change {count} shared secrets
+      approve: Change | Change {count}
+      reject: Do not change
+      rewrite: Rewrite
+      merge: Merge
+      forget: Delete
+    recipe:
+      title: Save a recipe | Save {count} recipes
+      change-title: Change a recipe | Change {count} recipes
+      approve: Save and turn on | Save and turn on {count}
+      change-approve: Save the change | Save {count} changes
+      changed:
+        name: Name changed
+        description: When to use changed
+        keywords: Code words changed
+        steps: Steps changed
+        background: Background run changed
+        code: Code changed
+        cards: Cards changed
+        permissions: Permissions changed
+      reject: Do not save
+      revise: Change it
+      background: Runs in the background
+      answer: '{meaning}: {does}'
+      reply: Reply as usual
+      stay-quiet: Stay quiet
+      hint: 'Reply with this in mind: {hint}'
+      goto: 'Go to the recipe {name}'
+      storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
+  reply-choices:
+    label: Questions
+    other: Or write your own answer
+    send: Send
+    next: Next question
+    send-answers: Send answers
+    review: Review
+    answer-line: '{header}: {answer}'
+    writing: Writing questions…
+  error-kinds:
+    setup:
+      title: Chat is not set up yet
+      hint: Check the chat model and the provider of this character.
+    agent-loop:
+      title: This turn could not finish
+      hint: Retry, or ask again in other words.
+    too-large:
+      title: This message is too large to send
+      hint: A screenshot or an attachment in this turn is over the size limit of the service. Retry with less content.
+    auth:
+      title: The model service refused the sign-in
+      hint: Check the API key of this service in the provider settings.
+      hint-signed-out: You are signed out. Sign in, then retry.
+      action-sign-in: Sign in
+      action-providers: Open Providers
+    no-credit:
+      title: Out of Flux for this request
+      hint: Top up or subscribe on the Subscription page, then retry.
+      hint-provider: The service of your own key has no credit left. Top up there, then retry.
+      action: Open Subscription
+    rate-limit:
+      title: Too many requests right now
+      hint: Wait a moment, then retry.
+    not-found:
+      title: The model or the address was not found
+      hint: Check the model name and the base URL in the provider settings.
+    bad-request:
+      title: The model service rejected this request
+      hint: Open the details to see the reason from the service.
+    server:
+      title: The model service has a problem
+      hint: The problem is on the service side. Retry later.
+    timeout:
+      title: The service did not answer in time
+      hint: Retry. If it happens again, check your network.
+    network:
+      title: Cannot reach the service
+      hint: Check your network connection, then retry.
   error-details:
-    show: Show details
-    hide: Hide details
+    show: Details
+    hide: Hide
   images:
     empty: Share a thought or a picture.
     use-vision: Use the vision model for chat images
@@ -236,9 +560,12 @@ chat:
     no-description: 'The vision model returned no image description. Check Settings → Modules → Vision and try again.'
     reading: 'Reading images…'
     description: 'Image attachment'
+    view-full: View full size
   actions:
     reply: Reply
     retry: Retry
+    retry-busy: Wait for this chat to finish its current requests before retrying.
+    retry-desktop-action: Check the result in the app before sending a new request. If you cannot tell what happened, do not repeat the action.
     send: Send message
     stop: Stop response
   message:
@@ -304,11 +631,15 @@ chat:
     searching: Searching chats…
     search-failed: Some chats could not be searched
     save-failed: The change could not be saved
+  panel:
+    resize: Drag to resize the chat panel. Double-click to reset.
 avatar-model-missing:
   title: No model selected
   unavailable-title: This model is not on this device
   description: Select a model to show {name} on the Stage.
   select: Select model
+  downloading-title: 'Downloading the model of {name}'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} could not render this model'
   description: The model is selected, but the Stage could not display it.
@@ -317,6 +648,7 @@ render-error:
     Model ID: {modelId}
     Error: {error}
 startup:
+  migrating: Updating your data…
   failed: Startup failed
   failed-resource: Could not load {resource}
   recover: Try again. If it fails again, open the details below.
@@ -384,48 +716,6 @@ profile-switcher:
   save-as-new: Save as New Profile
   new-profile-name: Character name
   manage: Manage characters
-promo-banner:
-  items:
-    signin:
-      watermark: Moon
-      fallbackLabel: Moon Gift
-      title: 7-Day Sign-In
-      eventName: Sign in to claim stardust, avatar frames, and launch gifts.
-      date: 03/28 - 04/10
-      reward: Up to 120 Stardust
-      cta: Sign In
-    build:
-      watermark: Build
-      fallbackLabel: Build Bonus
-      title: Supply Box Bonus
-      eventName: Finish construction tasks to earn bonus vouchers and double materials.
-      date: 03/30 - 04/12
-      reward: 5 Supply Vouchers + Upgrade Materials
-      cta: View Tasks
-    spring:
-      watermark: Spring
-      fallbackLabel: Spring Draw
-      title: Capsule Carnival
-      eventName: Join the spring draw to unlock bubbles, charms, and themed furniture.
-      date: 04/01 - 04/18
-      reward: Half-Price First Pull + Rare Charm
-      cta: Draw Now
-    coupon:
-      watermark: Talk
-      fallbackLabel: Coupon
-      title: Top-Up Coupon
-      eventName: Finish chat interactions to claim coupons for expansion and voice packs.
-      date: 04/02 - 04/20
-      reward: Save 6 on 30 / Save 15 on 68
-      cta: Claim Coupon
-    home:
-      watermark: Home
-      fallbackLabel: Room Theme
-      title: Spring Theme Update
-      eventName: Unlock window, desk, and night-lamp themes to refresh your room.
-      date: 04/05 - 04/22
-      reward: Free Theme Draw Ticket on Sign-in
-      cta: View Theme
 waiting: Waiting
 websocket-status:
   connected: Connected
@@ -476,3 +766,29 @@ notifications:
       title: Renewal payment failed
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
+
+announcements:
+  cover: Announcement cover
+  title: Announcements
+  open: Open announcements
+  close: Close announcements
+  loading: Loading announcements
+  empty: No announcements right now.
+  error: Could not load announcements.
+  retry: Try again
+about:
+  build: Application build information
+  version: Version
+  branch: Branch
+  commit: Commit
+  built-on: Built on
+  links: About
+  home: Home
+  documentation: Documentation
+journal-preview:
+  download: Download image
+  close: Close
+  save: Save to computer
+godot:
+  title: Godot Stage (Experimental)
+  running: Godot Stage (experimental) is running...

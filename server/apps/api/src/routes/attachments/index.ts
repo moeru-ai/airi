@@ -1,7 +1,7 @@
 import type { AttachmentService } from '../../services/domain/attachments'
 import type { HonoEnv } from '../../types/hono'
 
-import { createBadRequestError, created, ok } from '@proj-airi/http-shared'
+import { createBadRequestError, created, ok } from '@proj-airi/backend-shared/http'
 import { CreateAttachmentRequestSchema } from '@proj-airi/server-sdk-shared/v2'
 import { Hono } from 'hono'
 import { safeParse } from 'valibot'

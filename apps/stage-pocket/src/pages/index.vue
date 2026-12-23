@@ -9,7 +9,6 @@ import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
 import { IS_DEV } from '@proj-airi/stage-shared'
 import { CharacterRail } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
-import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
 import { useVoiceListening } from '@proj-airi/stage-ui/composables/voice-input-mode'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
@@ -68,8 +67,8 @@ onMounted(() => syncBackgroundTheme())
 useVoiceListening({ continuous: () => !isMobile.value })
 
 const router = useRouter()
-// The rail over the stage switches the active character.
-const { activateCharacter } = useCharacterActivation()
+/** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */
+const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 </script>
 
 <template>
@@ -92,24 +91,17 @@ const { activateCharacter } = useCharacterActivation()
         <Header :class="['hidden md:flex']" />
       </div>
       <!-- page -->
-      <div :class="['relative min-h-0', 'flex flex-1 flex-row gap-x-2 gap-y-0 <md:flex-col']">
-        <div :class="['relative min-h-0 min-w-1/2 flex-1']">
+      <div :class="['relative min-h-0 flex flex-1 flex-row <md:flex-col']">
+        <div :class="['relative min-h-0 min-w-0 flex-1']">
           <div
             v-if="!isMobile || stageModelRenderer !== 'live2d'"
             :class="[
-              'absolute z-15 px-3',
-              isMobile ? 'left-0' : 'left-18',
+              'absolute left-0 z-15 px-3',
               stageModelRenderer === 'live2d' ? 'top-0 h-full py-[20vh]' : 'top-1/2 -translate-y-1/2',
             ]"
           >
             <ViewControlSlider />
           </div>
-          <CharacterRail
-            v-if="!isMobile"
-            :class="['absolute left-3 top-1/2 z-16 -translate-y-1/2']"
-            @select="activateCharacter"
-            @manage="router.push('/settings/airi-card')"
-          />
           <WidgetStage
             v-model:state="modelRenderState"
             :class="['h-full w-full']"
@@ -119,19 +111,31 @@ const { activateCharacter } = useCharacterActivation()
               x: positionCursor.x.value,
               y: positionCursor.y.value,
             }"
+            :no-character-state="false"
             @error="markModelFailed"
             @select-avatar-model="router.push('/settings/models')"
           />
         </div>
-        <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
-        <!-- The action buttons render below the chat and outside this box. The maximum height keeps them above the home indicator. -->
-        <InteractiveArea
+        <!-- Keep the character rail and chat panel in the flex row so the stage centers the character in the remaining width. -->
+        <div
           v-if="!isMobile"
-          :class="[
-            'absolute right-4 h-[85dvh] max-h-[calc(100%-2.5rem)] w-[min(440px,45%)]',
-            'flex flex-col',
-          ]"
-        />
+          :class="['z-16 flex shrink-0 items-stretch gap-3 pr-4 pb-[calc(1rem+env(safe-area-inset-bottom))]']"
+        >
+          <CharacterRail
+            variant="island"
+            tooltip-side="left"
+            editable
+            :class="['max-h-[calc(100%-3rem)] self-start']"
+            @select="characterId => interactiveArea?.selectCharacter(characterId)"
+            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
+            @manage="router.push('/settings/airi-card')"
+          />
+          <InteractiveArea
+            ref="interactive-area"
+            resizable
+            :class="['h-full']"
+          />
+        </div>
       </div>
     </div>
     <Teleport to="body">

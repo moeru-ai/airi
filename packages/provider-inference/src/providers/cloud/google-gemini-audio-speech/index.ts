@@ -1,3 +1,5 @@
+import type { SpeechModel, SpeechModelOptions } from '@xsai/audio'
+
 import { GoogleGenAI } from '@google/genai'
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { z } from 'zod'
@@ -65,38 +67,35 @@ function decodeBase64(base64: string) {
   return bytes
 }
 
-function createAudioFetch(apiKey: string, baseUrl: string) {
+function createSpeechModel(
+  apiKey: string,
+  baseUrl: string,
+  resolvedModel: string,
+  extraOptions?: Record<string, unknown>,
+): SpeechModel {
   const client = new GoogleGenAI({
     apiKey,
     // baseUrl already includes the API version path, so apiVersion is empty to avoid appending it twice.
     httpOptions: { apiVersion: '', baseUrl },
   })
 
-  return async (_input: RequestInfo | URL, init?: RequestInit) => {
-    if (!init?.body || typeof init.body !== 'string')
-      throw new Error('Invalid request body')
-
-    const body = JSON.parse(init.body) as {
-      input?: string
-      model?: string
-      voice?: string
-      temperature?: number
-    }
-    if (!body.input)
+  return async (options: SpeechModelOptions) => {
+    if (!options.input)
       throw new Error('Missing input text for Gemini TTS')
-    if (!body.model)
+    if (!resolvedModel)
       throw new Error('Missing model for Gemini TTS')
 
-    const isGemini38 = body.model.startsWith('gemini-3.8')
+    const isGemini38 = resolvedModel.startsWith('gemini-3.8')
+    const temperature = typeof extraOptions?.temperature === 'number' ? extraOptions.temperature : undefined
     const response = await client.models.generateContent({
-      model: body.model,
-      contents: [{ parts: [{ text: body.input }] }],
+      model: resolvedModel,
+      contents: [{ parts: [{ text: options.input }] }],
       config: {
         responseModalities: ['AUDIO'],
         speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: body.voice || 'Kore' } },
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice || 'Kore' } },
         },
-        ...(!isGemini38 && body.temperature !== undefined ? { temperature: body.temperature } : {}),
+        ...(!isGemini38 && temperature !== undefined ? { temperature } : {}),
       },
     })
 
@@ -129,12 +128,10 @@ export const providerGoogleGeminiAudioSpeech = defineProvider<GoogleGeminiSpeech
     const apiKey = config.apiKey.trim()
     const baseUrl = normalizeBaseUrl(config.baseUrl)
     return {
-      speech: (model?: string, options?: Record<string, unknown>) => ({
-        baseURL: baseUrl,
-        fetch: createAudioFetch(apiKey, baseUrl),
-        ...options,
-        model: model || (typeof options?.model === 'string' ? options.model : DEFAULT_MODEL),
-      }),
+      speech: (model?: string, options?: Record<string, unknown>) => {
+        const resolvedModel = model || (typeof options?.model === 'string' ? options.model : DEFAULT_MODEL)
+        return createSpeechModel(apiKey, baseUrl, resolvedModel, options)
+      },
     }
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),

@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execPath, platform } from 'node:process'
@@ -196,7 +196,7 @@ describe('createLocalShellRunner', () => {
   // timeout to reap background grandchildren rather than leaving them orphaned.
   it('reaps background grandchildren when a command times out', { skip: isWindows }, async () => {
     const runner = createLocalShellRunner(createTestConfig({
-      terminalShell: '/bin/zsh',
+      terminalShell: 'sh',
       timeoutMs: 300,
     }))
 
@@ -215,6 +215,53 @@ describe('createLocalShellRunner', () => {
     expect(Number.isInteger(backgroundPid)).toBe(true)
 
     await expectProcessReaped(backgroundPid)
+  })
+
+  it('kills a POSIX background process that ignores SIGTERM after output drain', { skip: isWindows, timeout: 12_000 }, async () => {
+    const testDir = mkdtempSync(join(tmpdir(), 'terminal-runner-term-resistant-'))
+    const readyFile = join(testDir, 'ready')
+    const nodeScript = [
+      'process.on("SIGTERM", () => {})',
+      'process.on("SIGHUP", () => {})',
+      `require("node:fs").writeFileSync(${JSON.stringify(readyFile)}, String(process.pid))`,
+      'setInterval(() => {}, 1000)',
+    ].join('; ')
+    const command = [
+      'trap \'exit 0\' TERM',
+      `${JSON.stringify(execPath)} -e '${nodeScript}' &`,
+      `while [ ! -f ${JSON.stringify(readyFile)} ]; do sleep 0.01; done`,
+      'echo "SHELL_PID:$$"',
+      `echo "BG_PID:$(cat ${JSON.stringify(readyFile)})"`,
+    ].join('\n')
+    const runner = createLocalShellRunner(createTestConfig({
+      terminalShell: '/bin/bash',
+      timeoutMs: 500,
+    }))
+    let shellPid: number | undefined
+
+    try {
+      const execution = runner.startPrepared!(runner.prepare!({ command }))
+      const result = await execution.result
+      shellPid = Number(result.stdout.match(/SHELL_PID:(\d+)/)?.[1])
+      const backgroundPid = Number(result.stdout.match(/BG_PID:(\d+)/)?.[1])
+      expect(result).toMatchObject({ timedOut: true, exitCode: 124 })
+      expect(Number.isInteger(shellPid)).toBe(true)
+      expect(Number.isInteger(backgroundPid)).toBe(true)
+      await expect(execution.lifecycle).resolves.toBe('unknown')
+
+      await expectProcessReaped(backgroundPid, 8_000)
+    }
+    finally {
+      if (shellPid) {
+        try {
+          process.kill(-shellPid, 'SIGKILL')
+        }
+        catch {
+        }
+      }
+      rmSync(testDir, { recursive: true, force: true })
+      await runner.close?.()
+    }
   })
 
   describe.skipIf(!isWindows)('createLocalShellRunner on Windows PowerShell', () => {

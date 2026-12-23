@@ -5,7 +5,7 @@ import { dockItemClasses, Tooltip } from '@proj-airi/ui'
 import { useI18n } from 'vue-i18n'
 
 /**
- * The grip that moves a free floating chat. The host passes the pointer and keyboard listeners, which go to the button,
+ * The grip that moves the floating chat. The host passes the pointer and keyboard listeners, which go to the button,
  * because the host owns the drag of the window.
  */
 defineOptions({ inheritAttrs: false })
@@ -17,6 +17,8 @@ const props = defineProps<{
    * - `dock`: a narrow item of a small `Dock`.
    */
   variant: 'island' | 'dock'
+  /** Lies across a `Dock` that stands up. */
+  vertical?: boolean
   tooltipSide: TooltipContentProps['side']
 }>()
 
@@ -34,7 +36,7 @@ const { t } = useI18n()
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-300',
         props.variant === 'island'
           ? 'h-6 w-13 rounded-b-[18px] rounded-t-[6px] focus-visible:outline-offset-[-2px]'
-          : 'h-7 w-5 rounded-full focus-visible:outline-offset-2',
+          : [props.vertical ? 'h-5 w-7' : 'h-7 w-5', 'rounded-full focus-visible:outline-offset-2'],
         dockItemClasses('blurry'),
       ]"
     >
@@ -42,7 +44,7 @@ const { t } = useI18n()
       <div
         :class="props.variant === 'island'
           ? 'i-mingcute:dots-vertical-fill size-4 text-neutral-400/70 dark:text-neutral-400'
-          : 'i-ph:dots-six-vertical-bold size-4'"
+          : ['i-ph:dots-six-vertical-bold size-4', props.vertical ? 'rotate-90' : '']"
       />
     </button>
   </Tooltip>

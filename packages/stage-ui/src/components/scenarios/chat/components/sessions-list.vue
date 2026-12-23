@@ -4,16 +4,19 @@ import type { SessionRow } from './session-row-model'
 
 import { AnimatedHeight, BasicButton, Button, Dock, DockButton, dockItemClasses, GhostButton, ScrollableArea } from '@proj-airi/ui'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import TitleSearchField from '../../../misc/title-search-field.vue'
+import NoCharacterState from '../../characters/no-character-state.vue'
 import SessionRowItem from './session-row.vue'
 import SessionsListHeader from './sessions-list-header.vue'
-import SessionsSearchField from './sessions-search-field.vue'
 
+import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../../composables/use-list-reorder-motion'
+import { useTitleSearch } from '../../../../composables/use-title-search'
+import { iconButtonClasses, quietIconClasses } from '../../../misc/icon-button-classes'
 import { useDragSelection } from '../composables/use-drag-selection'
-import { useListReorderMotion } from '../composables/use-list-reorder-motion'
-import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
+import { SESSION_ROW_HEIGHT } from './session-row-model'
 
 const props = withDefaults(defineProps<{
   /** Every conversation of the user with the current character, archived ones included. */
@@ -76,9 +79,9 @@ watchDebounced(draftQuery, (value) => {
   query.value = value
 }, { debounce: 150 })
 /** The search field takes the place of the title while it is open. A search that the owner keeps opens it. */
-const searchOpen = shallowRef(query.value !== '')
-const searchField = useTemplateRef<InstanceType<typeof SessionsSearchField>>('searchField')
+const searchField = useTemplateRef<InstanceType<typeof TitleSearchField>>('searchField')
 const searchButton = useTemplateRef<HTMLButtonElement>('searchButton')
+const { open: searchOpen, show: openSearch, hide: hideSearch } = useTitleSearch(searchField, searchButton, query.value !== '')
 // The owner can clear the search, for example when the list closes. The field then closes too.
 watch(query, (value) => {
   if (value === draftQuery.value)
@@ -88,19 +91,11 @@ watch(query, (value) => {
     searchOpen.value = false
 })
 
-async function openSearch() {
-  searchOpen.value = true
-  await nextTick()
-  searchField.value?.focus()
-}
-
 /** Ends the search, so the list shows its place again, and gives focus back to the search button. */
-async function closeSearch() {
+function closeSearch() {
   draftQuery.value = ''
   query.value = ''
-  searchOpen.value = false
-  await nextTick()
-  searchButton.value?.focus()
+  void hideSearch()
 }
 // The swipe area that is open belongs to this open list, never to persisted session state.
 const expandedSessionId = shallowRef<string>()
@@ -177,6 +172,9 @@ const batchButtonClasses = computed(() => [
   props.compact ? 'h-9 text-sm' : 'h-11 text-base',
   'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-[-2px]',
 ])
+
+/** The owner passes an empty id on a device without characters. Nothing can start a chat there. */
+const noCharacter = computed(() => props.characterId === '')
 
 const emptyState = computed(() => {
   if (searchActive.value && props.searching)
@@ -328,10 +326,13 @@ function handleEscape(event: KeyboardEvent) {
 
 const root = useTemplateRef<HTMLElement>('root')
 
-// Cmd+F or Ctrl+F, the find shortcut of the browser, opens the search while the list is on screen.
+// Cmd+F or Ctrl+F, the find shortcut of the browser, opens the search while the list is on screen. A list in inert
+// content, for example the hidden level of a chat panel, is not on screen.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   const command = event.metaKey || event.ctrlKey
   if (!command || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f' || !root.value?.isConnected)
+    return
+  if (root.value.closest('[inert]'))
     return
   event.preventDefault()
   void openSearch()
@@ -373,11 +374,17 @@ useResizeObserver(() => root.value
   : [], measureListRoom)
 useEventListener(window, 'resize', measureListRoom)
 
+/**
+ * A character can have hundreds of conversations. Each row skips its style, layout, and paint while it is out of sight,
+ * so a change of the list, for example a row that moves to the top, costs only the rows near the view. A row that the
+ * browser has not drawn yet takes the height of a row.
+ */
+const rowPlaceholder = computed(() => ({ containIntrinsicSize: `auto ${SESSION_ROW_HEIGHT[props.compact ? 'compact' : 'full']}px` }))
+
 const { holdLeavingItem } = useListReorderMotion({
   list: () => listBox.value?.querySelector('ul'),
   keys: () => visibleRows.value.map(row => row.meta.sessionId),
   keyOf: item => item.dataset.sessionKey,
-  leaveActiveClass: 'session-item-leave-active',
 })
 </script>
 
@@ -387,9 +394,10 @@ const { holdLeavingItem } = useListReorderMotion({
       The floating chat puts the actions of the list in islands, as the dock of the chat. Outside selection, Select stands
       at the start and New at the end, around the title. While selecting, the select-all control with the count stands
       at the start, its check in the column of the row checks, and Done at the end. The search field stays below them.
+      The bar moves the window of the floating chat, as a title bar: a press on a blank point, or a drag from a control.
     -->
     <template v-if="props.islands">
-      <div :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
+      <div data-window-drag :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
         <Transition name="session-action-swap" mode="out-in">
           <div v-if="!selecting" key="actions" :class="['min-w-0 flex flex-1 items-center gap-1.5']">
             <Dock variant="blurry" size="md" :class="['shrink-0']">
@@ -405,7 +413,7 @@ const { holdLeavingItem } = useListReorderMotion({
               @select-place="setPlace"
               @open-character="emit('openCharacter')"
             />
-            <Dock variant="blurry" size="md" :class="['shrink-0']">
+            <Dock v-if="!noCharacter" variant="blurry" size="md" :class="['shrink-0']">
               <DockButton icon="i-mingcute:edit-line" :label="newSessionLabel" :loading="isCreatingSession" @click="emit('newSession')" />
             </Dock>
           </div>
@@ -445,7 +453,7 @@ const { holdLeavingItem } = useListReorderMotion({
         </Transition>
       </div>
       <!-- A search does not end the selection, so the user can find the conversations to select. -->
-      <SessionsSearchField
+      <TitleSearchField
         ref="searchField"
         v-model="draftQuery"
         persistent
@@ -456,7 +464,7 @@ const { holdLeavingItem } = useListReorderMotion({
       />
     </template>
     <!-- A list that fills its column keeps its scrollbar at the edge of the column, so each part pads its own right side. -->
-    <SessionsSearchField
+    <TitleSearchField
       v-else-if="searchOpen"
       ref="searchField"
       v-model="draftQuery"
@@ -494,7 +502,7 @@ const { holdLeavingItem } = useListReorderMotion({
       Outside selection, the row creates a conversation and starts selection. While selecting, it shows the select-all
       control with the count, in the column of the row checks, and Done. The actions on the selection are at the bottom.
     -->
-    <div v-if="!props.islands" :class="['flex shrink-0 items-center', props.compact ? 'min-h-9' : 'min-h-12', props.fill ? 'pr-2' : '']">
+    <div v-if="!props.islands && !noCharacter" :class="['flex shrink-0 items-center', props.compact ? 'min-h-9' : 'min-h-12', props.fill ? 'pr-2' : '']">
       <Transition name="session-action-swap" mode="out-in">
         <div v-if="!selecting" key="actions" :class="['min-w-0 flex flex-1 items-center']">
           <component
@@ -579,13 +587,16 @@ const { holdLeavingItem } = useListReorderMotion({
             -->
             <TransitionGroup
               :key="props.characterId"
-              name="session-item"
+              v-bind="LIST_ROW_TRANSITION"
               tag="ul"
               :class="['relative m-0 list-none p-0']"
               @before-leave="holdLeavingItem"
             >
+              <li v-if="noCharacter" key="no-character">
+                <NoCharacterState :size="props.compact ? 'compact' : 'default'" @manage="emit('openCharacter')" />
+              </li>
               <li
-                v-if="visibleRows.length === 0"
+                v-else-if="visibleRows.length === 0"
                 key="empty"
                 :class="props.compact
                   ? ['flex items-center gap-2.5 px-2 py-2.5 text-xs leading-5 text-neutral-500 dark:text-neutral-400']
@@ -597,11 +608,18 @@ const { holdLeavingItem } = useListReorderMotion({
                 />
                 <span :class="[props.compact ? '' : 'max-w-68']">{{ emptyState.text }}</span>
               </li>
+              <!--
+                A row renders again only when something that it shows changes. The owner keeps a row object while its
+                conversation reads the same, so a new message renders one row, not every row of a long list. The
+                handlers of a row are new functions on each render, so without the memo every row would render again.
+              -->
               <li
                 v-for="row in visibleRows"
                 :key="row.meta.sessionId"
+                v-memo="[row, expandedSessionId === row.meta.sessionId, selecting, selectedIds.has(row.meta.sessionId), props.compact, props.touch]"
                 :data-session-key="row.meta.sessionId"
-                :class="[props.compact ? 'pb-0.5' : 'pb-2']"
+                :style="rowPlaceholder"
+                :class="['[content-visibility:auto]', props.compact ? 'pb-0.5' : 'pb-2']"
               >
                 <SessionRowItem
                   :swipe-open="expandedSessionId === row.meta.sessionId"
@@ -704,33 +722,7 @@ const { holdLeavingItem } = useListReorderMotion({
   transform: translateY(-4px);
 }
 
-/*
- * One keyed sequence with one height owner. A new item fades in where it lands. An item that leaves leaves the flow at
- * once and fades where it was. `useListReorderMotion` moves the rows that stay, with the timing of `AnimatedHeight`.
- */
-.session-item-enter-active {
-  transition:
-    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
-    transform 240ms cubic-bezier(0.16, 1, 0.3, 1) 70ms;
-}
-.session-item-enter-from {
-  opacity: 0;
-  transform: translateY(6px);
-}
-.session-item-leave-active {
-  position: absolute;
-  right: 0;
-  left: 0;
-  transition: opacity 160ms ease-in;
-  pointer-events: none;
-}
-.session-item-leave-to {
-  opacity: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .session-item-enter-active,
-  .session-item-leave-active,
   .session-action-swap-enter-active,
   .session-action-swap-leave-active {
     transition: none;

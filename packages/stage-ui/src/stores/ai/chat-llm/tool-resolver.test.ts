@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, Tool } from '@xsai/text'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,30 +18,29 @@ vi.mock('../../mods/api/channel-server', () => ({
   useModsServerChannelStore: useModsServerChannelStoreMock,
 }))
 
-function createTool(name: string, description = `${name} description`): Tool {
+function createTool(name: string, description = `${name} description`): ExecutableTool {
   return {
-    type: 'function',
-    function: {
-      name,
-      description,
-      parameters: {
+    name,
+    description,
+    inputSchema: {
+      schema: {
         type: 'object',
         properties: {},
         required: [],
         additionalProperties: false,
       },
     },
-    execute: vi.fn(),
-  } as Tool
+    execute: vi.fn(async () => 'ok'),
+  }
 }
 
 // The resolver wraps every tool with the call summary, so a resolved tool reads as its source by its description.
 function descriptionsOf(tools: Tool[]) {
-  return tools.map(tool => tool.function.description)
+  return tools.map(tool => tool.description)
 }
 
 describe('toolNameFrom', () => {
-  it('reads function.name', () => {
+  it('reads the tool name', () => {
     expect(toolNameFrom(createTool('runtime_read_context'))).toBe('runtime_read_context')
   })
 })
@@ -53,7 +52,7 @@ describe('resolveLlmTools', () => {
   // The default source added MCP proxies without a transport.
   // We fixed this by keeping the default source empty and retaining runtime registrations.
   it('exposes MCP proxies only from a registered runtime (Issue #2779)', async () => {
-    const options = { debugTools: [], sparkCommandTools: [], webSearchTools: [], activeTools: [] }
+    const options = { sparkCommandTools: [], webSearchTools: [], activeTools: [] }
 
     expect(await resolveLlmTools(options)).toEqual([])
 
@@ -64,21 +63,20 @@ describe('resolveLlmTools', () => {
   })
 
   it('reads the images of every tool when it receives an image reader', async () => {
-    const screenshot = [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aW1hZ2U=' } }]
+    const screenshot = [{ type: 'image', data: 'data:image/png;base64,aW1hZ2U=' }] as const
     const builtInTool = { ...createTool('builtIn_mcpCallTool'), execute: async () => screenshot }
     const customTool = { ...createTool('computer_use_read_image'), execute: async () => screenshot }
     const describeImage = vi.fn(async () => 'A window.')
 
     const tools = await resolveLlmTools({
       builtInTools: [builtInTool],
-      debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
       customTools: [customTool],
       activeTools: [],
       describeImage,
     })
-    const results = await Promise.all(tools.map(tool => tool.execute({}, { messages: [], toolCallId: 'call-1' })))
+    const results = await Promise.all(tools.map(tool => tool.execute({}, { callId: 'call-1' })))
 
     expect(results).toEqual([
       [expect.objectContaining({ type: 'text' })],
@@ -93,14 +91,13 @@ describe('resolveLlmTools', () => {
 
     const tools = await resolveLlmTools({
       builtInTools: [builtInTool],
-      debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
       activeTools: [runtimeTool],
     })
 
     expect(tools).toHaveLength(1)
-    expect(tools[0]?.function.description).toBe(runtimeTool.function.description)
+    expect(tools[0]?.description).toBe(runtimeTool.description)
   })
 
   it('places custom tools before active runtime tools so runtime tools can win by name', async () => {
@@ -110,7 +107,6 @@ describe('resolveLlmTools', () => {
 
     const tools = await resolveLlmTools({
       builtInTools: [builtInTool],
-      debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
       customTools: [customTool],
@@ -126,7 +122,6 @@ describe('resolveLlmTools', () => {
 
     const tools = await resolveLlmTools({
       builtInTools: [builtInTool],
-      debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [webSearchTool],
       activeTools: [],
@@ -156,7 +151,6 @@ describe('resolveLlmTools', () => {
       const builtInTool = createTool('built_in_tool')
       const tools = await resolveLlmTools({
         builtInTools: [builtInTool],
-        debugTools: [],
         sparkCommandTools: [],
         activeTools: [],
       })
@@ -173,12 +167,11 @@ describe('resolveLlmTools', () => {
       vi.stubGlobal('fetch', request)
       const tools = await resolveLlmTools({
         builtInTools: [],
-        debugTools: [],
         sparkCommandTools: [],
         activeTools: [],
       })
       expect(tools.map(toolNameFrom)).toEqual(['web_search'])
-      await tools[0]!.execute({ query: 'news', max_results: null, call_summary: 'Search news', call_icon: ['search'] }, { messages: [], toolCallId: 'search' })
+      await tools[0]!.execute({ query: 'news', max_results: null, call_summary: 'Search news', call_icon: ['search'] }, { callId: 'search' })
       expect(request).toHaveBeenCalledTimes(1)
       expect(request.mock.calls[0]![0]).toBe(provider === 'deepseek' ? 'https://api.deepseek.com/v1/tools/search' : 'https://api.tavily.com/search')
       expect(request.mock.calls[0]![1]?.headers).toMatchObject({ authorization: `Bearer ${provider}-key` })
@@ -197,7 +190,6 @@ describe('resolveLlmTools', () => {
       // falls through to the real sender instead of an injected source.
       const tools = await resolveLlmTools({
         builtInTools: [],
-        debugTools: [],
         webSearchTools: [],
         customTools: [],
         activeTools: [],
@@ -221,7 +213,7 @@ describe('resolveLlmTools', () => {
         parentEventId: null,
         guidance: null,
         contexts: null,
-      }, { messages: [], toolCallId: 'call-spark-command' })
+      }, { callId: 'call-spark-command' })
 
       expect(sendSparkCommandEventMock).toHaveBeenCalledOnce()
       const [event] = sendSparkCommandEventMock.mock.calls[0]
@@ -235,15 +227,12 @@ describe('resolveLlmTools', () => {
     })
   })
 
-  it('binds request-level attribution to tool execution closure and captures toolCallId', async () => {
+  it('binds request-level attribution to tool execution closure and captures the call id', async () => {
     let receivedOptions: unknown
-    const mockTool: Tool = {
-      type: 'function',
-      function: {
-        name: 'sample_attributed_tool',
-        description: 'Sample attributed tool',
-        parameters: { type: 'object', properties: {} },
-      },
+    const mockTool: ExecutableTool = {
+      name: 'sample_attributed_tool',
+      description: 'Sample attributed tool',
+      inputSchema: { schema: { type: 'object', properties: {} } },
       execute: vi.fn(async (_input, options) => {
         receivedOptions = options
         return 'success'
@@ -252,7 +241,6 @@ describe('resolveLlmTools', () => {
 
     const tools = await resolveLlmTools({
       builtInTools: [],
-      debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
       customTools: [mockTool],
@@ -263,13 +251,13 @@ describe('resolveLlmTools', () => {
       },
     })
 
-    const tool = tools.find(candidate => candidate.function.name === 'sample_attributed_tool')
+    const tool = tools.find(candidate => candidate.name === 'sample_attributed_tool')
     expect(tool).toBeDefined()
 
-    await tool!.execute({}, { messages: [], toolCallId: 'call_model_789' } as never)
+    await tool!.execute({}, { callId: 'call_model_789' } as never)
 
     expect(receivedOptions).toMatchObject({
-      toolCallId: 'call_model_789',
+      callId: 'call_model_789',
       attribution: {
         sessionId: 'session-alpha-123',
         turnId: 'round-turn-456',

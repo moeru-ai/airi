@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/memory-pgvector",
   "type": "module",
-  "version": "0.15.4",
+  "version": "0.16.2",
   "private": true,
   "description": "",
   "author": {
@@ -21,9 +21,7 @@
   },
   "dependencies": {
     "@guiiai/logg": "catalog:",
-    "@proj-airi/server-sdk": "workspace:^",
-    "drizzle-orm": "catalog:",
-    "postgres": "catalog:"
+    "@proj-airi/server-sdk": "workspace:^"
   },
   "devDependencies": {
     "tsx": "catalog:"

@@ -15,18 +15,18 @@ export default {
   pages: ({ t }) => {
     const providerStore = useProviderStore()
     const kinds: Array<[string, ProviderMetadata[]]> = [
-      ['chat', providerStore.allChatProvidersMetadata],
-      ['vision', providerStore.allVisionProvidersMetadata],
-      ['speech', providerStore.allAudioSpeechProvidersMetadata],
-      ['transcription', providerStore.allAudioTranscriptionProvidersMetadata],
+      [t('settings.pages.providers.categories.chat.title'), providerStore.allChatProvidersMetadata],
+      [t('settings.pages.providers.categories.vision.title'), providerStore.allVisionProvidersMetadata],
+      [t('settings.pages.providers.categories.speech.title'), providerStore.allAudioSpeechProvidersMetadata],
+      [t('settings.pages.providers.categories.transcription.title'), providerStore.allAudioTranscriptionProvidersMetadata],
     ]
-    return kinds.flatMap(([kind, providers]) => providers
+    return kinds.flatMap(([section, providers]) => providers
       // The providers page hides the No Speech choice. It has no settings.
       .filter(provider => provider.id !== 'speech-noop')
       .map(provider => ({
         to: providerSettingsRouteOf(provider),
         title: provider.localizedName,
-        section: t(`settings.pages.providers.categories.${kind}.title`),
+        section,
       })))
   },
 } satisfies SettingsSearchModule

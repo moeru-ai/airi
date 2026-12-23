@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { SpeechPlaygroundOpenAICompatible, SpeechProviderSettings } from '@proj-airi/stage-ui/components'
 import { useProviderValidation } from '@proj-airi/stage-ui/composables/use-provider-validation'
@@ -7,7 +7,7 @@ import { getDefinedProvider } from '@proj-airi/stage-ui/libs'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { Alert, Button, FieldInput, FieldRange } from '@proj-airi/ui'
+import { Alert, Button, FieldCheckbox, FieldInput, FieldRange } from '@proj-airi/ui'
 import { computedAsync } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -47,6 +47,18 @@ const model = computed({
     providers.value[providerId].model = value
   },
 })
+
+// The speech store requests `pcm` for chat replies when this is on. The playground keeps the complete file.
+const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true)
+
+/**
+ * Triggering workflow:
+ * FieldCheckbox `update:modelValue` -> {@link setStreamPcm} -> {@link providerStore.patchProviderConfig}.
+ */
+async function setStreamPcm(value: boolean) {
+  // The leader merges only this field, so a settings window does not overwrite newer provider data.
+  await providerStore.patchProviderConfig(providerId, { streamPcm: value })
+}
 
 const voice = computed({
   get: () => {
@@ -103,7 +115,7 @@ onMounted(() => {
 
 // Generate speech with OpenAI-compatible parameters
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean, modelId?: string) {
-  const provider = await providersStore.getProviderInstance<SpeechProvider<string>>(providerId)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(providerId)
   if (!provider) {
     throw new Error('Failed to initialize speech provider')
   }
@@ -169,8 +181,8 @@ const apiKeyPlaceholder = computedAsync(async () => {
       <!-- Model input -->
       <FieldInput
         v-model="model"
-        label="Model"
-        description="Enter the TTS model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description-manual')"
         placeholder="tts-1"
       />
       <!-- Speed control - common to most providers -->
@@ -181,6 +193,12 @@ const apiKeyPlaceholder = computedAsync(async () => {
         :min="0.5"
         :max="2.0" :step="0.01"
       />
+      <FieldCheckbox
+        :model-value="streamPcm"
+        :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.label')"
+        :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.description')"
+        @update:model-value="setStreamPcm"
+      />
     </template>
 
     <template #playground>
@@ -189,7 +207,6 @@ const apiKeyPlaceholder = computedAsync(async () => {
         v-model:voice="voice as any"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        default-text="Hello! This is a test of the OpenAI Compatible Speech."
       />
     </template>
 

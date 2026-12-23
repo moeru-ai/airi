@@ -328,21 +328,6 @@ describe('main-only Terminal execution protocol', () => {
     expect(JSON.stringify(result.content)).toContain('Terminal backend: local-shell-runner')
   })
 
-  it('returns a Terminal policy denial without desktop metadata or a Shell invocation', async () => {
-    const h = await fixture(true)
-    h.runtime.config.maxOperations = 0
-    const result = await h.client.callTool({
-      name: 'terminal_exec',
-      arguments: { command: 'fixture-command' },
-      _meta: { [terminalOriginMetaKey]: { nonce, requestId: 'req-fixture', toolCallId: 'call-fixture' } },
-    })
-
-    expect(result).toMatchObject({ isError: true, structuredContent: { status: 'denied', terminalBackend: 'local-shell-runner' } })
-    expect(JSON.stringify(result)).not.toContain('dry-run')
-    expect(h.oracle).toEqual({ dispatches: 0, effects: 0 })
-    expect(h.terminal.execute).not.toHaveBeenCalled()
-  })
-
   it('prepares without effects and dispatches the exact snapshot once from the private Host request', async () => {
     const h = await fixture()
     const prepared = await h.prepare()
@@ -518,6 +503,7 @@ describe('main-only Terminal execution protocol', () => {
       evidence.push({ case: 'expiry-after-readiness', privateHostResult: result, oracle: { ...h.oracle } })
       expect(result.isError).toBe(true)
       expect(result.structuredContent).toMatchObject({ executorInvoked: false, noNewDispatch: true, terminalLifecycle: 'closed' })
+      expect(JSON.stringify(result)).not.toContain('dry-run')
       expect(h.oracle).toEqual({ dispatches: 0, effects: 0 })
     }
     finally {

@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createCerebras } from '@xsai-ext/providers/create'
+import cerebrasData from '@xsai-ext/providers-data/cerebras'
+
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const cerebrasConfigSchema = z.object({
@@ -18,6 +21,8 @@ const cerebrasConfigSchema = z.object({
 
 type CerebrasConfig = z.input<typeof cerebrasConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(cerebrasData, { unlisted: REASONING_SWITCH }) }
+
 export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>({
   id: 'cerebras-ai',
   name: 'Cerebras',
@@ -25,7 +30,7 @@ export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>(
   description: 'cerebras.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.cerebras.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:cerebras',
   iconColor: 'i-lobe-icons:cerebras-color',
 
@@ -43,17 +48,11 @@ export const providerCerebrasAI = defineProvider<CerebrasConfig, 'cerebras-ai'>(
     }),
   }),
   createProvider(config) {
-    const provider = createCerebras(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }
+    return createCatalogProvider(cerebrasData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.cerebras.ai/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

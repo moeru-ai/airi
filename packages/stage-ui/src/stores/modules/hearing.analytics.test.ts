@@ -1,3 +1,5 @@
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
+
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -5,7 +7,6 @@ const analyticsMock = vi.hoisted(() => ({
   allowComposableCall: true,
   trackMicrophonePermissionDenied: vi.fn(),
   trackSttFailed: vi.fn(),
-  trackVoiceInputCancelled: vi.fn(),
 }))
 
 const transcriptionMock = vi.hoisted(() => ({
@@ -20,14 +21,17 @@ vi.mock('../../composables/use-analytics', () => ({
     return {
       trackMicrophonePermissionDenied: analyticsMock.trackMicrophonePermissionDenied,
       trackSttFailed: analyticsMock.trackSttFailed,
-      trackVoiceInputCancelled: analyticsMock.trackVoiceInputCancelled,
     }
   },
 }))
 
-vi.mock('@xsai/generate-transcription', () => ({
-  generateTranscription: transcriptionMock.generateTranscription,
-}))
+vi.mock('@xsai/audio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@xsai/audio')>()
+  return {
+    ...actual,
+    generateTranscription: transcriptionMock.generateTranscription,
+  }
+})
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -42,7 +46,6 @@ describe('useHearingStore analytics lifecycle', () => {
     analyticsMock.allowComposableCall = true
     analyticsMock.trackMicrophonePermissionDenied.mockReset()
     analyticsMock.trackSttFailed.mockReset()
-    analyticsMock.trackVoiceInputCancelled.mockReset()
     transcriptionMock.generateTranscription.mockReset()
     transcriptionMock.generateTranscription.mockResolvedValue({ text: 'hello' })
   })
@@ -59,8 +62,8 @@ describe('useHearingStore analytics lifecycle', () => {
     const result = await hearingStore.transcription(
       'openai-compatible-audio-transcription',
       {
-        transcription: () => ({}),
-      } as any,
+        transcription: () => async () => new ReadableStream(),
+      } as unknown as TranscriptionProvider,
       'FunAudioLLM/SenseVoiceSmall',
       new File(['hello'], 'recording.wav', { type: 'audio/wav' }),
     )
@@ -83,8 +86,8 @@ describe('useHearingStore analytics lifecycle', () => {
     await expect(hearingStore.transcription(
       'openai-compatible-audio-transcription',
       {
-        transcription: () => ({}),
-      } as any,
+        transcription: () => async () => new ReadableStream(),
+      } as unknown as TranscriptionProvider,
       'FunAudioLLM/SenseVoiceSmall',
       new File(['hello'], 'recording.wav', { type: 'audio/wav' }),
     )).rejects.toBe(permissionError)

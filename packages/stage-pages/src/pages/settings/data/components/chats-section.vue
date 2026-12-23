@@ -6,10 +6,13 @@ import type { DataSettingsStatusEmits } from '../status'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDataMaintenance } from '@proj-airi/stage-ui/composables/use-data-maintenance'
 import { exportData, importData } from '@proj-airi/stage-ui/libs/data-transfer'
+import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { createChatSessionsExportAdapter, createChatSessionsImportAdapter } from '@proj-airi/stage-ui/services/data-transfer/chat-sessions'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { Button, DoubleCheckButton } from '@proj-airi/ui'
-import { shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
 import { createDataSettingsStatusHelpers } from '../status'
 
@@ -21,6 +24,9 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<DataSettingsStatusEmits>()
 const { t } = useI18n()
+const router = useRouter()
+const featureFlags = useFeatureFlagsStore()
+const migrationEnabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 const { trackDataAction } = useAnalytics()
 const importFileInput = useTemplateRef<HTMLInputElement>('importFileInput')
 const importError = shallowRef('')
@@ -85,8 +91,8 @@ async function handleImport(event: Event) {
 
 <template>
   <div :class="['border-2 border-neutral-200/50 rounded-xl bg-white/70 p-4 shadow-sm', 'dark:border-neutral-800/60 dark:bg-neutral-900/60']">
-    <div :class="['grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto]']">
-      <div :class="['flex flex-col gap-1 md:max-w-[560px]']">
+    <div :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+      <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
         <div :class="['text-lg font-medium']">
           {{ t('settings.pages.data.sections.chats.title') }}
         </div>
@@ -94,13 +100,16 @@ async function handleImport(event: Event) {
           {{ t('settings.pages.data.sections.chats.description') }}
         </p>
       </div>
-      <div :class="['flex flex-col items-start gap-2 sm:items-end']">
-        <div :class="['flex flex-wrap gap-2']">
-          <Button @click="triggerExport">
-            {{ t('settings.pages.data.sections.chats.export') }}
+      <div :class="['ml-auto flex flex-col items-end gap-2']">
+        <div :class="['flex flex-wrap justify-end gap-2']">
+          <Button :aria-label="t('settings.pages.data.sections.chats.export')" @click="triggerExport">
+            {{ t('settings.pages.data.actions.export') }}
           </Button>
-          <Button @click="triggerImportPicker">
-            {{ t('settings.pages.data.sections.chats.import') }}
+          <Button :aria-label="t('settings.pages.data.sections.chats.import')" @click="triggerImportPicker">
+            {{ t('settings.pages.data.actions.import') }}
+          </Button>
+          <Button v-if="migrationEnabled" @click="router.push('/settings/data/migrate')">
+            {{ t('settings.pages.data.sections.chats.migrate') }}
           </Button>
         </div>
         <DoubleCheckButton @confirm="deleteChats">

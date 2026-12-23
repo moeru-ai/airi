@@ -5,7 +5,8 @@ The build converts the SVG files in `assets/` to the Iconify collection in `dist
 
 ## Use
 
-Use `i-airi-icons:capacitor` to show the AIRI subscription icon.
+Use `i-airi-icons:capacitor-bold-duotone` for the filled AIRI subscription icon.
+Use `i-airi-icons:capacitor-outline` for the outline AIRI subscription icon.
 Use the existing Iconify collections for general UI icons, provider logos, and weather icons.
 
 ## Add an icon

@@ -1,9 +1,10 @@
 import * as v from 'valibot'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
-const AttachmentIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,128}$/))
+export const AttachmentIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,128}$/))
 const Sha256Schema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))
-const MediaIdsSchema = v.pipe(
+/** The attachment ids of one message: at most four, each one time. */
+export const MediaIdsSchema = v.pipe(
   v.array(AttachmentIdSchema),
   v.maxLength(4),
   v.check(mediaIds => new Set(mediaIds).size === mediaIds.length, 'mediaIds must not contain duplicates'),
@@ -28,10 +29,19 @@ export const PullMessagesRequestSchema = v.object({
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
 })
 
+export const ImageThumbnailSchema = v.object({
+  hash: v.pipe(v.string(), v.minLength(20), v.maxLength(40), v.base64()),
+  width: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  height: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+})
+
+export type ImageThumbnail = v.InferOutput<typeof ImageThumbnailSchema>
+
 export const WireAttachmentSchema = v.object({
   id: AttachmentIdSchema,
   mimeType: NonEmptyStringSchema,
   size: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  thumbnail: v.optional(ImageThumbnailSchema),
 })
 
 export type WireAttachment = v.InferOutput<typeof WireAttachmentSchema>
@@ -43,6 +53,7 @@ export const CreateAttachmentRequestSchema = v.object({
   mimeType: ChatImageMimeTypeSchema,
   sha256: Sha256Schema,
   size: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(3 * 1024 * 1024)),
+  thumbnail: v.optional(ImageThumbnailSchema),
 })
 
 export const CreateAttachmentResponseSchema = v.object({
