@@ -126,39 +126,26 @@ async function commitErasure(commit: MemoryErasureCommit) {
   return true
 }
 
-/** Validate every target before the first write. A failed comparison leaves the full batch unchanged. */
-async function savePlans(plans: MemoryWritePlan[], persona: string, updatedAt: number, strict: boolean) {
-  return write(() => transaction(async () => {
-    const saved: MemoryEntry[] = []
-    const seen = new Set<string>()
-    for (const { input, source, requestSource, expectedVersion } of plans) {
-      const stored = input.id ? await records.getItemRaw<StoredMemory>(input.id) : undefined
-      if (stored && ('deleted' in stored ? stored.erased : stored.disabled))
-        return
-      const own = stored && !('deleted' in stored) && stored.persona === persona ? stored : undefined
-      if (strict && input.id && (!own || expectedVersion === undefined || seen.has(input.id)))
-        return
-      if (expectedVersion !== undefined && own?.updatedAt !== expectedVersion)
-        return
-      if (input.id)
-        seen.add(input.id)
-      const body = input.body.trim()
-      const description = input.description.trim()
-      if (!body || (strict && !description))
-        return
-      saved.push(withHistory({
-        id: own?.id ?? uuidv7(),
-        description,
-        body,
-        persona,
-        updatedAt: Math.max(updatedAt, (own?.updatedAt ?? 0) + 1),
-        ...(source && { source }),
-        ...(requestSource && { requestSource }),
-      }, own))
-    }
-    await Promise.all(saved.map(entry => records.setItemRaw<MemoryEntry>(entry.id, entry)))
-    return saved
-  }))
+/** Compare the version under the writer lock. A card never inherits another card's history. */
+async function prepareWrite({ input, source, requestSource, expectedVersion }: MemoryWritePlan, persona: string, updatedAt: number) {
+  const body = input.body.trim()
+  if (!body)
+    return
+  const stored = input.id ? await records.getItemRaw<StoredMemory>(input.id) : undefined
+  if (stored && ('deleted' in stored ? stored.erased : stored.disabled))
+    return
+  const own = stored && !('deleted' in stored) && stored.persona === persona ? stored : undefined
+  if (expectedVersion !== undefined && own?.updatedAt !== expectedVersion)
+    return
+  return withHistory({
+    id: own?.id ?? uuidv7(),
+    description: input.description.trim(),
+    body,
+    persona,
+    updatedAt: Math.max(updatedAt, (own?.updatedAt ?? 0) + 1),
+    ...(source && { source }),
+    ...(requestSource && { requestSource }),
+  }, own)
 }
 
 /** What a sync run reads before it compares with the server. */
@@ -168,13 +155,16 @@ export interface MemorySyncSnapshot {
   erased: Set<string>
 }
 
-/** Long-term memory on this device, one record for each entry, keyed by the entry id. */
+/** All windows share the writer lock. Sync compares stored versions again before applying remote edits. */
 export const memoryRepo = {
   /** The entries that are not removed, oldest change first. */
   async list() {
     return liveEntries(await storedRecords())
   },
-  /** The entries and the version of every record, for a sync run. */
+  async listErasedIds() {
+    return erasedIds(await storedRecords())
+  },
+  /** Pending erasures stay available for local review but never enter the upload set. */
   async readForSync(): Promise<MemorySyncSnapshot> {
     const stored = await storedRecords()
     return { entries: liveEntries(stored).filter(item => !item.erasurePending), versions: versionsOf(stored), erased: erasedIds(stored) }
@@ -232,7 +222,7 @@ export const memoryRepo = {
       return { rejected, snapshot: { entries: liveEntries(after).filter(item => !item.erasurePending), versions: versionsOf(after), erased: erasedIds(after) } satisfies MemorySyncSnapshot }
     })
   },
-  /** Adds entries as they are, with their ids. The move from localStorage and the import from another AI app use it. */
+  /** Imports cannot reclaim IDs reserved by a live entry, a merge or an erasure. */
   async add(entries: MemoryEntry[]) {
     await write(async () => {
       const stored = await storedRecords()
@@ -293,18 +283,37 @@ export const memoryRepo = {
       })
     })
   },
-  /**
-   * Saves a fact on the card of `persona`, on the stored records. An id of the card's own stored entry replaces that
-   * entry. Any other id, for example of a general or a removed entry, adds a new entry with a new id.
-   * Resolves to the stored entry.
-   */
+  /** An unversioned write to another card's entry creates a separate fact. */
   async write(input: MemoryWrite, persona: string, updatedAt: number, source?: MemorySource, expectedVersion?: number) {
-    return (await savePlans([{ input, source, expectedVersion }], persona, updatedAt, false))?.[0]
+    return write(() => transaction(async () => {
+      const entry = await prepareWrite({ input, source, expectedVersion }, persona, updatedAt)
+      if (entry)
+        await records.setItemRaw<MemoryEntry>(entry.id, entry)
+      return entry
+    }))
   },
+  /** Validate every target before the first write. Each update requires its own approved version. */
   async writeBatch(plans: MemoryWritePlan[], persona: string, updatedAt: number) {
-    return savePlans(plans, persona, updatedAt, true)
+    return write(() => transaction(async () => {
+      const saved: MemoryEntry[] = []
+      const seen = new Set<string>()
+      for (const plan of plans) {
+        const { id } = plan.input
+        if (id !== undefined) {
+          if (!id || plan.expectedVersion === undefined || seen.has(id))
+            return
+          seen.add(id)
+        }
+        const entry = await prepareWrite(plan, persona, updatedAt)
+        if (!entry?.description)
+          return
+        saved.push(entry)
+      }
+      await Promise.all(saved.map(entry => records.setItemRaw<MemoryEntry>(entry.id, entry)))
+      return saved
+    }))
   },
-  /** Makes a card's stored entry general. Resolves to whether it changed. */
+  /** Sharing requires the active version the owner approved. */
   async makeGeneral(id: string, updatedAt: number, expectedVersion: number) {
     return write(async () => {
       const stored = await storedEntry(id)
@@ -352,10 +361,10 @@ export const memoryRepo = {
     }))
   },
   /** A run can pause only its own active memory. Only Settings can resume it. */
-  async setDisabled(id: string, disabled: boolean, updatedAt: number, persona?: string) {
+  async setDisabled(id: string, disabled: boolean, updatedAt: number, persona?: string, expectedVersion?: number) {
     return write(async () => {
       const entry = await storedEntry(id)
-      if (!entry || entry.erasurePending || (persona !== undefined && (entry.persona !== persona || !disabled)) || Boolean(entry.disabled) === disabled)
+      if (!entry || entry.erasurePending || (persona !== undefined && (entry.persona !== persona || !disabled || entry.updatedAt !== expectedVersion)) || Boolean(entry.disabled) === disabled)
         return false
       await records.setItemRaw<MemoryEntry>(id, { ...entry, updatedAt: Math.max(updatedAt, entry.updatedAt + 1), disabled })
       return true
@@ -363,7 +372,13 @@ export const memoryRepo = {
   },
   commitErasure,
   /** Check the preview again under the writer lock before editing any source. */
-  async erase(ids: string[], expected: Map<string, number>, applySources?: (commit: MemoryErasureCommit) => Promise<boolean>, pending?: Map<string, MemoryEntry>) {
+  async erase(
+    ids: string[],
+    expected: Map<string, number>,
+    applySources?: (commit: MemoryErasureCommit) => Promise<boolean>,
+    pending?: Map<string, MemoryEntry>,
+    beforeCommit?: (selected: ReadonlySet<string>) => Promise<boolean>,
+  ) {
     return write(async () => {
       const stored = await storedRecords()
       const versions = versionsOf(stored)
@@ -380,6 +395,8 @@ export const memoryRepo = {
           selected.add(id)
         }
       }
+      if (beforeCommit && !await beforeCommit(selected))
+        return false
       const commit: MemoryErasureCommit = {
         ids: [...selected],
         versions: [...versions].filter(([id]) => selected.has(id)),

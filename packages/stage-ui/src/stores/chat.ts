@@ -44,7 +44,7 @@ import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
-import { canReadMemoryHistory, canWriteMemoryBatch, memoryCorrectionRequest } from '../libs/memory-correction'
+import { canReadMemoryHistory, resolveMemoryPause, resolveMemoryWriteBatch } from '../libs/memory-correction'
 import { createMemorySearchTool, memoryIndexBudget } from '../libs/memory-index'
 import { maskMemoryMessages, memorySourceQuote } from '../libs/memory-redaction'
 import { syncedRoles } from '../libs/pinia/synced-context'
@@ -913,7 +913,7 @@ export const useChatStore = defineStore('chat', () => {
     // Each character card keeps its own memories and reads the general ones. A scene's card keeps its own as well.
     const persona = personaOf(sessionId)
     const canReadHistory = () => memory.enabled && isOwnerSession(sessionId) && !isTaskSession(sessionId)
-      && personaOf(sessionId) === persona && canReadMemoryHistory(chatSession.getSessionMessages(sessionId), turnId)
+      && personaOf(sessionId) === persona && canReadMemoryHistory(chatSession.getSessionMessages(sessionId), turnId, memory.entries.filter(entry => entry.persona === persona))
     const sourceTools = async () => [
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
       ...memory.enabled
@@ -923,13 +923,12 @@ export const useChatStore = defineStore('chat', () => {
               canReadHistory,
               read: id => memory.enabled && personaOf(sessionId) === persona ? memory.read(id, persona) : undefined,
               writeBatch: async (inputs) => {
-                const messages = chatSession.getSessionMessages(sessionId)
-                if (!memory.enabled || personaOf(sessionId) !== persona || !canWriteMemoryBatch(inputs, memory.allEntries, messages, persona, turnId))
+                if (!memory.enabled || personaOf(sessionId) !== persona)
                   return
-                const source = messages.find(message => message.id === turnId && message.role === 'user')
-                if (!source)
+                const evidence = resolveMemoryWriteBatch(inputs, memory.allEntries, chatSession.getSessionMessages(sessionId), persona, turnId)
+                if (!evidence)
                   return
-                const request = memoryCorrectionRequest(messages, turnId)
+                const { source, request } = evidence
                 const task = isTaskSession(sessionId)
                 const plans = inputs.map((input) => {
                   const quote = memorySourceQuote(extractMessageText(source), input.body)
@@ -943,7 +942,12 @@ export const useChatStore = defineStore('chat', () => {
                 })
                 return memory.writeBatch(plans, persona)
               },
-              forget: async id => memory.enabled && personaOf(sessionId) === persona && memory.forget(id, persona),
+              forget: async (id) => {
+                if (!memory.enabled || personaOf(sessionId) !== persona)
+                  return false
+                const target = resolveMemoryPause(memory.entries, chatSession.getSessionMessages(sessionId), persona, turnId)
+                return target?.id === id && memory.forget(id, persona, target.updatedAt)
+              },
             }),
             await createMemorySearchTool(() => memory.enabled && personaOf(sessionId) === persona ? memory.entries : [], persona),
           ]

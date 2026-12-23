@@ -1,12 +1,21 @@
-import { bootstrapClientStorage, resetClientStorageForTesting } from '@proj-airi/stage-shared/storage'
+import { bootstrapClientStorage, reconcileAccountProfile, resetClientStorageForTesting } from '@proj-airi/stage-shared/storage'
+import { fromUnixTime } from 'date-fns'
 import { createPinia, disposePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+import { documentMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { memoryRepo } from '../database/repos/memory.repo'
 import { storage } from '../database/storage'
+import { applyToMirror, CHARACTER_MEMORIES_FEED } from '../libs/account-sync/document-feed'
+import { authedFetch } from '../libs/auth-fetch'
+import { useAuthStore } from './auth'
+import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
+import { useSyncPreferencesStore } from './sync-preferences'
+
+vi.mock('../libs/auth-fetch', () => ({ authedFetch: vi.fn() }))
 
 const records = prefixStorage(storage, 'memory')
 const stores: ReturnType<typeof createPinia>[] = []
@@ -18,8 +27,18 @@ function createStore() {
   return useMemoryStore(pinia)
 }
 
+async function synchronizeAccount(accountId: string) {
+  const pinia = createPinia()
+  stores.push(pinia)
+  useAuthStore(pinia).user = { id: accountId, name: 'Account', email: 'user@example.com', emailVerified: true, createdAt: fromUnixTime(1), updatedAt: fromUnixTime(1) }
+  useSyncPreferencesStore(pinia).setEnabled('characters', true)
+  await useFeatureFlagsStore(pinia).refresh()
+  await useMemoryStore(pinia).synchronizeMemories()
+}
+
 describe('memory store', () => {
   beforeEach(async () => {
+    vi.mocked(authedFetch).mockImplementation(async () => Response.json({ flags: [] }))
     await records.clear()
     await documentSyncRepo.removeStates('character-memories')
     await documentSyncRepo.removeStates('character-cards')
@@ -50,6 +69,18 @@ describe('memory store', () => {
     plans[1].expectedVersion = memory.read(second, 'planner')!.updatedAt
     expect(await memory.writeBatch(plans, 'planner')).toHaveLength(2)
     expect(memory.entries.map(entry => entry.body)).toEqual(['Monday', 'Monday'])
+  })
+
+  it('rejects unversioned, duplicate and empty update targets before creating another entry', async () => {
+    const memory = createStore()
+    const entry = (await memory.write({ description: 'Meeting', body: 'Saturday' }, 'planner'))!
+    const create = { input: { description: 'Drink', body: 'Tea' } }
+    const input = { id: entry.id, description: 'Meeting', body: 'Monday' }
+    const edit = { input, expectedVersion: entry.updatedAt }
+    expect(await memory.writeBatch([create, { input }], 'planner')).toBeUndefined()
+    expect(await memory.writeBatch([create, edit, edit], 'planner')).toBeUndefined()
+    expect(await memory.writeBatch([create, { input: { ...input, id: '' } }], 'planner')).toBeUndefined()
+    expect(await memoryRepo.list()).toEqual([entry])
   })
 
   it('retains a pause and both versions across a missing and an older backup', async () => {
@@ -124,6 +155,189 @@ describe('memory store', () => {
     expect(memory.disabledEntries[0]).toMatchObject({ id, body: 'Monday', history: [{ body: 'Saturday' }] })
   })
 
+  it('scrubs both local copies of merged memories after sign-out without touching another account', async () => {
+    const accountId = 'account-a'
+    await reconcileAccountProfile({ accountId })
+    const memory = createStore()
+    const ids = await memory.addEntries(['Friday', 'Noon'].map(body => ({ description: 'Meeting', body })))
+    // Another window merged the entries before this window received its broadcast.
+    const { versions } = await memoryRepo.readForSync()
+    await memoryRepo.changeGeneral([{ ids, description: 'Meeting', body: 'Friday at noon' }], versions)
+    const [merged] = await memoryRepo.list()
+    const retained = { key: '/other', revision: 2, value: { description: 'Drink', body: 'Tea' } }
+    const fields = [retained, { key: `/${ids[1]}`, revision: 1, value: { description: 'Meeting', body: 'Noon' } }]
+    const state = { documents: { card: { revision: 2, fields: Object.fromEntries(fields.map(({ key, ...field }) => [key, field])) } } }
+    const mirror = { ready: true, documents: { card: { id: 'card', revision: 2, deletedAt: null, fields } } }
+    onTestFinished(async () => {
+      for (const owner of [accountId, 'account-b'])
+        await documentMirrorRepo.update(CHARACTER_MEMORIES_FEED, owner, () => ({ ready: false, documents: {} }))
+    })
+    for (const owner of [accountId, 'account-b']) {
+      await documentSyncRepo.saveState(CHARACTER_MEMORIES_FEED.name, owner, state)
+      await documentMirrorRepo.update(CHARACTER_MEMORIES_FEED, owner, () => mirror)
+    }
+
+    expect(await memory.eraseConfirmed([merged.id], new Map([[merged.id, merged.updatedAt]]))).toBe(true)
+
+    const current = await documentSyncRepo.getState(CHARACTER_MEMORIES_FEED.name, accountId)
+    expect(current?.documents.card.fields).toEqual({ '/other': { revision: retained.revision, value: retained.value } })
+    const cached = await documentMirrorRepo.get(CHARACTER_MEMORIES_FEED, accountId)
+    expect(cached.documents.card.fields).toEqual([retained])
+    expect(await documentSyncRepo.getState(CHARACTER_MEMORIES_FEED.name, 'account-b')).toEqual(state)
+    expect(await documentMirrorRepo.get(CHARACTER_MEMORIES_FEED, 'account-b')).toEqual(mirror)
+    expect(memory.pendingErasureCount).toBe(0)
+  })
+
+  it('checks cancellation under the writer lock before touching sources or memories', async () => {
+    const memory = createStore()
+    const entry = (await memory.write({ description: 'Meeting', body: 'Saturday' }, 'planner'))!
+    const applySources = vi.fn(async () => true)
+    const beforeCommit = vi.fn(async () => {
+      const locks = await navigator.locks.query()
+      expect(locks.held?.map(lock => lock.name)).toContain('airi:memory')
+      return false
+    })
+    expect(await memory.eraseConfirmed([entry.id], new Map([[entry.id, entry.updatedAt]]), applySources, beforeCommit)).toBe(false)
+    expect(beforeCommit).toHaveBeenCalledOnce()
+    expect(applySources).not.toHaveBeenCalled()
+    expect(await memoryRepo.list()).toEqual([entry])
+  })
+
+  it.each(['state', 'mirror'])('retries failed %s cleanup after a signed-out restart and stops writing once clean', async (failedCopy) => {
+    const accountId = 'account-a'
+    await reconcileAccountProfile({ accountId })
+    const memory = createStore()
+    const entry = (await memory.write({ description: 'Meeting', body: 'Saturday' }, 'planner'))!
+    const field = { revision: 1, value: { description: entry.description, body: entry.body } }
+    const key = `/${entry.id}`
+    await documentSyncRepo.saveState(CHARACTER_MEMORIES_FEED.name, accountId, {
+      documents: { planner: { revision: 1, fields: { [key]: field } } },
+    })
+    await documentMirrorRepo.update(CHARACTER_MEMORIES_FEED, accountId, () => ({
+      ready: true,
+      documents: { planner: { id: 'planner', revision: 1, deletedAt: null, fields: [{ ...field, key }] } },
+    }))
+    onTestFinished(() => documentMirrorRepo.update(CHARACTER_MEMORIES_FEED, accountId, () => ({ ready: false, documents: {} })))
+    const save = vi.spyOn(documentSyncRepo, 'saveState')
+    const update = vi.spyOn(documentMirrorRepo, 'update')
+    if (failedCopy === 'state')
+      save.mockRejectedValueOnce(new Error('Storage unavailable'))
+    else
+      update.mockRejectedValueOnce(new Error('Storage unavailable'))
+
+    await expect(memory.eraseConfirmed([entry.id], new Map([[entry.id, entry.updatedAt]]))).rejects.toThrow(AggregateError)
+
+    const state = await documentSyncRepo.getState(CHARACTER_MEMORIES_FEED.name, accountId)
+    expect(state?.documents.planner.fields).toEqual(failedCopy === 'state' ? { [key]: field } : {})
+    const mirror = await documentMirrorRepo.get(CHARACTER_MEMORIES_FEED, accountId)
+    expect(mirror.documents.planner.fields).toEqual(failedCopy === 'mirror' ? [{ ...field, key }] : [])
+    expect((await memoryRepo.readForSync()).erased.has(entry.id)).toBe(true)
+    expect(memory.read(entry.id, 'planner')).toBeUndefined()
+
+    const restarted = createStore()
+    await restarted.ready()
+    const recovered = await documentSyncRepo.getState(CHARACTER_MEMORIES_FEED.name, accountId)
+    expect(recovered?.documents.planner.fields).toEqual({})
+    expect((await documentMirrorRepo.get(CHARACTER_MEMORIES_FEED, accountId)).documents.planner.fields).toEqual([])
+    save.mockClear()
+    update.mockClear()
+    await createStore().ready()
+    expect(save).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('keeps offline erasures out of full snapshots and late feed events when the erasure request fails', async () => {
+    const accountId = 'account-a'
+    await reconcileAccountProfile({ accountId })
+    const memory = createStore()
+    const entry = (await memory.write({ description: 'Meeting', body: 'Saturday' }, 'planner'))!
+    const retained = { key: '/drink', revision: 1, value: { description: 'Drink', body: 'Tea', updatedAt: 1 } }
+    const erased = { key: `/${entry.id}`, revision: 1, value: { description: entry.description, body: entry.body, updatedAt: entry.updatedAt } }
+    const merged = { key: '/merged', revision: 1, value: { ...erased.value, mergedIds: [entry.id] } }
+    const planner = { id: 'planner', revision: 1, deletedAt: null, fields: [erased, merged, retained] }
+    const feed = CHARACTER_MEMORIES_FEED
+    onTestFinished(() => documentMirrorRepo.update(feed, accountId, () => ({ ready: false, documents: {} })))
+    await documentMirrorRepo.update(feed, accountId, () => ({ ready: true, documents: { planner } }))
+    expect(await memory.eraseConfirmed([entry.id], new Map([[entry.id, entry.updatedAt]]))).toBe(true)
+    expect((await documentMirrorRepo.get(feed, accountId)).documents.planner.fields).toEqual([retained])
+
+    const requests: string[] = []
+    vi.mocked(authedFetch).mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input))
+      if (pathname.endsWith('/feature-flags'))
+        return Response.json({ flags: ['memory-sync', 'account-sync'].map(key => ({ key, mode: 'cloud-controlled', source: 'account' })) })
+      if (pathname.endsWith('/erasures')) {
+        requests.push('erasures')
+        throw new Error('Offline')
+      }
+      requests.push('snapshot')
+      return Response.json({ documents: [{ ...planner, revision: 2 }] })
+    })
+    await synchronizeAccount(accountId)
+    expect(requests.slice(0, 2)).toEqual(['snapshot', 'erasures'])
+    expect.soft((await documentMirrorRepo.get(feed, accountId)).documents.planner).toEqual({ ...planner, revision: 2, fields: [retained] })
+
+    const late = { chats: [], messages: [], characterMemories: [{ ...planner, revision: 3 }] }
+    await applyToMirror(feed, documentMirrorRepo, late, { userId: accountId, isCurrent: () => true })
+    expect((await documentMirrorRepo.get(feed, accountId)).documents.planner).toEqual({ ...planner, revision: 3, fields: [retained] })
+  })
+
+  it('waits for a feed write that read its markers just before the local erasure', async () => {
+    const accountId = 'account-a'
+    await reconcileAccountProfile({ accountId })
+    const memory = createStore()
+    const entry = (await memory.write({ description: 'Meeting', body: 'Saturday' }, 'planner'))!
+    const field = { key: `/${entry.id}`, revision: 1, value: { description: entry.description, body: entry.body } }
+    const planner = { id: 'planner', revision: 1, deletedAt: null, fields: [field] }
+    const feed = CHARACTER_MEMORIES_FEED
+    onTestFinished(() => documentMirrorRepo.update(feed, accountId, () => ({ ready: false, documents: {} })))
+    const release = Promise.withResolvers<Set<string>>()
+    const markers = vi.spyOn(memoryRepo, 'listErasedIds').mockReturnValueOnce(release.promise)
+    const read = vi.spyOn(documentMirrorRepo, 'get')
+    const write = documentMirrorRepo.update(feed, accountId, () => ({ ready: true, documents: { planner } }))
+    let erasure: Promise<boolean>
+    try {
+      await vi.waitFor(() => expect(markers).toHaveBeenCalled())
+      erasure = memory.eraseConfirmed([entry.id], new Map([[entry.id, entry.updatedAt]]))
+      await vi.waitFor(() => expect(read).toHaveBeenCalledWith(feed, accountId))
+    }
+    finally {
+      release.resolve(new Set())
+    }
+    await write
+    expect(await erasure).toBe(true)
+    expect((await documentMirrorRepo.get(feed, accountId)).documents.planner.fields).toEqual([])
+  })
+
+  it('scrubs a remote erasure before an offline device fails to upload its own erasure', async () => {
+    const accountId = 'account-a'
+    await reconcileAccountProfile({ accountId })
+    await memoryRepo.erase(['local-b'], new Map())
+    await documentSyncRepo.saveState(CHARACTER_MEMORIES_FEED.name, accountId, {
+      documents: { planner: { revision: 1, fields: { '/remote-a': { revision: 1, value: { body: 'Saturday', description: 'Meeting' } } } } },
+    })
+    const attempts: string[] = []
+    vi.mocked(authedFetch).mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname.endsWith('/feature-flags'))
+        return Response.json({ flags: [{ key: 'memory-sync', mode: 'cloud-controlled', source: 'account' }] })
+      if (pathname.endsWith('/erasures')) {
+        if (init?.method === 'POST') {
+          attempts.push(String(init.body))
+          throw new Error('Offline')
+        }
+        return Response.json({ records: ['remote-a'] })
+      }
+      return Response.json({ documents: [] })
+    })
+    await synchronizeAccount(accountId)
+
+    expect(attempts).toContain(JSON.stringify({ ids: ['local-b'] }))
+    const state = await documentSyncRepo.getState(CHARACTER_MEMORIES_FEED.name, accountId)
+    expect(state?.documents.planner.fields).toEqual({})
+    expect((await memoryRepo.readForSync()).erased).toEqual(new Set(['remote-a', 'local-b']))
+  })
+
   it('keeps a remote erasure pending local selection across reset, migration and backup import', async () => {
     const memory = createStore()
     const entry = (await memory.write({ description: 'Budget', body: '5000' }, 'planner'))!
@@ -163,7 +377,8 @@ describe('memory store', () => {
     expect(third.history?.map(item => item.body)).toEqual(['Friday', 'Monday'])
     expect(third.history?.[0].source?.quote).toBe('Friday')
     expect(await memory.write({ id: first.id, description: 'Wrong', body: 'Sunday' }, 'planner', undefined, second.updatedAt)).toBeUndefined()
-    expect(await memory.forget(first.id, 'planner')).toBe(true)
+    expect(await memory.forget(first.id, 'planner', second.updatedAt)).toBe(false)
+    expect(await memory.forget(first.id, 'planner', third.updatedAt)).toBe(true)
     expect(memory.indexFor('planner')).toBe('')
     expect(memory.read(first.id, 'planner')).toBeUndefined()
     const other = createStore()
@@ -236,10 +451,32 @@ describe('memory store', () => {
 
     expect(own.id).not.toBe(tone.id)
     expect(memory.read(tone.id, 'focus')?.body).toBe('Calm.')
-    expect(await memory.forget(own.id, 'focus')).toBe(true)
+    expect(await memory.forget(own.id, 'focus', own.updatedAt)).toBe(true)
     // A run cannot forget a general memory either.
-    expect(await memory.forget(tone.id, 'focus')).toBe(false)
+    expect(await memory.forget(tone.id, 'focus', tone.updatedAt)).toBe(false)
     expect(await memory.write({ description: '', body: ' ' }, 'airi')).toBeUndefined()
+  })
+
+  it('hides a stale index and notifies other windows when the read after a committed pause fails', async () => {
+    const settings = createStore()
+    const entry = (await settings.write({ description: 'Meeting', body: 'Saturday' }, 'planner'))!
+    const chat = createStore()
+    await chat.ready()
+    expect(chat.read(entry.id, 'planner')).toEqual(entry)
+    const version = settings.privacyVersion
+    vi.spyOn(memoryRepo, 'list').mockRejectedValueOnce(new Error('Storage unavailable'))
+    await expect(settings.setDisabled(entry.id, true)).rejects.toThrow('Storage unavailable')
+    await expect(settings.ready()).rejects.toThrow('Storage unavailable')
+    expect(settings.loadFailed).toBe(true)
+    expect(settings.privacyVersion).toBeGreaterThan(version)
+    expect(settings.indexFor('planner')).toBe('')
+    expect(settings.read(entry.id, 'planner')).toBeUndefined()
+    await vi.waitFor(() => expect(chat.disabledEntries[0]?.id).toBe(entry.id))
+    expect(chat.indexFor('planner')).toBe('')
+    await settings.reload()
+    await settings.ready()
+    expect(settings.loadFailed).toBe(false)
+    expect(settings.disabledEntries[0]?.id).toBe(entry.id)
   })
 
   // A run writes in the chat window while the owner changes the same entry in Settings.

@@ -43,7 +43,7 @@ export interface MemoryErasurePreview {
 /** One remembered fact. A character keeps it on its own card. A general memory reaches every card. */
 export interface MemoryEntry {
   requestSource?: MemorySource
-  /** Earlier IDs of facts merged into this entry. */
+  /** An erasure of any member applies to the entire group, including this entry. */
   mergedIds?: string[]
   /** History and quotations stay on the device that observed them. */
   history?: MemoryRevision[]

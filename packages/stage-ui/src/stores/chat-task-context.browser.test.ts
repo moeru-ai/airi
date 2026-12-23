@@ -370,6 +370,23 @@ it('discards a reply when the owner switches memory off during generation', asyn
   }
 })
 
+it.each(['Do not forget the budget.', 'Forget the drawing.', 'Check the budget.'])('refuses a proposed pause without permission for the budget in %s', async (text) => {
+  const replies: object[] = []
+  const { chat, sessionId, pinia } = await mountChat({
+    respond: async () => replies.shift() ?? fixtureCompletion('Done.'),
+  })
+  const memory = useMemoryStore(pinia)
+  const cost = (await memory.write({ description: 'Budget', body: 'Budget 5000' }, 'default'))!
+  try {
+    replies.push(fixtureToolCall('pause-budget', FORGET_MEMORY_TOOL_NAME, { id: cost.id }))
+    await chat.send({ sessionId, text })
+    expect(memory.read(cost.id, 'default')?.body).toBe(cost.body)
+  }
+  finally {
+    await memory.remove(cost)
+  }
+})
+
 it('stops a continuation built before the forget tool paused its source', async () => {
   const replies: object[] = []
   const { chat, sessionId, pinia, requests } = await mountChat({
