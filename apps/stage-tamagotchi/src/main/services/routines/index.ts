@@ -31,7 +31,6 @@ export function setupRoutines<Extensions, Options extends { raw?: unknown }>(con
   let stopped = false
   const tt = (key: string) => translate(`routines.${key}`)
   const locale = () => resolveSupportedLocale(getLocale(), Object.keys(all))
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value)
   const boolean = (value: boolean) => tt(value ? 'yes' : 'no')
   const date = (key: string) => new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', dateStyle: 'full' }).format(Date.parse(`${key}T12:00Z`))
 
@@ -103,7 +102,7 @@ export function setupRoutines<Extensions, Options extends { raw?: unknown }>(con
       detail = `${tt('inactiveImport')}\n${tt('replacement')}\n${command.routine.title} · ${command.routine.timeZone}\n${command.routine.activities.map(activity => `${tt('sourceLabel')}: ${activity.label} · ${tt('displayLabel')}: ${describeActivityLabel(activity, locale(), translate).displayLabel}\n${Object.entries(activity.displayLabels ?? {}).map(([key, value]) => `${key}: ${value}`).join(' · ')}\n${minutesToTime(activity.start)}–${minutesToTime(activity.end)} · ${activity.days.map(day => new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', weekday: 'short' }).format(Date.UTC(2026, 0, 4 + day))).join(', ')} · ${activity.color}`).join('\n')}`
     }
     else if (command.kind === 'configure') {
-      detail = `${state.routine?.title ?? ''} · ${state.routine?.timeZone ?? ''}\n${tt('enable')}: ${boolean(command.enabled)}\n${tt('enableReminders')}: ${boolean(command.remindersEnabled)}\n${tt('advance')}: ${number(command.advanceMinutes)}\n${tt('review')}: ${boolean(command.reviewed)}\n${tt('acknowledgeSleep')}: ${boolean(command.shortSleepAcknowledged)}`
+      detail = `${state.routine?.title ?? ''} · ${state.routine?.timeZone ?? ''}\n${tt('enable')}: ${boolean(command.enabled)}\n${tt('enableReminders')}: ${boolean(command.remindersEnabled)}\n${tt('advance')}: ${new Intl.NumberFormat(locale()).format(command.advanceMinutes)}\n${tt('review')}: ${boolean(command.reviewed)}\n${tt('acknowledgeSleep')}: ${boolean(command.shortSleepAcknowledged)}`
     }
     else {
       detail = `${tt(command.kind === 'delete' ? 'delete' : 'paused')}: ${state.routine?.title ?? ''}`

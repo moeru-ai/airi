@@ -67,7 +67,6 @@ export function importMaru(input: string, timeZone: string): Routine {
   })
 }
 
-/** Converts a bounded minute of day into an editor-compatible wall time. */
 export function minutesToTime(minute: number): string {
   v.parse(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1439)), minute)
   return `${Math.floor(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}`
