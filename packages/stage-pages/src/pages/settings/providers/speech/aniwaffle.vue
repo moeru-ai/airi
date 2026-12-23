@@ -14,7 +14,7 @@ import { Alert, Button, FieldCombobox } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -57,6 +57,16 @@ Object.freeze(emptyVoices)
 
 const availableVoices = computed(() => speechStore.availableVoices[providerId] ?? emptyVoices)
 
+const voiceCatalogStatus = computed(() => speechStore.voiceCatalogStatus[providerId])
+
+// A new request clears the error in the store. The alert keeps the last reason
+// until that request ends, so the retry button can show its progress.
+const voiceCatalogError = ref<string | null>(null)
+watch(voiceCatalogStatus, (status) => {
+  if (!status?.loading)
+    voiceCatalogError.value = status?.error ?? null
+}, { immediate: true })
+
 // The check result shows under the key. A rejected key otherwise leaves only an empty voice list.
 const { isValidating, isValid, validationMessage, forceValid } = useProviderValidation(providerId)
 
@@ -89,18 +99,33 @@ async function selectVoice(value: string) {
   await speechStore.selectProviderModel(providerId, speechStore.activeSpeechModel, value)
 }
 
+async function loadCatalogs() {
+  await Promise.all([
+    providersStore.fetchModelsForProvider(providerId),
+    speechStore.loadVoicesForProvider(providerId),
+  ])
+}
+
+/** Accepts the settings without a passed check. The catalogs load here too, so a failure shows its reason. */
+async function continueAnyway() {
+  forceValid()
+  await loadCatalogs()
+}
+
 async function loadCatalogsWhenConfigured() {
+  if (!apiKeyConfigured.value)
+    return
+
+  // The Speech module reads the model from the config, so the shown default is saved too.
+  // A config change runs the key check again. A save after "Continue anyway" would undo that choice.
+  await providerStore.setProviderModelIfUnset(providerId, defaultModel)
+
   // Clone nested reactive values before the synchronized action sends its arguments.
   const configSnapshot = cloneDeep(providerStore.getProviderConfig(providerId))
   if (!(await providersStore.validateProviderConfig(providerId, configSnapshot)).valid)
     return
 
-  // The Speech module reads the model from the config, so the shown default is saved too.
-  await providerStore.setProviderModelIfUnset(providerId, defaultModel)
-  await Promise.all([
-    providersStore.fetchModelsForProvider(providerId),
-    speechStore.loadVoicesForProvider(providerId),
-  ])
+  await loadCatalogs()
 }
 
 // A saved key does not change after a reload, so the catalogs load on mount too.
@@ -135,7 +160,7 @@ watchDebounced([
           {{ validationMessage }}
         </div>
         <template #actions>
-          <Button size="sm" color="red" @click="forceValid">
+          <Button size="sm" color="red" @click="continueAnyway">
             {{ t('settings.pages.providers.common.continueAnyway') }}
           </Button>
         </template>
@@ -148,10 +173,27 @@ watchDebounced([
         :voice="voice"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        :voices-loading="speechStore.voiceCatalogStatus[providerId]?.loading ?? false"
+        :voices-loading="voiceCatalogStatus?.loading ?? false"
         :default-text="defaultText"
         @update:voice="selectVoice"
-      />
+      >
+        <!-- A rejected key also fails the voice request. The alert under the key already gives that reason. -->
+        <Alert
+          v-if="isValid && voiceCatalogError"
+          tone="danger"
+          :title="t('settings.pages.modules.speech.sections.section.provider-voice-selection.load_error')"
+          :class="['mt-4']"
+        >
+          <div :class="['whitespace-pre-wrap break-all']">
+            {{ voiceCatalogError }}
+          </div>
+          <template #actions>
+            <Button size="sm" :loading="voiceCatalogStatus?.loading" @click="loadCatalogs">
+              {{ t('settings.pages.providers.catalog.edit.config.retry') }}
+            </Button>
+          </template>
+        </Alert>
+      </SpeechPlayground>
     </template>
   </SpeechProviderSettings>
 </template>
