@@ -81,7 +81,6 @@ export interface SynchronizeOptions {
   reconcile?: typeof reconcile
   /** The sync state of the account at the start of the run. */
   state: SyncState
-  /** Reads the current local documents. */
   readLocal: () => Record<string, DocumentFields>
   /**
    * Reads the ids of the documents that this device deleted, from their deletion records. The run calls it in the

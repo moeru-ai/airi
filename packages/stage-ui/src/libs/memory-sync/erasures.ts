@@ -1,47 +1,14 @@
-import type { DocumentMirrorStore } from '../account-sync/document-feed'
-import type { CreateDocumentSyncClientOptions, DocumentFields, RemoteDocument, SynchronizeOptions, SynchronizeResult, SyncState } from '../document-sync'
-
-import * as v from 'valibot'
+import type { DocumentMirrorRecord, DocumentMirrorStore } from '../account-sync/document-feed'
+import type { DocumentFields, RemoteDocument, SynchronizeOptions, SynchronizeResult, SyncState } from '../document-sync'
+import type { MemoryErasureClient } from './client'
 
 import { CHARACTER_MEMORIES_FEED } from '../account-sync/document-feed'
-import { createDocumentSyncClient, synchronize } from '../document-sync'
-import { createDocumentRequest } from '../document-sync/client'
-import { MEMORY_PROTOCOL_HEADERS, memoryIdSchema } from './protocol'
+import { synchronize } from '../document-sync'
+import { MemoryErasureExchange } from './client'
 import { reconcileMemories } from './reconcile'
 
-const erasedIdsSchema = v.object({
-  records: v.array(memoryIdSchema),
-})
-
-/** The account keeps erased ids across moves between characters and general memory. */
-export interface MemoryErasureClient {
-  erasedIds: () => Promise<string[]>
-  /** The server accepts a repeat after a timeout or a lost response. */
-  erase: (ids: string[]) => Promise<void>
-}
-
-/** Signals that local conflict resolution honors the server's permanent erasures. */
-export function createMemorySyncClient(options: CreateDocumentSyncClientOptions) {
-  return createDocumentSyncClient({ ...options, headers: { ...options.headers, ...MEMORY_PROTOCOL_HEADERS } })
-}
-
-/** Receives permanent erasures separately from document history and the account feed. */
-export function createMemoryErasureClient(options: CreateDocumentSyncClientOptions): MemoryErasureClient {
-  const request = createDocumentRequest({ ...options, headers: { ...options.headers, ...MEMORY_PROTOCOL_HEADERS } })
-  return {
-    async erasedIds() {
-      const response = await request('/erasures', { method: 'GET' }, [])
-      return v.parse(erasedIdsSchema, await response.json()).records
-    },
-    async erase(ids) {
-      await request('/erasures', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }, [])
-    },
-  }
-}
+export type { MemoryErasureClient }
+export { createMemoryErasureClient, createMemorySyncClient } from './client'
 
 function isErased(key: string, value: unknown, erased: ReadonlySet<string>) {
   if (erased.has(key.slice(1)))
@@ -57,7 +24,7 @@ export function withoutErasedFields(document: RemoteDocument, erased: ReadonlySe
   return { ...document, fields: document.fields.filter(field => !isErased(field.key, field.value, erased)) }
 }
 
-/** Removes the last agreed values of erased memories from the local comparison state. */
+/** Filter the comparison base too. The next round must not create a conflict copy of an erased field. */
 export function withoutErasedState(state: SyncState, erased: ReadonlySet<string>): SyncState {
   if (!erased.size)
     return state
@@ -82,16 +49,20 @@ function retainedMemories(local: Record<string, DocumentFields>, erased: Readonl
   return documents
 }
 
+export function withoutErasedMirrorFields(record: DocumentMirrorRecord, erased: ReadonlySet<string>) {
+  if (!erased.size)
+    return record
+  const documents: Record<string, RemoteDocument> = {}
+  for (const [id, document] of Object.entries(record.documents))
+    documents[id] = withoutErasedFields(document, erased)
+  return { ...record, documents }
+}
+
 /** Purges the account mirror even if the device currently reads the full document list. */
 export async function scrubMemoryMirror(store: DocumentMirrorStore, ownerId: string, erased: ReadonlySet<string>) {
   if (!erased.size)
     return
-  await store.update(CHARACTER_MEMORIES_FEED, ownerId, (record) => {
-    const documents: Record<string, RemoteDocument> = {}
-    for (const [id, document] of Object.entries(record.documents))
-      documents[id] = withoutErasedFields(document, erased)
-    return { ...record, documents }
-  })
+  await store.update(CHARACTER_MEMORIES_FEED, ownerId, record => withoutErasedMirrorFields(record, erased))
 }
 
 export interface SynchronizeMemoryOptions extends SynchronizeOptions {
@@ -113,16 +84,13 @@ export interface SynchronizeMemoryOptions extends SynchronizeOptions {
 export async function synchronizeMemoryDocuments(options: SynchronizeMemoryOptions): Promise<SynchronizeResult> {
   const { client, erasureClient, isCurrent, mirror } = options
   const erased = new Set(options.erased)
-  const confirmed = new Set<string>()
+  const exchange = new MemoryErasureExchange(erasureClient, isCurrent, options.reportPending)
 
   async function exchangeErasures() {
     while (isCurrent()) {
-      const known = await erasureClient.erasedIds()
+      const incoming = await exchange.receive(erased)
       if (!isCurrent())
         return
-      const incoming = known.filter(id => !erased.has(id))
-      for (const id of known)
-        confirmed.add(id)
       if (incoming.length) {
         const expanded = await options.applyErased(incoming)
         for (const id of incoming)
@@ -136,23 +104,8 @@ export async function synchronizeMemoryDocuments(options: SynchronizeMemoryOptio
         return
 
       await scrubMemoryMirror(mirror.store, mirror.ownerId, erased)
-      // An imported ID outside the server namespace can only exist on this device.
-      const pending = [...erased].filter(id => !confirmed.has(id) && v.is(memoryIdSchema, id))
-      if (!pending.length || !isCurrent())
+      if (!await exchange.sendPending(erased))
         return
-
-      options.reportPending?.(pending.length)
-      // The server limits each erasure request to 1,000 unique ids.
-      for (let i = 0; i < pending.length; i += 1000) {
-        if (!isCurrent())
-          return
-        const batch = pending.slice(i, i + 1000)
-        await erasureClient.erase(batch)
-        for (const id of batch)
-          confirmed.add(id)
-        if (isCurrent())
-          options.reportPending?.(pending.length - i - batch.length)
-      }
       // A server merge can erase more IDs. Read those IDs before the planner uses the snapshot.
     }
   }

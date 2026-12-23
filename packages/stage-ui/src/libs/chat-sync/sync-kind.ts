@@ -29,7 +29,6 @@ export type ChatSessionChange = (current: ChatSessionRecord | undefined) => Chat
 export interface ChatSyncHost {
   /** Aborts prepared requests when a memory erasure invalidates their chat text. */
   redactionSignal: () => AbortSignal
-  /** The metadata of each session of the account on this device. */
   sessionMetas: (userId: string) => ChatSessionMeta[]
   /** The stored session with its messages. */
   readSession: (sessionId: string) => Promise<ChatSessionRecord | undefined>

@@ -1,28 +1,19 @@
 import type { ConflictCopy, ReconcileInput, SyncState } from '../document-sync'
 
 import { isEqual } from 'es-toolkit'
-import { safeParse } from 'valibot'
+import { optional, parser } from 'valibot'
 
 import { reconcile } from '../document-sync'
-import { GENERAL_MEMORY_DOCUMENT_ID, MAX_MERGED_IDS, memoryValueSchema } from './protocol'
+import { GENERAL_MEMORY_DOCUMENT_ID as general, MAX_MERGED_IDS, memoryValueSchema } from './protocol'
 
-function memoryOf(value: unknown) {
-  if (!value)
-    return
-  const parsed = safeParse(memoryValueSchema, value)
-  return parsed.success ? parsed.output : undefined
-}
-
-function hasMembers(value: unknown) {
-  return !!value && typeof value === 'object' && 'mergedIds' in value
-}
+// An absent field is normal during a move. Reject malformed values before a merge can remove a source.
+const parseMemory = parser(optional(memoryValueSchema))
 
 /**
  * A move changes two documents. If a pause races the move, keep the shared entry disabled.
  * Compare the resolved fields against the observed revisions so a later edit still causes a conflict.
  */
 export function reconcileMemories(input: ReconcileInput) {
-  const general = GENERAL_MEMORY_DOCUMENT_ID
   const local = { ...input.local }
   const state: SyncState = { documents: { ...input.state.documents } }
   const remote = new Map(input.remote.documents.map(doc => [doc.id, new Map(doc.fields.map(field => [field.key, field]))]))
@@ -45,6 +36,7 @@ export function reconcileMemories(input: ReconcileInput) {
       delete fields[key]
   }
 
+  const conflicts: ConflictCopy[] = []
   const cards = new Set([...Object.keys(local), ...remote.keys()])
   cards.delete(general)
   const cardLocations = new Map<string, Set<string>>()
@@ -60,13 +52,18 @@ export function reconcileMemories(input: ReconcileInput) {
         continue
 
       const original = remote.get(id)?.get(key)
-      const copies = [local[id]?.[key], original?.value, local[general]?.[key], shared?.value].map(memoryOf).filter(value => !!value)
+      const copies = [local[id]?.[key], original?.value, local[general]?.[key], shared?.value].map(parseMemory).filter(value => !!value)
       if (!copies.some(value => value.disabled))
         continue
-      const moved = memoryOf(sharedValue)
+      const moved = parseMemory(sharedValue)
       if (!moved)
         continue
 
+      // Keep the losing text in local history so the pause masks both versions after the move.
+      for (const copy of copies) {
+        if (copy.body !== moved.body || copy.description !== moved.description)
+          conflicts.push({ documentId: general, fields: { [key]: copy } })
+      }
       editDocument(id)
       editDocument(general)
       delete local[id]![key]
@@ -78,41 +75,38 @@ export function reconcileMemories(input: ReconcileInput) {
   }
 
   let plan = reconcile({ ...input, state, local })
-  const conflicts: ConflictCopy[] = []
   const members = new Set<string>()
   const shared = plan.upserts[general] ?? local[general]
   const current = remote.get(general)
   // The server can already own a merge that the offline device made in reverse order.
   const roots = new Set<string>()
-  for (const [key, field] of current ?? []) {
-    if (hasMembers(field.value))
-      roots.add(key)
-  }
-  for (const [key, value] of Object.entries(local[general] ?? {})) {
-    if (hasMembers(value))
-      roots.add(key)
-  }
-  // The source itself can be absent on both devices. Its ID still connects their two merges.
   const owners = new Map<string, Set<string>>()
-  for (const key of roots) {
-    const copies = [current?.get(key)?.value, local[general]?.[key]]
-    for (const copy of copies) {
-      for (const source of memoryOf(copy)?.mergedIds ?? []) {
-        const group = owners.get(source) ?? new Set<string>()
-        group.add(key.slice(1))
-        owners.set(source, group)
-      }
+  // The source itself can be absent on both devices. Its ID still connects their two merges.
+  function registerMembers(key: string, value: unknown) {
+    const ids = parseMemory(value)?.mergedIds
+    if (!ids)
+      return
+    roots.add(key)
+    for (const source of ids) {
+      const group = owners.get(source) ?? new Set<string>()
+      group.add(key.slice(1))
+      owners.set(source, group)
     }
   }
+  for (const [key, field] of current ?? [])
+    registerMembers(key, field.value)
+  for (const [key, value] of Object.entries(local[general] ?? {}))
+    registerMembers(key, value)
+
   let waitingForCard = false
   for (const key of roots) {
     if (members.has(key) || plan.removals.includes(general))
       continue
-    const winner = memoryOf(shared?.[key])
+    const winner = parseMemory(shared?.[key])
     if (!winner)
       continue
-    const localValue = memoryOf(local[general]?.[key])
-    const serverValue = memoryOf(current?.get(key)?.value)
+    const localValue = parseMemory(local[general]?.[key])
+    const serverValue = parseMemory(current?.get(key)?.value)
     const ids = new Set([...winner.mergedIds ?? [], ...serverValue?.mergedIds ?? [], ...localValue?.mergedIds ?? []])
     if (!ids.size)
       continue
@@ -134,7 +128,7 @@ export function reconcileMemories(input: ReconcileInput) {
         observe(card, member)
         waitingForCard ||= !!field
       }
-      const copies = values.map(memoryOf).filter(value => !!value)
+      const copies = values.map(parseMemory).filter(value => !!value)
       if (!copies.length)
         continue
       members.add(member)

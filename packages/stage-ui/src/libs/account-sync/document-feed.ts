@@ -43,7 +43,6 @@ function needsMemorySnapshot(feed: DocumentFeed, record: DocumentMirrorRecord) {
   return feed.category === 'character-memory' && record.memoryProtocol !== MEMORY_PROTOCOL_VERSION
 }
 
-/** Where the mirror of each feature and account is stored. */
 export interface DocumentMirrorStore {
   get: (feed: DocumentFeed, accountId: string) => Promise<DocumentMirrorRecord>
   /**

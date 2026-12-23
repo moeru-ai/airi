@@ -12,12 +12,6 @@ export function supportsMemoryLifecycle(request: { header: (name: string) => str
   return request.header('X-AIRI-Memory-Protocol') === '3'
 }
 
-/**
- * The routes of one field-sync kind of data: the full list, a push, a deletion, the history, and a past revision.
- *
- * Use when:
- * - A kind of data stores its documents with `createFieldSyncStore`. Each kind has the same routes.
- */
 export function createFieldSyncRoutes(store: FieldSyncStore, documentName: string) {
   const app = new Hono<HonoEnv>()
     .use('*', authGuard)

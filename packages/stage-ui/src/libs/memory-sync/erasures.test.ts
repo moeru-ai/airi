@@ -94,6 +94,7 @@ describe('memory erasure client', () => {
     expect(await client.erasedIds()).toEqual(['budget'])
     await client.erase(['budget'])
     expect(String(fetch.mock.calls[0][0])).toBe('https://example.com/base/memories/erasures')
+    expect(fetch.mock.calls[0][1]?.cache).toBe('no-store')
     expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ ids: ['budget'] }) })
     expect(new Headers(fetch.mock.calls[0][1]?.headers).get('X-AIRI-Memory-Protocol')).toBe('3')
     expect(new Headers(fetch.mock.calls[1][1]?.headers).get('X-AIRI-Memory-Protocol')).toBe('3')
@@ -103,6 +104,67 @@ describe('memory erasure client', () => {
 })
 
 describe('synchronizeMemoryDocuments', () => {
+  it('never reconciles offline edits against a partial account erasure list', async () => {
+    const run = device(card)
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ records: [] }, { status: 206 }))
+    run.options.erasureClient = createMemoryErasureClient({ serverUrl: 'https://example.com', path: '/memories', fetch })
+    await expect(synchronizeMemoryDocuments(run.options)).rejects.toThrow('HTTP 206')
+    expect(run.applyLocal).not.toHaveBeenCalled()
+    expect(run.push).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unconfirmed erasure pending and blocks edits until the server commits it', async () => {
+    const run = device(card)
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ records: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ records: ['budget'] }))
+    const counts: number[] = []
+    run.options.erasureClient = createMemoryErasureClient({ serverUrl: 'https://example.com', path: '/memories', fetch })
+    run.options.erased = new Set(['budget'])
+    run.options.reportPending = count => counts.push(count)
+
+    await expect(synchronizeMemoryDocuments(run.options)).rejects.toThrow('HTTP 202')
+    expect(counts).toEqual([1])
+    expect(run.applyLocal).not.toHaveBeenCalled()
+    expect(run.push).not.toHaveBeenCalled()
+    expect(run.saved).toEqual([])
+  })
+
+  it('retries only the missing batch after the server commits the first thousand erasures', async () => {
+    const run = device(card)
+    const confirmed = Array.from({ length: 1000 }, (_, index) => `item-${index}`)
+    const counts: number[] = []
+    run.options.erased = new Set(['budget', ...confirmed, 'local/key', 'last'])
+    run.options.reportPending = count => counts.push(count)
+    run.erase.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline'))
+
+    await expect(synchronizeMemoryDocuments(run.options)).rejects.toThrow('offline')
+    expect(run.erase.mock.calls).toEqual([[confirmed], [['last']]])
+    expect(counts).toEqual([1001, 1])
+    expect(run.push).not.toHaveBeenCalled()
+    expect(run.applyLocal).not.toHaveBeenCalled()
+
+    run.erasedIds.mockResolvedValueOnce(['budget', ...confirmed]).mockResolvedValue(['budget', ...confirmed, 'last'])
+    await synchronizeMemoryDocuments(run.options)
+    expect(run.erase.mock.calls).toEqual([[confirmed], [['last']], [['last']]])
+    expect(counts).toEqual([1001, 1, 1, 0])
+    expect(run.push).toHaveBeenCalledWith('card', [{ key: '/date', value: edit, baseRevision: 1 }])
+  })
+
+  it('stops before releasing a member with unreadable merge metadata', async () => {
+    const id = GENERAL_MEMORY_DOCUMENT_ID
+    const run = device({ ...card, fields: [{ key: '/date', revision: 1, value: { ...date, mergedIds: ['bad/key'] } }] })
+    run.erasedIds.mockResolvedValue([])
+    run.options.readLocal = () => ({ [id]: { '/budget': { ...budget, mergedIds: ['date'] } } })
+
+    await expect(synchronizeMemoryDocuments(run.options)).rejects.toMatchObject({ name: 'ValiError' })
+    expect(run.push).not.toHaveBeenCalled()
+    expect(run.options.client.remove).not.toHaveBeenCalled()
+    expect(run.applyLocal).not.toHaveBeenCalled()
+    expect(run.saved).toEqual([])
+  })
+
   it('keeps one account root when different merges share a source that neither device still holds', async () => {
     const id = GENERAL_MEMORY_DOCUMENT_ID
     const account = { ...budget, mergedIds: ['source'] }
@@ -397,8 +459,13 @@ describe('synchronizeMemoryDocuments', () => {
     expect(run.push).not.toHaveBeenCalled()
   })
 
-  it.each(['local', 'remote'])('keeps a %s pause when the other device moves the last memory', async (side) => {
-    const paused = { ...budget, disabled: true, updatedAt: 2 }
+  it.each([
+    { side: 'local', body: budget.body },
+    { side: 'remote', body: budget.body },
+    { side: 'local', body: '6,000' },
+    { side: 'remote', body: '6,000' },
+  ])('keeps a $side pause and any conflicting edit ($body) when the other device moves the last memory', async ({ side, body }) => {
+    const paused = { ...budget, body, disabled: true, updatedAt: 2 }
     const moved = { ...budget, updatedAt: 3 }
     const run = device(card)
     run.erasedIds.mockResolvedValue([])
@@ -420,10 +487,15 @@ describe('synchronizeMemoryDocuments', () => {
     }
     await synchronizeMemoryDocuments(run.options)
     const expected = { ...moved, disabled: true }
-    expect(memoryChangesOf(run.applyLocal.mock.calls[0]![0]).documents.flatMap(doc => doc.entries)).toEqual([{ ...expected, id: 'budget' }])
+    const { documents } = memoryChangesOf(run.applyLocal.mock.calls[0]![0])
+    expect(documents.flatMap(doc => doc.entries)).toEqual([{ ...expected, id: 'budget' }])
+    const shared = documents.find(doc => doc.documentId === general)
+    expect(shared?.conflicts).toEqual(body === budget.body ? undefined : [{ ...paused, id: 'budget' }])
     expect(run.push).toHaveBeenCalledWith(general, [{ key: '/budget', baseRevision: side === 'local' ? 1 : 0, value: expected }])
     for (const [id, fields] of run.push.mock.calls) {
-      if (id !== general)
+      if (id === general)
+        expect(fields.map(field => 'value' in field && field.value)).toEqual([expected])
+      else
         expect(fields.every(field => 'removed' in field)).toBe(true)
     }
   })

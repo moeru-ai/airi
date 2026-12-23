@@ -33,7 +33,6 @@ export type SyncApplyOrigin = 'page' | 'event'
 
 /** Tells a run when to stop. A run checks it before each request and before each write. */
 export interface SyncRunContext {
-  /** The account of the run. */
   userId: string
   /** Cancels the current feed request when a sync switch changes. */
   signal?: AbortSignal

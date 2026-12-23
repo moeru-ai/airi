@@ -77,6 +77,49 @@ describe('characterMemoryService', () => {
     expect(await service.erasures!.list('owner')).toEqual([])
   })
 
+  it('rejects a stale share after a pause and accepts a paused retry', async () => {
+    const service = createCharacterMemoryService(db)
+    const active = { key: '/m', baseRevision: 0, value: memory }
+    const paused = { ...active, value: { ...memory, disabled: true } }
+    await service.push('owner', 'card', [active])
+    await service.push('owner', 'card', [{ ...paused, baseRevision: 1 }])
+
+    await expect(service.push('owner', GENERAL_MEMORY_DOCUMENT_ID, [active])).rejects.toMatchObject({ statusCode: 409 })
+    expect((await service.list('owner')).documents.map(document => document.id)).toEqual(['card'])
+    expect((await service.push('other', GENERAL_MEMORY_DOCUMENT_ID, [active])).conflicts).toEqual([])
+
+    const shared = await service.push('owner', GENERAL_MEMORY_DOCUMENT_ID, [paused])
+    expect(shared.document.fields).toEqual([{ key: '/m', revision: 1, value: paused.value }])
+    await service.remove('owner', 'card', 2)
+    const resumed = await service.push('owner', GENERAL_MEMORY_DOCUMENT_ID, [{ ...active, baseRevision: 1 }])
+    expect(resumed.document.fields).toEqual([{ key: '/m', revision: 2, value: memory }])
+  })
+
+  it('allows a move after a manual resume and restores an active memory after card removal', async () => {
+    const service = createCharacterMemoryService(db)
+    const active = { key: '/m', baseRevision: 0, value: memory }
+    await service.push('owner', 'card', [{ ...active, value: { ...memory, disabled: true } }])
+    await service.push('owner', 'card', [{ ...active, baseRevision: 1 }])
+    const moved = await service.push('owner', 'next', [active])
+    expect(moved.document.fields).toEqual([{ key: '/m', revision: 1, value: memory }])
+    await service.remove('owner', 'card', 2)
+    await service.remove('owner', 'next', 1)
+    const restored = await service.push('owner', 'next', [active])
+    expect(restored.document.fields).toEqual([{ key: '/m', revision: 3, value: memory }])
+  })
+
+  it('ignores a historical pause when restoring an earlier card snapshot alongside a merge', async () => {
+    const service = createCharacterMemoryService(db)
+    const active = { key: '/m', baseRevision: 0, value: memory }
+    await service.push('owner', 'card', [active])
+    await service.push('owner', 'card', [{ ...active, baseRevision: 1, value: { ...memory, disabled: true } }])
+    await service.remove('owner', 'card', 2)
+    const merged = { key: '/a', baseRevision: 0, value: { ...memory, mergedIds: ['b'] } }
+    const restored = await service.push('owner', 'card', [active, merged])
+    expect(restored.conflicts).toEqual([])
+    expect(restored.document.fields).toContainEqual({ key: '/m', revision: 4, value: memory })
+  })
+
   it('erases a moved memory across all snapshots and preserves unrelated revisions', async () => {
     const service = createCharacterMemoryService(db)
     const due = { ...memory, body: 'Due on Monday.' }

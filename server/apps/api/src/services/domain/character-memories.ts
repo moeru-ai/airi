@@ -65,6 +65,7 @@ async function recordMerges(tx: Transaction, ownerId: string, documentId: string
   const claims = new Map<string, string>()
   const paused = new Set<string>()
   const moved = new Set<string>()
+  const mergedTargets = new Set<string>()
   const removals = new Set<string>()
   for (const field of pushed) {
     if ('removed' in field) {
@@ -78,10 +79,15 @@ async function recordMerges(tx: Transaction, ownerId: string, documentId: string
         mergeConflict(field.key)
       continue
     }
-    if (disabled)
+    if (disabled) {
       paused.add(field.key)
-    else if (mergedIds && field.baseRevision === 0)
-      moved.add(field.key)
+    }
+    else if (field.baseRevision === 0) {
+      if (mergedIds)
+        mergedTargets.add(field.key)
+      else
+        moved.add(field.key)
+    }
     for (const key of [field.key, ...(mergedIds?.map(id => `/${id}`) ?? [])]) {
       if (claims.has(key))
         mergeConflict(key)
@@ -92,9 +98,12 @@ async function recordMerges(tx: Transaction, ownerId: string, documentId: string
     return
 
   // Also read members missing from a stale edit. Only the surviving ID can represent the group on another card.
-  const merges = characterMemoryMerges
-  const groups = tx.select({ key: merges.groupKey }).from(merges).where(and(eq(merges.ownerId, ownerId), sql`${merges.key} = any(${sql.param([...claims.keys()])}::text[])`))
-  const existing = await tx.select().from(merges).where(and(eq(merges.ownerId, ownerId), inArray(merges.groupKey, groups)))
+  const groups = tx.select({ key: characterMemoryMerges.groupKey })
+    .from(characterMemoryMerges)
+    .where(and(eq(characterMemoryMerges.ownerId, ownerId), sql`${characterMemoryMerges.key} = any(${sql.param([...claims.keys()])}::text[])`))
+  const existing = await tx.select()
+    .from(characterMemoryMerges)
+    .where(and(eq(characterMemoryMerges.ownerId, ownerId), inArray(characterMemoryMerges.groupKey, groups)))
   const previous = new Map(existing.map(row => [row.key, row.groupKey]))
   for (const { key, groupKey } of existing) {
     if (claims.get(key) !== claims.get(groupKey) || (key !== groupKey && claims.get(key) === key))
@@ -104,30 +113,30 @@ async function recordMerges(tx: Transaction, ownerId: string, documentId: string
   const sources = new Map<string, string>()
   for (const [key, target] of claims) {
     const prior = previous.get(key)
-    if (key !== target && (!prior || prior === key))
+    if (key !== target && (!prior || prior === key)) {
       sources.set(key, target)
+      mergedTargets.add(target)
+    }
   }
-  const mergedTargets = new Set(sources.values())
-  // A move starts at revision zero. Only an edit of the current group can resume a paused memory.
-  if (sources.size || moved.size)
-    await checkMergeSources(tx, ownerId, documentId, sources, removals, paused, new Set([...mergedTargets, ...moved]))
+  // A move starts at revision zero. Only an edit of the current version can resume a paused memory.
+  if (mergedTargets.size || moved.size)
+    await checkMergeSources(tx, ownerId, documentId, sources, removals, paused, mergedTargets, moved)
   const changed = [...claims].filter(([key, target]) => previous.get(key) !== target && mergedTargets.has(target))
   for (let start = 0; start < changed.length; start += 5000) {
-    await tx.insert(merges)
+    await tx.insert(characterMemoryMerges)
       .values(changed.slice(start, start + 5000).map(([key, groupKey]) => ({ ownerId, key, groupKey })))
-      .onConflictDoUpdate({ target: [merges.ownerId, merges.key], set: { groupKey: sql`excluded.group_key` } })
+      .onConflictDoUpdate({ target: [characterMemoryMerges.ownerId, characterMemoryMerges.key], set: { groupKey: sql`excluded.group_key` } })
   }
 }
 
 /** The account lock covers this check and the write. A source can already be gone after a previous upload batch. */
-async function checkMergeSources(tx: Transaction, ownerId: string, documentId: string, sources: Map<string, string>, removals: Set<string>, paused: Set<string>, targets: Set<string>) {
-  const fields = characterMemoryFields
-  const keys = [...sources.keys(), ...targets]
-  const match = and(eq(fields.ownerId, ownerId), sql`${fields.key} = any(${sql.param(keys)}::text[])`)
-  const current = await tx.selectDistinctOn([fields.documentId, fields.key])
-    .from(fields)
+async function checkMergeSources(tx: Transaction, ownerId: string, documentId: string, sources: Map<string, string>, removals: Set<string>, paused: Set<string>, targets: Set<string>, moved: Set<string>) {
+  const keys = [...sources.keys(), ...targets, ...moved]
+  const match = and(eq(characterMemoryFields.ownerId, ownerId), sql`${characterMemoryFields.key} = any(${sql.param(keys)}::text[])`)
+  const current = await tx.selectDistinctOn([characterMemoryFields.documentId, characterMemoryFields.key])
+    .from(characterMemoryFields)
     .where(match)
-    .orderBy(fields.documentId, fields.key, desc(fields.revision))
+    .orderBy(characterMemoryFields.documentId, characterMemoryFields.key, desc(characterMemoryFields.revision))
   for (const row of current) {
     if (row.value === null)
       continue
@@ -137,12 +146,18 @@ async function checkMergeSources(tx: Transaction, ownerId: string, documentId: s
       mergeConflict(row.key)
   }
 
+  // A plain move needs only the live copies. Old snapshots cannot block a restore after the card was removed.
+  if (!targets.size)
+    return
+
   // A separate removal batch can hide a recent pause. Check the last retained value before accepting an active merge.
-  const latest = await tx.selectDistinctOn([fields.key], { key: fields.key, value: fields.value })
-    .from(fields)
-    .where(and(match, isNotNull(fields.value)))
-    .orderBy(fields.key, desc(fields.updatedAt), desc(fields.revision))
+  const latest = await tx.selectDistinctOn([characterMemoryFields.key], { key: characterMemoryFields.key, value: characterMemoryFields.value })
+    .from(characterMemoryFields)
+    .where(and(match, isNotNull(characterMemoryFields.value)))
+    .orderBy(characterMemoryFields.key, desc(characterMemoryFields.updatedAt), desc(characterMemoryFields.revision))
   for (const row of latest) {
+    if (!sources.has(row.key) && !targets.has(row.key))
+      continue
     if (!paused.has(sources.get(row.key) ?? row.key) && v.parse(memorySchema, row.value).disabled)
       mergeConflict(row.key)
   }
