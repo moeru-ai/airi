@@ -314,7 +314,9 @@ vi.mock('./modules/composio', () => ({
   useComposioStore: () => ({
     configured: false,
     ensureLoaded: vi.fn(async () => {}),
+    resolveAgentTools: vi.fn(async () => []),
   }),
+  resolveActiveComposioTools: vi.fn(async () => []),
 }))
 
 const provider: GenerationProvider = {

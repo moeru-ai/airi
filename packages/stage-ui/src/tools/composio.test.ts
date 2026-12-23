@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { parseComposioConnectionRequestResult } from '../libs/composio-catalog'
 import {
   COMPOSIO_EXECUTE_TOOL_NAME,
   COMPOSIO_LIST_APPS_TOOL_NAME,
@@ -7,7 +8,6 @@ import {
   COMPOSIO_SEARCH_TOOLS_TOOL_NAME,
   createComposioConnectTool,
   createComposioTools,
-  parseComposioConnectionRequestResult,
 } from './composio'
 
 const execContext = { callId: 'call_1' }

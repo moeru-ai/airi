@@ -100,11 +100,9 @@ async function readErrorText(response: Response): Promise<string> {
  * Composio API key and scopes all connected accounts to the caller's user id.
  */
 export function createCloudComposioClient(apiClient: StageApiClient): CloudComposioClient {
-  const composioApi = apiClient.api.v1.composio
-
   return {
     async getStatus(signal) {
-      const res = await composioApi.status.$get(undefined, signal ? { init: { signal } } : undefined)
+      const res = await apiClient.api.v1.composio.status.$get(undefined, signal ? { init: { signal } } : undefined)
       if (!res.ok)
         throw new Error(await readErrorText(res))
       return await res.json() as { available: boolean }
@@ -123,14 +121,14 @@ export function createCloudComposioClient(apiClient: StageApiClient): CloudCompo
       if (options.cursor)
         query.cursor = options.cursor
 
-      const res = await composioApi.toolkits.$get({ query }, signal ? { init: { signal } } : undefined)
+      const res = await apiClient.api.v1.composio.toolkits.$get({ query }, signal ? { init: { signal } } : undefined)
       if (!res.ok)
         throw new Error(await readErrorText(res))
       return await res.json() as ComposioListToolkitsResponse
     },
 
     async initiateConnection(toolkit, callbackUrl, signal) {
-      const res = await composioApi.connections.$post({
+      const res = await apiClient.api.v1.composio.connections.$post({
         json: {
           toolkit: normalizeToolkitSlug(toolkit),
           ...(callbackUrl ? { callbackUrl } : {}),
@@ -142,16 +140,16 @@ export function createCloudComposioClient(apiClient: StageApiClient): CloudCompo
     },
 
     async disconnectAccount(connectedAccountId, signal) {
-      const res = await composioApi.connections[':connectedAccountId'].$delete({
+      const res = await apiClient.api.v1.composio.connections[':connectedAccountId'].$delete({
         param: { connectedAccountId },
       }, signal ? { init: { signal } } : undefined)
-      const status: number = res.status
-      if (!res.ok && status !== 404)
+      // Hono RPC types $delete success as 204, while thrown NotFound errors still arrive as 404 at runtime.
+      if (!res.ok && Number(res.status) !== 404)
         throw new Error(await readErrorText(res))
     },
 
     async searchTools(params, signal) {
-      const res = await composioApi.tools.search.$post({
+      const res = await apiClient.api.v1.composio.tools.search.$post({
         json: {
           query: params.query,
           ...(params.toolkits?.length ? { toolkits: params.toolkits.map(normalizeToolkitSlug) } : {}),
@@ -163,7 +161,7 @@ export function createCloudComposioClient(apiClient: StageApiClient): CloudCompo
     },
 
     async executeTool(params, signal) {
-      const res = await composioApi.tools.execute.$post({
+      const res = await apiClient.api.v1.composio.tools.execute.$post({
         json: {
           toolSlug: params.toolSlug,
           arguments: params.arguments,

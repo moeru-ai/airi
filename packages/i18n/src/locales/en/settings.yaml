@@ -2013,7 +2013,6 @@ pages:
         mail: Mail & Calendar
         notes: Notes & Tasks
         dev: Dev & Team
-        other: Other
       catalog:
         gmail:
           description: Read unread mail, summarize threads, and draft replies after you confirm.

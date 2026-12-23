@@ -1935,7 +1935,7 @@ pages:
       description: 连接 Gmail、日历、Notion、GitHub 等外部应用
       unavailable: 当前账号尚未开放外部应用功能。
       server-unavailable: 当前服务器未开启外部应用服务。
-      configured: 已在对话中生效（已连接 {count} 个应用）
+      configured: '已在对话中生效（已连接 {count} 个应用） | 已在对话中生效（已连接 {count} 个应用）'
       summary-empty: 连接任意外部应用后，角色会在对话中自动使用。
       summary-sync-note: 连接状态保存在你的 AIRI 账号中，并在多设备间自动同步。
       signed-out:
@@ -1947,7 +1947,6 @@ pages:
         mail: 邮件与日程
         notes: 笔记与待办
         dev: 研发协作
-        other: 其他
       catalog:
         gmail:
           description: 查找未读邮件、总结重点，并在你确认后起草或发送回复。

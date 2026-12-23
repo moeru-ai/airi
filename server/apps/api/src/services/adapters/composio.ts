@@ -87,10 +87,6 @@ export interface CreateComposioAdapterOptions {
   sdkFactory?: (config: { apiKey: string, baseURL?: string }) => Composio
 }
 
-function sessionCacheKey(userId: string): string {
-  return `${SESSION_CACHE_KEY_PREFIX}${userId}`
-}
-
 function isStaleSessionError(error: unknown): boolean {
   const status = typeof error === 'object' && error !== null && 'status' in error
     ? (error as { status?: unknown }).status
@@ -132,7 +128,7 @@ export function createComposioClientAdapter(options: CreateComposioAdapterOption
 
   async function resolveSession(userId: string, forceCreate = false) {
     const client = requireSdk()
-    const cacheKey = sessionCacheKey(userId)
+    const cacheKey = `${SESSION_CACHE_KEY_PREFIX}${userId}`
 
     if (!forceCreate) {
       try {
@@ -167,7 +163,7 @@ export function createComposioClientAdapter(options: CreateComposioAdapterOption
       if (!isStaleSessionError(err))
         throw err
 
-      await options.redis.del(sessionCacheKey(userId)).catch(() => {})
+      await options.redis.del(`${SESSION_CACHE_KEY_PREFIX}${userId}`).catch(() => {})
       const freshSession = await resolveSession(userId, true)
       return await run(freshSession)
     }
@@ -307,7 +303,7 @@ export function createComposioClientAdapter(options: CreateComposioAdapterOption
     },
 
     async deleteAllForUser(userId) {
-      await options.redis.del(sessionCacheKey(userId)).catch((err) => {
+      await options.redis.del(`${SESSION_CACHE_KEY_PREFIX}${userId}`).catch((err) => {
         logger.withError(err).withFields({ userId }).warn('Failed to clear cached Composio session key during deletion')
       })
 

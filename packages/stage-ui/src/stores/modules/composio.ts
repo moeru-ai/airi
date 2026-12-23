@@ -1,3 +1,5 @@
+import type { ExecutableTool } from '@xsai/text'
+
 import type {
   ComposioExecuteToolResponse,
   ComposioInitiateConnectionResponse,
@@ -6,13 +8,18 @@ import type {
 } from '../../services/composio'
 
 import { errorMessageFrom } from '@moeru/std'
-import { defineStore } from 'pinia'
+import { defineStore, getActivePinia } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { client } from '../../composables/api'
 import { COMPOSIO_FLAG } from '../../libs/feature-flags'
 import { createCloudComposioClient, normalizeToolkitSlug } from '../../services/composio'
-import { COMPOSIO_CONNECT_GUIDANCE_PROMPT, COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
+import {
+  COMPOSIO_CONNECT_GUIDANCE_PROMPT,
+  COMPOSIO_TOOLSET_PROMPT,
+  createComposioConnectTool,
+  createComposioTools,
+} from '../../tools/composio'
 import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 import { useAuthStore } from '../auth'
 import { useFeatureFlagsStore } from '../feature-flags'
@@ -294,6 +301,45 @@ export const useComposioStore = defineStore('composio', () => {
     }
   }
 
+  async function resolveAgentTools(): Promise<ExecutableTool[]> {
+    if (!canUseCloud.value)
+      return []
+
+    await ensureLoaded()
+    if (!serviceReady.value)
+      return []
+
+    if (!configured.value) {
+      return [await createComposioConnectTool({
+        findToolkit: findToolkitForAgent,
+      })]
+    }
+
+    return createComposioTools({
+      listConnectedApps: listConnectedAppsForAgent,
+      searchTools: async (params, signal) => {
+        const result = await searchTools(params, signal)
+        return {
+          success: result.success,
+          error: result.error,
+          tools: result.tools,
+          toolkitStatuses: result.toolkitStatuses,
+          guidance: result.guidance,
+        }
+      },
+      executeTool: async (params, signal) => {
+        const result = await executeTool(params, signal)
+        return {
+          resultType: result.resultType,
+          error: result.error,
+          logId: result.logId,
+          data: result.data,
+        }
+      },
+      findToolkit: findToolkitForAgent,
+    })
+  }
+
   watch(
     canUseCloud,
     async (active) => {
@@ -328,6 +374,23 @@ export const useComposioStore = defineStore('composio', () => {
     executeTool,
     listConnectedAppsForAgent,
     findToolkitForAgent,
+    resolveAgentTools,
     resetState: clearRuntimeState,
   }
 })
+
+/**
+ * Resolves the Composio tools active for the current signed-in account.
+ *
+ * Checks authentication before reading feature flags or instantiating the
+ * Composio store so signed-out sessions make zero network requests.
+ */
+export async function resolveActiveComposioTools(): Promise<ExecutableTool[]> {
+  if (!getActivePinia())
+    return []
+
+  if (!useAuthStore().isAuthenticated || !useFeatureFlagsStore().isEnabled(COMPOSIO_FLAG.key))
+    return []
+
+  return useComposioStore().resolveAgentTools()
+}

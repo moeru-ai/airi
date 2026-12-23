@@ -1,3 +1,5 @@
+import * as v from 'valibot'
+
 import { normalizeToolkitSlug } from '../services/composio'
 
 export type ComposioCategoryId = 'mail' | 'notes' | 'dev' | 'other'
@@ -18,7 +20,6 @@ export interface ComposioToolkitPresentation {
   /** True when `iconColor` uses pure dark ink that needs `dark:invert` on dark surfaces. */
   invertInDark?: boolean
   category: ComposioCategoryId
-  categoryLabelKey: string
   popular: boolean
   /** Curated localized summary key for well-known apps. */
   descriptionKey?: string
@@ -26,12 +27,32 @@ export interface ComposioToolkitPresentation {
   exampleKey?: string
 }
 
-export const COMPOSIO_CATEGORY_LABEL_KEYS: Record<ComposioCategoryId, string> = {
-  mail: 'settings.pages.modules.composio.categories.mail',
-  notes: 'settings.pages.modules.composio.categories.notes',
-  dev: 'settings.pages.modules.composio.categories.dev',
-  other: 'settings.pages.modules.composio.categories.other',
+export interface ComposioKnownAppSummary {
+  slug: string
+  name: string
+  isConnected: boolean
 }
+
+export interface ComposioConnectionRequestPayload {
+  status: 'connection_requested' | 'already_connected'
+  toolkit: string
+  name: string
+  reason: string
+  followUpPrompt: string | null
+}
+
+const connectionRequestResultSchema = v.object({
+  status: v.picklist(['connection_requested', 'already_connected']),
+  toolkit: v.pipe(v.string(), v.minLength(1)),
+  name: v.pipe(v.string(), v.minLength(1)),
+  reason: v.string(),
+  followUpPrompt: v.nullable(v.string()),
+})
+
+const recordedConnectionRequestSchema = v.union([
+  v.pipe(v.string(), v.parseJson(), connectionRequestResultSchema),
+  connectionRequestResultSchema,
+])
 
 export const COMPOSIO_FILTER_OPTIONS: readonly ComposioCategoryOption[] = [
   { id: 'all', labelKey: 'settings.pages.modules.composio.apps.filter-all' },
@@ -221,18 +242,56 @@ const SLUG_ALIASES: Record<string, string> = {
   twitter: 'x',
 }
 
-/** Resolves a canonical slug used to look up brand icon and category metadata. */
+const KNOWN_DISPLAY_NAMES: Record<string, string> = {
+  gmail: 'Gmail',
+  googlecalendar: 'Google Calendar',
+  googledrive: 'Google Drive',
+  googledocs: 'Google Docs',
+  googlesheets: 'Google Sheets',
+  googlemeet: 'Google Meet',
+  notion: 'Notion',
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  slack: 'Slack',
+  linear: 'Linear',
+  todoist: 'Todoist',
+  discord: 'Discord',
+  figma: 'Figma',
+  jira: 'Jira',
+  dropbox: 'Dropbox',
+  airtable: 'Airtable',
+  asana: 'Asana',
+  trello: 'Trello',
+  spotify: 'Spotify',
+  zoom: 'Zoom',
+  x: 'X',
+  youtube: 'YouTube',
+}
+
+function displayNameForToolkit(slug: string): string {
+  const known = KNOWN_DISPLAY_NAMES[slug]
+  if (known)
+    return known
+  return slug
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map(part => part[0] ? `${part[0].toUpperCase()}${part.slice(1)}` : '')
+    .join(' ') || slug
+}
+
+/**
+ * Composio and model tool calls can emit underscored or legacy slugs such as
+ * `google_calendar` or `twitter`; canonicalize them before catalog lookup.
+ */
 export function canonicalComposioSlug(slug: string): string {
   const normalized = normalizeToolkitSlug(slug)
   return SLUG_ALIASES[normalized] ?? normalized
 }
 
-/** Returns the monochrome `@iconify-json/simple-icons` class for a Composio toolkit when available. */
 export function composioBrandIconOf(slug: string): string | undefined {
   return BRAND_MONO_ICONS[canonicalComposioSlug(slug)]
 }
 
-/** Returns the full-color `@iconify-json/logos` class for a Composio toolkit when available. */
 export function composioBrandColorIconOf(slug: string): { icon: string, invertInDark: boolean } | undefined {
   const canonical = canonicalComposioSlug(slug)
   const icon = BRAND_COLOR_ICONS[canonical]
@@ -244,7 +303,7 @@ export function composioBrandColorIconOf(slug: string): { icon: string, invertIn
   }
 }
 
-/** Returns curated category, icon, and copy keys for a Composio toolkit. */
+/** Uncurated slugs default to category `other` and `popular: false`. */
 export function describeComposioToolkit(slug: string): ComposioToolkitPresentation {
   const canonical = canonicalComposioSlug(slug)
   const curated = CURATED_TOOLKITS[canonical]
@@ -257,9 +316,34 @@ export function describeComposioToolkit(slug: string): ComposioToolkitPresentati
     iconColor: colorIcon,
     invertInDark: Boolean(colorIcon && DARK_INK_COLOR_SLUGS.has(canonical)),
     category,
-    categoryLabelKey: COMPOSIO_CATEGORY_LABEL_KEYS[category],
     popular: Boolean(curated?.popular),
     descriptionKey: curated?.descriptionKey,
     exampleKey: curated?.exampleKey,
   }
+}
+
+/**
+ * Resolves a toolkit request into the serialized connection-card contract shared
+ * by the LLM tool and the in-chat widget.
+ */
+export function createComposioConnectionRequestPayload(input: {
+  toolkit: string
+  reason: string
+  followUpPrompt?: string | null
+  known?: ComposioKnownAppSummary
+}): ComposioConnectionRequestPayload {
+  const toolkit = canonicalComposioSlug(input.toolkit)
+  return {
+    status: input.known?.isConnected ? 'already_connected' : 'connection_requested',
+    toolkit: input.known?.slug ?? toolkit,
+    name: input.known?.name ?? displayNameForToolkit(toolkit),
+    reason: input.reason.trim(),
+    followUpPrompt: input.followUpPrompt?.trim() || null,
+  }
+}
+
+/** Reads either a raw JSON string or already-parsed object stored on a chat tool result. */
+export function parseComposioConnectionRequestResult(result: unknown): ComposioConnectionRequestPayload | undefined {
+  const parsed = v.safeParse(recordedConnectionRequestSchema, result)
+  return parsed.success ? parsed.output : undefined
 }
