@@ -64,7 +64,7 @@ const saving = example('saving')
 </script>
 
 <template>
-  <Story title="Task working sets" group="chat" :layout="{ type: 'grid', width: 420 }">
+  <Story title="Task working sets" group="chat" :layout="{ type: 'grid', width: 420, height: 272 }">
     <Variant id="off" title="Before activation">
       <TaskContextPanel v-bind="off" />
     </Variant>

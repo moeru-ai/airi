@@ -30,7 +30,7 @@ const speaking = useSpeakingStore()
 const duration = useCallDuration()
 
 /**
- * The waveform follows whoever speaks: the microphone level while the user speaks, or the mouth opening of the character
+ * The waveform follows whoever speaks: the microphone level while the user speaks, or the playback level of the character
  * while it speaks. The host publishes the microphone level only while it captures speech, so silence draws dots.
  */
 const level = computed(() => call.muted ? speaking.mouthOpenSize : Math.max(controls.level, speaking.mouthOpenSize))

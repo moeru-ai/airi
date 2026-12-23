@@ -91,7 +91,6 @@ onBeforeUnmount(() => {
   <Story
     title="Audio Spectrum"
     group="gadgets"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
