@@ -1,7 +1,7 @@
 import type { ChatSlicesChoices, ToolContent } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { array, description, literal, maxLength, minLength, nullable, object, parseJson, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -110,15 +110,16 @@ export function composeAskQuestionsPrompt() {
  * Returns:
  * - The tool. A call with fitting questions returns that they show. Otherwise it returns what to fix.
  */
-export async function createAskQuestionsTool(): Promise<Tool[]> {
+export async function createAskQuestionsTool(): Promise<ExecutableTool[]> {
   return [
-    rawTool({
+    tool({
       name: ASK_QUESTIONS_TOOL_NAME,
       description: [
         `Asks the owner ${QUESTIONS.min} to ${QUESTIONS.max} questions under your reply, each with ${ANSWERS.min} to ${ANSWERS.max} answers to pick. The owner can also write an answer of their own. All the answers come back in the next message of the owner.`,
         `Give each question a short header, at most ${HEADER_MAX_LENGTH} characters. Write each answer as the owner would say it, and keep it short. Add a description only when the answer needs one.`,
       ].join('\n'),
-      parameters: await toJsonSchema(askQuestionsParameters),
+      inputSchema: await toJsonSchema(askQuestionsParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(askQuestionsParameters, rawInput)
         const problems: string[] = []

@@ -1,6 +1,8 @@
-import { createWorkersAI } from '@xsai-ext/providers/special/create'
+import cloudflareData from '@xsai-ext/providers-data/cloudflare-workers-ai'
+
 import { z } from 'zod'
 
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const cloudflareWorkersAIConfigSchema = z.object({
@@ -34,7 +36,10 @@ export const providerCloudflareWorkersAI = defineProvider<CloudflareWorkersAICon
     }),
   }),
   createProvider(config) {
-    return createWorkersAI(config.apiKey, config.accountId)
+    return createCatalogProvider(cloudflareData, {
+      apiKey: config.apiKey,
+      variables: { CLOUDFLARE_ACCOUNT_ID: config.accountId },
+    })
   },
   validationRequiredWhen: (config) => {
     return !!config.apiKey && !!config.accountId

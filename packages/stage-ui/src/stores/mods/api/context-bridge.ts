@@ -1,6 +1,6 @@
+import type { UserMessage } from '@proj-airi/core-agent'
 import type { LlmStreamingControlCallManifest } from '@proj-airi/pipelines-audio'
-import type { WebSocketBaseEvent, WebSocketEventOf, WebSocketEvents } from '@proj-airi/server-sdk'
-import type { UserMessage } from '@xsai/shared-chat'
+import type { WebSocketBaseEvent, WebSocketEventOf, WebSocketEvents, Message as WireMessage } from '@proj-airi/server-sdk'
 
 import type { ChatStreamEventContext, ContextMessage, StreamingAssistantMessage } from '../../../types/chat'
 import type { SparkNotifyPerformanceResult, SparkNotifyReactionOptions } from './spark-notify-reaction'
@@ -8,7 +8,7 @@ import type { SparkNotifyPerformanceResult, SparkNotifyReactionOptions } from '.
 import { errorMessageFrom } from '@moeru/std'
 import { encodeBase64 } from '@moeru/std/base64'
 import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
-import { useBroadcastChannel } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { Mutex } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -27,6 +27,11 @@ import { useChatStreamStore } from '../../chat/stream-store'
 import { useContextObservabilityStore } from '../../devtools/context-observability'
 import { useModsServerChannelStore } from './channel-server'
 import { createContextChannel } from './context-channel'
+
+/** Messages for a wire event. The wire format has no developer role, so this cast stays at the boundary. */
+function toWireMessages(messages: unknown): WireMessage[] {
+  return messages as WireMessage[]
+}
 
 export function normalizeContextSnapshot<C extends Pick<ChatStreamEventContext, 'contexts'>>(contexts: C): C {
   return {
@@ -89,7 +94,7 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
     resolve: (result: { reaction: string, performance?: SparkNotifyPerformanceResult }) => Promise<void> | void
     timeout?: ReturnType<typeof setTimeout>
   }>()
-  const { post: postSparkNotifyBridgeMessage, data: incomingSparkNotifyBridgeMessage } = useBroadcastChannel<SparkNotifyBridgeMessage, SparkNotifyBridgeMessage>({ name: SPARK_NOTIFY_BRIDGE_CHANNEL_NAME })
+  const { post: postSparkNotifyBridgeMessage, data: incomingSparkNotifyBridgeMessage } = useCrossWindowChannel<SparkNotifyBridgeMessage>(SPARK_NOTIFY_BRIDGE_CHANNEL_NAME)
 
   const disposeHookFns = ref<Array<() => void>>([])
   // Remote stream data belongs to this renderer only. Keeping its visibility
@@ -1071,7 +1076,7 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
               'stage-tamagotchi': isStageTamagotchi(),
               'gen-ai:chat': {
                 message: context.message as UserMessage,
-                composedMessage: context.composedMessage,
+                composedMessage: toWireMessages(context.composedMessage),
                 contexts: context.contexts,
                 input: context.input,
                 ...(attachments.length ? { attachments } : {}),
@@ -1099,7 +1104,7 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
               },
               'gen-ai:chat': {
                 message: context.message as UserMessage,
-                composedMessage: context.composedMessage,
+                composedMessage: toWireMessages(context.composedMessage),
                 contexts: context.contexts,
                 input: context.input,
               },

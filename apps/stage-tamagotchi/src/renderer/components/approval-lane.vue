@@ -30,15 +30,24 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-/** Translates a key of the chat menu. */
-const tt = (name: string, params: Record<string, unknown> = {}) => t(`tamagotchi.stage.chat-window.computer-tools.${name}`, params)
-const prefix = computed(() => props.lane === 'terminal' ? 'approval-command' : 'approval-computer-use')
+const terminal = computed(() => props.lane === 'terminal')
+const confirmation = computed(() => {
+  if (props.consent?.mode === 'full')
+    return terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-full-confirm') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-confirm')
+  return terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-auto-confirm') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-confirm')
+})
 
 /** When this lane asks the owner. It changes with the mode, so the owner knows what a mode does before an action. */
 const description = computed(() => {
   const { mode, expiresAt, workspaceRoot, appName } = props.details
   const minutes = expiresAt === undefined ? 0 : Math.max(1, differenceInMinutes(expiresAt, props.now, { roundingMethod: 'ceil' }))
-  return tt(`${prefix.value}-${mode}-description`, { workspace: workspaceRoot ?? '', app: appName ?? '', minutes })
+  if (mode === 'ask')
+    return terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-ask-description') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-ask-description')
+  if (mode === 'full')
+    return terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-full-description') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-description')
+  return terminal.value
+    ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-auto-description', { workspace: workspaceRoot ?? '', minutes })
+    : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-description', { app: appName ?? '', minutes })
 })
 
 /** The facts of the note: what the mode allows, what it refuses, what leaves the device, and how long it lasts. */
@@ -49,15 +58,15 @@ const facts = computed(() => {
   const scope = { workspace: consent.scope.workspaceRoot ?? '', app: consent.scope.appName ?? '' }
   if (consent.mode === 'full') {
     return [
-      { icon: props.lane === 'terminal' ? 'i-mingcute:terminal-box-line' : 'i-mingcute:cursor-line', text: tt(`${prefix.value}-full-fact`) },
-      { icon: 'i-mingcute:chat-3-line', text: tt('approval-full-session-fact') },
+      { icon: props.lane === 'terminal' ? 'i-mingcute:terminal-box-line' : 'i-mingcute:cursor-line', text: terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-full-fact') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-fact') },
+      { icon: 'i-mingcute:chat-3-line', text: t('tamagotchi.stage.chat-window.computer-tools.approval-full-session-fact') },
     ]
   }
   return [
-    { icon: props.lane === 'terminal' ? 'i-mingcute:folder-open-line' : 'i-mingcute:computer-line', text: tt(`${prefix.value}-auto-fact`, scope) },
-    { icon: 'i-mingcute:forbid-circle-line', text: tt(`${prefix.value}-auto-refused-fact`) },
-    { icon: 'i-mingcute:ai-line', text: tt('approval-auto-review-fact') },
-    { icon: 'i-mingcute:time-line', text: tt('approval-auto-session-fact') },
+    { icon: props.lane === 'terminal' ? 'i-mingcute:folder-open-line' : 'i-mingcute:computer-line', text: terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-auto-fact', scope) : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-fact', scope) },
+    { icon: 'i-mingcute:forbid-circle-line', text: terminal.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-command-auto-refused-fact') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-refused-fact') },
+    { icon: 'i-mingcute:ai-line', text: t('tamagotchi.stage.chat-window.computer-tools.approval-auto-review-fact') },
+    { icon: 'i-mingcute:time-line', text: t('tamagotchi.stage.chat-window.computer-tools.approval-auto-session-fact') },
   ]
 })
 </script>
@@ -65,7 +74,7 @@ const facts = computed(() => {
 <template>
   <div :class="['flex flex-col gap-1.5 px-2 py-1.5']">
     <p :class="['text-sm text-neutral-800 font-medium dark:text-neutral-100']">
-      {{ tt(prefix) }}
+      {{ terminal ? t('tamagotchi.stage.chat-window.computer-tools.approval-command') : t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use') }}
     </p>
     <ApprovalGrantModePicker
       :lane="lane"
@@ -91,12 +100,12 @@ const facts = computed(() => {
       </div>
       <section
         v-if="consent"
-        :aria-label="tt(`${prefix}-${consent.mode}-confirm`)"
+        :aria-label="confirmation"
         :data-testid="`approval-${lane}-consent`"
         :class="['mt-1.5 flex flex-col gap-2 rounded-lg p-2.5', 'bg-neutral-50 dark:bg-white/4']"
       >
         <p :class="['text-[13px] font-semibold', 'text-neutral-800 dark:text-neutral-50']">
-          {{ tt(`${prefix}-${consent.mode}-confirm`) }}
+          {{ confirmation }}
         </p>
         <p
           v-for="fact in facts"
@@ -111,11 +120,11 @@ const facts = computed(() => {
           :class="['self-start rounded-md py-0.5 text-xs', 'text-neutral-700 dark:text-neutral-200']"
           @toggle="emit('update:remember', !remember)"
         >
-          {{ tt('approval-remember') }}
+          {{ t('tamagotchi.stage.chat-window.computer-tools.approval-remember') }}
         </ChatApprovalCheck>
         <ChatApprovalActions
-          :approve-label="tt(`approval-${consent.mode}-allow`)"
-          :reject-label="tt('cancel')"
+          :approve-label="consent.mode === 'full' ? t('tamagotchi.stage.chat-window.computer-tools.approval-full-allow') : t('tamagotchi.stage.chat-window.computer-tools.approval-auto-allow')"
+          :reject-label="t('tamagotchi.stage.chat-window.computer-tools.cancel')"
           :test-id-prefix="`approval-${lane}`"
           @approve="emit('agree')"
           @reject="emit('dismiss')"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
 import { PageHeader } from '@proj-airi/stage-ui/components'
 import { settingsFullBleedHostKey } from '@proj-airi/stage-ui/composables/settings-full-bleed'
@@ -93,8 +94,8 @@ const recipeTitle = computed(() => {
 // const activeSettingsTutorial = ref('default')
 const routeHeaderMetadata = computed(() => {
   const { titleKey, subtitleKey, title, subtitle } = routeMeta.value
-  const resolvedTitle = (titleKey ? t(titleKey) : title) ?? recipeTitle.value
-  const resolvedSubtitle = subtitleKey ? t(subtitleKey) : subtitle
+  const resolvedTitle = (titleKey ? translateMetadata(t, titleKey) : title) ?? recipeTitle.value
+  const resolvedSubtitle = subtitleKey ? translateMetadata(t, subtitleKey) : subtitle
 
   if (resolvedTitle || resolvedSubtitle) {
     return {

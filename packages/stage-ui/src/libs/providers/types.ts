@@ -29,7 +29,7 @@ export {
 
 export type {
   ChatReasoningCapability,
-  ChatReasoningMode,
+  ChatReasoningChoice,
   ChatRequestOptions,
   InferenceServiceProvider,
   ModelInfo,

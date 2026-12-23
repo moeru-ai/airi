@@ -247,7 +247,7 @@ defineExpose({ selectCharacter })
             />
           </div>
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatOrchestrator.stopBackgroundTask(task.sessionId)" @dismiss="task => chatOrchestrator.dismissBackgroundTask(task.sessionId)" />
-          <div :class="['px-2 pb-1 empty:hidden']">
+          <div :class="['px-2']">
             <ChatComposerNotices />
           </div>
           <ChatArea ref="chat-area" :composer="composer" :generating="isActiveSessionSending" />

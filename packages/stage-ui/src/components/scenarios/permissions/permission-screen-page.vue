@@ -2,6 +2,7 @@
 import type { DevicePermission, ScreenPreview } from '../../../stores/device-permissions'
 
 import { errorMessageFrom } from '@moeru/std'
+import { translateMetadata } from '@proj-airi/i18n'
 import { useIntervalFn, usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -95,7 +96,7 @@ watch(() => props.granted, (granted) => {
       {{ t('settings.dialogs.onboarding.permissions.flow.screen-recording.visible') }}
     </PermissionStatusLine>
     <PermissionStatusLine v-else-if="waiting && permission.settingsLocationKey" tone="busy">
-      {{ t(permission.settingsLocationKey) }}
+      {{ translateMetadata(t, permission.settingsLocationKey) }}
     </PermissionStatusLine>
 
     <template #stage>

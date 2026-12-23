@@ -41,7 +41,7 @@ dialogs:
     credentialsSafeOpenSource: >-
       AIRI 在 {github} 开源，如果您想确认我们如何存储您的凭据，您可以自由浏览源码。
     enableChatCheck: >-
-      允许 AIRI 向第一个可用的聊天模式发送「ping」消息以检查可用性
+      允许 AIRI 向第一个可用的聊天模型发送「ping」消息，以检查模型是否可用。
     start: 开始吧！
     loginPrompt: 登录并使用 AIRI 官方提供的服务以获得最佳体验。
     loginAction: 登录
@@ -167,13 +167,16 @@ dialogs:
       on: 你的声纹已保存在这台设备上。
       off: AIRI 无法识别你的声音。
       speakerRecognition: AIRI 会检查输入的声音像不像你。其他人仍然可以和 AIRI 说话。
+    dialog-title: 初始设置
+    apiKeyDescription: 输入所选服务来源的 API 密钥。
+    baseUrlDescription: 输入服务来源 API 的基础 URL。
   bug-report:
     title: Bug 汇报 (´;ω;`)ヾ(･∀･`)
     subtitle: 坏哦，看起来我们不小心搞砸了一些东西。可以分享一下遇到了什么问题吗？
     trigger-label: 报告程序错误
     submit-label: 发送错误报告
     triage-description: 包括屏幕截图和页面上的上下文来帮助我们对这个问题进行分析。
-    description-placeholder: 复制的步骤，预期的行为和实际行为
+    description-placeholder: 复现步骤、预期行为和实际行为
     include-current-page-screenshot: 包含当前页面截图
     manual-media:
       label: 手动选择屏幕截图/录屏
@@ -184,6 +187,10 @@ dialogs:
       placeholder: 选择屏幕截图或视频文件
       selected-count: '已选择 {count} 个文件'
     last-submitted-preview: 提交前预览
+  validation-details:
+    title: 验证详情
+    empty: 没有未通过的检查。
+    close: 关闭
 language:
   title: 语言
   description: |
@@ -204,6 +211,7 @@ analytics:
     privacyLink: 隐私政策
     onboardingHint: 您可以稍后在「设置」>「系统」>「通用」中关闭使用数据及崩溃分析。
     settingsHint: 您可以随时关闭使用数据及崩溃分析。
+    privacyEnd: 。
   toggle:
     title: 允许收集使用数据及崩溃分析
     description: 关闭任何非必要使用数据及崩溃分析的采集与上传
@@ -224,8 +232,10 @@ model-select:
     remove: 移除
     sync:
       upload: 上传到云端
+      download: 下载到这台设备
       delete-cloud: 从云端删除
       upload-progress: '上传中 {percent}%'
+      download-progress: '下载中 {percent}%'
       status:
         local-only: 仅在本设备
         queued: 等待上传
@@ -235,6 +245,11 @@ model-select:
         downloading: 下载中
         failed: 同步失败
     confirm: 确认
+    options: '{name} 的选项'
+    name: 模型名称...
+    loading: 正在加载模型...
+    no-preview: 没有预览
+    dialog-title: 模型
   live2d-report:
     title: 导入前检查
     description: 检查模型数据以及压缩包中发现的问题。
@@ -317,6 +332,15 @@ live2d:
         force-view-target:
           title: 强制视线朝前
           description: MAGIC 转动头部时，让眼睛持续看向正前方。
+        idle-profile:
+          title: 空闲动作数据集
+          description: 选择 AIRI 不说话时 MAGIC 使用的动作数据集。
+        speaking-profile:
+          title: 说话动作数据集
+          description: 选择 AIRI 回复时 MAGIC 使用的动作数据集。
+        follow-speech:
+          title: 跟随语音
+          description: AIRI 的语音开始播放时，过渡到说话动作数据集。语音停止后，过渡回空闲动作数据集。
     focus:
       title: 启用鼠标跟踪
       description: 鼠标移动时注视光标；光标停止后恢复空闲眼部动作。
@@ -350,6 +374,36 @@ live2d:
       description: 限制渲染帧率
     shadow: 投影
     reset-parameters: 重置为默认参数
+    groups:
+      head: 头部旋转
+      eyes: 眼睛
+      eyebrows: 眉毛
+      mouth: 嘴
+      face: 脸
+      body: 身体
+    values:
+      angle-x: 角度 X
+      angle-y: 角度 Y
+      angle-z: 角度 Z
+      left-eye-open: 左眼睁闭
+      right-eye-open: 右眼睁闭
+      left-eye-smile: 左眼微笑
+      right-eye-smile: 右眼微笑
+      left-eyebrow-lr: 左眉左右
+      right-eyebrow-lr: 右眉左右
+      left-eyebrow-y: 左眉 Y
+      right-eyebrow-y: 右眉 Y
+      left-eyebrow-angle: 左眉角度
+      right-eyebrow-angle: 右眉角度
+      left-eyebrow-form: 左眉形状
+      right-eyebrow-form: 右眉形状
+      mouth-open: 嘴部开合
+      mouth-form: 嘴型
+      cheek: 脸颊
+      body-angle-x: 身体旋转 X
+      body-angle-y: 身体旋转 Y
+      body-angle-z: 身体旋转 Z
+      breath: 呼吸
   clear-model-cache: 清除模型缓存
   expressions:
     title: 表情
@@ -358,6 +412,13 @@ live2d:
       禁用时仍保留 SDK 表情管理器和眨眼功能。
     no-expression: 此模型没有可用表情。
     reset: 重置所有表情
+    description: 临时启用某个表情，或选择 AIRI 能不能使用它。
+    parameter-count: '{count} 个参数'
+    actions:
+      activate: 启用 {name}
+      deactivate: 停用 {name}
+      show-to-airi: 允许 AIRI 使用 {name}
+      hide-from-airi: 不让 AIRI 使用 {name}
 microphone: 麦克风
 models: 模型
 pages:
@@ -417,18 +478,29 @@ pages:
       title: 同步
       description: 选择这台设备要同步到账号的数据。这些选择只对这台设备生效。
       off_note: 关闭某项同步后，这台设备和账号里的数据都会保留。重新打开后，这台设备上的改动会继续同步。
+      status:
+        synced: 全部已同步
+        last_synced: '上次同步：{when}'
+        syncing: 正在同步
+        syncing_count: '正在同步 {count} 个聊天 | 正在同步 {count} 个聊天'
+        retry: 重试
+        refused: '账号没有接受 {count} 个聊天，它保留在这台设备上。 | 账号没有接受 {count} 个聊天，它们保留在这台设备上。'
+        failed:
+          offline: 等待网络连接后同步
+          unauthorized: 重新登录后才能同步
+          server: 同步失败，AIRI 稍后会重试。
       items:
         characters:
           title: 角色和聊天
-          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片也会同步，贴纸只保存在这台设备上。
-        providers:
-          title: 服务来源
-          description: 服务来源的配置，包括 API Key。服务器会加密保存。
+          description: 你的角色，以及它们的聊天记录、记忆和模型设置，还有你导入的 Live2D、VRM 模型、聊天背景、舞台背景图和 MMD 动作。聊天里的图片也会同步。删除的角色可以在 30 天内恢复。贴纸只保存在这台设备上。
+        settings:
+          title: 设置
+          description: 你的偏好设置、服务来源和配方。API Key 也会同步，服务器会加密保存。
     security:
       tab: 安全
       title: 安全
       description: 更新密码后，其他已登入的设备将会被自动登出
-      setDescription: 由于先前是通过其他的第三方平台登录的，暂时没有设置的密码，我们将会发送一个安全的重设链接来帮助你设定一个
+      setDescription: 从第三方登录的账号没有设置密码。我们会通过邮件发送安全链接，供你设置密码。
       currentPassword:
         label: 当前密码
         placeholder: 输入你当前的密码
@@ -481,10 +553,7 @@ pages:
       description: 两个角色使用了相同的发音。选择角色之前，没有角色会回应它。
       action: 选择回应的角色
     sync:
-      notice: 角色会同步到账号。
       state:
-        synced: 已同步到账号
-        pending: 等待上传
         refused: 未上传。账号里没有空间再存角色，这个角色只保留在这台设备。
       conflict_copy_name: '{name}（冲突副本）'
       conflict_notice: 另一台设备修改了同一个角色，已将本设备的版本另存为副本。
@@ -505,7 +574,7 @@ pages:
           personality: 性格
           scenario: 场景
           systemPrompt: 系统提示词
-          postHistoryInstructions: 历史后指令
+          postHistoryInstructions: 消息历史后指令
           notes: 创作者备注
           greetings: 问候语
           tags: 标签
@@ -556,6 +625,7 @@ pages:
       provider: 聊天 / 提供商
     consciousness:
       model: 意识 / 模型
+      model_name_placeholder: 输入模型名称
     vision:
       provider: 视觉 / 提供商
       model: 视觉 / 模型
@@ -592,11 +662,10 @@ pages:
       defaults:
         name: 名字
         personality: 你是一个普通人，对一切都充满好奇。
-        scenario: 你最近醒来，忘记了之前的所有生活。
+        scenario: 你最近醒来，忘记了过去生活中的一切。
         systemprompt: 你将收到消息，请像真实人类一样回复。
         posthistoryinstructions: 记得模仿人类的行为。
-      modules_info: >-
-        配置此角色的模块。留空会继承全局设置。
+      modules_info: 配置此角色的模块。聊天、视觉和语音留空会继承全局设置。没有模型时，舞台上不显示角色。
       sections:
         chat: 聊天
         vision: 视觉
@@ -607,43 +676,44 @@ pages:
       inherit_global_settings: 继承全局设置
       fields_info:
         subtitle: >-
-          您可以在这里填写有关您正在创建的角色的一些详细信息，解释他的背景和情境，以及应该如何回应您的互动。
-        name: 是该角色的正式名称。
-        nickname: 您也可以提供一个昵称，它将被优先使用。
+          填写角色的背景、所处情境，以及角色与你互动时的回应方式。
+        name: 该角色的正式名称。
+        nickname: 设置后优先使用昵称。
         body_model: 在舞台上显示这个角色的模型。
         description: 该角色的描述。
-        notes: 如果您想添加一些个人备注。
+        notes: 可填写个人备注。
         personality: >-
-          在这里描述您的角色的个性。例如：害羞？好奇？其他？
+          描述角色的性格，例如害羞、好奇或其他特点。
         scenario: 周围环境是怎样的？当前的情境是什么？
         greetings_field: 问候语
-        greetings: 您的角色应该如何说“你好”？
-        systemprompt: 在这里向 AI LLM 解释当被提示时应该如何回应。
-        posthistoryinstructions: 在消息历史之后，放入 AI LLM 应该阅读的内容。
+        greetings: 角色会如何向你打招呼？
+        systemprompt: 填写对大模型的指令，说明角色应如何回应。
+        posthistoryinstructions: 填写发送给大模型的附加指令，这些指令会放在聊天记录之后。
         context_window: '对话轮数上限，包含当前轮次。每轮包含用户消息和助手回复（含工具调用），连续的同角色消息视为一个整体。留空表示全部，0 表示仅发送当前输入。超出上限时，保留最新的若干轮，轮数为上限的 90% 向上取整。已保存的聊天记录不受影响。'
         version: >-
-          卡片版本，如果您从之前的卡片做了更改，应当增加此版本号。
+          修改已有角色卡时，请提高版本号。
         consciousness_model: 为这个角色选择 AI 模型。
         speech_model: 为此角色指定语音合成模型与音色。
       errors:
         model_required: 请为指定的提供商选择模型，不能继承其他提供商的模型。
-        name: 错误：你必须提供一个有效的名称！
+        name: 错误：请提供一个有效的名称！
         version: '错误：版本号无效！'
-        description: '错误：你必须为此卡片提供描述。'
+        description: '错误：必须为此卡片提供描述。'
         personality: '错误：必须为该角色提供性格描述。'
         scenario: '错误：必须提供一个情境。'
-        systemprompt: '错误：请提供系统提示。'
+        systemprompt: '错误：请提供系统提示词。'
         posthistoryinstructions: '错误：必须提供消息历史后的提示。'
         invalid_artistry_json: '错误：绘图提供商选项包含无效 JSON。'
       none: 无
       none_disabled: 无（禁用）
+      no_model: 无模型
     modules: 模块
     name_asc: 名称 (A-Z)
     name_desc: 名称 (Z-A)
     no_cards: 还没有任何角色，点击上方按钮导入一个吧！
     no_results: 没有找到匹配的角色
     personality: 性格
-    posthistoryinstructions: 历史提示指令
+    posthistoryinstructions: 消息历史后指令
     context_window: 记住的对话轮数
     context_window_all: 全部
     recent: 最近添加
@@ -681,8 +751,8 @@ pages:
     upload: 上传
     upload_desc: 点击或拖动 AIRI 角色卡包以导入
   memory:
-    description: 存放记忆的地方，以及策略
-    title: 记忆体
+    description: 查看和管理角色的记忆
+    title: 记忆
   data:
     title: 数据
     description: 管理存储 AIRI 数据、导出和重置
@@ -771,18 +841,19 @@ pages:
         delete: 删除所有聊天会话
       models:
         title: 模型
-        description: 删除导入的Live2D/VRM模型。
+        description: 导出或导入已添加的 Live2D、VRM、Spine、Tachie 和 MMD 模型文件。
         delete: 删除所有模型
+        empty: 还没有导入的模型。
       model-downloads:
         title: 已下载的语音模型
-        description: 管理保存在此设备上的 Sherpaw 模型文件。
+        description: 导出或导入保存在此设备上的 Sherpaw 模型文件。
         empty: 尚无已下载的语音模型。
         wake-word-model: 唤醒词模型
         voiceprint-model: 声纹模型
         refresh: 刷新
       modules:
         title: 模块
-        description: 重置模块偏好设置和凭据。
+        description: 导出或导入模块设置和凭据。
         reset: 重置模块设置
       providers:
         title: 服务来源
@@ -816,10 +887,26 @@ pages:
       model_download_cancelled: 已取消模型下载。
       model_download_removed: 已删除下载的模型。
       modules_reset: 重置模块设置。
-      providers_reset: 服务端设置重置。
+      providers_reset: 提供商设置已重置。
       all_deleted: 已删除所有本地数据。
       desktop_window_centered: 桌面窗口已移至屏幕中央。
       desktop_reset: 桌面数据重置。
+      exported_area: 已导出{dataArea}。
+      imported_area: 已导入{dataArea}。
+      transfer_import_error: 导入失败。请检查文件格式或设置。
+      transfer_export_error: 无法导出这些数据。请重试。
+      action_error: 操作失败。请重试。
+      processing: 正在处理
+    actions:
+      export: 导出
+      import: 导入
+      export_area: 导出{dataArea}
+      import_area: 导入{dataArea}
+    sensitive:
+      title: 要包含敏感信息吗？
+      description: 这个文件包含 API 密钥或模块凭据。拿到文件的人可以使用这些服务。
+      confirm: 导出，并包含敏感信息
+      cancel: 取消
   models:
     library:
       loading: 正在加载模型…
@@ -933,6 +1020,7 @@ pages:
             warmup:
               description: 在检测节拍之前进行预热，以提高准确性
               label: 预热
+          reset: 重置设置
     artistry:
       title: 绘图
       description: 图像生成、场景背景和绘图。
@@ -1002,13 +1090,13 @@ pages:
         section:
           provider-model-selection:
             collapse: 折叠
-            custom_model_placeholder: 输入自订模型名称
+            custom_model_placeholder: 输入自定义模型名称
             current_model_label: '当前模型：'
-            description: 选择默认的 LLM 服务来源。角色没有单独设置时使用它。
+            description: 选择默认的大语言模型服务来源。角色没有单独设置时使用它。
             error: 获取出错啦
             health_check_failed: 健康检查失败
             no_providers_configured_title: 没有配置服务来源
-            no_providers_configured_description: 点击这里设置您的 LLM 服务来源
+            no_providers_configured_description: 点击这里设置您的大语言模型服务来源
             expand: 展开
             loading: 获取模型中...
             manual_model_name: 模型名字
@@ -1021,8 +1109,8 @@ pages:
             not_supported_description: 此服务来源不支持列出模型的功能
             search_placeholder: 搜索模型...
             search_results: 找到 {count} / {total} 个模型
-            show_less: 显示更多
-            show_more: 收起
+            show_less: 收起
+            show_more: 更多
             temperature_label: 温度
             temperature_enabled: 自定义温度
             top_p_enabled: 自定义 Top P
@@ -1035,18 +1123,31 @@ pages:
             title: 模型选项
             thinking:
               label: 思考
+              description: 模型回复前思考的程度。思考越多，回复越慢，费用越高。
               required-description: 此模型必须启用思考。
               provider-default-description: AIRI 未提供此模型的推理设置，将使用 OpenRouter 的默认设置。
+              no-control-description: AIRI 未提供此模型的思考设置。
+              options:
+                default: 模型默认
+                default-with-level: 模型默认（{level}）
+                disabled: 关闭
+                enabled: 开启
+                minimal: 最少
+                low: 低
+                medium: 中
+                high: 高
+                xhigh: 很高
+                max: 最高
       title: 意识
     description: 思维，视觉，言语综合，游戏等
     gaming-factorio:
       description: 一起玩 Factorio！
       title: 异星工厂 Factorio
       enable: 启用异星工厂集成
-      enable-description: 允许AIRI与异星工厂游戏互动
+      enable-description: 允许 AIRI 与异星工厂游戏互动
       server-address: 服务器地址
       server-address-description: 异星工厂服务器的IP地址或主机名
-      server-address-placeholder: 输入服务器地址（例如：localhost或192.168.1.100）
+      server-address-placeholder: 输入服务器地址（例如：localhost 或 192.0.2.1）
       server-port: 服务器端口
       server-port-description: 异星工厂服务器的端口号（默认 34197）
       username: 用户名
@@ -1150,6 +1251,8 @@ pages:
         section:
           provider-selection:
             description: 选择合适的语音转文本的服务来源
+            no_providers_configured_description: 点击这里设置语音识别服务来源
+            manual_model_description: 输入要使用的转写模型，例如 whisper-1 或 gpt-4o-transcribe
           microphone:
             title: 麦克风
             error: 麦克风不可用
@@ -1229,6 +1332,31 @@ pages:
             title: 听觉测试面板
             transcribing: 正在转写……
             transcription-failed: 转写失败。
+            input-level: 输入音量
+            speech-probability: 语音概率
+            speech: 语音
+            silence: 静音
+            speaking: 检测到说话
+            detection-threshold:
+              label: 检测阈值
+              description: 调整语音检测的阈值
+            end-pause:
+              label: 停止前的停顿
+              description: 静音持续多久后视为说话结束
+            detection:
+              volume: 基于音量
+              model: 基于模型
+              use-model:
+                label: 基于模型
+                description: 使用 AI 模型，更准确地检测语音
+              loading: 加载中...
+              ready: 已激活
+              probability: 概率：{value}
+            activity:
+              title: 语音活动
+              subtitle: 最近 2 秒
+              speaking: 说话中
+              voice-detected: 检测到语音
           confidence-threshold:
             title: 置信度阈值
             description: >-
@@ -1272,13 +1400,28 @@ pages:
             terminal: 命令
             computer_use: Computer Use
           keep: '{name}沿用聊天审批'
+          code_changed: 代码刚换成新版本，开关的改动没有保存，请重新设置。
         new_version_note: 这是待批准的新版本。批准后将替换当前配方。
         approve_unsaved: 先保存或放弃修改，再批准。
+        approve_stale: 「{name}」刚刚更新了，请重新批准。
+        approve_name_taken: 已存在同名配方「{name}」，请改名后重试。
+        save_failed: 保存失败，请重试。
+        edit_conflict: 其他窗口或聊天刚改过这些字段，保存会覆盖它们。
         remove_confirm: 再点一次删除
         deleted: '已删除「{name}」。'
         discard: 放弃修改
         edit_title: 编辑配方
         new_title: 新的配方
+        repeating_timers: 重复定时器
+        timers:
+          title: 定时器
+          button: 定时器 | 定时器 {count} | 定时器 {count}
+          description: 应用关闭或设备休眠时，定时器不会触发。晚了一分钟以上的会显示为「已错过」，不会补发。
+          always:
+            title: 重复定时器授权
+            description: 开启后，这个配方的卡片设置重复定时器时不再询问。
+            label: 总是允许「{name}」的重复定时器
+            stale: 「{name}」刚刚更新了，请重新设置。
         missing: 这个配方已经不在了。
         permissions:
           title: 权限
@@ -1291,14 +1434,16 @@ pages:
             network: 联网
             files: 读取文件
             model: 使用 AI
+            timers: 重复定时器
         remove: 删除
         add:
           name: 名称
+          name_taken: 已有同名配方。
           description: 什么时候用
           instructions: 怎么做
           keywords:
             label: 暗号
-            description: 消息中出现暗号时，角色会使用此配方。
+            description: 在消息开头输入 / 和暗号即可开启此配方。
           submit: 添加
         decision:
           question: 问题
@@ -1319,13 +1464,13 @@ pages:
             recipe: 接着用另一个配方
           hint_text: 要记住的话
           target_recipe: 配方
-          keywords: 消息里说出暗号，角色才会做这道判断。
-          note: 匹配到暗号后，角色根据整段对话选定一个答案，再执行对应的操作。
+          keywords: 在消息开头输入 / 和暗号即可开启此配方。
+          note: 判断时，角色根据能看到的消息选定一个答案，再执行对应的操作。
           'yes': 是
           'no': 否
         entry:
           title: 配方
-          description: 角色的技能、它们画的卡片、启动它们的契机，和等你批准的提议。
+          description: 角色的配方、它们画的卡片、启动它们的契机，和等你批准的提议。
         add_button: 添加配方
         import_button: 导入配方
         export: 导出
@@ -1384,10 +1529,10 @@ pages:
         types:
           instructions:
             title: 指令
-            description: 一套做事的步骤。角色觉得合适就会用，说出暗号也行。
+            description: 一组执行步骤。适用时角色会自动使用，也可在消息开头输入 / 和暗号开启。
           decision:
             title: 判断
-            description: 对上暗号后，角色先答一道题再回复。不同答案，做不同的事。
+            description: 回复前要回答的一个问题，每个答案对应一项操作。适用时角色会自动使用，也可在消息开头输入 / 和暗号开启。
         styles:
           instructions: 指令
           decision: 判断
@@ -1396,26 +1541,21 @@ pages:
         save: 保存
         enabled: '启用{name}'
         keywords_summary: '暗号：{words}'
-        tabs:
-          conversation: 对话中
-          auto_run: 自动运行
-          conversation_description: 聊天时用的配方，你发消息时才会用上。
-          auto_run_description: 契机一到就自己开始，不用你发消息。每次运行都会请求一次模型。
+        description: 对话中，角色根据你的消息使用合适的配方。
         background:
           label: 在后台运行
           description: 用于耗时的任务，例如查资料。完成后，结果发回对话。
           tag: 后台
-        model_flow: 每次做什么由角色决定
     memory-short-term:
       description: 短期记忆
       title: 短期记忆
     messaging-discord:
       description: Discord 发消息和语音聊天
-      enable: 启用Discord集成
-      enable-description: 允许AIRI通过Discord进行互动
+      enable: 启用 Discord 集成
+      enable-description: 允许 AIRI 通过 Discord 进行互动
       token: 机器人令牌
-      token-description: 您的Discord机器人令牌
-      token-placeholder: 输入您的Discord机器人令牌
+      token-description: 您的 Discord 机器人令牌
+      token-placeholder: 输入您的 Discord 机器人令牌
       configured: Discord已正确配置！
     speech:
       description: 语音合成
@@ -1428,6 +1568,8 @@ pages:
             select-voice:
               loading: 正在加载模型……
               required: 请选择声线
+            default-text: 你好！这是一段语音合成测试。
+            voice-id-description: 输入 OpenAI 兼容 API 的声线 ID
           voice-pack:
             description: 为当前角色选择一个精选语音
             empty: 暂无可用的语音包
@@ -1447,7 +1589,7 @@ pages:
             no_voices_description: 该服务来源的声线列表没有返回任何的数据
             no_voices_hint: 可以在下方输入自定义声线名字
             pause: 暂停
-            play_sample: Play
+            play_sample: 播放
             search_models_placeholder: 搜索模型...
             search_models_results: 找到 {count} / {total} 个模型
             search_voices_placeholder: 搜索声线...
@@ -1455,15 +1597,31 @@ pages:
             unsupported_voice_warning_title: 没有支持的声线
             unsupported_voice_warning_content: >-
               我们正在尽快支持该模型的所有音色，如果你迫切希望支持该模型音色，请在 GitHub 上联系我们 https://github.com/moeru-ai/airi/issues
-            show_less: 显示更少
-            show_more: 显示更多
+            show_less: 收起
+            show_more: 更多
             title: 选择语音合成服务来源
+            no_providers_configured_description: 点击这里设置语音服务来源
+            no_providers_configured_title: 未配置语音合成服务来源
+            manual-model:
+              discovery-failed: 如果无法获取模型列表，请手动输入模型名称
+              none-returned: 如果没有返回任何模型，请手动输入模型名称
           voice-settings:
             input-ssml:
               placeholder: 请输入 SSML 文本
             use-ssml:
               description: 启用后可以输入原始 SSML 而不是纯文本
               label: 选用自定义 SSML
+            title: 声线配置
+            current-voice: 当前声线：
+            ssml:
+              label: 启用 SSML
+              description: 启用 Speech Synthesis Markup Language，更精细地控制语音输出
+            voice-name:
+              label: 声线名称
+              description: 输入自定义声线的名称
+              placeholder: 输入声线名称，例如 alloy 或 echo
+            description: 自定义 AI 助手的说话方式
+            pitch-description: 调节声音的音高
       title: 发声
     title: 机体模块
     vision:
@@ -1902,6 +2060,18 @@ pages:
         opened: 已经在文件管理器里打开 {path} 啦
         json-applied: JSON 已经解析完成了，点「保存并重启」就写到磁盘上啦。
         restarted: 重启好啦！启动了 {started} 个，失败 {failed} 个，跳过 {skipped} 个
+    messaging-photon:
+      description: 用 iMessage 聊天
+      enable: 启用 iMessage 集成
+      enable-description: 允许 AIRI 回复 iMessage 消息
+      enable-missing-values: 请先填写 Photon 项目 ID 和 Photon API 密钥
+      powered-by: iMessage 集成使用 Photon API。请在 Photon 测试版中创建项目和 API 密钥：{link}
+      project-id: Photon 项目 ID
+      project-id-description: Photon 控制台中你的项目 ID
+      api-key: Photon API 密钥
+      api-key-description: 项目的 API 密钥，需要 project:read 和 project:write 权限
+      api-key-placeholder: 输入你的 Photon 项目 API 密钥
+      configured: iMessage 已配置。
   flux:
     pageTitle: 订阅
     balance: 余额 {balance} Flux
@@ -1930,6 +2100,12 @@ pages:
       loadMore: 更多信息
       delayHint: Flux 电量历史记录是缓慢更新的，可能有延迟
       tokenCount: '{prompt}+{completion} 个 token'
+      details:
+        usage: AIRI Cloud 模型
+        daily-check-in: 每日签到，{date}
+        capacitor-refill: Capacitor 充满
+        capacitor-cap: Capacitor 换成更小的容量
+        initial: 新账号
     usage:
       title: Flux 用量
       details: 查看详细数据
@@ -2074,7 +2250,7 @@ pages:
                 base-url:
                   label: 基础 URL
                   description: >-
-                    用于连接远程服务的 baseUrl。通常看起来像是 http://localhost:11434/v1 或 https://example.com/v1。
+                    用于连接远程服务的端点。通常看起来像是 http://localhost:11434/v1 或 https://example.com/v1。
                   placeholder: 基础 Url……
                 download-model:
                   label: 下载模型
@@ -2089,7 +2265,7 @@ pages:
                 thinking-mode:
                   label: 深度思考模式
                   description: >
-                    控制 Olama 深度思考的开关。GPT-OSS 只支持低/中/高水平。
+                    控制 Ollama 深度思考的开关。GPT-OSS 只支持低/中/高水平。
                   options:
                     auto: 自动（默认服务来源）
                     disable: 禁用
@@ -2127,7 +2303,7 @@ pages:
               troubleshooting:
                 validators:
                   openai-compatible-check-connectivity:
-                    label: Ollama需要额外的配置
+                    label: Ollama 需要额外的配置
                     content: >-
                       Ollama 连接检查失败。Ollama 需要额外配置：启动 Ollama 应用或 Ollama CLI 服务器时，设置 <code>OLLAMA_HOST</code>。详情请看 <a href="https://airi.moeru.ai/docs/en/docs/manual/integrations/providers/chat/ollama">Ollama 集成指南</a>。
     common:
@@ -2137,6 +2313,7 @@ pages:
         field:
           api-key:
             label: API 密钥
+            description-for: '{provider} 的 API 密钥'
       section:
         advanced:
           fields:
@@ -2154,6 +2331,8 @@ pages:
           title: 基础配置
         voice:
           title: 声音配置
+      reset: 重置设置
+      download: 下载
     labels:
       recommended: 推荐
     sync:
@@ -2197,12 +2376,13 @@ pages:
       title: 第一次使用？
       description: >
         AIRI 需要配置至少一个 {chat} 服务来源，才能正常思考和运作。你可以把它看作是 AIRI 系统中角色的大脑。
+      chat: 聊天
     explained:
       chat: 文本生成模型服务来源，例如 OpenRouter, OpenAI, Ollama
       Speech: 语音（文本转语音）模型服务来源，例如 ElevenLabs, Azure Speech
       Transcription: >-
         转录（语音转文本）模型服务来源，例如 Whisper.cpp, OpenAI, Azure Speech
-    description: LLM，语音合成，语音识别服务来源等
+    description: 大语言模型，语音合成，语音识别服务来源等
     provider:
       sherpaw-transcription:
         description: 使用内置或按需加载的模型进行本地语音识别，无需 API 密钥。
@@ -2227,6 +2407,9 @@ pages:
       apple-vision:
         title: Apple 视觉理解
         description: 使用 macOS 27 或更高版本的设备端 Apple 基础模型理解图片，无需 API 密钥。
+        model:
+          name: Apple 基础模型
+          description: Apple 基础模型框架自带的设备端模型
       apple-speech-transcription:
         title: Apple 语音识别
         description: 使用 macOS 26 或更高版本的设备端语音识别，无需 API 密钥。
@@ -2264,8 +2447,20 @@ pages:
             part4: >-
               与 OpenAI SDK 不一致，目前无法在浏览器中使用此提供程序。
             part5: >-
-              如果您确实需要使用此提供程序，则需要一个专用的代理后端，例如在
-            part6: 上运行的Serverless Function，或者一些绕过 CORS 的服务，以绕过 CORS 限制。
+              如果确实需要使用此提供商，请配置专用代理后端，例如无服务器函数（Serverless Function）
+            part6: ，或使用其他可绕过 CORS 限制的服务。
+        models:
+          haiku:
+            description: 速度最快、价格最低的 Claude 模型
+          sonnet:
+            description: 速度与能力均衡，适合日常对话和智能体
+          opus:
+            description: 擅长复杂推理、编程和智能体
+          fable:
+            description: 公开发布的 Claude 模型中能力最强，价格也更高
+      anthropic-compatible:
+        description: Anthropic 兼容 API
+        title: Anthropic 兼容 API
       cloudflare-workers-ai:
         description: Cloudflare.com
         fields:
@@ -2292,6 +2487,18 @@ pages:
             volume:
               description: 调节语音的响度
               label: 响度
+            model:
+              label: 模型
+              speech-description: 选择用于语音生成的 TTS 模型
+              transcription-description: 选择要使用的转写模型
+              placeholder: 选择模型...
+              speech-description-manual: 输入用于语音生成的 TTS 模型
+              transcription-description-loading: 手动输入模型名称，或等待模型加载...
+              transcription-description-manual: 输入转写模型名称，例如 whisper-1
+            temperature:
+              label: 温度
+              description: 控制语音生成的随机性。值越低越可预测，值越高越有创意。
+        unavailable: 提供商不可用。
       voicevox:
         fields:
           field:
@@ -2497,6 +2704,22 @@ pages:
           preset: '{model} 使用下方的预设音色列表。'
           voice-design: '{model} 根据风格提示词设计新音色，不接受 {field}。'
           voice-clone: '{model} 使用你粘贴的音色样本，忽略预设音色选择。'
+        fields:
+          field:
+            style-prompt:
+              label: 风格提示词
+              label-optional: 风格提示词（可选）
+              label-voice-design: 声线设计提示词
+              description: 用自然语言描述表达方式。留空则使用中性的表达。
+              description-clone: 用自然语言描述表达方式。留空则为纯声线克隆。
+              description-design: 用自然语言描述声线。MiMo 声线设计需要此提示词，且不使用预设声线。
+              placeholder: 描述语气、节奏、情绪和表达风格...
+            voice-sample:
+              label: 声线样本（data URI）
+              description: 将 base64 声线样本粘贴为 data:{'{'}MIME_TYPE{'}'};base64,$BASE64_AUDIO。MiMo 支持 10 MB 以内的 mp3 和 wav 样本。
+            model:
+              description: 选择用于语音生成的 MiMo TTS 模型
+              placeholder: 选择 MiMo 模型...
       moonshot:
         description: Moonshot.ai
         title: 月之暗面
@@ -2507,12 +2730,21 @@ pages:
       openai-compatible:
         description: OpenAI 兼容 API
         title: OpenAI 兼容 API
+        fields:
+          field:
+            stream-pcm:
+              description: 收到音频数据就开始播放。服务器必须返回 pcm 格式的音频，采样率 24 kHz、16 位单声道。
+              label: 流式播放 PCM 音频
       n1n:
         description: n1n.ai - 高性能的 AI API 提供商
       openrouter:
         description: OpenRouter.ai
       openrouter-audio-speech:
         description: OpenRouter.ai
+        fields:
+          field:
+            model:
+              description: 选择支持音频的模型用于语音生成
       player2:
         app-missing:
           download: '请下载并运行 Player2 应用：{link}'
@@ -2545,7 +2777,28 @@ pages:
           select-device: 请选择音频输入设备以开始测试。
           error-title: 转写错误
           streaming-mode: '流式模式：说话时转写结果会实时显示。'
-        no-api-key: 无需 API 密钥。Web Speech API 免费且内置于浏览器。
+          title: 语音转文字测试
+          description: 使用所选的音频设备测试 Web Speech API 转写。无论默认的听觉服务来源是什么，此测试始终使用 Web Speech API。
+          input-device:
+            label: 音频输入设备
+            description: 选择用于测试的音频输入设备
+            placeholder: 选择音频输入设备
+          start: 开始语音转文字测试
+          stop: 停止测试
+          transcribing: 正在转写...
+          result: 转写结果
+          live-text: 当前转写（流式）：
+          final-text: 最终转写：
+          empty: 暂无转写。点击“开始语音转文字测试”，然后对着麦克风说话。
+          info:
+            provider: 服务来源
+            mode: 模式
+            streaming: 流式（实时）
+            on: 是
+            off: 否
+            language: 语言
+            continuous: 连续识别
+            interim-results: 中间结果
         intro:
           title: 浏览器内置的免费语音识别
           description: Web Speech API 免费且内置于浏览器，无需 API 密钥或外部服务。它使用浏览器自带的语音识别能力。
@@ -2554,6 +2807,17 @@ pages:
           description: 此浏览器不支持 Web Speech API。请使用 Chrome、Edge、Safari 或其他基于 Chromium 的浏览器。当前环境无法使用此提供商。
         description: 浏览器原生STT (需要 Chrome/Edge/Safari)
         title: Web 语音API
+        fields:
+          field:
+            language:
+              label: 识别语言
+              description: 选择语音识别的语言
+            continuous:
+              label: 连续识别
+              description: 持续聆听，不在每句话后停止
+            interim-results:
+              label: 显示中间结果
+              description: 说话时实时显示部分识别结果
       prompt-api:
         description: 借助 Prompt API，您可以向 Chrome 中的基础模型发送自然语言请求。
       official:
@@ -2570,6 +2834,47 @@ pages:
           title: 实验平台
       aihubmix:
         description: aihubmix.com (九折优惠)
+      azure-ai-foundry:
+        fields:
+          field:
+            resource-name:
+              label: 资源名称
+              description: https://<prefix>.services.ai.azure.com 中使用的前缀
+            model-id:
+              label: 模型 ID
+              description: Azure AI Foundry 上的模型 ID
+            api-version:
+              label: API 版本
+              description: 模型快照的 API 版本
+      official-provider-speech-streaming:
+        fields:
+          field:
+            model:
+              description: 选择流式 TTS 模型。所有模型共用同一份声线目录。
+      aliyun-nls-transcription:
+        fields:
+          field:
+            app-key:
+              placeholder: 请输入 AppKey
+            region:
+              label: 地域
+        playground:
+          start: 开始实时转写
+          streaming: 正在流式传输...
+          stop: 停止
+          abort: 中止会话
+          recording: 录音中
+          connected: 已连接
+          transcripts: 转写结果
+          partial: 部分结果
+          empty: 等待音频...
+          awaiting-final: 等待最终结果...
+      google-gemini-audio-speech:
+        fields:
+          field:
+            model:
+              description: 选择用于语音生成的 Gemini TTS 模型
+              placeholder: 选择 Gemini 模型...
     title: 服务来源
   connection:
     description: 配置 WebSocket 服务器连接
@@ -2633,6 +2938,9 @@ pages:
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从其他 AI 应用导入聊天、记忆和角色。
+        account_sync:
+          title: 账号同步
+          description: 没有实时连接也能同步聊天，并同步删除的消息、置顶、归档和导入的聊天。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
@@ -2770,9 +3078,12 @@ pages:
                   no-permissions: 未声明权限。
                   no-kits: 未声明 Kit。
                   imported: '已导入扩展 {extensionId}。'
+                session:
+                  waiting-for-kits: 等待 Kit：{kitIds}
               use-magic-keys:
                 title: useMagicKeys 工具
                 description: 测试快捷键
+                empty: 按任意键。
               audio-record:
                 title: 音频录制
                 description: 测试音频相关逻辑
@@ -2905,10 +3216,14 @@ pages:
       delete: 从场景库删除
       global_badge: 角色默认
       active_badge: 当前场景
-      delete_confirm: 确定要删除这张背景吗？
+      use: 使用{name}
+      delete-again: 确认删除
+      builtin:
+        cozy-tea-corner: 柔和色调的温馨茶角
+        cute-streaming-room: 柔和装饰的可爱直播间
     tip:
       label: 提示！
-      description: 使用正方形图片将在竖屏模式下应用<b>封面</b>裁剪，聚焦场景中心。
+      description: 竖屏模式下，舞台显示正方形图片的中心部分。
 search:
   placeholder: 搜索设置
   empty: '没有找到与“{query}”相关的设置。'
@@ -2981,6 +3296,8 @@ vrm:
           camera: 相机
           mouse: 鼠标
           disabled: 禁用
+    position: 模型位置
+    tips-title: 提示！
   switch-to-vrm:
     title: 想切换至Live2D虚拟形象？
     change-to-vrm: 切换至Live2D虚拟形象设定页面
@@ -2990,6 +3307,20 @@ vrm:
   skybox:
     skybox-intensity: 天空盒光照强度
     skybox-specular-mix: 漫反射/镜面反射混合系数
+  light:
+    directional-rotation-x: 平行光旋转 - X
+    directional-rotation-y: 平行光旋转 - Y
+    directional-color: 平行光颜色
+    directional-intensity: 平行光强度
+    ambient-intensity: 环境光强度
+    ambient-color: 环境光颜色
+    hemisphere-intensity: 半球光强度
+    hemisphere-sky-color: 半球光天空颜色
+    hemisphere-ground-color: 半球光地面颜色
+  environment:
+    title: 环境
+    hemisphere: 半球光
+    skybox: 天空盒
 spine:
   title: Spine 设置
   scale-and-position:
@@ -3025,6 +3356,7 @@ mmd:
     title: 缩放与位置
     scale: 缩放
     rotation: 旋转
+    camera-fov: 相机 FOV
   theme-color-from-model:
     title: 从模型提取颜色
     button-extract:
@@ -3062,6 +3394,17 @@ mmd:
     no-materials: 此模型没有可用的材质。
     description: >-
       调整各模型部位（脸、头发、服装、配饰）的不透明度。设为 0 可隐藏该部位。
+  light:
+    directional-x: 平行光 - X
+    directional-y: 平行光 - Y
+    directional-z: 平行光 - Z
+    directional-color: 平行光颜色
+    directional-intensity: 平行光强度
+    ambient-intensity: 环境光强度
+    ambient-color: 环境光颜色
+  render:
+    albedo-glow: Albedo 发光
+    scale: 渲染缩放
 tachie:
   title: Tachie 设置
   archive-description: Tachie 模型使用包含情绪命名图片的 .tachie.zip 压缩包。
@@ -3080,6 +3423,17 @@ tachie:
     status: '状态：{status}'
     critical-issues: 严重问题
     warnings: 警告
+    title: Tachie 模型审核报告
+    close: 关闭
+    cancel: 取消
+    confirm: 确认导入
+    confirm-anyway: 仍然导入
+    emotions: 情绪：
+    canvas: 画布：
+    unknown: 不可用
+    detected: 检测到：
+    none: 无
+    ignored: 已忽略：{names}
 websocket-secure-enabled:
   title: 作为安全 WebSocket (WSS) 提供服务
   description: >-
@@ -3091,3 +3445,18 @@ wip:
 streamer-mode:
   title: 直播模式
   description: 隐藏角色窗口中的麦克风和登录提示。
+godot:
+  title: Godot 舞台（实验性）
+  view: Godot 视图
+  no-model: 调整 Godot 舞台视图前，请先选择 VRM 模型。
+  no-snapshot: 未收到 Godot 舞台的视图。
+  revision: 版本 {revision} · {reason}
+  camera:
+    x: 相机 X
+    y: 相机 Y
+    z: 相机 Z
+    yaw: 相机 Yaw
+    pitch: 相机 Pitch
+    fov: 相机 FOV
+  switch-to: 切换到 Godot 舞台（实验性）
+  switch-back: 返回内置舞台

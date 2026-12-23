@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translateMetadata } from '@proj-airi/i18n'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 
@@ -17,8 +18,8 @@ const { statuses, busyId, request } = useDevicePermissionStatus(permissions)
     <PermissionCard
       v-for="permission in permissions"
       :key="permission.id"
-      :title="t(permission.titleKey)"
-      :description="t(permission.descriptionKey)"
+      :title="translateMetadata(t, permission.titleKey)"
+      :description="translateMetadata(t, permission.descriptionKey)"
       :status="statuses[permission.id]"
       :busy="busyId === permission.id"
       @request="request(permission)"

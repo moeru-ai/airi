@@ -37,6 +37,34 @@ const emit = defineEmits<{
   (e: 'delete'): void
 }>()
 const { t } = useI18n()
+
+const errorTitles = {
+  'setup': () => t('stage.chat.error-kinds.setup.title'),
+  'agent-loop': () => t('stage.chat.error-kinds.agent-loop.title'),
+  'too-large': () => t('stage.chat.error-kinds.too-large.title'),
+  'auth': () => t('stage.chat.error-kinds.auth.title'),
+  'no-credit': () => t('stage.chat.error-kinds.no-credit.title'),
+  'rate-limit': () => t('stage.chat.error-kinds.rate-limit.title'),
+  'not-found': () => t('stage.chat.error-kinds.not-found.title'),
+  'bad-request': () => t('stage.chat.error-kinds.bad-request.title'),
+  'server': () => t('stage.chat.error-kinds.server.title'),
+  'timeout': () => t('stage.chat.error-kinds.timeout.title'),
+  'network': () => t('stage.chat.error-kinds.network.title'),
+}
+
+const errorHints = {
+  'setup': () => t('stage.chat.error-kinds.setup.hint'),
+  'agent-loop': () => t('stage.chat.error-kinds.agent-loop.hint'),
+  'too-large': () => t('stage.chat.error-kinds.too-large.hint'),
+  'auth': () => t('stage.chat.error-kinds.auth.hint'),
+  'no-credit': () => t('stage.chat.error-kinds.no-credit.hint'),
+  'rate-limit': () => t('stage.chat.error-kinds.rate-limit.hint'),
+  'not-found': () => t('stage.chat.error-kinds.not-found.hint'),
+  'bad-request': () => t('stage.chat.error-kinds.bad-request.hint'),
+  'server': () => t('stage.chat.error-kinds.server.hint'),
+  'timeout': () => t('stage.chat.error-kinds.timeout.hint'),
+  'network': () => t('stage.chat.error-kinds.network.hint'),
+}
 const detailsOpen = shallowRef(false)
 const authStore = useAuthStore()
 
@@ -64,7 +92,7 @@ const hint = computed(() => {
     return t('stage.chat.error-kinds.auth.hint-signed-out')
   if (known.value === 'no-credit' && !official.value)
     return t('stage.chat.error-kinds.no-credit.hint-provider')
-  return t(`stage.chat.error-kinds.${known.value}.hint`)
+  return errorHints[known.value]()
 })
 
 /**
@@ -141,7 +169,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             <div v-if="showPlaceholder" :class="['i-eos-icons:three-dots-loading']" />
             <template v-else-if="known">
               <p :class="['mt-1 mb-0 break-anywhere text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
-                {{ t(`stage.chat.error-kinds.${known}.title`) }}
+                {{ errorTitles[known]() }}
               </p>
             </template>
             <MarkdownRenderer
@@ -190,7 +218,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 ]"
                 @click.stop="detailsOpen = !detailsOpen"
               >
-                {{ t(detailsOpen ? 'stage.chat.error-details.hide' : 'stage.chat.error-details.show') }}
+                {{ detailsOpen ? t('stage.chat.error-details.hide') : t('stage.chat.error-details.show') }}
                 <!-- The details open in place, so the arrow points down, and up once they are open. -->
                 <span
                   aria-hidden="true"

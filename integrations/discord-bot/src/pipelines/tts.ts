@@ -9,8 +9,7 @@ import wavefile from 'wavefile'
 import { useLogg } from '@guiiai/logg'
 import { pipeline } from '@huggingface/transformers'
 import { toWav } from '@proj-airi/audio'
-import { createOpenAI } from '@xsai-ext/providers/create'
-import { generateTranscription } from '@xsai/generate-transcription'
+import { generateTranscription, transcriptionsNonStreaming } from '@xsai/audio'
 
 export class WhisperLargeV3Pipeline {
   static task: PipelineType = 'automatic-speech-recognition'
@@ -76,12 +75,15 @@ export async function openaiTranscribe(wavBuffer: Buffer) {
   log.log('Transcribing audio...')
 
   const wavFile = new Blob([wavBuffer], { type: 'audio/wav' })
-  const openai = createOpenAI(env.OPENAI_STT_API_KEY, env.OPENAI_STT_API_BASE_URL)
 
   try {
-    const result = await generateTranscription({
-      ...openai.transcription(env.OPENAI_STT_MODEL),
-      file: wavFile,
+    const result = await generateTranscription(transcriptionsNonStreaming({
+      apiKey: env.OPENAI_STT_API_KEY,
+      baseURL: env.OPENAI_STT_API_BASE_URL!,
+      model: env.OPENAI_STT_MODEL!,
+    }), {
+      audio: wavFile,
+      fileName: 'speech.wav',
     })
 
     log.withField('result', result.text).log('Transcription result')

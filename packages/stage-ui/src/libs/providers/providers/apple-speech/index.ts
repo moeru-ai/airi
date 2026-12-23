@@ -1,11 +1,13 @@
 /// <reference path="../../settings-search-entries.d.ts" />
 
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 import type {
   AppleSpeechTranscription,
   TranscriptionEvent,
   TranscriptionRange,
+  TranscriptionResult,
 } from '@xsai-apple-speech/transcription'
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { TranscriptionModel, TranscriptionEvent as XSAITranscriptionEvent } from '@xsai/audio'
 
 import type { AIRIStreamTranscriptionResult, StreamTranscriptionOptions } from '../../stream-transcription'
 import type { ProviderConfigContext } from '../../types'
@@ -36,7 +38,7 @@ export interface AppleSpeechProviderOptions {
   locale?: string
 }
 
-type AIRIAppleSpeechProvider = TranscriptionProviderWithExtraOptions<'apple-speech', AppleSpeechProviderOptions> & {
+type AIRIAppleSpeechProvider = TranscriptionProvider<AppleSpeechProviderOptions> & {
   dispose: () => void
 }
 
@@ -67,13 +69,39 @@ function createRendererAppleSpeechProvider(config: AppleSpeechConfig): AIRIApple
   const configuredLocale = config.locale?.trim() || 'en-US'
 
   return {
+    // TODO: Remove legacy v0 adapter once @xsai-apple-speech upgrades to xsAI v1 TranscriptionModel.
     transcription(_model, requestOptions = {}) {
       const locale = requestOptions.locale?.trim() || configuredLocale
-      return {
-        ...provider.transcription({ locale, transcriber: 'automatic' }),
+      const legacy = provider.transcription({ locale, transcriber: 'automatic' })
+      const transcriptionModel: TranscriptionModel = async (options) => {
+        const form = new FormData()
+        form.append('file', options.audio, options.fileName ?? 'recording.wav')
+        const response = await legacy.fetch(legacy.baseURL, {
+          body: form,
+          method: 'POST',
+          signal: options.signal,
+        })
+        if (!response.ok)
+          throw new Error(`Apple Speech transcription failed with status ${response.status}`)
+
+        const result = await response.json() as TranscriptionResult
+        return new ReadableStream<XSAITranscriptionEvent>({
+          start(controller) {
+            controller.enqueue({ type: 'transcription.start' })
+            controller.enqueue({
+              language: result.locale ?? locale,
+              text: result.text,
+              type: 'transcription.end',
+            })
+            controller.close()
+          },
+        })
+      }
+      return Object.assign(transcriptionModel, {
+        ...legacy,
         ...requestOptions,
         inputSampleRate: requestOptions.inputSampleRate ?? 16000,
-      }
+      })
     },
     dispose() {
       eventa.dispose()
@@ -250,7 +278,6 @@ export const providerAppleSpeechTranscription = defineProvider<AppleSpeechConfig
       id: 'apple-speech',
       name: 'Apple Speech',
       provider: APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID,
-      description: 'On-device Apple Speech transcription',
     }],
   },
 })

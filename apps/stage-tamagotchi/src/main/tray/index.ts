@@ -224,9 +224,9 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.open_inlay'), click: () => params.inlayWindow().then(window => toggleWindowShow(window)) },
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.open_widgets'), click: () => params.widgetsWindow.getWindow().then(window => toggleWindowShow(window)) },
       {
-        label: params.i18n.t(params.captionWindow.isVisible()
-          ? 'tamagotchi.electron.tray.menu.labels.label.close_caption'
-          : 'tamagotchi.electron.tray.menu.labels.label.open_caption'),
+        label: params.captionWindow.isVisible()
+          ? params.i18n.t('tamagotchi.electron.tray.menu.labels.label.close_caption')
+          : params.i18n.t('tamagotchi.electron.tray.menu.labels.label.open_caption'),
         click: () => {
           void params.captionWindow.toggleVisibility().then(() => rebuildContextMenu())
         },

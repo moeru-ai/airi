@@ -2,6 +2,7 @@ import type { WebSocketEventOf } from '@proj-airi/server-sdk'
 
 import type { SparkNotifyRunRequest } from './types'
 
+import { chat } from '@xsai/text-chat'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createSparkNotifyAgent } from './agent'
@@ -48,7 +49,7 @@ describe('createSparkNotifyAgent', () => {
       selectedChat: {
         providerId: 'mock-provider',
         model: 'mock-model',
-        provider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/' } }) },
+        provider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.test/' }), config: { model, baseURL: 'https://example.test/' } }) },
       },
       systemPrompt: 'You are a character.',
     })
@@ -72,7 +73,7 @@ describe('createSparkNotifyAgent', () => {
       selectedChat: {
         providerId: 'mock-provider',
         model: 'mock-model',
-        provider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/' } }) },
+        provider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.test/' }), config: { model, baseURL: 'https://example.test/' } }) },
       },
       systemPrompt: 'You are a character.',
       control: { forceTextResponse: true },
@@ -93,7 +94,7 @@ describe('createSparkNotifyAgent', () => {
       selectedChat: {
         providerId: 'mock-provider',
         model: 'mock-model',
-        provider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/' } }) },
+        provider: { generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.test/' }), config: { model, baseURL: 'https://example.test/' } }) },
       },
       systemPrompt: 'You are a character.',
       runtimePrompt: 'Runtime prompt',

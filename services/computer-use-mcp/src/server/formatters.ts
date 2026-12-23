@@ -9,7 +9,7 @@ export function describeForegroundContext(record: { appName?: string, windowTitl
 
 export function describePolicy(decision: PolicyDecision) {
   const state = decision.allowed ? 'allowed' : 'denied'
-  return `${state}, risk=${decision.riskLevel}, units=${decision.estimatedOperationUnits}${decision.requiresApproval ? ', approval required' : ''}`
+  return `${state}, risk=${decision.riskLevel}${decision.requiresApproval ? ', approval required' : ''}`
 }
 
 export function describeExecutionTarget(target: ExecutionTarget) {

@@ -21,7 +21,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.reply-card'
 
 const broken = ref(false)
 
@@ -61,8 +60,8 @@ provide(cardRepliesKey, {
       <!-- The same icon switch as on a tool call. It shows the view that it opens: the program, or the card again. -->
       <button
         type="button"
-        :aria-label="showProgram ? t(`${KEY}.card`) : t(`${KEY}.raw`)"
-        :title="showProgram ? t(`${KEY}.card`) : t(`${KEY}.raw`)"
+        :aria-label="showProgram ? t('stage.chat.reply-card.card') : t('stage.chat.reply-card.raw')"
+        :title="showProgram ? t('stage.chat.reply-card.card') : t('stage.chat.reply-card.raw')"
         :class="[
           'size-6 shrink-0 inline-flex items-center justify-center rounded-lg',
           'outline-none transition-colors duration-200',

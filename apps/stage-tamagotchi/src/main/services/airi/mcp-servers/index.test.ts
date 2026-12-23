@@ -1115,12 +1115,12 @@ describe('createMcpManager', () => {
     }, { proxy: 'active' })
     clientMocks.listTools.mockRejectedValueOnce(new Error('MCP request timed out.'))
 
-    const result = await listTools.execute({}, { messages: [], toolCallId: 'failed-discovery' })
+    const result = await listTools.execute({}, { callId: 'failed-discovery' })
 
-    expect(result).toEqual({
+    expect(result).toEqual(JSON.stringify({
       isError: true,
       content: [{ type: 'text', text: 'MCP tool discovery failed: MCP server "memory": MCP request timed out.' }],
-    })
+    }))
   })
 
   it('returns an empty catalog when no server runs', async () => {
@@ -1257,9 +1257,9 @@ describe('createMcpManager', () => {
     })
     clientMocks.listTools.mockImplementation(async params => page(Number(params?.cursor ?? 0)))
     const [list] = await createMcpTools({ listTools: manager.listTools, callTool: payload => manager.callTool(payload) }, { proxy: 'active' })
-    const result = await list.execute({ name: 'fixture::inspect' }, { messages: [], toolCallId: 'discovery' })
+    const result = await list.execute({ name: 'fixture::inspect' }, { callId: 'discovery' })
 
-    expect(result).toMatchObject([{ name: 'fixture::inspect', inputSchema: tools[1].inputSchema }])
+    expect(JSON.parse(result as string)).toMatchObject([{ name: 'fixture::inspect', inputSchema: tools[1].inputSchema }])
     expect(clientMocks.listTools.mock.calls.map(([params]) => params?.cursor)).toEqual([undefined, '1', '2'])
     expect((await manager.listTools()).map(tool => tool.toolName)).toEqual(['first', 'inspect', 'last'])
     expect(clientMocks.callTool).not.toHaveBeenCalled()
@@ -1411,26 +1411,26 @@ describe('createMcpManager', () => {
     })
     expect(clientMocks.callTool).not.toHaveBeenCalled()
     const request = actions.registerRequest({ ...attribution, text: 'Run the fixture.' }, 71)
-    const tools = await resolveLlmTools({ builtInTools: [], debugTools: [], sparkCommandTools: [], webSearchTools: [], activeTools: await createMcpTools({
+    const tools = await resolveLlmTools({ builtInTools: [], sparkCommandTools: [], webSearchTools: [], activeTools: await createMcpTools({
       listTools: manager.listTools,
-      callTool: (payload, options) => manager.callTool({ ...payload, requestId: request.id, attribution: options?.attribution }, 71, options?.abortSignal),
+      callTool: (payload, options) => manager.callTool({ ...payload, requestId: request.id, attribution: options?.attribution }, 71, options?.signal),
     }, { direct: await manager.listTools() }), attribution })
     clientMocks.callTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: 'Fixture policy rejected preparation.' }] })
-    const terminal = tools.find(tool => tool.function.name === 'terminal_exec')!
-    expect(tools.some(tool => tool.function.name === 'desktop_screenshot')).toBe(false)
-    expect(terminal.function.description).toContain('Configured Shell executable: fixture-shell.')
-    expect(terminal.function.description).toContain('The bundled MCP includes AUV desktop observation and input.')
-    expect(terminal.function.description).not.toContain('offers no desktop capture or input')
-    expect(terminal.function.description).toContain('Use confirmed facts to work toward the user’s goal.')
-    expect(terminal.function.description).toContain('choose an observation that can resolve the gap')
-    expect(terminal.function.description).toContain('Verify the requested outcome before reporting completion.')
+    const terminal = tools.find(tool => tool.name === 'terminal_exec')!
+    expect(tools.some(tool => tool.name === 'desktop_screenshot')).toBe(false)
+    expect(terminal.description).toContain('Configured Shell executable: fixture-shell.')
+    expect(terminal.description).toContain('The bundled MCP includes AUV desktop observation and input.')
+    expect(terminal.description).not.toContain('offers no desktop capture or input')
+    expect(terminal.description).toContain('Use confirmed facts to work toward the user’s goal.')
+    expect(terminal.description).toContain('choose an observation that can resolve the gap')
+    expect(terminal.description).toContain('Verify the requested outcome before reporting completion.')
     expect(descriptors.find(descriptor => descriptor.toolName === 'terminal_history')?.description).toBe('Configured Shell executable: fixture-shell.')
-    const result = await terminal.execute({ command: 'fixture', call_summary: 'Run fixture', call_icon: [] }, { messages: [], toolCallId: 'direct-call' })
-    expect(result).toMatchObject({ isError: true })
+    const result = await terminal.execute({ command: 'fixture', call_summary: 'Run fixture', call_icon: [] }, { callId: 'direct-call' })
+    expect(JSON.parse(result as string)).toMatchObject({ isError: true })
     expect(clientMocks.callTool).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'terminal_exec', arguments: { command: 'fixture' }, _meta: expect.any(Object) }), undefined, expect.any(Object))
     actions.cancelRequest(request.id, 71)
-    const cancelled = await terminal.execute({ command: 'fixture' }, { messages: [], toolCallId: 'cancelled-call' })
-    expect(cancelled).toMatchObject({ isError: true })
+    const cancelled = await terminal.execute({ command: 'fixture' }, { callId: 'cancelled-call' })
+    expect(JSON.parse(cancelled as string)).toMatchObject({ isError: true })
     expect(clientMocks.callTool).toHaveBeenCalledTimes(1)
     console.info(JSON.stringify({ boundary: 'Real Resolver and Main, controlled MCP client; policy rejection, no executor', prepareCalls: clientMocks.callTool.mock.calls.length, nativeExecutions: 0, disabledDispatches: 0 }))
   })
@@ -1508,13 +1508,13 @@ describe('createMcpManager', () => {
       callTool: payload => manager.callTool(payload),
     }, { proxy: 'active' })
 
-    const result = await callTool.execute({ name: 'terminal::stdio::write', arguments: '{}' }, { messages: [], toolCallId: 'unknown-outcome' })
+    const result = await callTool.execute({ name: 'terminal::stdio::write', arguments: '{}' }, { callId: 'unknown-outcome' })
 
-    expect(result).toEqual({
+    expect(result).toEqual(JSON.stringify({
       dispatchOutcome: 'outcome_unknown',
       isError: true,
       content: [{ type: 'text', text: 'MCP connection closed.' }],
-    })
+    }))
     expect(clientMocks.callTool).toHaveBeenCalledOnce()
     expect(effects).toBe(1)
   })
@@ -1535,13 +1535,13 @@ describe('createMcpManager', () => {
       callTool: payload => manager.callTool(payload),
     }, { proxy: 'active' })
 
-    const result = await callTool.execute({ name, arguments: '{}' }, { messages: [], toolCallId: 'failed-before-dispatch' })
+    const result = await callTool.execute({ name, arguments: '{}' }, { callId: 'failed-before-dispatch' })
 
-    expect(result).toEqual({
+    expect(result).toEqual(JSON.stringify({
       dispatchOutcome: 'failed_before_dispatch',
       isError: true,
       content: [{ type: 'text', text: error }],
-    })
+    }))
     expect(clientMocks.callTool).not.toHaveBeenCalled()
   })
 

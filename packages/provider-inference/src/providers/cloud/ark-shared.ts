@@ -1,10 +1,11 @@
-import type { ChatRequestOptions, ModelInfo } from '../../types'
+import type { ChatReasoningCapability, ChatRequestOptions, ModelInfo, ProviderDefinition } from '../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
+import { REASONING_SWITCH } from '../../reasoning'
 import { ProviderValidationCheck } from '../../types'
 import { createOpenAICompatibleValidators } from '../../validators'
+import { createOpenAICompatibleProvider } from '../../xsai'
 import { defineProvider } from '../registry'
 
 const arkProviderConfigSchema = z.object({
@@ -25,14 +26,19 @@ interface ArkProviderDefinitionOptions<TId extends string = string> {
   id: TId
   order: number
   name: string
-  nameKey: string
+  nameLocalize: ProviderDefinition['nameLocalize']
   description: string
-  descriptionKey: string
+  descriptionLocalize: ProviderDefinition['descriptionLocalize']
   modelPrefix: string
   defaultBaseUrl: string
   icon: string
   iconColor?: string
   models: ArkModelSpec[]
+}
+
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ thinking: { type: enabled ? 'enabled' : 'disabled' } }),
 }
 
 function stripModelPrefix(modelId: string, modelPrefix: string) {
@@ -46,9 +52,9 @@ export function createArkChatProviderDefinition<const TId extends string>(option
     id,
     order,
     name,
-    nameKey,
+    nameLocalize,
     description,
-    descriptionKey,
+    descriptionLocalize,
     modelPrefix,
     defaultBaseUrl,
     icon,
@@ -60,11 +66,11 @@ export function createArkChatProviderDefinition<const TId extends string>(option
     id,
     order,
     name,
-    nameLocalize: ({ t }) => t(nameKey),
+    nameLocalize,
     description,
-    descriptionLocalize: ({ t }) => t(descriptionKey),
+    descriptionLocalize,
     tasks: ['chat'],
-    capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+    capabilities: { chat: { reasoning } },
     icon,
     iconColor,
 
@@ -82,18 +88,16 @@ export function createArkChatProviderDefinition<const TId extends string>(option
       }),
     }),
     createProvider(config) {
-      const provider = createOpenAI(config.apiKey ?? '', config.baseUrl ?? defaultBaseUrl)
-      const originalChat = provider.chat.bind(provider)
+      const apiKey = config.apiKey ?? ''
+      const baseURL = config.baseUrl ?? defaultBaseUrl
+      const baseProvider = createOpenAICompatibleProvider({ apiKey, baseURL, reasoning })
+      const generation = (model: string, requestOptions?: ChatRequestOptions) =>
+        baseProvider.generation(stripModelPrefix(model, modelPrefix), requestOptions)
 
       return {
-        ...provider,
-        chat(model: string, requestOptions?: ChatRequestOptions) {
-          const request = originalChat(stripModelPrefix(model, modelPrefix))
-          if (!requestOptions?.reasoning)
-            return request
-
-          return { ...request, thinking: { type: requestOptions.reasoning } }
-        },
+        ...baseProvider,
+        chat: generation,
+        generation,
       }
     },
 

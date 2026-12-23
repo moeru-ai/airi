@@ -28,7 +28,7 @@ import type {
   VrmLoadStartTracePayload,
   VrmUpdateFrameTracePayload,
 } from '@proj-airi/stage-ui-three/trace'
-import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { ChatComposerCommand, ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { McpDispatchOutcome } from '@proj-airi/stage-ui/tools/mcp'
 import type { TraceFeedMessage } from '@proj-airi/trace-kit'
 import type { Rectangle, Size } from 'electron'
@@ -313,6 +313,8 @@ export interface ChatDraftHandover {
   replyTarget?: ChatHistoryReplyPayload
   /** Images as the composer sends them: base64 data without the data URL prefix. */
   attachments: { data: string, mimeType: string, name: string }[]
+  /** The recipe that the owner picked in the `/` menu for the code word of `text`. */
+  command?: ChatComposerCommand
 }
 
 /**
@@ -853,6 +855,12 @@ export const electronGodotStageViewStateError = defineEventa<StageViewErrorPaylo
 
 // Global shortcut ->
 
+/** The shortcut keeps this ID when its key combination changes. */
+export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
+
+/** Each chat window reports its session on its own IPC context. An empty ID withdraws a hidden panel. */
+export const electronChatSessionShown = defineEventa<string>('eventa:event:electron:chat:session-shown')
+
 /**
  * Phase of a shortcut trigger event.
  *
@@ -869,6 +877,8 @@ export type ElectronShortcutTriggerPhase = 'down' | 'up'
 export interface ElectronShortcutTriggerPayload {
   id: string
   phase: ElectronShortcutTriggerPhase
+  /** Only the voice host receives a session on Push to Talk key down. */
+  sessionId?: string
 }
 
 export const electronShortcutRegister = defineInvokeEventa<ShortcutRegistrationResult, ShortcutBinding>('eventa:invoke:electron:shortcut:register')

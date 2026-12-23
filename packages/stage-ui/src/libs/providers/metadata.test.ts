@@ -2,7 +2,7 @@ import type { ComposerTranslation } from 'vue-i18n'
 
 import type { ProviderDefinition } from './types'
 
-import { createChatProvider } from '@xsai-ext/providers/utils'
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
@@ -22,7 +22,7 @@ const definition = {
     apiKey: z.string(),
     baseUrl: z.string().optional().default('https://example.com/v1/'),
   }),
-  createProvider: config => createChatProvider({
+  createProvider: config => createOpenAICompatibleProvider({
     apiKey: config.apiKey,
     baseURL: config.baseUrl ?? 'https://example.com/v1/',
   }),

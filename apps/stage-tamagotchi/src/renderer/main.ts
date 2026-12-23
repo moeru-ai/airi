@@ -14,7 +14,12 @@ import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler, registerAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { registerFeatureFlagClientVersionProvider } from '@proj-airi/stage-ui/libs/feature-flags'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
-import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
+import {
+  captureErrorReport,
+  configureAnalyticsAdapter,
+  readCachedErrorReportingEnabled,
+  startErrorReporting,
+} from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
 import { MotionPlugin } from '@vueuse/motion'
@@ -44,6 +49,7 @@ import 'vue-sonner/style.css'
 import './styles/main.css'
 import 'uno.css'
 // Fonts
+import '@proj-airi/font-chillroundm/index.css'
 import '@proj-airi/font-cjkfonts-allseto/index.css'
 import '@proj-airi/font-xiaolai/index.css'
 import '@fontsource-variable/dm-sans/index.css'
@@ -113,16 +119,30 @@ async function bootstrap() {
     }
   })
 
+  const app = createApp(App)
+  let storageReady = false
+  startErrorReporting(
+    app,
+    () => storageReady ? useSettingsAnalytics(pinia).analyticsEnabled : readCachedErrorReportingEnabled(),
+    async (options) => {
+      const { createSentryAdapter } = await import('./modules/sentry')
+      return createSentryAdapter(options)
+    },
+  )
+
   const legacyDesktopArtistry = await getLegacyArtistryConfig().catch(() => null)
-  const { profile } = await bootstrapClientStorage({ legacyDesktopArtistry })
+  let profile: Awaited<ReturnType<typeof bootstrapClientStorage>>['profile']
+  try {
+    ({ profile } = await bootstrapClientStorage({ legacyDesktopArtistry }))
+    storageReady = true
+  }
+  catch (error) {
+    captureErrorReport(error, { phase: 'storage-bootstrap', surface: 'desktop' })
+    throw error
+  }
+
   const synced = setupSynced({ leadership: windowContext.leadership, profileId: profile.id })
   pinia.use(synced.pinia)
-
-  const app = createApp(App)
-  startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
-    const { createSentryAdapter } = await import('./modules/sentry')
-    return createSentryAdapter(options)
-  })
 
   app
     .use(synced.vue)

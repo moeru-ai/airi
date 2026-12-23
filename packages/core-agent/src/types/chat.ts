@@ -1,8 +1,100 @@
 import type { ContextUpdate, MetadataEventSource, WebSocketEventInputs } from '@proj-airi/server-shared/types'
-import type { AssistantMessage, CommonContentPart, CompletionToolCall, Message, SystemMessage, ToolMessage, UserMessage } from '@xsai/shared-chat'
 
 import type { AssistantTurn, UserTurn } from '../messages/types'
-import type { DecisionQuestion } from '../runtime/recipe'
+import type { DecisionAction, DecisionQuestion, RecipeDecision } from '../runtime/recipe'
+
+export interface TextContentPart {
+  type: 'text'
+  text: string
+}
+
+export interface ImageContentPart {
+  type: 'image_url'
+  image_url: {
+    url: string
+    detail?: 'auto' | 'low' | 'high'
+  }
+}
+
+export interface InputAudioContentPart {
+  type: 'input_audio'
+  input_audio: {
+    data: string
+    format: 'wav' | 'mp3'
+  }
+}
+
+export interface FileContentPart {
+  type: 'file'
+  file: {
+    file_data?: string
+    file_id?: string
+    filename?: string
+  }
+}
+
+export type CommonContentPart
+  = | TextContentPart
+    | ImageContentPart
+    | InputAudioContentPart
+    | FileContentPart
+
+export interface RefusalContentPart {
+  type: 'refusal'
+  refusal: string
+}
+
+export interface CompletionToolCall {
+  toolCallType: 'function'
+  toolCallId: string
+  toolName: string
+  args: string
+}
+
+export interface ChatToolCall {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+export interface SystemMessage {
+  role: 'system'
+  content: string | TextContentPart[]
+  name?: string
+}
+
+export interface DeveloperMessage {
+  role: 'developer'
+  content: string | TextContentPart[]
+  name?: string
+}
+
+export interface UserMessage {
+  role: 'user'
+  content: string | CommonContentPart[]
+  name?: string
+}
+
+export interface AssistantMessage {
+  role: 'assistant'
+  content?: string | Array<TextContentPart | RefusalContentPart> | null
+  refusal?: string | null
+  name?: string
+  tool_calls?: ChatToolCall[]
+  reasoning?: string
+  reasoning_content?: string
+}
+
+export interface ToolMessage {
+  role: 'tool'
+  tool_call_id: string
+  content: string | CommonContentPart[]
+}
+
+export type Message = SystemMessage | DeveloperMessage | UserMessage | AssistantMessage | ToolMessage
 
 export interface ChatSlicesText {
   type: 'text'
@@ -82,15 +174,25 @@ export interface ChatSlicesPart {
   /** What the producer made, as JSON. The card of the kind owns its shape. Nothing writes it after the part is stored. */
   data: unknown
   /**
-   * What the card wrote back, for example the moves of a game. `data` and `state` stay on the device, and the model never
-   * reads them, so a secret lives here and never in `text`.
+   * What the card wrote back, for example the moves of a game. The model never reads `data` and `state`, so a secret
+   * from the model lives here and never in `text`.
    */
   state?: unknown
   /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
   text: string
   /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
   ended?: true
-  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  /**
+   * The ledger of the cards that runs the part: one profile on one device. Sync can bring the part to another device,
+   * which shows it and runs nothing, because its timers and its work stay in the ledger that runs it.
+   */
+  runner?: string
+  /**
+   * The version of `state` and `text`: the id of the write that the card runtime stored last. A write names the version
+   * that its event read, and the chat takes it only on that version, so an older write never lands after a newer one.
+   */
+  rev?: string
+  /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
 }
 
@@ -143,6 +245,11 @@ export interface ChatAssistantMessage extends AssistantMessage {
     id: string
     isError?: boolean
     result?: string | CommonContentPart[]
+    /**
+     * The decisions of recipes whose questions this result shows, by recipe, with the actions of their answers. Only the
+     * host reads them, to know which version of a question the model saw in a later request. No request carries them.
+     */
+    decisions?: Record<string, RecipeDecision>
   }[]
   /**
    * Exact provider messages that xsAI added for this assistant turn.
@@ -219,8 +326,19 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
   replyToMessageId?: string
   /** Tools selected for this message. The runtime rebuilds executors from these names. */
   tools?: ChatToolReference[]
-  /** Skills that the owner invoked with this message. Their steps stay with it, so later requests keep following them. */
-  skills?: ChatInvokedSkill[]
+  /** The recipes that the owner invoked with this message. They stay with it, so later requests keep following them. */
+  invoked?: ChatInvokedRecipe[]
+  /**
+   * The id of the recipe that the code word of this message named: a pick of the owner, or the recipe that the text
+   * named. It stays when the recipe did not start, for example because the owner turned it off. A retry names this
+   * recipe again, so another recipe with the code word never takes its place. `invoked` holds only what started.
+   */
+  commandRecipeId?: string
+  /**
+   * The recipes that the owner invoked with this message, in the field that messages stored before `invoked` keep.
+   * `invocationsOf` reads both. New messages store `invoked`.
+   */
+  skills?: ChatInvokedRecipe[]
   /**
    * Set on a stored notice: text for the conversation that the owner did not write, for example a finished background task.
    * Requests mark it as a notice, so the model never reads it as owner speech.
@@ -240,14 +358,17 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
 }
 
 /**
- * One skill that the owner invoked with a message. The model reads `instructions`. The chat shows the skill on the message.
- * - `steps`: the skill gave its steps to the conversation.
- * - `background`: the skill runs the message as a task in its own session.
- * - `decision`: the skill asks the model a question, and the answer picks what follows.
+ * One recipe that the owner invoked with a message, with one of its code words. The model reads `instructions`, and the
+ * chat shows the recipe on the message. `recipeId` names the recipe, so a retry of the message starts the same one.
+ * - `steps`: the recipe gave its manual to the conversation. `reference` is what the host read from the code of its cards.
+ * - `background`: the recipe runs the message as a task in its own session.
+ * - `decision`: the recipe asks the model a question, and the answer picks what follows. `actions` are the actions of
+ *   its answers when the message invoked it, so the host takes a later answer only while the recipe keeps both.
  */
-export type ChatInvokedSkill
-  = | { kind: 'steps' | 'background', name: string, instructions: string }
-    | { kind: 'decision', name: string, instructions: string, question: DecisionQuestion }
+export type ChatInvokedRecipe
+  = | { kind: 'steps', recipeId?: string, name: string, instructions: string, reference?: string }
+    | { kind: 'background', recipeId?: string, name: string, instructions: string }
+    | { kind: 'decision', recipeId?: string, name: string, instructions: string, question: DecisionQuestion, actions?: Record<string, DecisionAction> }
 
 export interface ChatStreamEventContext {
   /** Session ownership travels with the event across concurrent turns and renderer transports. */

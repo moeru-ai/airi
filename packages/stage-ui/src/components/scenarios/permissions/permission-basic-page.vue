@@ -7,6 +7,7 @@ import PermissionPageLayout from './permission-page-layout.vue'
 import PermissionStatusLine from './permission-status-line.vue'
 
 import { permissionIcons } from './permission-icons'
+import { usePermissionLabels } from './use-permission-labels'
 
 defineProps<{
   permission: DevicePermission
@@ -14,15 +15,33 @@ defineProps<{
 }>()
 
 const { t } = useI18n()
+
+const { permissionOn } = usePermissionLabels()
+
+const permissionBody = {
+  'microphone': () => t('settings.dialogs.onboarding.permissions.flow.microphone.body'),
+  'accessibility': () => t('settings.dialogs.onboarding.permissions.flow.accessibility.body'),
+  'push-to-talk': () => t('settings.dialogs.onboarding.permissions.flow.push-to-talk.body'),
+  'screen-recording': () => t('settings.dialogs.onboarding.permissions.flow.screen-recording.body'),
+  'notifications': () => t('settings.dialogs.onboarding.permissions.flow.notifications.body'),
+}
+
+const permissionTitle = {
+  'microphone': () => t('settings.dialogs.onboarding.permissions.flow.microphone.title'),
+  'accessibility': () => t('settings.dialogs.onboarding.permissions.flow.accessibility.title'),
+  'push-to-talk': () => t('settings.dialogs.onboarding.permissions.flow.push-to-talk.title'),
+  'screen-recording': () => t('settings.dialogs.onboarding.permissions.flow.screen-recording.title'),
+  'notifications': () => t('settings.dialogs.onboarding.permissions.flow.notifications.title'),
+}
 </script>
 
 <template>
   <PermissionPageLayout
-    :title="t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.title`)"
-    :description="t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.body`)"
+    :title="permissionTitle[permission.kind]()"
+    :description="permissionBody[permission.kind]()"
   >
     <PermissionStatusLine v-if="granted" tone="ok">
-      {{ t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.on`) }}
+      {{ permissionOn[permission.kind]() }}
     </PermissionStatusLine>
 
     <template #stage>

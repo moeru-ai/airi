@@ -1,4 +1,4 @@
-import type { SystemMessage } from '@xsai/shared-chat'
+import type { SystemMessage } from '@proj-airi/core-agent'
 
 import type { ChatHistoryItem } from '../../types/chat'
 

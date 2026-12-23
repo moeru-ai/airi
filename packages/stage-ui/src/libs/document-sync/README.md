@@ -26,13 +26,14 @@ Synchronizes small documents of one user between devices. It resolves conflicts 
 
 ## How to add a feature
 
-Each feature owns its tables and its routes. The server and the client share only the algorithm.
+Each feature owns its tables and its rules. The server and the client share the algorithm, the routes, and the change feed.
 
 Server, in `server/apps/api`:
 
-1. Declare two tables in the schema file of the feature, and generate the migration. Copy `server/apps/api/src/schemas/character-cards.ts` as the template. The tables need the columns of `FieldSyncTables` in `services/domain/field-sync/tables.ts`. The compiler rejects a table that misses one. The field table only appends rows, and its primary key includes `revision`. Its `value` column accepts `null`, which means that the revision removed the field.
-2. Create the service with `createFieldSyncStore(db, { documents, fields }, { validate, limits, history })`. Put every rule about the content in `validate`. Pass `history` to keep past revisions. Without it, the store keeps only the current value of each field.
-3. Write the routes of the feature. Call `list`, `push`, and `remove`, and parse the requests with `parseDocumentId`, `parsePushRequest`, and `parseDeleteRevision`. Call `history` and `snapshot` for routes that read past revisions, and parse their requests with `parseHistoryQuery` and `parseRevisionParam`.
+1. Add the category and its change set key to `documentChangeSetKeys` in `server/packages/server-sdk-shared/src/sync.ts`.
+2. Declare the tables with `defineFieldSyncTables('<name>')` in a schema file, and generate the migration. `schemas/account-documents.ts` is the example.
+3. Create the store with `createFieldSyncStore(db, { documents, fields }, { validate, limits, history, sync: { category } })`. Put every rule about the content in `validate`. Pass `history` to keep past revisions.
+4. Add the store to `createDocumentStores`, and its path to `documentRoutes`, in `services/domain/document-stores.ts`. The routes, the feed, the pushes, and the account deletion follow from there.
 
 Client, in `packages/stage-ui`:
 
@@ -72,5 +73,15 @@ For a required value, store it in a field, or in another table that has the key 
 - A reset of the device data must remove the deletion records too. The reset keeps the copies in the account.
 - Do not create a document with the same id on every device. Two devices then send different content for one document, and the second device gets a conflict copy. Create the document on one device, or give each copy its own id.
 - The legacy built-in character card `default` is the one exception. Clients from before the starter template create it on every device and send only its edits. `readLocal` leaves out the parts that equal the built-in content, and `applyLocal` adds them back. See `docs/ai/adr/2026-11-24-starter-character-template.md`.
+
+## Fields that reference device-local resources
+
+A document field can reference a resource that stays on one device, for example an Avatar Model or a local voice pack.
+
+- The reference synchronizes like other fields.
+- Each device checks when it reads the reference whether it can load the resource. If it cannot, it shows a fallback and does not change the document.
+- Only an explicit user action changes such a reference, for example a deletion or a document edit.
+- Startup initialization must not backfill references that another device removed.
+- A remote edit to the active document keeps the runtime selection of this device if the updated document still lists it.
 
 The design record is `server/docs/ai/adr/2026-10-06-document-sync.md`.

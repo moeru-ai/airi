@@ -1,6 +1,9 @@
+import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
+
+import { reasoningLevelsSchema } from '../stores/modules/consciousness-settings'
 
 const memoryEntrySchema = v.strictObject({
   id: v.pipe(v.string(), v.minLength(1)),
@@ -59,7 +62,7 @@ export const recipeCardsSchema = v.pipe(
 
 /** A capability that the code of a recipe uses. `allowed` stays on this device and never goes into a file. */
 export const recipePermissionSchema = v.strictObject({
-  kind: v.picklist(['network', 'files', 'model']),
+  kind: v.picklist(RECIPE_PERMISSION_KINDS),
   purpose: v.string(),
   allowed: v.optional(v.boolean()),
 })
@@ -77,7 +80,7 @@ const recipeContentEntries = {
   background: v.optional(v.boolean()),
   module: v.optional(v.string()),
   cards: v.optional(recipeCardsSchema),
-  permissions: v.optional(v.array(recipePermissionSchema)),
+  permissions: v.optional(v.pipe(v.array(recipePermissionSchema), v.check(list => repeatedPermissionKinds(list).length === 0, 'A recipe declares a capability twice. Each capability has one purpose.'))),
 }
 
 const recipeSchema = v.strictObject({
@@ -86,6 +89,7 @@ const recipeSchema = v.strictObject({
   id: v.string(),
   source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
+  enabledId: v.optional(v.string()),
   approved: v.boolean(),
   replaces: v.optional(v.string()),
   base: v.optional(v.strictObject(recipeContentEntries)),
@@ -156,7 +160,13 @@ export const moduleSettingsSchemas = {
     temperature: finiteNumber,
     topP: finiteNumber,
   }),
-  consciousnessSettings: v.strictObject({ reasoning: v.boolean(), temperatureEnabled: v.boolean(), topPEnabled: v.boolean() }),
+  consciousnessSettings: v.strictObject({
+    reasoning: v.boolean(),
+    // A file from before the levels has none, and every model then follows `reasoning`.
+    reasoningLevels: v.optional(reasoningLevelsSchema, () => ({})),
+    temperatureEnabled: v.boolean(),
+    topPEnabled: v.boolean(),
+  }),
   webSearch: v.strictObject({ enabled: v.boolean(), apiKey: v.string() }),
   discord: v.strictObject({ enabled: v.boolean(), token: v.string() }),
   factorio: v.strictObject({ enabled: v.boolean(), serverAddress: v.string(), serverPort: v.nullable(finiteNumber), username: v.string() }),

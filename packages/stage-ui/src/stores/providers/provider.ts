@@ -5,10 +5,12 @@ import type { ProviderMetadata, ProviderValidationPlan } from '../../libs/provid
 import type { ChatRequestOptions, ModelInfo, ProviderDefinition, ProviderInstance, ProviderValidationResult, VoiceInfo } from '../../libs/providers/types'
 
 import { errorMessageFrom } from '@moeru/std'
-import { getGenerationProvider, withReasoning } from '@proj-airi/provider-inference'
+import { translateMetadata } from '@proj-airi/i18n'
+import { getGenerationProvider, listDiscoveredModels, withReasoning } from '@proj-airi/provider-inference'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
-import { listModels } from '@xsai/model'
+import { models } from '@xsai/model'
+import { HttpError } from '@xsai/shared'
 import { uniqBy } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
@@ -69,6 +71,8 @@ export interface ProviderRuntimeState {
   /** When the recent checks finished, oldest first. The developer tools read it to measure how often checks run. */
   validationTimes?: number[]
   models: ModelInfo[]
+  /** The base URL that the last finished load of `models` asked. The provider can use another one since. */
+  modelsBaseUrl?: unknown
   defaultModel: string | null
   modelStatus: 'idle' | 'loading' | 'ready' | 'error'
   modelError: string | null
@@ -333,6 +337,22 @@ export const useProviderStore = defineStore('provider', () => {
 
   function supportsModelListing(providerId: string) {
     return findProviderDefinition(providerId) !== undefined
+  }
+
+  /** The status of the model list at the address that the provider uses now. A list from another address counts as idle. */
+  function modelListStatus(providerId: string) {
+    const state = providerRuntimeState.value[providerId]
+    return state && state.modelsBaseUrl === providerCredentials.value[providerId]?.baseUrl ? state.modelStatus : 'idle'
+  }
+
+  /**
+   * Whether a settings page offers the models of the provider as a list. An endpoint whose list is optional can answer
+   * without one. Then the user types the model name.
+   */
+  function offersModelList(providerId: string) {
+    const listsNone = modelListStatus(providerId) === 'ready' && getModelsForProvider(providerId).length === 0
+      && findProviderDefinition(providerId)?.modelListOptional
+    return !listsNone && supportsModelListing(providerId)
   }
 
   /**
@@ -719,7 +739,7 @@ export const useProviderStore = defineStore('provider', () => {
       }
 
       if (isModelProvider(provider))
-        return { models: normalizeProviderModels(providerId, await listModels(provider.model())) }
+        return { models: normalizeProviderModels(providerId, await listDiscoveredModels(provider.model())) }
 
       const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : ''
       const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : ''
@@ -727,11 +747,16 @@ export const useProviderStore = defineStore('provider', () => {
         return { models: [] }
 
       return {
-        models: normalizeProviderModels(providerId, await listModels({
+        models: normalizeProviderModels(providerId, await listDiscoveredModels(models({
           baseURL: baseUrl,
           ...(apiKey ? { apiKey } : {}),
-        })),
+        }))),
       }
+    }
+    catch (error) {
+      if (definition.modelListOptional && HttpError.isInstance(error) && error.status === 404)
+        return { models: [] }
+      throw error
     }
     finally {
       await disposeTemporaryProvider(provider)
@@ -840,8 +865,20 @@ export const useProviderStore = defineStore('provider', () => {
     }
   }
 
-  // Function to fetch models for a specific provider
-  async function fetchModelsForProvider(providerId: string) {
+  /** The model lists that load now, by provider and config. Every caller of the same list waits for one request. */
+  const modelListsInFlight = new Map<string, ReturnType<typeof loadModelList>>()
+
+  function fetchModelsForProvider(providerId: string) {
+    const key = JSON.stringify([providerId, providerCredentials.value[providerId] ?? null])
+    const pending = modelListsInFlight.get(key)
+    if (pending)
+      return pending
+    const load = loadModelList(providerId).finally(() => modelListsInFlight.delete(key))
+    modelListsInFlight.set(key, load)
+    return load
+  }
+
+  async function loadModelList(providerId: string) {
     const definition = findProviderDefinition(providerId)
     if (!definition)
       return { models: [] }
@@ -887,6 +924,7 @@ export const useProviderStore = defineStore('provider', () => {
           [providerId]: {
             ...currentRuntimeState,
             models: normalizedModels,
+            modelsBaseUrl: config?.baseUrl,
             defaultModel: catalog.defaultModel ?? null,
             modelStatus: 'ready',
             modelError: null,
@@ -910,6 +948,7 @@ export const useProviderStore = defineStore('provider', () => {
           ...providerRuntimeState.value,
           [providerId]: {
             ...currentRuntimeState,
+            modelsBaseUrl: config?.baseUrl,
             modelStatus: 'error',
             modelError: errorMessageFrom(error) ?? 'Unknown error',
           },
@@ -974,12 +1013,8 @@ export const useProviderStore = defineStore('provider', () => {
     return {
       ...metadata,
       id: providerId,
-      localizedName: metadata.nameKey === metadata.name
-        ? metadata.name
-        : t(metadata.nameKey, metadata.name),
-      localizedDescription: metadata.descriptionKey === metadata.description
-        ? metadata.description
-        : t(metadata.descriptionKey, metadata.description),
+      localizedName: translateMetadata(t, metadata.nameKey, metadata.name),
+      localizedDescription: translateMetadata(t, metadata.descriptionKey, metadata.description),
       configured: configuredProvider?.status === 'configured',
     }
   }
@@ -1073,9 +1108,8 @@ export const useProviderStore = defineStore('provider', () => {
     const provider = getGenerationProvider(await getProviderInstance(providerId))
     if (!provider)
       throw new Error(`Provider ${providerId} does not support generation`)
-    const reasoning = findProviderDefinition(providerId)?.capabilities?.chat?.reasoning
-    const requestOptions = options && reasoning?.modes.includes(options.reasoning) ? options : undefined
-    return withReasoning(provider, requestOptions)
+    const hasControls = findProviderDefinition(providerId)?.capabilities?.chat?.reasoning !== undefined
+    return withReasoning(provider, hasControls ? options : undefined)
   }
 
   /** Releases this renderer's transport; each window owns its own instance cache. */
@@ -1247,6 +1281,8 @@ export const useProviderStore = defineStore('provider', () => {
     recordUnfinishedConfig,
     hasManualProviderValidators,
     supportsModelListing,
+    modelListStatus,
+    offersModelList,
     getTranscriptionFeatures,
     initializeProvider,
     validateProvider,

@@ -1,5 +1,9 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
+import type { Fetch } from '@xsai/shared'
 
+import { tool } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { describe, expect, it } from 'vitest'
 
 import { streamFrom } from './llm-service'
@@ -8,16 +12,17 @@ describe.each(['chat-completions', 'responses'] as const)('%s output token limit
   const tokenField = protocol === 'responses' ? 'max_output_tokens' : 'max_tokens'
 
   function createProvider(requests: Record<string, unknown>[], toolRounds = 0): GenerationProvider {
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch: Fetch = async (request) => {
+      requests.push(JSON.parse(await request.text()))
       const callsTool = requests.length <= toolRounds
       const output = callsTool
-        ? [{ type: 'function_call', call_id: `call-${requests.length}`, name: 'update_limit', arguments: '{}' }]
+        ? [{ type: 'function_call', id: `fc-${requests.length}`, call_id: `call-${requests.length}`, name: 'update_limit', arguments: '{}' }]
         : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), {
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), {
             type: 'response.completed',
             response: {
+              status: 'completed',
               output,
             },
           }]
@@ -34,8 +39,8 @@ describe.each(['chat-completions', 'responses'] as const)('%s output token limit
     }
     return {
       generation: model => protocol === 'responses'
-        ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.test/v1/', fetch } }
-        : { protocol, config: { model, baseURL: 'https://example.test/v1/', fetch } },
+        ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } }
+        : { protocol, model: chat({ model, baseURL: 'https://example.test/v1/', fetch }), config: { model, baseURL: 'https://example.test/v1/' } },
     }
   }
 
@@ -80,14 +85,14 @@ describe.each(['chat-completions', 'responses'] as const)('%s output token limit
           providerId: 'test',
           systemPrompt: '',
           maxTokens: currentCap,
-          tools: [{
-            type: 'function',
-            function: { name: 'update_limit', parameters: { type: 'object', properties: {} } },
+          tools: [tool({
+            name: 'update_limit',
+            inputSchema: { type: 'object', properties: {} },
             execute: () => {
               currentCap = requests.length === 1 ? 64 : undefined
               return 'Updated.'
             },
-          }],
+          })],
         }),
       },
     })

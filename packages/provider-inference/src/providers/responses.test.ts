@@ -63,7 +63,7 @@ describe('generation selection', () => {
     const provider = await providerOpenAI.createProvider({ apiKey: 'test' })
     if (!isGenerationProvider(provider))
       throw new Error('Expected generation')
-    expect(provider.generation('gpt-5', { reasoning: 'enabled' })).toMatchObject({ config: { reasoning: { effort: 'medium', summary: 'auto' } } })
+    expect(provider.generation('gpt-5.1', { reasoning: 'enabled' })).toMatchObject({ config: { reasoningEffort: 'medium' } })
   })
 })
 
@@ -82,8 +82,8 @@ it('applies one reasoning choice to every request', async () => {
   if (!inference)
     throw new Error('Expected a chat inference provider')
 
-  expect(withReasoning(inference, { reasoning: 'disabled' }).generation('model').config).toMatchObject({ reasoning: { effort: 'none' } })
-  expect(withReasoning(inference, undefined).generation('model').config).not.toHaveProperty('reasoning')
+  expect(withReasoning(inference, { reasoning: 'disabled' }).generation('model').config).toMatchObject({ reasoningEffort: 'none' })
+  expect(withReasoning(inference, undefined).generation('model').config).not.toHaveProperty('reasoningEffort')
 })
 
 it('declares protocol and search settings without rendering a settings page', async () => {
@@ -111,7 +111,7 @@ it('omits unsupported reasoning controls for OpenAI models (PR #2477)', async ()
       expect(config).not.toHaveProperty('reasoning')
       expect(config).not.toHaveProperty('reasoningEffort')
     }
-    expect(provider.generation('gpt-5', { reasoning: 'disabled' }).config).not.toHaveProperty(api === 'responses' ? 'reasoning' : 'reasoningEffort')
-    expect(provider.generation('gpt-5.1', { reasoning: 'disabled' }).config).toHaveProperty(api === 'responses' ? 'reasoning.effort' : 'reasoningEffort', 'none')
+    expect(provider.generation('gpt-5', { reasoning: 'disabled' }).config).not.toHaveProperty('reasoningEffort')
+    expect(provider.generation('gpt-5.1', { reasoning: 'disabled' }).config).toHaveProperty('reasoningEffort', 'none')
   }
 })

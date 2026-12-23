@@ -18,23 +18,23 @@ const {
   speakingProfileId,
 } = storeToRefs(useLive2DMotionMagicSettings())
 
-const profileCopyKeys = {
+const profileCopy = computed(() => ({
   'idle-calm': {
-    title: 'settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.title',
-    description: 'settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.description',
+    title: t('settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.title'),
+    description: t('settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.description'),
   },
   'speaking-excited': {
-    title: 'settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.title',
-    description: 'settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.description',
+    title: t('settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.title'),
+    description: t('settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.description'),
   },
-} as const satisfies Record<Live2DMotionMagicProfileId, { title: string, description: string }>
+} as const satisfies Record<Live2DMotionMagicProfileId, { title: string, description: string }>))
 
 const profileOptions = computed(() => Object.values(live2dMotionMagicProfiles).map((profile) => {
-  const copy = profileCopyKeys[profile.id]
+  const copy = profileCopy.value[profile.id]
   return {
     value: profile.id,
-    label: t(copy.title),
-    description: t(copy.description),
+    label: copy.title,
+    description: copy.description,
   }
 }))
 </script>

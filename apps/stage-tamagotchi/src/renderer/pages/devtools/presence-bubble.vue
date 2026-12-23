@@ -11,4 +11,6 @@ import PresenceBubbleControls from '../../components/devtools/presence-bubble/co
 <route lang="yaml">
 meta:
   layout: settings
+  titleKey: tamagotchi.settings.devtools.pages.presence-bubble.title
+  subtitleKey: tamagotchi.settings.devtools.title
 </route>

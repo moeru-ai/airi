@@ -64,7 +64,7 @@ jobs:
       # The Linux desktop build needs more space than the default hosted runner provides.
       - name: Free Linux disk space
         if: matrix.depot == 'linux'
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
 
       - uses: actions/checkout@v6
 
@@ -266,7 +266,7 @@ jobs:
           tar -xf steam-artifacts/steam-content-linux.tar -C steam-build
 
       - name: Deploy desktop builds to Steam
-        uses: game-ci/steam-deploy@v3.2.0
+        uses: game-ci/steam-deploy@v3.3.2
         with:
           username: ${{ secrets.STEAM_USERNAME }}
           configVdf: ${{ secrets.STEAM_CONFIG_VDF }}

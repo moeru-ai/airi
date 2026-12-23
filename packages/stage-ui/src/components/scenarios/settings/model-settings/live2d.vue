@@ -4,7 +4,7 @@ import type { SelectTabOption } from '@proj-airi/ui'
 
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
-import { useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
+import { defaultModelParameters, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { Button, Checkbox, FieldCheckbox, FieldCombobox, FieldRange, SelectTab } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -57,6 +57,76 @@ const motionDriverOptions = computed<SelectTabOption<Live2DMotionDriver>[]>(() =
     description: t('settings.live2d.animation.motion-driver.options.magic.description'),
   },
 ])
+
+interface ModelParameter {
+  id: keyof typeof defaultModelParameters
+  label: () => string
+  min: number
+  max: number
+  step: number
+}
+
+/** The parameters that the owner can set by hand, by the part of the character that they move. */
+const parameterGroups: { id: string, title: () => string, parameters: ModelParameter[] }[] = [
+  {
+    id: 'head',
+    title: () => t('settings.live2d.parameters.groups.head'),
+    parameters: [
+      { id: 'angleX', label: () => t('settings.live2d.parameters.values.angle-x'), min: -30, max: 30, step: 0.1 },
+      { id: 'angleY', label: () => t('settings.live2d.parameters.values.angle-y'), min: -30, max: 30, step: 0.1 },
+      { id: 'angleZ', label: () => t('settings.live2d.parameters.values.angle-z'), min: -30, max: 30, step: 0.1 },
+    ],
+  },
+  {
+    id: 'eyes',
+    title: () => t('settings.live2d.parameters.groups.eyes'),
+    parameters: [
+      { id: 'leftEyeOpen', label: () => t('settings.live2d.parameters.values.left-eye-open'), min: 0, max: 1, step: 0.01 },
+      { id: 'rightEyeOpen', label: () => t('settings.live2d.parameters.values.right-eye-open'), min: 0, max: 1, step: 0.01 },
+      { id: 'leftEyeSmile', label: () => t('settings.live2d.parameters.values.left-eye-smile'), min: 0, max: 1, step: 0.01 },
+      { id: 'rightEyeSmile', label: () => t('settings.live2d.parameters.values.right-eye-smile'), min: 0, max: 1, step: 0.01 },
+    ],
+  },
+  {
+    id: 'eyebrows',
+    title: () => t('settings.live2d.parameters.groups.eyebrows'),
+    parameters: [
+      { id: 'leftEyebrowLR', label: () => t('settings.live2d.parameters.values.left-eyebrow-lr'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowLR', label: () => t('settings.live2d.parameters.values.right-eyebrow-lr'), min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowY', label: () => t('settings.live2d.parameters.values.left-eyebrow-y'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowY', label: () => t('settings.live2d.parameters.values.right-eyebrow-y'), min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowAngle', label: () => t('settings.live2d.parameters.values.left-eyebrow-angle'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowAngle', label: () => t('settings.live2d.parameters.values.right-eyebrow-angle'), min: -1, max: 1, step: 0.01 },
+      { id: 'leftEyebrowForm', label: () => t('settings.live2d.parameters.values.left-eyebrow-form'), min: -1, max: 1, step: 0.01 },
+      { id: 'rightEyebrowForm', label: () => t('settings.live2d.parameters.values.right-eyebrow-form'), min: -1, max: 1, step: 0.01 },
+    ],
+  },
+  {
+    id: 'mouth',
+    title: () => t('settings.live2d.parameters.groups.mouth'),
+    parameters: [
+      { id: 'mouthOpen', label: () => t('settings.live2d.parameters.values.mouth-open'), min: 0, max: 1, step: 0.01 },
+      { id: 'mouthForm', label: () => t('settings.live2d.parameters.values.mouth-form'), min: -1, max: 1, step: 0.01 },
+    ],
+  },
+  {
+    id: 'face',
+    title: () => t('settings.live2d.parameters.groups.face'),
+    parameters: [
+      { id: 'cheek', label: () => t('settings.live2d.parameters.values.cheek'), min: 0, max: 1, step: 0.01 },
+    ],
+  },
+  {
+    id: 'body',
+    title: () => t('settings.live2d.parameters.groups.body'),
+    parameters: [
+      { id: 'bodyAngleX', label: () => t('settings.live2d.parameters.values.body-angle-x'), min: -10, max: 10, step: 0.1 },
+      { id: 'bodyAngleY', label: () => t('settings.live2d.parameters.values.body-angle-y'), min: -10, max: 10, step: 0.1 },
+      { id: 'bodyAngleZ', label: () => t('settings.live2d.parameters.values.body-angle-z'), min: -10, max: 10, step: 0.1 },
+      { id: 'breath', label: () => t('settings.live2d.parameters.values.breath'), min: 0, max: 1, step: 0.01 },
+    ],
+  },
+]
 
 const live2d = useLive2dParams()
 const {
@@ -160,36 +230,9 @@ const blinkModeOptions = computed(() => [
     size="sm"
     :expand="true"
   >
-    <FieldRange v-model="scale" as="div" :min="0.1" :max="3" :step="0.01" :label="t('settings.live2d.scale-and-position.scale')">
-      <template #label>
-        <div flex items-center>
-          <div>{{ t('settings.live2d.scale-and-position.scale') }}</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => scale = 1">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="position.x" as="div" :min="-3000" :max="3000" :step="1" :label="t('settings.live2d.scale-and-position.x')">
-      <template #label>
-        <div flex items-center>
-          <div>{{ t('settings.live2d.scale-and-position.x') }}</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => position.x = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="position.y" as="div" :min="-3000" :max="3000" :step="1" :label="t('settings.live2d.scale-and-position.y')">
-      <template #label>
-        <div flex items-center>
-          <div>{{ t('settings.live2d.scale-and-position.y') }}</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => position.y = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
+    <FieldRange v-model="scale" as="div" :min="0.1" :max="3" :step="0.01" :label="t('settings.live2d.scale-and-position.scale')" :default-value="1" />
+    <FieldRange v-model="position.x" as="div" :min="-3000" :max="3000" :step="1" :label="t('settings.live2d.scale-and-position.x')" :default-value="0" />
+    <FieldRange v-model="position.y" as="div" :min="-3000" :max="3000" :step="1" :label="t('settings.live2d.scale-and-position.y')" :default-value="0" />
   </Section>
   <Section
     v-if="allowExtractColors"
@@ -399,255 +442,22 @@ const blinkModeOptions = computed(() => [
       {{ t('settings.live2d.clear-model-cache') }}
     </Button>
 
-    <!-- Head Rotation -->
-    <div mb-2 mt-4 text-xs text-neutral-500 font-semibold dark:text-neutral-400>
-      Head Rotation
-    </div>
-    <FieldRange v-model="modelParameters.angleX" as="div" :min="-30" :max="30" :step="0.1" label="Angle X">
-      <template #label>
-        <div flex items-center>
-          <div>Angle X</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.angleX = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.angleY" as="div" :min="-30" :max="30" :step="0.1" label="Angle Y">
-      <template #label>
-        <div flex items-center>
-          <div>Angle Y</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.angleY = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.angleZ" as="div" :min="-30" :max="30" :step="0.1" label="Angle Z">
-      <template #label>
-        <div flex items-center>
-          <div>Angle Z</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.angleZ = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-
-    <!-- Eyes -->
-    <div mb-2 mt-4 text-xs text-neutral-500 font-semibold dark:text-neutral-400>
-      Eyes
-    </div>
-    <FieldRange v-model="modelParameters.leftEyeOpen" as="div" :min="0" :max="1" :step="0.01" label="Left Eye Open/Close">
-      <template #label>
-        <div flex items-center>
-          <div>Left Eye Open/Close</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.leftEyeOpen = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.rightEyeOpen" as="div" :min="0" :max="1" :step="0.01" label="Right Eye Open/Close">
-      <template #label>
-        <div flex items-center>
-          <div>Right Eye Open/Close</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.rightEyeOpen = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.leftEyeSmile" as="div" :min="0" :max="1" :step="0.01" label="Left Eye Smiling">
-      <template #label>
-        <div flex items-center>
-          <div>Left Eye Smiling</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.leftEyeSmile = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.rightEyeSmile" as="div" :min="0" :max="1" :step="0.01" label="Right Eye Smiling">
-      <template #label>
-        <div flex items-center>
-          <div>Right Eye Smiling</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.rightEyeSmile = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-
-    <!-- Eyebrows -->
-    <div mb-2 mt-4 text-xs text-neutral-500 font-semibold dark:text-neutral-400>
-      Eyebrows
-    </div>
-    <FieldRange v-model="modelParameters.leftEyebrowLR" as="div" :min="-1" :max="1" :step="0.01" label="Left eyebrow Left/Right">
-      <template #label>
-        <div flex items-center>
-          <div>Left eyebrow Left/Right</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.leftEyebrowLR = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.rightEyebrowLR" as="div" :min="-1" :max="1" :step="0.01" label="Right eyebrow Left/Right">
-      <template #label>
-        <div flex items-center>
-          <div>Right eyebrow Left/Right</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.rightEyebrowLR = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.leftEyebrowY" as="div" :min="-1" :max="1" :step="0.01" label="Left Eyebrow Y (Up/Down)">
-      <template #label>
-        <div flex items-center>
-          <div>Left Eyebrow Y</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.leftEyebrowY = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.rightEyebrowY" as="div" :min="-1" :max="1" :step="0.01" label="Right Eyebrow Y (Up/Down)">
-      <template #label>
-        <div flex items-center>
-          <div>Right Eyebrow Y</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.rightEyebrowY = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.leftEyebrowAngle" as="div" :min="-1" :max="1" :step="0.01" label="Left Eyebrow Angle">
-      <template #label>
-        <div flex items-center>
-          <div>Left Eyebrow Angle</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.leftEyebrowAngle = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.rightEyebrowAngle" as="div" :min="-1" :max="1" :step="0.01" label="Right Eyebrow Angle">
-      <template #label>
-        <div flex items-center>
-          <div>Right Eyebrow Angle</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.rightEyebrowAngle = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.leftEyebrowForm" as="div" :min="-1" :max="1" :step="0.01" label="Left Eyebrow Form (Deformation)">
-      <template #label>
-        <div flex items-center>
-          <div>Left Eyebrow Form</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.leftEyebrowForm = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.rightEyebrowForm" as="div" :min="-1" :max="1" :step="0.01" label="Right Eyebrow Form (Deformation)">
-      <template #label>
-        <div flex items-center>
-          <div>Right Eyebrow Form</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.rightEyebrowForm = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-
-    <!-- Mouth -->
-    <div mb-2 mt-4 text-xs text-neutral-500 font-semibold dark:text-neutral-400>
-      Mouth
-    </div>
-    <FieldRange v-model="modelParameters.mouthOpen" as="div" :min="0" :max="1" :step="0.01" label="Mouth Open/Close">
-      <template #label>
-        <div flex items-center>
-          <div>Mouth Open/Close</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.mouthOpen = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.mouthForm" as="div" :min="-1" :max="1" :step="0.01" label="Mouth Form (Deformation)">
-      <template #label>
-        <div flex items-center>
-          <div>Mouth Form</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.mouthForm = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-
-    <!-- Face -->
-    <div mb-2 mt-4 text-xs text-neutral-500 font-semibold dark:text-neutral-400>
-      Face
-    </div>
-    <FieldRange v-model="modelParameters.cheek" as="div" :min="0" :max="1" :step="0.01" label="Cheek">
-      <template #label>
-        <div flex items-center>
-          <div>Cheek</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.cheek = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-
-    <!-- Body -->
-    <div mb-2 mt-4 text-xs text-neutral-500 font-semibold dark:text-neutral-400>
-      Body
-    </div>
-    <FieldRange v-model="modelParameters.bodyAngleX" as="div" :min="-10" :max="10" :step="0.1" label="Body rotation X">
-      <template #label>
-        <div flex items-center>
-          <div>Body rotation X</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.bodyAngleX = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.bodyAngleY" as="div" :min="-10" :max="10" :step="0.1" label="Body rotation Y">
-      <template #label>
-        <div flex items-center>
-          <div>Body rotation Y</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.bodyAngleY = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.bodyAngleZ" as="div" :min="-10" :max="10" :step="0.1" label="Body rotation Z">
-      <template #label>
-        <div flex items-center>
-          <div>Body rotation Z</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.bodyAngleZ = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
-    <FieldRange v-model="modelParameters.breath" as="div" :min="0" :max="1" :step="0.01" label="Breath">
-      <template #label>
-        <div flex items-center>
-          <div>Breath</div>
-          <button px-2 text-xs outline-none title="Reset value to default" @click="() => modelParameters.breath = 0">
-            <div i-solar:forward-linear transform-scale-x--100 text="neutral-500 dark:neutral-400" />
-          </button>
-        </div>
-      </template>
-    </FieldRange>
+    <template v-for="group in parameterGroups" :key="group.id">
+      <div :class="['mb-2 mt-4', 'text-xs font-semibold', 'text-neutral-500 dark:text-neutral-400']">
+        {{ group.title() }}
+      </div>
+      <FieldRange
+        v-for="parameter in group.parameters"
+        :key="parameter.id"
+        v-model="modelParameters[parameter.id]"
+        as="div"
+        :min="parameter.min"
+        :max="parameter.max"
+        :step="parameter.step"
+        :label="parameter.label()"
+        :default-value="defaultModelParameters[parameter.id]"
+      />
+    </template>
   </Section>
   <Section
     :title="t('settings.live2d.expressions.title')"

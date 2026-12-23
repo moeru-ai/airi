@@ -1,6 +1,7 @@
 import type { ChatAttachment, ChatHistoryItem, Conversation } from '@proj-airi/core-agent'
 
 import { decodeBase64, encodeBase64 } from '@moeru/std/base64'
+import { invocationsOf } from '@proj-airi/core-agent'
 import { ChatImageMimeTypeSchema } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
@@ -197,7 +198,7 @@ export async function assertTaskMediaInput(attachments: readonly ChatAttachment[
 
 /** Validates and describes only media slots already present on one original user message. */
 export function assertTaskUserMedia(message: StoredUser): StoredMedium[] {
-  if (message.notice || message.skills?.length)
+  if (message.notice || invocationsOf(message).length)
     throw new TaskContextError('media-unsupported', 'Task media belongs to an ordinary owner message')
   const slots: StoredMedium[] = []
   const transcripts = message.audioTranscripts ?? []

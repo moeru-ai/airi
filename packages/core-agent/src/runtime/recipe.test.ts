@@ -2,7 +2,7 @@ import type { Recipe, RecipeDecision } from './recipe'
 
 import { describe, expect, it } from 'vitest'
 
-import { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, usableRecipes } from './recipe'
+import { commandRecipesOf, decisionOptions, isBackgroundRecipe, judgeDecision, usableRecipes } from './recipe'
 
 function recipe(overrides: Partial<Recipe>): Recipe {
   return {
@@ -26,15 +26,20 @@ describe('recipes', () => {
     expect(usableRecipes(proposals).map(entry => entry.id)).toEqual(['user:play'])
   })
 
-  it('matches keywords in the owner text, ignoring letter case', () => {
+  // Only a code word at the start of a message starts a recipe. An older word without `/` works the same way.
+  it('starts the recipe whose code word a message starts with', () => {
     const recipes = [
-      recipe({}),
-      recipe({ id: 'user:music', keywords: ['Play Music'] }),
+      recipe({ keywords: ['/play'] }),
+      recipe({ id: 'user:game-night', keywords: ['想玩粥了', '/Play-Night'] }),
     ]
 
-    expect(matchKeywordRecipes(recipes, '今天想玩粥了').map(entry => entry.id)).toEqual(['user:play'])
-    expect(matchKeywordRecipes(recipes, 'please play music').map(entry => entry.id)).toEqual(['user:music'])
-    expect(matchKeywordRecipes(recipes, 'hello')).toEqual([])
+    const ids = (text: string) => commandRecipesOf(recipes, text).map(entry => entry.id)
+    expect(ids('/play a game')).toEqual(['user:play'])
+    expect(ids('/play-night with friends')).toEqual(['user:game-night'])
+    expect(ids('/想玩粥了，来一局')).toEqual(['user:game-night'])
+    expect(ids('/player')).toEqual([])
+    expect(ids('想玩粥了')).toEqual([])
+    expect(ids('save this: /play')).toEqual([])
   })
 
   // A recipe joins the conversation unless it runs a task with a result.

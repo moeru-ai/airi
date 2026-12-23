@@ -3,7 +3,7 @@ import { Collapsible } from '@proj-airi/ui'
 
 /**
  * The folded line of the chat: hits, a label, and an arrow that unfolds a neutral panel.
- * Tool call groups, the skills of a message, and notices use it, so every folded line in the chat reads the same.
+ * Tool call groups, the recipes of a message, and notices use it, so every folded line in the chat reads the same.
  */
 const props = withDefaults(defineProps<{
   /** The icon classes of the hits. The `hits` slot replaces them, for example to animate each hit. */

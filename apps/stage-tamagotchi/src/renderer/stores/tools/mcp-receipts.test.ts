@@ -110,18 +110,17 @@ it.each(['live', 'declined', 'disconnected', 'described', 'unreadable', 'describ
   const [tool] = await resolveLlmTools({
     describeImage: described ? async () => scenario === 'unreadable' ? '' : 'An editor.' : undefined,
     builtInTools: [],
-    debugTools: [],
     webSearchTools: [],
     sparkCommandTools: [],
     activeTools: useLlmToolsStore().activeTools,
     attribution: { sessionId: context.sessionId, turnId: context.turnId },
   })
-  expect(tool!.function.name).toBe('computer_act')
+  expect(tool!.name).toBe('computer_act')
   const capture = !scenario.startsWith('text ')
   const reply = shot(capture)
   markBundledAction(reply, { ...owner, requestId: scenario.endsWith('mismatch') ? 'other' : owner.requestId }, { ...channel, bundled: !scenario.endsWith('unowned') })
   call.mockResolvedValue(forRenderer(reply))
-  const execute = () => tool!.execute({}, { toolCallId: 'call', messages: [] })
+  const execute = () => tool!.execute({}, { callId: 'call' })
   const parts = await execute()
   if (scenario === 'duplicate')
     await execute()
@@ -130,15 +129,18 @@ it.each(['live', 'declined', 'disconnected', 'described', 'unreadable', 'describ
         { type: 'text', text: 'Clicked.' },
         described
           ? { type: 'text', text: scenario === 'unreadable' ? 'The vision model failed to read this image.' : '[Image description from the vision model]\nAn editor.\n[End image description]' }
-          : { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+          : { type: 'image', data: 'data:image/png;base64,AA==' },
         { type: 'text', text: JSON.stringify({ dispatchOutcome: 'response_received', structuredContent: reply.structuredContent }) },
       ]
-    : reply)
+    : JSON.stringify(reply))
   expect(JSON.stringify(parts)).not.toContain('rendererReceipt')
   const textPart = v.object({ type: v.literal('text'), text: v.string() })
   const projected = capture
-    ? v.parse(v.tuple([textPart, v.union([textPart, v.object({ type: v.literal('image_url'), image_url: v.object({ url: v.string() }) })]), textPart]), parts)
-    : JSON.stringify(parts)
+    ? v.parse(v.tuple([textPart, v.union([textPart, v.pipe(
+        v.object({ type: v.literal('image'), data: v.string() }),
+        v.transform(part => ({ type: 'image_url' as const, image_url: { url: part.data } })),
+      )]), textPart]), parts)
+    : v.parse(v.string(), parts)
   const output = chatContentToInputSegments(projected)
 
   const toolCall = { toolName: 'computer_act', toolCallId: 'call', toolCallType: 'function' as const, args: '{}' }

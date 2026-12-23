@@ -5,6 +5,7 @@ import type { ChatAssistantMessage, ChatSlicesToolCallResult } from '../../../..
 import type { ToolCallGroupItem, ToolCallState } from './tool-call-group'
 import type { ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
@@ -59,7 +60,26 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
-const KEY = 'stage.chat.tool-calls'
+
+const stateLabels = {
+  executing: () => t('stage.chat.tool-calls.state.executing'),
+  done: () => t('stage.chat.tool-calls.state.done'),
+  error: () => t('stage.chat.tool-calls.state.error'),
+}
+
+const evidenceLabels = {
+  'rejected': () => t('stage.chat.tool-calls.computer-use.rejected'),
+  'unknown': () => t('stage.chat.tool-calls.computer-use.unknown'),
+  'cancelled': () => t('stage.chat.tool-calls.computer-use.cancelled'),
+  'denied': () => t('stage.chat.tool-calls.computer-use.denied'),
+  'pending': () => t('stage.chat.tool-calls.computer-use.pending'),
+  'authorized': () => t('stage.chat.tool-calls.computer-use.authorized'),
+  'observed': () => t('stage.chat.tool-calls.computer-use.observed'),
+  'matched': () => t('stage.chat.tool-calls.computer-use.matched'),
+  'mismatch': () => t('stage.chat.tool-calls.computer-use.mismatch'),
+  'png': () => t('stage.chat.tool-calls.computer-use.png'),
+  'invalid-png': () => t('stage.chat.tool-calls.computer-use.invalid-png'),
+}
 
 const llmTools = useLlmToolsStore()
 const toolCards = useToolCardsStore()
@@ -80,7 +100,7 @@ const calls = computed(() => {
     })
     const iconMask = receipt ? undefined : tablerIconMask(icons)
     const label = receipt?.label
-    const evidence = label && t(`${KEY}.computer-use.${label}`)
+    const evidence = label && evidenceLabels[label]()
     const widget = props.widgets[item.toolCall.toolName]
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
@@ -95,10 +115,10 @@ const calls = computed(() => {
       evidence,
       needsManualCheck: receipt?.needsManualCheck,
       canRerun: canRerunToolCall(item.toolCall.toolName),
-      name: title ? t(title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
+      name: title ? translateMetadata(t, title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
       // A widget title already says the state of the call.
       titled: Boolean(title),
-      icon: label === 'unknown' ? 'i-tabler:help' : toolIconOf(item.toolCall.toolName, llmTools.tools.findLast(tool => tool.function.name === item.toolCall.toolName)?.icon),
+      icon: label === 'unknown' ? 'i-tabler:help' : toolIconOf(item.toolCall.toolName, llmTools.tools.findLast(tool => tool.name === item.toolCall.toolName)?.icon),
       iconStyle: iconMask ? { '--un-icon': iconMask } : undefined,
       state,
       result: result?.result,
@@ -127,16 +147,16 @@ const label = computed(() => {
     if (titled)
       return name
     if (value.phase === 'running')
-      return t(`${KEY}.running-one`, { name })
-    return value.failed ? t(`${KEY}.failed-one`, { name }) : name
+      return t('stage.chat.tool-calls.running-one', { name })
+    return value.failed ? t('stage.chat.tool-calls.failed-one', { name }) : name
   }
   if (value.phase === 'running')
-    return t(`${KEY}.combo-running`, { count: value.count })
+    return t('stage.chat.tool-calls.combo-running', { count: value.count })
   if (calls.value.some(call => call.evidence)) {
     const failed = calls.value.filter(call => !call.evidence && call.state === 'error').length
-    return failed ? t(`${KEY}.computer-use.review-failed`, { failed }) : t(`${KEY}.computer-use.review`, { count: value.count })
+    return failed ? t('stage.chat.tool-calls.computer-use.review-failed', { failed }) : t('stage.chat.tool-calls.computer-use.review', { count: value.count })
   }
-  return value.failed ? t(`${KEY}.combo-failed`, { count: value.count, failed: value.failed }) : t(`${KEY}.combo`, { count: value.count })
+  return value.failed ? t('stage.chat.tool-calls.combo-failed', { count: value.count, failed: value.failed }) : t('stage.chat.tool-calls.combo', { count: value.count })
 })
 
 const reducedMotion = usePreferredReducedMotion()
@@ -287,7 +307,7 @@ function rerun(item: ToolCallGroupItem) {
             <button
               type="button"
               :aria-expanded="openCalls.has(call.key)"
-              :title="call.evidence ?? t(`${KEY}.state.${call.state}`)"
+              :title="call.evidence ?? stateLabels[call.state]()"
               :class="[
                 'min-w-0 flex flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start text-xs',
                 'outline-none transition-colors duration-200',
@@ -319,13 +339,13 @@ function rerun(item: ToolCallGroupItem) {
               <span v-else :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
                 {{ call.summary ?? call.name }}<template v-if="call.summary && call.state === 'executing'">…</template>
               </span>
-              <span v-if="!call.evidence" :class="['sr-only']">{{ t(`${KEY}.state.${call.state}`) }}</span>
+              <span v-if="!call.evidence" :class="['sr-only']">{{ stateLabels[call.state]() }}</span>
             </button>
             <button
               v-if="props.canRerun && call.canRerun"
               type="button"
-              :aria-label="t(`${KEY}.rerun`)"
-              :title="t(`${KEY}.rerun`)"
+              :aria-label="t('stage.chat.tool-calls.rerun')"
+              :title="t('stage.chat.tool-calls.rerun')"
               :class="iconButtonClass"
               @click="rerun(call)"
             >
@@ -333,7 +353,7 @@ function rerun(item: ToolCallGroupItem) {
             </button>
           </div>
           <p v-if="call.needsManualCheck" :class="['pb-1 pe-1.5 ps-6 text-xs leading-snug', 'text-neutral-600 dark:text-neutral-300']">
-            {{ t(`${KEY}.computer-use.manual-check`) }}
+            {{ t('stage.chat.tool-calls.computer-use.manual-check') }}
           </p>
           <TransitionVertical :duration="edgeDuration">
             <div v-if="openCalls.has(call.key)" :class="['flex flex-col gap-2 px-1.5 pb-2 pt-1']">
@@ -344,13 +364,13 @@ function rerun(item: ToolCallGroupItem) {
                 <!-- A card that the owner does not like gets replaced by a new one. A widget of the app has no such action. -->
                 <button v-if="call.cardCall && call.card?.status === 'shown'" type="button" :class="barButtonClass" @click="toolCards.remake(call.cardCall)">
                   <span :class="['i-mingcute:magic-2-line', 'text-xs']" aria-hidden="true" />
-                  <span>{{ t(`${KEY}.card-regenerate`) }}</span>
+                  <span>{{ t('stage.chat.tool-calls.card-regenerate') }}</span>
                 </button>
                 <button
                   v-if="call.widget || call.card?.status === 'shown'"
                   type="button"
-                  :aria-label="rawCalls.has(call.key) ? t(`${KEY}.widget`) : t(`${KEY}.raw`)"
-                  :title="rawCalls.has(call.key) ? t(`${KEY}.widget`) : t(`${KEY}.raw`)"
+                  :aria-label="rawCalls.has(call.key) ? t('stage.chat.tool-calls.widget') : t('stage.chat.tool-calls.raw')"
+                  :title="rawCalls.has(call.key) ? t('stage.chat.tool-calls.widget') : t('stage.chat.tool-calls.raw')"
                   :class="iconButtonClass"
                   @click="toggleRaw(call.key)"
                 >
@@ -361,7 +381,7 @@ function rerun(item: ToolCallGroupItem) {
               <template v-if="call.widget && !rawCalls.has(call.key)">
                 <component :is="call.widget.component" v-bind="call.widget.props" />
                 <!-- Fields that the widget does not show still appear, so the widget never hides part of the result. -->
-                <ToolCallPayload v-if="call.widget.rest !== undefined" :label="t(`${KEY}.other`)" :payload="call.widget.rest" />
+                <ToolCallPayload v-if="call.widget.rest !== undefined" :label="t('stage.chat.tool-calls.other')" :payload="call.widget.rest" />
               </template>
               <CardView
                 v-else-if="call.cardCall && call.card?.status === 'shown' && !rawCalls.has(call.key)"
@@ -372,18 +392,18 @@ function rerun(item: ToolCallGroupItem) {
               <template v-else>
                 <div v-if="call.card?.status === 'making'" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
                   <span :class="['i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
-                  <span>{{ call.card.card ? t(`${KEY}.card-remaking`) : t(`${KEY}.card-making`) }}</span>
+                  <span>{{ call.card.card ? t('stage.chat.tool-calls.card-remaking') : t('stage.chat.tool-calls.card-making') }}</span>
                 </div>
                 <div v-else-if="call.cardCall && call.card?.status === 'failed'" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
                   <span :class="['i-mingcute:close-circle-line', 'text-xs']" aria-hidden="true" />
-                  <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.card-failed`) }}</span>
+                  <span :class="['min-w-0 flex-1']">{{ t('stage.chat.tool-calls.card-failed') }}</span>
                   <button type="button" :class="barButtonClass" @click="toolCards.remake(call.cardCall)">
                     <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
-                    <span>{{ t(`${KEY}.card-retry`) }}</span>
+                    <span>{{ t('stage.chat.tool-calls.card-retry') }}</span>
                   </button>
                 </div>
-                <ToolCallPayload :label="t(`${KEY}.arguments`)" :payload="call.toolCall.args" />
-                <ToolCallPayload :label="t(`${KEY}.result`)" :payload="call.result" />
+                <ToolCallPayload :label="t('stage.chat.tool-calls.arguments')" :payload="call.toolCall.args" />
+                <ToolCallPayload :label="t('stage.chat.tool-calls.result')" :payload="call.result" />
               </template>
             </div>
           </TransitionVertical>

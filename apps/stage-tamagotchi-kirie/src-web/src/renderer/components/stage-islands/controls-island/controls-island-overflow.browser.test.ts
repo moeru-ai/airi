@@ -159,11 +159,10 @@ describe('controls Island overflow', () => {
         await nextTick()
         const island = screen.getByTestId('controls-island').element() as HTMLElement
         const main = screen.getByTestId('main-controls').element() as HTMLElement
-        const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
         await expect.poll(() => Number.parseFloat(getComputedStyle(main.querySelector('div.size-3, div.size-5')!).width)).toBe(size === 'small' ? 12 : 20)
         const mainHeight = main.getBoundingClientRect().height
         const mainBefore = main.getBoundingClientRect()
-        await screen.getByLabelText(label('expand'), { exact: true }).click()
+        await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
         const menu = screen.getByTestId('controls-menu').element() as HTMLElement
         await expect.poll(() => island.getBoundingClientRect().height).toBeGreaterThan(mainHeight)
         expect(main.getBoundingClientRect().top).toBe(mainBefore.top)
@@ -206,16 +205,16 @@ describe('controls Island overflow', () => {
         }
 
         await page.viewport(450, Math.ceil(mainHeight + 60))
-        const settings = screen.getByLabelText(label('open-settings'), { exact: true })
+        const settings = screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.open-settings'), { exact: true })
         const settingsElement = settings.element() as HTMLElement
         settingsElement.focus()
         await expect.poll(() => settingsElement.getBoundingClientRect().top).toBeGreaterThanOrEqual(8)
         await settings.click()
         expect(openSettings).toHaveBeenCalledWith({ route: '/settings' })
 
-        await screen.getByLabelText(label('collapse'), { exact: true }).click()
+        await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.collapse'), { exact: true }).click()
         await expect.poll(() => menu.closest('[aria-hidden]')?.getAttribute('aria-hidden')).toBe('true')
-        await screen.getByLabelText(label('expand'), { exact: true }).click()
+        await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
         const reopenedViewport = screen.getByTestId('controls-menu').element().querySelector<HTMLElement>('[data-reka-scroll-area-viewport]')!
         expect(reopenedViewport.scrollTop).toBe(0)
       })
@@ -226,9 +225,8 @@ describe('controls Island overflow', () => {
     it(`Issue #2400 aligns ${dock} controls to the visible right edge`, async () => {
       await page.viewport(450, 600)
       const { i18n, screen } = mountControlsIsland(dock)
-      const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
 
-      await screen.getByLabelText(label('expand'), { exact: true }).click()
+      await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
       const island = screen.getByTestId('controls-island').element() as HTMLElement
       const naturalWidth = island.getBoundingClientRect().width
       await page.viewport(Math.max(40, Math.floor(naturalWidth / 2)), 600)
@@ -249,9 +247,8 @@ describe('controls Island overflow', () => {
   it('issue #2400 realigns the right dock after an icon size change', async () => {
     await page.viewport(450, 600)
     const { i18n, screen, settings } = mountControlsIsland('bottom-right', 'small')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
 
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
     const island = screen.getByTestId('controls-island').element() as HTMLElement
     const viewport = island.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]')!
     await page.viewport(40, 600)
@@ -273,10 +270,9 @@ describe('controls Island overflow', () => {
   it('issue #2400 raises portaled control tooltips above the stage', async () => {
     await page.viewport(450, 600)
     const { i18n, screen } = mountControlsIsland('bottom-right')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
 
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
-    await screen.getByLabelText(label('open-settings'), { exact: true }).hover()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.open-settings'), { exact: true }).hover()
 
     const tooltipWrapper = '[data-reka-popper-content-wrapper]'
     await expect.poll(() => document.querySelector(tooltipWrapper)).not.toBeNull()
@@ -291,10 +287,9 @@ describe('controls Island overflow', () => {
     // opt into as-child; wrappers retain the existing tooltip trigger.
     await page.viewport(450, 600)
     const { i18n, screen } = mountControlsIsland('bottom-right')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
     await screen.getByRole('combobox').hover()
-    await expect.poll(() => document.querySelector('.controls-island-tooltip')?.textContent).toContain(label('switch-profile'))
+    await expect.poll(() => document.querySelector('.controls-island-tooltip')?.textContent).toContain(i18n.global.t('tamagotchi.stage.controls-island.switch-profile'))
   })
 
   // ROOT CAUSE:
@@ -307,9 +302,8 @@ describe('controls Island overflow', () => {
   it('issue #2400 realigns the right dock after authentication content grows', async () => {
     await page.viewport(450, 600)
     const { auth, i18n, screen } = mountControlsIsland('bottom-right')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
 
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
     const island = screen.getByTestId('controls-island').element() as HTMLElement
     const viewport = island.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]')!
     await page.viewport(40, 600)
@@ -341,9 +335,8 @@ describe('controls Island overflow', () => {
   it('issue #2400 resets horizontal scroll after moving from a right dock to a left dock', async () => {
     await page.viewport(450, 600)
     const { dock, i18n, screen } = mountControlsIsland('bottom-right')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
 
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
     const island = screen.getByTestId('controls-island').element() as HTMLElement
     const viewport = island.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]')!
     await page.viewport(40, 600)
@@ -363,14 +356,13 @@ describe('controls Island overflow', () => {
   it('issue #2400 aligns bottom docks to the visible vertical scroll end', async () => {
     await page.viewport(450, 200)
     const { i18n, screen } = mountControlsIsland('bottom-right')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
 
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
     const island = screen.getByTestId('controls-island').element() as HTMLElement
     const viewport = island.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]')!
     await expect.poll(() => viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight)
     // Focused collapse remains reachable even when docking would clip it.
-    const collapse = screen.getByLabelText(label('collapse'), { exact: true }).element() as HTMLElement
+    const collapse = screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.collapse'), { exact: true }).element() as HTMLElement
     expect(collapse.getBoundingClientRect().top).toBeGreaterThanOrEqual(8)
     collapse.blur()
     await page.viewport(450, 190)
@@ -388,11 +380,10 @@ describe('controls Island overflow', () => {
   it('issue #2400 keeps the expanded menu open during a scrollbar drag', async () => {
     await page.viewport(450, 300)
     const { i18n, screen } = mountControlsIsland('bottom-right')
-    const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
-    await screen.getByLabelText(label('expand'), { exact: true }).click()
+    await screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true }).click()
 
     const island = screen.getByTestId('controls-island').element() as HTMLElement
-    const settings = screen.getByLabelText(label('open-settings'), { exact: true }).element() as HTMLElement
+    const settings = screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.open-settings'), { exact: true }).element() as HTMLElement
     settings.focus()
     expect(island.contains(document.activeElement)).toBe(true)
     expect(settings.getBoundingClientRect().bottom).toBeGreaterThan(8)
@@ -429,8 +420,7 @@ it('keeps the menu open while genuinely hovered even if the Electron cursor sign
   // left.
   await page.viewport(450, 300)
   const { i18n, screen } = mountControlsIsland('bottom-right')
-  const label = (key: string) => i18n.global.t(`tamagotchi.stage.controls-island.${key}`)
-  const toggle = screen.getByLabelText(label('expand'), { exact: true })
+  const toggle = screen.getByLabelText(i18n.global.t('tamagotchi.stage.controls-island.expand'), { exact: true })
   await toggle.click()
   const island = screen.getByTestId('controls-island').element() as HTMLElement
 

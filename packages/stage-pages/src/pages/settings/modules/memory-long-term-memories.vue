@@ -23,8 +23,6 @@ const { trackMemoryItemManaged } = useAnalytics()
 const { cards } = storeToRefs(useAiriCardStore())
 const { deletedCharacterIds } = storeToRefs(useTrashStore())
 
-const KEY = 'settings.pages.modules.memory-long-term.memories'
-
 /**
  * The entries of one import from another AI app, when the address names it with `?import=<id>`. The page of the import
  * links here with it. The import store starts only for such an address, because it also starts the chat session store.
@@ -51,7 +49,7 @@ const groups = computed(() => {
       personas.set(entry.persona, entry.persona)
   }
   const all = [
-    { key: 'general', title: t(`${KEY}.general`), icon: 'i-solar:global-bold-duotone', entries: entries.value.filter(entry => !entry.persona) },
+    { key: 'general', title: t('settings.pages.modules.memory-long-term.memories.general'), icon: 'i-solar:global-bold-duotone', entries: entries.value.filter(entry => !entry.persona) },
     ...[...personas].map(([id, name]) => ({ key: id, title: name, icon: 'i-solar:user-rounded-bold-duotone', entries: entries.value.filter(entry => entry.persona === id) })),
   ]
   // The view of one import leaves out the groups that the import did not write to.
@@ -65,8 +63,8 @@ const groups = computed(() => {
 function timeOf(entry: MemoryEntry) {
   const format = (value: Date | number) => intlFormat(value, { dateStyle: 'medium' }, { locale: locale.value })
   return entry.date
-    ? t(`${KEY}.said-on`, { date: format(parseISO(entry.date)) })
-    : t(`${KEY}.saved-on`, { date: format(entry.updatedAt) })
+    ? t('settings.pages.modules.memory-long-term.memories.said-on', { date: format(parseISO(entry.date)) })
+    : t('settings.pages.modules.memory-long-term.memories.saved-on', { date: format(entry.updatedAt) })
 }
 
 function makeGeneral(entry: MemoryEntry) {
@@ -83,13 +81,13 @@ function remove(entry: MemoryEntry) {
 <template>
   <div :class="['flex flex-col', 'gap-4']">
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t(`${KEY}.description`) }}
+      {{ t('settings.pages.modules.memory-long-term.memories.description') }}
     </p>
 
     <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
-      <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.import-filter`, { count: entries.length }) }}</span>
+      <span :class="['min-w-0 flex-1']">{{ t('settings.pages.modules.memory-long-term.memories.import-filter', { count: entries.length }) }}</span>
       <GhostButton size="sm" @click="router.replace({ query: {} })">
-        {{ t(`${KEY}.show-all`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.show-all') }}
       </GhostButton>
     </div>
 
@@ -122,15 +120,15 @@ function remove(entry: MemoryEntry) {
             v-if="entry.persona"
             size="sm"
             icon="i-solar:global-linear"
-            :aria-label="t(`${KEY}.make_general`, { name: entry.description || entry.body })"
-            :title="t(`${KEY}.make_general`, { name: entry.description || entry.body })"
+            :aria-label="t('settings.pages.modules.memory-long-term.memories.make_general', { name: entry.description || entry.body })"
+            :title="t('settings.pages.modules.memory-long-term.memories.make_general', { name: entry.description || entry.body })"
             @click="makeGeneral(entry)"
           />
-          <GhostButton size="sm" icon="i-solar:trash-bin-minimalistic-linear" :aria-label="t(`${KEY}.forget`, { name: entry.description || entry.body })" :title="t(`${KEY}.forget`, { name: entry.description || entry.body })" @click="remove(entry)" />
+          <GhostButton size="sm" icon="i-solar:trash-bin-minimalistic-linear" :aria-label="t('settings.pages.modules.memory-long-term.memories.forget', { name: entry.description || entry.body })" :title="t('settings.pages.modules.memory-long-term.memories.forget', { name: entry.description || entry.body })" @click="remove(entry)" />
         </li>
       </ul>
       <p v-else :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.empty`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.empty') }}
       </p>
     </section>
   </div>

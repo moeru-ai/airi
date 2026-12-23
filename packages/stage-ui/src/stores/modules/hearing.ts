@@ -1,11 +1,9 @@
 import type { StreamingTranscriber } from '@proj-airi/core-agent'
-import type { TranscriptionProvider, TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-import type { WithUnknown } from '@xsai/shared'
-import type { StreamTranscriptionOptions as XSAIStreamTranscriptionOptions } from '@xsai/stream-transcription'
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 import type {} from 'pinia-plugin-synced'
 
 import type { HearingTranscriberTraceOptions } from '../../libs/audio/hearing-transcriber'
-import type { AIRIStreamTranscriptionResult } from '../../libs/providers/stream-transcription'
+import type { StreamTranscriptionOptions as AIRIStreamTranscriptionOptions, AIRIStreamTranscriptionResult } from '../../libs/providers/stream-transcription'
 import type { HearingTranscriptionResult } from '../../libs/providers/transcription-types'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -14,7 +12,7 @@ import { encodeWav, Pcm16Encoder } from '@proj-airi/audio/encoding'
 import { streamWebSpeechAPITranscription } from '@proj-airi/provider-inference'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
-import { generateTranscription } from '@xsai/generate-transcription'
+import { generateTranscription } from '@xsai/audio'
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 
@@ -71,16 +69,19 @@ function transcriptionAnalyticsErrorCode(err: unknown): TranscriptionAnalyticsEr
   return message ? 'provider_error' : 'unknown'
 }
 
-export interface StreamTranscriptionFileInputOptions extends Omit<XSAIStreamTranscriptionOptions, 'file' | 'fileName'> {
+export interface StreamTranscriptionFileInputOptions extends Omit<AIRIStreamTranscriptionOptions, 'file'> {
   file: Blob
   fileName?: string
 }
 
-export interface StreamTranscriptionStreamInputOptions extends Omit<XSAIStreamTranscriptionOptions, 'file' | 'fileName'> {
+export interface StreamTranscriptionStreamInputOptions extends Omit<AIRIStreamTranscriptionOptions, 'file'> {
   inputAudioStream: ReadableStream<ArrayBuffer | ArrayBufferView>
 }
 
-export type StreamTranscription = (options: WithUnknown<StreamTranscriptionFileInputOptions | StreamTranscriptionStreamInputOptions>) => AIRIStreamTranscriptionResult
+/** Stream executor options. Native providers attach transport props to their model function. */
+export type StreamTranscriptionOptions = (StreamTranscriptionFileInputOptions | StreamTranscriptionStreamInputOptions) & Record<string, unknown>
+
+export type StreamTranscription = (options: StreamTranscriptionOptions) => AIRIStreamTranscriptionResult
 
 export type { HearingTranscriptionResult } from '../../libs/providers/transcription-types'
 
@@ -99,14 +100,25 @@ interface HearingTranscriptionInvokeOptions {
 export const CONFIDENCE_THRESHOLD_DISABLED = -3
 
 export function filterTranscriptionByConfidence(
-  segments: Array<{ text?: string, avg_logprob?: number }>,
+  segments: Array<{
+    avg_logprob?: number
+    providerMetadata?: { transcriptions?: { avgLogprob?: number } }
+    text?: string
+  }>,
   threshold: number,
 ): string {
-  if (!segments.some(s => s?.avg_logprob != null && s?.text != null)) {
+  const scoreOf = (segment: { avg_logprob?: number, providerMetadata?: { transcriptions?: { avgLogprob?: number } } }) =>
+    segment.avg_logprob ?? segment.providerMetadata?.transcriptions?.avgLogprob
+
+  if (!segments.some(s => s != null && scoreOf(s) != null && s.text != null)) {
     return ''
   }
 
-  return segments.filter(s => (s?.avg_logprob ?? -Infinity) >= threshold).map(s => s?.text ?? '').join('').trim()
+  return segments
+    .filter(s => s != null && (scoreOf(s) ?? -Infinity) >= threshold)
+    .map(s => s.text ?? '')
+    .join('')
+    .trim()
 }
 
 /**
@@ -216,6 +228,7 @@ export function resolveTranscriptionFileName(file: File, explicitFileName?: stri
 
 const STREAM_TRANSCRIPTION_EXECUTORS: Record<string, StreamTranscription> = {
   'aliyun-nls-transcription': streamTranscription,
+  'google-gemini-transcription': streamTranscription,
   [SHERPAW_TRANSCRIPTION_PROVIDER_ID]: executeSherpawStream,
   [APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID]: executeAppleSpeechStream,
   [OFFICIAL_TRANSCRIPTION_PROVIDER_ID]: streamTranscription,
@@ -475,7 +488,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   async function transcription(
     providerId: string,
-    provider: TranscriptionProvider | TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>,
+    provider: TranscriptionProvider,
     model: string,
     input: HearingTranscriptionInput,
     format?: 'json' | 'verbose_json',
@@ -505,7 +518,10 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
     try {
       if (features.supportsStreamOutput && streamExecutor) {
-        const request = { ...provider.transcription(model, options?.providerOptions), abortSignal: signal }
+        const request = {
+          ...(provider.transcription(model, options?.providerOptions) as unknown as Record<string, unknown>),
+          abortSignal: signal,
+        }
 
         // Recorder files contain encoded media. Sherpaw accepts only the raw PCM16 stream from the live pipeline.
         if (providerId === SHERPAW_TRANSCRIPTION_PROVIDER_ID && normalizedInput.file && !normalizedInput.inputAudioStream) {
@@ -560,12 +576,19 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
       const threshold = options?.confidenceThreshold ?? confidenceThreshold.value
       const useVerboseJson = !format && threshold > CONFIDENCE_THRESHOLD_DISABLED
-      const response = await generateTranscription({
-        ...provider.transcription(model, options?.providerOptions),
-        abortSignal: signal,
-        file: normalizedInput.file,
+      const language = typeof options?.providerOptions?.language === 'string' ? options.providerOptions.language : undefined
+      const prompt = typeof options?.providerOptions?.prompt === 'string' ? options.providerOptions.prompt : undefined
+      const response = await generateTranscription(provider.transcription(model, options?.providerOptions), {
+        audio: normalizedInput.file,
         fileName: resolveTranscriptionFileName(normalizedInput.file, normalizedInput.fileName),
-        responseFormat: useVerboseJson ? 'verbose_json' : format,
+        language,
+        providerOptions: {
+          transcriptions: {
+            prompt,
+            responseFormat: useVerboseJson ? 'verbose_json' : format,
+          },
+        },
+        signal,
       })
 
       signal.throwIfAborted()

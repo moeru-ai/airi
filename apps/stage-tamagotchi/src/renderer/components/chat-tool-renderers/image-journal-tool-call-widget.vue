@@ -24,8 +24,13 @@ const url = computed(() => backgroundStore.getBackgroundUrl(props.entryId))
 
 /** Where the image went, in words. A mode without words shows as the tool wrote it. */
 const mode = computed(() => {
-  const key = `tamagotchi.stage.image-journal-tool-call.modes.${props.mode}`
-  return props.mode && (te(key) ? t(key) : props.mode)
+  switch (props.mode) {
+    case 'inline': return te('tamagotchi.stage.image-journal-tool-call.modes.inline') ? t('tamagotchi.stage.image-journal-tool-call.modes.inline') : props.mode
+    case 'widget': return te('tamagotchi.stage.image-journal-tool-call.modes.widget') ? t('tamagotchi.stage.image-journal-tool-call.modes.widget') : props.mode
+    case 'bg': return te('tamagotchi.stage.image-journal-tool-call.modes.bg') ? t('tamagotchi.stage.image-journal-tool-call.modes.bg') : props.mode
+    case 'bg_widget': return te('tamagotchi.stage.image-journal-tool-call.modes.bg_widget') ? t('tamagotchi.stage.image-journal-tool-call.modes.bg_widget') : props.mode
+    default: return props.mode
+  }
 })
 
 // The card program of the tool cards, written for this tool. A part draws only with a value, so a field that the result

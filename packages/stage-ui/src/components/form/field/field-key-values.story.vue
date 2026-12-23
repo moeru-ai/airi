@@ -66,7 +66,6 @@ watch(multipleHeaders, (headers) => {
   <Story
     title="Field Key Values"
     group="form"
-    :layout="{ type: 'grid', width: '100%' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -76,105 +75,93 @@ watch(multipleHeaders, (headers) => {
       id="empty"
       title="Empty"
     >
-      <div>
-        <FieldKeyValues
-          v-model="emptyHeaders"
-          label="HTTP Headers"
-          description="Add custom HTTP headers"
-          key-placeholder="Key"
-          value-placeholder="Value"
-          @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
-          @remove="(index) => removeKeyValue(index, emptyHeaders)"
-        />
-      </div>
+      <FieldKeyValues
+        v-model="emptyHeaders"
+        label="HTTP Headers"
+        description="Add custom HTTP headers"
+        key-placeholder="Key"
+        value-placeholder="Value"
+        @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
+        @remove="(index) => removeKeyValue(index, emptyHeaders)"
+      />
     </Variant>
 
     <Variant
       id="single-header"
       title="Single Header"
     >
-      <div>
-        <FieldKeyValues
-          v-model="singleHeader"
-          label="HTTP Headers"
-          description="Add custom HTTP headers"
-          key-placeholder="Key"
-          value-placeholder="Value"
-          @add="(key, value) => addKeyValue(singleHeader, key, value)"
-          @remove="(index) => removeKeyValue(index, singleHeader)"
-        />
-      </div>
+      <FieldKeyValues
+        v-model="singleHeader"
+        label="HTTP Headers"
+        description="Add custom HTTP headers"
+        key-placeholder="Key"
+        value-placeholder="Value"
+        @add="(key, value) => addKeyValue(singleHeader, key, value)"
+        @remove="(index) => removeKeyValue(index, singleHeader)"
+      />
     </Variant>
 
     <Variant
       id="multiple-headers"
       title="Multiple Headers"
     >
-      <div>
-        <FieldKeyValues
-          v-model="multipleHeaders"
-          label="HTTP Headers"
-          description="Add custom HTTP headers"
-          key-placeholder="Key"
-          value-placeholder="Value"
-          @add="(key, value) => addKeyValue(multipleHeaders, key, value)"
-          @remove="(index) => removeKeyValue(index, multipleHeaders)"
-        />
-      </div>
+      <FieldKeyValues
+        v-model="multipleHeaders"
+        label="HTTP Headers"
+        description="Add custom HTTP headers"
+        key-placeholder="Key"
+        value-placeholder="Value"
+        @add="(key, value) => addKeyValue(multipleHeaders, key, value)"
+        @remove="(index) => removeKeyValue(index, multipleHeaders)"
+      />
     </Variant>
 
     <Variant
       id="with-provider"
       title="With Provider Name"
     >
-      <div>
-        <FieldKeyValues
-          v-model="emptyHeaders"
-          label="API Headers"
-          description="Add custom headers for this API"
-          name="OpenAI"
-          key-placeholder="Key"
-          value-placeholder="Value"
-          @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
-          @remove="(index) => removeKeyValue(index, emptyHeaders)"
-        />
-      </div>
+      <FieldKeyValues
+        v-model="emptyHeaders"
+        label="API Headers"
+        description="Add custom headers for this API"
+        name="OpenAI"
+        key-placeholder="Key"
+        value-placeholder="Value"
+        @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
+        @remove="(index) => removeKeyValue(index, emptyHeaders)"
+      />
     </Variant>
 
     <Variant
       id="required"
       title="Required Field"
     >
-      <div>
-        <FieldKeyValues
-          v-model="emptyHeaders"
-          label="Required Headers"
-          description="These headers are required"
-          required
-          key-placeholder="Key"
-          value-placeholder="Value"
-          @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
-          @remove="(index) => removeKeyValue(index, emptyHeaders)"
-        />
-      </div>
+      <FieldKeyValues
+        v-model="emptyHeaders"
+        label="Required Headers"
+        description="These headers are required"
+        required
+        key-placeholder="Key"
+        value-placeholder="Value"
+        @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
+        @remove="(index) => removeKeyValue(index, emptyHeaders)"
+      />
     </Variant>
 
     <Variant
       id="optional"
       title="Optional Field"
     >
-      <div>
-        <FieldKeyValues
-          v-model="emptyHeaders"
-          label="Optional Headers"
-          description="These headers are optional"
-          :required="false"
-          key-placeholder="Key"
-          value-placeholder="Value"
-          @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
-          @remove="(index) => removeKeyValue(index, emptyHeaders)"
-        />
-      </div>
+      <FieldKeyValues
+        v-model="emptyHeaders"
+        label="Optional Headers"
+        description="These headers are optional"
+        :required="false"
+        key-placeholder="Key"
+        value-placeholder="Value"
+        @add="(key, value) => addKeyValue(emptyHeaders, key, value)"
+        @remove="(index) => removeKeyValue(index, emptyHeaders)"
+      />
     </Variant>
   </Story>
 </template>

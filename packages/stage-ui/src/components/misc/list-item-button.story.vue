@@ -11,7 +11,7 @@ const selected = shallowRef('release')
 </script>
 
 <template>
-  <Story title="List Item Button" group="misc" :layout="{ type: 'grid', width: 360 }">
+  <Story title="List Item Button" group="misc">
     <Variant id="side-list" title="Side list">
       <div :class="['w-66 flex flex-col gap-1.5 p-3', 'bg-neutral-950/[0.03] dark:bg-black/22']">
         <ListItemButton

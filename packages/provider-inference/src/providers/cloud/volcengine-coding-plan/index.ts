@@ -7,9 +7,9 @@ const codingPlan = createArkChatProviderDefinition({
   id: 'volcengine-coding-plan',
   order: 7,
   name: 'Volcengine Coding Plan',
-  nameKey: 'settings.pages.providers.provider.volcengine-coding-plan.title',
+  nameLocalize: ({ t }) => t('settings.pages.providers.provider.volcengine-coding-plan.title'),
   description: 'Volcengine Coding Plan',
-  descriptionKey: 'settings.pages.providers.provider.volcengine-coding-plan.description',
+  descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.volcengine-coding-plan.description'),
   modelPrefix,
   defaultBaseUrl,
   icon: 'i-lobe-icons:volcengine',
@@ -53,8 +53,8 @@ export const providerVolcengineCodingPlan: typeof codingPlan = {
         return { models }
 
       const remote = await listModelCatalog(
-        { apiKey, baseURL: config.baseUrl || defaultBaseUrl, abortSignal: AbortSignal.timeout(5000) },
-        { models: [], providerId: codingPlan.id, baseURL: defaultBaseUrl },
+        { apiKey, baseURL: config.baseUrl || defaultBaseUrl, signal: AbortSignal.timeout(5000) },
+        { providerId: codingPlan.id, baseURL: defaultBaseUrl },
       ).catch(() => undefined)
       if (!remote)
         return { models }

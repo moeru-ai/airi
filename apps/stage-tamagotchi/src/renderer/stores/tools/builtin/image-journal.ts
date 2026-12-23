@@ -1,6 +1,6 @@
 import type { ResolvedArtistryConfig } from '@proj-airi/stage-ui/stores/modules/artistry'
 import type { ToolAttributionContext } from '@proj-airi/stage-ui/types/chat'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { JsonSchema } from 'xsschema'
 
 import { defineInvoke } from '@moeru/eventa'
@@ -10,7 +10,7 @@ import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useCharacterRuntimeConfig } from '@proj-airi/stage-ui/stores/character'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { resolveArtistryConfigFromStore, useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 
 import { widgetsAdd } from '../../../../shared/eventa'
 
@@ -241,12 +241,13 @@ async function executeImageJournalAction(params: ImageJournalActionParams, optio
 
 export const IMAGE_JOURNAL_TOOL_NAME = 'image_journal'
 
-const tools: Promise<Tool>[] = [
-  Promise.resolve(rawTool({
+const tools: Promise<ExecutableTool>[] = [
+  Promise.resolve(tool({
     name: IMAGE_JOURNAL_TOOL_NAME,
     description: 'Manage AI-generated images. Use "create" to generate and display images. An optional "mode" (inline, widget, bg, bg_widget) can override the default character routing preference. Use "apply" to switch to an existing image from the journal.',
     execute: (params, options) => executeImageJournalAction(params as ImageJournalActionParams, options as ToolExecutionContext | undefined),
-    parameters: imageJournalParams,
+    inputSchema: imageJournalParams as JSONSchema7,
+    strict: true,
   })),
 ]
 

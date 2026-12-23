@@ -1,5 +1,7 @@
 import type { Conversation, GenerationRound, ProviderContinuation } from '@proj-airi/core-agent'
 
+import { isPlainObject } from 'es-toolkit'
+
 import { approvalOutcomeOf } from './approval'
 
 /**
@@ -15,18 +17,50 @@ function projectResult(text: string): string {
 
 function projectContinuation(continuation: ProviderContinuation, calls: Set<string>): ProviderContinuation {
   // Native replay can bypass portable content, so the same result is reduced there too, by its call id.
-  if (continuation.protocol === 'chat-completions') {
-    return { ...continuation, data: continuation.data.map(message => message.role === 'tool' && calls.has(message.tool_call_id)
-      ? { ...message, content: typeof message.content === 'string'
-          ? projectResult(message.content)
-          : message.content.map(part => part.type === 'text' ? { ...part, text: projectResult(part.text) } : part) }
-      : message) }
+  if (continuation.version === 2) {
+    return {
+      ...continuation,
+      data: continuation.data.map((message) => {
+        if (message.role !== 'user' || typeof message.content === 'string')
+          return message
+        let changed = false
+        const content = message.content.map((part) => {
+          if (part.type !== 'tool-result' || !calls.has(part.callId))
+            return part
+          changed = true
+          return {
+            ...part,
+            output: typeof part.output === 'string'
+              ? projectResult(part.output)
+              : part.output.map(outputPart => outputPart.type === 'text' ? { ...outputPart, text: projectResult(outputPart.text) } : outputPart),
+          }
+        })
+        return changed ? { ...message, content } : message
+      }),
+    }
   }
-  return { ...continuation, data: continuation.data.map(item => item.type === 'function_call_output' && calls.has(item.call_id)
-    ? { ...item, output: typeof item.output === 'string'
-        ? projectResult(item.output)
-        : item.output.map(part => part.type === 'input_text' ? { ...part, text: projectResult(part.text) } : part) }
-    : item) }
+
+  // TODO: Remove the v0 continuation shape once stored histories have migrated.
+  if (continuation.protocol === 'chat-completions') {
+    return { ...continuation, data: continuation.data.map((message) => {
+      if (!isPlainObject(message) || message.role !== 'tool' || typeof message.tool_call_id !== 'string' || !calls.has(message.tool_call_id))
+        return message
+      return { ...message, content: typeof message.content === 'string'
+        ? projectResult(message.content)
+        : Array.isArray(message.content)
+          ? message.content.map(part => isPlainObject(part) && part.type === 'text' && typeof part.text === 'string' ? { ...part, text: projectResult(part.text) } : part)
+          : message.content }
+    }) }
+  }
+  return { ...continuation, data: continuation.data.map((item) => {
+    if (!isPlainObject(item) || item.type !== 'function_call_output' || typeof item.call_id !== 'string' || !calls.has(item.call_id))
+      return item
+    return { ...item, output: typeof item.output === 'string'
+      ? projectResult(item.output)
+      : Array.isArray(item.output)
+        ? item.output.map(part => isPlainObject(part) && part.type === 'input_text' && typeof part.text === 'string' ? { ...part, text: projectResult(part.text) } : part)
+        : item.output }
+  }) }
 }
 
 function projectRound(round: GenerationRound): GenerationRound {

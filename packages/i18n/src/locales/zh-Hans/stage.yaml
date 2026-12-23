@@ -49,11 +49,40 @@ mobile-tools:
   menu-unread: 菜单，{count} 条未读通知
 chat:
   card-permission:
-    model: 这张卡片想请角色出手：{purpose}
-    network: 这张卡片想联网：{purpose}
+    model: 向角色提问：{purpose}
+    network: 访问网络：{purpose}
+    timers: 设置重复定时器（{every}）：{purpose}
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+  timers:
+    title: 定时器
+    count: 共 {count} 个 | 共 {count} 个
+    empty: 暂无定时器
+    groups:
+      repeating: 重复
+      once: 单次
+    next: 下次 {when}
+    missed: 已错过 {when}
+    in: 对话「{title}」
+    stalled:
+      missed: 已错过
+      failed: 运行出错
+      character: 角色已删除
+    stop: 停止
+    remove: 移除
+    waiting: 等待允许
+    stops-with: 「停止」或「移除」会同时停止另外 {count} 个定时器
+    failed: 定时器没有启动
+    retry: 重试
+    stop-failed: 定时器已停止，但卡片出错，没有显示停止。
+    stop-not-running: 暂时无法停止，请稍后再试。
+    when:
+      yesterday: 昨天 {time}
+      today: 今天 {time}
+      tomorrow: 明天 {time}
+      in-two-days: 后天（{day}）{time}
+      day: '{day} {time}'
 
   task-contexts:
     title: 任务工作集 · 实验功能
@@ -126,6 +155,7 @@ chat:
       evidence-budget: 任务精确引用超出字节上限，请先撤销一条再添加。
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
+    transcription-unavailable: '[语音录音：无法转写。]'
   provider-configuration:
     title: 尚未正确配置聊天 Provider
     description: 请先前往设置页面选择并验证一个 Provider，再发送消息。
@@ -223,17 +253,11 @@ chat:
     add: 添加
     images: 图片
     call: 语音通话
+    send-failed: 消息没有发出。{error}
   call:
-    title: 语音通话
-    listening: 正在聆听
-    hearing: 正在听你说
-    speaking: 正在说话
-    muted: 已静音
     mute: 麦克风静音
     unmute: 取消麦克风静音
     hang-up: 挂断
-    minimize: 收起通话
-    expand: 回到通话
     failed: 无法开始语音通话
     microphone-denied: AIRI 无法使用麦克风。
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
@@ -283,6 +307,7 @@ chat:
   judgment:
     running: '正在判断 {name}'
     judged: '判断 {name}'
+    reread: '重新出题 {name}'
     invalid: '判断没成功 {name}'
   judgment-tool-call:
     answer: 答案
@@ -293,6 +318,7 @@ chat:
     recipe-steps: '用配方 {name}'
     recipe-decision: '接着判断 {name}'
     recipe-background: '交给配方 {name}'
+    reread: 角色没读过这一版题目，已把题目重新给它。
   recipe:
     using: '正在用配方 {name}'
     loaded: '用了配方 {name}'
@@ -309,7 +335,9 @@ chat:
     disabled: 这个配方已经关闭。
     unknown: 没有叫这个名字的配方。
     refused: 配方没能开始。
-  invoked-skill:
+  command-menu:
+    label: 配方
+  invoked-recipe:
     steps: '用了配方 {name}'
     background: '已交给配方 {name}'
     decision: '用了配方 {name}'
@@ -609,6 +637,8 @@ avatar-model-missing:
   unavailable-title: 这台设备上没有这个模型
   description: 选择一个模型，让 {name} 出现在舞台上。
   select: 选择模型
+  downloading-title: '正在下载 {name} 的模型'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} 无法渲染这个模型'
   description: 模型已经选中，但舞台无法显示它。
@@ -671,7 +701,7 @@ viewers:
       neutral: '🙂 日常'
       question: '🤔 疑问'
       sad: '😫 难过'
-      surprised: '🤯 惊喜'
+      surprised: '🤯 惊讶'
       think: '🤨 思考'
     vrm:
       camera: 摄像机
@@ -686,7 +716,7 @@ profile-switcher:
 waiting: 等待中
 websocket-status:
   connected: 已连接
-  disconnected: 无网络连接
+  disconnected: 未连接
   open-settings: 打开连接设置
 status:
   preparing: 正在准备麦克风
@@ -740,3 +770,19 @@ announcements:
   empty: 现在没有公告。
   error: 公告加载失败。
   retry: 重试
+about:
+  build: 应用构建信息
+  version: 版本
+  branch: 分支
+  commit: 提交
+  built-on: 构建时间
+  links: 关于
+  home: 主页
+  documentation: 文档
+journal-preview:
+  download: 下载图片
+  close: 关闭
+  save: 保存到电脑
+godot:
+  title: Godot 舞台（实验性）
+  running: Godot 舞台（实验性）正在运行...

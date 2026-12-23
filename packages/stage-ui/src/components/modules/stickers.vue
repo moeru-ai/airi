@@ -13,9 +13,40 @@ import { stickerDisplayName, stickerSearchKey, useStickersStore } from '../../st
 import { stickerEmotions } from '../../types/sticker'
 
 const { t } = useI18n()
+
+const emotionLabels = {
+  happy: () => t('settings.pages.modules.stickers.emotion-labels.happy'),
+  sad: () => t('settings.pages.modules.stickers.emotion-labels.sad'),
+  confused: () => t('settings.pages.modules.stickers.emotion-labels.confused'),
+  surprised: () => t('settings.pages.modules.stickers.emotion-labels.surprised'),
+  thanks: () => t('settings.pages.modules.stickers.emotion-labels.thanks'),
+  celebrate: () => t('settings.pages.modules.stickers.emotion-labels.celebrate'),
+  angry: () => t('settings.pages.modules.stickers.emotion-labels.angry'),
+  tired: () => t('settings.pages.modules.stickers.emotion-labels.tired'),
+  affectionate: () => t('settings.pages.modules.stickers.emotion-labels.affectionate'),
+  awkward: () => t('settings.pages.modules.stickers.emotion-labels.awkward'),
+  agree: () => t('settings.pages.modules.stickers.emotion-labels.agree'),
+  disagree: () => t('settings.pages.modules.stickers.emotion-labels.disagree'),
+}
+
+const errorLabels = {
+  name: () => t('settings.pages.modules.stickers.errors.name'),
+  emotions: () => t('settings.pages.modules.stickers.errors.emotions'),
+  format: () => t('settings.pages.modules.stickers.errors.format'),
+  size: () => t('settings.pages.modules.stickers.errors.size'),
+  image: () => t('settings.pages.modules.stickers.errors.image'),
+  dimensions: () => t('settings.pages.modules.stickers.errors.dimensions'),
+  missing: () => t('settings.pages.modules.stickers.errors.missing'),
+  storage: () => t('settings.pages.modules.stickers.errors.storage'),
+}
 const store = useStickersStore()
 const { enabled, frequency, entries, artwork, error } = storeToRefs(store)
-const frequencyOptions = computed(() => [25, 50, 75, 100].map(value => ({ value, label: t(`settings.pages.modules.stickers.frequency-options.${value}`) })))
+const frequencyOptions = computed(() => [
+  { value: 25, label: t('settings.pages.modules.stickers.frequency-options.25') },
+  { value: 50, label: t('settings.pages.modules.stickers.frequency-options.50') },
+  { value: 75, label: t('settings.pages.modules.stickers.frequency-options.75') },
+  { value: 100, label: t('settings.pages.modules.stickers.frequency-options.100') },
+])
 const editingId = ref<string | null>(null)
 const deletingId = ref<string | null>(null)
 const name = ref('')
@@ -37,7 +68,7 @@ function displayName(entry: StickerEntry) {
 }
 
 function showError(cause: unknown) {
-  formError.value = t(`settings.pages.modules.stickers.errors.${cause instanceof StickerValidationError ? cause.code : 'storage'}`)
+  formError.value = errorLabels[cause instanceof StickerValidationError ? cause.code : 'storage']()
 }
 
 watch(selectedFile, async (file) => {
@@ -134,7 +165,7 @@ async function remove(entry: StickerEntry) {
       </Button>
     </div>
     <form v-if="editingId !== null" ref="editor" :aria-label="t('settings.pages.modules.stickers.editor')" :class="['flex flex-col gap-4', 'rounded-xl bg-neutral-100 p-4 dark:bg-neutral-900']" @submit.prevent="save">
-      <FieldInputFile v-if="!builtin" v-model="files" accept="image/png,image/jpeg,image/webp,image/gif" :label="t(`settings.pages.modules.stickers.${editing ? 'replace' : 'image'}`)" :description="t('settings.pages.modules.stickers.image-limits')" :placeholder="t('settings.pages.modules.stickers.choose-file')" />
+      <FieldInputFile v-if="!builtin" v-model="files" accept="image/png,image/jpeg,image/webp,image/gif" :label="editing ? t('settings.pages.modules.stickers.replace') : t('settings.pages.modules.stickers.image')" :description="t('settings.pages.modules.stickers.image-limits')" :placeholder="t('settings.pages.modules.stickers.choose-file')" />
       <img v-if="previewSrc" :src="previewSrc" :alt="t('settings.pages.modules.stickers.preview')" width="160" height="160" :class="['size-40 object-contain']">
       <FieldInput v-model="name" :label="t('settings.pages.modules.stickers.name')" :description="t('settings.pages.modules.stickers.name-limit')" />
       <fieldset :class="['flex flex-col gap-2']">
@@ -143,7 +174,7 @@ async function remove(entry: StickerEntry) {
         </legend>
         <div :class="['flex flex-wrap gap-2']">
           <GhostButton v-for="emotion in stickerEmotions" :key="emotion" type="button" :active="emotions.includes(emotion)" :aria-pressed="emotions.includes(emotion)" @click="toggleEmotion(emotion)">
-            {{ t(`settings.pages.modules.stickers.emotion-labels.${emotion}`) }}
+            {{ emotionLabels[emotion]() }}
           </GhostButton>
         </div>
       </fieldset>
@@ -167,7 +198,7 @@ async function remove(entry: StickerEntry) {
         <img :src="artwork[entry.assetId]" :alt="displayName(entry)" width="96" height="96" :class="['size-24 object-contain']">
         <span :class="['max-w-full break-words text-center text-sm font-medium']">{{ displayName(entry) }}</span>
         <div :class="['flex flex-wrap justify-center gap-1']">
-          <span v-for="emotion in entry.emotions" :key="emotion" :class="['rounded-full bg-neutral-200 px-2 py-1 text-xs dark:bg-neutral-800']">{{ t(`settings.pages.modules.stickers.emotion-labels.${emotion}`) }}</span>
+          <span v-for="emotion in entry.emotions" :key="emotion" :class="['rounded-full bg-neutral-200 px-2 py-1 text-xs dark:bg-neutral-800']">{{ emotionLabels[emotion]() }}</span>
         </div>
         <div :class="['mt-auto grid w-full grid-cols-2 gap-2']">
           <template v-if="deletingId === entry.id">

@@ -10,9 +10,21 @@ export function recipeSearchKey(id: string) {
 
 /** The recipes that ship with the app. The page shows them before the recipes of the owner and the character. */
 export const BUILTIN_RECIPES = [
-  { id: 'builtin:reply-cards', titleKey: 'settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.name', descriptionKey: 'settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.description' },
-  { id: 'builtin:questions', titleKey: 'settings.pages.modules.memory-long-term.recipes.builtin.questions.name', descriptionKey: 'settings.pages.modules.memory-long-term.recipes.builtin.questions.description' },
-  { id: 'builtin:stickers', titleKey: 'settings.pages.modules.memory-long-term.recipes.builtin.stickers.name', descriptionKey: 'settings.pages.modules.memory-long-term.recipes.builtin.stickers.description' },
+  {
+    id: 'builtin:reply-cards',
+    title: (t: (key: string) => string) => t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.name'),
+    description: (t: (key: string) => string) => t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.description'),
+  },
+  {
+    id: 'builtin:questions',
+    title: (t: (key: string) => string) => t('settings.pages.modules.memory-long-term.recipes.builtin.questions.name'),
+    description: (t: (key: string) => string) => t('settings.pages.modules.memory-long-term.recipes.builtin.questions.description'),
+  },
+  {
+    id: 'builtin:stickers',
+    title: (t: (key: string) => string) => t('settings.pages.modules.memory-long-term.recipes.builtin.stickers.name'),
+    description: (t: (key: string) => string) => t('settings.pages.modules.memory-long-term.recipes.builtin.stickers.description'),
+  },
 ] as const
 
 /** The recipes page, with the built-in recipes and the stored recipes by name. The stored ones load from IndexedDB first. */
@@ -23,7 +35,7 @@ export default {
       const recipes = useRecipesStore()
       await recipes.ready()
       return [
-        ...BUILTIN_RECIPES.map(recipe => ({ title: t(recipe.titleKey), key: recipeSearchKey(recipe.id) })),
+        ...BUILTIN_RECIPES.map(recipe => ({ title: recipe.title(t), key: recipeSearchKey(recipe.id) })),
         ...recipes.recipes.map(recipe => ({ title: recipe.name, key: recipeSearchKey(recipe.id) })),
       ]
     },

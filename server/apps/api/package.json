@@ -51,7 +51,7 @@
     "@proj-airi/backend-shared": "workspace:*",
     "@proj-airi/server-sdk-shared": "workspace:*",
     "@proj-airi/trace-kit": "workspace:^",
-    "@xsai/shared-stream": "catalog:",
+    "@xsai/shared": "catalog:",
     "date-fns": "catalog:",
     "drizzle-orm": "catalog:",
     "drizzle-valibot": "catalog:",

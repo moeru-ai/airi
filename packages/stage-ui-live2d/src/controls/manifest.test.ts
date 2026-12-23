@@ -2,7 +2,7 @@ import JSZip from 'jszip'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { inspectLive2DModelControls } from './manifest'
+import { inspectLive2DModelControls, resolveLive2DModelControls } from './manifest'
 
 function blobFromBytes(data: Uint8Array): Blob {
   const buffer = new ArrayBuffer(data.byteLength)
@@ -67,6 +67,48 @@ describe('live2D model controls manifest', () => {
         { fileName: 'motions/wave.motion3.json', group: 'AIRI', index: 0 },
       ],
     })
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3754
+  // ROOT CAUSE:
+  // The first ZIP entry with a given basename took the short name.
+  // Sort the paths before assigning names so repacking the ZIP preserves each binding.
+  it('issue #3754: keeps expression names stable across ZIP entry orders', async () => {
+    const paths = ['faces/smile.exp3.json', 'variants/smile.exp3.json']
+    for (const entries of [paths, [...paths].reverse()]) {
+      const zip = new JSZip()
+      zip.file('avatar/avatar.model3.json', '{}')
+      for (const path of entries)
+        zip.file(`avatar/${path}`, JSON.stringify({ Parameters: [] }))
+
+      const archive = blobFromBytes(await zip.generateAsync({ type: 'uint8array' }))
+      const { expressions } = await inspectLive2DModelControls(archive)
+      expect(expressions).toEqual([
+        { name: 'smile', fileName: 'faces/smile.exp3.json', parameters: [] },
+        { name: 'variants/smile', fileName: 'variants/smile.exp3.json', parameters: [] },
+      ])
+    }
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3754
+  // ROOT CAUSE:
+  // When a relative path matched a configured name, the final map dropped the configured expression.
+  // Check each candidate against all names in use.
+  it('issue #3754: keeps configured expressions when the path and first suffix are taken', () => {
+    const { expressions } = resolveLive2DModelControls('avatar.model3.json', {
+      Expressions: [
+        { Name: 'smile', File: 'variants/smile.exp3.json' },
+        { Name: 'faces/smile', File: 'declared.exp3.json' },
+        { Name: 'faces/smile (2)', File: 'other.exp3.json' },
+      ],
+    }, ['faces/smile.exp3.json', 'variants/smile.exp3.json', 'declared.exp3.json', 'other.exp3.json'])
+
+    expect(expressions).toEqual([
+      { name: 'smile', fileName: 'variants/smile.exp3.json' },
+      { name: 'faces/smile', fileName: 'declared.exp3.json' },
+      { name: 'faces/smile (2)', fileName: 'other.exp3.json' },
+      { name: 'faces/smile (3)', fileName: 'faces/smile.exp3.json' },
+    ])
   })
 
   // https://github.com/moeru-ai/airi/pull/2458#discussion_r4132272695

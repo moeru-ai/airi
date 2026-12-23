@@ -6,7 +6,7 @@ import { storeToRefs } from 'pinia'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger, EditableArea, EditableEditTrigger, EditableInput, EditablePreview, EditableRoot, EditableSubmitTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
-import { DisplayModelFormat, useDisplayModelsStore } from '../../../../stores/display-models'
+import { displayModelFormatNames, useDisplayModelsStore } from '../../../../stores/display-models'
 
 const props = withDefaults(defineProps<{
   model: ListedDisplayModel
@@ -20,24 +20,23 @@ const props = withDefaults(defineProps<{
 })
 
 const displayModelStore = useDisplayModelsStore()
-const { syncStatuses, syncErrors, uploadProgress } = storeToRefs(displayModelStore)
+const { syncStatuses, syncErrors, uploadProgress, downloadProgress } = storeToRefs(displayModelStore)
 const { t } = useI18n()
+
+const syncLabels = {
+  'local-only': () => t('settings.model-select.select-model.sync.status.local-only'),
+  'queued': () => t('settings.model-select.select-model.sync.status.queued'),
+  'uploading': () => t('settings.model-select.select-model.sync.status.uploading'),
+  'synced': () => t('settings.model-select.select-model.sync.status.synced'),
+  'cloud-only': () => t('settings.model-select.select-model.sync.status.cloud-only'),
+  'downloading': () => t('settings.model-select.select-model.sync.status.downloading'),
+  'failed': () => t('settings.model-select.select-model.sync.status.failed'),
+}
 
 // The card store removes the references to a deleted model. A model that the account
 // keeps stays referenced, because it can download again.
 async function handleRemoveModel(model: { id: string }) {
   await displayModelStore.removeDisplayModel(model.id)
-}
-
-const mapFormatRenderer: Record<DisplayModelFormat, string> = {
-  [DisplayModelFormat.Live2dZip]: 'Live2D',
-  [DisplayModelFormat.Live2dDirectory]: 'Live2D',
-  [DisplayModelFormat.VRM]: 'VRM',
-  [DisplayModelFormat.SpineZip]: 'Spine',
-  [DisplayModelFormat.TachieZip]: 'Tachie',
-  [DisplayModelFormat.PMXDirectory]: 'MMD',
-  [DisplayModelFormat.PMXZip]: 'MMD',
-  [DisplayModelFormat.PMD]: 'MMD',
 }
 </script>
 
@@ -56,7 +55,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           text="white"
           h-7 w-7 flex items-center justify-center rounded-lg backdrop-blur-sm
           transition="colors duration-200 ease-in-out"
-          aria-label="Options for Display Models"
+          :aria-label="t('settings.model-select.select-model.options', { name: model.name })"
         >
           <div i-solar:menu-dots-bold />
         </DropdownMenuTrigger>
@@ -87,6 +86,20 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
               <button v-else flex items-center gap-1 outline-none @click="displayModelStore.deleteCloudDisplayModel(model.id)">
                 <div i-solar:cloud-cross-bold-duotone />
                 <div>{{ t('settings.model-select.select-model.sync.delete-cloud') }}</div>
+              </button>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="model.cloudOnly && syncStatuses[model.id] === 'cloud-only'"
+              :class="[
+                'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
+                'data-[highlighted]:bg-neutral-100/20',
+                'text-white dark:text-white',
+              ]"
+              transition="colors duration-200 ease-in-out"
+            >
+              <button flex items-center gap-1 outline-none @click="displayModelStore.downloadDisplayModel(model.id)">
+                <div i-solar:cloud-download-bold-duotone />
+                <div>{{ t('settings.model-select.select-model.sync.download') }}</div>
               </button>
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -153,13 +166,13 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         <div i-solar:question-square-bold-duotone text-4xl opacity-75 />
         <div translate-y="100%" absolute top-0 flex flex-col translate-x--7 rotate-45 scale-250 gap-0 opacity-5>
           <div text="sm sm:sm" translate-x-7 translate-y--2 text-nowrap>
-            unavailable Preview unavailable Preview
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
           <div text="sm sm:sm" translate-x-0 translate-y--0 text-nowrap>
-            Preview unavailable Preview unavailable
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
           <div text="sm sm:sm" translate-x--7 translate-y-2 text-nowrap>
-            unavailable Preview unavailable Preview
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
         </div>
       </div>
@@ -169,7 +182,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         <EditableRoot
           v-slot="{ isEditing }"
           :default-value="model.name"
-          placeholder="Model Name..."
+          :placeholder="t('settings.model-select.select-model.name')"
           class="flex gap-2"
           auto-resize
         >
@@ -188,7 +201,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         </EditableRoot>
         <div flex items-center gap-1 text="neutral-400 dark:neutral-600">
           <div i-solar:tag-horizontal-bold />
-          <div>{{ mapFormatRenderer[model.format] }}</div>
+          <div>{{ displayModelFormatNames[model.format] }}</div>
         </div>
         <slot name="details" />
         <div v-if="syncStatuses[model.id]" flex items-center gap-1 text="xs neutral-400 dark:neutral-600">
@@ -196,8 +209,11 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           <div v-if="syncStatuses[model.id] === 'uploading' && uploadProgress[model.id] !== undefined">
             {{ t('settings.model-select.select-model.sync.upload-progress', { percent: uploadProgress[model.id] }) }}
           </div>
+          <div v-else-if="syncStatuses[model.id] === 'downloading' && downloadProgress[model.id] !== undefined">
+            {{ t('settings.model-select.select-model.sync.download-progress', { percent: downloadProgress[model.id] }) }}
+          </div>
           <div v-else>
-            {{ t(`settings.model-select.select-model.sync.status.${syncStatuses[model.id]}`) }}
+            {{ syncLabels[syncStatuses[model.id]]() }}
           </div>
         </div>
         <Progress
@@ -208,6 +224,16 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           aria-valuemax="100"
           :aria-valuenow="uploadProgress[model.id]"
           :aria-label="t('settings.model-select.select-model.sync.status.uploading')"
+          class="mt-1"
+        />
+        <Progress
+          v-if="syncStatuses[model.id] === 'downloading' && downloadProgress[model.id] !== undefined"
+          :progress="downloadProgress[model.id]"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="downloadProgress[model.id]"
+          :aria-label="t('settings.model-select.select-model.sync.status.downloading')"
           class="mt-1"
         />
         <div v-if="syncErrors[model.id]" text="xs red-500" class="line-clamp-2">

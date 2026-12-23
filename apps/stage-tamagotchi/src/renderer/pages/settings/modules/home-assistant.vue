@@ -19,15 +19,6 @@ import { useTamagotchiHomeAssistantStore } from '../../../stores/tools/home-assi
 import { homeAssistantEntityOfSearchKey, homeAssistantEntitySearchKey } from './home-assistant.search'
 
 const { t } = useI18n()
-/**
- * Translates one key of this page.
- *
- * The status line stores a suffix rather than a translated string. Translating
- * here and again in the template passes an already-rendered message to `t()`,
- * which drops the interpolation parameters.
- */
-const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.modules.home-assistant.${key}`, params ?? {})
-
 const settings = useHomeAssistantStore()
 const { enabled, exposureMode } = storeToRefs(settings)
 const toolsStore = useTamagotchiHomeAssistantStore()
@@ -57,8 +48,8 @@ const publishing = ref(false)
  */
 const pickerHeld = computed(() => publishing.value || busy.value)
 
-/** The line under the buttons: a key suffix, and the values that key interpolates. */
-const status = ref<{ suffix: string, params?: Record<string, unknown> } | null>(null)
+/** Translate the last result on render so the text follows the current locale. */
+const status = ref<(() => string) | null>(null)
 
 /** Every device the instance reports, which the grid and the tab row both read. */
 const entities = ref<HomeAssistantEntitySummary[]>([])
@@ -201,7 +192,7 @@ async function applyPolicy(): Promise<boolean> {
  * they replaced.
  */
 async function publishPolicy() {
-  status.value = await applyPolicy() ? null : { suffix: 'status.failed-policy-edit' }
+  status.value = await applyPolicy() ? null : () => t('settings.pages.modules.home-assistant.status.failed-policy-edit')
 }
 
 /**
@@ -210,21 +201,22 @@ async function publishPolicy() {
  * The main process owns the rule, and only the message of its error crosses the
  * IPC boundary. The page reads the message and shows its own text.
  */
-const rejectionKeys: Record<string, string> = {
-  [homeAssistantConfigRejections.addressChanged]: 'status.rejected-address',
-  [homeAssistantConfigRejections.tokenRequired]: 'status.rejected-token',
+const rejectionLabels: Record<string, () => string> = {
+  [homeAssistantConfigRejections.addressChanged]: () => t('settings.pages.modules.home-assistant.status.rejected-address'),
+  [homeAssistantConfigRejections.tokenRequired]: () => t('settings.pages.modules.home-assistant.status.rejected-token'),
 }
 
 /** The line under the buttons after a save fails. */
-function failureStatus(error: unknown): { suffix: string, params?: Record<string, unknown> } {
+function failureStatus(error: unknown): () => string {
   if (error instanceof PolicyNotPublishedError)
-    return { suffix: 'status.failed-policy' }
+    return () => t('settings.pages.modules.home-assistant.status.failed-policy')
   if (error instanceof PolicyRollbackError)
-    return { suffix: 'status.failed-policy-rollback' }
+    return () => t('settings.pages.modules.home-assistant.status.failed-policy-rollback')
 
   const message = errorMessageFrom(error) ?? ''
-  const key = rejectionKeys[message]
-  return key ? { suffix: key } : { suffix: 'status.failed', params: { message } }
+  if (Object.hasOwn(rejectionLabels, message))
+    return rejectionLabels[message]
+  return () => t('settings.pages.modules.home-assistant.status.failed', { message })
 }
 
 /** The number of the load in flight, so an earlier one cannot write over a later one. */
@@ -425,8 +417,8 @@ async function onSave() {
     // line, because the model holds the lists of the instance the user leaves
     // until the change arrives.
     status.value = policyPublished
-      ? { suffix: movedAddress ? 'status.saved-cleared' : 'status.saved' }
-      : { suffix: 'status.failed-policy-move' }
+      ? () => movedAddress ? t('settings.pages.modules.home-assistant.status.saved-cleared') : t('settings.pages.modules.home-assistant.status.saved')
+      : () => t('settings.pages.modules.home-assistant.status.failed-policy-move')
   }
   catch (error) {
     status.value = failureStatus(error)
@@ -456,7 +448,7 @@ async function toggleEntity(entityId: string, selected: boolean) {
 
 async function onTest() {
   busy.value = true
-  status.value = { suffix: 'status.testing' }
+  status.value = () => t('settings.pages.modules.home-assistant.status.testing')
   try {
     const { policyPublished } = await runSave()
     await loadEntities()
@@ -468,9 +460,10 @@ async function onTest() {
     // A test that moved the address reports the connection only when its last
     // publication landed. A stale list beside a healthy connection reads as a
     // pass for the whole move.
+    const count = entities.value.length
     status.value = policyPublished
-      ? { suffix: 'status.reachable', params: { count: entities.value.length } }
-      : { suffix: 'status.failed-policy-move' }
+      ? () => t('settings.pages.modules.home-assistant.status.reachable', { count })
+      : () => t('settings.pages.modules.home-assistant.status.failed-policy-move')
   }
   catch (error) {
     status.value = failureStatus(error)
@@ -511,15 +504,15 @@ watch(exposureMode, async (mode) => {
     <SettingsCard>
       <FieldCheckbox
         v-model="enabled"
-        :label="tn('enable')"
-        :description="tn('enable-description')"
+        :label="t('settings.pages.modules.home-assistant.enable')"
+        :description="t('settings.pages.modules.home-assistant.enable-description')"
       />
 
       <FieldInput
         v-model="baseUrl"
-        :label="tn('base-url.label')"
-        :description="tn('base-url.description')"
-        :placeholder="tn('base-url.placeholder')"
+        :label="t('settings.pages.modules.home-assistant.base-url.label')"
+        :description="t('settings.pages.modules.home-assistant.base-url.description')"
+        :placeholder="t('settings.pages.modules.home-assistant.base-url.placeholder')"
         :disabled="publishing"
         autocomplete="off"
       />
@@ -527,26 +520,26 @@ watch(exposureMode, async (mode) => {
       <FieldInput
         v-model="token"
         type="password"
-        :label="tn('token.label')"
-        :description="hasToken ? tn('token.saved') : tn('token.description')"
-        :placeholder="hasToken ? tokenPreview : tn('token.placeholder')"
+        :label="t('settings.pages.modules.home-assistant.token.label')"
+        :description="hasToken ? t('settings.pages.modules.home-assistant.token.saved') : t('settings.pages.modules.home-assistant.token.description')"
+        :placeholder="hasToken ? tokenPreview : t('settings.pages.modules.home-assistant.token.placeholder')"
         :disabled="publishing"
         autocomplete="off"
       />
 
       <p :class="['text-sm text-neutral-500 dark:text-neutral-400']">
-        {{ tn('note') }}
+        {{ t('settings.pages.modules.home-assistant.note') }}
       </p>
 
       <div :class="['flex flex-row items-center gap-3']">
         <Button :disabled="busy" @click="onSave">
-          {{ tn('actions.save') }}
+          {{ t('settings.pages.modules.home-assistant.actions.save') }}
         </Button>
         <Button :disabled="busy" variant="secondary" @click="onTest">
-          {{ tn('actions.test') }}
+          {{ t('settings.pages.modules.home-assistant.actions.test') }}
         </Button>
         <span v-if="status" :class="['text-sm text-neutral-500 dark:text-neutral-400']">
-          {{ tn(status.suffix, status.params) }}
+          {{ status() }}
         </span>
       </div>
     </SettingsCard>
@@ -554,10 +547,10 @@ watch(exposureMode, async (mode) => {
     <SettingsCard>
       <div>
         <div :class="['text-sm font-medium']">
-          {{ tn('access.label') }}
+          {{ t('settings.pages.modules.home-assistant.access.label') }}
         </div>
         <div :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-          {{ tn('access.description') }}
+          {{ t('settings.pages.modules.home-assistant.access.description') }}
         </div>
       </div>
 
@@ -573,36 +566,36 @@ watch(exposureMode, async (mode) => {
           v-model="modeSelection"
           name="home-assistant-exposure"
           value="all"
-          :title="tn('access.mode-all')"
+          :title="t('settings.pages.modules.home-assistant.access.mode-all')"
         />
         <Radio
           id="home-assistant-exposure-allow"
           v-model="modeSelection"
           name="home-assistant-exposure"
           value="allow"
-          :title="tn('access.mode-allow')"
+          :title="t('settings.pages.modules.home-assistant.access.mode-allow')"
         />
         <Radio
           id="home-assistant-exposure-deny"
           v-model="modeSelection"
           name="home-assistant-exposure"
           value="deny"
-          :title="tn('access.mode-deny')"
+          :title="t('settings.pages.modules.home-assistant.access.mode-deny')"
         />
       </fieldset>
 
       <template v-if="exposureMode === 'all'">
         <p :class="['text-sm text-neutral-500 dark:text-neutral-400']">
-          {{ tn('access.all-hint') }}
+          {{ t('settings.pages.modules.home-assistant.access.all-hint') }}
         </p>
       </template>
 
       <template v-else>
         <p :class="['text-sm text-neutral-500 dark:text-neutral-400']">
-          {{ exposureMode === 'allow' ? tn('access.rule-allow') : tn('access.rule-deny') }}
+          {{ exposureMode === 'allow' ? t('settings.pages.modules.home-assistant.access.rule-allow') : t('settings.pages.modules.home-assistant.access.rule-deny') }}
         </p>
         <p :class="['text-sm font-medium']">
-          {{ tn('access.selected-count', { count: selectedCount }) }}
+          {{ t('settings.pages.modules.home-assistant.access.selected-count', { count: selectedCount }) }}
         </p>
         <!--
           A plain Input, not FieldInput: FieldInput keeps the label row and the
@@ -610,9 +603,9 @@ watch(exposureMode, async (mode) => {
           button beside it.
         -->
         <div :class="['flex flex-row items-center gap-2']">
-          <Input v-model="entityQuery" :class="['h-9', 'min-w-0 flex-1']" :placeholder="tn('access.search')" />
+          <Input v-model="entityQuery" :class="['h-9', 'min-w-0 flex-1']" :placeholder="t('settings.pages.modules.home-assistant.access.search')" />
           <Button :disabled="loadingEntities || pickerHeld || !hasToken" variant="secondary" @click="loadEntities">
-            {{ tn('access.reload') }}
+            {{ t('settings.pages.modules.home-assistant.access.reload') }}
           </Button>
         </div>
 
@@ -620,10 +613,10 @@ watch(exposureMode, async (mode) => {
           {{ entityError }}
         </p>
         <p v-else-if="loadingEntities" :class="['text-sm text-neutral-500 dark:text-neutral-400']">
-          {{ tn('access.loading') }}
+          {{ t('settings.pages.modules.home-assistant.access.loading') }}
         </p>
         <p v-else-if="!gridEntities.length" :class="['text-sm text-neutral-500 dark:text-neutral-400']">
-          {{ tn('access.no-devices') }}
+          {{ t('settings.pages.modules.home-assistant.access.no-devices') }}
         </p>
 
         <template v-else>
@@ -634,7 +627,7 @@ watch(exposureMode, async (mode) => {
               :aria-pressed="activeDomain === null"
               @click="activeDomain = null"
             >
-              {{ tn('access.tab-all') }} · {{ gridEntities.length }}
+              {{ t('settings.pages.modules.home-assistant.access.tab-all') }} · {{ gridEntities.length }}
             </GhostButton>
             <GhostButton
               v-for="tab in domainTabs"
@@ -650,7 +643,7 @@ watch(exposureMode, async (mode) => {
 
           <div :class="['flex flex-row items-center justify-between gap-2']">
             <span :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-              {{ tn('access.shown-count', { shown: mountedEntities.length, total: visibleEntities.length }) }}
+              {{ t('settings.pages.modules.home-assistant.access.shown-count', { shown: mountedEntities.length, total: visibleEntities.length }) }}
             </span>
             <div :class="['flex flex-row items-center gap-2']">
               <Button
@@ -658,21 +651,21 @@ watch(exposureMode, async (mode) => {
                 :disabled="busy || publishing || allVisibleSelected"
                 @click="setVisibleSelected(true)"
               >
-                {{ tn('access.select-matching') }}
+                {{ t('settings.pages.modules.home-assistant.access.select-matching') }}
               </Button>
               <Button
                 variant="secondary"
                 :disabled="busy || publishing"
                 @click="setVisibleSelected(false)"
               >
-                {{ tn('access.clear-matching') }}
+                {{ t('settings.pages.modules.home-assistant.access.clear-matching') }}
               </Button>
             </div>
           </div>
 
           <ScrollableArea class="max-h-96" orientation="vertical">
             <p v-if="!visibleEntities.length" :class="['text-sm text-neutral-500 dark:text-neutral-400', 'p-2']">
-              {{ tn('access.no-match') }}
+              {{ t('settings.pages.modules.home-assistant.access.no-match') }}
             </p>
             <div v-else :class="['grid gap-2 pr-2', 'grid-cols-1', 'lg:grid-cols-3 sm:grid-cols-2']">
               <HomeAssistantEntityTile
@@ -693,11 +686,11 @@ watch(exposureMode, async (mode) => {
             variant="secondary"
             @click="gridLimit += GRID_BATCH"
           >
-            {{ tn('access.load-more', { count: nextBatch }) }}
+            {{ t('settings.pages.modules.home-assistant.access.load-more', { count: nextBatch }) }}
           </Button>
 
           <p v-if="exposureMode === 'allow' && !selectedCount" :class="['text-sm text-amber-600 dark:text-amber-400']">
-            {{ tn('access.empty-warning') }}
+            {{ t('settings.pages.modules.home-assistant.access.empty-warning') }}
           </p>
         </template>
       </template>

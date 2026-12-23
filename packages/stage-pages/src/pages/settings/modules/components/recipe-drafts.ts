@@ -1,5 +1,6 @@
 import type { RecipeHostLane } from '@proj-airi/core-agent'
-import type { DecisionAction, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
+import type { DecisionAction, Recipe, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 /** The fields of the edit page as the owner edits them. Text that must parse, for example example data, stays text. */
 export interface RecipeForm {
@@ -15,7 +16,11 @@ export interface RecipeForm {
   question: string
   questionType: 'noul' | 'choice'
   answers: AnswerRow[]
-  permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean }[]
+  /**
+   * The switches of the capabilities. `stored` is the switch as the stored recipe had it when the form last read it, so
+   * a switch that differs from it is a change of the owner, and Save keeps only such changes.
+   */
+  permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean, stored: boolean }[]
   /** Whether the turns that the cards of the recipe start keep the mode of the session, by lane of the desktop Host. */
   keepsSessionMode: Record<RecipeHostLane, boolean>
 }
@@ -29,7 +34,18 @@ export interface AnswerRow {
 }
 
 /**
+ * An unsaved form and the stored version that it stands on. Save writes only the fields that differ from `base`, so a
+ * field that changed in storage meanwhile keeps that change. `conflicts` names the fields that the owner changed and
+ * that also changed in storage since.
+ */
+interface RecipeDraft {
+  form: RecipeForm
+  base: Recipe | undefined
+  conflicts: RecipeContentKey[]
+}
+
+/**
  * The unsaved forms of the recipe edit pages, by recipe. Leaving the page keeps the form, so the next visit shows the
  * same edits. Save and Discard drop it. The forms live in this window only, and a reload drops them.
  */
-export const recipeDrafts = new Map<string, RecipeForm>()
+export const recipeDrafts = new Map<string, RecipeDraft>()

@@ -24,9 +24,13 @@ function backToRecipes() {
 }
 
 async function add(fields: RecipeFields) {
-  await recipesStore.add({ ...fields, enabled: true })
-  trackMemoryItemManaged({ item_type: 'recipe', action: 'added' })
-  backToRecipes()
+  const result = await recipesStore.add({ ...fields, enabled: true })
+  // The page stays when another recipe took the name, so the form keeps the edits.
+  if (result === 'added') {
+    trackMemoryItemManaged({ item_type: 'recipe', action: 'added' })
+    backToRecipes()
+  }
+  return result
 }
 </script>
 

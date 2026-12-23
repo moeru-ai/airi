@@ -1,7 +1,10 @@
 import type { ChatSlicesPart, Recipe, ToolContent } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
-import { rawTool } from '@xsai/tool'
+import type { CardAction } from '../libs/bubble-cards/script'
+
+import { errorMessageFrom } from '@moeru/std'
+import { tool } from '@xsai/text'
 import { nanoid } from 'nanoid'
 import { array, description, literal, minLength, object, parseJson, pipe, safeParse, strictObject, string, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
@@ -15,10 +18,12 @@ export const SHOW_PART_TOOL_NAME = 'builtIn_showPart'
  * What the tool returns. The model reads it as JSON.
  * - `problems`: the part does not draw with its card. The model fixes the data and calls again.
  * - `shown`: the part shows in the reply. `part` is its id, which `builtIn_cardEvent` takes to name this part.
+ *   `advice` lists what the recipe needs to change to work in full, for example a timer that repeats without the
+ *   capability `timers`. The card shows anyway.
  */
 export type ShowPartResult
   = | { status: 'problems', problems: string[] }
-    | { status: 'shown', part: string }
+    | { status: 'shown', part: string, actions?: CardAction[], advice?: string[] }
 
 const showPartParameters = strictObject({
   kind: pipe(string(), minLength(1), description('The kind of the part, one of the kinds that the description lists.')),
@@ -58,21 +63,26 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
 /**
  * Creates the tool that shows a part in the reply, drawn by a card of a usable recipe. The steps of a recipe tell the
  * model when to show its parts, and the example of each card shows the model the shape of its data. `onShown` gets each
- * part that the reply shows, so the model can send it events before the reply is stored.
+ * part that the reply shows, so the model can send it events before the reply is stored. `read` reads the new part as
+ * it draws, with the storage of its recipe (see `readCardNow`): what keeps it from drawing, and the actions that the
+ * model can send before its first event.
  */
-export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void): Promise<Tool[]> {
+export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => Promise<void>, read: (recipe: Recipe, card: string, data: unknown) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>): Promise<ExecutableTool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
   return [
-    rawTool({
+    tool({
       name: SHOW_PART_TOOL_NAME,
       description: [
         'Shows a part in your reply, drawn by a card of a recipe. Use it when the steps of a recipe say to show something. The card draws the data, so the owner sees it instead of text.',
+        'The result lists the actions of a card that has them. When the owner asks you to do something on the card, send one with builtIn_cardEvent.',
+        'The result can carry `advice`: what the recipe needs to change to work in full. Tell the owner, and change the recipe when the owner wants it.',
         'The cards, with an example of their data:',
         ...cards.map(({ recipe, card, kind }) => `- ${kind} (recipe "${recipe.name}", card "${card.name}"): ${JSON.stringify(card.example.data)}`),
       ].join('\n'),
-      parameters: await toJsonSchema(showPartParameters),
+      inputSchema: await toJsonSchema(showPartParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(showPartParameters, rawInput)
         if (!parsed.success)
@@ -87,13 +97,23 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         catch {
           return JSON.stringify({ status: 'problems', problems: ['The data is not JSON text.'] } satisfies ShowPartResult)
         }
-        const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }], entry.recipe.permissions?.map(permission => permission.kind))
-        if (problems.length > 0)
-          return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
+        const now = await read(entry.recipe, entry.card.name, data).catch(error => ({ problems: [`The card does not load: ${errorMessageFrom(error) ?? 'unknown error'}`], advice: [], actions: [] }))
+        if (now.problems.length > 0)
+          return JSON.stringify({ status: 'problems', problems: now.problems } satisfies ShowPartResult)
+        // The code runs on the example of the card, as at the approval of the recipe. A finding there needs a change of
+        // the code, so the card shows, and the model reads the finding as advice.
+        const advice = [...now.advice]
+        advice.push(...await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data: entry.card.example.data }], entry.recipe.permissions?.map(permission => permission.kind), { advice }))
+        const { actions } = now
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()
-        onShown(part, entry.kind)
-        return JSON.stringify({ status: 'shown', part } satisfies ShowPartResult)
+        try {
+          await onShown(part, entry.kind)
+        }
+        catch (error) {
+          return JSON.stringify({ status: 'problems', problems: [`The card does not show now: ${errorMessageFrom(error) ?? 'unknown error'}. Try again later.`] } satisfies ShowPartResult)
+        }
+        return JSON.stringify({ status: 'shown', part, ...(actions.length ? { actions } : {}), ...(advice.length ? { advice } : {}) } satisfies ShowPartResult)
       },
     }),
   ]

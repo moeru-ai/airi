@@ -1,18 +1,14 @@
-import type { ChatProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-
-import type { ChatRequestOptions, ProviderInstance } from '../../../types'
+import type { ChatProvider, ChatRequestOptions, ProviderInstance } from '../../../types'
 
 import { describe, expect, it } from 'vitest'
 
 import { providerOllama, resolveOllamaReasoningEffort } from './index'
 
-type OllamaChatProvider = ChatProviderWithExtraOptions<string, ChatRequestOptions>
-
-function isOllamaChatProvider(provider: ProviderInstance): provider is OllamaChatProvider {
+function isOllamaChatProvider(provider: ProviderInstance): provider is ChatProvider<ChatRequestOptions> {
   return 'chat' in provider && typeof provider.chat === 'function'
 }
 
-async function createOllamaChatProvider(thinkingMode: 'auto' | 'disable' | 'enable'): Promise<OllamaChatProvider> {
+async function createOllamaChatProvider(thinkingMode: 'auto' | 'disable' | 'enable'): Promise<ChatProvider<ChatRequestOptions>> {
   const provider = await providerOllama.createProvider({
     baseUrl: 'http://localhost:11434/v1/',
     thinkingMode,
@@ -48,31 +44,31 @@ describe('providerOllama.createProvider chat options', () => {
   it('should not set reasoning effort when thinkingMode is auto', async () => {
     const provider = await createOllamaChatProvider('auto')
 
-    expect(provider.chat('qwen3:8b')).not.toHaveProperty('reasoningEffort')
+    expect(provider.chat('qwen3:8b').config.reasoningEffort).toBeUndefined()
   })
 
   it('should set reasoning effort to none for non gpt-oss when thinkingMode is disable', async () => {
     const provider = await createOllamaChatProvider('disable')
 
-    expect(provider.chat('qwen3:8b')).toMatchObject({ reasoningEffort: 'none' })
+    expect(provider.chat('qwen3:8b').config.reasoningEffort).toBe('none')
   })
 
   it('should set reasoning effort to medium when thinkingMode is enable', async () => {
     const provider = await createOllamaChatProvider('enable')
 
-    expect(provider.chat('gpt-oss:20b')).toMatchObject({ reasoningEffort: 'medium' })
+    expect(provider.chat('gpt-oss:20b').config.reasoningEffort).toBe('medium')
   })
 
   it('should set reasoning effort to none when thinkingMode is disable', async () => {
     const provider = await createOllamaChatProvider('disable')
 
-    expect(provider.chat('gpt-oss:20b')).toMatchObject({ reasoningEffort: 'none' })
+    expect(provider.chat('gpt-oss:20b').config.reasoningEffort).toBe('none')
   })
 
   it('should apply request reasoning without checking the model name', async () => {
     const provider = await createOllamaChatProvider('auto')
 
-    expect(provider.chat('llama3.2', { reasoning: 'disabled' })).toMatchObject({ reasoningEffort: 'none' })
-    expect(provider.chat('gpt-oss:20b', { reasoning: 'enabled' })).toMatchObject({ reasoningEffort: 'medium' })
+    expect(provider.chat('llama3.2', { reasoning: 'disabled' }).config.reasoningEffort).toBe('none')
+    expect(provider.chat('gpt-oss:20b', { reasoning: 'enabled' }).config.reasoningEffort).toBe('medium')
   })
 })

@@ -53,3 +53,26 @@ export function resolveSupportedLocale(
 
 export { createFallbackOptions } from './fallback'
 export { serializeStartupFallbackLocales } from './startup-fallback'
+
+/**
+ * Routes, providers and tools supply message keys at runtime. Keep their keys in
+ * fields such as titleKey so the locale scanner can read each declaration.
+ * Providers without a translation use the same value for the key and the display text.
+ * Skip that lookup so a provider name cannot match an unrelated message.
+ */
+export function translateMetadata<Args extends unknown[]>(
+  translate: NoInfer<(key: string, ...args: Args) => string>,
+  key: string,
+  ...args: Args
+): string {
+  const [fallback] = args
+  if (typeof fallback === 'string' && fallback === key)
+    return fallback
+
+  return translate(key, ...args)
+}
+
+/** A tool label can use the English text when the current locale has no translation. */
+export function hasMetadataTranslation(exists: (key: string, locale?: string) => boolean, key: string): boolean {
+  return exists(key) || exists(key, 'en')
+}

@@ -1,5 +1,6 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
 
+import { chat } from '@xsai/text-chat'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,6 +13,7 @@ const stream = vi.fn<ReturnType<typeof useLLM>['stream']>()
 const provider: GenerationProvider = {
   generation: model => ({
     protocol: 'responses',
+    model: chat({ model, apiKey: 'test-key', baseURL: 'https://example.com/v1/' }),
     webSearch: false,
     config: { model, apiKey: 'test-key', baseURL: 'https://example.com/v1/' },
   }),

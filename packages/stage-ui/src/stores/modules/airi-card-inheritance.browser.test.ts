@@ -16,6 +16,7 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'en' }, t: (key: string) => key }),
 }))
 
+const nativeFetch = globalThis.fetch
 const runtimes: SyncedPiniaRuntime[] = []
 const piniaInstances: ReturnType<typeof createPinia>[] = []
 
@@ -34,7 +35,15 @@ function createContext(runtime?: SyncedPiniaRuntime) {
 describe('persisted and replicated card defaults', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ voices: [], recommended: {}, data: [] }))))
+    // https://github.com/moeru-ai/airi/actions/runs/50814030610/job/156819484793
+    // ROOT CAUSE: A broad fetch mock returns JSON to the WASM that a background loader compiles from a data URL.
+    // Keep WASM requests on the browser fetch, as `airi-card-sync.browser.test.ts` does.
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.startsWith('data:application/wasm') || url.split('?')[0].endsWith('.wasm'))
+        return nativeFetch(input, init)
+      return new Response(JSON.stringify({ voices: [], recommended: {}, data: [] }))
+    }))
   })
 
   afterEach(() => {

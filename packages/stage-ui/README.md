@@ -73,9 +73,13 @@ The chat offers these tools while a usable recipe brings cards or tools:
 - `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation. The card script changes the part in place, so a game keeps one board.
 - `recipe_<n>_<name>` runs a tool that the module of a recipe exports in `tools`. It computes in QuickJS and returns JSON.
 
-A card can ask the character through the effect `ask`, fetch through `fetch`, and open or save a file through `open` and `save`. The recipe must declare the capabilities `model`, `network`, and `files`. A use of `model` or `network` asks the owner first unless the owner turned the asking off.
+A card can ask the character through the effect `ask`, fetch through `fetch`, open or save a file through `open` and `save`, and set a timer through `wake`. The recipe must declare the capabilities `model`, `network`, `files`, and, for a timer that repeats, `timers`. A use of `model`, `network`, or `timers` asks the owner first unless the owner turned the asking off. An ask of an event that the model sends in its turn goes back to that model, so it makes no call and asks the owner nothing.
 
-`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the wakes, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute. The context of the chat turns arms every waiting wake when it starts, from an index in `database/repos/card-wakes.repo.ts`.
+`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the one context that holds `card-timers`, keeps the timers, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute.
+
+The timers live in the ledger of the timers of the local profile (`libs/bubble-cards/card-ledger.ts`, saved by `database/repos/card-ledger.repo.ts`), so a restart, an archived chat, or a deleted chat does not stop them. The ledger also keeps the questions that wait for the owner, the work of the cards, and the budgets of presses, and each change of it is one transaction. `CardTimerScheduler` (`libs/bubble-cards/card-timer-scheduler.ts`) runs the ledger, in the chat and in a preview alike, and `CardTimerOwner` (`stores/chat/card-timer-owner.ts`) says which window runs it. A part records the ledger that runs it, so a part that sync brings from another device only shows. One context runs them and the parts of the cards: the one that the coordination of the windows gives the actions of the speech player to. It holds the role `card-timers`, and the events of cards, the answers of the owner, and the writes and the stops of timers go to that role. When the part of a timer is gone, a new part of the card shows in the conversation that the character uses now and goes on from the last state of the old part. A timer that repeats waits for the capability `timers`.
+
+The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one with the other timers of its chain (`tools/card-timers.ts`). A recipe in its own session reaches only its own timers.
 
 ## Account usage
 
@@ -223,7 +227,7 @@ A voice call always listens. Disposing the scope also ends the call, because the
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 
-`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the active session, so a session switch during the hold does not move the speech.
+`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the supplied session or the active local session. A session switch during the hold leaves that target unchanged.
 `useVoiceHold` owns the hold lifecycle: it ignores key repeats, cancels a tap shorter than 300 ms, and cancels on disable or disposal.
 `useVoiceHoldKey` drives a hold with an in-page key, Space by default. It ignores text fields, controls, and modified keys, and cancels when the page loses focus.
 The web stage uses Space. The desktop stage uses a configurable global shortcut.
@@ -301,6 +305,23 @@ Some models accept only one sampling parameter at a time.
 Disabling a parameter keeps its slider value but omits it from chat requests.
 Previously saved values remain disabled until the user enables them. Explicit
 per-request overrides still take precedence over these settings.
+
+## Chat thinking
+
+In **Settings → Modules → Consciousness**, **Thinking** lists the levels that the selected model accepts.
+The provider catalog gives the list. The choice belongs to the provider and model, and backups carry it.
+**Model default** sends no choice. The model, or the thinking mode in the provider settings, decides. The option names that default level.
+`consciousnessStore.reasoningOf(provider, model)` resolves the choices once. The settings page and each request read this result.
+A model without its own choice uses the stored Thinking switch, mapped to the choices of the model. Off on a model that always thinks sends its lowest level.
+On OpenRouter, Off on a model that the live catalog marks as `mandatory` leaves the thinking to the provider.
+
+## Message receipts
+
+`chatStore.submit` resolves when the chat stores the message. It returns the session and message IDs.
+`chatStore.send` resolves when the reply ends.
+A synced action fails after five minutes, and a reply can take longer. For a call from another window, use `submit`.
+A reply that fails after the chat stores the message shows as an error message in the chat.
+`chatStore.replyOf(receipt)` waits for the end of the turn. It returns the finished reply, which carries the turn id, or the error of the turn.
 
 ## Chat images
 
@@ -426,6 +447,21 @@ https://histoire.dev/
 ```shell
 pnpm -F @proj-airi/stage-ui run story:dev
 ```
+
+Run the story tests in Chromium with Playwright installed.
+
+```shell
+pnpm -F @proj-airi/stage-ui run story:test
+```
+
+Histoire loads each matched story in Chromium before it runs tests.
+Add stories with `onTest` to [the test configuration](histoire.test.config.ts).
+Run `story:test-all` to diagnose collection across the full catalog.
+
+Register an interaction with `onTest` from `histoire/client`.
+Use `variant.id` to select a scenario and `canvas` to interact with that variant.
+For example, the `interactive` variant in [Checkbox](src/components/form/checkbox/checkbox.story.vue) checks that the switch updates its bound value and accessibility state.
+Keep storage, service and store tests in Vitest.
 
 The **Misc → Swipe Actions** story renders one row with two start actions and three end actions. Its **Show labels** control switches between
 text labels and surfaces that fill the available height. Use this story to

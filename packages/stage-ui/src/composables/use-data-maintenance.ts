@@ -226,6 +226,7 @@ export function useDataMaintenance() {
       restore: async (state) => {
         const settings = state as v.InferOutput<typeof moduleSettingsSchemas.consciousnessSettings>
         await consciousnessSettingsStore.setReasoning(settings.reasoning)
+        await consciousnessSettingsStore.setReasoningLevels(settings.reasoningLevels)
         await consciousnessSettingsStore.setTemperatureEnabled(settings.temperatureEnabled)
         await consciousnessSettingsStore.setTopPEnabled(settings.topPEnabled)
       },

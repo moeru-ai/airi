@@ -30,8 +30,6 @@ describe('evaluateActionPolicy', () => {
         appName: 'Finder',
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(true)
@@ -54,8 +52,6 @@ describe('evaluateActionPolicy', () => {
         available: false,
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(true)
@@ -79,8 +75,6 @@ describe('evaluateActionPolicy', () => {
         available: false,
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(true)
@@ -105,8 +99,6 @@ describe('evaluateActionPolicy', () => {
         available: false,
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(true)
@@ -128,8 +120,6 @@ describe('evaluateActionPolicy', () => {
         appName: 'AIRI',
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(false)
@@ -154,8 +144,6 @@ describe('evaluateActionPolicy', () => {
         windowTitle: 'Example',
         platform: 'win32',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(false)
@@ -181,8 +169,6 @@ describe('evaluateActionPolicy', () => {
         windowTitle: 'Password Manager',
         platform: 'win32',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(false)
@@ -202,8 +188,6 @@ describe('evaluateActionPolicy', () => {
         available: false,
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(false)
@@ -223,8 +207,6 @@ describe('evaluateActionPolicy', () => {
         available: false,
         platform: 'darwin',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(true)
@@ -246,8 +228,6 @@ describe('evaluateActionPolicy', () => {
         available: false,
         platform: 'linux',
       },
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
     })
 
     expect(decision.allowed).toBe(false)

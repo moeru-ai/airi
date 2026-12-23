@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BottomDrawer, IconButton } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -22,7 +22,7 @@ const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
 const inbox = useInboxStore()
 const { unread, messages, loading, error, hasMore, signedIn } = storeToRefs(inbox)
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 
 // The list loads only when the user looks at it. The menu badge uses the polled count.
 watch(open, (value) => {

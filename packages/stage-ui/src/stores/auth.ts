@@ -10,7 +10,7 @@ import { useTimeoutFn, whenever } from '@vueuse/core'
 import { addMilliseconds, addSeconds, differenceInMilliseconds, isAfter, isBefore, subMilliseconds } from 'date-fns'
 import { delay } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 
 import { client } from '../composables/api'
 import { useBreakpoints } from '../composables/use-breakpoints'
@@ -855,12 +855,18 @@ export const useAuthStore = defineStore('auth', () => {
     needsLogin.value = true
   }
 
+  /**
+   * Refreshes the balance in the background. A failed request keeps the last balance, the same for a lost network as
+   * for an error response, because most callers start it without waiting.
+   */
   const updateCredits = async () => {
     if (!isAuthenticated.value)
       return
     const version = sessionVersion.value
-    const res = await client.api.v1.flux.$get()
-    if (res.ok) {
+    try {
+      const res = await client.api.v1.flux.$get()
+      if (!res.ok)
+        return
       const data = await res.json()
       if (version === sessionVersion.value && isAuthenticated.value) {
         credits.value = data.flux
@@ -868,6 +874,9 @@ export const useAuthStore = defineStore('auth', () => {
         capacitorRechargesAt.value = data.capacitorRechargesAt
         fallbackToFlux.value = data.fallbackToFlux
       }
+    }
+    catch (error) {
+      console.warn('Balance refresh failed, keeping the last balance', errorMessageFrom(error))
     }
   }
 
@@ -886,7 +895,9 @@ export const useAuthStore = defineStore('auth', () => {
       }
 
       if (authenticatedUserId) {
-        void updateCredits()
+        // The first run is inside the setup of this store, where a session that the host restored is already here.
+        // Pinia fills the store after its setup, and a request before that has no session version, so it is refused.
+        void nextTick(updateCredits)
         needsLogin.value = false
 
         if (authenticatedUserId !== previousUserId)

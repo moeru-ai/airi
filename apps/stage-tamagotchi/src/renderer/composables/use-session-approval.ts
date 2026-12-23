@@ -31,14 +31,6 @@ export interface ApprovalConsent extends ApprovalConsentMode {
 
 const LANES = ['terminal', 'computer_use'] as const
 
-/** The message of the chat menu for each reason that a mode cannot start. */
-const REFUSALS: Record<AutoGrantUnavailableReason, { messageKey: string }> = {
-  workspace_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable' },
-  foreground_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable' },
-  foreground_denied: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied' },
-  consent_stale: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-consent-stale' },
-}
-
 const rememberedSchema = v.array(v.strictObject({ lane: turboLaneSchema, mode: v.picklist(['auto', 'full']) }))
 
 /** The modes that the owner turned on with Remember, on this device. The chat menu skips their note. */
@@ -124,6 +116,13 @@ export function useAutoExpiryClock(expiries: () => number[], onExpired: () => vo
  */
 export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefined>) {
   const { t } = useI18n()
+  /** The message of the chat menu for each reason that a mode cannot start. */
+  const refusals: Record<AutoGrantUnavailableReason, () => string> = {
+    workspace_unavailable: () => t('tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable'),
+    foreground_unavailable: () => t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable'),
+    foreground_denied: () => t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied'),
+    consent_stale: () => t('tamagotchi.stage.chat-window.computer-tools.approval-consent-stale'),
+  }
   const { trackSettingsChanged } = useAnalytics()
   const grants = useApprovalGrants()
   const consents = useRememberedApprovalConsents()
@@ -178,7 +177,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     try {
       const refusal = await grants.grant(id, lane, mode, token)
       if (refusal)
-        error.value = t(REFUSALS[refusal].messageKey)
+        error.value = refusals[refusal]()
       accepted = !refusal
     }
     catch (failure) {
@@ -221,7 +220,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       // The open note stays until the next one is ready, so one closes and the other opens in the same frame.
       const note = await grants.preview(id, lane, mode)
       if (note && 'refusal' in note)
-        error.value = t(REFUSALS[note.refusal].messageKey)
+        error.value = refusals[note.refusal]()
       if (!note || 'refusal' in note || id !== toValue(sessionId)) {
         consent.value = undefined
         return

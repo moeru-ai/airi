@@ -1,10 +1,13 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
+import groqData from '@xsai-ext/providers-data/groq'
+
 import { z } from 'zod'
 
+import { catalogReasoning, REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const groqConfigSchema = z.object({
@@ -18,6 +21,8 @@ const groqConfigSchema = z.object({
 
 type GroqConfig = z.input<typeof groqConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(groqData, { unlisted: REASONING_SWITCH }) }
+
 export const providerGroq = defineProvider<GroqConfig, 'groq'>({
   id: 'groq',
   name: 'Groq',
@@ -25,7 +30,7 @@ export const providerGroq = defineProvider<GroqConfig, 'groq'>({
   description: 'groq.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.groq.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:groq',
 
   createProviderConfig: ({ t }) => groqConfigSchema.extend({
@@ -42,17 +47,11 @@ export const providerGroq = defineProvider<GroqConfig, 'groq'>({
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }
+    return createCatalogProvider(groqData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.groq.com/openai/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

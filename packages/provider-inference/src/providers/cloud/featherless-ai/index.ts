@@ -1,10 +1,11 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
+import { REASONING_SWITCH } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const featherlessConfigSchema = z.object({
@@ -18,6 +19,11 @@ const featherlessConfigSchema = z.object({
 
 type FeatherlessConfig = z.input<typeof featherlessConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ chat_template_kwargs: { enable_thinking: enabled } }),
+}
+
 export const providerFeatherlessAI = defineProvider<FeatherlessConfig, 'featherless-ai'>({
   id: 'featherless-ai',
   name: 'Featherless.ai',
@@ -25,7 +31,7 @@ export const providerFeatherlessAI = defineProvider<FeatherlessConfig, 'featherl
   description: 'featherless.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.featherless.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:featherless-color',
 
   createProviderConfig: ({ t }) => featherlessConfigSchema.extend({
@@ -42,17 +48,11 @@ export const providerFeatherlessAI = defineProvider<FeatherlessConfig, 'featherl
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, chatTemplateKwargs: { enable_thinking: options.reasoning === 'enabled' } }
-      },
-    }
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.featherless.ai/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

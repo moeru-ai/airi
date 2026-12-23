@@ -497,6 +497,6 @@ onBeforeUnmount(async () => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Aliyun NLS Realtime Transcription
+  titleKey: settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

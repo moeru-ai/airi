@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import type { ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
-import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
+import type { ChatSubmitPayload } from '@proj-airi/stage-ui/stores/chat'
 import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import type { ChatDraftHandover } from '../../shared/eventa'
 
-import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerImages, ChatComposerItemRow, ChatComposerNotices, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -23,8 +23,8 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
+import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator, TransitionVertical } from '@proj-airi/ui'
+import { until, useAsyncState, useDocumentVisibility, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -35,7 +35,7 @@ import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 import HostApprovalCards from './host-approval-cards.vue'
 
-import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
+import { electronAuthStartLogin, electronChatSessionShown, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
@@ -60,6 +60,8 @@ const props = withDefaults(defineProps<{
    * backgrounds that keep their contrast over any desktop.
    */
   floating?: boolean
+  /** The fullscreen workspace keeps its chat mounted behind other surfaces. */
+  chatVisible?: boolean
   /**
    * `true` when the window draws native glass behind the floating chat, such
    * as the floating panel on macOS. The chat then looks the same as in the
@@ -101,6 +103,7 @@ const props = withDefaults(defineProps<{
   settledWidth?: number
 }>(), {
   floating: false,
+  chatVisible: true,
   glassBackdrop: false,
   composerFoldable: false,
   passive: false,
@@ -151,6 +154,14 @@ const airiCardStore = useAiriCardStore()
 const windowCharacterStore = useWindowCharacterStore()
 
 const { activeSessionId, messages } = storeToRefs(chatSession)
+const context = useElectronEventaContext()
+const visibility = useDocumentVisibility()
+watch(
+  () => props.chatVisible && visibility.value === 'visible' ? activeSessionId.value : '',
+  sessionId => context.value.emit(electronChatSessionShown, sessionId),
+  { immediate: true },
+)
+onScopeDispose(() => context.value.emit(electronChatSessionShown, ''))
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { windowCharacter, windowCharacterId } = storeToRefs(windowCharacterStore)
@@ -191,14 +202,24 @@ const { state: desktopGap, execute: refreshDesktopGap } = useAsyncState(async ()
     return 'hidden'
   return undefined
 }, undefined, { resetOnExecute: false })
+const desktopGapLabel = computed(() => {
+  const name = t('settings.pages.modules.mcp-server.terminal.title')
+  switch (desktopGap.value) {
+    case 'off': return t('tamagotchi.stage.chat-window.computer-tools.desktop-off', { name })
+    case 'not-running': return t('tamagotchi.stage.chat-window.computer-tools.desktop-not-running', { name })
+    case 'no-control': return t('tamagotchi.stage.chat-window.computer-tools.desktop-no-control', { name })
+    case 'hidden': return t('tamagotchi.stage.chat-window.computer-tools.desktop-hidden', { name })
+  }
+})
+
 /** The MCP settings can close every gap except a platform without desktop input. */
 const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGap.value !== undefined && desktopGap.value !== 'no-control')
 // The approval of the desktop tools in this chat. A wider mode shows its note in the menu before Main grants it.
 const approval = useSessionApproval(activeSessionId)
 
 /** Sends a message of the owner with the tools of the desktop chat. The composer and the actions of a reply use it. */
-function sendToChat(payload: ChatSendPayload) {
-  return chatStore.send({ ...payload, tools: artistryToolReferences })
+function sendToChat(payload: ChatSubmitPayload) {
+  return chatStore.submit({ ...payload, tools: artistryToolReferences })
 }
 provide(chatOwnerSendKey, sendToChat)
 
@@ -228,6 +249,7 @@ const composer = useChatComposer<ChatImageAttachment>({
     messageId: submission.messageId,
     sessionId: submission.sessionId,
     text: submission.text,
+    recipeId: submission.recipeId,
     replyToMessageId: submission.replyToMessageId,
     attachments: submission.attachments.map(attachment => ({
       type: attachment.type,
@@ -242,13 +264,13 @@ const {
   clearReplyForMessage,
   draft: messageInput,
   isComposing,
-  removeAttachment,
   replyTarget,
   selectReply,
   sendError,
 } = composer
-const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
+const commandMenu = useTemplateRef<InstanceType<typeof ChatCommandMenu>>('command-menu')
 const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
@@ -280,12 +302,16 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 })
 
 async function handleSend() {
+  // A code word that several recipes share waits for a pick, so the message names the recipe that the owner chose.
+  if (commandMenu.value?.holdSend())
+    return
+
   // The draft stays in the composer while the setup callout or the archived callout is shown.
-  if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
+  if (voiceActive.value || readingImages.value.length || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
-  const voice = await voiceButton.value?.sendPending(messageInput.value)
+  const voice = await voiceButton.value?.sendPending(messageInput.value, composer.command.value?.recipeId)
   if (voice === 'sent')
     messageInput.value = ''
   // A failed send keeps the text for a retry. A send that still runs, for example after a double Enter, clears it itself.
@@ -440,14 +466,16 @@ function fileFromBase64(attachment: ChatDraftHandover['attachments'][number]) {
  * shows no conversation.
  */
 async function snapshotDraft(): Promise<ChatDraftHandover | undefined> {
-  await until(pendingImages).toBe(0)
+  await until(readingImages).toMatch(ids => !ids.length)
   if (!activeSessionId.value)
     return undefined
 
   const reply = replyTarget.value
+  const picked = composer.command.value
   return {
     sessionId: activeSessionId.value,
     text: messageInput.value,
+    ...(picked ? { command: { ...picked } } : {}),
     // The history hands out reactive message proxies, which cannot cross IPC.
     replyTarget: reply && { label: reply.label, message: structuredClone(toRaw(reply.message)) },
     attachments: attachments.value.map(attachment => ({
@@ -482,6 +510,8 @@ async function restoreDraft(draft: ChatDraftHandover): Promise<boolean> {
   // The carried content must stay in sight, so a folded composer opens.
   composerFolded.value = false
   messageInput.value = draft.text
+  // The pick names its recipe for the text that it wrote, so it comes with the text.
+  composer.command.value = draft.command
   if (draft.replyTarget)
     selectReply(draft.replyTarget)
   composer.addAttachments(...draft.attachments.map(attachment => ({
@@ -619,14 +649,12 @@ defineExpose({
           ]"
         >
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatStore.stopBackgroundTask(task.sessionId)" @dismiss="task => chatStore.dismissBackgroundTask(task.sessionId)" />
-          <div ref="voice-attachment" :class="['px-2 pt-1 empty:hidden']" />
+          <div ref="voice-attachment" :class="['px-2']" />
           <!-- Journal Preview Chips -->
-          <div v-if="latestImageEntries.length > 0" :class="['flex gap-2 overflow-x-auto px-2 py-1', 'scrollbar-none']">
+          <ChatComposerItemRow v-slot="{ item: entry }" :items="latestImageEntries" :item-key="entry => entry.id" :class="['px-2 py-1']">
             <div
-              v-for="entry in latestImageEntries"
-              :key="entry.id"
               :class="[
-                'group relative h-14 w-14 shrink-0 cursor-pointer of-hidden rounded-lg',
+                'group relative h-14 w-14 cursor-pointer of-hidden rounded-lg',
                 'border border-primary-200/30 transition-all hover:border-primary-500',
                 'dark:border-primary-800/30 dark:hover:border-primary-400',
               ]"
@@ -643,38 +671,29 @@ defineExpose({
                   'absolute right-1 top-1 z-10 p-1 rounded-md bg-black/40 text-white backdrop-blur-sm',
                   'opacity-0 transition-opacity group-hover:opacity-100 hover:bg-black/60',
                 ]"
-                title="Save to computer"
+                :title="t('stage.journal-preview.save')"
                 @click.stop="journalPreviewStore.downloadImage(entry.url || '', entry.title)"
               >
                 <div :class="['i-solar:download-minimalistic-bold-duotone text-[10px]']" />
               </button>
             </div>
-          </div>
-          <div
-            v-if="attachments.length > 0"
-            :class="[
-              'flex flex-nowrap gap-2 overflow-x-auto p-2 scrollbar-none',
-            ]"
-          >
-            <ChatImageAttachmentPreview
-              v-for="(attachment, index) in attachments"
-              :key="attachment.previewId"
-              :file="attachment.file"
-              @remove="removeAttachment(index)"
-            />
-          </div>
+          </ChatComposerItemRow>
+          <ChatComposerImages :images="composerImages" @remove="removeImage" />
         </div>
-        <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
-          {{ imageError }}
-        </p>
-        <Alert v-if="sendError" tone="danger" live="assertive">
-          {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
-        </Alert>
-        <p v-if="pendingImages" role="status" :class="['px-2 text-sm text-neutral-500']">
-          {{ t('stage.chat.images.reading') }}
-        </p>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
-          <div :class="['px-1 pb-1 empty:hidden']">
+          <TransitionVertical>
+            <p v-if="imageError" role="alert" :class="['m-0 px-2 pb-1 text-sm text-red-600 dark:text-red-400']">
+              {{ imageError }}
+            </p>
+          </TransitionVertical>
+          <TransitionVertical>
+            <div v-if="sendError" :class="['pb-1']">
+              <Alert tone="danger" live="assertive">
+                {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+              </Alert>
+            </div>
+          </TransitionVertical>
+          <div :class="['px-1']">
             <ChatTaskContextPanel
               :key="activeSessionId"
               :session-id="activeSessionId"
@@ -692,28 +711,32 @@ defineExpose({
             :target="replyTarget"
             @cancel="handleCancelReply"
           />
-          <BasicTextarea
-            ref="message-input"
-            v-model="messageInput"
-            :submit-on-enter="false"
-            :readonly="voiceActive"
-            :placeholder="t('stage.message')"
-            :class="[
-              'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
-              'max-h-[10lh]',
-              // The minimum is the whole height of one line, so the height follows it when the surface changes.
-              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
-              'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
-              'transition-colors duration-200 ease-out motion-reduce:transition-none',
-              // The placeholder shows after a sent text has left the field, so the two never cover each other.
-              'placeholder:transition-opacity placeholder:duration-200 placeholder:ease-linear',
-              sendFlight.flying.value ? 'placeholder:opacity-0' : '',
-            ]"
-            @compositionstart="isComposing = true"
-            @compositionend="isComposing = false"
-            @keydown="handleMessageInputKeydown"
-            @paste-file="handleFilePaste"
-          />
+          <!-- The open `/` menu takes its keys first, so Enter picks a row instead of sending. -->
+          <ChatCommandMenu ref="command-menu" v-slot="{ attrs, keydown }" :composer="composer">
+            <BasicTextarea
+              ref="message-input"
+              v-bind="attrs"
+              v-model="messageInput"
+              :submit-on-enter="false"
+              :readonly="voiceActive"
+              :placeholder="t('stage.message')"
+              :class="[
+                'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
+                'max-h-[10lh]',
+                // The minimum is the whole height of one line, so the height follows it when the surface changes.
+                solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
+                'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
+                'transition-colors duration-200 ease-out motion-reduce:transition-none',
+                // The placeholder shows after a sent text has left the field, so the two never cover each other.
+                'placeholder:transition-opacity placeholder:duration-200 placeholder:ease-linear',
+                sendFlight.flying.value ? 'placeholder:opacity-0' : '',
+              ]"
+              @compositionstart="isComposing = true"
+              @compositionend="isComposing = false"
+              @keydown="(event: KeyboardEvent) => keydown(event) || handleMessageInputKeydown(event)"
+              @paste-file="handleFilePaste"
+            />
+          </ChatCommandMenu>
         </div>
         <div data-testid="chat-composer-actions" :class="['flex shrink-0 items-center gap-1 pt-1']">
           <ContextInspector />
@@ -747,7 +770,7 @@ defineExpose({
               :class="['flex items-start gap-2 px-2 py-1.5 text-xs leading-relaxed', 'text-neutral-500 dark:text-neutral-400']"
             >
               <span aria-hidden="true" :class="['i-solar:info-circle-linear mt-0.5 size-4 shrink-0']" />
-              <span>{{ t(`tamagotchi.stage.chat-window.computer-tools.desktop-${desktopGap}`, { name: t('settings.pages.modules.mcp-server.terminal.title') }) }}</span>
+              <span>{{ desktopGapLabel }}</span>
             </p>
             <p :class="['px-2 pt-1.5 text-xs text-neutral-500 font-semibold tracking-wide uppercase dark:text-neutral-400']">
               {{ t('tamagotchi.stage.chat-window.computer-tools.approval-section') }}
@@ -811,7 +834,7 @@ defineExpose({
             <ChatSendButton
               v-else
               v-model:send-mode="sendMode"
-              :disabled="voiceActive || !!pendingImages || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
+              :disabled="voiceActive || !!readingImages.length || (!messageInput.trim() && !attachments.length && !voicePending) || isComposing"
               :button-class="[
                 'size-9 rounded-full bg-primary-500 text-white',
                 'hover:bg-primary-600 disabled:pointer-events-none disabled:bg-neutral-200 disabled:text-neutral-400 dark:disabled:bg-neutral-700 dark:disabled:text-neutral-500 motion-reduce:transition-none',

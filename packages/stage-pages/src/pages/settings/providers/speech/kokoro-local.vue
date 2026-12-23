@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { getCachedWebGPUCapabilities } from '@proj-airi/stage-shared/webgpu'
 import {
@@ -188,7 +188,7 @@ watch(model, async (newValue) => {
             v-model="model"
             :options="modelOptions"
             :disabled="modelsLoading"
-            placeholder="Choose a model..."
+            :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
           />
         </div>
       </div>

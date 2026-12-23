@@ -49,11 +49,40 @@ mobile-tools:
   menu-unread: Menu, {count} unread notifications
 chat:
   card-permission:
-    model: 'This card asks the character: {purpose}'
-    network: 'This card loads from the network: {purpose}'
+    model: 'Ask the character: {purpose}'
+    network: 'Load from the network: {purpose}'
+    timers: 'Set a repeating timer ({every}): {purpose}'
     allow-once: Allow once
     allow-always: Always allow
     deny: Don't allow
+  timers:
+    title: Timers
+    count: '{count} timer | {count} timers'
+    empty: No timers
+    groups:
+      repeating: Repeating
+      once: One-time
+    next: 'Next: {when}'
+    missed: 'Missed: {when}'
+    in: in "{title}"
+    stalled:
+      missed: Missed
+      failed: Failed
+      character: Character deleted
+    stop: Stop
+    remove: Remove
+    waiting: Waiting for approval
+    stops-with: 'Stop or Remove also stops 1 other timer | Stop or Remove also stops {count} other timers'
+    failed: The timers did not start
+    retry: Retry
+    stop-failed: The timer stopped, but the card failed to show it.
+    stop-not-running: The timer cannot stop now. Try again soon.
+    when:
+      yesterday: Yesterday {time}
+      today: Today {time}
+      tomorrow: Tomorrow {time}
+      in-two-days: '{day} {time}'
+      day: '{day} {time}'
 
   task-contexts:
     title: Task working sets · Experimental
@@ -278,6 +307,7 @@ chat:
   judgment:
     running: 'Judging {name}'
     judged: 'Judged {name}'
+    reread: 'Asked {name} again'
     invalid: 'Could not judge {name}'
   judgment-tool-call:
     answer: Answer
@@ -288,6 +318,7 @@ chat:
     recipe-steps: 'Use recipe {name}'
     recipe-decision: 'Judge {name}'
     recipe-background: 'Hand to recipe {name}'
+    reread: The character had not read this version of the question, so it got the question again.
   recipe:
     using: 'Using recipe {name}'
     loaded: 'Used recipe {name}'
@@ -304,7 +335,9 @@ chat:
     disabled: This recipe is turned off.
     unknown: No recipe has this name.
     refused: The recipe could not start.
-  invoked-skill:
+  command-menu:
+    label: Recipes
+  invoked-recipe:
     steps: 'Used recipe {name}'
     background: 'Handed to recipe {name}'
     decision: 'Used recipe {name}'
@@ -605,6 +638,8 @@ avatar-model-missing:
   unavailable-title: This model is not on this device
   description: Select a model to show {name} on the Stage.
   select: Select model
+  downloading-title: 'Downloading the model of {name}'
+  downloading-progress: '{percent}%'
 render-error:
   title: '{renderer} could not render this model'
   description: The model is selected, but the Stage could not display it.
@@ -741,3 +776,19 @@ announcements:
   empty: No announcements right now.
   error: Could not load announcements.
   retry: Try again
+about:
+  build: Application build information
+  version: Version
+  branch: Branch
+  commit: Commit
+  built-on: Built on
+  links: About
+  home: Home
+  documentation: Documentation
+journal-preview:
+  download: Download image
+  close: Close
+  save: Save to computer
+godot:
+  title: Godot Stage (Experimental)
+  running: Godot Stage (experimental) is running...

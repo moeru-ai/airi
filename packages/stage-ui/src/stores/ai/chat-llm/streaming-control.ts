@@ -2,10 +2,10 @@ import type { LlmStreamingControlDispatchContext, LlmStreamingControlDispatchEve
 
 import { errorMessageFrom } from '@moeru/std'
 import { createStreamingControlParser } from '@proj-airi/pipelines-audio'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { beginSpan, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
-import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { watch } from 'vue'
@@ -24,7 +24,7 @@ export const useLlmStreamingControlStore = defineStore('llm-streaming-control', 
   const controller = createStreamingControlParser()
   const instanceId = `streaming-control-${nanoid()}`
 
-  const { post: postRemoteCall, data: incomingRemoteCall } = useBroadcastChannel<RemoteCallMessage, RemoteCallMessage>({ name: 'airi-streaming-control-turn-calls' })
+  const { post: postRemoteCall, data: incomingRemoteCall } = useCrossWindowChannel<RemoteCallMessage>('airi-streaming-control-turn-calls')
 
   watch(incomingRemoteCall, (message) => {
     if (!message || message.type !== 'turn-call')

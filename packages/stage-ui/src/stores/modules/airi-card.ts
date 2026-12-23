@@ -29,15 +29,17 @@ import { toast } from 'vue-sonner'
 import { useAnalytics } from '../../composables/use-analytics'
 import { DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT } from '../../constants/prompts/character-defaults'
 import { formatLive2DActPrompt } from '../../constants/prompts/live2d-act'
+import { documentMirrorRepo } from '../../database/repos/account-sync.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
 import { trashRepo } from '../../database/repos/trash.repo'
+import { CHARACTER_CARDS_FEED, createMirroredDocumentClient } from '../../libs/account-sync/document-feed'
 import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
 import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/character-templates'
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
-import { MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
+import { ACCOUNT_SYNC_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { getCloudUrl, SERVER_URL } from '../../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../../libs/sync-runner'
@@ -1039,8 +1041,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     cards.value.set(seed.cardId, structuredClone(toRaw(template)))
     starterSeed.value = { cardId: seed.cardId, fields }
-    if (activeCardId.value === seed.cardId)
+    if (activeCardId.value === seed.cardId) {
+      // A full starter-template replacement has no user override to preserve, so apply the template default avatar.
+      selectedAvatarModelId.value = undefined
       await activateCard(seed.cardId)
+    }
     return true
   }
 
@@ -1153,9 +1158,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     if (!cards.value.has(activeCardId.value))
       activeCardId.value = firstCardId()
+    const activeCardSwitched = activeCardId.value !== previousActiveCardId
+    if (activeCardSwitched)
+      selectedAvatarModelId.value = undefined
     persistActiveCardId(activeCardId.value)
 
-    return { activeCardChanged: activeCardChanged || activeCardId.value !== previousActiveCardId, rejected: [...rejected] }
+    return { activeCardChanged: activeCardChanged || activeCardSwitched, rejected: [...rejected] }
   }
 
   let syncClient: DocumentSyncClient | undefined
@@ -1202,20 +1210,28 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       refusedCardIds.value = []
     }
 
+    // The new account starts its own run. A request after the change sends its credentials.
+    const isCurrent = () => userId.value === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId)
+    // With the account sync, the change feed keeps a mirror of the account cards, and a run reads it instead of the
+    // full list.
+    const client = useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key)
+      ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_CARDS_FEED, accountId: ownerId, store: documentMirrorRepo, isCurrent })
+      : syncClient
+
     const storedState = await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId)
     // An account that already has characters replaces the unedited starter card, so a new device does not add a
     // second copy of it. Check on each run until the account accepts the card or the device removes it: a first run
     // can save the downloaded cards and then fail, and its retry must not upload the starter card.
     const pendingStarterCardId = starterSeed.value?.cardId
     const replacedStarterCardId = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
-      ? await findReplaceableStarterCard(syncClient)
+      ? await findReplaceableStarterCard(client)
       : undefined
 
     const { state, refused } = await synchronize({
-      client: syncClient,
+      client,
       state: storedState ?? { documents: {} },
       // The new account starts its own run from the `userId` watcher.
-      isCurrent: () => userId.value === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId),
+      isCurrent,
       saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
       // A starter card that the account replaces does not leave this device.
       readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
@@ -1460,6 +1476,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // Normalization deletes it, so move it into an Avatar Model reference first.
     // Source: PR #2458 replaced `modules.displayModelId` with `avatarModels`.
     // Removal condition: one stable release after the first stable release with PR #2458.
+    const rawDefaultCard = toRaw(cards.value.get(LEGACY_BUILT_IN_CARD_ID))
+    // Only a `default` card saved before PR #2458 lacks the `avatarModels` array.
+    // An explicit empty array means all Avatar Models were removed, so startup must not add the preset back.
+    const legacyDefaultCardNeedsPresetBackfill = rawDefaultCard !== undefined
+      && !Array.isArray(rawDefaultCard.extensions?.airi?.avatarModels)
+
     const legacyDisplayModelIds = new Map<string, string>()
     for (const [id, card] of cards.value) {
       const legacyDisplayModelId = legacyDisplayModelIdOf(toRaw(card))
@@ -1496,7 +1518,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // bundled preset when the migration above found no model for it.
     // Removal condition: the same as the migration above.
     const defaultCard = toRaw(cards.value.get(LEGACY_BUILT_IN_CARD_ID))
-    if (defaultCard && defaultCard.extensions.airi.avatarModels.length === 0) {
+    if (legacyDefaultCardNeedsPresetBackfill && defaultCard && defaultCard.extensions.airi.avatarModels.length === 0) {
       cards.value.set(LEGACY_BUILT_IN_CARD_ID, {
         ...defaultCard,
         extensions: {
@@ -1546,9 +1568,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!cards.value.has(id))
       return false
 
+    const sameCard = activeCardId.value === id
     activeCardId.value = id
     persistActiveCardId(id)
-    selectedAvatarModelId.value = resolveDefaultAvatarModelId()
+    if (!sameCard || !activeAvatarModels.value.some(model => model.id === selectedAvatarModelId.value))
+      selectedAvatarModelId.value = resolveDefaultAvatarModelId()
     await applyActiveCardSettings()
     return true
   }

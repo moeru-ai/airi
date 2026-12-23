@@ -1,15 +1,19 @@
+import type { SettingEntrySync } from '@proj-airi/stage-shared/storage'
 import type {} from 'pinia-plugin-synced'
 
 import type { InferenceServiceProvider, ProviderValidationStatus } from '../../libs/providers/types'
 import type { ProviderReplicaRow } from '../../services/inference-service-providers'
 import type { ProviderSyncRow, ProviderSyncSnapshot } from './merge'
 
-import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { errorMessageFrom } from '@moeru/std'
+import { ProviderConnectionSchema } from '@proj-airi/server-sdk-shared/v2'
+import { defineProfileSetting, settingsRuntime, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
-import { isEqual } from 'es-toolkit'
+import { isEqual, isPlainObject } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
-import { computed, shallowRef, toRaw, watch } from 'vue'
+import { safeParse } from 'valibot'
+import { computed, onScopeDispose, shallowRef, toRaw, watch } from 'vue'
 
 import { client } from '../../composables/api'
 import { getDefinedProvider } from '../../libs/providers'
@@ -19,8 +23,39 @@ import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { mergeProviderSync } from './merge'
 
+const PROVIDERS_SETTING = 'providers.configured'
+
+/**
+ * Each provider connection is one sealed field of the `providers` setting group: its definition and its config. The
+ * validation status stays on the device, and a provider that the sign-in configures never leaves it.
+ * The field shape is `ProviderConnectionSchema` of `@proj-airi/server-sdk-shared`, which the routes of older clients also read.
+ */
+const providerEntries: SettingEntrySync = {
+  toAccount(entry, id) {
+    const provider = entry as Partial<StoredProvider> | undefined
+    if (!provider?.definitionId || provider.configuredBy === 'authentication')
+      return undefined
+    return { id, definitionId: provider.definitionId, config: provider.config ?? {} }
+  },
+  fromAccount(value, id, current) {
+    const connection = safeParse(ProviderConnectionSchema, value)
+    // A connection that this client cannot read keeps the local entry.
+    if (!connection.success || connection.output.id !== id)
+      return current
+    const local = current as StoredProvider | undefined
+    const next: StoredProvider = {
+      id,
+      definitionId: connection.output.definitionId,
+      config: connection.output.config,
+      status: local?.status ?? 'unconfigured',
+      configuredBy: 'user',
+    }
+    return next
+  },
+}
+
 // The settings that this module reads and writes.
-defineProfileSetting('providers', 'configured', { syncGroup: 'providers', secret: true })
+defineProfileSetting('providers', 'configured', { syncGroup: 'providers', secret: true, entries: providerEntries })
 defineProfileSetting('providers', 'added', { syncGroup: 'providers' })
 defineProfileSetting('providers', 'pending-deletes', { syncGroup: 'none' })
 defineProfileSetting('providers', 'legacy-credentials', { syncGroup: 'none', secret: true })
@@ -61,17 +96,26 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   const authStore = useAuthStore()
   const profilesStore = useProfilesStore()
   const syncPreferences = useSyncPreferencesStore()
+  /** The account sync runs in this window. See {@link attachAccountSync}. */
+  const accountSyncAttached = shallowRef(false)
   /**
    * Providers sync only while an account is signed in, verified, matched to this window's profile,
-   * and the provider sync switch is on. While off, changes stay dirty and deletions stay in `pendingDeletes`.
+   * and the settings sync switch is on. While off, changes stay dirty and deletions stay in `pendingDeletes`.
+   *
+   * While the account sync runs (see {@link attachAccountSync}), the providers are settings and this store sends
+   * nothing itself.
    */
   function isSyncActive() {
+    return !accountSyncAttached.value && canReachAccount()
+  }
+  /** The signed-in account of this profile takes the provider changes of this device. */
+  function canReachAccount() {
     return authStore.isAuthenticated
       && authStore.isSessionVerified
       && profilesStore.canSyncAccount(authStore.userId)
-      && syncPreferences.isEnabled('providers')
+      && syncPreferences.isEnabled('settings')
   }
-  const providers = useProfileSetting<Record<string, StoredProvider>>('providers.configured', () => ({}), providerStorageOptions)
+  const providers = useProfileSetting<Record<string, StoredProvider>>(PROVIDERS_SETTING, () => ({}), providerStorageOptions)
   const addedProviders = useProfileSetting<Record<string, boolean>>('providers.added', () => ({}), providerStorageOptions)
   const pendingDeletes = useProfileSetting<Record<string, string | null>>('providers.pending-deletes', () => ({}), providerStorageOptions)
   const legacyConfigs = useProfileSetting<Record<string, Record<string, unknown>>>('providers.legacy-credentials', () => ({}), providerStorageOptions)
@@ -81,6 +125,12 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   let syncInFlight: Promise<void> | undefined
   const afterSyncHooks: Array<() => void | Promise<void>> = []
   let remoteWorkingCheck: ((row: ProviderReplicaRow) => Promise<boolean>) | undefined
+
+  // NOTICE:
+  // `syncProviders` and `pushProviders` serve clients without the account sync, over the provider routes.
+  // With it, the connections are sealed setting fields, see `providerEntries`.
+  // Source: docs/ai/adr/2026-12-06-account-sync.md, "Provider connections are settings".
+  // Removal condition: the `account-sync` flag is removed.
 
   function onAfterSync(hook: () => void | Promise<void>) {
     afterSyncHooks.push(hook)
@@ -206,6 +256,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   const configuredProviders = computed(() => Object.fromEntries(
     Object.entries(providers.value).map(([providerId, provider]) => [providerId, provider.status === 'configured']),
   ))
+
+  /** The local changes that wait for the account: configured providers that differ from it, and deletions. */
+  const accountSyncPending = computed(() => {
+    if (!isSyncActive())
+      return 0
+    const uploads = Object.values(providers.value).filter(provider => isUserProvider(provider) && provider.status === 'configured' && isDirty(provider)).length
+    return uploads + Object.keys(pendingDeletes.value).length
+  })
 
   const replicaSyncState = computed(() => {
     if (!isSyncActive())
@@ -393,7 +451,10 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
         if (await remoteWorkingCheck(row))
           ids.add(row.id)
       }
-      catch {}
+      catch (error) {
+        // A check that fails counts as not working, so the local config wins for this row.
+        console.warn('[providers] The account config could not be checked:', errorMessageFrom(error))
+      }
     }
     return ids
   }
@@ -431,7 +492,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
         indexAcceptedReplica(merged, remote)
         replicaMerged = true
       }
-      catch {
+      catch (error) {
+        console.warn('[providers] The account configs could not be read:', errorMessageFrom(error))
         return
       }
       await pushProviders()
@@ -489,13 +551,22 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
           [provider.id]: remote,
         }
       }
-      catch {
+      catch (error) {
+        console.warn('[providers] A config did not upload:', errorMessageFrom(error))
         return
       }
     }
 
+    await sendPendingDeletes(ownerId, sessionVersion)
+  }
+
+  /**
+   * Sends the deletions that this device queued. The provider routes write the same fields as the settings sync, so
+   * a deletion that waited from before the account sync still reaches the account after it.
+   */
+  async function sendPendingDeletes(ownerId: string, sessionVersion: number) {
     for (const id of Object.keys(pendingDeletes.value)) {
-      if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+      if (!canReachAccount() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
         return
       try {
         await service.deleteRemote(client, id)
@@ -506,7 +577,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
         delete nextRemote[id]
         lastLiveRemote.value = nextRemote
       }
-      catch {
+      catch (error) {
+        console.warn('[providers] A deletion did not reach the account:', errorMessageFrom(error))
         return
       }
     }
@@ -522,8 +594,61 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
 
   authStore.onAuthenticated(() => {
     void syncProviders()
-    periodicSync.resume()
+    // With the account sync, the change feed starts each run, so the timer stays off.
+    if (!accountSyncAttached.value)
+      periodicSync.resume()
   })
+
+  /**
+   * The account sync of this window calls it when the feature turns on or off. While on, the connections sync as
+   * settings, and this store keeps no timer and sends nothing. Each window calls it for itself, so it is no synced action.
+   */
+  function attachAccountSync(attached: boolean) {
+    accountSyncAttached.value = attached
+    if (attached)
+      periodicSync.pause()
+    else if (authStore.isAuthenticated)
+      periodicSync.resume()
+  }
+
+  /** The deletions that waited from before the account sync. The action runs in the leader window. */
+  async function sendQueuedDeletions() {
+    if (!accountSyncAttached.value || !canReachAccount())
+      return
+    await sendPendingDeletes(authStore.userId, authStore.sessionVersion)
+  }
+  watch(() => accountSyncAttached.value && canReachAccount() && Object.keys(pendingDeletes.value).length > 0, (waiting) => {
+    if (waiting)
+      void useProviderConfigStore(pinia).sendQueuedDeletions()
+  })
+
+  /** The connections that this window knows, so a connection from the account gets listed as the provider routes did. */
+  let knownProviderIds = new Set(Object.keys(providers.value))
+  watch(() => Object.keys(providers.value), (ids) => {
+    knownProviderIds = new Set(ids)
+  })
+
+  // The account sync writes the connections of other devices in the leader window, with the source `account`.
+  // A new connection gets listed, a removed one leaves the list, and the checks of the provider store run.
+  const stopAccountChanges = settingsRuntime.subscribe('profile', PROVIDERS_SETTING, (value, _deleted, source) => {
+    if (!accountSyncAttached.value || source !== 'account')
+      return
+    const ids = new Set(Object.keys(isPlainObject(value) ? value : {}))
+    for (const id of ids) {
+      if (!knownProviderIds.has(id))
+        markProviderAdded(id)
+    }
+    for (const id of knownProviderIds) {
+      if (!ids.has(id))
+        unmarkProviderAdded(id)
+    }
+    knownProviderIds = ids
+    void (async () => {
+      for (const hook of afterSyncHooks)
+        await hook()
+    })().catch(error => console.warn('[providers] The checks after an account change failed:', errorMessageFrom(error)))
+  })
+  onScopeDispose(stopAccountChanges)
 
   authStore.onLogout(() => {
     periodicSync.pause()
@@ -533,7 +658,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
 
   // A sync that the switch turns on catches up at once. `syncProviders` is leader-routed and merges
   // to the same result when several windows call it. While the switch is off, the periodic sync returns early.
-  watch(() => syncPreferences.isEnabled('providers'), async (enabled) => {
+  watch(() => syncPreferences.isEnabled('settings'), async (enabled) => {
     if (enabled)
       await useProviderConfigStore(pinia).syncProviders()
   })
@@ -550,6 +675,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     if (!provider)
       return
 
+    // The provider routes send the deletion also with the account sync: a device without field history for the
+    // connection would take the account copy back before the removal of the entry reached the account.
     if (isUserProvider(provider))
       pendingDeletes.value[providerId] = new Date().toISOString()
 
@@ -592,6 +719,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     listedProviders,
     configuredProviders,
     replicaSyncState,
+    accountSyncPending,
 
     getProvider,
     getProviderConfig,
@@ -604,12 +732,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     setProviderModelIfUnset,
     syncProviders,
     pushProviders,
+    sendQueuedDeletions,
     addProvider,
     removeProvider,
     updateProviderConfig,
     resetProviders,
     onAfterSync,
     onRemoteWorking,
+    attachAccountSync,
   }
 }, {
   synced: {
@@ -623,6 +753,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       'setProviderModelIfUnset',
       'syncProviders',
       'pushProviders',
+      'sendQueuedDeletions',
       'addProvider',
       'removeProvider',
       'updateProviderConfig',

@@ -34,7 +34,9 @@ describe('model catalog for Volcengine Coding Plan', () => {
     vi.stubGlobal('fetch', fetchModels)
 
     const models = await loadCatalog()
-    expect(fetchModels).toHaveBeenCalledExactlyOnceWith(new URL(`${config.baseUrl}/models`), expect.objectContaining({
+    expect(fetchModels).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      url: `${config.baseUrl}/models`,
+      method: 'GET',
       signal: expect.any(AbortSignal),
     }))
     expect(models[0].id).toBe('volcengine-coding-plan/ark-code-latest')

@@ -50,8 +50,9 @@ export {
   modelKey,
   streamFrom,
 } from './runtime/llm-service'
-export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, usableRecipes } from './runtime/recipe'
+export { bareCommandWordOf, calledRecipeOf, commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, commandWordsOf, decisionOptions, invocationsOf, isBackgroundRecipe, isStartableRecipe, judgeDecision, leadingNameOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds, selectCommandRecipe, usableRecipes } from './runtime/recipe'
 export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
+export { continuationSource } from './runtime/request-context'
 export {
   categorizeResponse,
   createStreamingCategorizer,
@@ -63,12 +64,13 @@ export type {
 } from './runtime/response-categoriser'
 export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messages'
 export type {
+  AssistantMessage,
   ChatAssistantMessage,
   ChatCardSnapshot,
   ChatChoice,
   ChatFailure,
   ChatHistoryItem,
-  ChatInvokedSkill,
+  ChatInvokedRecipe,
   ChatMessage,
   ChatPartWake,
   ChatQuestion,
@@ -83,10 +85,23 @@ export type {
   ChatSlicesToolContent,
   ChatStreamEvent,
   ChatStreamEventContext,
+  ChatToolCall,
   ChatToolReference,
+  CommonContentPart,
+  CompletionToolCall,
   ContextMessage,
+  DeveloperMessage,
   ErrorMessage,
+  FileContentPart,
+  ImageContentPart,
+  InputAudioContentPart,
+  Message,
+  RefusalContentPart,
   StreamingAssistantMessage,
+  SystemMessage,
+  TextContentPart,
+  ToolMessage,
+  UserMessage,
 } from './types/chat'
 
 export type {

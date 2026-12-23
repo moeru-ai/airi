@@ -15,7 +15,7 @@ const options = [
 <template>
   <Story title="Combobox" group="form">
     <Variant id="search" title="Search and grouped options">
-      <div :class="['max-w-sm p-4']">
+      <div :class="['max-w-sm']">
         <Combobox v-model="selected" :options="options" placeholder="Choose a model" aria-label="Model">
           <template #empty>
             No matching models.
@@ -25,10 +25,10 @@ const options = [
       </div>
     </Variant>
     <Variant id="disabled" title="Disabled">
-      <Combobox v-model="selected" :options="options" disabled :class="['max-w-sm m-4']" aria-label="Disabled model" />
+      <Combobox v-model="selected" :options="options" disabled :class="['max-w-sm']" aria-label="Disabled model" />
     </Variant>
     <Variant id="empty" title="Empty catalog">
-      <Combobox :options="[]" placeholder="No models" :class="['max-w-sm m-4']" aria-label="Empty model catalog">
+      <Combobox :options="[]" placeholder="No models" :class="['max-w-sm']" aria-label="Empty model catalog">
         <template #empty>
           No models are available.
         </template>

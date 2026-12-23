@@ -8,7 +8,7 @@ import type { ChatSendFlight } from '../composables/chat-send-flight'
 import type { ChatHistoryReplyPayload } from '../reply'
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { Virtualizer } from 'virtua/vue'
 import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -131,7 +131,7 @@ const { scrollToTail, cancelScrollToTail } = useVirtualizerScroll({
 })
 
 const { t } = useI18n()
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 const labels = computed(() => ({
   assistant: props.assistantLabel ?? t('stage.chat.message.character-name.airi'),
   user: props.userLabel ?? t('stage.chat.message.character-name.you'),
@@ -233,6 +233,7 @@ useChatHistoryScroll({
   items: renderedItems,
   messages: renderMessages,
   getKey: getChatHistoryItemKey,
+  isOwn: message => message.role === 'user' && !message.notice,
   scrollToTail,
   cancelScrollToTail,
   tailInset,
@@ -243,6 +244,7 @@ useChatHistoryScroll({
 useChatHistoryTopFade({
   container: chatHistoryRef,
   fadeRatio: topFadeRatio,
+  fadePixels: computed(() => props.headInset),
 })
 
 function emitCopyMessage(message: ChatHistoryItem, index: number) {

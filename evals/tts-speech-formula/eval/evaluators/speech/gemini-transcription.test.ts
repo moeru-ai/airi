@@ -1,4 +1,4 @@
-import { generateTranscription } from '@xsai/generate-transcription'
+import { generateTranscription, transcriptionsNonStreaming } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createGeminiTranscription } from './gemini-transcription'
@@ -7,7 +7,7 @@ const parameters = { apiKey: 'gemini-key', baseURL: 'https://gemini.example/v1be
 
 function transcribeClip() {
   const request = createGeminiTranscription().transcription({ language: 'ja', model: 'gemini-test', parameters })
-  return generateTranscription({ ...request, file: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }), fileName: 'speech.mp3', language: 'ja' })
+  return generateTranscription(transcriptionsNonStreaming(request), { audio: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }), fileName: 'speech.mp3', language: 'ja' })
 }
 
 describe('createGeminiTranscription', () => {

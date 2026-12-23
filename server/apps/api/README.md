@@ -275,6 +275,7 @@ The script `src/scripts/rotate-llm-router-master-key/index.ts` re-encrypts these
 - ConfigKV `LLM_ROUTER_CONFIG`: LLM, TTS, and ASR upstream keys
 - ConfigKV `UNSPEECH_UPSTREAM`: streaming TTS keys
 - `user_provider_configs.config`, soft-deleted rows included
+- The sealed fields of `account_settings_fields`: secret settings and provider connections, past revisions included
 
 Steps:
 

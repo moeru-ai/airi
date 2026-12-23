@@ -27,6 +27,13 @@ const SPEAKING_HOLD_MS = 1500
 
 const { t } = useI18n()
 
+const cueLabels = {
+  start: () => t('settings.dialogs.onboarding.voiceprint.cue.start'),
+  speaking: () => t('settings.dialogs.onboarding.voiceprint.cue.speaking'),
+  more: () => t('settings.dialogs.onboarding.voiceprint.cue.more'),
+  almost: () => t('settings.dialogs.onboarding.voiceprint.cue.almost'),
+}
+
 const voiceprints = useVoiceprintStore()
 const { speakerRecognitionEnabled } = storeToRefs(useHearingStore())
 // The enrollment belongs to this page. Leaving the page cancels a recording, and nothing is saved then.
@@ -103,7 +110,7 @@ const coaching = computed(() => {
   const cue = progress.value >= ALMOST_THERE_PROGRESS
     ? 'almost'
     : speaking.value ? 'speaking' : speechSeconds.value > 0 ? 'more' : 'start'
-  return { cue: t(`settings.dialogs.onboarding.voiceprint.cue.${cue}`), count: t('settings.dialogs.onboarding.voiceprint.count', progressText.value) }
+  return { cue: cueLabels[cue](), count: t('settings.dialogs.onboarding.voiceprint.count', progressText.value) }
 })
 
 /** The status under the circles in the other phases: the model at work, and the result of the last enrollment. */

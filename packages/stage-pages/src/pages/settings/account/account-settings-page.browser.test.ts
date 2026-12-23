@@ -127,17 +127,17 @@ describe('sync section', () => {
   it('shows each sync on by default and saves a change on this device', async () => {
     const { screen } = await renderSignedIn()
     const switches = screen.getByRole('switch')
-    const providers = screen.getByRole('switch', { name: 'Providers' })
+    const settings = screen.getByRole('switch', { name: /^Settings/ })
 
-    await expect.element(providers).toHaveAttribute('aria-checked', 'true')
+    await expect.element(settings).toHaveAttribute('aria-checked', 'true')
     expect(switches.elements()).toHaveLength(2)
     for (const item of switches.elements())
       expect(item.getAttribute('aria-checked')).toBe('true')
 
-    await providers.click()
+    await settings.click()
 
-    await expect.element(providers).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => getProfileSettingValue('sync.preferences')).toEqual({ providers: false })
+    await expect.element(settings).toHaveAttribute('aria-checked', 'false')
+    await expect.poll(() => getProfileSettingValue('sync.preferences')).toEqual({ settings: false })
   })
 })
 

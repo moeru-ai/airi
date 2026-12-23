@@ -1,8 +1,9 @@
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
-import type { CommonContentPart, CompletionToolCall, Tool, ToolChoice } from '@xsai/shared-chat'
+import type { Tool, ToolChoice } from '@xsai/text'
 
 import type { ContextBudget, ContextBudgetLimits } from '../messages/context-budget'
 import type { AssistantTurn, Conversation } from '../messages/types'
+import type { CommonContentPart, CompletionToolCall } from './chat'
 
 /** Describes whether generation usage came from the provider or a local fallback. */
 export type LlmUsageSource = 'reported' | 'estimated' | 'unavailable'
@@ -38,6 +39,11 @@ export interface StreamOptions {
    * @default 30
    */
   maxSteps?: number
+  /**
+   * Receives the conversation that a model request carries, after the host prepared it, before the request goes out.
+   * It runs for every model request of a send, so the host reads which results of tools the model sees now.
+   */
+  readRequest?: (conversation: Conversation) => void
   /**
    * Adapts the conversation to the provider request that the runtime resolved.
    *

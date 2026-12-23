@@ -13,14 +13,14 @@ export function selectContextTokenCounter(input: {
   if (input.providerId !== 'openai' || input.request.protocol !== 'responses')
     return undefined
 
-  const { apiKey, baseURL, fetch, headers: configured } = input.request.config
+  const { apiKey, baseURL, headers: configured } = input.request.config
   const headers = new Headers(configured)
   new Headers(input.headers).forEach((value, name) => headers.set(name, value))
   if (!apiKey && !headers.has('authorization'))
     return undefined
 
   return createOpenAiInputTokenCounter({
-    fetch: fetch ?? globalThis.fetch.bind(globalThis),
+    fetch: globalThis.fetch.bind(globalThis),
     apiKey,
     baseURL,
     model: input.model,

@@ -92,7 +92,7 @@ When the limit is exceeded, the newest `ceil(limit * 0.9)` turns remain. The ret
 The runtime scans backward through the needed turns instead of rebuilding an index for all saved history on each send.
 An omitted limit or `-1` keeps all history. `0` sends only the current input and system messages. Saved chat records stay intact.
 
-After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records model usage, its finish reason, tool invocations, and native continuation data. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
+After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records its model call, tool invocations, and native continuation data. The model call has the provider, the context window, the usage, and the finish reason. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
 
 The generated turn contains settled rounds. It is stored under the existing `generationTranscript` history key. A step-limited turn keeps `stopReason: { type: 'step-limit', maxSteps, completedSteps }`. Its provider projection adds `goalState: 'not-verified'`. Continuation does not treat the checkpoint as a completed task. Live deltas still use the existing stream event contract. An interrupted execution does not store a generated turn. If it produced visible output, local Chat history preserves that output with `interrupted: true` so the user can read and retry it.
 
@@ -117,7 +117,7 @@ Realtime transport is not implemented. A future session adapter can project the 
 - `scene` marks a reply to an external scene, for example a Discord channel. It never speaks.
 - `background` marks work beside the conversation, for example a recipe task. It never speaks.
 - `notice` sends text that is not owner speech, for example a finished task. History stores it with `notice`, and requests mark it with its source. The reply carries `proactive`.
-- `skills` stores invoked skill steps with the owner's message. Later requests project them after that message.
+- `invoked` stores the recipes that the owner started with `/` and a code word with the owner's message. Later requests project them after that message.
 
 The stream context carries `speaks`. Only a send that is neither `background` nor `scene` speaks.
 
@@ -127,16 +127,9 @@ With `getSystemPrompt`, each run reads the identity of its own session when it s
 
 ## Recipes
 
-A recipe is a skill with `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
-`matchKeywordRecipes` finds recipes whose keyword appears in a message. `isBackgroundRecipe` tells whether a recipe runs in its own session.
+A recipe has `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
+`commandOf` reads the code word at the start of a text, and `commandRecipesOf` finds the recipes whose code word a message starts with. `commandRecipeOf` picks one of them: the only one, or the one whose name follows a shared code word. `leadingNameOf` reads that name with the boundary of a code word, so the host, the `/` menu, and the composer agree. `commandWordOf` writes a code word in its standard form, `/` and letters, numbers, `-`, or `_`. `isStartableRecipe` tells whether a conversation can start a recipe, and `calledRecipeOf` finds the recipe that a tool call names by its id. `invocationsOf` reads the recipes that a stored message invoked. `isBackgroundRecipe` tells whether a recipe runs in its own session.
 A decision recipe has a `decision` instead of steps. `decisionOptions` numbers its answers, and `judgeDecision` returns the action of the answer that the model picked.
-`isAutoRunRecipe` marks a recipe with an `automation` or `modelTimed`. `MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
-
-## Automations
-
-An `Automation` has triggers, conditions, and an optional cooldown. `checkAutomations` returns the recipes whose trigger fired and whose conditions hold.
-Each trigger event counts once. A recipe in its cooldown, or with a run that still runs, spends the event without a run.
-Each trigger keeps its own time, so one trigger that fires never spends the event of another.
 
 ## Verify
 

@@ -180,6 +180,8 @@ export type VoiceMessageCommand
     id: string
     /** Composer text that goes into the same user message as the recording. */
     text?: string
+    /** The recipe that the owner picked in the `/` menu for the code word of `text`, for `ChatSendPayload.recipeId`. */
+    recipeId?: string
   }
   | { type: 'transcribe', id: string }
   | { type: 'discard', id: string }

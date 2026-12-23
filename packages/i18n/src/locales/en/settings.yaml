@@ -174,6 +174,9 @@ dialogs:
       on: Your voiceprint is saved on this device.
       off: AIRI cannot recognize your voice.
       speakerRecognition: AIRI checks if a voice input sounds like you. Other people can still talk to AIRI.
+    dialog-title: Onboarding
+    apiKeyDescription: Enter your API key for the selected provider.
+    baseUrlDescription: Enter the base URL for the provider's API.
   bug-report:
     title: Bug report (´;ω;`)ヾ(･∀･`)
     subtitle: Oops, sorry we made something wrong. Would you mind telling us what
@@ -192,6 +195,10 @@ dialogs:
       placeholder: Choose screenshot or video file
       selected-count: '{count} file(s) selected'
     last-submitted-preview: Last Submitted Payload Preview
+  validation-details:
+    title: Validation details
+    empty: No failed checks.
+    close: Close
 language:
   title: Language
   description: |
@@ -213,6 +220,7 @@ analytics:
     privacyLink: privacy policy
     onboardingHint: You can turn analytics and error reports off later in Settings > System > General.
     settingsHint: You can turn analytics and error reports off at any time.
+    privacyEnd: .
   toggle:
     title: Enable usage analytics and error reports
     description: Turn this off to stop sending usage analytics and error reports.
@@ -236,8 +244,10 @@ model-select:
     remove: Remove
     sync:
       upload: Upload to cloud
+      download: Download to this device
       delete-cloud: Delete from cloud
       upload-progress: 'Uploading {percent}%'
+      download-progress: 'Downloading {percent}%'
       status:
         local-only: This device only
         queued: Waiting to upload
@@ -247,6 +257,11 @@ model-select:
         downloading: Downloading
         failed: Sync failed
     confirm: Confirm
+    options: Options for {name}
+    name: Model Name...
+    loading: Loading display models...
+    no-preview: Preview unavailable
+    dialog-title: Models
   live2d-report:
     title: Before import
     description: Review the model data and any issues found in the archive.
@@ -382,6 +397,36 @@ live2d:
         unlimited: ∞
     shadow: Drop shadow
     reset-parameters: Reset to default parameters
+    groups:
+      head: Head Rotation
+      eyes: Eyes
+      eyebrows: Eyebrows
+      mouth: Mouth
+      face: Face
+      body: Body
+    values:
+      angle-x: Angle X
+      angle-y: Angle Y
+      angle-z: Angle Z
+      left-eye-open: Left Eye Open/Close
+      right-eye-open: Right Eye Open/Close
+      left-eye-smile: Left Eye Smiling
+      right-eye-smile: Right Eye Smiling
+      left-eyebrow-lr: Left eyebrow Left/Right
+      right-eyebrow-lr: Right eyebrow Left/Right
+      left-eyebrow-y: Left Eyebrow Y
+      right-eyebrow-y: Right Eyebrow Y
+      left-eyebrow-angle: Left Eyebrow Angle
+      right-eyebrow-angle: Right Eyebrow Angle
+      left-eyebrow-form: Left Eyebrow Form
+      right-eyebrow-form: Right Eyebrow Form
+      mouth-open: Mouth Open/Close
+      mouth-form: Mouth Form
+      cheek: Cheek
+      body-angle-x: Body rotation X
+      body-angle-y: Body rotation Y
+      body-angle-z: Body rotation Z
+      breath: Breath
   clear-model-cache: Clear model cache
   expressions:
     title: Expressions
@@ -456,13 +501,24 @@ pages:
       title: Sync
       description: Choose the data that this device syncs to your account. Your choices apply only to this device.
       off_note: When you turn off a sync, your data stays on this device and in your account. Changes from this device sync when you turn it on again.
+      status:
+        synced: Everything is synced
+        last_synced: 'Last synced {when}'
+        syncing: Syncing
+        syncing_count: 'Syncing {count} chat | Syncing {count} chats'
+        retry: Try again
+        refused: 'Your account did not accept {count} chat. It stays on this device. | Your account did not accept {count} chats. They stay on this device.'
+        failed:
+          offline: Sync is waiting for a connection
+          unauthorized: Sign in again to sync
+          server: Sync failed. AIRI tries again in a moment.
       items:
         characters:
           title: Characters and chats
-          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images in chats sync too. Stickers stay on this device.
-        providers:
-          title: Providers
-          description: Your provider settings, with their API keys. The server keeps them encrypted.
+          description: Your characters with their chats, memories, and model settings, the Live2D and VRM models you import, chat backgrounds, stage backgrounds, and MMD motions. Images in chats sync too. A deleted character stays restorable for 30 days. Stickers stay on this device.
+        settings:
+          title: Settings
+          description: Your preferences, providers, and recipes. API keys sync too, and the server keeps them encrypted.
     security:
       tab: Security
       title: Security
@@ -521,10 +577,7 @@ pages:
       description: Two characters use the same pronunciation. No character answers it until you choose one.
       action: Choose who answers
     sync:
-      notice: Characters sync to your account.
       state:
-        synced: Synced to your account
-        pending: Waiting to upload
         refused: Not uploaded. Your account has no room for more characters, so this character stays on this device.
       conflict_copy_name: '{name} (conflict copy)'
       conflict_notice: Another device changed the same character. AIRI kept the version from this device as a copy.
@@ -596,6 +649,7 @@ pages:
       provider: Chat / Provider
     consciousness:
       model: Consciousness / Model
+      model_name_placeholder: Enter the model name
     vision:
       provider: Vision / Provider
       model: Vision / Model
@@ -1001,6 +1055,7 @@ pages:
             warmup:
               description: Whether to warm up before detecting beats for better accuracy.
               label: Warmup
+          reset: Reset settings
     artistry:
       title: Artistry
       description: Image generation, scene background and drawing.
@@ -1105,8 +1160,21 @@ pages:
             title: Model options
             thinking:
               label: Thinking
+              description: How much the model thinks before it replies. More thinking takes longer and costs more.
               required-description: This model requires Thinking.
               provider-default-description: AIRI has no reasoning settings for this model. OpenRouter applies its default.
+              no-control-description: AIRI has no thinking settings for this model.
+              options:
+                default: Model default
+                default-with-level: Model default ({level})
+                disabled: 'Off'
+                enabled: 'On'
+                minimal: Minimal
+                low: Low
+                medium: Medium
+                high: High
+                xhigh: Extra high
+                max: Max
       title: Consciousness
     description: Thinking, vision, speech synthesis, gaming, etc.
     gaming-factorio:
@@ -1224,6 +1292,8 @@ pages:
         section:
           provider-selection:
             description: Select the suitable speech recognition provider
+            no_providers_configured_description: Click here to set up your Transcription providers
+            manual_model_description: Enter the transcription model to use, for example whisper-1 or gpt-4o-transcribe
           microphone:
             title: Microphone
             error: The microphone is not available
@@ -1303,6 +1373,31 @@ pages:
             title: Hearing playground
             transcribing: Transcribing…
             transcription-failed: Transcription failed.
+            input-level: Input Level
+            speech-probability: Probability of Speech
+            speech: Speech
+            silence: Silence
+            speaking: Speaking Detected
+            detection-threshold:
+              label: Detection threshold
+              description: Adjust the threshold for speech detection
+            end-pause:
+              label: Pause Before Stop
+              description: How long silence must last before speech is considered finished
+            detection:
+              volume: Volume Based
+              model: Model Based
+              use-model:
+                label: Model Based
+                description: Use AI models for more accurate speech detection
+              loading: Loading...
+              ready: Activated
+              probability: 'Probability: {value}'
+            activity:
+              title: Voice Activity
+              subtitle: Last 2 seconds
+              speaking: Speaking
+              voice-detected: Voice detected
           confidence-threshold:
             title: Confidence Threshold
             description: >-
@@ -1351,13 +1446,28 @@ pages:
             terminal: Command
             computer_use: Computer Use
           keep: '{name} follows the chat approval'
+          code_changed: The code just changed to a new version, so your switch changes did not save. Set them again.
         new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
         approve_unsaved: Save or discard your edits first, then approve.
+        approve_stale: '{name} just changed. Approve it again.'
+        approve_name_taken: Another recipe is also named {name}. Rename this one, then approve.
+        save_failed: The recipe did not save. Try again.
+        edit_conflict: Another window or a chat just changed these fields. Save replaces those changes.
         remove_confirm: Click again to delete
         deleted: 'Deleted {name}.'
         discard: Discard changes
         edit_title: Edit recipe
         new_title: New recipe
+        repeating_timers: Repeating timers
+        timers:
+          title: Timers
+          button: Timers | Timers {count} | Timers {count}
+          description: Timers do not fire while the app is closed or the device sleeps. A timer that is more than a minute late shows as Missed and does not fire later.
+          always:
+            title: Permission for repeating timers
+            description: When on, the cards of the recipe set repeating timers without asking.
+            label: Always allow the repeating timers of {name}
+            stale: '{name} just changed. Set it again.'
         missing: This recipe is gone.
         permissions:
           title: Permissions
@@ -1370,14 +1480,16 @@ pages:
             network: Network
             files: Read files
             model: Use AI
+            timers: Repeating timers
         remove: Remove
         add:
           name: Name
+          name_taken: Another recipe has this name.
           description: When to use it
           instructions: What to do
           keywords:
             label: Code words
-            description: Say a code word, and the character uses this recipe.
+            description: Type / and a code word at the start of a message to start this recipe.
           submit: Add
         decision:
           question: Question
@@ -1398,13 +1510,13 @@ pages:
             recipe: Use another recipe next
           hint_text: Note to keep in mind
           target_recipe: Recipe
-          keywords: The character judges only after you say a code word.
-          note: After a code word, the character reads the conversation, picks one answer, and acts on it.
+          keywords: Type / and a code word at the start of a message to start this recipe.
+          note: To judge, the character picks one answer from the messages that it can see, and runs the action of that answer.
           'yes': 'Yes'
           'no': 'No'
         entry:
           title: Recipes
-          description: The character's skills, the cards that they draw, the cues that start them, and the proposals that wait for you.
+          description: The character's recipes, the cards that they draw, the cues that start them, and the proposals that wait for you.
         add_button: Add recipe
         import_button: Import recipe
         export: Export
@@ -1463,10 +1575,10 @@ pages:
         types:
           instructions:
             title: Instructions
-            description: Steps that the character uses when they fit, or when you say a code word.
+            description: A set of steps. The character uses it when it applies. You can also start it with / and a code word at the start of a message.
           decision:
             title: Decision
-            description: After a code word, the character answers a question before it replies. Each answer leads to its own action.
+            description: A question to answer before a reply, with an action for each answer. The character uses it when it applies. You can also start it with / and a code word at the start of a message.
         styles:
           instructions: Instructions
           decision: Decision
@@ -1475,16 +1587,11 @@ pages:
         save: Save
         enabled: 'Use {name}'
         keywords_summary: 'Code words: {words}'
-        tabs:
-          conversation: In conversation
-          auto_run: Auto-run
-          conversation_description: Recipes for chatting. They act only when you send a message.
-          auto_run_description: Recipes that start on their own when a cue comes. Each run costs a model call.
+        description: In a chat, the character uses the recipes that fit your messages.
         background:
           label: Run in the background
           description: For tasks that take time, such as research. It works in the background and brings the result back.
           tag: Background
-        model_flow: The character decides what each run does
     memory-short-term:
       description: Short-term memory specific settings and management
       title: Short-Term Memory
@@ -1522,6 +1629,8 @@ pages:
             select-voice:
               loading: Loading model...
               required: Please select a voice
+            default-text: Hello! This is a test of the voice synthesis.
+            voice-id-description: Enter the voice ID for your OpenAI-compatible API
           voice-pack:
             description: Select a curated voice for the active character
             empty: No Voice Packs available
@@ -1555,12 +1664,28 @@ pages:
             show_less: Show less
             show_more: Show more
             title: Provider
+            no_providers_configured_description: Click here to set up your speech providers
+            no_providers_configured_title: No Speech Providers Configured
+            manual-model:
+              discovery-failed: Enter model name manually if model discovery fails
+              none-returned: Enter model name manually when no models are returned
           voice-settings:
             input-ssml:
               placeholder: Enter SSML text...
             use-ssml:
               description: Enable to input raw SSML instead of plain text
               label: Use Custom SSML
+            title: Voice Configuration
+            current-voice: 'Current voice:'
+            ssml:
+              label: Enable SSML
+              description: Enable Speech Synthesis Markup Language for more control over speech output
+            voice-name:
+              label: Voice Name
+              description: Enter the voice name for your custom voice
+              placeholder: Enter the voice name, for example alloy or echo
+            description: Customize how your AI assistant speaks
+            pitch-description: Tune the pitch of the voice
       title: Speech
     title: Modules
     vision:
@@ -2031,6 +2156,12 @@ pages:
       loadMore: Load More
       delayHint: Usage records may be delayed by up to 1 minute
       tokenCount: '{prompt}+{completion} tokens'
+      details:
+        usage: AIRI Cloud models
+        daily-check-in: Daily check-in, {date}
+        capacitor-refill: Capacitor refill
+        capacitor-cap: Capacitor change to a smaller size
+        initial: New account
     usage:
       title: Flux activity
       details: View detailed usage
@@ -2246,6 +2377,7 @@ pages:
         field:
           api-key:
             label: API Key Input
+            description-for: API Key for {provider}
       section:
         advanced:
           fields:
@@ -2263,6 +2395,8 @@ pages:
           title: Basic
         voice:
           title: Voice Settings
+      reset: Reset settings
+      download: Download
     labels:
       recommended: Recommended
     sync:
@@ -2309,6 +2443,7 @@ pages:
         AIRI requires at least one {chat} provider to be configured to think,
         and behave properly. You could think of it as the brain of the
         characters living in AIRI system.
+      chat: Chat
     explained:
       chat: Text generation model providers. e.g. OpenRouter, OpenAI, Ollama.
       Speech: Speech (text-to-speech) model providers. e.g. ElevenLabs, Azure Speech.
@@ -2341,6 +2476,9 @@ pages:
       apple-vision:
         title: Apple Vision
         description: On-device image understanding with Apple Foundation Models on macOS 27 or later. No API key is required.
+        model:
+          name: Apple Foundation Model
+          description: The on-device model of Apple Foundation Models
       apple-speech-transcription:
         title: Apple Speech
         description: On-device speech recognition on macOS 26 or later. No API key is required.
@@ -2393,6 +2531,18 @@ pages:
               If you do need to use this provider, you will need a dedicated
               proxy backend like a Serverless Function running on
             part6: or some CORS bypassing services to bypass the CORS restrictions.
+        models:
+          haiku:
+            description: Fastest and lowest-cost Claude model
+          sonnet:
+            description: Balance of speed and capability for everyday chat and agents
+          opus:
+            description: Strong model for complex reasoning, coding, and agents
+          fable:
+            description: Most capable widely released Claude model, at a higher price
+      anthropic-compatible:
+        description: Anthropic Compatible
+        title: Anthropic Compatible
       cloudflare-workers-ai:
         description: cloudflare.com
         fields:
@@ -2419,6 +2569,18 @@ pages:
             volume:
               description: Adjust the volume of speech
               label: Volume
+            model:
+              label: Model
+              speech-description: Select the TTS model to use for speech generation
+              transcription-description: Select the transcription model to use
+              placeholder: Select a model...
+              speech-description-manual: Enter the TTS model to use for speech generation
+              transcription-description-loading: Enter model name manually, or wait for models to load...
+              transcription-description-manual: Enter the transcription model name, for example whisper-1
+            temperature:
+              label: Temperature
+              description: Controls randomness in speech generation. Lower values make speech more predictable, higher values make it more creative.
+        unavailable: Provider is not available.
       voicevox:
         description: voicevox.hiroshiba.jp
         title: VOICEVOX
@@ -2617,6 +2779,14 @@ pages:
       google-gemini-audio-speech:
         description: aistudio.google.com
         title: Google Gemini
+        fields:
+          field:
+            model:
+              description: Select the Gemini TTS model to use for speech generation
+              placeholder: Select a Gemini model...
+      google-gemini-transcription:
+        description: aistudio.google.com
+        title: Google Gemini
       microsoft-speech:
         description: speech.microsoft.com
         fields:
@@ -2633,6 +2803,17 @@ pages:
       azure-ai-foundry:
         description: Azure AI Foundry
         title: Azure AI Foundry
+        fields:
+          field:
+            resource-name:
+              label: Resource name
+              description: Prefix used in https://<prefix>.services.ai.azure.com
+            model-id:
+              label: Model ID
+              description: Model ID on Azure AI Foundry
+            api-version:
+              label: API version
+              description: API version for snapshot of the models
       minimax:
         description: minimaxi.com
         title: MiniMax
@@ -2660,6 +2841,22 @@ pages:
           voice-clone: '{model} uses the voice sample that you paste. It ignores the preset voice.'
         description: api.xiaomimimo.com
         title: Xiaomi MiMo
+        fields:
+          field:
+            style-prompt:
+              label: Style prompt
+              label-optional: Style prompt (optional)
+              label-voice-design: Voice design prompt
+              description: Describe the delivery in natural language. Leave it empty for a neutral delivery.
+              description-clone: Describe the delivery in natural language. Leave it empty for pure voice cloning.
+              description-design: Describe the voice in natural language. MiMo voice design requires this prompt and does not use a preset voice.
+              placeholder: Describe the tone, pacing, emotion, and delivery style...
+            voice-sample:
+              label: Voice sample (data URI)
+              description: Paste the base64 voice sample as data:{'{'}MIME_TYPE{'}'};base64,$BASE64_AUDIO. MiMo supports mp3 and wav samples up to 10 MB.
+            model:
+              description: Select the MiMo TTS model to use for speech generation
+              placeholder: Select a MiMo model...
       mistral:
         description: mistral.ai
         title: Mistral
@@ -2704,6 +2901,10 @@ pages:
       openrouter-audio-speech:
         description: openrouter.ai
         title: OpenRouter
+        fields:
+          field:
+            model:
+              description: Select the audio-capable model to use for speech generation
       perplexity:
         description: perplexity.ai
         title: Perplexity
@@ -2777,7 +2978,28 @@ pages:
           select-device: Select an audio input device to start the test.
           error-title: Transcription error
           streaming-mode: 'Streaming mode: the transcription shows in real time while you speak.'
-        no-api-key: No API key is necessary. The Web Speech API is free and built into your browser.
+          title: Speech-to-Text Test
+          description: Test Web Speech API transcription with your selected audio device. This test will always use Web Speech API regardless of your default hearing provider.
+          input-device:
+            label: Audio Input Device
+            description: Select the audio input device for testing
+            placeholder: Select an audio input device
+          start: Start Speech-to-Text Test
+          stop: Stop Test
+          transcribing: Transcribing...
+          result: Transcription Result
+          live-text: 'Current transcription (streaming):'
+          final-text: 'Final transcription:'
+          empty: No transcription yet. Click "Start Speech-to-Text Test" and speak into your microphone.
+          info:
+            provider: Provider
+            mode: Mode
+            streaming: Streaming (real-time)
+            on: Yes
+            off: No
+            language: Language
+            continuous: Continuous
+            interim-results: Interim Results
         intro:
           title: Free speech recognition in the browser
           description: The Web Speech API is free and built into the browser. It needs no API key and no external service. It uses the speech recognition of your browser.
@@ -2786,6 +3008,17 @@ pages:
           description: This browser does not support the Web Speech API. Use Chrome, Edge, Safari, or another Chromium-based browser. You cannot use this provider in the current environment.
         description: Browser-native STT (requires Chrome/Edge/Safari)
         title: Web Speech API
+        fields:
+          field:
+            language:
+              label: Recognition Language
+              description: Select the language for speech recognition
+            continuous:
+              label: Continuous Recognition
+              description: Keep listening continuously instead of stopping after each phrase
+            interim-results:
+              label: Show Interim Results
+              description: Display partial recognition results in real-time as you speak
       prompt-api:
         description: With the Prompt API, you can send natural language requests to the foundation model in Chrome.
         title: Prompt API
@@ -2804,6 +3037,29 @@ pages:
       aihubmix:
         title: AIHubMix
         description: aihubmix.com (10% off)
+      official-provider-speech-streaming:
+        fields:
+          field:
+            model:
+              description: Select the streaming TTS model. All models share the same voice catalog.
+      aliyun-nls-transcription:
+        fields:
+          field:
+            app-key:
+              placeholder: Enter the AppKey
+            region:
+              label: Region
+        playground:
+          start: Start Realtime Transcription
+          streaming: Streaming...
+          stop: Stop
+          abort: Abort Session
+          recording: Recording
+          connected: Connected
+          transcripts: Transcripts
+          partial: Partial
+          empty: Waiting for audio...
+          awaiting-final: Awaiting final result...
     title: Providers
   connection:
     description: Configure WebSocket server connection
@@ -2871,6 +3127,9 @@ pages:
         chat_migration:
           title: Move from another AI app
           description: Import chats, memory, and a character from another AI app in Settings, Data.
+        account_sync:
+          title: Account sync
+          description: Sync chats without a live connection, with deleted messages, pins, archives, and imported chats.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
@@ -3013,6 +3272,7 @@ pages:
               use-magic-keys:
                 title: useMagicKeys Tool
                 description: Test shortcuts
+                empty: Press any key.
               audio-record:
                 title: Audio Record
                 description: Test Audio related composables
@@ -3151,11 +3411,14 @@ pages:
       delete: Delete from Gallery
       global_badge: Character Default
       active_badge: Current Scene
-      delete_confirm: Are you sure you want to delete this background?
+      use: Use {name}
+      delete-again: Delete now
+      builtin:
+        cozy-tea-corner: Cozy tea corner in pastel hues
+        cute-streaming-room: Cute streaming room with pastel decor
     tip:
       label: Tip!
-      description: Using a square image will leverage <b>cover</b> cropping in
-        portrait mode, focusing on the center of the scene.
+      description: In portrait mode, the stage shows the center of a square image.
 search:
   placeholder: Search settings
   empty: 'No settings match "{query}".'
@@ -3228,6 +3491,8 @@ vrm:
           camera: Camera
           mouse: Mouse
           disabled: Disabled
+    position: Model Position
+    tips-title: Tips!
   switch-to-vrm:
     title: Switch to Live2D Avatar?
     change-to-vrm: Click here to switch to the Live2D avatar setting
@@ -3237,6 +3502,20 @@ vrm:
   skybox:
     skybox-intensity: SkyBox Intensity
     skybox-specular-mix: Specular Mix
+  light:
+    directional-rotation-x: Directional Light Rotation - X
+    directional-rotation-y: Directional Light Rotation - Y
+    directional-color: Directional Light Color
+    directional-intensity: Directional Light Intensity
+    ambient-intensity: Ambient Light Intensity
+    ambient-color: Ambient Light Color
+    hemisphere-intensity: Hemisphere Light Intensity
+    hemisphere-sky-color: Hemisphere Sky Color
+    hemisphere-ground-color: Hemisphere Ground Color
+  environment:
+    title: Environment
+    hemisphere: Hemisphere
+    skybox: SkyBox
 spine:
   title: Spine Settings
   scale-and-position:
@@ -3276,6 +3555,7 @@ mmd:
     x: X
     'y': 'Y'
     rotation: Rotation
+    camera-fov: Camera FOV
   theme-color-from-model:
     title: Extract colors from model
     button-extract:
@@ -3317,6 +3597,17 @@ mmd:
     description: >-
       Adjust the opacity of individual model parts (face, hair, clothing,
       accessories). Set a part to 0 to hide it.
+  light:
+    directional-x: Directional Light - X
+    directional-y: Directional Light - Y
+    directional-z: Directional Light - Z
+    directional-color: Directional Light Color
+    directional-intensity: Directional Light Intensity
+    ambient-intensity: Ambient Light Intensity
+    ambient-color: Ambient Light Color
+  render:
+    albedo-glow: Albedo Glow
+    scale: Render Scale
 tachie:
   title: Tachie Settings
   archive-description: Tachie models use .tachie.zip archives containing emotion-named images.
@@ -3337,6 +3628,17 @@ tachie:
     status: 'Status: {status}'
     critical-issues: Critical issues
     warnings: Warnings
+    title: Tachie Model Audit Report
+    close: Close
+    cancel: Cancel
+    confirm: Confirm Import
+    confirm-anyway: Import Anyway
+    emotions: 'Emotions:'
+    canvas: 'Canvas:'
+    unknown: Unavailable
+    detected: 'Detected:'
+    none: None
+    ignored: 'Ignored: {names}'
 websocket-secure-enabled:
   title: Serve as Secure WebSocket (WSS)
   description: >-
@@ -3351,3 +3653,18 @@ wip:
 streamer-mode:
   title: Streamer mode
   description: Hide microphone and sign-in indicators on the character window.
+godot:
+  title: Godot Stage (Experimental)
+  view: Godot View
+  no-model: Select a VRM model before adjusting Godot stage view controls.
+  no-snapshot: The Godot stage did not send its view.
+  revision: Revision {revision} · {reason}
+  camera:
+    x: Camera X
+    y: Camera Y
+    z: Camera Z
+    yaw: Camera Yaw
+    pitch: Camera Pitch
+    fov: Camera FOV
+  switch-to: Switch to Godot Stage (Experimental)
+  switch-back: Back to Built-in Stage

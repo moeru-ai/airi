@@ -1,10 +1,11 @@
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatReasoningCapability, ModelReasoning } from '../../../types'
 
-import { createOllama } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
+import { REASONING_SWITCH, resolveReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 type OllamaReasoningEffort = 'high' | 'low' | 'medium' | 'none'
@@ -61,6 +62,22 @@ export function resolveOllamaReasoningEffort(modeRaw: unknown): OllamaReasoningE
   }
 }
 
+const reasoning: ChatReasoningCapability = {
+  // Only GPT-OSS has levels on Ollama, and it always thinks. https://docs.ollama.com/capabilities/thinking
+  // The thinking mode of the provider settings decides a request that names no choice, so it names the default.
+  of: (model, config) => {
+    const levels = model.includes('gpt-oss')
+    const choices: ModelReasoning = levels ? { choices: ['low', 'medium', 'high'] } : REASONING_SWITCH
+    const effort = resolveOllamaReasoningEffort(config?.thinkingMode)
+    if (effort === undefined)
+      return choices
+    // GPT-OSS takes `none` as `low`, so Off names the lowest level there. https://docs.ollama.com/api/openai-compatibility
+    if (effort === 'none')
+      return { ...choices, default: resolveReasoning(choices, 'disabled') }
+    return { ...choices, default: levels ? effort : 'enabled' }
+  },
+}
+
 export const providerOllama = defineProvider<OllamaConfig, 'ollama'>({
   id: 'ollama',
   order: 2,
@@ -69,7 +86,7 @@ export const providerOllama = defineProvider<OllamaConfig, 'ollama'>({
   description: 'Local Ollama server for fast model iteration.',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.ollama.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:ollama',
 
   createProviderConfig: ({ t }) => ollamaConfigSchema.extend({
@@ -121,27 +138,13 @@ export const providerOllama = defineProvider<OllamaConfig, 'ollama'>({
       }),
   }),
   createProvider(config) {
-    const baseProvider = createOllama('', config.baseUrl)
-
-    return {
-      ...baseProvider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const chatOptions = baseProvider.chat(model)
-        if (options?.reasoning) {
-          return {
-            ...chatOptions,
-            reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none',
-          }
-        }
-
-        const reasoningEffort = resolveOllamaReasoningEffort(config.thinkingMode)
-
-        if (reasoningEffort === undefined)
-          return chatOptions
-
-        return { ...chatOptions, reasoningEffort }
-      },
-    }
+    return createOpenAICompatibleProvider({
+      apiKey: '',
+      baseURL: config.baseUrl ?? 'http://localhost:11434/v1/',
+      headers: config.headers,
+      reasoning,
+      reasoningDefault: { reasoningEffort: resolveOllamaReasoningEffort(config.thinkingMode) },
+    })
   },
   validationRequiredWhen: () => true,
   validators: {

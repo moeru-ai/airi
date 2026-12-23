@@ -2,6 +2,7 @@
 import type { ProviderDeployment, ProviderPricing } from '../../libs/providers/attributes'
 
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   title: string
@@ -17,18 +18,20 @@ const props = defineProps<{
   beginnerRecommended?: boolean
 }>()
 
+const { t } = useI18n()
+
 const syncIcons = {
   'synced': {
     className: 'i-solar:cloud-check-outline',
-    labelKey: 'settings.pages.providers.sync.synced',
+    label: () => t('settings.pages.providers.sync.synced'),
   },
   'pending': {
     className: 'i-solar:cloud-upload-outline',
-    labelKey: 'settings.pages.providers.sync.pending',
+    label: () => t('settings.pages.providers.sync.pending'),
   },
   'not-uploaded': {
     className: 'i-solar:cloud-cross-outline',
-    labelKey: 'settings.pages.providers.sync.not-uploaded',
+    label: () => t('settings.pages.providers.sync.not-uploaded'),
   },
 } as const
 
@@ -83,7 +86,7 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
               'bg-neutral-500/10 text-neutral-600 dark:bg-neutral-400/15 dark:text-neutral-300',
             ]"
           >
-            {{ $t(`settings.pages.providers.filters.${props.pricing}`) }}
+            {{ props.pricing === 'free' ? t('settings.pages.providers.filters.free') : t('settings.pages.providers.filters.paid') }}
           </div>
           <div
             v-if="props.deployment"
@@ -92,7 +95,7 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
               'bg-neutral-500/10 text-neutral-600 dark:bg-neutral-400/15 dark:text-neutral-300',
             ]"
           >
-            {{ $t(`settings.pages.providers.filters.${props.deployment}`) }}
+            {{ props.deployment === 'local' ? t('settings.pages.providers.filters.local') : t('settings.pages.providers.filters.cloud') }}
           </div>
         </div>
       </div>
@@ -129,8 +132,8 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
     <span
       v-if="syncIcon"
       role="img"
-      :aria-label="$t(syncIcon.labelKey)"
-      :title="$t(syncIcon.labelKey)"
+      :aria-label="syncIcon.label()"
+      :title="syncIcon.label()"
       :class="[
         syncIcon.className,
         'absolute right-3 top-3 z-2 size-4',
