@@ -28515,7 +28515,7 @@ snapshots:
 
   '@vishot/cli@0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)':
     dependencies:
-      '@moeru/std': 0.1.0-beta.20
+      '@moeru/std': 0.1.0-beta.17
       '@napi-rs/image': 1.16.1
       '@vishot/core': 0.3.1
       '@vishot/renderer-browser': 0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1)
@@ -28565,7 +28565,7 @@ snapshots:
 
   '@vishot/source-electron@0.3.1':
     dependencies:
-      '@moeru/std': 0.1.0-beta.20
+      '@moeru/std': 0.1.0-beta.17
       '@vishot/core': 0.3.1
       playwright: 1.66.1
       tsx: 4.23.16
