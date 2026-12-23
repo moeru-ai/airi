@@ -7,9 +7,14 @@ import type { DescribeToolImage } from './tool-images'
 
 import { createSparkCommandTool } from '@proj-airi/core-agent/agents/spark-command'
 import { uniqBy } from 'es-toolkit'
+import { getActivePinia } from 'pinia'
 
-import { createWebSearchTools, mcp } from '../../../tools'
+import { COMPOSIO_FLAG } from '../../../libs/feature-flags'
+import { createComposioConnectTool, createComposioTools, createWebSearchTools, mcp } from '../../../tools'
+import { useAuthStore } from '../../auth'
+import { useFeatureFlagsStore } from '../../feature-flags'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
+import { useComposioStore } from '../../modules/composio'
 import { useWebSearchStore } from '../../modules/web-search'
 import { withCallSummary } from './tool-call-summary'
 import { withDescribedImages } from './tool-images'
@@ -45,6 +50,15 @@ export interface ResolveLlmToolsOptions {
    * @default gated on useWebSearchStore().configured
    */
   webSearchTools?: ToolSource
+  /**
+   * Composio Cloud personal assistant tools. Supplying this also avoids reading
+   * the Composio module store. By default tools mount only when the rollout
+   * feature flag is enabled, the user is signed in, and at least one app is
+   * connected.
+   *
+   * @default gated on useComposioStore().configured
+   */
+  composioTools?: ToolSource
   /**
    * Request-scoped tools from {@link StreamOptions.tools}. These are ordered
    * before active runtime tools so runtime registrations can intentionally
@@ -141,6 +155,37 @@ async function resolveWebSearchTools(webSearchTools?: ToolSource): Promise<Tool[
   return createWebSearchTools({ provider: webSearchStore.provider, apiKey: webSearchStore.activeApiKey.trim() })
 }
 
+async function resolveComposioTools(composioTools?: ToolSource): Promise<Tool[]> {
+  if (composioTools != null)
+    return resolveToolSource(composioTools)
+
+  // Standalone callers without an active Pinia (for example focused unit tests)
+  // have no configured Composio module state.
+  if (!getActivePinia())
+    return []
+
+  if (!useAuthStore().isAuthenticated || !useFeatureFlagsStore().isEnabled(COMPOSIO_FLAG.key))
+    return []
+
+  const composioStore = useComposioStore()
+  await composioStore.ensureLoaded()
+  if (!composioStore.serviceReady)
+    return []
+
+  if (!composioStore.configured) {
+    return [await createComposioConnectTool({
+      findToolkit: slug => composioStore.findToolkitForAgent(slug),
+    })]
+  }
+
+  return createComposioTools({
+    listConnectedApps: search => composioStore.listConnectedAppsForAgent(search),
+    searchTools: (params, signal) => composioStore.searchTools(params, signal),
+    executeTool: (params, signal) => composioStore.executeTool(params, signal),
+    findToolkit: slug => composioStore.findToolkitForAgent(slug),
+  })
+}
+
 /**
  * Binds request-level provenance (sessionId, turnId) into the tool's execution closure,
  * merging the actual model call id from execution options at runtime.
@@ -184,11 +229,13 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
     builtInTools,
     sparkCommandTools,
     webSearchTools,
+    composioTools,
     customTools,
   ] = await Promise.all([
     resolveToolSource(options.builtInTools ?? mcp),
     resolveSparkCommandTools(options.sparkCommandTools),
     resolveWebSearchTools(options.webSearchTools),
+    resolveComposioTools(options.composioTools),
     resolveCustomTools(options.customTools),
   ])
 
@@ -197,6 +244,7 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
       ...builtInTools,
       ...sparkCommandTools,
       ...webSearchTools,
+      ...composioTools,
       ...customTools,
       ...activeTools,
     ].toReversed(),

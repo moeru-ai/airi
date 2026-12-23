@@ -87,6 +87,11 @@ const EnvSchema = intersect([S3EnvironmentSchema, object({
 
   AUTH_SERVER_INTERNAL_URL: optional(string()),
   AUTH_SERVER_URL: optional(string(), 'http://localhost:3000'),
+  // Composio hosted personal assistant integration. When unset, /api/v1/composio
+  // stays mounted: /status reports { available: false } and proxy routes return
+  // 503 COMPOSIO_DISABLED.
+  COMPOSIO_API_KEY: optional(string()),
+  COMPOSIO_BASE_URL: optional(pipe(string(), url('COMPOSIO_BASE_URL must be a valid URL'))),
   DATABASE_URL: pipe(string(), nonEmpty('DATABASE_URL is required')),
 
   DB_POOL_CONNECTION_TIMEOUT_MS: optionalIntegerFromString(5000, 'DB_POOL_CONNECTION_TIMEOUT_MS', 1),

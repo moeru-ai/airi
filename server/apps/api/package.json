@@ -20,6 +20,7 @@
     "@apple/app-store-server-library": "catalog:",
     "@aws-sdk/client-s3": "catalog:",
     "@aws-sdk/s3-request-presigner": "catalog:",
+    "@composio/core": "catalog:",
     "@date-fns/utc": "catalog:",
     "@dotenvx/dotenvx": "catalog:",
     "@electric-sql/pglite": "catalog:",

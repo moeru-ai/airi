@@ -307,6 +307,16 @@ vi.mock('./modules/web-search', () => ({
   useWebSearchStore: () => ({}),
 }))
 
+// The chat store and tool resolver instantiate the Composio store to mount its
+// toolset prompt when active; stub it so the contract test does not invoke the
+// real store's toolset-prompt watcher.
+vi.mock('./modules/composio', () => ({
+  useComposioStore: () => ({
+    configured: false,
+    ensureLoaded: vi.fn(async () => {}),
+  }),
+}))
+
 const provider: GenerationProvider = {
   generation: model => ({ protocol: 'chat-completions', model: chat({ baseURL: 'https://example.com/', model }), config: { model, baseURL: 'https://example.com/' } }),
 }
