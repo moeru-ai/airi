@@ -669,6 +669,25 @@ describe('vOICEVOX provider defaults', () => {
     expect(output.language).toBe('en-US')
   })
 
+  // https://github.com/moeru-ai/airi/pull/3780#discussion_r5024209870
+  // ROOT CAUSE: A settings page checked the active provider in its own window, then set provider, model and voice
+  // in the leader. A follower with an older snapshot switched Speech back to its provider.
+  it('sets a provider voice only while that provider is the active source', async () => {
+    vi.spyOn(useProviderStore(), 'listProviderVoices').mockResolvedValue([])
+    const speech = useSpeechStore()
+    await speech.selectProviderModel('microsoft-speech', 'model-a', 'kept')
+    await vi.waitFor(() => expect(speech.isLoadingSpeechProviderVoices).toBe(false))
+
+    expect(await speech.selectProviderVoice('elevenlabs', 'other')).toBe(false)
+    expect(speech.activeSpeechProvider).toBe('microsoft-speech')
+    expect(speech.activeSpeechModel).toBe('model-a')
+    expect(speech.activeSpeechVoiceId).toBe('kept')
+
+    expect(await speech.selectProviderVoice('microsoft-speech', 'picked')).toBe(true)
+    expect(speech.activeSpeechModel).toBe('model-a')
+    expect(speech.activeSpeechVoiceId).toBe('picked')
+  })
+
   it('does not load for a character whose speech selection is the selection of the store', async () => {
     const loads = vi.spyOn(useProviderStore(), 'listProviderVoices').mockResolvedValue([])
     const speech = useSpeechStore()

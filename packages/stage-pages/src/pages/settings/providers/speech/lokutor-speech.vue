@@ -83,11 +83,9 @@ async function selectVoice(value: string) {
   // the leader's and undo newer credentials.
   if (!await providerStore.patchProviderConfig(providerId, { voice: value }))
     return
-  if (speechStore.activeSpeechProvider !== providerId)
-    return
-
-  // An unchanged model keeps the leader from clearing the voice it then sets.
-  await speechStore.selectProviderModel(providerId, speechStore.activeSpeechModel, value)
+  // The leader checks the active provider. This window's copy can be older, and
+  // the leader may have moved Speech to another provider since.
+  await speechStore.selectProviderVoice(providerId, value)
 }
 
 async function loadVoicesWhenConfigured() {
