@@ -19,6 +19,7 @@ import { getDotPath, safeParse } from 'valibot'
 
 import { ComfyUIProvider } from './providers/comfyui'
 import { NanoBananaProvider } from './providers/nanobanana'
+import { OpenAIImageProvider } from './providers/openai-image'
 import { ReplicateProvider } from './providers/replicate'
 
 const log = useLogg('artistry-bridge').useGlobalConfig()
@@ -29,7 +30,7 @@ interface ArtistrySyncSnapshot {
   provider?: string
   model?: string
   promptPrefix?: string
-  options?: Record<string, any>
+  options?: Record<string, unknown>
   globals?: ArtistryGlobals
 }
 
@@ -37,8 +38,8 @@ interface TriggerConfig {
   provider?: string
   model?: string
   promptPrefix?: string
-  options?: Record<string, any>
-  globals?: Record<string, any>
+  options?: Record<string, unknown>
+  globals?: Record<string, unknown>
 }
 
 function robustParse(input: unknown, context?: string): Record<string, unknown> {
@@ -81,7 +82,8 @@ function createRunId(widgetId: string) {
 
 async function downloadImageAsBase64(url: string): Promise<string> {
   try {
-    log.log(`[Artistry Bridge] Downloading image from: ${url}`)
+    if (url.startsWith('data:image/'))
+      return url
     const response = await fetch(url)
     if (!response.ok)
       throw new Error(`Failed to fetch image: ${response.statusText}`)
@@ -106,6 +108,11 @@ artistryProviders.set('comfyui', new ComfyUIProvider())
 artistryProviders.set('replicate', new ReplicateProvider())
 artistryProviders.set('nanobanana', new NanoBananaProvider())
 
+function providerForRun(id: string): ArtistryProvider | undefined {
+  // Concurrent sessions can use different API keys and endpoints between initialization and generation.
+  return id === 'openai-image' ? new OpenAIImageProvider() : artistryProviders.get(id)
+}
+
 // Deduplication map for headless requests
 const pendingHeadlessRequests = new Map<string, Promise<{ imageUrl?: string, base64?: string, error?: string }>>()
 
@@ -113,12 +120,12 @@ export async function generateHeadless(params: {
   prompt: string
   model?: string
   provider?: string
-  options?: Record<string, any>
-  globals?: Record<string, any>
+  options?: Record<string, unknown>
+  globals?: Record<string, unknown>
 }): Promise<{ imageUrl?: string, base64?: string, error?: string }> {
   // Resolve config and effective globals early to secure the deduplication fingerprint
   const { config: artistryConfig } = await injeca.resolve({ config: 'configs:artistry' } as { config: ProvidedBy<Config<typeof artistryConfigSchema>> })
-  const activeGlobals = (params.globals || artistryConfig.get()?.artistryGlobals || {}) as Record<string, any>
+  const activeGlobals: Record<string, unknown> = params.globals ?? artistryConfig.get()?.artistryGlobals ?? {}
 
   // Create a fingerprint for deduplication
   const sourceImage = activeGlobals?.image
@@ -141,7 +148,6 @@ export async function generateHeadless(params: {
   })
 
   if (pendingHeadlessRequests.has(fingerprint)) {
-    log.log(`[Headless] Deduplicating identical request: ${params.prompt.slice(0, 30)}...`)
     return pendingHeadlessRequests.get(fingerprint)!
   }
 
@@ -152,7 +158,7 @@ export async function generateHeadless(params: {
       throw new Error('Artistry provider is disabled.')
     }
 
-    const provider = artistryProviders.get(requestedProvider)
+    const provider = providerForRun(requestedProvider)
     if (!provider) {
       log.error(`[Headless] Provider '${requestedProvider}' not found in registry.`)
       throw new Error(`Provider '${requestedProvider}' not found.`)
@@ -165,18 +171,18 @@ export async function generateHeadless(params: {
     }
 
     log.log(`[Headless] Globals keys: ${Object.keys(activeGlobals || {}).join(', ')}`)
-    if (activeGlobals?.image)
+    if (typeof activeGlobals.image === 'string')
       log.log(`[Headless] Source image length: ${activeGlobals.image.length}`)
 
     const request: ArtistryRequest = {
       prompt: params.prompt,
-      negativePrompt: params.options?.negativePrompt,
+      negativePrompt: typeof params.options?.negativePrompt === 'string' ? params.options.negativePrompt : undefined,
       width: typeof params.options?.width === 'number' ? params.options.width : undefined,
       height: typeof params.options?.height === 'number' ? params.options.height : undefined,
       model: params.model,
       extra: {
         ...params.options,
-        image: activeGlobals?.image,
+        image: activeGlobals.image ?? params.options?.image,
         internalJobId: createRunId('headless'),
       },
     }
@@ -215,7 +221,7 @@ export async function generateHeadless(params: {
         throw new Error(lastStatus.error || 'Generation failed')
       }
 
-      log.log(`[Headless] Job ${job.jobId} succeeded. Image URL: ${lastStatus.imageUrl}`)
+      log.log(`[Headless] Job ${job.jobId} succeeded.`)
       const base64 = lastStatus.imageUrl ? await downloadImageAsBase64(lastStatus.imageUrl) : undefined
       return { imageUrl: lastStatus.imageUrl, base64 }
     }
@@ -262,6 +268,16 @@ export async function generateHeadless(params: {
   }
 }
 
+/**
+ * Starts the newest requested widget generation and reports its terminal state.
+ *
+ * Triggering workflow:
+ * {@link setupArtistryBridge} -> `widgetsManager.pushWidget/updateWidget` -> {@link handleArtistryTrigger}
+ *
+ * Downstream:
+ * - `artistryProviders` initializes and generates the image.
+ * - `widgetsManager.updateWidget` publishes progress or an error.
+ */
 async function handleArtistryTrigger(params: {
   id: string
   componentName?: string
@@ -313,20 +329,14 @@ async function handleArtistryTrigger(params: {
   const mode = props.mode || (remixId ? 'remix' : 'generate')
   const triggerFingerprint = `${mode}:${remixId || ''}:${prompt || ''}`
 
-  // [BY DESIGN]: We only trigger a new generation if the fingerprint (mode + remixId + prompt)
-  // has actually changed for this specific widget instance. This denotes our stance on the matter:
-  // it serves as a critical safety guard against redundant, billable API calls triggered
-  // by reactive UI loops or state synchronization "storms". While this prevents retrying
-  // the exact same prompt on the same widget instance without a manual modification,
-  // it protects users from unexpected credit consumption in a high-frequency reactive
-  // bridge environment. (Refer to Catalog Issue #31).
+  // Deduplicate each widget's mode, remix ID, and prompt to prevent repeated billable calls from reactive updates (Catalog Issue #31).
+  // The error handler clears this fingerprint so a failed request can retry.
   if (status === 'generating' && lastTriggerMap.get(params.id) !== triggerFingerprint && (prompt || remixId)) {
-    log.log(`🎯 TRIGGER DETECTED [${params.id}]: ${triggerFingerprint} | Mode: ${mode} | Provider: ${providerId}`)
     lastTriggerMap.set(params.id, triggerFingerprint)
     const runId = createRunId(params.id)
     activeRunMap.set(params.id, runId)
 
-    const provider = artistryProviders.get(providerId)
+    const provider = providerForRun(providerId)
     if (!provider) {
       log.error(`🔴 Provider '${providerId}' not found.`)
       params.widgetsManager.updateWidget({
@@ -336,28 +346,29 @@ async function handleArtistryTrigger(params: {
       return
     }
 
-    // Initialize the provider with global config fallback
-    const activeGlobals = config.globals || artistryConfig.get()?.artistryGlobals
-    if (provider.initialize && activeGlobals) {
-      log.log(`[Artistry Bridge] Initializing provider ${providerId} with ${config.globals ? 'provided' : 'fallback'} globals...`)
-      await provider.initialize(activeGlobals)
-    }
-
     try {
-      // Build the abstract request
+      const activeGlobals = config.globals || artistryConfig.get()?.artistryGlobals
+      if (provider.initialize && activeGlobals) {
+        log.log(`[Artistry Bridge] Initializing provider ${providerId} with ${config.globals ? 'provided' : 'fallback'} globals...`)
+        await provider.initialize(activeGlobals)
+      }
+
+      const extra: Record<string, unknown> = {
+        ...options,
+        ...props, // Include root componentProps overrides (template, node overrides)
+        ...payload, // Payload takes precedence
+        internalJobId: runId, // Track each generation independently, even on the same widget.
+        remixId,
+      }
       const request: ArtistryRequest = {
         prompt: config.promptPrefix ? `${config.promptPrefix} ${prompt}` : (prompt || ''),
         model: config.model,
-        extra: {
-          ...options,
-          ...props, // Include root componentProps overrides (template, node overrides)
-          ...payload, // Payload takes precedence
-          internalJobId: runId, // Track each generation independently, even on the same widget.
-          remixId,
-        },
+        width: typeof extra.width === 'number' ? extra.width : undefined,
+        height: typeof extra.height === 'number' ? extra.height : undefined,
+        extra,
       }
 
-      const updateIfActive = (statusUpdate: Record<string, any>) => {
+      const updateIfActive = (statusUpdate: Record<string, unknown>) => {
         // NOTICE: the same widget can kick off another generation before the previous one fully
         // settles. Only the most recent run is allowed to keep updating the widget state.
         if (activeRunMap.get(params.id) !== runId)
@@ -369,7 +380,7 @@ async function handleArtistryTrigger(params: {
         params.widgetsManager.updateWidget({
           id: params.id,
           componentProps: {
-            ...(existing?.componentProps as any),
+            ...existing?.componentProps,
             ...statusUpdate,
           },
         })
@@ -378,7 +389,7 @@ async function handleArtistryTrigger(params: {
       // If the provider accepts callbacks (like ComfyUI streaming stdout)
       if (supportsJobCallback(provider)) {
         provider.setJobCallback(runId, (statusUpdate) => {
-          updateIfActive(statusUpdate as Record<string, any>)
+          updateIfActive({ ...statusUpdate })
           if (statusUpdate.status === 'succeeded') {
             log.log(`🎉 Job complete (via callback) for ${params.id}. Sending final status: done`)
             updateIfActive({ status: 'done', progress: 100, actionLabel: undefined })
@@ -402,8 +413,7 @@ async function handleArtistryTrigger(params: {
           // Check for timeout
           if (Date.now() - startTime > timeoutLength) {
             log.error(`[Artistry Bridge] Job ${job.jobId} timed out after 5 minutes.`)
-            updateIfActive({ status: 'error', actionLabel: 'Generation timed out' })
-            break
+            throw new Error('Generation timed out')
           }
 
           // Check if this run is still the active one for this widget.
@@ -414,27 +424,19 @@ async function handleArtistryTrigger(params: {
           }
 
           const status = await provider.getStatus(job.jobId)
-          if (status.status === 'succeeded' || status.status === 'failed') {
-            isDone = true
-          }
+          if (status.status === 'failed')
+            throw new Error(status.error || 'Image generation failed.')
+          isDone = status.status === 'succeeded'
 
-          updateIfActive(status as Record<string, any>)
+          updateIfActive({ ...status })
 
           if (!isDone) {
             await new Promise(resolve => setTimeout(resolve, 2000))
           }
         }
 
-        if (isDone) {
-          const finalStatus = await provider.getStatus(job.jobId)
-          if (finalStatus.status === 'succeeded') {
-            log.log(`🎉 Job complete (via polling) for ${params.id}. Sending final status: done`)
-            updateIfActive({ status: 'done', progress: 100, actionLabel: undefined })
-          }
-          else {
-            log.log(`🔴 Job failed (via polling) for ${params.id}. Preserving error status.`)
-          }
-        }
+        if (isDone)
+          updateIfActive({ status: 'done', progress: 100, actionLabel: undefined })
       }
     }
     catch (error: unknown) {
@@ -460,7 +462,6 @@ export async function setupArtistryBridge(params: {
 
   if (params.context) {
     defineInvokeHandler(params.context, artistryGenerateHeadless, async (payload) => {
-      log.log(`[Artistry Bridge] [Headless] Received invoke for prompt: ${payload.prompt.slice(0, 50)}...`)
       return await generateHeadless(payload)
     })
 
