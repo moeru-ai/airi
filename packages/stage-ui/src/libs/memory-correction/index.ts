@@ -9,8 +9,8 @@ const words = new Intl.Segmenter(undefined, { granularity: 'word' })
 const change = /改[到成为至]|更正为|(?:推迟|提前|延期)[到至]|调整[到为至]|不是(?=.{1,48}是)|\b(?:change|move|reschedule|postpone|update|switch)\s+(\S+(?:\s+\S+){0,23}?)\s+(?:to|until)\b/iu
 const remember = /^(?:请(?:帮我)?|帮我)?(?:记住|记下|记录)|^(?:(?:can|could) you )?(?:please\s+)?(?:remember|save|record)\b/iu
 const cancellation = /^(?:算了|不改了|取消|跳过|never mind\b|cancel\b|skip\b)/iu
-const negative = /(?:不|别|无需|禁止)[^。！？]{0,48}(?:改|动|更正|更新|调整|推迟|延期|提前|记|存|忘|停用)|\b(?:not|never|don['’]t|shouldn['’]t|won['’]t)\s+(?:\w+\s+){0,3}(?:change|move|reschedule|postpone|update|switch|remember|save|record|store|forget|disable|pause)\b/iu
-const pause = /^(?:(?:请(?:帮我)?|帮我)?(?:忘记|忘掉|忘了|停用)\s*(.+)|(?:请(?:帮我)?|帮我)?把(.+?)(?:忘记|忘掉|忘了|停用)[吧。！!]*|(?:please\s+)?(?:forget(?:\s+about)?|disable|pause)\s+(.+))$/iu
+const negative = /(?:不|别|无需|禁止)[^。！？]{0,48}(?:[改动记存忘]|更正|更新|调整|推迟|延期|提前|停用)|\b(?:not|never|don['’]t|shouldn['’]t|won['’]t)\s+(?:\w+\s+){0,3}(?:change|move|reschedule|postpone|update|switch|remember|save|record|store|forget|disable|pause)\b/iu
+const pause = /^(?:(?:请(?:帮我)?|帮我)?(?:忘记|忘掉|忘了|停用)\s*(\S.*)|(?:请(?:帮我)?|帮我)?把(.+?)(?:忘记|忘掉|忘了|停用)[吧。！!]*|(?:please\s+)?(?:forget(?:\s+about)?|disable|pause)\s+(\S.*))$/iu
 const conditional = /如果|假设|假如|假使|要是|倘若|万一|\b(?:if|suppose|supposing|imagine|hypothetically)\b/iu
 const multiple = /都$|\bboth\b/iu
 const both = /^(?:两个都改|两项都改|both(?: of them)?)[。.!！]?$/iu
@@ -36,9 +36,9 @@ export function canReadMemoryHistory(messages: readonly ChatHistoryItem[], turnI
   const ask = /怎么|什么|多少|哪|几|何时|过吗|查看|查询|追溯|回顾|给我看|告诉我|复述|列出|找出|说过的原话/u
   const englishPast = /\b(?:before(?=[?.!]*$)|previous(?:ly)?|original(?:ly)?|earlier|(?:memory|revision|version|change) history|(?:I|we) (?:said|told|changed|discussed|used to)|did (?:I|we) (?:say|tell|ask|change|discuss)|my exact words|past versions?|what changed (?:in|about) (?:my|our) (?:memory|memories))\b/iu
   const englishAsk = /^(?:(?:can|could|will|would) you\s+)?(?:please\s+)?(?:what|when|which|how|show|tell|list|quote|recall|check|look up|remind)\b/iu
-  if (!(past.test(text) && ask.test(text)) && !(englishPast.test(text) && englishAsk.test(text)))
+  if ((!past.test(text) || !ask.test(text)) && (!englishPast.test(text) || !englishAsk.test(text)))
     return false
-  if (/我(?:们)?(?:之前|以前|原来|最初|当时|上次)?(?:是?怎么说|说|提|告诉|记)|记忆历史|历史记忆|原话|\b(?:I|we|my|our|memory history|revision history)\b/iu.test(text))
+  if (/我们?(?:之前|以前|原来|最初|当时|上次)?(?:是?怎么说|[说提记]|告诉)|记忆历史|历史记忆|原话|\b(?:I|we|my|our|memory history|revision history)\b/iu.test(text))
     return true
   // A date question can refer to a public event. Look for the subject in the current personal entries.
   const subject = text.replace(/之前|以前|原来|原先|最初|当时|什么|多少|哪里|哪天|怎么|何时|告诉我|请给我看|\b(?:what|when|which|how|was|were|is|did|before|previous|original|earlier|show|tell|me)\b/giu, ' ')
@@ -76,7 +76,7 @@ function namedEntries(entries: readonly MemoryEntry[], subject: string) {
   let matched = false
   for (const term of terms) {
     // Match complete English words. A request about a line cannot select an entry about a deadline.
-    const word = /^[a-z]+$/u.test(term) ? new RegExp('\\b' + term + '\\b', 'iu') : undefined
+    const word = /^[a-z]+$/u.test(term) ? new RegExp(`\\b${term}\\b`, 'iu') : undefined
     const matches = entries.filter(entry => word
       ? word.test(entry.description) || word.test(entry.body)
       : entry.description.toLowerCase().includes(term) || entry.body.toLowerCase().includes(term))
