@@ -14,10 +14,12 @@ import { providerCerebrasAI } from './cloud/cerebras-ai'
 import { providerCloudflareWorkersAI } from './cloud/cloudflare-workers-ai'
 import { providerCometAPI, providerCometAPISpeech, providerCometAPITranscription } from './cloud/comet-api'
 import { providerDeepSeek } from './cloud/deepseek'
+import { providerDemonRoute } from './cloud/demonroute'
 import { providerElevenLabs } from './cloud/elevenlabs'
 import { providerFeatherlessAI } from './cloud/featherless-ai'
 import { providerFireworksAI } from './cloud/fireworks-ai'
 import { providerGoogleGeminiAudioSpeech } from './cloud/google-gemini-audio-speech'
+import { providerGoogleGeminiTranscription } from './cloud/google-gemini-transcription'
 import { providerGoogleGenerativeAI } from './cloud/google-generative-ai'
 import { providerGroq } from './cloud/groq'
 import { providerLokutorSpeech, providerLokutorTranscription } from './cloud/lokutor'
@@ -104,10 +106,12 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerCometAPISpeech,
   providerCometAPITranscription,
   providerDeepSeek,
+  providerDemonRoute,
   providerElevenLabs,
   providerFeatherlessAI,
   providerFireworksAI,
   providerGoogleGeminiAudioSpeech,
+  providerGoogleGeminiTranscription,
   providerGoogleGenerativeAI,
   providerGroq,
   providerLokutorSpeech,

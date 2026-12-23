@@ -8,7 +8,7 @@ const maxValue = ref(100)
 </script>
 
 <template>
-  <Story title="Round Range" group="form" :layout="{ type: 'grid' }">
+  <Story title="Round Range" group="form">
     <template #controls>
       <ThemeColorsHueControl />
     </template>

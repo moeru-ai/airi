@@ -23,7 +23,7 @@ watch(themeColorsHue, () => {
 </script>
 
 <template>
-  <div px-4 py-2 flex="~ col">
+  <div flex="~ col">
     <input
       v-model="themeColorsHue"
       type="range"

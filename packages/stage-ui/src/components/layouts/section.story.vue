@@ -6,7 +6,6 @@ import Section from './section.vue'
   <Story
     title="Section"
     group="common"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

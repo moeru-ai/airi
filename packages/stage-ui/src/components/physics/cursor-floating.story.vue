@@ -6,13 +6,13 @@ import CursorFloating from './cursor-floating.vue'
   <Story
     title="Cursor Floating"
     group="physics"
-    :layout="{ type: 'grid' }"
+    :layout="{ type: 'grid', width: 320, height: 160 }"
   >
     <Variant
       id="basic"
       title="Basic"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorFloating>
           <div class="h-20 w-20 bg-primary-500/20" />
         </CursorFloating>
@@ -23,7 +23,7 @@ import CursorFloating from './cursor-floating.vue'
       id="with-content"
       title="With Content"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorFloating>
           <div class="rounded-lg bg-white p-4 dark:bg-neutral-900">
             <h3 class="text-lg font-bold">
@@ -41,7 +41,7 @@ import CursorFloating from './cursor-floating.vue'
       id="interactive"
       title="Interactive"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorFloating>
           <div class="cursor-pointer rounded-lg bg-white p-4 dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800">
             <div class="flex items-center gap-2">

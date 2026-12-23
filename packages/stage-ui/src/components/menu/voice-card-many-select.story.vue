@@ -52,7 +52,7 @@ function handleSearchQueryUpdate(value: string) {
   <Story
     title="Voice Preview Player"
     group="menu"
-    :layout="{ type: 'grid', width: 800 }"
+    :layout="{ type: 'grid', width: 800, height: 288 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -71,6 +71,7 @@ function handleSearchQueryUpdate(value: string) {
       <VoiceCardManySelect
         :voices="voices"
         :voice-id="selectedVoiceId"
+        :class="['flow-root']"
         :searchable="false"
         @update:voice-id="handleVoiceIdUpdate"
       />

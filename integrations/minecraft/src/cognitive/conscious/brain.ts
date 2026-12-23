@@ -237,6 +237,11 @@ const DEFAULT_LLM_ATTEMPT_TIMEOUT_MS = 60_000
 const ERROR_BURST_GUARD_SOURCE_ID = 'brain:error_burst_guard'
 const ERROR_BURST_THRESHOLD = 3
 const ERROR_BURST_WINDOW_TURNS = 5
+/**
+ * Stops the feedback loop of a brain that cannot run its own code.
+ * This limit is larger than ERROR_BURST_THRESHOLD, so the guard can first ask the model to call giveUp.
+ */
+const MAX_CONSECUTIVE_DECISION_FAILURES = 5
 const MAX_EVENT_QUEUE_LENGTH = 256
 const MAX_CONSECUTIVE_HIGH_PRIORITY_TURNS = 8
 const PAUSE_ABORT_ERROR_NAME = 'AbortError'
@@ -322,6 +327,7 @@ export class Brain {
   private noActionFollowupStagnationCount = 0
   private errorBurstGuardState: ErrorBurstGuardState | null = null
   private errorBurstGuardSuppressUntilTurnId = 0
+  private consecutiveDecisionFailures = 0
   private unsubscribeEventBus: (() => void) | null = null
   private onActionCompleted: ((...args: any[]) => void) | null = null
   private onActionFailed: ((...args: any[]) => void) | null = null
@@ -376,16 +382,7 @@ export class Brain {
       }
 
       if (action.tool === 'giveUp') {
-        this.givenUp = true
-        this.giveUpReason = typeof action.params?.reason === 'string' ? action.params.reason : undefined
-
-        try {
-          const reason = this.giveUpReason ? `: ${this.giveUpReason}` : ''
-          bot.bot.chat(`[debug] Gave up${reason}. Waiting for player input.`)
-        }
-        catch (err) {
-          this.deps.logger.withError(err as Error).warn('Brain: Failed to announce giveUp to chat')
-        }
+        this.giveUp(bot, typeof action.params?.reason === 'string' ? action.params.reason : undefined)
       }
 
       if (action.tool === 'chat' && action.params?.feedback === true) {
@@ -994,7 +991,11 @@ export class Brain {
     }).catch(err => this.deps.logger.withError(err).error('Brain: Failed to enqueue error-burst guard alert'))
   }
 
-  private clearErrorBurstGuardState(turnId: number, reason: 'resolved' | 'manual'): void {
+  private clearErrorBurstGuardState(turnId: number, reason: 'resolved' | 'manual' | 'decision_failures'): void {
+    if (this.errorBurstGuardState || reason === 'decision_failures') {
+      this.errorBurstGuardSuppressUntilTurnId = Math.max(this.errorBurstGuardSuppressUntilTurnId, turnId + ERROR_BURST_WINDOW_TURNS)
+    }
+
     if (!this.errorBurstGuardState)
       return
 
@@ -1011,7 +1012,6 @@ export class Brain {
       },
     })
 
-    this.errorBurstGuardSuppressUntilTurnId = turnId + ERROR_BURST_WINDOW_TURNS
     this.errorBurstGuardState = null
   }
 
@@ -1781,10 +1781,14 @@ export class Brain {
     this.resumeFromGiveUpIfNeeded(event)
     if (this.shouldSuppressDuringGiveUp(event))
       return
-    if (this.isPlayerChatEvent(event))
+    if (this.isPlayerChatEvent(event)) {
       this.resetNoActionFollowupBudget('player_chat')
-    if (this.isAiriCommandEvent(event))
+      this.consecutiveDecisionFailures = 0
+    }
+    if (this.isAiriCommandEvent(event)) {
       this.resetNoActionFollowupBudget('airi_command')
+      this.consecutiveDecisionFailures = 0
+    }
 
     const turnId = ++this.turnCounter
     this.maybeActivateErrorBurstGuard(bot, event, turnId)
@@ -2105,6 +2109,7 @@ export class Brain {
           return this.deps.taskExecutor.executeActionWithResult(action)
         },
       )
+      this.consecutiveDecisionFailures = 0
 
       this.lastReplOutcome = {
         actionCount: runResult.actions.length,
@@ -2213,12 +2218,19 @@ export class Brain {
         durationMs: 0,
         timestamp: Date.now(),
       })
-      void this.enqueueEvent(bot, {
-        type: 'feedback',
-        payload: { status: 'failure', error: augmentedError },
-        source: { type: 'system', id: 'brain' },
-        timestamp: Date.now(),
-      })
+
+      this.consecutiveDecisionFailures++
+      if (this.consecutiveDecisionFailures >= MAX_CONSECUTIVE_DECISION_FAILURES) {
+        this.stopAfterDecisionFailures(bot, event, turnId)
+      }
+      else {
+        void this.enqueueEvent(bot, {
+          type: 'feedback',
+          payload: { status: 'failure', error: augmentedError },
+          source: { type: 'system', id: 'brain' },
+          timestamp: Date.now(),
+        })
+      }
       this.emitConversationUpdate(false)
     }
   }
@@ -2300,12 +2312,50 @@ export class Brain {
     return parts.join('\n\n')
   }
 
+  /** Suppresses events until a player or AIRI sends a message. */
+  private giveUp(bot: MineflayerWithAgents, reason: string | undefined): void {
+    this.givenUp = true
+    this.giveUpReason = reason
+
+    try {
+      const suffix = reason ? `: ${reason}` : ''
+      bot.bot.chat(`[debug] Gave up${suffix}. Waiting for player input.`)
+    }
+    catch (err) {
+      this.deps.logger.withError(err as Error).warn('Brain: Failed to announce giveUp to chat')
+    }
+  }
+
+  private stopAfterDecisionFailures(bot: MineflayerWithAgents, event: BotEvent, turnId: number): void {
+    const reason = `${this.consecutiveDecisionFailures} decisions failed in a row`
+    this.appendLlmLog({
+      turnId,
+      kind: 'scheduler',
+      eventType: event.type,
+      sourceType: event.source.type,
+      sourceId: event.source.id,
+      tags: ['scheduler', 'decision_failures', 'give_up'],
+      text: `Gave up: ${reason}`,
+    })
+    this.deps.logger.warn(`Brain: Gave up: ${reason}`)
+    // An active guard tells the model to give up again, so it blocks the next player message.
+    this.clearErrorBurstGuardState(turnId, 'decision_failures')
+    this.queue = this.queue.filter((item) => {
+      if (item.event.source.type !== 'system' || item.event.source.id !== ERROR_BURST_GUARD_SOURCE_ID)
+        return true
+
+      item.resolve()
+      return false
+    })
+    this.giveUp(bot, reason)
+  }
+
   private shouldSuppressDuringGiveUp(event: BotEvent): boolean {
     if (!this.givenUp)
       return false
 
     if (event.source.type === 'system' && event.source.id === ERROR_BURST_GUARD_SOURCE_ID)
-      return false
+      return this.errorBurstGuardState === null
 
     if (event.type !== 'perception')
       return true

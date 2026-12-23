@@ -2784,6 +2784,9 @@ pages:
             model:
               description: Select the Gemini TTS model to use for speech generation
               placeholder: Select a Gemini model...
+      google-gemini-transcription:
+        description: aistudio.google.com
+        title: Google Gemini
       microsoft-speech:
         description: speech.microsoft.com
         fields:
@@ -2933,6 +2936,9 @@ pages:
       featherless:
         description: featherless.ai
         title: Featherless AI
+      demonroute:
+        description: demonroute.com
+        title: DemonRoute
       lm-studio:
         description: lmstudio.ai
         title: LM Studio
@@ -3038,6 +3044,8 @@ pages:
         speech-streaming-description: Official low-latency text-to-speech provider by AIRI (bidirectional WebSocket).
         transcription-title: Official Transcription Provider
         transcription-description: Official speech-to-text provider by AIRI.
+        models:
+          asr-rewrite: Transcript rewrite
       transcriptions:
         playground:
           title: Transcription Playground
