@@ -113,7 +113,6 @@ export class RoutineRuntime {
     }
   }
 
-  /** User-interface commands validate an expected revision before replacing the complete snapshot. */
   async apply(input: unknown): Promise<RoutineState> {
     const command = v.parse(commandSchema, input)
     return this.serial(async () => {

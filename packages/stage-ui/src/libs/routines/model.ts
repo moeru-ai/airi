@@ -95,7 +95,6 @@ export function sleepMinutesByDay(activities: Activity[]): number[] {
   return totals
 }
 
-/** Flags selected start days with less than six hours of categorized sleep. */
 export function shortSleepDays(activities: Activity[]): number[] {
   const totals = sleepMinutesByDay(activities)
   const scheduled = new Set(activities.flatMap(activity => activity.days))
