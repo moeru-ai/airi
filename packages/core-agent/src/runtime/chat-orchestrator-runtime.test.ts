@@ -2249,6 +2249,492 @@ it('ignores stickers inside reasoning without consuming the visible reply allowa
   expect(reply?.role === 'assistant' && reply.slices.filter(slice => slice.type === 'sticker')).toEqual([{ type: 'sticker', stickerId: 'dog' }])
 })
 
+const REASONING_TEST_STICKERS = [
+  { id: 'heart', description: 'A heart' },
+  { id: 'dog', description: 'A dog' },
+]
+
+async function runReasoningStream(chunks: string[]) {
+  const harness = createHarness()
+  const specials: string[] = []
+  const literals: string[] = []
+  harness.runtime.hooks.onTokenSpecial(async (special) => {
+    specials.push(special)
+  })
+  harness.runtime.hooks.onTokenLiteral(async (literal) => {
+    literals.push(literal)
+  })
+  harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+    for (const text of chunks)
+      await options?.onStreamEvent?.({ type: 'text-delta', text })
+  })
+  await harness.runtime.ingest('Hello', { model: 'test', chatProvider: provider, stickers: REASONING_TEST_STICKERS })
+  const reply = harness.sessionMessages['session-1'].at(-1)
+  return {
+    specials,
+    literals: literals.join(''),
+    stickers: reply?.role === 'assistant' ? reply.slices.filter(slice => slice.type === 'sticker') : [],
+    speech: reply?.role === 'assistant' ? reply.categorization?.speech : undefined,
+    reasoning: reply?.role === 'assistant' ? reply.categorization?.reasoning : undefined,
+  }
+}
+
+// ROOT CAUSE:
+// onSpecial gated only STICKER markers with filterToSpeech(), which matched inner closing tags
+// inside an outer reasoning element and left ACT and DELAY hooks unguarded.
+// We fixed this by tracking open HTML5 reasoning state in createStreamingCategorizer and gating
+// both sticker selection and special token hooks with isInsideReasoning().
+it.each([
+  {
+    name: 'ordinary think block',
+    chunks: [
+      '<think>Maybe use ',
+      '<|ACT {"expression":{"name":"happy","duration":3}}|>',
+      ' or ',
+      '<|DELAY 1|>',
+      ' or ',
+      '<|STICKER heart|>',
+      '.</think>Hello! ',
+      '<|ACT {"expression":{"name":"serious","duration":3}}|>',
+      '<|STICKER dog|>',
+    ],
+    expectedSpecials: ['<|ACT {"expression":{"name":"serious","duration":3}}|>'],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: 'Hello! ',
+    expectedSpeech: 'Hello! <|ACT {"expression":{"name":"serious","duration":3}}|>',
+  },
+  {
+    name: 'nested inner and same-name closing tags inside outer think block',
+    chunks: [
+      '<think><analysis>inner</analysis><think>same</think>',
+      '<|ACT {"expression":null}|>',
+      '<|STICKER heart|>',
+      'still thinking</think>',
+      '<|ACT {"expression":{"name":"smile"}}|>',
+      'Hello!',
+      '<|STICKER dog|>',
+    ],
+    expectedSpecials: ['<|ACT {"expression":{"name":"smile"}}|>'],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: 'Hello!',
+    expectedSpeech: '<|ACT {"expression":{"name":"smile"}}|>Hello!',
+  },
+  {
+    name: 'underscore, comment, and quoted/unquoted attributes',
+    chunks: [
+      '<chain_of_thought data-url=https://test.example/ data-note="a >',
+      ' b"><!-- </chain_of_thought>',
+      '<|DELAY 1|><|STICKER heart|>',
+      ' -->still</chain_of_thought>Hello!<|DELAY 2|><|STICKER dog|>',
+    ],
+    expectedSpecials: ['<|DELAY 2|>'],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: 'Hello!',
+    expectedSpeech: 'Hello!<|DELAY 2|>',
+  },
+  {
+    name: 'position zero marker and uppercase closing tag with comparison and br',
+    chunks: [
+      '<|ACT {"emotion":{"name":"curious"}}|>',
+      '<THINK>Check x < 5 and <br/>',
+      '<|DELAY 1|>',
+      '<|STICKER heart|>',
+      '</THINK >',
+      '<|ACT {"emotion":{"name":"happy"}}|>',
+      'Done',
+      '<|STICKER dog|>',
+    ],
+    expectedSpecials: [
+      '<|ACT {"emotion":{"name":"curious"}}|>',
+      '<|ACT {"emotion":{"name":"happy"}}|>',
+    ],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: 'Done',
+    expectedSpeech: '<|ACT {"emotion":{"name":"curious"}}|> <|ACT {"emotion":{"name":"happy"}}|>Done',
+  },
+  {
+    name: 'consecutive uppercase reasoning blocks in a single chunk without leaking reasoning',
+    chunks: ['<THINK>a<|DELAY 1|></THINK>Hi<THINK>secret<|DELAY 2|></THINK>Bye'],
+    expectedSpecials: [],
+    expectedStickerIds: [],
+    expectedLiterals: 'HiBye',
+    expectedSpeech: 'Hi Bye',
+  },
+  {
+    name: 'stray ignored closing tag inside reasoning before outer closing tag',
+    chunks: ['<think>use </div></think>ok<|ACT smile|>'],
+    expectedSpecials: ['<|ACT smile|>'],
+    expectedStickerIds: [],
+    expectedLiterals: 'ok',
+    expectedSpeech: 'ok<|ACT smile|>',
+  },
+  {
+    name: 'bare trailing `<` before special marker, sticker, or end of stream',
+    chunks: ['😊 hello<<|ACT smile|>ok<|ACT wave|> and price <<|STICKER dog|>ok and x <'],
+    expectedSpecials: ['<|ACT smile|>', '<|ACT wave|>'],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: '😊 hello<ok and price <ok and x <',
+    expectedSpeech: '😊 hello<<|ACT smile|>ok<|ACT wave|> and price <ok and x <',
+  },
+  {
+    name: 'unclosed comment inside reasoning does not leak into saved speech',
+    chunks: ['Hi<|ACT wave|><think>secret<!-- </think>'],
+    expectedSpecials: ['<|ACT wave|>'],
+    expectedStickerIds: [],
+    expectedLiterals: 'Hi',
+    expectedSpeech: 'Hi<|ACT wave|>',
+    expectedReasoning: 'secret',
+  },
+  {
+    name: 'ACT payload containing closing tag inside unclosed reasoning does not leak into saved speech',
+    chunks: ['Hi<|ACT wave|><think><|ACT {"expression":{"name":"</think>"}}|>secret'],
+    expectedSpecials: ['<|ACT wave|>'],
+    expectedStickerIds: [],
+    expectedLiterals: 'Hi',
+    expectedSpeech: 'Hi<|ACT wave|>',
+    expectedReasoning: 'secret',
+  },
+  {
+    name: 'top-level self-closing SVG and MathML elements preserve trailing speech and markers',
+    chunks: ['<think>x</think><svg/><math/><svg data-url="https://a/"/>ok<|ACT smile|>'],
+    expectedSpecials: ['<|ACT smile|>'],
+    expectedStickerIds: [],
+    expectedLiterals: '<svg/><math/><svg data-url="https://a/"/>ok',
+    expectedSpeech: '<svg/><math/><svg data-url="https://a/"/>ok<|ACT smile|>',
+  },
+  {
+    name: 'implicitly closed HTML elements do not trap trailing speech or markers',
+    chunks: ['<p>first<p>second</p>Hello<|ACT smile|>'],
+    expectedSpecials: ['<|ACT smile|>'],
+    expectedStickerIds: [],
+    expectedLiterals: '<p>firstHello',
+    expectedSpeech: '<p>first Hello<|ACT smile|>',
+  },
+  {
+    name: 'implicitly closed select element allows trailing markers',
+    chunks: ['<select>a<select><|ACT smile|>'],
+    expectedSpecials: ['<|ACT smile|>'],
+    expectedStickerIds: [],
+    expectedLiterals: '<select>a<select>',
+    expectedSpeech: '<select>a<select><|ACT smile|>',
+  },
+  {
+    name: 'unclosed think inside closed form still suppresses trailing speech and markers',
+    chunks: ['Hi<form><think>secret</form>private<|ACT nope|>'],
+    expectedSpecials: [],
+    expectedStickerIds: [],
+    expectedLiterals: 'Hi',
+    expectedSpeech: 'Hi',
+  },
+  {
+    name: 'active formatting elements reconstructed on plain text keep reasoning gate active',
+    chunks: ['Hi<b><i></b>text<', '|ACT nope|>'],
+    expectedSpecials: [],
+    expectedStickerIds: [],
+    expectedLiterals: 'Hi',
+    expectedSpeech: 'Hi',
+  },
+  {
+    name: 'foster-parented content inside unclosed table keeps reasoning gate active',
+    chunks: ['Hi<|ACT wave|><table><div>hello<|ACT nope|>'],
+    expectedSpecials: ['<|ACT wave|>'],
+    expectedStickerIds: [],
+    expectedLiterals: 'Hi',
+    expectedSpeech: 'Hi<|ACT wave|>',
+  },
+  {
+    name: 'stray ignored end tag inside unclosed reasoning still suppresses markers',
+    chunks: ['<think>hello</div>', '<|ACT nope|>still</think>ok<|ACT yes|>'],
+    expectedSpecials: ['<|ACT yes|>'],
+    expectedStickerIds: [],
+    expectedLiterals: 'ok',
+    expectedSpeech: 'ok<|ACT yes|>',
+  },
+  {
+    name: 'fake closing tag inside attribute value within reasoning',
+    chunks: [
+      '<think><span title="</think><|ACT smile|><|STICKER heart|>secret">x</',
+      'span></think>ok<|STICKER dog|>',
+    ],
+    expectedSpecials: [],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: 'ok',
+    expectedSpeech: 'ok',
+  },
+  {
+    name: 'split closing tag across chunks after comparison',
+    chunks: [
+      '<think>Compare a < b <',
+      '/think>',
+      '<|ACT {"motion":"wave"}|>',
+      'Hi',
+      '<|STICKER dog|>',
+    ],
+    expectedSpecials: ['<|ACT {"motion":"wave"}|>'],
+    expectedStickerIds: ['dog'],
+    expectedLiterals: 'Hi',
+    expectedSpeech: '<|ACT {"motion":"wave"}|>Hi',
+  },
+])('suppresses reasoning markers and preserves visible speech and stickers for $name', async ({
+  chunks,
+  expectedSpecials,
+  expectedStickerIds,
+  expectedLiterals,
+  expectedSpeech,
+  expectedReasoning,
+}) => {
+  const result = await runReasoningStream(chunks)
+  expect(result).toMatchObject({
+    specials: expectedSpecials,
+    literals: expectedLiterals,
+    stickers: expectedStickerIds.map(stickerId => ({ type: 'sticker', stickerId })),
+    speech: expectedSpeech,
+    ...(expectedReasoning !== undefined ? { reasoning: expectedReasoning } : {}),
+  })
+})
+
+it('keeps reasoning gating and streamed speech invariant across chunk split boundaries', async () => {
+  for (const tag of ['think', 'thought', 'reasoning', 'chain_of_thought']) {
+    const sample = `<${tag}><|DELAY 1|><|STICKER heart|>hidden</${tag}><|STICKER dog|>ok`
+    for (let i = 1; i < sample.length; i++) {
+      expect(await runReasoningStream([sample.slice(0, i), sample.slice(i)])).toMatchObject({
+        specials: [],
+        literals: 'ok',
+        stickers: [{ type: 'sticker', stickerId: 'dog' }],
+        speech: 'ok',
+      })
+    }
+  }
+
+  const attrFakeClose = '<think><span title="</think><|ACT smile|><|STICKER heart|>secret">x</span></think>ok<|STICKER dog|>'
+  for (let i = 1; i < attrFakeClose.length; i++) {
+    expect(await runReasoningStream([attrFakeClose.slice(0, i), attrFakeClose.slice(i)])).toMatchObject({
+      specials: [],
+      literals: 'ok',
+      stickers: [{ type: 'sticker', stickerId: 'dog' }],
+      speech: 'ok',
+    })
+  }
+
+  const actFakeClose = 'Hi<|ACT wave|><think><|ACT {"expression":{"name":"</think>"}}|>secret'
+  for (let i = 1; i < actFakeClose.length; i++) {
+    expect(await runReasoningStream([actFakeClose.slice(0, i), actFakeClose.slice(i)])).toMatchObject({
+      specials: ['<|ACT wave|>'],
+      literals: 'Hi',
+      stickers: [],
+      speech: 'Hi<|ACT wave|>',
+      reasoning: 'secret',
+    })
+  }
+
+  for (const sample of ['<svg/>ok', '<math/>ok', '<svg data-url="https://a/"/>ok', '<svg/><svg/>ok', '<svg/><math/>ok']) {
+    expect(await runReasoningStream([sample])).toMatchObject({
+      specials: [],
+      literals: sample,
+      stickers: [],
+      speech: sample,
+    })
+  }
+
+  for (const multiForeign of ['<svg/><svg/>ok', '<svg/><math/>ok']) {
+    for (let i = 1; i < multiForeign.length; i++) {
+      for (let j = i + 1; j < multiForeign.length; j++) {
+        expect(await runReasoningStream([multiForeign.slice(0, i), multiForeign.slice(i, j), multiForeign.slice(j)])).toMatchObject({
+          specials: [],
+          literals: multiForeign,
+          stickers: [],
+          speech: multiForeign,
+        })
+      }
+    }
+  }
+
+  for (const [chunks, expectedLiteral, expectedSpeech] of [
+    [['<think>x', '</think>OK<svg/>'], 'OK<svg/>', 'OK<svg/>'],
+    [['<think>x', '</think>Hello < 1000'], 'Hello < 1000', 'Hello < 1000'],
+  ] as const) {
+    expect(await runReasoningStream([...chunks])).toMatchObject({
+      specials: [],
+      literals: expectedLiteral,
+      stickers: [],
+      speech: expectedSpeech,
+    })
+  }
+
+  const afterThinkComparison = '<think>x</think>Hello < 1000'
+  for (let i = 1; i < afterThinkComparison.length; i++) {
+    expect(await runReasoningStream([afterThinkComparison.slice(0, i), afterThinkComparison.slice(i)])).toMatchObject({
+      specials: [],
+      literals: 'Hello < 1000',
+      stickers: [],
+      speech: 'Hello < 1000',
+    })
+  }
+
+  for (const [sample, expected] of [
+    ['<form><think>secret</form>private<|ACT nope|>', { specials: [], literals: '', speech: undefined }],
+    ['<b><i></b>text<|ACT nope|>', { specials: [], literals: '', speech: undefined }],
+    ['<table><div>hello<|ACT nope|>', { specials: [], literals: '', speech: undefined }],
+    ['<select>a<select><|ACT smile|>', { specials: ['<|ACT smile|>'], literals: '<select>a<select>', speech: '<select>a<select><|ACT smile|>' }],
+    ['<p>first<hr>Hello<|ACT smile|>', { specials: ['<|ACT smile|>'], literals: '<p>first<hr>Hello', speech: '<p>first<hr>Hello<|ACT smile|>' }],
+  ] as const) {
+    for (let i = 1; i < sample.length; i++) {
+      expect(await runReasoningStream([sample.slice(0, i), sample.slice(i)])).toMatchObject(expected)
+    }
+  }
+
+  const implicitParagraph = '<p>first<p>second</p>Hello<|ACT smile|>'
+  for (let i = 1; i < implicitParagraph.length; i++) {
+    const result = await runReasoningStream([implicitParagraph.slice(0, i), implicitParagraph.slice(i)])
+    expect(result.specials).toEqual(['<|ACT smile|>'])
+    expect(result.speech).toBe('<p>first Hello<|ACT smile|>')
+    expect(['<p>firstHello', 'Hello']).toContain(result.literals)
+  }
+
+  for (const [chunks, expectedLiterals, expectedSpeech] of [
+    [['a <', ' b<th', 'ink>secret', '</think>Hi'], 'a < bHi', 'a < b Hi'],
+    [['a <', ' b<th', 'ink>secret'], 'a < b', 'a < b'],
+    [['a <', '<thin', 'k>secret', '</think>Hi'], 'a <Hi', 'a < Hi'],
+    [['<p>first', '<p>se', 'cond', '</p>Hello'], '<p>firstHello', '<p>first Hello'],
+    [['<p><a>first', '<p>second', '</p>Hello'], '<p>', '<p>'],
+    [['<p><a>first', '<p>second<b>xx</b><|ACT nope|>', '</p>Hello'], '<p>', '<p>'],
+  ] as const) {
+    expect(await runReasoningStream([...chunks])).toMatchObject({
+      specials: [],
+      literals: expectedLiterals,
+      stickers: [],
+      speech: expectedSpeech,
+    })
+  }
+
+  for (const [sample, expected] of [
+    ['<think><template>secret<|ACT nope|></template></think>ok<|ACT yes|>', { specials: ['<|ACT yes|>'], literals: 'ok', speech: 'ok<|ACT yes|>' }],
+    ['<think><template>secret<|ACT nope|>', { specials: [], literals: '', speech: undefined }],
+    ['a\uE000<think<|ACT nope|>>secret</think>ok<|ACT yes|>', { specials: ['<|ACT yes|>'], literals: 'a\uE000ok', speech: 'a\uE000 ok<|ACT yes|>' }],
+    ['a&#xE000;<think<|ACT nope|>>secret</think>ok<|ACT yes|>', { specials: ['<|ACT yes|>'], literals: 'a&#xE000;ok', speech: 'a&#xE000; ok<|ACT yes|>' }],
+    ['<tr><|STICKER heart|>secret</tr>ok<|STICKER dog|>', { specials: [], literals: 'ok', stickers: [{ type: 'sticker', stickerId: 'dog' }], speech: 'ok' }],
+    ['<tr><td>x</td>secret<|ACT nope|><|STICKER heart|></tr>ok<|STICKER dog|>', { specials: [], literals: 'ok', stickers: [{ type: 'sticker', stickerId: 'dog' }], speech: 'ok' }],
+    ['<tbody><tr><td>x</td></tr><|ACT nope|></tbody>ok<|ACT yes|>', { specials: ['<|ACT yes|>'], literals: 'ok', speech: 'ok<|ACT yes|>' }],
+    ['<colgroup>Hello<|ACT smile|>', { specials: ['<|ACT smile|>'], literals: '<colgroup>Hello', speech: '<colgroup>Hello<|ACT smile|>' }],
+    ['<colgroup>   Hello<|ACT smile|>', { specials: ['<|ACT smile|>'], literals: '<colgroup>   Hello', speech: '<colgroup>   Hello<|ACT smile|>' }],
+    ['<colgroup>   </colgroup>ok<|ACT smile|>', { specials: ['<|ACT smile|>'], literals: 'ok', speech: 'ok<|ACT smile|>' }],
+  ] as const) {
+    for (let i = 1; i < sample.length; i++) {
+      expect(await runReasoningStream([sample.slice(0, i), sample.slice(i)])).toMatchObject(expected)
+    }
+  }
+
+  const activeAnchor = '<p><a>first<p>second</p>Hello<|ACT nope|>'
+  for (let i = 1; i < activeAnchor.length; i++) {
+    const result = await runReasoningStream([activeAnchor.slice(0, i), activeAnchor.slice(i)])
+    expect(result.specials).toEqual([])
+    expect(result.literals).not.toContain('Hello')
+    expect(result.speech ?? '').not.toContain('Hello')
+  }
+
+  for (const foreignTag of ['svg', 'math']) {
+    const sample = `<think>x</think><${foreignTag}/>ok<|ACT smile|>`
+    for (let i = 1; i < sample.length; i++) {
+      expect(await runReasoningStream([sample.slice(0, i), sample.slice(i)])).toMatchObject({
+        specials: ['<|ACT smile|>'],
+        literals: `<${foreignTag}/>ok`,
+        stickers: [],
+        speech: `<${foreignTag}/>ok<|ACT smile|>`,
+      })
+    }
+  }
+
+  const comparison = 'a < b <|ACT smile|>'
+  for (let i = 1; i < comparison.length; i++) {
+    expect(await runReasoningStream([comparison.slice(0, i), comparison.slice(i)])).toMatchObject({
+      specials: ['<|ACT smile|>'],
+      literals: 'a < b ',
+      stickers: [],
+      speech: 'a < b <|ACT smile|>',
+    })
+  }
+
+  const malformed = '<think<|DELAY 1|><|STICKER heart|>>hidden</think><|STICKER dog|>ok'
+  const unsplitMalformed = await runReasoningStream([malformed])
+  const splitMalformed = await runReasoningStream(['<think', '<|DELAY 1|><|STICKER heart|>>hidden</think><|STICKER dog|>ok'])
+  expect(splitMalformed).toEqual(unsplitMalformed)
+  expect(splitMalformed.specials).toEqual([])
+  expect(splitMalformed.literals).toBe('ok')
+  expect(splitMalformed.stickers).toEqual([{ type: 'sticker', stickerId: 'dog' }])
+  expect(splitMalformed.speech).toBe('ok')
+  expect(splitMalformed.reasoning).toBe('hidden')
+})
+
+it.each([
+  ['settled before tool call with leading space', true, ' b<|ACT smile|>', ' b', 'price < b<|ACT smile|>'],
+  ['arriving with tool call and letters right after `<`', false, 'ok<|ACT smile|>', 'ok', 'price <ok<|ACT smile|>'],
+])('keeps a trailing bare `<` before a tool call slice and final speech when %s', async (_label, settled, afterText, expectedAfterSlice, expectedSpeech) => {
+  const harness = createHarness()
+  const specials: string[] = []
+  const call = { type: 'tool-call', toolCallId: 'call-price', toolCallType: 'function', toolName: 'lookup', args: '{}' } as const
+  harness.runtime.hooks.onTokenSpecial(async (special) => {
+    specials.push(special)
+  })
+  harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+    void options?.onStreamEvent?.({ type: 'text-delta', text: 'price <' })
+    if (settled)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    void options?.onStreamEvent?.(call)
+    void options?.onStreamEvent?.({ type: 'tool-result', toolCallId: 'call-price', result: 'ok' })
+    void options?.onStreamEvent?.({ type: 'text-delta', text: afterText })
+    await options?.onStreamEvent?.({ type: 'finish' })
+  })
+
+  await harness.runtime.ingest('check', { model: 'test', chatProvider: provider })
+  const saved = harness.sessionMessages['session-1'].findLast(message => message.role === 'assistant')
+  expect(saved?.role === 'assistant' && saved.slices).toEqual([
+    { type: 'text', text: 'price <' },
+    { type: 'tool-call', toolCall: call },
+    { type: 'text', text: expectedAfterSlice },
+  ])
+  expect(saved?.role === 'assistant' && saved.categorization?.speech).toBe(expectedSpeech)
+  expect(specials).toEqual(['<|ACT smile|>'])
+})
+
+it('keeps reasoning gated across tool calls without backfilling withheld open tags into post-tool slices', async () => {
+  const harness = createHarness()
+  const specials: string[] = []
+  const call = { type: 'tool-call', toolCallId: 'call-open', toolCallType: 'function', toolName: 'lookup', args: '{}' } as const
+  harness.runtime.hooks.onTokenSpecial(async (special) => {
+    specials.push(special)
+  })
+  harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+    void options?.onStreamEvent?.({ type: 'text-delta', text: '<think>secret' })
+    void options?.onStreamEvent?.(call)
+    void options?.onStreamEvent?.({ type: 'tool-result', toolCallId: 'call-open', result: 'ok' })
+    void options?.onStreamEvent?.({ type: 'text-delta', text: '<|ACT hidden|></think>Hi<|ACT yes|>' })
+    await options?.onStreamEvent?.({ type: 'finish' })
+  })
+  await harness.runtime.ingest('check', { model: 'test', chatProvider: provider })
+  const savedThink = harness.sessionMessages['session-1'].findLast(message => message.role === 'assistant')
+  expect(savedThink?.role === 'assistant' && savedThink.slices).toEqual([
+    { type: 'tool-call', toolCall: call },
+    { type: 'text', text: 'Hi' },
+  ])
+  expect(specials).toEqual(['<|ACT yes|>'])
+
+  specials.length = 0
+  harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+    void options?.onStreamEvent?.({ type: 'text-delta', text: '<p>first' })
+    void options?.onStreamEvent?.(call)
+    void options?.onStreamEvent?.({ type: 'tool-result', toolCallId: 'call-open', result: 'ok' })
+    void options?.onStreamEvent?.({ type: 'text-delta', text: '<p>second</p>Hello<|ACT yes|>' })
+    await options?.onStreamEvent?.({ type: 'finish' })
+  })
+  await harness.runtime.ingest('check-2', { model: 'test', chatProvider: provider })
+  const savedP = harness.sessionMessages['session-1'].findLast(message => message.role === 'assistant')
+  expect(savedP?.role === 'assistant' && savedP.slices).toEqual([
+    { type: 'tool-call', toolCall: call },
+    { type: 'text', text: 'Hello' },
+  ])
+  expect(specials).toEqual(['<|ACT yes|>'])
+})
+
 it('keeps escaped sticker markers out of the saved speech categorization', async () => {
   const harness = createHarness()
   const stickers = [{ id: 'heart', description: 'A heart' }]
