@@ -7,10 +7,11 @@ import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-share
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h } from 'vue'
+import { createApp, defineComponent, h, toRaw } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { trashRepo } from '../../database/repos/trash.repo'
 import { deserializeFollowerSnapshot } from '../../libs/pinia/replicated-chat-history'
 import { useAuthStore } from '../auth'
 import { useWindowCharacterStore } from '../character/window-character'
@@ -478,6 +479,49 @@ describe('chat session synchronization', () => {
 
     expect(Object.keys(store.sessionMetas)).toHaveLength(sessionCount - 1)
     expect(store.index?.characters['background-character']).toBeUndefined()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3895
+  // ROOT CAUSE:
+  // Loading the index let a remote restore finish before session deletion. The leader now rechecks the card and deletion.
+  it('preserves chats when the leader receives a restored character while loading the index', async () => {
+    const namespace = `chat-character-restore:${crypto.randomUUID()}`
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    const leaderStore = useChatSessionStore(leader.pinia)
+    const follower = createSyncedContext(namespace, 'follower-only')
+    const followerStore = useChatSessionStore(follower.pinia)
+    await vi.waitFor(() => expect(follower.runtime.getLeaderId()).toBe(leader.runtime.participantId))
+    const cardStore = useAiriCardStore(leader.pinia)
+    const card = toRaw(cardStore.cards.get('default')!)
+    const auth = useAuthStore(follower.pinia)
+    const id = crypto.randomUUID()
+    const meta: ChatSessionMeta = { sessionId: 'keep', userId: 'profile', characterId: id, createdAt: 1, updatedAt: 1 }
+    await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt: 1, payload: card })
+    try {
+      vi.mocked(chatSessionsRepo.getIndex).mockImplementationOnce(async () => {
+        cardStore.cards.set(id, card)
+        return { userId: 'profile', characters: { [id]: { activeSessionId: 'keep', sessions: { keep: meta } } } }
+      })
+      vi.mocked(chatSessionsRepo.deleteSession).mockClear()
+
+      const deletion = { deletedAt: 1, owner: auth.userId, version: auth.sessionVersion }
+      const result = await followerStore.deleteCharacterSessions(id, deletion)
+
+      expect(result).toBeNull()
+      expect(chatSessionsRepo.deleteSession).not.toHaveBeenCalled()
+      expect(leaderStore.sessionMetas.keep).toEqual(meta)
+
+      cardStore.cards.delete(id)
+      await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt: 2, payload: card })
+      expect(await followerStore.deleteCharacterSessions(id, deletion)).toBeNull()
+      expect(chatSessionsRepo.deleteSession).not.toHaveBeenCalled()
+      expect(await followerStore.deleteCharacterSessions(id, { ...deletion, deletedAt: 2 })).toBe(1)
+      expect(leaderStore.sessionMetas.keep).toBeUndefined()
+    }
+    finally {
+      await trashRepo.remove('character', id)
+    }
   })
 
   // Found in the review of https://github.com/moeru-ai/airi/pull/3723

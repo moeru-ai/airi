@@ -9,6 +9,7 @@ import { reactive, ref } from 'vue'
 
 import { trashRepo } from '../database/repos/trash.repo'
 import { storage } from '../database/storage'
+import { useProfilesStore } from './profiles'
 import { useTrashStore } from './trash'
 
 const now = new Date(2026, 0, 10)
@@ -33,8 +34,16 @@ const restoreCardFromTrash = vi.fn(async (id: string) => {
   return true
 })
 const sessionMetas = reactive<Record<string, ChatSessionMeta>>({})
-const deleteCharacterSessions = vi.fn(async (_characterId: string) => 0)
-const eraseConfirmed = vi.fn(async (_ids: string[], _versions: Map<string, number>) => true)
+const deleteCharacterSessions = vi.fn(async (_characterId: string, _deletion: { deletedAt: number, owner: string, version: number }): Promise<number | null> => 0)
+const eraseConfirmed = vi.fn(eraseMemories)
+
+async function eraseMemories(ids: string[], _versions: Map<string, number>, _sources?: undefined, beforeCommit?: () => Promise<boolean>) {
+  if (beforeCommit && !await beforeCommit())
+    return false
+  for (const id of ids)
+    await storage.removeItem(`memory:${id}`)
+  return true
+}
 
 vi.mock('./auth', () => ({ useAuthStore: () => ({ userId, sessionVersion }) }))
 vi.mock('./modules/airi-card', () => ({ useAiriCardStore: () => ({ cards, synchronizeCards, canPurgeCard, restoreCardFromTrash }) }))
@@ -108,8 +117,8 @@ describe('trash store', () => {
     await trash.purgeExpired(now)
 
     expect(deleteCharacterSessions).toHaveBeenCalledTimes(1)
-    expect(deleteCharacterSessions).toHaveBeenCalledWith('luna')
-    expect(eraseConfirmed).toHaveBeenCalledWith(['luna-fact', 'paused'], new Map([['luna-fact', 1], ['paused', 2]]))
+    expect(deleteCharacterSessions).toHaveBeenCalledWith('luna', { deletedAt: subDays(now, 7).getTime(), owner: 'local', version: 0 })
+    expect(eraseConfirmed).toHaveBeenCalledWith(['luna-fact', 'paused'], new Map([['luna-fact', 1], ['paused', 2]]), undefined, expect.any(Function))
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
     // Without an account nothing is synchronized first.
     expect(synchronizeCards).not.toHaveBeenCalled()
@@ -127,6 +136,95 @@ describe('trash store', () => {
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
   })
 
+  // https://github.com/moeru-ai/airi/pull/3895
+  // ROOT CAUSE:
+  // The card can return while the memory lock is busy. The store now checks the same deletion inside that lock.
+  it.each(['restored', 'deleted again'])('retains memories when the card is %s while waiting for the memory lock', async (change) => {
+    await trashCharacter('luna', subDays(now, 8).getTime())
+    await saveMemory('fact', 'luna', { disabled: true })
+    eraseConfirmed.mockImplementationOnce(async (...args) => {
+      if (change === 'restored')
+        cards.set('luna', { name: 'Luna' })
+      else
+        await trashCharacter('luna', now.getTime())
+      return eraseMemories(...args)
+    })
+
+    await useTrashStore().purgeExpired(now)
+
+    expect(eraseConfirmed).toHaveBeenCalledOnce()
+    expect(await storage.getItemRaw('memory:fact')).toMatchObject({ id: 'fact', disabled: true })
+    if (change === 'deleted again')
+      expect((await trashRepo.get('character', 'luna'))?.deletedAt).toBe(now.getTime())
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3895
+  // ROOT CAUSE:
+  // Sync can add a memory while the purge waits for the lock. The trash record now stays until the next purge.
+  it('retries a purge if sync added a paused memory while the purge waited for the lock', async () => {
+    await trashCharacter('luna', subDays(now, 8).getTime())
+    await saveMemory('old', 'luna')
+    eraseConfirmed.mockImplementationOnce(async (...args) => {
+      await saveMemory('added', 'luna', { disabled: true })
+      await saveMemory('other', 'nova')
+      return eraseMemories(...args)
+    })
+    const trash = useTrashStore()
+
+    await trash.purgeExpired(now)
+
+    expect(await trashRepo.get('character', 'luna')).toBeDefined()
+    expect(await storage.getItemRaw('memory:added')).toMatchObject({ disabled: true })
+
+    await trash.purgeExpired(now)
+
+    expect(await trashRepo.get('character', 'luna')).toBeUndefined()
+    expect(await storage.getItemRaw('memory:old')).toBeNull()
+    expect(await storage.getItemRaw('memory:added')).toBeNull()
+    expect(await storage.getItemRaw('memory:other')).toMatchObject({ persona: 'nova' })
+  })
+
+  it('retains memories if the chat leader cancels the purge before the follower sees a restore', async () => {
+    await trashCharacter('luna', subDays(now, 8).getTime())
+    await saveMemory('fact', 'luna')
+    deleteCharacterSessions.mockResolvedValueOnce(null)
+
+    await useTrashStore().purgeExpired(now)
+
+    expect(eraseConfirmed).not.toHaveBeenCalled()
+    expect(await trashRepo.get('character', 'luna')).toBeDefined()
+  })
+
+  it('retains the deletion when chat cleanup fails, then retries before erasing memories', async () => {
+    await trashCharacter('luna', subDays(now, 8).getTime())
+    await saveMemory('fact', 'luna')
+    deleteCharacterSessions.mockRejectedValueOnce(new Error('Chat storage unavailable'))
+    const trash = useTrashStore()
+
+    await expect(trash.purgeExpired(now)).rejects.toThrow('Chat storage unavailable')
+    expect(eraseConfirmed).not.toHaveBeenCalled()
+    expect(await trashRepo.get('character', 'luna')).toBeDefined()
+
+    await trash.purgeExpired(now)
+    expect(deleteCharacterSessions).toHaveBeenCalledTimes(2)
+    expect(eraseConfirmed).toHaveBeenCalledOnce()
+    expect(await trashRepo.get('character', 'luna')).toBeUndefined()
+  })
+
+  it('leaves the new deletion intact when a character returns and is deleted again during chat cleanup', async () => {
+    await trashCharacter('luna', subDays(now, 8).getTime())
+    await saveMemory('fact', 'luna')
+    deleteCharacterSessions.mockImplementationOnce(async () => {
+      await trashCharacter('luna', now.getTime())
+      return 1
+    })
+
+    await useTrashStore().purgeExpired(now)
+
+    expect(eraseConfirmed).not.toHaveBeenCalled()
+    expect((await trashRepo.get('character', 'luna'))?.deletedAt).toBe(now.getTime())
+  })
+
   it('stops when the account changes during chat deletion', async () => {
     await trashCharacter('luna', subDays(now, 8).getTime())
     await saveMemory('fact', 'luna')
@@ -137,6 +235,26 @@ describe('trash store', () => {
     const trash = useTrashStore()
 
     await expect(trash.purgeExpired(now)).rejects.toThrow('account')
+    expect(eraseConfirmed).not.toHaveBeenCalled()
+    expect(await trashRepo.get('character', 'luna')).toBeDefined()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3895
+  // ROOT CAUSE:
+  // Switching between local profiles keeps the same account and session version.
+  // The purge now checks profile changes before each deletion.
+  it('keeps memories when a local profile switch starts during chat deletion', async () => {
+    await trashCharacter('luna', subDays(now, 8).getTime())
+    await saveMemory('fact', 'luna')
+    const profiles = useProfilesStore()
+    deleteCharacterSessions.mockImplementationOnce(async () => {
+      profiles.switching = true
+      return 1
+    })
+
+    await useTrashStore().purgeExpired(now)
+
+    expect(deleteCharacterSessions).toHaveBeenCalledWith('luna', { deletedAt: subDays(now, 8).getTime(), owner: 'local', version: 0 })
     expect(eraseConfirmed).not.toHaveBeenCalled()
     expect(await trashRepo.get('character', 'luna')).toBeDefined()
   })
@@ -155,8 +273,8 @@ describe('trash store', () => {
 
     userId.value = 'user-1'
     await trash.purgeExpired(now)
-    expect(deleteCharacterSessions).toHaveBeenCalledWith('luna')
-    expect(eraseConfirmed).toHaveBeenCalledWith(['fact'], new Map([['fact', 1]]))
+    expect(deleteCharacterSessions).toHaveBeenCalledWith('luna', { deletedAt: subDays(now, 8).getTime(), owner: 'user-1', version: 0 })
+    expect(eraseConfirmed).toHaveBeenCalledWith(['fact'], new Map([['fact', 1]]), undefined, expect.any(Function))
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
   })
 
