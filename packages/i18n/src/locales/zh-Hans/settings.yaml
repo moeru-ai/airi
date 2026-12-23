@@ -831,11 +831,6 @@ pages:
         summary: '聊天 {chats} 个 · 记忆 {memories} 条 · 角色 {characters} 个'
         delete: 删除
         deleted: 已删除这次导入。
-    sensitive:
-      title: 导出敏感信息？
-      description: 文件可能包含 API 密钥、模块凭据和个人记忆，包括已停用的记忆和历史版本。请仅与信任的人分享。
-      confirm: 导出并包含敏感信息
-      cancel: 取消
     sections:
       chats:
         title: 聊天会话
@@ -909,7 +904,7 @@ pages:
       import_area: 导入{dataArea}
     sensitive:
       title: 要包含敏感信息吗？
-      description: 这个文件包含 API 密钥或模块凭据。拿到文件的人可以使用这些服务。
+      description: 文件可能包含 API 密钥、模块凭据和个人记忆，包括已停用的记忆和历史版本。请仅与信任的人分享。
       confirm: 导出，并包含敏感信息
       cancel: 取消
   models:
@@ -1413,6 +1408,8 @@ pages:
         permanent: 永久删除
         cancel: 取消
         loading: 正在读取记忆
+        load-failed: 无法读取已保存的记忆。
+        retry-load: 重试
         retry: 重新核对
         expired: 记录或选区已变更，请重新核对最新内容。
         failed: 操作未完成。请核对当前记录后重试。

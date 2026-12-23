@@ -27,10 +27,21 @@ const { trackMemoryItemManaged } = useAnalytics()
 const { cards } = storeToRefs(useAiriCardStore())
 const { deletedCharacterIds } = storeToRefs(useTrashStore())
 
-const loading = ref(true)
-void memory.ready().finally(() => {
-  loading.value = false
-})
+const readState = ref<'loading' | 'ready' | 'failed'>('loading')
+const listState = computed(() => readState.value === 'ready' && memory.loadFailed ? 'failed' : readState.value)
+
+async function loadMemories(read: Promise<void>) {
+  readState.value = 'loading'
+  try {
+    await read
+    readState.value = 'ready'
+  }
+  catch {
+    readState.value = 'failed'
+  }
+}
+
+void loadMemories(memory.ready())
 
 /**
  * The entries of one import from another AI app, when the address names it with `?import=<id>`. The page of the import
@@ -195,19 +206,27 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
       {{ t('settings.pages.modules.memory-long-term.memories.pending', { count: memory.pendingErasureCount }) }}
     </Alert>
 
-    <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
+    <div v-if="listState === 'ready' && importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
       <span :class="['min-w-0 flex-1']">{{ t('settings.pages.modules.memory-long-term.memories.import-filter', { count: entries.length }) }}</span>
       <GhostButton size="sm" @click="router.replace({ query: {} })">
         {{ t('settings.pages.modules.memory-long-term.memories.show-all') }}
       </GhostButton>
     </div>
 
-    <div v-if="loading" :class="['flex flex-col gap-2 p-4']" role="status" :aria-label="t('settings.pages.modules.memory-long-term.memories.loading')">
+    <div v-if="listState === 'loading'" :class="['flex flex-col gap-2 p-4']" role="status" :aria-label="t('settings.pages.modules.memory-long-term.memories.loading')">
       <Skeleton animation="none" :class="['h-5 w-1/3']" />
       <Skeleton animation="none" :class="['h-24 w-full']" />
     </div>
+    <Alert v-else-if="listState === 'failed'" tone="danger" live="polite">
+      {{ t('settings.pages.modules.memory-long-term.memories.load-failed') }}
+      <template #actions>
+        <GhostButton size="sm" @click="loadMemories(memory.reload())">
+          {{ t('settings.pages.modules.memory-long-term.memories.retry-load') }}
+        </GhostButton>
+      </template>
+    </Alert>
     <section
-      v-for="group in loading ? [] : groups"
+      v-for="group in listState === 'ready' ? groups : []"
       :key="group.key"
       :class="['flex flex-col gap-2', 'rounded-xl bg-neutral-50 dark:bg-neutral-800/60', 'p-4']"
     >

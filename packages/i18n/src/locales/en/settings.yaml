@@ -1454,6 +1454,8 @@ pages:
         permanent: Delete permanently
         cancel: Cancel
         loading: Loading memories
+        load-failed: Could not load saved memories.
+        retry-load: Try again
         retry: Review again
         expired: The records or selection changed. Review the latest version.
         failed: AIRI could not complete the request. Review the current records and try again.
