@@ -776,3 +776,19 @@ announcements:
   empty: No announcements right now.
   error: Could not load announcements.
   retry: Try again
+about:
+  build: Application build information
+  version: Version
+  branch: Branch
+  commit: Commit
+  built-on: Built on
+  links: About
+  home: Home
+  documentation: Documentation
+journal-preview:
+  download: Download image
+  close: Close
+  save: Save to computer
+godot:
+  title: Godot Stage (Experimental)
+  running: Godot Stage (experimental) is running...

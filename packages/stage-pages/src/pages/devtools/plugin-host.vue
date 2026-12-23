@@ -535,6 +535,6 @@ onMounted(async () => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Plugin Host Debug
+  titleKey: tamagotchi.settings.devtools.pages.plugin-host.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

@@ -48,6 +48,12 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+
+const permissionLabels = {
+  model: (params: { purpose: string, every: string }) => t('stage.chat.card-permission.model', params),
+  network: (params: { purpose: string, every: string }) => t('stage.chat.card-permission.network', params),
+  timers: (params: { purpose: string, every: string }) => t('stage.chat.card-permission.timers', params),
+}
 const context = useBubbleCardContext()
 const runtimeStore = useCardRuntimeStore()
 const sessions = useChatSessionStore()
@@ -392,7 +398,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
         >
           <div :class="['flex items-start gap-2']">
             <span :class="[HELD_ICONS[held.kind], 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, every: timerWords(held.timer) }) }}</span>
+            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ permissionLabels[held.kind]({ purpose: held.purpose, every: timerWords(held.timer) }) }}</span>
           </div>
           <div :class="['flex flex-wrap items-center gap-2']">
             <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />

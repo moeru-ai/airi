@@ -14,7 +14,13 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.recipe-tool-call'
+
+const outcomeLabels = {
+  pending: () => t('stage.chat.recipe-tool-call.pending'),
+  disabled: () => t('stage.chat.recipe-tool-call.disabled'),
+  unknown: () => t('stage.chat.recipe-tool-call.unknown'),
+  refused: () => t('stage.chat.recipe-tool-call.refused'),
+}
 </script>
 
 <template>
@@ -22,7 +28,7 @@ const KEY = 'stage.chat.recipe-tool-call'
     <RecipeManual v-if="props.outcome.status === 'loaded'" :instructions="props.outcome.instructions" :reference="props.outcome.cards" />
     <dl v-else-if="props.outcome.status === 'started'" :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3']">
       <dt :class="['text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.task`) }}
+        {{ t('stage.chat.recipe-tool-call.task') }}
       </dt>
       <dd :class="['m-0 whitespace-pre-wrap break-words']">
         {{ props.outcome.task }}
@@ -32,10 +38,10 @@ const KEY = 'stage.chat.recipe-tool-call'
       <p :class="['m-0 flex items-start gap-1.5']">
         <span :class="['i-mingcute:close-circle-line', 'mt-0.5 shrink-0 text-red-500 dark:text-red-400']" aria-hidden="true" />
         <!-- A refused recipe names its own reason. The other states mean the same thing every time. -->
-        <span :class="['min-w-0 break-words']">{{ props.outcome.reason ?? t(`${KEY}.${props.outcome.status}`) }}</span>
+        <span :class="['min-w-0 break-words']">{{ props.outcome.reason ?? outcomeLabels[props.outcome.status]() }}</span>
       </p>
       <template v-if="props.outcome.usable.length">
-        <span :class="['text-[11px]', 'text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.usable`) }}</span>
+        <span :class="['text-[11px]', 'text-neutral-500 dark:text-neutral-400']">{{ t('stage.chat.recipe-tool-call.usable') }}</span>
         <ul :class="['m-0 flex flex-wrap gap-1 p-0']">
           <li
             v-for="name in props.outcome.usable"

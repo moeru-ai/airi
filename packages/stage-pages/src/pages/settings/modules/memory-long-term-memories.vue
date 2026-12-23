@@ -27,7 +27,6 @@ const { trackMemoryItemManaged } = useAnalytics()
 const { cards } = storeToRefs(useAiriCardStore())
 const { deletedCharacterIds } = storeToRefs(useTrashStore())
 
-const KEY = 'settings.pages.modules.memory-long-term.memories'
 const loading = ref(true)
 void memory.ready().finally(() => {
   loading.value = false
@@ -63,7 +62,7 @@ const personas = computed(() => {
 /** General memories first, then each character card, and any other card id that kept a memory. */
 const groups = computed(() => {
   const all = [
-    { key: 'general', title: t(`${KEY}.general`), icon: 'i-solar:global-bold-duotone', entries: entries.value.filter(entry => !entry.persona) },
+    { key: 'general', title: t('settings.pages.modules.memory-long-term.memories.general'), icon: 'i-solar:global-bold-duotone', entries: entries.value.filter(entry => !entry.persona) },
     ...[...personas.value].map(([id, name]) => ({ key: id, title: name, icon: 'i-solar:user-rounded-bold-duotone', entries: entries.value.filter(entry => entry.persona === id) })),
   ]
   // The view of one import leaves out the groups that the import did not write to.
@@ -73,8 +72,8 @@ const groups = computed(() => {
 function timeOf(entry: MemoryEntry) {
   const format = (value: Date | number) => intlFormat(value, { dateStyle: 'medium' }, { locale: locale.value })
   return entry.date
-    ? t(`${KEY}.said-on`, { date: format(parseISO(entry.date)) })
-    : t(`${KEY}.saved-on`, { date: format(entry.updatedAt) })
+    ? t('settings.pages.modules.memory-long-term.memories.said-on', { date: format(parseISO(entry.date)) })
+    : t('settings.pages.modules.memory-long-term.memories.saved-on', { date: format(entry.updatedAt) })
 }
 
 const historyId = ref<string>()
@@ -189,21 +188,21 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
 <template>
   <div :class="['flex flex-col gap-4']">
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t(`${KEY}.description`) }}
+      {{ t('settings.pages.modules.memory-long-term.memories.description') }}
     </p>
 
     <Alert v-if="memory.pendingErasureCount" live="polite">
-      {{ t(`${KEY}.pending`, { count: memory.pendingErasureCount }) }}
+      {{ t('settings.pages.modules.memory-long-term.memories.pending', { count: memory.pendingErasureCount }) }}
     </Alert>
 
     <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
-      <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.import-filter`, { count: entries.length }) }}</span>
+      <span :class="['min-w-0 flex-1']">{{ t('settings.pages.modules.memory-long-term.memories.import-filter', { count: entries.length }) }}</span>
       <GhostButton size="sm" @click="router.replace({ query: {} })">
-        {{ t(`${KEY}.show-all`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.show-all') }}
       </GhostButton>
     </div>
 
-    <div v-if="loading" :class="['flex flex-col gap-2 p-4']" role="status" :aria-label="t(`${KEY}.loading`)">
+    <div v-if="loading" :class="['flex flex-col gap-2 p-4']" role="status" :aria-label="t('settings.pages.modules.memory-long-term.memories.loading')">
       <Skeleton animation="none" :class="['h-5 w-1/3']" />
       <Skeleton animation="none" :class="['h-24 w-full']" />
     </div>
@@ -225,15 +224,15 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
           :class="['flex min-w-0 flex-col gap-2', 'rounded-lg bg-white dark:bg-neutral-900/60', 'px-3 py-2.5']"
         >
           <Alert v-if="entry.erasurePending" tone="warning" actions-placement="bottom">
-            {{ t(`${KEY}.pending-source`) }}
+            {{ t('settings.pages.modules.memory-long-term.memories.pending-source') }}
             <template v-if="reviewId !== entry.id" #actions>
               <GhostButton size="sm" :disabled="!!changingId || !!reviewId" @click="review(entry.id)">
-                {{ t(`${KEY}.review-source`) }}
+                {{ t('settings.pages.modules.memory-long-term.memories.review-source') }}
               </GhostButton>
             </template>
           </Alert>
           <div v-else :class="['flex flex-wrap items-center gap-2', 'text-xs text-neutral-500 dark:text-neutral-400']">
-            <span v-if="entry.disabled" :class="['font-medium text-orange-700 dark:text-orange-300']">{{ t(`${KEY}.paused`) }}</span>
+            <span v-if="entry.disabled" :class="['font-medium text-orange-700 dark:text-orange-300']">{{ t('settings.pages.modules.memory-long-term.memories.paused') }}</span>
             <span>{{ timeOf(entry) }}</span>
           </div>
           <div v-if="!entry.erasurePending" :class="['text-sm break-words']">
@@ -250,33 +249,33 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
               :icon="historyId === entry.id ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear'" icon-position="end"
               @click="historyId = historyId === entry.id ? undefined : entry.id"
             >
-              {{ t(`${KEY}.history`) }}
+              {{ t('settings.pages.modules.memory-long-term.memories.history') }}
             </GhostButton>
             <GhostButton
               size="sm"
               :loading="changingId === entry.id" :disabled="!!changingId || !!reviewId"
               @click="change(entry, entry.disabled ? 'restore' : 'pause')"
             >
-              {{ entry.disabled ? t(`${KEY}.restore`) : t(`${KEY}.pause`) }}
+              {{ entry.disabled ? t('settings.pages.modules.memory-long-term.memories.restore') : t('settings.pages.modules.memory-long-term.memories.pause') }}
             </GhostButton>
             <GhostButton
               v-if="entry.persona && !entry.disabled"
               size="sm" icon="i-solar:global-linear"
-              :aria-label="t(`${KEY}.make_general`, { name: entry.description || entry.body })"
-              :title="t(`${KEY}.make_general`, { name: entry.description || entry.body })"
+              :aria-label="t('settings.pages.modules.memory-long-term.memories.make_general', { name: entry.description || entry.body })"
+              :title="t('settings.pages.modules.memory-long-term.memories.make_general', { name: entry.description || entry.body })"
               :disabled="!!changingId || !!reviewId"
               @click="change(entry, 'share')"
             />
             <GhostButton
               size="sm" icon="i-solar:trash-bin-minimalistic-linear"
-              :aria-label="t(`${KEY}.forget`, { name: entry.description || entry.body })"
-              :title="t(`${KEY}.review`)" :disabled="!!changingId || !!reviewId"
+              :aria-label="t('settings.pages.modules.memory-long-term.memories.forget', { name: entry.description || entry.body })"
+              :title="t('settings.pages.modules.memory-long-term.memories.review')" :disabled="!!changingId || !!reviewId"
               :class="['ms-auto']"
               @click="review(entry.id)"
             />
           </div>
           <Alert v-if="failedId === entry.id" tone="warning" live="polite">
-            {{ t(`${KEY}.change-failed`) }}
+            {{ t('settings.pages.modules.memory-long-term.memories.change-failed') }}
           </Alert>
           <MemoryHistory v-if="!entry.erasurePending && historyId === entry.id" :entry="entry" />
           <MemoryErasure
@@ -289,7 +288,7 @@ async function erase(selected: string[], ranges: Record<string, MemoryRange>) {
         </li>
       </ul>
       <p v-else :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.empty`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.empty') }}
       </p>
     </section>
   </div>

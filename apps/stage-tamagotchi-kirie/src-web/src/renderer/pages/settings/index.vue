@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { IconItem, SettingsNeedsAttention, SettingsSearchField, SettingsSearchResults } from '@proj-airi/stage-ui/components'
+import { translateMetadata } from '@proj-airi/i18n'
+import { IconItem, RippleGrid, SettingsNeedsAttention, SettingsSearchField, SettingsSearchResults } from '@proj-airi/stage-ui/components'
+import { useRippleGridState } from '@proj-airi/stage-ui/composables/use-ripple-grid-state'
 import { useSettingsNeedsAttention } from '@proj-airi/stage-ui/composables/use-settings-needs-attention'
 import { useSettingsSearch } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { computed, ref } from 'vue'
@@ -8,6 +10,7 @@ import { useRouter } from 'vue-router'
 
 const router = useRouter()
 const { t } = useI18n()
+const { lastClickedIndex, setLastClickedIndex } = useRippleGridState()
 
 const settings = computed(() => {
   return router
@@ -15,8 +18,8 @@ const settings = computed(() => {
     .filter(route => route.meta?.settingsEntry)
     .sort((a, b) => (Number(a.meta?.order ?? 0) - Number(b.meta?.order ?? 0)))
     .map(route => ({
-      title: route.meta?.titleKey ? t(route.meta.titleKey as string) : (route.meta?.title as string | undefined) ?? '',
-      description: route.meta?.descriptionKey ? t(route.meta.descriptionKey as string) : (route.meta?.description as string | undefined) || '',
+      title: route.meta?.titleKey ? translateMetadata(t, route.meta.titleKey as string) : (route.meta?.title as string | undefined) ?? '',
+      description: route.meta?.descriptionKey ? translateMetadata(t, route.meta.descriptionKey as string) : (route.meta?.description as string | undefined) || '',
       icon: (route.meta?.icon as string | undefined) ?? '',
       to: route.path,
     }))
@@ -49,21 +52,23 @@ const { items: needsAttention, dismiss: dismissNeedsAttention } = useSettingsNee
         @fix="item => router.push(item.to)"
         @dismiss="item => dismissNeedsAttention(item.id)"
       />
-      <IconItem
-        v-for="(setting, index) in settings"
-        :key="setting.to"
-        v-motion
-        :initial="{ opacity: 0, y: 10 }"
-        :enter="{ opacity: 1, y: 0 }"
-        :duration="250"
-        :style="{
-          transitionDelay: `${index * 50}ms`,
-        }"
-        :title="setting.title"
-        :description="setting.description"
-        :icon="setting.icon"
-        :to="setting.to"
-      />
+      <RippleGrid
+        :items="settings"
+        :get-key="item => item.to"
+        :columns="1"
+        :origin-index="lastClickedIndex"
+        :delay-per-unit="50"
+        @item-click="({ globalIndex }) => setLastClickedIndex(globalIndex)"
+      >
+        <template #item="{ item }">
+          <IconItem
+            :title="item.title"
+            :description="item.description"
+            :icon="item.icon"
+            :to="item.to"
+          />
+        </template>
+      </RippleGrid>
     </div>
     <div
       v-motion

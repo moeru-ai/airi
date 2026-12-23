@@ -9,7 +9,7 @@ const opacities = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
   <Story
     group="design-system"
     title="Colors"
-    :layout="{ type: 'single', iframe: false }"
+    :layout="{ type: 'single' }"
     responsive-disabled
   >
     <template #controls>

@@ -138,12 +138,11 @@ export interface ChatOrchestratorSendOptions {
   providerId?: string
   /** Originating user input channel. Defaults to `voice_plugin` for plugin voice events and `text_input` otherwise. */
   inputMode?: ChatInputMode
-  /** Model capabilities captured before the request enters its session queue. */
-  supportsAudioInput?: boolean
-  supportsVisionInput?: boolean
-  /** Context and output limits reported by the initial model catalog entry. */
-  contextWindowTokens?: number
-  modelMaxOutputTokens?: number
+  /**
+   * Reads what the initial model takes, and its context and output limits. The runtime calls it after it stored the
+   * user message, because the read can wait for the network. So the chat shows the message, and a stop ends the wait.
+   */
+  readModelCapabilities?: () => Promise<Pick<StreamOptions, 'supportsAudioInput' | 'supportsVisionInput' | 'contextWindowTokens' | 'modelMaxOutputTokens'>>
   /** Request-owned character instructions, captured before waiting in the session queue. */
   systemPromptSupplement?: string
   /** Eligible catalog for this request. Omission disables stickers. The queue copies entries before waiting. */
@@ -573,14 +572,14 @@ function defaultCreateId() {
 }
 
 /** Releases the request owner on abort even when an external provider does not settle. Late provider output remains signal-guarded. */
-async function waitForProvider(work: Promise<unknown>, signal: AbortSignal) {
+async function waitForProvider<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   const cancelled = Promise.withResolvers<never>()
   const abort = () => cancelled.reject(signal.reason)
   signal.addEventListener('abort', abort, { once: true })
   if (signal.aborted)
     abort()
   try {
-    await Promise.race([work, cancelled.promise])
+    return await Promise.race([work, cancelled.promise])
   }
   finally {
     signal.removeEventListener('abort', abort)
@@ -1241,6 +1240,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       if (shouldAbort())
         return
 
+      const modelCapabilities = options.readModelCapabilities && await waitForProvider(options.readModelCapabilities(), abortSignal)
       const llmRequestStartedAt = monotonicNow()
       let llmFirstTokenEmitted = false
       let generationUsage: LlmUsage = { source: 'unavailable' }
@@ -1275,10 +1275,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             return { ...step, systemPrompt: [step.systemPrompt, systemPromptSupplement].filter(Boolean).join('\n\n') }
           }
           : undefined,
-        supportsAudioInput: options.supportsAudioInput,
-        supportsVisionInput: options.supportsVisionInput,
-        contextWindowTokens: options.contextWindowTokens,
-        modelMaxOutputTokens: options.modelMaxOutputTokens,
+        ...modelCapabilities,
         abortSignal,
         onGeneratedTurn: (turn) => {
           if (!shouldAbort())

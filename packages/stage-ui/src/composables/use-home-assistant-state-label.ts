@@ -1,3 +1,4 @@
+import { hasMetadataTranslation, translateMetadata } from '@proj-airi/i18n'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -32,8 +33,8 @@ export function useHomeAssistantStateLabel() {
       return undefined
 
     for (const key of stateLabelKeys(domain, state)) {
-      if (te(key) || te(key, 'en'))
-        return t(key)
+      if (hasMetadataTranslation(te, key))
+        return translateMetadata(t, key)
     }
 
     return undefined

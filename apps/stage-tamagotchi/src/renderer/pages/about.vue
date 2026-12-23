@@ -10,7 +10,7 @@ import { AboutContent, BugReportDialog, createBugReportPageContext, MarkdownRend
 import { useAnalytics, useBuildInfo } from '@proj-airi/stage-ui/composables'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference/format-bytes'
 import { Alert, Button, ContainerError, DoubleCheckButton, FieldCheckbox, FieldSelect, GhostButton, Progress, ScrollableArea, Tooltip } from '@proj-airi/ui'
-import { useClipboard, useNow } from '@vueuse/core'
+import { useClipboard, useIntervalFn, useNow } from '@vueuse/core'
 import { intervalToDuration, intlFormat, intlFormatDistance } from 'date-fns'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -71,8 +71,18 @@ const showChangelog = ref(false)
 const showBugReportDialog = ref(false)
 const updateChannelOptions = ['auto', ...updateChannels] as const
 type UpdateChannelOption = typeof updateChannelOptions[number]
+function channelLabel(channel: UpdateChannelOption) {
+  switch (channel) {
+    case 'auto': return t('tamagotchi.stage.about.update.channels.auto')
+    case 'stable': return t('tamagotchi.stage.about.update.channels.stable')
+    case 'canary': return t('tamagotchi.stage.about.update.channels.canary')
+    case 'nightly': return t('tamagotchi.stage.about.update.channels.nightly')
+    case 'dev': return t('tamagotchi.stage.about.update.channels.dev')
+  }
+}
+
 const updateChannelSelectOptions = computed(() => updateChannelOptions.map(channel => ({
-  label: t(`tamagotchi.stage.about.update.channels.${channel}`),
+  label: channelLabel(channel),
   value: channel,
 })))
 const selectedUpdateChannel = ref<UpdateChannelOption>('auto')
@@ -179,7 +189,7 @@ const channelBadgeClass: Record<ReturnType<typeof channelOfVersion>, string[]> =
 // The description names the versions of an update. A manual install names its version in its own message.
 const hasVersionChange = computed(() => ['available', 'downloading', 'downloaded'].includes(updateState.value.status))
 
-const now = useNow({ interval: 60_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 60_000) })
 const builtOnDate = computed(() => {
   const date = new Date(buildInfo.builtOn)
   return Number.isNaN(date.getTime()) ? undefined : date
@@ -432,7 +442,7 @@ onMounted(() => {
                 {{ runningVersion.build }}
               </span>
               <span :class="['rounded-md px-2 py-0.5', 'text-sm font-medium', ...channelBadgeClass[runningVersion.channel]]">
-                {{ t(`tamagotchi.stage.about.update.channels.${runningVersion.channel}`) }}
+                {{ channelLabel(runningVersion.channel) }}
               </span>
             </div>
             <i18n-t

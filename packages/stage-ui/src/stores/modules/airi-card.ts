@@ -1041,8 +1041,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     cards.value.set(seed.cardId, structuredClone(toRaw(template)))
     starterSeed.value = { cardId: seed.cardId, fields }
-    if (activeCardId.value === seed.cardId)
+    if (activeCardId.value === seed.cardId) {
+      // A full starter-template replacement has no user override to preserve, so apply the template default avatar.
+      selectedAvatarModelId.value = undefined
       await activateCard(seed.cardId)
+    }
     return true
   }
 
@@ -1155,9 +1158,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     if (!cards.value.has(activeCardId.value))
       activeCardId.value = firstCardId()
+    const activeCardSwitched = activeCardId.value !== previousActiveCardId
+    if (activeCardSwitched)
+      selectedAvatarModelId.value = undefined
     persistActiveCardId(activeCardId.value)
 
-    return { activeCardChanged: activeCardChanged || activeCardId.value !== previousActiveCardId, rejected: [...rejected] }
+    return { activeCardChanged: activeCardChanged || activeCardSwitched, rejected: [...rejected] }
   }
 
   let syncClient: DocumentSyncClient | undefined
@@ -1502,6 +1508,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // Normalization deletes it, so move it into an Avatar Model reference first.
     // Source: PR #2458 replaced `modules.displayModelId` with `avatarModels`.
     // Removal condition: one stable release after the first stable release with PR #2458.
+    const rawDefaultCard = toRaw(cards.value.get(LEGACY_BUILT_IN_CARD_ID))
+    // Only a `default` card saved before PR #2458 lacks the `avatarModels` array.
+    // An explicit empty array means all Avatar Models were removed, so startup must not add the preset back.
+    const legacyDefaultCardNeedsPresetBackfill = rawDefaultCard !== undefined
+      && !Array.isArray(rawDefaultCard.extensions?.airi?.avatarModels)
+
     const legacyDisplayModelIds = new Map<string, string>()
     for (const [id, card] of cards.value) {
       const legacyDisplayModelId = legacyDisplayModelIdOf(toRaw(card))
@@ -1538,7 +1550,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // bundled preset when the migration above found no model for it.
     // Removal condition: the same as the migration above.
     const defaultCard = toRaw(cards.value.get(LEGACY_BUILT_IN_CARD_ID))
-    if (defaultCard && defaultCard.extensions.airi.avatarModels.length === 0) {
+    if (legacyDefaultCardNeedsPresetBackfill && defaultCard && defaultCard.extensions.airi.avatarModels.length === 0) {
       cards.value.set(LEGACY_BUILT_IN_CARD_ID, {
         ...defaultCard,
         extensions: {
@@ -1588,9 +1600,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!cards.value.has(id))
       return false
 
+    const sameCard = activeCardId.value === id
     activeCardId.value = id
     persistActiveCardId(id)
-    selectedAvatarModelId.value = resolveDefaultAvatarModelId()
+    if (!sameCard || !activeAvatarModels.value.some(model => model.id === selectedAvatarModelId.value))
+      selectedAvatarModelId.value = resolveDefaultAvatarModelId()
     await applyActiveCardSettings()
     return true
   }

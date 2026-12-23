@@ -110,7 +110,6 @@ it.each(['live', 'declined', 'disconnected', 'described', 'unreadable', 'describ
   const [tool] = await resolveLlmTools({
     describeImage: described ? async () => scenario === 'unreadable' ? '' : 'An editor.' : undefined,
     builtInTools: [],
-    debugTools: [],
     webSearchTools: [],
     sparkCommandTools: [],
     activeTools: useLlmToolsStore().activeTools,

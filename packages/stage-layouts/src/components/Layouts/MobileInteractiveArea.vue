@@ -6,7 +6,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerAddMenu, ChatComposerImages, ChatComposerNotices, ChatComposerVoiceInput, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -24,7 +24,7 @@ import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { Alert, Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
+import { Alert, Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer, TransitionVertical } from '@proj-airi/ui'
 import { useFocusWithin } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
@@ -75,7 +75,6 @@ const { composer, send: sendToChat } = useStageChatComposerStore()
 provide(chatOwnerSendKey, sendToChat)
 const {
   attachments,
-  removeAttachment,
   clearReplyForMessage,
   draft: messageInput,
   isComposing,
@@ -83,7 +82,7 @@ const {
   selectReply,
   sendError,
 } = composer
-const { accept: imageAccept, addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 /** A recording bar or the walkie-talkie bar covers the input bubble, so the text is hidden under it. */
 const voiceCovering = shallowRef(false)
@@ -196,6 +195,7 @@ const settingsAudioDevice = useSettingsAudioDevice()
 const { listening, stream } = storeToRefs(settingsAudioDevice)
 
 const { t } = useI18n()
+const muteLabel = computed(() => call.muted ? t('stage.chat.call.unmute') : t('stage.chat.call.mute'))
 
 /** The side drawer with the characters and the chats of the current character. */
 const contactsOpen = shallowRef(false)
@@ -328,7 +328,7 @@ async function handleSend() {
     return
 
   // The draft stays in the composer while the setup callout or the archived callout is shown.
-  if (voiceRecording.value || pendingImages.value || !chatReady.value || chatArchived.value)
+  if (voiceRecording.value || readingImages.value.length || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
@@ -553,7 +553,7 @@ onUnmounted(() => {
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
       </div>
-      <div :class="['px-3 pb-1 empty:hidden']">
+      <div :class="['px-3']">
         <ChatComposerNotices />
       </div>
       <ChatProviderSetupCallout
@@ -604,19 +604,20 @@ onUnmounted(() => {
             @cancel="handleCancelReply"
           />
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatOrchestrator.stopBackgroundTask(task.sessionId)" @dismiss="task => chatOrchestrator.dismissBackgroundTask(task.sessionId)" />
-          <div v-if="attachments.length" :class="['flex gap-2 overflow-x-auto p-2', voiceCovering && 'invisible']">
-            <ChatImageAttachmentPreview v-for="(attachment, index) in attachments" :key="attachment.previewId" :file="attachment.file" @remove="removeAttachment(index)" />
-          </div>
-          <div ref="voiceAttachment" :class="['px-2 pt-2 empty:hidden', voiceCovering && 'invisible']" />
-          <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
-            {{ imageError }}
-          </p>
-          <Alert v-if="sendError" tone="danger" live="assertive">
-            {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
-          </Alert>
-          <p v-if="pendingImages" role="status" :class="['px-3 py-1 text-xs text-neutral-500']">
-            {{ t('stage.chat.images.reading') }}
-          </p>
+          <ChatComposerImages :images="composerImages" :class="[voiceCovering && 'invisible']" @remove="removeImage" />
+          <div ref="voiceAttachment" :class="['px-2', voiceCovering && 'invisible']" />
+          <TransitionVertical>
+            <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
+              {{ imageError }}
+            </p>
+          </TransitionVertical>
+          <TransitionVertical>
+            <div v-if="sendError">
+              <Alert tone="danger" live="assertive">
+                {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+              </Alert>
+            </div>
+          </TransitionVertical>
           <div :class="['flex items-end']">
             <!-- The recording status and the walkie-talkie bar cover the text here. The microphone stays beside it. -->
             <div ref="voiceSurface" :class="['relative min-w-0 flex flex-1 rounded-[1lh]']">
@@ -658,8 +659,8 @@ onUnmounted(() => {
               type="button"
               data-testid="mobile-call-mute"
               :aria-pressed="call.muted"
-              :aria-label="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
-              :title="t(call.muted ? 'stage.chat.call.unmute' : 'stage.chat.call.mute')"
+              :aria-label="muteLabel"
+              :title="muteLabel"
               :class="[
                 'mr-0.5 size-9 shrink-0 flex items-center justify-center rounded-full outline-none',
                 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-500',
@@ -713,7 +714,7 @@ onUnmounted(() => {
           <button
             v-else
             data-testid="mobile-send-button"
-            :disabled="voiceRecording || !!pendingImages || (!hasSubmission && !voicePending)"
+            :disabled="voiceRecording || !!readingImages.length || (!hasSubmission && !voicePending)"
             :aria-label="t('stage.chat.actions.send')"
             :class="[
               'size-10 flex items-center justify-center rounded-full bg-primary-500 text-white outline-none',

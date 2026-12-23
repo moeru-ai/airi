@@ -24,7 +24,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.reply-choices'
 const ownAnswer = ref('')
 
 async function takeOwnAnswer() {
@@ -51,13 +50,13 @@ async function takeOwnAnswer() {
     <!-- An answer of the owner's own shows as one more selected row. -->
     <ReplyAnswerRow v-if="props.answer && !props.question.options.some(option => option.label === props.answer)" :title="props.answer" selected readonly />
     <form v-if="!props.locked" :class="['flex items-center gap-1.5']" @submit.prevent="takeOwnAnswer">
-      <Input v-model="ownAnswer" variant="primary-dimmed" :aria-label="t(`${KEY}.other`)" :placeholder="t(`${KEY}.other`)" />
+      <Input v-model="ownAnswer" variant="primary-dimmed" :aria-label="t('stage.chat.reply-choices.other')" :placeholder="t('stage.chat.reply-choices.other')" />
       <IconButton
         type="submit"
         :icon="props.several ? 'i-mingcute:arrow-right-line' : 'i-mingcute:send-plane-line'"
         :disabled="!ownAnswer.trim()"
-        :aria-label="props.several ? t(`${KEY}.next`) : t(`${KEY}.send`)"
-        :title="props.several ? t(`${KEY}.next`) : t(`${KEY}.send`)"
+        :aria-label="props.several ? t('stage.chat.reply-choices.next') : t('stage.chat.reply-choices.send')"
+        :title="props.several ? t('stage.chat.reply-choices.next') : t('stage.chat.reply-choices.send')"
         :class="['size-8 rounded-lg', 'text-primary-600 hover:bg-primary-100 dark:text-primary-300 dark:hover:bg-primary-900/60']"
       />
     </form>

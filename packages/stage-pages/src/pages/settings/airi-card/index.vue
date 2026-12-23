@@ -99,9 +99,9 @@ watch(inputFiles, async (newFiles) => {
   }
   catch (error) {
     console.error('Error processing card package:', error)
-    toast(t(error instanceof AiriCardPackageError && error.code === 'missing-file'
-      ? 'settings.pages.card.import_missing_file'
-      : 'settings.pages.card.import_invalid_file'))
+    toast(error instanceof AiriCardPackageError && error.code === 'missing-file'
+      ? t('settings.pages.card.import_missing_file')
+      : t('settings.pages.card.import_invalid_file'))
   }
   finally {
     inputFiles.value = []
@@ -209,7 +209,7 @@ async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
   restoringDeletedId.value = item.itemId
   try {
     const restored = await trashStore.restore(item)
-    toast(t(restored ? 'settings.pages.card.sync.deleted.restore_success' : 'settings.pages.card.sync.deleted.restore_failed', { name: item.name }))
+    toast(restored ? t('settings.pages.card.sync.deleted.restore_success', { name: item.name }) : t('settings.pages.card.sync.deleted.restore_failed', { name: item.name }))
   }
   catch (error) {
     console.error('Error restoring a deleted character:', error)
@@ -222,7 +222,7 @@ async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-6 rounded-xl p-4 sm:p-6']">
+  <div :class="['flex flex-col gap-6']">
     <WakeWordConflictAlert />
 
     <div :class="['flex flex-wrap items-center gap-3']">

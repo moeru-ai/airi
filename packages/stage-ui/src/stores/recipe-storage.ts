@@ -34,10 +34,18 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
   // Removal condition: the composable triggers on every message.
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipe-storage' })
 
+  /** Changes the record of one key in place, so only the cards that read this record draw again. */
+  function keep(key: string, record: RecipeStorageRecord | undefined) {
+    if (record)
+      records.value[key] = record
+    else
+      delete records.value[key]
+  }
+
   function read(key: string, recipeId: string, userId: string) {
     const pending = recipeStorageRepo.get(recipeId, userId).then((record) => {
       if (reads.get(key) === pending)
-        records.value = { ...records.value, [key]: record }
+        keep(key, record)
       return record
     }, (error) => {
       // The next reader tries the database again, and the record that this store keeps stays.
@@ -77,7 +85,7 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
       if (kept) {
         const record = await recipeStorageRepo.get(recipeId, userId)
         reads.set(key, Promise.resolve(record))
-        records.value = { ...records.value, [key]: record }
+        keep(key, record)
         post([key])
         return result
       }
@@ -86,7 +94,7 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
       const record: RecipeStorageRecord = { ...write, updatedAt: Date.now() }
       await recipeStorageRepo.set(recipeId, userId, record.value, record.version, record.updatedAt)
       reads.set(key, Promise.resolve(record))
-      records.value = { ...records.value, [key]: record }
+      keep(key, record)
       post([key])
       return result
     })
@@ -121,7 +129,10 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
       if (key.startsWith(prefix))
         reads.delete(key)
     }
-    records.value = Object.fromEntries(Object.entries(records.value).filter(([key]) => !key.startsWith(prefix)))
+    for (const key of Object.keys(records.value)) {
+      if (key.startsWith(prefix))
+        keep(key, undefined)
+    }
   }
 
   // Another window wrote or cleared a record, or removed records by a prefix that ends with `:`. A key that this window

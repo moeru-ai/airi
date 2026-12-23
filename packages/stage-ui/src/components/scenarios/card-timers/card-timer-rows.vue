@@ -3,7 +3,7 @@ import type { CardTimerView } from '../../../stores/chat/card-runtime'
 
 import { errorMessageFrom } from '@moeru/std'
 import { AnimatedHeight, Button } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { differenceInMinutes } from 'date-fns'
 import { millisecondsInHour, millisecondsInSecond } from 'date-fns/constants'
 import { ref, useTemplateRef } from 'vue'
@@ -24,15 +24,19 @@ const props = defineProps<{
   readonly?: boolean
 }>()
 
-const KEY = 'stage.chat.timers'
-
 const { t, locale } = useI18n()
+
+const stalledLabels = {
+  missed: () => t('stage.chat.timers.stalled.missed'),
+  failed: () => t('stage.chat.timers.stalled.failed'),
+  character: () => t('stage.chat.timers.stalled.character'),
+}
 const runtime = useCardRuntimeStore()
 const sessions = useChatSessionStore()
 const recipes = useRecipesStore()
 const { whenOf } = useCardTimerLabels()
 // "Tomorrow" turns into "today", and "in 4 minutes" counts down, so the rows read the clock twice a minute.
-const now = useNow({ interval: 30 * millisecondsInSecond })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 30 * millisecondsInSecond) })
 
 /**
  * The first line: the words of a repeating timer, or else when it fires. A timer that waits for the owner shows the
@@ -47,9 +51,9 @@ function titleOf(timer: CardTimerView) {
 /** A short mark after the title: why a stalled timer waits, that a next time waits for the owner, or how soon it fires. */
 function markOf(timer: CardTimerView) {
   if (timer.stalled)
-    return t(`${KEY}.stalled.${timer.stalled}`)
+    return stalledLabels[timer.stalled]()
   if (timer.asking)
-    return t(`${KEY}.waiting`)
+    return t('stage.chat.timers.waiting')
   const left = timer.at - now.value.getTime()
   if (left <= 0 || left > millisecondsInHour)
     return undefined
@@ -66,11 +70,11 @@ function detailsOf(timer: CardTimerView) {
   return [
     props.showRecipe ? recipes.recipes.find(recipe => recipe.id === timer.recipeId)?.name : undefined,
     timer.text,
-    timerRepeats(timer) && timer.every && !timer.stalled && !timer.asking ? t(`${KEY}.next`, { when: whenOf(timer.at, now.value.getTime()) }) : undefined,
-    timer.missed !== undefined && timer.stalled !== 'missed' ? t(`${KEY}.missed`, { when: whenOf(timer.missed, now.value.getTime()) }) : undefined,
+    timerRepeats(timer) && timer.every && !timer.stalled && !timer.asking ? t('stage.chat.timers.next', { when: whenOf(timer.at, now.value.getTime()) }) : undefined,
+    timer.missed !== undefined && timer.stalled !== 'missed' ? t('stage.chat.timers.missed', { when: whenOf(timer.missed, now.value.getTime()) }) : undefined,
     // A stop and a removal both end the chain, so every row names the other timers that go with it.
-    others ? t(`${KEY}.stops-with`, { count: others }, others) : undefined,
-    title ? t(`${KEY}.in`, { title }) : undefined,
+    others ? t('stage.chat.timers.stops-with', { count: others }, others) : undefined,
+    title ? t('stage.chat.timers.in', { title }) : undefined,
   ].filter(Boolean).join(' · ')
 }
 
@@ -88,12 +92,12 @@ async function stop(key: string) {
   try {
     const result = await runtime.stopTimer(key)
     if (result.status === 'not-running')
-      toast.error(t(`${KEY}.stop-not-running`))
+      toast.error(t('stage.chat.timers.stop-not-running'))
     else if (result.status === 'stopped' && result.card === 'failed')
-      toast.warning(t(`${KEY}.stop-failed`))
+      toast.warning(t('stage.chat.timers.stop-failed'))
   }
   catch (error) {
-    toast.error(t(`${KEY}.stop-not-running`), { description: errorMessageFrom(error) })
+    toast.error(t('stage.chat.timers.stop-not-running'), { description: errorMessageFrom(error) })
   }
   finally {
     stopping.value = stopping.value.filter(each => each !== key)
@@ -138,7 +142,7 @@ const { holdLeavingItem } = useListReorderMotion({
           v-if="!props.readonly"
           size="sm"
           :icon="timer.stalled ? 'i-mingcute:close-line' : 'i-mingcute:stop-circle-line'"
-          :label="timer.stalled ? t(`${KEY}.remove`) : t(`${KEY}.stop`)"
+          :label="timer.stalled ? t('stage.chat.timers.remove') : t('stage.chat.timers.stop')"
           :loading="stopping.includes(timer.key)"
           @click="stop(timer.key)"
         />

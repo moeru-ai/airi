@@ -227,7 +227,7 @@ A voice call always listens. Disposing the scope also ends the call, because the
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 
-`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the active session, so a session switch during the hold does not move the speech.
+`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the supplied session or the active local session. A session switch during the hold leaves that target unchanged.
 `useVoiceHold` owns the hold lifecycle: it ignores key repeats, cancels a tap shorter than 300 ms, and cancels on disable or disposal.
 `useVoiceHoldKey` drives a hold with an in-page key, Space by default. It ignores text fields, controls, and modified keys, and cancels when the page loses focus.
 The web stage uses Space. The desktop stage uses a configurable global shortcut.
@@ -447,6 +447,21 @@ https://histoire.dev/
 ```shell
 pnpm -F @proj-airi/stage-ui run story:dev
 ```
+
+Run the story tests in Chromium with Playwright installed.
+
+```shell
+pnpm -F @proj-airi/stage-ui run story:test
+```
+
+Histoire loads each matched story in Chromium before it runs tests.
+Add stories with `onTest` to [the test configuration](histoire.test.config.ts).
+Run `story:test-all` to diagnose collection across the full catalog.
+
+Register an interaction with `onTest` from `histoire/client`.
+Use `variant.id` to select a scenario and `canvas` to interact with that variant.
+For example, the `interactive` variant in [Checkbox](src/components/form/checkbox/checkbox.story.vue) checks that the switch updates its bound value and accessibility state.
+Keep storage, service and store tests in Vitest.
 
 The **Misc → Swipe Actions** story renders one row with two start actions and three end actions. Its **Show labels** control switches between
 text labels and surfaces that fill the available height. Use this story to

@@ -28,6 +28,12 @@ type PronunciationState = 'active' | 'paused' | 'other' | 'unsupported'
 const NO_WAKE_WORDS: readonly WakeWord[] = Object.freeze([])
 
 const { t } = useI18n()
+const stateLabels = computed(() => ({
+  active: t('settings.pages.modules.hearing.wake-words.state.active'),
+  paused: t('settings.pages.modules.hearing.wake-words.state.paused'),
+  other: t('settings.pages.modules.hearing.wake-words.state.other'),
+  unsupported: t('settings.pages.modules.hearing.wake-words.state.unsupported'),
+}))
 const cards = useAiriCardStore()
 const wakeWords = useWakeWordsStore()
 const detection = useWakeWordDetectionStore()
@@ -113,7 +119,7 @@ const stateClasses: Record<PronunciationState, string[]> = {
               <span aria-hidden="true" :class="['size-1.5 rounded-full bg-current']" />
               {{ pronunciation.owner
                 ? t('settings.pages.modules.hearing.wake-words.state.other', { name: characterName(pronunciation.owner) })
-                : t(`settings.pages.modules.hearing.wake-words.state.${pronunciation.state}`) }}
+                : stateLabels[pronunciation.state] }}
             </span>
           </div>
         </div>

@@ -155,23 +155,24 @@ describe('authSessionBackend integration', () => {
     })
     registerAuthSessionBackend(backend)
 
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('ok', { status: 200 }))
+    // The store also refreshes the credits, so the responses and the calls belong to the request under test.
+    const testStatuses = [401, 200]
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => String(input).includes('/api/v1/test-token')
+      ? new Response('test', { status: testStatuses.shift() })
+      : Response.json({ flux: 0 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const store = useAuthStore()
     expect(store.authMode).toBe('token')
     expect(store.token).toBe('initial-token')
 
-    fetchMock.mockClear()
-    fetchMock
-      .mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
-      .mockResolvedValueOnce(new Response('ok', { status: 200 }))
-
     const res = await authedFetch('https://api.airi.build/api/v1/test-token')
     expect(res.status).toBe(200)
     expect(backend.getAccessToken).toHaveBeenCalledWith(1)
     expect(backend.refreshAccessToken).toHaveBeenCalledWith(1, 'initial-token')
-    expect(new Headers(fetchMock.mock.calls[1]![1]!.headers).get('Authorization')).toBe('Bearer refreshed-token')
+    const testCalls = fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/v1/test-token'))
+    expect(testCalls).toHaveLength(2)
+    expect(new Headers(testCalls[1]![1]!.headers).get('Authorization')).toBe('Bearer refreshed-token')
 
     backend.emit({ token: 'refreshed-token' })
     expect(store.token).toBe('refreshed-token')
@@ -187,15 +188,14 @@ describe('authSessionBackend integration', () => {
 
     const originalWindow = globalThis.window
     vi.stubGlobal('window', { location: { origin: 'null' } })
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('ok', { status: 200 }))
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ flux: 0 }))
     vi.stubGlobal('fetch', fetchMock)
 
     try {
       useAuthStore()
-      fetchMock.mockClear()
       const res = await authedFetch('https://api.airi.build/api/v1/test-opaque')
       expect(res.status).toBe(200)
-      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/v1/test-opaque'))).toHaveLength(1)
     }
     finally {
       vi.stubGlobal('window', originalWindow)

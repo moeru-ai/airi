@@ -5,7 +5,7 @@ import type { CardScript } from '../../../libs/bubble-cards/script'
 import type { Recipe } from '../../../stores/recipes'
 
 import { errorMessageFrom } from '@moeru/std'
-import { effectScope, onScopeDispose, shallowRef, toValue, watch } from 'vue'
+import { effectScope, nextTick, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 
 import { recipeCardKind } from '../../../libs/bubble-cards'
 import { useRecipesStore } from '../../../stores/recipes'
@@ -14,11 +14,24 @@ import { chatBubbleCards, defineScriptCard } from './bubble-cards'
 /** The fields of a recipe that make its cards. A proposal has them before it has a stored recipe. */
 type RecipeCardSource = Pick<Recipe, 'id' | 'module' | 'cards'>
 
+/** The cards of a recipe with the script that draws them. `dispose` frees the script. */
+export interface LoadedRecipeCards {
+  entries: BubbleCardEntry[]
+  /** The recipe fields that made these cards, so a preview knows whether they still fit its recipe. */
+  source: string
+  dispose: () => void
+}
+
+/** The recipe fields that make its cards, as one value to compare. */
+function sourceOf(recipe: RecipeCardSource) {
+  return JSON.stringify([recipe.id, recipe.module, recipe.cards])
+}
+
 /**
  * The cards of a recipe, ready for the card table or for a preview. The card scripts share one load of the recipe
- * module. A module that does not load leaves the cards out, so their parts fall to their text. `dispose` frees it.
+ * module. A module that does not load leaves the cards out, so their parts fall to their text.
  */
-export async function loadRecipeCards(recipe: RecipeCardSource): Promise<{ entries: BubbleCardEntry[], dispose: () => void }> {
+export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedRecipeCards> {
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
   let script: CardScript | undefined
@@ -35,39 +48,46 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<{ entri
   const entries = script
     ? cards.map(card => defineScriptCard({ kind: recipeCardKind(recipe.id, card.name), owner, script: script!, name: card.name }))
     : []
-  return { entries, dispose: () => script?.dispose() }
+  return { entries, source: sourceOf(recipe), dispose: () => script?.dispose() }
 }
 
-/** The cards of one recipe, outside the card table, for a preview that draws a recipe before it is usable. */
-export function useRecipeCards(recipe: MaybeRefOrGetter<RecipeCardSource | undefined>) {
-  const entries = shallowRef<readonly BubbleCardEntry[]>([])
+/**
+ * The cards of one recipe, outside the card table, for a preview that draws a recipe before it is usable.
+ *
+ * `loaded` turns on once the first cards are ready, also when the module did not load and there are none. A recipe that
+ * changes keeps its cards until the new ones are ready.
+ *
+ * @param recipe The recipe. Its cards load again when its module or its cards change.
+ * @param first The cards of `recipe` that the caller loaded, so the preview draws them in its first frame. The caller
+ * disposes them.
+ */
+export function useRecipeCards(recipe: MaybeRefOrGetter<RecipeCardSource>, first?: LoadedRecipeCards) {
+  const ready = first?.source === sourceOf(toValue(recipe)) ? first : undefined
+  const entries = shallowRef<readonly BubbleCardEntry[]>(ready?.entries ?? [])
+  const loaded = shallowRef(Boolean(ready))
   let release = () => {}
   let generation = 0
-  watch(() => {
-    const value = toValue(recipe)
-    return value && JSON.stringify([value.id, value.module, value.cards])
-  }, async () => {
+  watch(() => sourceOf(toValue(recipe)), async () => {
     const current = ++generation
-    const value = toValue(recipe)
-    release()
-    release = () => {}
-    entries.value = []
-    if (!value?.cards?.length)
-      return
-    const loaded = await loadRecipeCards(value)
+    const next = await loadRecipeCards(toValue(recipe))
     // A newer recipe came while this one loaded, so this one goes at once.
     if (current !== generation) {
-      loaded.dispose()
+      next.dispose()
       return
     }
-    entries.value = loaded.entries
-    release = loaded.dispose
-  }, { immediate: true })
+    const releaseShown = release
+    entries.value = next.entries
+    release = next.dispose
+    loaded.value = true
+    // The old cards draw until the new ones take their place.
+    await nextTick()
+    releaseShown()
+  }, { immediate: !ready })
   onScopeDispose(() => {
     generation++
     release()
   })
-  return entries
+  return { entries, loaded }
 }
 
 let registrations = 0

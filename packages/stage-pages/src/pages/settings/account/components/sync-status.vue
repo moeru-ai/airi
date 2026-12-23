@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAccountSyncStore } from '@proj-airi/stage-ui/stores/account-sync'
 import { GhostButton } from '@proj-airi/ui'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,9 +13,14 @@ import { formatRelativeTime } from '../../airi-card/composables/relative-time'
  * reason. It shows nothing while nothing syncs. See `docs/ai/adr/2026-12-06-account-sync.md`, section 6.
  */
 const { t, locale } = useI18n()
+const failureLabels = computed(() => ({
+  offline: t('settings.pages.account.sync.status.failed.offline'),
+  unauthorized: t('settings.pages.account.sync.status.failed.unauthorized'),
+  server: t('settings.pages.account.sync.status.failed.server'),
+}))
 const accountSync = useAccountSyncStore()
 const { state, failure, pending, refused, lastSyncedAt } = storeToRefs(accountSync)
-const now = useNow({ interval: 30_000 })
+const now = useNow({ scheduler: cb => useIntervalFn(cb, 30_000) })
 // The page can open before a chat window started the sync of this window. Without the feature, nothing starts.
 watch(() => accountSync.available, available => available && accountSync.start(), { immediate: true })
 
@@ -36,7 +41,7 @@ const icons: Record<View, string> = {
 
 const title = computed(() => {
   if (view.value === 'failed')
-    return t(`settings.pages.account.sync.status.failed.${failure.value ?? 'server'}`)
+    return failureLabels.value[failure.value ?? 'server']
   if (view.value === 'syncing')
     return pending.value > 0 ? t('settings.pages.account.sync.status.syncing_count', { count: pending.value }, pending.value) : t('settings.pages.account.sync.status.syncing')
   return t('settings.pages.account.sync.status.synced')

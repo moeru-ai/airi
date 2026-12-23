@@ -68,7 +68,6 @@ describe('catalog history projection', () => {
     })
     const tools = await resolveLlmTools({
       builtInTools: [],
-      debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
       activeTools: await createMcpTools({ listTools: async () => descriptors, callTool }, { direct: descriptors, proxy: 'active' }),

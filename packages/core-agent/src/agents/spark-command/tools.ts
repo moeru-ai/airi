@@ -1,5 +1,6 @@
 import type { WebSocketEvents } from '@proj-airi/server-sdk'
 import type { JSONSchema7 } from '@xsai/text'
+import type { JsonSchema } from 'xsschema'
 import type z from 'zod/v4'
 
 import { tool } from '@xsai/text'
@@ -16,6 +17,49 @@ import {
   sparkCommandToolSchema,
 } from './schema'
 
+function isJsonSchema(value: JsonSchema | boolean | JsonSchema[] | undefined): value is JsonSchema {
+  return Boolean(value && !Array.isArray(value) && typeof value === 'object')
+}
+
+// NOTICE:
+// Expand Zod 4.6 primitive type arrays back to `anyOf`.
+// OpenRouter's Gemini conversion drops properties with type arrays while keeping `required`.
+// Source: packages/core-agent/src/agents/spark-command/tools.test.ts
+// Remove when OpenRouter/Gemini accepts primitive type arrays.
+function expandPrimitiveTypeArrays(schema: JsonSchema): JsonSchema {
+  const next: JsonSchema = { ...schema }
+
+  if (next.properties) {
+    next.properties = Object.fromEntries(
+      Object.entries(next.properties).map(([key, value]) => [
+        key,
+        isJsonSchema(value) ? expandPrimitiveTypeArrays(value) : value,
+      ]),
+    )
+  }
+
+  if (Array.isArray(next.items)) {
+    next.items = next.items.map(item => isJsonSchema(item) ? expandPrimitiveTypeArrays(item) : item)
+  }
+  else if (isJsonSchema(next.items)) {
+    next.items = expandPrimitiveTypeArrays(next.items)
+  }
+
+  if (next.anyOf)
+    next.anyOf = next.anyOf.map(value => isJsonSchema(value) ? expandPrimitiveTypeArrays(value) : value)
+
+  if (next.oneOf)
+    next.oneOf = next.oneOf.map(value => isJsonSchema(value) ? expandPrimitiveTypeArrays(value) : value)
+
+  if (Array.isArray(next.type) && next.type.length > 0 && !next.anyOf && !next.oneOf) {
+    const types = next.type
+    delete next.type
+    next.anyOf = types.map(type => ({ type }))
+  }
+
+  return next
+}
+
 /** Options for the Spark Command LLM tool. */
 export interface CreateSparkCommandToolOptions {
   /** Receives a protocol-ready `spark:command` event. */
@@ -31,7 +75,7 @@ export interface CreateSparkCommandToolOptions {
 export async function createSparkCommandTool(options: CreateSparkCommandToolOptions) {
   // Keep the generated JSON Schema provider-neutral. Each provider adapter
   // converts unsupported schema forms before it sends the request.
-  const parameters = await toJsonSchema(sparkCommandToolSchema) as JSONSchema7
+  const parameters = expandPrimitiveTypeArrays(await toJsonSchema(sparkCommandToolSchema)) as JSONSchema7
 
   return [
     tool({

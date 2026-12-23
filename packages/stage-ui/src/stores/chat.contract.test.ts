@@ -9,7 +9,7 @@ import type { ChatHistoryItem, StreamingAssistantMessage } from '../types/chat'
 import type { ChatSessionMeta } from '../types/chat-session'
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
 
-import { errorMessageFrom, errorNameFrom } from '@moeru/std'
+import { errorMessageFrom } from '@moeru/std'
 import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
@@ -131,7 +131,7 @@ vi.mock('./chat/context-store', () => ({
 // IndexedDB is a browser boundary. Browser tests exercise the real sticker and recipe repositories.
 vi.mock('../database/repos/chat-assets.repo')
 vi.mock('../database/repos/chat-sessions.repo', () => ({
-  chatSessionsRepo: { getTaskScope: vi.fn(async () => null) },
+  chatSessionsRepo: { getTaskScope: vi.fn(async () => null), saveContextComposition: vi.fn(async () => {}) },
 }))
 vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')
@@ -1113,6 +1113,8 @@ describe('chat store contract', () => {
     })
     const store = useChatStore()
     await store.submit({ sessionId: 'session-2', messageId: 'bob-voice', text: 'For Bob' })
+    // The submission resolves with the stored message, before the model request starts.
+    await vi.waitFor(() => expect(llmStreamMock).toHaveBeenCalled())
 
     expect(getChatProviderInstanceMock).toHaveBeenCalledWith('bob-provider', { reasoning: 'disabled' })
     expect(llmStreamMock.mock.calls[0]?.[0]).toBe('bob-model')
@@ -2382,14 +2384,63 @@ describe('chat store contract', () => {
 
     expect(refusal).toBeInstanceOf(Error)
     expect(store.isSendErrorHandled(refusal)).toBe(false)
+  })
 
-    // In Electron, `send` runs in the speech player window. The caller gets only the name and the message of a rejection.
-    // pinia-plugin-synced rebuilds the rejection from these two fields, as this helper does.
-    const routed = (error: unknown) => Object.assign(new Error(errorMessageFrom(error)), { name: errorNameFrom(error) })
-    expect(routed(turnError)).toMatchObject({ message: 'stream interrupted' })
-    expect(store.isSendErrorHandled(routed(turnError))).toBe(true)
-    expect(store.isSendErrorHandled(routed(new DOMException('Chat turn cancelled', 'AbortError')))).toBe(true)
-    expect(store.isSendErrorHandled(routed(refusal))).toBe(false)
+  // In Electron, `send` runs in the leader window. The follower gets a clone of the rejection.
+  // A cloned Error keeps only a built-in name, so the shown send error must keep its name when it is cloned.
+  it('tells which send errors the history already shows when a follower window sends', async () => {
+    const namespace = `chat-send-error:${crypto.randomUUID()}`
+    const leaderPinia = createPinia()
+    const leaderRuntime = createSyncedPiniaPlugin({
+      callTimeout: 1000,
+      leadership: 'leader-only',
+      namespace,
+    })
+    leaderPinia.use(leaderRuntime.plugin)
+    createApp({}).use(leaderPinia)
+
+    const followerPinia = createPinia()
+    const followerRuntime = createSyncedPiniaPlugin({
+      callTimeout: 1000,
+      leadership: 'follower-only',
+      namespace,
+    })
+    followerPinia.use(followerRuntime.plugin)
+    createApp({}).use(followerPinia)
+
+    try {
+      await vi.waitFor(() => expect(leaderRuntime.isLeader()).toBe(true))
+
+      setActivePinia(leaderPinia)
+      const leaderStore = useChatStore()
+
+      setActivePinia(followerPinia)
+      const followerStore = useChatStore()
+      await vi.waitFor(() => expect(followerRuntime.getLeaderId()).toBe(leaderRuntime.participantId))
+
+      llmStreamMock.mockRejectedValueOnce(new Error('stream interrupted'))
+      const turnError = await followerStore.send({ sessionId: 'session-1', text: 'hello' }).catch((error: unknown) => error)
+
+      expect(llmStreamMock).toHaveBeenCalledOnce()
+      expect(sessionMessages['session-1']?.at(-1)).toMatchObject({ role: 'error', content: 'stream interrupted' })
+      expect(turnError).toMatchObject({ message: 'stream interrupted' })
+      expect(followerStore.isSendErrorHandled(turnError)).toBe(true)
+
+      sessionMetas['session-1'] = { ...sessionMetas['session-1']!, archivedAt: 1 }
+      const historyLength = sessionMessages['session-1']?.length
+      const refusal = await followerStore.send({ sessionId: 'session-1', text: 'hello again' }).catch((error: unknown) => error)
+
+      expect(refusal).toBeInstanceOf(Error)
+      expect(sessionMessages['session-1']).toHaveLength(historyLength!)
+      expect(followerStore.isSendErrorHandled(refusal)).toBe(false)
+      expect(leaderStore.activeTurns).toEqual([])
+    }
+    finally {
+      followerRuntime.dispose()
+      leaderRuntime.dispose()
+      disposePinia(followerPinia)
+      disposePinia(leaderPinia)
+    }
   })
 
   // ROOT CAUSE:

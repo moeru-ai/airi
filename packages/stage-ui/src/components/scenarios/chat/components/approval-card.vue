@@ -3,6 +3,7 @@ import type { MemoryApprovalKind } from '../../../../composables/use-analytics'
 import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approval'
 import type { ApprovalCall } from './approval-tools'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -38,7 +39,6 @@ const props = defineProps<{
 const { t } = useI18n()
 const { textOf, paramOf } = useApprovalText()
 const { trackMemoryApprovalResolved } = useAnalytics()
-const KEY = 'stage.chat.reply-approval'
 
 const MEMORY_APPROVAL_KINDS: Record<string, MemoryApprovalKind> = {
   'memory-share': 'memory_share',
@@ -115,13 +115,13 @@ const kept = computed(() => {
 const changesAsked = computed(() => entries.value.some(entry => entry.decision?.feedback))
 const result = computed(() => {
   if (stopped.value)
-    return t(`${KEY}.result.stopped`)
+    return t('stage.chat.reply-approval.result.stopped')
   if (changesAsked.value)
-    return t(`${KEY}.result.changes`)
+    return t('stage.chat.reply-approval.result.changes')
   const count = kept.value.length
   if (!count)
-    return t(`${KEY}.result.rejected`)
-  return count < units.value.length ? t(`${KEY}.result.partly`, { count, total: units.value.length }) : t(`${KEY}.result.approved`)
+    return t('stage.chat.reply-approval.result.rejected')
+  return count < units.value.length ? t('stage.chat.reply-approval.result.partly', { count, total: units.value.length }) : t('stage.chat.reply-approval.result.approved')
 })
 
 // The tray changes from the buttons to the result line when the owner decides, here or in another window. The bottom
@@ -201,7 +201,7 @@ function decide(approved: boolean) {
 <template>
   <section
     v-if="labels"
-    :aria-label="t(`${KEY}.label`)"
+    :aria-label="t('stage.chat.reply-approval.label')"
     :class="cardSurfaceClasses"
   >
     <!-- The head of a small card. The shield says that the change waits for the owner. -->
@@ -211,7 +211,7 @@ function decide(approved: boolean) {
         <span :class="cardIconSquareClasses">
           <TablerIcon name="shield" :class="['text-base']" />
         </span>
-        <span :class="cardTitleClasses">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
+        <span :class="cardTitleClasses">{{ translateMetadata(t, labels.titleKey, { count: units.length }, units.length) }}</span>
       </div>
     </div>
 
@@ -252,7 +252,11 @@ function decide(approved: boolean) {
               :key="`before-${lineIndex}`"
               :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
-            <span v-if="row.text" :id="rowIndex === 0 ? labelOf(index) : undefined" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
+            <!-- The main line, such as a command with a script in it, says what the owner approves, so it starts open until the
+              decision. A long one scrolls inside its height, so the card never fills the chat. -->
+            <CardBodyFold v-if="row.text" :starts-open="!settled" :body-class="['break-words text-xs font-medium whitespace-pre-wrap', 'text-neutral-800 dark:text-neutral-100']">
+              <span :id="rowIndex === 0 ? labelOf(index) : undefined">{{ row.text }}</span>
+            </CardBodyFold>
             <span v-if="row.meta?.length" :class="['break-words text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ row.meta.map(textOf).filter(Boolean).join(' · ') }}</span>
             <CardBodyFold
               v-if="row.body"
@@ -308,8 +312,8 @@ function decide(approved: boolean) {
                 ref="feedbackInput"
                 v-model="feedback"
                 rows="2"
-                :placeholder="t(`${KEY}.revise.placeholder`)"
-                :aria-label="t(`${KEY}.revise.placeholder`)"
+                :placeholder="t('stage.chat.reply-approval.revise.placeholder')"
+                :aria-label="t('stage.chat.reply-approval.revise.placeholder')"
                 :class="[
                   'w-full resize-none rounded-md px-2 py-1.5 text-xs outline-none',
                   'bg-white text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-100 dark:shadow-none',
@@ -324,23 +328,23 @@ function decide(approved: boolean) {
                   :class="['rounded-md px-2 py-1 text-xs outline-none', 'text-neutral-500 transition-colors duration-150 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
                   @click="revising = false"
                 >
-                  {{ t(`${KEY}.revise.cancel`) }}
+                  {{ t('stage.chat.reply-approval.revise.cancel') }}
                 </button>
                 <button
                   type="submit"
                   :disabled="!feedback.trim()"
                   :class="['rounded-md px-2.5 py-1 text-xs font-medium outline-none', 'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600', 'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
                 >
-                  {{ t(`${KEY}.revise.send`) }}
+                  {{ t('stage.chat.reply-approval.revise.send') }}
                 </button>
               </div>
             </form>
             <ChatApprovalActions
               v-else
               key="actions"
-              :approve-label="t(labels.approveKey, { count: picks.length }, picks.length)"
-              :reject-label="t(labels.rejectKey)"
-              :revise-label="labels.reviseKey && units.length === 1 ? t(labels.reviseKey) : undefined"
+              :approve-label="translateMetadata(t, labels.approveKey, { count: picks.length }, picks.length)"
+              :reject-label="translateMetadata(t, labels.rejectKey)"
+              :revise-label="labels.reviseKey && units.length === 1 ? translateMetadata(t, labels.reviseKey) : undefined"
               :approve-disabled="picks.length === 0"
               :disabled="!open"
               @approve="decide(true)"

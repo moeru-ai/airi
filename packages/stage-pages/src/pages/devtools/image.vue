@@ -62,6 +62,6 @@ async function handleFileChange(event: Event) {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Image
+  titleKey: settings.pages.system.sections.section.developer.sections.section.image.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

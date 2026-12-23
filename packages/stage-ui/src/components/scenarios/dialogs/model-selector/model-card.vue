@@ -6,7 +6,7 @@ import { storeToRefs } from 'pinia'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger, EditableArea, EditableEditTrigger, EditableInput, EditablePreview, EditableRoot, EditableSubmitTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
-import { DisplayModelFormat, useDisplayModelsStore } from '../../../../stores/display-models'
+import { displayModelFormatNames, useDisplayModelsStore } from '../../../../stores/display-models'
 
 const props = withDefaults(defineProps<{
   model: ListedDisplayModel
@@ -23,21 +23,20 @@ const displayModelStore = useDisplayModelsStore()
 const { syncStatuses, syncErrors, uploadProgress, downloadProgress } = storeToRefs(displayModelStore)
 const { t } = useI18n()
 
+const syncLabels = {
+  'local-only': () => t('settings.model-select.select-model.sync.status.local-only'),
+  'queued': () => t('settings.model-select.select-model.sync.status.queued'),
+  'uploading': () => t('settings.model-select.select-model.sync.status.uploading'),
+  'synced': () => t('settings.model-select.select-model.sync.status.synced'),
+  'cloud-only': () => t('settings.model-select.select-model.sync.status.cloud-only'),
+  'downloading': () => t('settings.model-select.select-model.sync.status.downloading'),
+  'failed': () => t('settings.model-select.select-model.sync.status.failed'),
+}
+
 // The card store removes the references to a deleted model. A model that the account
 // keeps stays referenced, because it can download again.
 async function handleRemoveModel(model: { id: string }) {
   await displayModelStore.removeDisplayModel(model.id)
-}
-
-const mapFormatRenderer: Record<DisplayModelFormat, string> = {
-  [DisplayModelFormat.Live2dZip]: 'Live2D',
-  [DisplayModelFormat.Live2dDirectory]: 'Live2D',
-  [DisplayModelFormat.VRM]: 'VRM',
-  [DisplayModelFormat.SpineZip]: 'Spine',
-  [DisplayModelFormat.TachieZip]: 'Tachie',
-  [DisplayModelFormat.PMXDirectory]: 'MMD',
-  [DisplayModelFormat.PMXZip]: 'MMD',
-  [DisplayModelFormat.PMD]: 'MMD',
 }
 </script>
 
@@ -56,7 +55,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
           text="white"
           h-7 w-7 flex items-center justify-center rounded-lg backdrop-blur-sm
           transition="colors duration-200 ease-in-out"
-          aria-label="Options for Display Models"
+          :aria-label="t('settings.model-select.select-model.options', { name: model.name })"
         >
           <div i-solar:menu-dots-bold />
         </DropdownMenuTrigger>
@@ -167,13 +166,13 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         <div i-solar:question-square-bold-duotone text-4xl opacity-75 />
         <div translate-y="100%" absolute top-0 flex flex-col translate-x--7 rotate-45 scale-250 gap-0 opacity-5>
           <div text="sm sm:sm" translate-x-7 translate-y--2 text-nowrap>
-            unavailable Preview unavailable Preview
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
           <div text="sm sm:sm" translate-x-0 translate-y--0 text-nowrap>
-            Preview unavailable Preview unavailable
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
           <div text="sm sm:sm" translate-x--7 translate-y-2 text-nowrap>
-            unavailable Preview unavailable Preview
+            {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
         </div>
       </div>
@@ -183,7 +182,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         <EditableRoot
           v-slot="{ isEditing }"
           :default-value="model.name"
-          placeholder="Model Name..."
+          :placeholder="t('settings.model-select.select-model.name')"
           class="flex gap-2"
           auto-resize
         >
@@ -202,7 +201,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
         </EditableRoot>
         <div flex items-center gap-1 text="neutral-400 dark:neutral-600">
           <div i-solar:tag-horizontal-bold />
-          <div>{{ mapFormatRenderer[model.format] }}</div>
+          <div>{{ displayModelFormatNames[model.format] }}</div>
         </div>
         <slot name="details" />
         <div v-if="syncStatuses[model.id]" flex items-center gap-1 text="xs neutral-400 dark:neutral-600">
@@ -214,7 +213,7 @@ const mapFormatRenderer: Record<DisplayModelFormat, string> = {
             {{ t('settings.model-select.select-model.sync.download-progress', { percent: downloadProgress[model.id] }) }}
           </div>
           <div v-else>
-            {{ t(`settings.model-select.select-model.sync.status.${syncStatuses[model.id]}`) }}
+            {{ syncLabels[syncStatuses[model.id]]() }}
           </div>
         </div>
         <Progress

@@ -78,10 +78,15 @@
     "story:dev": "histoire dev",
     "story:build": "histoire build",
     "story:build-base": "histoire build --base /ui",
+    "story:test": "histoire test -c histoire.test.config.ts",
+    "story:test-all": "histoire test",
     "story:preview": "histoire preview",
     "build": "echo \"No build step required\"",
     "test": "vitest",
     "test:run": "vitest run"
+  },
+  "peerDependencies": {
+    "vue-router": "catalog:"
   },
   "dependencies": {
     "@date-fns/tz": "catalog:",
@@ -135,7 +140,6 @@
     "@sherpaw/speaker-diarization": "catalog:",
     "@sherpaw/xsai-transcription": "catalog:",
     "@shikijs/rehype": "catalog:",
-    "@shopify/draggable": "catalog:",
     "@vueuse/core": "catalog:",
     "@vueuse/motion": "catalog:",
     "@vueuse/shared": "catalog:",
@@ -160,7 +164,6 @@
     "dexie": "catalog:",
     "dockview-vue": "catalog:",
     "dompurify": "catalog:",
-    "embla-carousel-autoplay": "catalog:",
     "embla-carousel-vue": "catalog:",
     "es-toolkit": "catalog:",
     "gpuu": "catalog:",
@@ -189,7 +192,6 @@
     "splitpanes": "catalog:",
     "thumbhash": "catalog:",
     "unified": "catalog:",
-    "unist-builder": "catalog:",
     "unist-util-visit": "catalog:",
     "unspeech": "catalog:xsai",
     "unstorage": "catalog:",
@@ -199,7 +201,6 @@
     "virtua": "catalog:",
     "vue-i18n": "catalog:",
     "vue-json-pretty": "catalog:",
-    "vue-router": "catalog:",
     "vue-sonner": "catalog:",
     "web-haptics": "catalog:",
     "wheel-gestures": "catalog:",

@@ -33,6 +33,12 @@ export const anthropicProtocols = {
   defaultProtocol: 'messages',
 } as const satisfies GenerationCapabilities
 
+/** An endpoint that copies the Messages API, for example a proxy that serves only `/v1/messages`. */
+export const anthropicCompatibleProtocols = {
+  supportedProtocols: ['messages'],
+  defaultProtocol: 'messages',
+} as const satisfies GenerationCapabilities
+
 export const compatibleProtocols = {
   supportedProtocols: ['chat-completions', 'responses'],
   defaultProtocol: 'chat-completions',

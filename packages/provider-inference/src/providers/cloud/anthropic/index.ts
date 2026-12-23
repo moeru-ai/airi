@@ -1,5 +1,6 @@
 import type { Provider } from '@xsai-ext/providers/core'
-import type { LanguageModel, LanguageModelOptions, Message } from '@xsai/text'
+import type { LanguageModel, LanguageModelOptions, Message, TextPart } from '@xsai/text'
+import type { MessagesCacheControl } from '@xsai/text-messages'
 
 import type { ChatReasoningCapability, ChatReasoningChoice, ChatRequestOptions, GenerationRequest, ModelInfo, ModelReasoning } from '../../../types'
 
@@ -14,6 +15,7 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { retryWrittenCalls } from './text-call-retry'
 
 const anthropicConfigSchema = z.object({
   api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
@@ -54,7 +56,8 @@ function takesLevels(model: string) {
 const NO_CHOICES: ModelReasoning = Object.freeze({ choices: [] })
 
 const levelsOf = catalogReasoning(catalog)
-const reasoning: ChatReasoningCapability = {
+/** The thinking controls of Claude models. Other endpoints that serve Claude, such as the Anthropic Compatible provider, share them. */
+export const anthropicReasoning: ChatReasoningCapability = {
   of: (model, config) => (config?.api ?? anthropicProtocols.defaultProtocol) === 'messages' && takesLevels(model) ? levelsOf(model) : NO_CHOICES,
 }
 
@@ -96,6 +99,64 @@ function repairToolCalls(message: Message): Message {
   }
 }
 
+/** The index of the last message of the owner. Tool results also go in user messages, so they do not start a turn. */
+function turnStartOf(input: readonly Message[]) {
+  return input.findLastIndex(message => message.role === 'user'
+    && (typeof message.content === 'string' || message.content.some(part => part.type !== 'tool-result')))
+}
+
+/** Each breakpoint keeps its entry for the default five minutes of the API. */
+const CACHE_CONTROL: MessagesCacheControl = Object.freeze({ type: 'ephemeral' })
+
+/** Only a text part takes a breakpoint, and the API answers a breakpoint on empty text with an error. */
+function takesBreakpoint(part: { text?: unknown, type: string }): part is TextPart {
+  return part.type === 'text' && typeof part.text === 'string' && part.text.trim() !== ''
+}
+
+/**
+ * A copy of the message with a breakpoint on its last text that is not empty, or undefined without such text. The
+ * context of core-agent gives the same parts to each step of a turn, so the breakpoint goes on a copy.
+ */
+function withBreakpoint(message: Message): Message | undefined {
+  if (typeof message.content === 'string' ? message.content.trim() === '' : !message.content.some(takesBreakpoint))
+    return undefined
+  const marked = structuredClone(message)
+  if (typeof marked.content === 'string')
+    marked.content = [{ text: marked.content, type: 'text' }]
+  const part = marked.content.findLast(takesBreakpoint)
+  if (part)
+    part.providerMetadata = { ...part.providerMetadata, messages: { ...part.providerMetadata?.messages, cacheControl: CACHE_CONTROL } }
+  return marked
+}
+
+/**
+ * Puts cache breakpoints where the prefix stays the same in later requests. The API caches the prefix through each
+ * breakpoint, and a later request with the same prefix reads it.
+ *
+ * - The last leading system message closes the tools and the system prompt. A memory or character edit changes them.
+ * - The last text before the current turn closes the history. The current turn is not stable: the request adds the
+ *   runtime context to the last message of the owner, and the next turn leaves out the thinking of this turn.
+ *
+ * The request-level breakpoint of `fitRequest` covers the steps of the current turn.
+ */
+function markCacheBreakpoints(input: Message[]): Message[] {
+  const marked = [...input]
+  const firstTurn = input.findIndex(message => message.role !== 'system')
+  const systemEnd = (firstTurn < 0 ? input.length : firstTurn) - 1
+  const system = systemEnd >= 0 ? withBreakpoint(input[systemEnd]) : undefined
+  if (system)
+    marked[systemEnd] = system
+  // A message without text, for example a reply that only calls tools, takes no breakpoint. An earlier message closes a shorter prefix.
+  for (let index = turnStartOf(input) - 1; index > systemEnd; index--) {
+    const message = withBreakpoint(input[index])
+    if (message) {
+      marked[index] = message
+      break
+    }
+  }
+  return marked
+}
+
 /**
  * The API binds each thinking block to the conversation before it, and AIRI writes the context of each turn anew. So a
  * block of an earlier turn fails as bound to a different conversation. The request keeps the thinking of the current
@@ -103,8 +164,7 @@ function repairToolCalls(message: Message): Message {
  * A reply that held only thinking goes out whole, because the API refuses a message without content.
  */
 function dropEarlierThinking(input: Message[]): Message[] {
-  const turnStart = input.findLastIndex(message => message.role === 'user'
-    && (typeof message.content === 'string' || message.content.some(part => part.type !== 'tool-result')))
+  const turnStart = turnStartOf(input)
   return input.flatMap((message, index) => {
     if (index > turnStart || message.role !== 'assistant' || typeof message.content === 'string')
       return [message]
@@ -156,14 +216,20 @@ function dropUnboundThinking(options: LanguageModelOptions): LanguageModelOption
  *   \`strict\`, as on the Chat Completions endpoint, which ignores it.
  * - A model without forced tool choices answers a forced choice with an error, so the request lets it choose.
  * - A model without sampling settings answers temperature or top P with an error, so the request leaves them out.
+ * - The request caches its prefix. See `markCacheBreakpoints` for the breakpoints in the input. The request-level
+ *   breakpoint goes after the last part, so each step of a tool loop reads the steps before it.
  */
 function fitRequest(model: string, options: LanguageModelOptions): LanguageModelOptions {
   const entry = catalog.models[model]
   const forced = options.toolChoice === 'required' ? 'required' : typeof options.toolChoice === 'object' ? 'tool' : undefined
   return {
     ...options,
-    input: typeof options.input === 'string' ? options.input : dropEarlierThinking(options.input.map(repairToolCalls)),
+    input: typeof options.input === 'string' ? options.input : markCacheBreakpoints(dropEarlierThinking(options.input.map(repairToolCalls))),
     maxOutputTokens: options.maxOutputTokens ?? entry?.limit?.output ?? SHARED_OUTPUT_LIMIT,
+    providerOptions: {
+      ...options.providerOptions,
+      messages: { ...options.providerOptions?.messages, cacheControl: CACHE_CONTROL },
+    },
     temperature: entry?.capabilities?.temperature === false ? undefined : options.temperature,
     toolChoice: forced && entry?.routes.messages?.capabilities?.tools?.choice?.includes(forced) === false ? 'auto' : options.toolChoice,
     tools: options.tools?.map(({ strict: _strict, ...tool }) => tool),
@@ -171,7 +237,17 @@ function fitRequest(model: string, options: LanguageModelOptions): LanguageModel
   }
 }
 
-function createAnthropic(config: AnthropicConfig) {
+/** Sends a request. One that offers tools also catches a call that Claude writes as text. */
+function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<LanguageModel>) {
+  const tools = options.toolChoice === 'none' ? [] : options.tools?.flatMap(tool => 'name' in tool ? [tool.name] : []) ?? []
+  return tools.length ? retryWrittenCalls(async () => send(), tools) : send()
+}
+
+/**
+ * Builds a provider that fits each Messages request to the Claude catalog. A proxy can serve model IDs of its own. A
+ * model that the catalog does not list goes to the base URL of the config, with the shared output limit.
+ */
+export function createAnthropic(config: Partial<AnthropicConfig>) {
   const provider = createCatalogProvider(catalog, {
     apiKey: config.apiKey,
     baseURL: config.baseUrl ?? 'https://api.anthropic.com/v1/',
@@ -184,12 +260,11 @@ function createAnthropic(config: AnthropicConfig) {
     const request = provider.generation(model)
     // The Chat Completions endpoint ignores the effort and returns no thinking, so a request there names neither.
     if (request.protocol !== 'messages')
-      return request
-    const choice = options && resolveReasoning(reasoning.of(model, config), options.reasoning)
+      return { ...request, model: modelOptions => sendWithTools(modelOptions, async () => request.model(modelOptions)) }
+    const choice = options && resolveReasoning(anthropicReasoning.of(model, config), options.reasoning)
     const level = choice !== undefined && choice !== 'disabled' && choice !== 'enabled' ? choice : undefined
     const thinking = thinkingOf(model, choice)
-    const fitted: LanguageModel = async (modelOptions) => {
-      const fittedOptions = fitRequest(model, modelOptions)
+    const send = async (fittedOptions: LanguageModelOptions) => {
       try {
         return await request.model(fittedOptions)
       }
@@ -201,6 +276,7 @@ function createAnthropic(config: AnthropicConfig) {
         return await request.model(retry)
       }
     }
+    const fitted: LanguageModel = modelOptions => sendWithTools(modelOptions, () => send(fitRequest(model, modelOptions)))
     return {
       ...request,
       config: {
@@ -223,7 +299,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   description: 'anthropic.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.anthropic.description'),
   tasks: ['chat'],
-  capabilities: { chat: { generation: anthropicProtocols, reasoning } },
+  capabilities: { chat: { generation: anthropicProtocols, reasoning: anthropicReasoning } },
   icon: 'i-lobe-icons:claude',
   iconColor: 'i-lobe-icons:claude-color',
 
@@ -249,33 +325,33 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   createProvider: createAnthropic,
 
   extraMethods: {
-    listModels: async () => ([
+    listModels: async (_config, _provider, contextOptions) => ([
       {
         id: 'claude-haiku-5-5',
         name: 'Claude Haiku 5.5',
         provider: 'anthropic',
-        description: 'Fastest and lowest-cost Claude model',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.haiku.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-sonnet-5-5',
         name: 'Claude Sonnet 5.5',
         provider: 'anthropic',
-        description: 'Balance of speed and capability for everyday chat and agents',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-opus-5-5',
         name: 'Claude Opus 5.5',
         provider: 'anthropic',
-        description: 'Strong model for complex reasoning, coding, and agents',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.opus.description'),
         contextLength: 1_000_000,
       },
       {
         id: 'claude-fable-5-2',
         name: 'Claude Fable 5.2',
         provider: 'anthropic',
-        description: 'Most capable widely released Claude model, at a higher price',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.fable.description'),
         contextLength: 1_000_000,
       },
     ] satisfies ModelInfo[]),

@@ -220,14 +220,14 @@ function handleLogin() {
         </div>
 
         <div class="space-y-3">
-          <Callout label="Model">
-            <p>Pick the streaming TTS model variant. All variants share the same voice catalogue today.</p>
+          <Callout :label="t('settings.pages.providers.provider.common.fields.field.model.label')">
+            <p>{{ t('settings.pages.providers.provider.official-provider-speech-streaming.fields.field.model.description') }}</p>
           </Callout>
           <ComboboxSelect
             :model-value="model"
             :options="modelOptions"
             :disabled="modelsLoading || !providerConfig"
-            placeholder="Choose a model..."
+            :placeholder="t('settings.pages.providers.provider.common.fields.field.model.placeholder')"
             @update:model-value="setModel"
           />
         </div>
@@ -237,13 +237,12 @@ function handleLogin() {
           :generate-speech="handleGenerateSpeech"
           :api-key-configured="true"
           :voices-loading="voicesLoading"
-          default-text="你好，这是流式语音合成的试听样例。"
         />
       </div>
     </ProviderSettingsContainer>
   </ProviderSettingsLayout>
   <div v-else class="p-8 text-center text-neutral-500">
-    Provider is not available.
+    {{ t('settings.pages.providers.provider.common.unavailable') }}
   </div>
 </template>
 

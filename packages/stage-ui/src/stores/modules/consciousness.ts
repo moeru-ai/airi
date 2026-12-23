@@ -49,9 +49,7 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   const modelSearchQuery = refManualReset<string>('')
 
   // Computed properties
-  const supportsModelListing = computed(() => {
-    return providersStore.supportsModelListing(activeProvider.value)
-  })
+  const supportsModelListing = computed(() => providersStore.offersModelList(activeProvider.value))
 
   const providerModels = computed(() => {
     return providersStore.getModelsForProvider(activeProvider.value)
@@ -142,12 +140,19 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
     }
   }
 
+  /**
+   * The models of a provider. Every list is empty when the app starts, so the first read loads the list. The first read
+   * after a change of the address loads it again. A chat request takes the context window and the image input of its model
+   * from the list. After a failed load, a settings page loads again.
+   */
   async function getModelsForProvider(provider: string) {
-    if (providersStore.supportsModelListing(provider)) {
-      return providersStore.getModelsForProvider(provider)
-    }
+    if (!providersStore.supportsModelListing(provider))
+      return []
 
-    return []
+    const status = providersStore.modelListStatus(provider)
+    if (status === 'idle' || status === 'loading')
+      await loadModelsForProvider(provider)
+    return providersStore.getModelsForProvider(provider)
   }
 
   /**
@@ -194,9 +199,8 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
     return !!activeProvider.value && !!activeModel.value
   })
 
-  /** Whether chat can send. The `prompt-api` provider runs without a selected model. */
   const chatReady = computed(() => {
-    return !!activeProvider.value && (!!activeModel.value || activeProvider.value === 'prompt-api')
+    return !!activeProvider.value && !!activeModel.value
   })
 
   async function resetState() {

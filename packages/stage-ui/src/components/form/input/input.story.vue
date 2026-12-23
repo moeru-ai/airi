@@ -14,7 +14,6 @@ const urlValue = ref('https://example.com')
   <Story
     title="Input"
     group="form"
-    :layout="{ type: 'grid', width: 300 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -24,128 +23,108 @@ const urlValue = ref('https://example.com')
       id="text-empty"
       title="Text Input (Empty)"
     >
-      <div>
-        <Input
-          v-model="textValue"
-          placeholder="Enter text..."
-        />
-      </div>
+      <Input
+        v-model="textValue"
+        placeholder="Enter text..."
+      />
     </Variant>
 
     <Variant
       id="text-filled"
       title="Text Input (Filled)"
     >
-      <div>
-        <Input
-          v-model="filledTextValue"
-          placeholder="Enter text..."
-        />
-      </div>
+      <Input
+        v-model="filledTextValue"
+        placeholder="Enter text..."
+      />
     </Variant>
 
     <Variant
       id="password"
       title="Password Input"
     >
-      <div>
-        <Input
-          v-model="passwordValue"
-          type="password"
-          placeholder="Enter password..."
-        />
-      </div>
+      <Input
+        v-model="passwordValue"
+        type="password"
+        placeholder="Enter password..."
+      />
     </Variant>
 
     <Variant
       id="email"
       title="Email Input"
     >
-      <div>
-        <Input
-          v-model="emailValue"
-          type="email"
-          placeholder="Enter email..."
-        />
-      </div>
+      <Input
+        v-model="emailValue"
+        type="email"
+        placeholder="Enter email..."
+      />
     </Variant>
 
     <Variant
       id="number"
       title="Number Input"
     >
-      <div>
-        <Input
-          v-model="numberValue"
-          type="number"
-          placeholder="Enter number..."
-        />
-      </div>
+      <Input
+        v-model="numberValue"
+        type="number"
+        placeholder="Enter number..."
+      />
     </Variant>
 
     <Variant
       id="url"
       title="URL Input"
     >
-      <div>
-        <Input
-          v-model="urlValue"
-          type="url"
-          placeholder="Enter URL..."
-        />
-      </div>
+      <Input
+        v-model="urlValue"
+        type="url"
+        placeholder="Enter URL..."
+      />
     </Variant>
 
     <Variant
       id="disabled"
       title="Disabled Input"
     >
-      <div>
-        <Input
-          v-model="filledTextValue"
-          placeholder="This input is disabled"
-          disabled
-        />
-      </div>
+      <Input
+        v-model="filledTextValue"
+        placeholder="This input is disabled"
+        disabled
+      />
     </Variant>
 
     <Variant
       id="readonly"
       title="Readonly Input"
     >
-      <div>
-        <Input
-          v-model="filledTextValue"
-          placeholder="This input is readonly"
-          readonly
-        />
-      </div>
+      <Input
+        v-model="filledTextValue"
+        placeholder="This input is readonly"
+        readonly
+      />
     </Variant>
 
     <Variant
       id="with-classes"
       title="With Custom Classes"
     >
-      <div>
-        <Input
-          v-model="textValue"
-          placeholder="Custom styled input"
-          class="border-primary-500 dark:border-primary-400"
-        />
-      </div>
+      <Input
+        v-model="textValue"
+        placeholder="Custom styled input"
+        class="border-primary-500 dark:border-primary-400"
+      />
     </Variant>
 
     <Variant
       id="with-autofocus"
       title="With Autofocus"
     >
-      <div>
-        <Input
-          v-model="textValue"
-          placeholder="This input has autofocus"
-          autofocus
-        />
-      </div>
+      <Input
+        v-model="textValue"
+        placeholder="This input has autofocus"
+        autofocus
+      />
     </Variant>
   </Story>
 </template>

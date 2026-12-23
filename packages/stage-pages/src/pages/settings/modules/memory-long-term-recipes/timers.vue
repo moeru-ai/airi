@@ -8,8 +8,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
-const KEY = 'settings.pages.modules.memory-long-term.recipes.timers'
-
 const { t } = useI18n()
 const runtime = useCardRuntimeStore()
 const recipesStore = useRecipesStore()
@@ -29,7 +27,7 @@ const timerRecipes = computed(() => recipes.value.flatMap((recipe) => {
  */
 async function setAllowed(recipe: { id: string, name: string, purpose: string }, allowed: boolean) {
   if (await recipesStore.setPermissionAllowed(recipe.id, 'timers', recipe.purpose, allowed) === 'stale')
-    toast.error(t(`${KEY}.always.stale`, { name: recipe.name }))
+    toast.error(t('settings.pages.modules.memory-long-term.recipes.timers.always.stale', { name: recipe.name }))
 }
 </script>
 
@@ -37,7 +35,7 @@ async function setAllowed(recipe: { id: string, name: string, purpose: string },
   <div :class="['flex flex-col', 'gap-6']">
     <section :class="['flex flex-col', 'gap-2']">
       <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.description`) }}
+        {{ t('settings.pages.modules.memory-long-term.recipes.timers.description') }}
       </p>
       <CardTimerList :timers="timers" />
     </section>
@@ -45,10 +43,10 @@ async function setAllowed(recipe: { id: string, name: string, purpose: string },
     <section v-if="timerRecipes.length" :class="['flex flex-col', 'gap-2']">
       <div>
         <h2 :class="['text-sm font-medium']">
-          {{ t(`${KEY}.always.title`) }}
+          {{ t('settings.pages.modules.memory-long-term.recipes.timers.always.title') }}
         </h2>
         <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t(`${KEY}.always.description`) }}
+          {{ t('settings.pages.modules.memory-long-term.recipes.timers.always.description') }}
         </p>
       </div>
       <div :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-1.5']">
@@ -63,7 +61,7 @@ async function setAllowed(recipe: { id: string, name: string, purpose: string },
           </div>
           <Checkbox
             :model-value="recipe.allowed"
-            :aria-label="t(`${KEY}.always.label`, { name: recipe.name })"
+            :aria-label="t('settings.pages.modules.memory-long-term.recipes.timers.always.label', { name: recipe.name })"
             @update:model-value="setAllowed(recipe, $event)"
           />
         </div>

@@ -3,27 +3,34 @@ import type { SavedToolCard, ToolCardShape } from '@proj-airi/stage-ui/stores/to
 
 import { errorMessageFrom } from '@moeru/std'
 import { CardWall } from '@proj-airi/stage-ui/components'
+import { useSettingsSearchTarget } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { CardBodyFold, CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { TOOL_ICONS, toolIconOf } from '@proj-airi/stage-ui/tools/icons'
 import { Button, FieldCheckbox, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
-import { useElementSize, usePreferredReducedMotion, useResizeObserver, useWindowSize } from '@vueuse/core'
+import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { usePageViewHeight } from '../../../composables/use-page-view-height'
 import { toolCardSearchKey } from './tool-cards.search'
 
 const { t, locale } = useI18n()
+const shapeLabels = computed(() => ({
+  array: t('settings.pages.modules.tool-cards.shapes.array'),
+  string: t('settings.pages.modules.tool-cards.shapes.string'),
+  number: t('settings.pages.modules.tool-cards.shapes.number'),
+  boolean: t('settings.pages.modules.tool-cards.shapes.boolean'),
+}))
 const toolCards = useToolCardsStore()
 const { enabled, cards } = storeToRefs(toolCards)
 
 const llmTools = useLlmToolsStore()
 const reducedMotion = usePreferredReducedMotion()
 
-const KEY = 'settings.pages.modules.tool-cards'
 /** The list motions of the page move an edge as `TransitionVertical` does. */
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 /** With reduced motion, the edges of `TransitionVertical` go to their end at once. */
@@ -69,6 +76,7 @@ const allBubbles = computed(() => {
 })
 
 const bubbles = computed(() => shownTool.value === undefined ? allBubbles.value : allBubbles.value.filter(bubble => bubble.tool === shownTool.value))
+const shownTools = computed(() => bubbles.value.map(bubble => bubble.tool))
 
 // A tool whose last card goes, for example in another window, leaves the filter, and the wall shows every tool again.
 watch(allBubbles, (all) => {
@@ -106,7 +114,7 @@ function iconOf(tool: string) {
 
 /** The top-level fields of an object, or the kind of any other value. */
 function shapeTextOf(shape: ToolCardShape) {
-  return shape.kind === 'object' ? shape.fields.join(' · ') : t(`${KEY}.shapes.${shape.kind}`)
+  return shape.kind === 'object' ? shape.fields.join(' · ') : shapeLabels.value[shape.kind]
 }
 
 // The preview draws each card with the latest call of its shape, which the card store keeps apart from the cards. A new
@@ -140,20 +148,7 @@ function toggleTemplate(key: string) {
 
 // A long card folds to half of the visible page and shows at most the visible page in full, like a long body of a card.
 const root = useTemplateRef<HTMLElement>('root')
-const scroller = shallowRef<HTMLElement>()
-const { height: scrollerHeight } = useElementSize(scroller)
-const { height: windowHeight } = useWindowSize()
-const viewHeight = computed(() => scrollerHeight.value || windowHeight.value)
-
-/** The nearest ancestor that scrolls the page. A page that the window scrolls has none. */
-function scrollParentOf(element: HTMLElement | null) {
-  for (let node = element?.parentElement; node; node = node.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(node).overflowY))
-      return node
-  }
-  return undefined
-}
-onMounted(() => scroller.value = scrollParentOf(root.value))
+const viewHeight = usePageViewHeight(() => root.value)
 
 // The bubbles and cards that show when the page opens or the shown tool changes stand still. A card or a bubble that the
 // chat adds while the page is open grows in.
@@ -162,7 +157,11 @@ watch(shownTool, () => {
   settled.value = new Set(bubbles.value.flatMap(bubble => [bubble.tool, ...bubble.rows.map(row => rowKeyOf(row.card))]))
 }, { immediate: true })
 
-/** Shows one tool, or every tool. The wall is replaced in one frame and arranges again. */
+const searchTarget = useSettingsSearchTarget()
+/** The tool of the card that a search result names. The wall draws up to it. */
+const searchedTool = computed(() => bubbles.value.find(bubble => bubble.rows.some(row => searchTarget.value.keys.includes(toolCardSearchKey(row.card.key))))?.tool)
+
+/** Shows one tool, or every tool. */
 function showTool(tool: string | undefined) {
   shownTool.value = tool
 }
@@ -186,11 +185,11 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
 <template>
   <div ref="root" :class="['flex flex-col', 'gap-4']">
     <div :class="['flex flex-col gap-4', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
-      <FieldCheckbox v-model="enabled" :label="t(`${KEY}.enable`)" :description="t(`${KEY}.enable-description`)" />
+      <FieldCheckbox v-model="enabled" :label="t('settings.pages.modules.tool-cards.enable')" :description="t('settings.pages.modules.tool-cards.enable-description')" />
     </div>
 
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t(`${KEY}.page-description`) }}
+      {{ t('settings.pages.modules.tool-cards.page-description') }}
     </p>
 
     <template v-if="rows.length">
@@ -205,7 +204,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
           <RadioGroupRoot
             :model-value="shownTool ?? ''"
             orientation="horizontal"
-            :aria-label="t(`${KEY}.title`)"
+            :aria-label="t('settings.pages.modules.tool-cards.title')"
             :class="['flex w-max gap-0.5']"
             @update:model-value="value => showTool(value ? String(value) : undefined)"
           >
@@ -220,14 +219,14 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                   : 'cursor-pointer text-neutral-700 hover:bg-primary-300/20 dark:text-neutral-200 dark:hover:bg-primary-400/20',
               ]"
             >
-              {{ entry.tool ?? t(`${KEY}.all`) }}<span :class="['ms-1 font-normal opacity-60']">{{ entry.count }}</span>
+              {{ entry.tool ?? t('settings.pages.modules.tool-cards.all') }}<span :class="['ms-1 font-normal opacity-60']">{{ entry.count }}</span>
             </RadioGroupItem>
           </RadioGroupRoot>
         </div>
       </div>
 
-      <CardWall v-if="previewsRead" :key="shownTool ?? ''" v-slot="{ item: tool }" :items="bubbles.map(bubble => bubble.tool)">
-        <TransitionVertical v-for="bubble in bubbles.filter(entry => entry.tool === tool)" :key="bubble.tool" :duration="edgeDuration" :appear="!settled.has(bubble.tool)">
+      <CardWall v-if="previewsRead && viewHeight" v-slot="{ item: tool }" :subject="shownTool" :items="shownTools" :reach="searchedTool">
+        <TransitionVertical v-for="bubble in allBubbles.filter(entry => entry.tool === tool)" :key="bubble.tool" :duration="edgeDuration" :appear="!settled.has(bubble.tool)">
           <section
             :data-tool="bubble.tool"
             :aria-label="bubble.tool"
@@ -247,7 +246,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                   leave-to-class="opacity-0"
                 >
                   <p v-if="row.deleted" :key="`${rowKeyOf(row.card)}-deleted`" :class="['py-1', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
-                    {{ t(`${KEY}.deleted`, { name: row.card.name ?? toolOfCard(row.card) }) }}
+                    {{ t('settings.pages.modules.tool-cards.deleted', { name: row.card.name ?? toolOfCard(row.card) }) }}
                   </p>
                   <div v-else :key="rowKeyOf(row.card)" :data-settings-search="toolCardSearchKey(row.card.key)">
                     <div :class="['mb-2']">
@@ -257,10 +256,10 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                           size="sm"
                           icon="i-mingcute:code-line"
                           :aria-expanded="shownTemplates.has(row.card.key)"
-                          :label="shownTemplates.has(row.card.key) ? t(`${KEY}.hide-template`) : t(`${KEY}.show-template`)"
+                          :label="shownTemplates.has(row.card.key) ? t('settings.pages.modules.tool-cards.hide-template') : t('settings.pages.modules.tool-cards.show-template')"
                           @click="toggleTemplate(row.card.key)"
                         />
-                        <Button size="sm" icon="i-mingcute:delete-2-line" :label="t(`${KEY}.delete`)" @click="remove(row.card, $event)" />
+                        <Button size="sm" icon="i-mingcute:delete-2-line" :label="t('settings.pages.modules.tool-cards.delete')" @click="remove(row.card, $event)" />
                       </div>
                       <div :class="['flex items-center gap-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
                         <span v-if="row.card.shape" :class="['min-w-0 truncate', row.card.shape.kind === 'object' ? 'font-mono' : '']">{{ shapeTextOf(row.card.shape) }}</span>
@@ -297,7 +296,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
       </CardWall>
     </template>
     <p v-else :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t(`${KEY}.empty`) }}
+      {{ t('settings.pages.modules.tool-cards.empty') }}
     </p>
   </div>
 </template>

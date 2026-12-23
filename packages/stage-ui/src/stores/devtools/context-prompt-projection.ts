@@ -22,6 +22,8 @@ export { contextWindowFill, describeContextTokenReadings, groupProjectionSection
 export interface PromptProjectionRequest {
   model: string
   providerId?: string
+  /** The base URL of the request. The provider can point to another one later. */
+  endpoint?: string
   /** Present only when the model catalog reported a positive context window. */
   contextWindowTokens?: number
   modelMaxOutputTokens?: number
@@ -67,6 +69,7 @@ export interface PromptUsageComparison {
 export interface ProviderProjectionCapture {
   model: string
   providerId?: string
+  endpoint?: string
   contextWindowTokens?: number
   modelMaxOutputTokens?: number
   requestedOutputTokens?: number
@@ -76,7 +79,14 @@ export interface ProviderProjectionCapture {
   measuredUsage?: Omit<MeasuredPromptUsage, 'capturedAt'>
 }
 
-export interface PromptProjectionSnapshot {
+/** The part of a request that its reply does not keep. The reply keeps the model and the reported usage. */
+export interface RequestComposition {
+  /** UTF-8 breakdown of the serialized projection. This is not a token count. */
+  breakdown: SerializedProjectionBreakdown
+  measuredUsage?: MeasuredPromptUsage
+}
+
+export interface PromptProjectionSnapshot extends Partial<RequestComposition> {
   capturedAt: number
   sessionId: string
   message: string
@@ -87,9 +97,6 @@ export interface PromptProjectionSnapshot {
   /** True after a provider request projection replaces the display composition. */
   providerCaptured?: boolean
   request?: PromptProjectionRequest
-  /** UTF-8 breakdown of the serialized projection. This is not a token count. */
-  breakdown?: SerializedProjectionBreakdown
-  measuredUsage?: MeasuredPromptUsage
   reportedUsage?: ReportedPromptUsage
   /** Present after the provider reports usage for this measured projection. */
   usageComparison?: PromptUsageComparison
@@ -106,6 +113,7 @@ function projectionRequest(details: ProviderProjectionCapture): PromptProjection
   return {
     model: details.model,
     providerId: details.providerId,
+    endpoint: details.endpoint,
     contextWindowTokens,
     modelMaxOutputTokens,
     requestedOutputTokens,
@@ -154,25 +162,32 @@ export const useContextPromptProjectionStore = defineStore('devtools:context-pro
     }
   }
 
-  function captureProviderPromptProjection(sessionId: string, composedMessage: Message[], details?: ProviderProjectionCapture) {
-    if (lastPromptProjection.value?.sessionId !== sessionId)
-      return
-
-    lastPromptProjection.value = {
-      ...lastPromptProjection.value,
-      capturedAt: Date.now(),
-      composedMessage: cloneValue(composedMessage),
-      providerCaptured: true,
-      request: details ? projectionRequest(details) : lastPromptProjection.value.request,
+  /**
+   * Shows the request in the live projection, unless a request of another chat started in the meantime.
+   * The composition returns in both cases, so each chat can keep its own.
+   */
+  function captureProviderPromptProjection(sessionId: string, composedMessage: Message[], details?: ProviderProjectionCapture): RequestComposition {
+    const composition: RequestComposition = {
       breakdown: classifySerializedProjection(details?.serializedProjection ?? composedMessage),
       measuredUsage: details?.measuredUsage
         ? { ...details.measuredUsage, capturedAt: Date.now() }
         : undefined,
+    }
+    if (lastPromptProjection.value?.sessionId !== sessionId)
+      return composition
+
+    lastPromptProjection.value = {
+      ...lastPromptProjection.value,
+      ...composition,
+      capturedAt: Date.now(),
+      composedMessage: cloneValue(composedMessage),
+      providerCaptured: true,
+      request: details ? projectionRequest(details) : lastPromptProjection.value.request,
       // The previous request's reported tokens do not describe this projection.
       reportedUsage: undefined,
       usageComparison: undefined,
     }
-    return lastPromptProjection.value
+    return composition
   }
 
   /**

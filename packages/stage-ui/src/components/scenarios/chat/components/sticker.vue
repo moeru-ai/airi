@@ -2,17 +2,16 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { chatStickers } from '../../../../assets/stickers'
-import { useStickersStore } from '../../../../stores/modules/stickers'
+import { stickerDisplayName, useStickersStore } from '../../../../stores/modules/stickers'
 
 const props = defineProps<{ stickerId: string }>()
 const { t } = useI18n()
+
 const stickers = useStickersStore()
 const name = computed(() => {
   const entry = stickers.entries.find(entry => entry.assetId === props.stickerId)
-  const builtin = chatStickers.find(sticker => sticker.id === props.stickerId)
   return entry
-    ? builtin && entry.name === builtin.description ? t(`settings.pages.modules.stickers.artwork.${builtin.id}`) : entry.name
+    ? stickerDisplayName(entry, t, props.stickerId)
     : t('settings.pages.modules.stickers.saved-image')
 })
 </script>

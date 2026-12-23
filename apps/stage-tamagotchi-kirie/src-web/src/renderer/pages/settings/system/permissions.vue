@@ -9,7 +9,13 @@ const { t } = useI18n()
 const permission = useHostMicrophonePermission()
 const busy = shallowRef(false)
 const status = permission.status
-const statusLabel = computed(() => t(`tamagotchi.settings.microphone-permission.states.${status.value}`))
+const statusLabel = computed(() => {
+  switch (status.value) {
+    case 'not-determined': return t('tamagotchi.settings.microphone-permission.states.not-determined')
+    case 'granted': return t('tamagotchi.settings.microphone-permission.states.granted')
+    case 'denied': return t('tamagotchi.settings.microphone-permission.states.denied')
+  }
+})
 const actionLabel = computed(() => status.value === 'granted'
   ? t('tamagotchi.settings.microphone-permission.settings.revoke')
   : t('tamagotchi.settings.microphone-permission.settings.reset'))

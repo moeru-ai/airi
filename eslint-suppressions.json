@@ -126,7 +126,7 @@
   },
   "integrations/discord-bot/src/utils/opus.ts": {
     "ts/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "integrations/minecraft/src/cognitive/action/action-registry.ts": {

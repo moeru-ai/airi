@@ -24,6 +24,18 @@ export enum DisplayModelFormat {
   PMD = 'pmd',
 }
 
+/** The name of each format for users. Several file layouts of one format share a name. */
+export const displayModelFormatNames: Record<DisplayModelFormat, string> = {
+  [DisplayModelFormat.Live2dZip]: 'Live2D',
+  [DisplayModelFormat.Live2dDirectory]: 'Live2D',
+  [DisplayModelFormat.VRM]: 'VRM',
+  [DisplayModelFormat.SpineZip]: 'Spine',
+  [DisplayModelFormat.TachieZip]: 'Tachie',
+  [DisplayModelFormat.PMXDirectory]: 'MMD',
+  [DisplayModelFormat.PMXZip]: 'MMD',
+  [DisplayModelFormat.PMD]: 'MMD',
+}
+
 export type DisplayModel
   = | DisplayModelFile
     | DisplayModelURL

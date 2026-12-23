@@ -144,6 +144,7 @@ docs/ai/context/verifications/
 .playwright-mcp/
 .vitest-attachments
 __screenshots__
+**/.histoire/vitest-attachments/
 .vishot/
 .alint/
 .alintcache

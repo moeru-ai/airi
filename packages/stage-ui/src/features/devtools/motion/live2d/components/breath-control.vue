@@ -20,6 +20,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const stageLabels = {
+  inhale: () => t('tamagotchi.settings.devtools.pages.live2d-motion.breath.stage.inhale'),
+  exhale: () => t('tamagotchi.settings.devtools.pages.live2d-motion.breath.stage.exhale'),
+  dwell: () => t('tamagotchi.settings.devtools.pages.live2d-motion.breath.stage.dwell'),
+}
 const nowMs = shallowRef(Date.now())
 
 useRafFn(() => {
@@ -163,7 +169,7 @@ function formatRatio(value: number): string {
           {{ t('tamagotchi.settings.devtools.pages.live2d-motion.breath.diagnostics.stage') }}
         </div>
         <div :class="['mt-1 font-mono text-neutral-700 dark:text-neutral-200']">
-          {{ props.enabled ? t(`tamagotchi.settings.devtools.pages.live2d-motion.breath.stage.${sample.stage}`) : '—' }}
+          {{ props.enabled ? stageLabels[sample.stage]() : '—' }}
         </div>
       </div>
       <div :class="['rounded-lg bg-white/70 px-3 py-2 dark:bg-neutral-950/40']">

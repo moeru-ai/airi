@@ -41,8 +41,7 @@ const {
   inputLevel: systemAudioLevel,
   inputVolumeThreshold: systemAudioVolumeThreshold,
   mouthOpen: systemAudioMouthOpen,
-  randomCloseDelayMs: systemAudioRandomCloseDelayMs,
-  randomCloseProbability: systemAudioRandomCloseProbability,
+  mouthForm: systemAudioMouthForm,
 } = storeToRefs(systemAudio)
 const ownerId = createLive2DMotionId()
 const neutralPose = neutralLive2DMotionControlPose
@@ -60,7 +59,7 @@ const breathStartedAtMs = shallowRef(Date.now())
 
 function publishComposedPose(nextPose: Live2DMotionControlPose, nextEyeView = eyeView.value) {
   const resolvedPose = systemAudioRequested.value
-    ? { ...nextPose, mouthOpen: systemAudioMouthOpen.value }
+    ? { ...nextPose, mouthOpen: systemAudioMouthOpen.value, mouthForm: systemAudioMouthForm.value }
     : nextPose
   sourcePose.value = resolvedPose
   sourceActive.value = true
@@ -73,8 +72,8 @@ function publishPose(nextPose: Live2DMotionControlPose) {
   publishComposedPose(nextPose)
 }
 
-function publishSystemAudioMouth(mouthOpen: number) {
-  const nextPose = { ...sourcePose.value, mouthOpen }
+function publishSystemAudioMouth(mouthOpen: number, mouthForm: number) {
+  const nextPose = { ...sourcePose.value, mouthOpen, mouthForm }
   pose.value = applyLive2DMotionViewTarget(nextPose, eyeView.value)
   active.value = true
   motionControl.setPose(ownerId, pose.value, dynamics.value)
@@ -93,14 +92,6 @@ function formatSystemAudioThreshold(value: number): string {
   return value.toFixed(2)
 }
 
-function formatSystemAudioDelay(value: number): string {
-  return `${value} ms`
-}
-
-function formatSystemAudioProbability(value: number): string {
-  return `${Math.round(value * 100)}%`
-}
-
 async function toggleSystemAudioLipSync() {
   if (systemAudioRequested.value) {
     await stopSystemAudioLipSync()
@@ -110,16 +101,10 @@ async function toggleSystemAudioLipSync() {
   await startSystemAudioLipSync()
 }
 
-watch(systemAudioMouthOpen, (value) => {
+watch([systemAudioMouthOpen, systemAudioMouthForm], ([mouthOpen, mouthForm]) => {
   if (systemAudioRequested.value)
-    publishSystemAudioMouth(value)
+    publishSystemAudioMouth(mouthOpen, mouthForm)
 })
-
-watch(
-  [systemAudioVolumeThreshold, systemAudioRandomCloseDelayMs, systemAudioRandomCloseProbability],
-  () => systemAudio.updateOptions(),
-  { immediate: true },
-)
 
 function setDynamics(nextDynamics: Live2DMotionControlDynamics) {
   dynamics.value = nextDynamics
@@ -303,22 +288,6 @@ onUnmounted(() => {
                 :max="1"
                 :step="0.01"
                 :format-value="formatSystemAudioThreshold"
-              />
-              <FieldRange
-                v-model="systemAudioRandomCloseDelayMs"
-                :label="t('tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-delay')"
-                :min="100"
-                :max="1000"
-                :step="10"
-                :format-value="formatSystemAudioDelay"
-              />
-              <FieldRange
-                v-model="systemAudioRandomCloseProbability"
-                :label="t('tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-probability')"
-                :min="0"
-                :max="1"
-                :step="0.01"
-                :format-value="formatSystemAudioProbability"
               />
             </div>
 

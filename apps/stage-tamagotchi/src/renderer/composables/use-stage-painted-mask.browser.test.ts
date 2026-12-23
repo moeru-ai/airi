@@ -1,5 +1,5 @@
 import { DialogContent, DialogPortal, DialogRoot, TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick } from 'vue'
 
 import { stageOpaqueAttribute, useStagePaintedMask } from './use-stage-painted-mask'
@@ -76,13 +76,13 @@ describe('stage painted mask overlays', () => {
       h(TooltipTrigger, { style: 'position: fixed; left: 100px; top: 100px; width: 20px; height: 20px' }, () => 'trigger'),
       h(TooltipPortal, () => h(TooltipContent, { side: 'bottom', sideOffset: 0, style: 'width: 100px; height: 60px' }, () => 'tip')),
     ]))))
-    await nextTick()
-    await new Promise(resolve => requestAnimationFrame(resolve))
-
-    const content = document.querySelector('[data-reka-popper-content-wrapper]')
-    expect(content).not.toBeNull()
+    let content: Element | null = null
+    await vi.waitFor(() => {
+      content = document.querySelector('[data-reka-popper-content-wrapper]')
+      expect(content).not.toBeNull()
+      expect(content!.getBoundingClientRect().width).toBeGreaterThan(0)
+    })
     const bounds = content!.getBoundingClientRect()
-    expect(bounds.width).toBeGreaterThan(0)
 
     const alpha = readMask()
     const column = Math.floor((bounds.left + bounds.width / 2) / 10)

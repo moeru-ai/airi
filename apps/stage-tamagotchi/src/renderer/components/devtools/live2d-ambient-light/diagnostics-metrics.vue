@@ -20,7 +20,15 @@ const timestampFormatter = new Intl.DateTimeFormat(undefined, {
   second: '2-digit',
   fractionalSecondDigits: 3,
 })
-const statusLabel = computed(() => t(`tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.status.${props.diagnostics.status}`))
+const statusLabel = computed(() => {
+  switch (props.diagnostics.status) {
+    case 'disabled': return t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.status.disabled')
+    case 'starting': return t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.status.starting')
+    case 'capturing': return t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.status.capturing')
+    case 'forced-color': return t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.status.forced-color')
+    case 'error': return t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.status.error')
+  }
+})
 const captureRows = computed(() => [
   {
     label: t('tamagotchi.settings.devtools.pages.live2d-ambient-light.diagnostics.capture.display'),

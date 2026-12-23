@@ -155,6 +155,7 @@ chat:
       evidence-budget: 任务精确引用超出字节上限，请先撤销一条再添加。
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
+    transcription-unavailable: '[语音录音：无法转写。]'
   provider-configuration:
     title: 尚未正确配置聊天 Provider
     description: 请先前往设置页面选择并验证一个 Provider，再发送消息。
@@ -252,17 +253,11 @@ chat:
     add: 添加
     images: 图片
     call: 语音通话
+    send-failed: 消息没有发出。{error}
   call:
-    title: 语音通话
-    listening: 正在聆听
-    hearing: 正在听你说
-    speaking: 正在说话
-    muted: 已静音
     mute: 麦克风静音
     unmute: 取消麦克风静音
     hang-up: 挂断
-    minimize: 收起通话
-    expand: 回到通话
     failed: 无法开始语音通话
     microphone-denied: AIRI 无法使用麦克风。
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
@@ -706,7 +701,7 @@ viewers:
       neutral: '🙂 日常'
       question: '🤔 疑问'
       sad: '😫 难过'
-      surprised: '🤯 惊喜'
+      surprised: '🤯 惊讶'
       think: '🤨 思考'
     vrm:
       camera: 摄像机
@@ -721,7 +716,7 @@ profile-switcher:
 waiting: 等待中
 websocket-status:
   connected: 已连接
-  disconnected: 无网络连接
+  disconnected: 未连接
   open-settings: 打开连接设置
 status:
   preparing: 正在准备麦克风
@@ -775,3 +770,19 @@ announcements:
   empty: 现在没有公告。
   error: 公告加载失败。
   retry: 重试
+about:
+  build: 应用构建信息
+  version: 版本
+  branch: 分支
+  commit: 提交
+  built-on: 构建时间
+  links: 关于
+  home: 主页
+  documentation: 文档
+journal-preview:
+  download: 下载图片
+  close: 关闭
+  save: 保存到电脑
+godot:
+  title: Godot 舞台（实验性）
+  running: Godot 舞台（实验性）正在运行...

@@ -22,17 +22,16 @@ const emit = defineEmits<{
 const selectedRowId = defineModel<string>({ required: true })
 
 const { t } = useI18n()
-const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.modules.mcp-server.${key}`, params ?? {})
 </script>
 
 <template>
   <SettingsCard>
     <div :class="['flex flex-col gap-1']">
       <h3 :class="['text-sm font-semibold']">
-        {{ tn('test.title') }}
+        {{ t('settings.pages.modules.mcp-server.test.title') }}
       </h3>
       <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-        {{ tn('test.description') }}
+        {{ t('settings.pages.modules.mcp-server.test.description') }}
       </p>
     </div>
 
@@ -41,9 +40,9 @@ const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.
         v-model="selectedRowId"
         layout="vertical"
         :class="['min-w-60 flex-1']"
-        :label="tn('test.pick-server-label')"
+        :label="t('settings.pages.modules.mcp-server.test.pick-server-label')"
         :options="props.options"
-        :placeholder="tn('test.no-servers')"
+        :placeholder="t('settings.pages.modules.mcp-server.test.no-servers')"
         :disabled="!props.options.length"
       />
       <Button
@@ -51,7 +50,7 @@ const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.
         :loading="props.running"
         :disabled="props.running || !props.options.length"
         icon="i-solar:plug-circle-bold-duotone"
-        :label="tn('actions.test')"
+        :label="t('settings.pages.modules.mcp-server.actions.test')"
         @click="emit('test')"
       />
     </div>
@@ -61,8 +60,8 @@ const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.
       :tone="props.result.ok ? 'success' : 'danger'"
       live="polite"
       :title="props.result.ok
-        ? tn('test.success', { count: props.result.tools?.length ?? 0, ms: props.result.durationMs })
-        : tn('test.failure', { ms: props.result.durationMs })"
+        ? t('settings.pages.modules.mcp-server.test.success', { count: props.result.tools?.length ?? 0, ms: props.result.durationMs })
+        : t('settings.pages.modules.mcp-server.test.failure', { ms: props.result.durationMs })"
     >
       <template v-if="!props.result.ok && props.result.error" #default>
         <div :class="['break-all text-xs']">

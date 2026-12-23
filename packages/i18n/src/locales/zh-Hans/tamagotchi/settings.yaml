@@ -21,6 +21,7 @@ spotlight:
     unknown: 未知错误
     prefix: '出错啦：{message}'
     shortcutRegistrationFailed: '出错啦：快捷键注册失败'
+  placeholder: 问问 AIRI…
 pages:
   connection:
     apply-error:
@@ -83,6 +84,7 @@ devtools:
   pages:
     context-flow:
       title: 上下文流
+      description: 检查传入的上下文更新和传出的聊天流事件
     presence-bubble:
       title: 状态气泡
       description: 从这里驱动角色头顶的气泡，效果显示在主窗口
@@ -244,8 +246,6 @@ devtools:
         signal: 输入信号
         mouth-open: 张嘴程度
         input-volume-threshold: 输入音量阈值
-        random-close-delay: 随机闭嘴延迟
-        random-close-probability: 随机闭嘴概率
         actions:
           start: 开始输入
           stop: 停止输入
@@ -321,7 +321,7 @@ devtools:
           previous-track: 选择上一轨道
           next-track: 选择下一轨道
         timeline-label: 动作时间轴
-        timeline-help: 拖动标尺可定位播放位置，滚轮缩放。按住 Shift 拖动可平移视图。双击所选曲线可添加控制点。每个视线目标关键帧会持续到下一个关键帧。
+        timeline-help: 拖动标尺定位播放位置，滚轮缩放，拖动轨道的空白处平移。双击选中的曲线添加控制点，双击控制点删除它。每个视线目标关键帧会持续到下一个关键帧。
         overlay-count: '{count} 个叠加层'
         controls:
           add: 添加
@@ -343,6 +343,10 @@ devtools:
           bodyZ: 身体 Z
           mouthForm: 嘴形
           mouthOpen: 张嘴程度
+        playhead: 播放头
+        resize-labels: 调整轨道名称栏的宽度
+        timeline-items: 叠加层和关键帧
+        keyframe-item: '{time} 处的关键帧，值为 {value}'
       var:
         title: VAR 待机动作生成器
         description: 拟合已录制的动作，再生成新的待机序列。
@@ -579,6 +583,7 @@ devtools:
         late: '{count} 条迟到'
         reordered: '{count} 条乱序'
         reordered-description: 时钟换算后排到了起因之前的记录数。
+        tokens: '{count} 个 token'
       collection:
         title: 在内存中保留最近的 IO Trace
         description: 保留最近 30 分钟、最多 16 MB 的追踪记录，打开 IO 追踪时也能看到之前发生的事件。
@@ -587,6 +592,31 @@ devtools:
         description: 把追踪记录以 JSON Lines 保存在应用数据目录，供 Agent 分析。七天前的文件会被自动删除。
     widgets-calling:
       title: 小组件调用
+      description: 生成悬浮小组件并测试组件 props
+    displays:
+      title: 显示器
+      description: 可视化已连接的显示器和光标位置
+    relative-mouse:
+      title: 相对鼠标位置
+      description: 获取鼠标相对窗口的位置
+    beat-sync:
+      title: Beat Sync 可视化
+      description: 绘制 V-motion 目标、轨迹和 Y/Z 标量随时间的变化
+    plugin-host:
+      title: Plugin Host 调试
+      description: 检查已发现、已启用和已加载的插件，并控制加载和卸载
+    updater:
+      title: 更新器
+      description: 检查更新器状态、feed 覆盖和安装操作
+    screen-capture:
+      title: 屏幕捕获
+      description: 将屏幕或窗口捕获为视频、音频，或两者
+    vision-capture:
+      title: 视觉捕获
+      description: 捕获一帧屏幕画面并检查输出 payload
+    global-shortcut:
+      title: 全局快捷键
+      description: 注册或注销全局快捷键，并观察触发事件
 screen-capture:
   permissions-prompt:
     title: 屏幕捕获
@@ -596,4 +626,4 @@ screen-capture:
     instructions:
       step-1: 打开「系统首选项」，从侧边栏选择「隐私与安全」。
       step-2: 在「录屏与系统录音」和「仅系统录音」部分中，开启 AIRI 的开关。
-      step-2-note: 如果没有列出 AIRI，请通过单击「+」按钮和从应用程序文件夹中选择 AIRI 来手动添加。
+      step-2-note: 如果列表中没有 AIRI，请点击「+」，再从应用程序文件夹中选择 AIRI。

@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import type { LoadedRecipeCards } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
 import { commandWordsOf } from '@proj-airi/core-agent'
 import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
+import { loadRecipeCards } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { useSettingsSearchTarget } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
 import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
@@ -16,14 +19,15 @@ import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { RECIPE_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { Button, Checkbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
-import { useElementSize, useFileDialog, usePreferredReducedMotion, useWindowSize } from '@vueuse/core'
+import { useFileDialog, usePreferredReducedMotion } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import { usePageViewHeight } from '../../../../composables/use-page-view-height'
 import { BUILTIN_RECIPES, recipeSearchKey } from '../memory-long-term-recipes.search'
 
 /** Recipe types that the owner can write. */
@@ -31,6 +35,28 @@ type RecipeType = 'instructions' | 'decision'
 type BuiltinId = typeof BUILTIN_RECIPES[number]['id']
 
 const { t } = useI18n()
+const typeDescriptions = computed(() => ({
+  instructions: t('settings.pages.modules.memory-long-term.recipes.types.instructions.description'),
+  decision: t('settings.pages.modules.memory-long-term.recipes.types.decision.description'),
+}))
+const typeTitles = computed(() => ({
+  instructions: t('settings.pages.modules.memory-long-term.recipes.types.instructions.title'),
+  decision: t('settings.pages.modules.memory-long-term.recipes.types.decision.title'),
+}))
+const sourceLabels = computed(() => ({
+  user: t('settings.pages.modules.memory-long-term.recipes.sources.user'),
+  model: t('settings.pages.modules.memory-long-term.recipes.sources.model'),
+  imported: t('settings.pages.modules.memory-long-term.recipes.sources.imported'),
+}))
+const styleLabels = computed(() => ({
+  instructions: t('settings.pages.modules.memory-long-term.recipes.styles.instructions'),
+  decision: t('settings.pages.modules.memory-long-term.recipes.styles.decision'),
+}))
+const frequencyLabels = computed(() => ({
+  low: t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency-options.low'),
+  medium: t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency-options.medium'),
+  high: t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency-options.high'),
+}))
 const router = useRouter()
 const recipesStore = useRecipesStore()
 const { trackMemoryItemManaged, trackSettingsChanged } = useAnalytics()
@@ -41,7 +67,6 @@ const stickers = useStickersStore()
 const { timers } = storeToRefs(useCardRuntimeStore())
 const reducedMotion = usePreferredReducedMotion()
 
-const KEY = 'settings.pages.modules.memory-long-term.recipes'
 const addableTypes: RecipeType[] = ['instructions', 'decision']
 const KEYWORDS_SHOWN = 3
 /** The list motions of the page move an edge as `TransitionVertical` does. */
@@ -60,20 +85,30 @@ watch(replyCardFrequency, (newValue, previousValue) => {
   })
 })
 
-const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.builtin.reply-cards.frequency-options.${value}`) })))
+const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: frequencyLabels.value[value] })))
 
 /** The examples of the built-in recipes, drawn as the chat draws them, in the language of the owner. */
 const examples = computed(() => {
-  const body = t(`${KEY}.builtin.examples.card-body`)
+  const body = t('settings.pages.modules.memory-long-term.recipes.builtin.examples.card-body')
   // The program writes each text as a JSON string, so a quote in a translation stays inside its value.
-  const program = `root = Card([Headline(${JSON.stringify(t(`${KEY}.builtin.examples.card-headline`))}), Text(${JSON.stringify(body)})], ${JSON.stringify(t(`${KEY}.builtin.examples.card-title`))}, "heart")`
-  const question = t(`${KEY}.builtin.examples.question`)
+  const program = `root = Card([Headline(${JSON.stringify(t('settings.pages.modules.memory-long-term.recipes.builtin.examples.card-headline'))}), Text(${JSON.stringify(body)})], ${JSON.stringify(t('settings.pages.modules.memory-long-term.recipes.builtin.examples.card-title'))}, "heart")`
+  const question = t('settings.pages.modules.memory-long-term.recipes.builtin.examples.question')
   const sticker = stickers.entries[0]?.assetId
   const card: BubblePart = { id: 'example', kind: 'card', data: { program, text: body }, text: body }
   const choices: BubblePart = {
     id: 'example',
     kind: 'choices',
-    data: { questions: [{ header: t(`${KEY}.builtin.examples.question-header`), question, options: [1, 2, 3].map(index => ({ label: t(`${KEY}.builtin.examples.option-${index}`) })) }] },
+    data: {
+      questions: [{
+        header: t('settings.pages.modules.memory-long-term.recipes.builtin.examples.question-header'),
+        question,
+        options: [
+          { label: t('settings.pages.modules.memory-long-term.recipes.builtin.examples.option-1') },
+          { label: t('settings.pages.modules.memory-long-term.recipes.builtin.examples.option-2') },
+          { label: t('settings.pages.modules.memory-long-term.recipes.builtin.examples.option-3') },
+        ],
+      }],
+    },
     text: question,
   }
   const stickerPart: BubblePart | undefined = sticker ? { id: 'example', kind: 'sticker', data: { stickerId: sticker }, text: sticker } : undefined
@@ -102,16 +137,16 @@ function typeOf(recipe: Recipe): RecipeType {
 
 /** One line of facts: type, source, background, and the keywords. */
 function metaOf(recipe: Recipe) {
-  const parts = [t(`${KEY}.styles.${typeOf(recipe)}`)]
-  parts.push(t(`${KEY}.sources.${recipe.source}`))
+  const parts = [styleLabels.value[typeOf(recipe)]]
+  parts.push(sourceLabels.value[recipe.source])
   if (recipe.background)
-    parts.push(t(`${KEY}.background.tag`))
+    parts.push(t('settings.pages.modules.memory-long-term.recipes.background.tag'))
   // The list counts and shows the code words that the owner can type, so a repeat or an empty word of an older version
   // shows as nothing.
   const words = commandWordsOf(recipe.keywords)
   if (words.length) {
     const extra = words.length - KEYWORDS_SHOWN
-    parts.push(t(`${KEY}.keywords_summary`, { words: words.slice(0, KEYWORDS_SHOWN).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
+    parts.push(t('settings.pages.modules.memory-long-term.recipes.keywords_summary', { words: words.slice(0, KEYWORDS_SHOWN).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
   }
   return parts.join(' · ')
 }
@@ -119,12 +154,12 @@ function metaOf(recipe: Recipe) {
 /** What one answer of a decision does, in the words of the editor. */
 function actionText(action: DecisionAction | undefined) {
   if (!action)
-    return t(`${KEY}.decision.action.reply`)
+    return t('settings.pages.modules.memory-long-term.recipes.decision.action.reply')
   if (action.kind === 'hint')
-    return `${t(`${KEY}.decision.action.hint`)}: ${action.text}`
+    return `${t('settings.pages.modules.memory-long-term.recipes.decision.action.hint')}: ${action.text}`
   if (action.kind === 'recipe')
-    return `${t(`${KEY}.decision.action.recipe`)}: ${recipes.value.find(recipe => recipe.id === action.recipeId)?.name ?? action.recipeId}`
-  return t(`${KEY}.decision.action.stay_quiet`)
+    return `${t('settings.pages.modules.memory-long-term.recipes.decision.action.recipe')}: ${recipes.value.find(recipe => recipe.id === action.recipeId)?.name ?? action.recipeId}`
+  return t('settings.pages.modules.memory-long-term.recipes.decision.action.stay_quiet')
 }
 
 /** The answers of a decision, with what each one does. */
@@ -132,8 +167,8 @@ function answersOf(decision: NonNullable<Recipe['decision']>) {
   const { question, actions } = decision
   if (question.type === 'noul') {
     return [
-      { label: t(`${KEY}.decision.yes`), meaning: question.criteria.true, action: actionText(actions.true) },
-      { label: t(`${KEY}.decision.no`), meaning: question.criteria.false, action: actionText(actions.false) },
+      { label: t('settings.pages.modules.memory-long-term.recipes.decision.yes'), meaning: question.criteria.true, action: actionText(actions.true) },
+      { label: t('settings.pages.modules.memory-long-term.recipes.decision.no'), meaning: question.criteria.false, action: actionText(actions.false) },
     ]
   }
   return Object.entries(question.criteria).map(([key, meaning], index) => ({ label: String(index + 1), meaning, action: actionText(actions[key]) }))
@@ -158,22 +193,33 @@ const recipeOf = (id: string) => recipes.value.find(recipe => recipe.id === id)
 /** The new version of a recipe that waits for approval. The owner approves it on its edit page. */
 const newVersionOf = (id: string) => recipes.value.find(recipe => recipe.replaces === id)
 
+/** The loaded cards of each recipe that the wall drew, until the page closes. */
+const previews = new Map<string, LoadedRecipeCards>()
+let closed = false
+
+/** Loads the script of a recipe before the wall draws it, so its preview has its height from the first frame. */
+async function prepareCard(id: string) {
+  const recipe = recipeOf(id)
+  if (!recipe?.cards?.length)
+    return
+  const loaded = await loadRecipeCards(recipe)
+  if (closed)
+    loaded.dispose()
+  else
+    previews.set(id, loaded)
+}
+onUnmounted(() => {
+  closed = true
+  previews.forEach(loaded => loaded.dispose())
+})
+
+const searchTarget = useSettingsSearchTarget()
+/** The recipe that a search result names. The wall draws up to it. */
+const searchedItem = computed(() => items.value.find(item => searchTarget.value.keys.includes(recipeSearchKey(item))))
+
 // A long preview folds to half of the visible page and shows at most the visible page in full, as on the Tool Cards page.
 const root = useTemplateRef<HTMLElement>('root')
-const scroller = shallowRef<HTMLElement>()
-const { height: scrollerHeight } = useElementSize(scroller)
-const { height: windowHeight } = useWindowSize()
-const viewHeight = computed(() => scrollerHeight.value || windowHeight.value)
-
-/** The nearest ancestor that scrolls the page. A page that the window scrolls has none. */
-function scrollParentOf(element: HTMLElement | null) {
-  for (let node = element?.parentElement; node; node = node.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(node).overflowY))
-      return node
-  }
-  return undefined
-}
-onMounted(() => scroller.value = scrollParentOf(root.value))
+const viewHeight = usePageViewHeight(() => root.value)
 
 function editRecipe(id: string) {
   void router.push(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(id)}`)
@@ -201,9 +247,9 @@ async function approve(recipe: Recipe, event: MouseEvent) {
   const result = await recipesStore.accept(recipe.id, shown)
   approvingId.value = undefined
   if (result === 'stale')
-    toast.error(t(`${KEY}.approve_stale`, { name: recipe.name }))
+    toast.error(t('settings.pages.modules.memory-long-term.recipes.approve_stale', { name: recipe.name }))
   else if (result === 'name-taken')
-    toast.error(t(`${KEY}.approve_name_taken`, { name: shown.name }))
+    toast.error(t('settings.pages.modules.memory-long-term.recipes.approve_name_taken', { name: shown.name }))
 }
 
 // The first press on Delete arms it as the confirmation, and a second press deletes. A mouse that leaves the button
@@ -244,13 +290,13 @@ recipeFiles.onChange(async (files) => {
     return
   const recipe = readRecipeFile(await file.text(), new Set(recipes.value.map(item => item.id)))
   if (!recipe) {
-    toast.error(t(`${KEY}.import_invalid`))
+    toast.error(t('settings.pages.modules.memory-long-term.recipes.import_invalid'))
     return
   }
   // No two recipes share a name, so a file whose recipe has the name of another one comes in as `name 2`.
   const proposal = await recipesStore.propose(recipe, 'imported')
   if (proposal)
-    toast.success(t(`${KEY}.import_done`, { name: proposal.name }))
+    toast.success(t('settings.pages.modules.memory-long-term.recipes.import_done', { name: proposal.name }))
 })
 
 function exportRecipe(recipe: Recipe) {
@@ -267,13 +313,13 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
   <div ref="root" :class="['flex flex-col', 'gap-4']">
     <div :class="['flex flex-wrap items-start justify-between', 'gap-3']">
       <p :class="['min-w-0 flex-1', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.description`) }}
+        {{ t('settings.pages.modules.memory-long-term.recipes.description') }}
       </p>
       <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
       <div :class="['m-1 flex flex-wrap gap-2']">
-        <Button size="sm" icon="i-mingcute:alarm-2-line" :label="t(`${KEY}.timers.button`, { count: timers.length }, timers.length)" @click="router.push('/settings/modules/memory-long-term-recipes/timers')" />
-        <Button size="sm" icon="i-mingcute:file-import-line" :label="t(`${KEY}.import_button`)" @click="recipeFiles.open()" />
-        <Button size="sm" variant="primary" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.add_button`)" @click="choosingType = !choosingType" />
+        <Button size="sm" icon="i-mingcute:alarm-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.timers.button', { count: timers.length }, timers.length)" @click="router.push('/settings/modules/memory-long-term-recipes/timers')" />
+        <Button size="sm" icon="i-mingcute:file-import-line" :label="t('settings.pages.modules.memory-long-term.recipes.import_button')" @click="recipeFiles.open()" />
+        <Button size="sm" variant="primary" icon="i-mingcute:add-circle-line" :label="t('settings.pages.modules.memory-long-term.recipes.add_button')" @click="choosingType = !choosingType" />
       </div>
     </div>
 
@@ -295,17 +341,17 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
       >
         <span :class="[TYPE_ICONS[type], 'shrink-0 text-xl', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
         <span :class="['flex flex-col', 'gap-0.5']">
-          <span :class="['text-sm font-medium']">{{ t(`${KEY}.types.${type}.title`) }}</span>
-          <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.types.${type}.description`) }}</span>
+          <span :class="['text-sm font-medium']">{{ typeTitles[type] }}</span>
+          <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ typeDescriptions[type] }}</span>
         </span>
       </button>
     </div>
 
-    <CardWall v-slot="{ item }" :items="items">
+    <CardWall v-if="viewHeight" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
       <section
         data-recipe-cell
         :data-settings-search="recipeSearchKey(item)"
-        :aria-label="builtinOf(item) ? t(builtinOf(item)!.titleKey) : (recipeOf(item)?.name ?? deleted.get(item))"
+        :aria-label="builtinOf(item) ? builtinOf(item)!.title(t) : (recipeOf(item)?.name ?? deleted.get(item))"
         :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800', 'px-3 pt-3']"
       >
         <Transition
@@ -315,16 +361,16 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
           leave-to-class="opacity-0"
         >
           <p v-if="deleted.has(item)" :key="`${item}-deleted`" :class="['pb-3', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
-            {{ t(`${KEY}.deleted`, { name: deleted.get(item) }) }}
+            {{ t('settings.pages.modules.memory-long-term.recipes.deleted', { name: deleted.get(item) }) }}
           </p>
 
           <!-- A built-in recipe: its switch or its library, its setting, and its example. -->
           <div v-else-if="builtinOf(item)" :key="`${item}-builtin`" :class="['flex flex-col', 'gap-2', 'pb-3']">
             <div :class="['min-h-7 flex items-center gap-1.5', 'text-sm font-medium']">
               <span :class="[BUILTIN_ICONS[item as BuiltinId], 'shrink-0 text-base', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
-              <span :class="['min-w-0 flex-1 truncate']">{{ t(builtinOf(item)!.titleKey) }}</span>
-              <Checkbox v-if="item === 'builtin:reply-cards'" v-model="replyCardsEnabled" :aria-label="t(`${KEY}.enabled`, { name: t(builtinOf(item)!.titleKey) })" />
-              <Checkbox v-else-if="item === 'builtin:questions'" v-model="askQuestionsEnabled" :aria-label="t(`${KEY}.enabled`, { name: t(builtinOf(item)!.titleKey) })" />
+              <span :class="['min-w-0 flex-1 truncate']">{{ builtinOf(item)!.title(t) }}</span>
+              <Checkbox v-if="item === 'builtin:reply-cards'" v-model="replyCardsEnabled" :aria-label="t('settings.pages.modules.memory-long-term.recipes.enabled', { name: builtinOf(item)!.title(t) })" />
+              <Checkbox v-else-if="item === 'builtin:questions'" v-model="askQuestionsEnabled" :aria-label="t('settings.pages.modules.memory-long-term.recipes.enabled', { name: builtinOf(item)!.title(t) })" />
               <RouterLink
                 v-else
                 to="/settings/modules/stickers"
@@ -334,20 +380,20 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                   'transition-colors duration-150', 'hover:bg-neutral-200 hover:text-neutral-800 dark:hover:bg-neutral-700 dark:hover:text-neutral-100',
                 ]"
               >
-                {{ t(`${KEY}.builtin.stickers.library`) }}
+                {{ t('settings.pages.modules.memory-long-term.recipes.builtin.stickers.library') }}
                 <span :class="['i-mingcute:right-line', 'text-sm']" aria-hidden="true" />
               </RouterLink>
             </div>
-            <span :class="['-mt-1.5', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.builtin.source`) }}</span>
+            <span :class="['-mt-1.5', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">{{ t('settings.pages.modules.memory-long-term.recipes.builtin.source') }}</span>
             <p :class="['text-xs', 'text-neutral-700 dark:text-neutral-300']">
-              {{ t(builtinOf(item)!.descriptionKey) }}
+              {{ builtinOf(item)!.description(t) }}
             </p>
             <div v-if="item === 'builtin:reply-cards'" :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2']">
               <FieldSelect
                 v-model="replyCardFrequency"
                 :disabled="!replyCardsEnabled"
-                :label="t(`${KEY}.builtin.reply-cards.frequency`)"
-                :description="t(`${KEY}.builtin.reply-cards.frequency-description`)"
+                :label="t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency')"
+                :description="t('settings.pages.modules.memory-long-term.recipes.builtin.reply-cards.frequency-description')"
                 :options="frequencyOptions"
                 layout="horizontal"
               />
@@ -365,7 +411,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               <Checkbox
                 v-if="recipeOf(item)!.approved"
                 :model-value="recipeOf(item)!.enabled"
-                :aria-label="t(`${KEY}.enabled`, { name: recipeOf(item)!.name })"
+                :aria-label="t('settings.pages.modules.memory-long-term.recipes.enabled', { name: recipeOf(item)!.name })"
                 @update:model-value="value => toggleRecipeEnabled(item, value)"
               />
               <!-- The approve button narrows into the switch, with the thumb on the right, before the switch takes its place. -->
@@ -381,7 +427,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                 ]"
                 @click="event => approve(recipeOf(item)!, event)"
               >
-                <span :class="['transition-opacity duration-120 ease-linear', approvingId === item ? 'opacity-0' : '']">{{ t(`${KEY}.approve`) }}</span>
+                <span :class="['transition-opacity duration-120 ease-linear', approvingId === item ? 'opacity-0' : '']">{{ t('settings.pages.modules.memory-long-term.recipes.approve') }}</span>
                 <span
                   aria-hidden="true"
                   :class="[
@@ -395,7 +441,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
             <span :class="['-mt-1.5 flex items-center gap-1', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
               <template v-if="!recipeOf(item)!.approved">
                 <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-xs']" aria-hidden="true" />
-                <span :class="['shrink-0']">{{ t(`${KEY}.pending_short`) }} ·</span>
+                <span :class="['shrink-0']">{{ t('settings.pages.modules.memory-long-term.recipes.pending_short') }} ·</span>
               </template>
               <span :class="['min-w-0 truncate']">{{ metaOf(recipeOf(item)!) }}</span>
             </span>
@@ -409,20 +455,20 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               ]"
               @click="editRecipe(newVersionOf(item)!.id)"
             >
-              {{ t(`${KEY}.new_version`) }}
+              {{ t('settings.pages.modules.memory-long-term.recipes.new_version') }}
               <span :class="['i-mingcute:right-line', 'text-sm']" aria-hidden="true" />
             </button>
             <p v-if="recipeOf(item)!.description" :class="['text-xs', 'text-neutral-700 dark:text-neutral-300']">
               {{ recipeOf(item)!.description }}
             </p>
             <div :class="['flex flex-wrap items-center', 'gap-1.5']">
-              <Button size="sm" icon="i-mingcute:edit-2-line" :label="t(`${KEY}.edit`)" @click="editRecipe(item)" />
-              <Button size="sm" icon="i-mingcute:file-export-line" :label="t(`${KEY}.export`)" @click="exportRecipe(recipeOf(item)!)" />
+              <Button size="sm" icon="i-mingcute:edit-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.edit')" @click="editRecipe(item)" />
+              <Button size="sm" icon="i-mingcute:file-export-line" :label="t('settings.pages.modules.memory-long-term.recipes.export')" @click="exportRecipe(recipeOf(item)!)" />
               <Button
                 size="sm"
                 :class="['ms-auto', armedId === item ? 'font-semibold text-red-500! dark:text-red-400!' : '']"
                 :icon="armedId === item ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
-                :label="armedId === item ? t(`${KEY}.remove_confirm`) : t(`${KEY}.remove`)"
+                :label="armedId === item ? t('settings.pages.modules.memory-long-term.recipes.remove_confirm') : t('settings.pages.modules.memory-long-term.recipes.remove')"
                 @click="(event: MouseEvent) => remove(recipeOf(item)!, event)"
                 @pointerleave="(event: PointerEvent) => event.pointerType === 'mouse' && disarm(item)"
                 @blur="disarm(item)"
@@ -432,6 +478,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               <ChatRecipeCardsPreview
                 v-if="recipeOf(item)!.cards?.length"
                 :source="{ id: item, module: recipeOf(item)!.module, cards: recipeOf(item)!.cards! }"
+                :loaded="previews.get(item)"
               />
               <div v-else-if="recipeOf(item)!.decision" :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2', 'text-xs', 'text-neutral-700 dark:text-neutral-300']">
                 <p>{{ recipeOf(item)!.decision!.question.instructions }}</p>

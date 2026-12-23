@@ -24,7 +24,6 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
-const KEY = 'settings.pages.modules.memory-long-term.memories'
 const { t } = useI18n()
 const choices = ref(reviewSelection(props.preview))
 const selected = computed(() => choices.value.selected)
@@ -43,9 +42,9 @@ const sections = computed(() => {
   const notes = candidates.filter(item => item.kind === 'memory')
   const passages = candidates.filter(item => item.kind !== 'memory')
   return [
-    { title: t(`${KEY}.related-memories`), optional: true, items: notes, hint: t(`${KEY}.review-related`) },
-    { title: t(`${KEY}.targets`), optional: false, items: targets },
-    { title: t(`${KEY}.candidates`), optional: true, items: passages, empty: !notes.length && !props.pendingSource, hint: passages.length ? t(`${KEY}.unselected`) : t(`${KEY}.no-matches`) },
+    { title: t('settings.pages.modules.memory-long-term.memories.related-memories'), optional: true, items: notes, hint: t('settings.pages.modules.memory-long-term.memories.review-related') },
+    { title: t('settings.pages.modules.memory-long-term.memories.targets'), optional: false, items: targets },
+    { title: t('settings.pages.modules.memory-long-term.memories.candidates'), optional: true, items: passages, empty: !notes.length && !props.pendingSource, hint: passages.length ? t('settings.pages.modules.memory-long-term.memories.unselected') : t('settings.pages.modules.memory-long-term.memories.no-matches') },
   ].filter(section => section.items.length || section.empty)
 })
 
@@ -79,13 +78,13 @@ function toggle(item: MemoryErasureItem, checked: boolean) {
 }
 
 function identify(item: MemoryErasureItem) {
-  const owner = item.persona ? props.names.get(item.persona) ?? item.persona : t(`${KEY}.general`)
+  const owner = item.persona ? props.names.get(item.persona) ?? item.persona : t('settings.pages.modules.memory-long-term.memories.general')
   const kind = {
-    memory: t(`${KEY}.kind-memory`),
-    message: t(`${KEY}.kind-message`),
-    tool: t(`${KEY}.kind-tool`),
+    memory: t('settings.pages.modules.memory-long-term.memories.kind-memory'),
+    message: t('settings.pages.modules.memory-long-term.memories.kind-message'),
+    tool: t('settings.pages.modules.memory-long-term.memories.kind-tool'),
   }
-  return t(`${KEY}.record`, { owner, kind: kind[item.kind] })
+  return t('settings.pages.modules.memory-long-term.memories.record', { owner, kind: kind[item.kind] })
 }
 
 function selectFragment(item: MemoryErasureItem, event: Event) {
@@ -112,30 +111,30 @@ function confirm() {
     @keydown.esc.stop="!busy && emit('cancel')"
   >
     <h3 :class="['text-sm font-medium']">
-      {{ t(`${KEY}.review`) }}
+      {{ t('settings.pages.modules.memory-long-term.memories.review') }}
     </h3>
     <Alert v-if="error" tone="warning" live="polite">
-      {{ error === 'expired' ? t(`${KEY}.expired`) : t(`${KEY}.failed`) }}
+      {{ error === 'expired' ? t('settings.pages.modules.memory-long-term.memories.expired') : t('settings.pages.modules.memory-long-term.memories.failed') }}
       <template #actions>
         <GhostButton size="sm" :disabled="busy" @click="emit('review', expanded)">
-          {{ t(`${KEY}.retry`) }}
+          {{ t('settings.pages.modules.memory-long-term.memories.retry') }}
         </GhostButton>
       </template>
     </Alert>
     <p v-else-if="missingSource" :class="['text-sm']">
-      {{ t(`${KEY}.missing-source`) }}
+      {{ t('settings.pages.modules.memory-long-term.memories.missing-source') }}
     </p>
     <template v-else-if="preview">
       <FieldCheckbox
         v-if="!pendingSource"
         :model-value="expanded"
-        :label="t(`${KEY}.expand`)"
-        :description="t(`${KEY}.scope`)"
+        :label="t('settings.pages.modules.memory-long-term.memories.expand')"
+        :description="t('settings.pages.modules.memory-long-term.memories.scope')"
         :disabled="locked"
         @update:model-value="emit('review', $event)"
       />
       <p v-if="refreshing" role="status" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.loading`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.loading') }}
       </p>
       <section v-for="section in sections" :key="section.title" :class="['flex min-w-0 flex-col gap-2']">
         <h4 :class="['text-sm font-medium']">
@@ -169,7 +168,7 @@ function confirm() {
           </p>
           <template v-if="item.manual && (!section.optional || selected.has(item.key))">
             <label :class="['flex min-w-0 flex-col gap-1', 'text-xs text-neutral-600 dark:text-neutral-300']">
-              {{ item.allowWhole ? t(`${KEY}.select-sentence`) : t(`${KEY}.select-text`) }}
+              {{ item.allowWhole ? t('settings.pages.modules.memory-long-term.memories.select-sentence') : t('settings.pages.modules.memory-long-term.memories.select-text') }}
               <Textarea
                 :model-value="item.text" readonly :disabled="locked"
                 :class="['max-h-42 whitespace-pre-wrap!']"
@@ -181,29 +180,29 @@ function confirm() {
                 v-if="item.allowWhole" size="sm" :disabled="locked"
                 @click="ranges.set(item.key, { start: 0, end: item.text.length })"
               >
-                {{ t(`${KEY}.select-whole`) }}
+                {{ t('settings.pages.modules.memory-long-term.memories.select-whole') }}
               </GhostButton>
               <GhostButton v-if="ranges.has(item.key)" size="sm" :disabled="locked" @click="ranges.delete(item.key)">
-                {{ t(`${KEY}.clear-selection`) }}
+                {{ t('settings.pages.modules.memory-long-term.memories.clear-selection') }}
               </GhostButton>
             </div>
             <span v-if="ranges.has(item.key)" :class="['text-sm whitespace-pre-wrap text-red-700 dark:text-red-300']">
-              {{ t(`${KEY}.selection`, { text: item.text.slice(ranges.get(item.key)?.start, ranges.get(item.key)?.end) }) }}
+              {{ t('settings.pages.modules.memory-long-term.memories.selection', { text: item.text.slice(ranges.get(item.key)?.start, ranges.get(item.key)?.end) }) }}
             </span>
           </template>
         </div>
       </section>
       <p :class="['text-xs text-neutral-600 dark:text-neutral-300']">
-        {{ t(`${KEY}.irreversible`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.irreversible') }}
       </p>
     </template>
-    <div v-else :class="['flex flex-col gap-2']" role="status" :aria-label="t(`${KEY}.loading`)">
+    <div v-else :class="['flex flex-col gap-2']" role="status" :aria-label="t('settings.pages.modules.memory-long-term.memories.loading')">
       <Skeleton animation="none" :class="['h-7 w-2/3']" />
       <Skeleton animation="none" :class="['h-14 w-full']" />
     </div>
     <div :class="['flex flex-wrap items-center justify-end gap-2']">
       <GhostButton size="sm" :disabled="busy" @click="emit('cancel')">
-        {{ t(`${KEY}.cancel`) }}
+        {{ t('settings.pages.modules.memory-long-term.memories.cancel') }}
       </GhostButton>
       <GhostButton
         v-if="preview && !error"
@@ -212,7 +211,7 @@ function confirm() {
         :class="['font-bold text-red-700! dark:text-red-300!']"
         @click="confirm"
       >
-        {{ missingSource ? t(`${KEY}.clear-review`) : t(`${KEY}.permanent`) }}
+        {{ missingSource ? t('settings.pages.modules.memory-long-term.memories.clear-review') : t('settings.pages.modules.memory-long-term.memories.permanent') }}
       </GhostButton>
     </div>
   </div>

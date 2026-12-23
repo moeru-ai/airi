@@ -62,7 +62,6 @@ const performanceThresholds = [
   <Story
     title="Level Meter"
     group="gadgets"
-    :layout="{ type: 'grid', width: '100%' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

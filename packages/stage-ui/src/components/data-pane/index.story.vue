@@ -142,7 +142,7 @@ const { data, schema } = useDataPane({
 </script>
 
 <template>
-  <Story title="Data Pane" group="data-pane" :layout="{ type: 'grid', width: 500 }">
+  <Story title="Data Pane" group="data-pane" :layout="{ type: 'grid', width: 500, height: 88 }">
     <template #controls>
       <ThemeColorsHueControl />
     </template>

@@ -54,15 +54,19 @@ describe('posthog browser adapter', () => {
     expect(lastEvent('after_flag_clear')?.properties).not.toHaveProperty('active_feature_flags')
 
     const originalUrl = window.location.href
-    history.replaceState(null, '', `${window.location.pathname}?code=private#fragment`)
+    const pageviewsBeforeNav = captured.filter(event => event.event === '$pageview').length
+    history.pushState(null, '', `${window.location.pathname}?code=private#/settings/providers?secret=1`)
     adapter.capture('navigation_metadata', {})
     history.replaceState(null, '', originalUrl)
     const navigation = lastEvent('navigation_metadata')!
     expect(JSON.stringify(navigation)).not.toContain('code=private')
-    expect(JSON.stringify(navigation)).not.toContain('#fragment')
-    // The test page is not on a hosted domain, so it reports the placeholder origin and its path.
-    expect(navigation.properties.$current_url).toBe(`https://self-hosted.airi.moeru.ai${window.location.pathname}`)
+    expect(JSON.stringify(navigation)).not.toContain('secret=1')
+    // `reportAppLocation` runs before `stripPosthogUrlQueries`, so hash routes map onto the placeholder origin before stripping queries.
+    expect(navigation.properties.$current_url).toBe('https://self-hosted.airi.moeru.ai/settings/providers')
+    expect(navigation.properties.$pathname).toBe('/settings/providers')
     expect(JSON.stringify(navigation)).not.toContain(window.location.host)
+    // SPA history navigation must not emit extra `$pageview` events (initial page load only).
+    expect(captured.filter(event => event.event === '$pageview').length).toBe(pageviewsBeforeNav)
 
     adapter.resetIdentity()
     const secondDevice = adapter.getIdentityHeaders()?.['x-posthog-distinct-id']

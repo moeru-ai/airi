@@ -19,7 +19,6 @@ function noteFeedback() {
   <Story
     title="Error Message Panel"
     group="misc"
-    :layout="{ type: 'grid', width: '100%' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

@@ -377,12 +377,12 @@ onBeforeUnmount(async () => {
           <FieldInput
             v-model="credentials.appKey"
             label="App Key"
-            placeholder="请输入 AppKey"
+            :placeholder="t('settings.pages.providers.provider.aliyun-nls-transcription.fields.field.app-key.placeholder')"
           />
 
           <FieldCombobox
             v-model="credentials.region"
-            label="Region"
+            :label="t('settings.pages.providers.provider.aliyun-nls-transcription.fields.field.region.label')"
             :options="regionOptions"
             layout="vertical"
           />
@@ -407,25 +407,25 @@ onBeforeUnmount(async () => {
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="space-x-3">
               <Button :disabled="!canStart" @click="startStreaming">
-                {{ isRecording ? 'Streaming...' : 'Start Realtime Transcription' }}
+                {{ isRecording ? t('settings.pages.providers.provider.aliyun-nls-transcription.playground.streaming') : t('settings.pages.providers.provider.aliyun-nls-transcription.playground.start') }}
               </Button>
               <Button :disabled="!canStop" @click="stopStreaming">
-                Stop
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.stop') }}
               </Button>
               <Button
                 v-if="isStreaming"
                 :disabled="!canAbort"
                 @click="abortStreaming"
               >
-                Abort Session
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.abort') }}
               </Button>
             </div>
             <div class="text-sm text-neutral-500 dark:text-neutral-400">
               <span v-if="isRecording" class="rounded bg-red-500/10 px-2 py-0.5 text-xs text-red-500">
-                Recording
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.recording') }}
               </span>
               <span v-else-if="isStreaming" class="rounded bg-blue-500/10 px-2 py-0.5 text-xs text-blue-500">
-                Connected
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.connected') }}
               </span>
             </div>
           </div>
@@ -437,18 +437,18 @@ onBeforeUnmount(async () => {
 
         <div class="border border-neutral-200/80 rounded-xl bg-neutral-50/60 p-4 dark:border-neutral-700 dark:bg-neutral-900/40">
           <h2 class="text-lg font-semibold">
-            Transcripts
+            {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.transcripts') }}
           </h2>
           <div v-if="currentPartial" class="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
             <div class="text-xs text-neutral-400 tracking-wide uppercase dark:text-neutral-500">
-              Partial
+              {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.partial') }}
             </div>
             <div class="mt-1 font-medium">
               {{ currentPartial }}
             </div>
           </div>
           <div v-if="!transcripts.length && !currentPartial" class="mt-3 text-sm text-neutral-400 dark:text-neutral-600">
-            Waiting for audio...
+            {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.empty') }}
           </div>
           <ul class="mt-4 text-sm space-y-3">
             <li
@@ -467,7 +467,7 @@ onBeforeUnmount(async () => {
                   {{ sentence.text }}
                 </div>
                 <div v-if="!sentence.final" class="text-xs text-neutral-400">
-                  Awaiting final result...
+                  {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.awaiting-final') }}
                 </div>
               </div>
             </li>

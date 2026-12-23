@@ -12,17 +12,11 @@ body,
 
 html {
   background: #fff;
-  transition: all 0.3s ease-in-out;
 }
 
 html.dark {
   background: #121212;
   color-scheme: dark;
-}
-
-html.htw-dark {
-  background: #27272a;
-  color: #e9e9ed;
 }
 
 #nprogress {

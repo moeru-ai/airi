@@ -117,6 +117,29 @@ describe('usePushToTalkShortcut', () => {
     expect(attempt.cancel).not.toHaveBeenCalled()
   })
 
+  // https://github.com/moeru-ai/airi/issues/3655
+  // ROOT CAUSE:
+  //
+  // Stage and Chat select sessions independently. Stage ignored the session of the shown chat.
+  // The shortcut now passes the session from key down to the hold.
+  it('records for the shown chat at key down and falls back to Stage after it closes (Issue #3655)', async () => {
+    const { devices, hearing, beginManual, attempt } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+
+    const id = 'voice-push-to-talk'
+    mocks.context!.emit(electronShortcutTriggered, { id, phase: 'down', sessionId: 'chat' })
+    expect(beginManual).toHaveBeenCalledWith('chat')
+    mocks.context!.emit(electronShortcutTriggered, { id, phase: 'down', sessionId: 'other-chat' })
+    expect(beginManual).toHaveBeenCalledOnce()
+    trigger('up')
+    expect(attempt.cancel).toHaveBeenCalledOnce()
+
+    trigger('down')
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+    trigger('up')
+  })
+
   it('cancels a short tap', async () => {
     const { devices, hearing, attempt } = await mountShortcut()
     devices.enabled = true

@@ -12,7 +12,7 @@ const showInfo = ref(true)
   <Story
     title="Alert"
     group="common"
-    :layout="{ type: 'single', iframe: true }"
+    :layout="{ type: 'single' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

@@ -100,6 +100,6 @@ const diagnosticsEntries = computed(() => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Updater
+  titleKey: tamagotchi.settings.devtools.pages.updater.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

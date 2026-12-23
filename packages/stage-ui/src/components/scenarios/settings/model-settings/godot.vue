@@ -10,9 +10,16 @@ import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
 import { Callout } from '@proj-airi/ui'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { Container, PropertyNumber } from '../../../data-pane'
 import { cloneStageViewStateForDraft, resolveGodotCameraPositionRange } from './runtime'
+
+const props = defineProps<GodotModelSettingsProps>()
+
+const emit = defineEmits<GodotModelSettingsEmits>()
+
+const { t } = useI18n()
 
 interface GodotModelSettingsProps {
   runtimeSnapshot: ModelSettingsRuntimeSnapshot
@@ -25,15 +32,12 @@ interface GodotModelSettingsEmits {
   patchViewState: [patch: StageViewPatch]
 }
 
-const props = defineProps<GodotModelSettingsProps>()
-const emit = defineEmits<GodotModelSettingsEmits>()
-
 const statusText = computed(() => {
   if (props.runtimeSnapshot.phase === 'no-model')
-    return 'Select a VRM model before adjusting Godot stage view controls.'
+    return t('settings.godot.no-model')
 
   if (!props.viewSnapshot)
-    return 'Godot stage view snapshot has not been received. Check the Electron/Godot bridge and Godot view-state payload parsing.'
+    return t('settings.godot.no-snapshot')
 
   return undefined
 })
@@ -56,7 +60,7 @@ const snapshotMeta = computed(() => {
   if (!snapshot)
     return undefined
 
-  return `Revision ${snapshot.state.revision} · ${snapshot.reason}`
+  return t('settings.godot.revision', { revision: snapshot.state.revision, reason: snapshot.reason })
 })
 const cameraPositionConfig = computed(() => ({
   min: -cameraPositionRange.value,
@@ -203,7 +207,7 @@ const cameraFov = createNumberModel(
 <template>
   <Callout
     v-if="statusText || viewError"
-    label="Godot Stage (Experimental)"
+    :label="t('settings.godot.title')"
     :theme="statusTheme"
   >
     <p v-if="viewError">
@@ -215,7 +219,7 @@ const cameraFov = createNumberModel(
   </Callout>
 
   <Container
-    title="Godot View"
+    :title="t('settings.godot.view')"
     icon="i-solar:camera-bold-duotone"
     :class="[
       'rounded-xl',
@@ -225,7 +229,7 @@ const cameraFov = createNumberModel(
   >
     <div :class="['flex items-center justify-between gap-2 px-2 pb-2']">
       <div :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-        {{ snapshotMeta ?? 'No Godot stage view snapshot received' }}
+        {{ snapshotMeta ?? t('settings.godot.no-snapshot') }}
       </div>
     </div>
 
@@ -239,32 +243,32 @@ const cameraFov = createNumberModel(
       <PropertyNumber
         v-model="cameraPositionX"
         :config="cameraPositionConfig"
-        label="Camera X"
+        :label="t('settings.godot.camera.x')"
       />
       <PropertyNumber
         v-model="cameraPositionY"
         :config="cameraPositionConfig"
-        label="Camera Y"
+        :label="t('settings.godot.camera.y')"
       />
       <PropertyNumber
         v-model="cameraPositionZ"
         :config="cameraPositionConfig"
-        label="Camera Z"
+        :label="t('settings.godot.camera.z')"
       />
       <PropertyNumber
         v-model="cameraYaw"
         :config="cameraYawConfig"
-        label="Camera Yaw"
+        :label="t('settings.godot.camera.yaw')"
       />
       <PropertyNumber
         v-model="cameraPitch"
         :config="cameraPitchConfig"
-        label="Camera Pitch"
+        :label="t('settings.godot.camera.pitch')"
       />
       <PropertyNumber
         v-model="cameraFov"
         :config="cameraFovConfig"
-        label="Camera FOV"
+        :label="t('settings.godot.camera.fov')"
       />
     </div>
   </Container>

@@ -59,10 +59,13 @@ function dispatchPointerSwipe(element: HTMLElement, startX: number, endX: number
 
 let wheelEventTimeStamp = 0
 
-function createWheelEvent(init: WheelEventInit) {
-  const event = new WheelEvent('wheel', init)
+function createWheelEvent(init: WheelEventInit & { momentum?: boolean }) {
+  const { momentum, ...wheelInit } = init
+  const event = new WheelEvent('wheel', wheelInit)
   wheelEventTimeStamp += 16
   Object.defineProperty(event, 'timeStamp', { value: wheelEventTimeStamp })
+  if (momentum !== undefined)
+    Object.defineProperty(event, 'momentum', { value: momentum })
   return event
 }
 
@@ -385,16 +388,20 @@ describe('chat history', () => {
       expect(screen.container.querySelector('.chat-message-item-visible')).not.toBeNull()
     })
 
-    const history = screen.container.querySelector<HTMLElement>('.chat-history-list')
-    const messages = screen.container.querySelectorAll<HTMLElement>('.chat-message-item')
-    expect(history).not.toBeNull()
-    expect(messages).toHaveLength(2)
-    if (!history || messages.length !== 2)
-      throw new Error('Expected a sent message and its streaming placeholder.')
-
-    const historyBottom = history.getBoundingClientRect().bottom
-    expect(historyBottom - messages[1].getBoundingClientRect().bottom).toBeLessThanOrEqual(16)
-    expect(historyBottom - messages[0].getBoundingClientRect().bottom).toBeLessThanOrEqual(64)
+    // ROOT CAUSE:
+    //
+    // A short list moves to the bottom when a resize observer has measured its messages
+    // (`use-virtualizer-scroll.ts`). A busy machine measured the messages before that
+    // callback and saw them 154 pixels above the end. Wait until the list has moved.
+    await vi.waitFor(() => {
+      const history = screen.container.querySelector<HTMLElement>('.chat-history-list')
+      const messages = screen.container.querySelectorAll<HTMLElement>('.chat-message-item')
+      expect(history).not.toBeNull()
+      expect(messages).toHaveLength(2)
+      const historyBottom = history!.getBoundingClientRect().bottom
+      expect(historyBottom - messages[1].getBoundingClientRect().bottom).toBeLessThanOrEqual(16)
+      expect(historyBottom - messages[0].getBoundingClientRect().bottom).toBeLessThanOrEqual(64)
+    })
   })
 
   // ROOT CAUSE:
@@ -1035,10 +1042,13 @@ describe('chat history', () => {
     expect(swipeSurface.style.transform).not.toBe('translate3d(0px, 0px, 0px)')
     expect(screen.emitted('replyMessage')).toBeUndefined()
 
+    // Chromium 151+ sets WheelEvent.momentum to false on synthetic events, so
+    // wheel-gestures 2.3+ trusts the native flag instead of the deceleration heuristic.
     swipeRoot.dispatchEvent(createWheelEvent({
       bubbles: true,
       cancelable: true,
       deltaX: 2.62144,
+      momentum: true,
     }))
 
     expect(screen.emitted('replyMessage')).toEqual([[

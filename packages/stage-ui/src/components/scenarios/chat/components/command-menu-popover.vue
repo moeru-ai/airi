@@ -7,8 +7,8 @@ import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-
 import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { SCROLL_EDGE_FADE_LENGTH, useScrollEdgeFade } from '../../../../composables/use-scroll-edge-fade'
 import { RECIPE_ICONS } from '../../../../tools/icons'
-import { SCROLL_EDGE_FADE_LENGTH, useScrollEdgeFade } from '../composables/use-scroll-edge-fade'
 
 /**
  * The popover of the `/` menu above a chat composer, as `ChatCommandMenu` drives it. The slot is the composer field,

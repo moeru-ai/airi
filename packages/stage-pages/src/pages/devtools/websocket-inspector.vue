@@ -188,6 +188,6 @@ function payloadClasses(direction: 'incoming' | 'outgoing') {
 <route lang="yaml">
 meta:
   layout: settings
-  title: WebSocket Inspector
+  titleKey: settings.pages.system.sections.section.developer.sections.section.websocket-inspector.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

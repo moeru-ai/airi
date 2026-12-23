@@ -110,16 +110,16 @@ const {
     <template #voice-settings>
       <FieldCombobox
         v-model="model"
-        label="Model"
-        description="Select the Gemini TTS model to use for speech generation"
+        :label="t('settings.pages.providers.provider.common.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.google-gemini-audio-speech.fields.field.model.description')"
         :options="modelOptions"
-        placeholder="Select a Gemini model..."
+        :placeholder="t('settings.pages.providers.provider.google-gemini-audio-speech.fields.field.model.placeholder')"
       />
       <FieldRange
         v-if="supportsTemperature"
         v-model="temperature"
-        label="Temperature"
-        description="Controls randomness in speech generation. Lower values make speech more predictable, higher values make it more creative."
+        :label="t('settings.pages.providers.provider.common.fields.field.temperature.label')"
+        :description="t('settings.pages.providers.provider.common.fields.field.temperature.description')"
         :min="0"
         :max="2"
         :step="0.1"
@@ -133,7 +133,6 @@ const {
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
         :voices-loading="speechStore.voiceCatalogStatus[providerId]?.loading ?? false"
-        default-text="Hello! This is a test of the Google Gemini Speech."
       />
     </template>
 

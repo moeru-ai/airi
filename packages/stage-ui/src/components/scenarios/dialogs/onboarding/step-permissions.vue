@@ -5,6 +5,7 @@ import type { PermissionStepItem } from '../../permissions/permission-steps.vue'
 import type { PermissionSummaryItem } from '../../permissions/permission-summary.vue'
 import type { OnboardingStepLaterHandler, OnboardingStepNextHandler, OnboardingStepPrevHandler } from './types'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { Button, GhostButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
@@ -24,6 +25,7 @@ import { useDevicePermissionStatus } from '../../../../composables/permissions/u
 import { unmetRequirementsOf } from '../../../../libs/onboarding/device-setup-pages'
 import { useOnboardingStore } from '../../../../stores/onboarding'
 import { permissionIcons } from '../../permissions/permission-icons'
+import { usePermissionLabels } from '../../permissions/use-permission-labels'
 
 const props = defineProps<{
   onNext: OnboardingStepNextHandler
@@ -32,7 +34,8 @@ const props = defineProps<{
 }>()
 
 const { t, locale } = useI18n()
-const flowKey = 'settings.dialogs.onboarding.permissions.flow'
+
+const { permissionOn, permissionOff } = usePermissionLabels()
 /** The permissions of the host, and the features that need them, for example the voiceprint after the microphone. */
 const { deviceSetupPages: pages } = storeToRefs(useOnboardingStore())
 const permissions = computed(() => pages.value.flatMap(item => item.type === 'permission' ? [item.permission] : []))
@@ -81,11 +84,11 @@ function isWaiting(permission: DevicePermission) {
 
 /** The text that tells the user where to allow a denied permission, when the host cannot open that place. */
 function deniedHintOf(permission: DevicePermission) {
-  return statuses.value[permission.id] === 'denied' && permission.deniedHintKey ? t(permission.deniedHintKey) : undefined
+  return statuses.value[permission.id] === 'denied' && permission.deniedHintKey ? translateMetadata(t, permission.deniedHintKey) : undefined
 }
 
 function nameOf(item: DeviceSetupPage) {
-  return t(item.type === 'permission' ? item.permission.titleKey : item.feature.titleKey)
+  return translateMetadata(t, item.type === 'permission' ? item.permission.titleKey : item.feature.titleKey)
 }
 
 /** The names of the pages as one phrase, for example "Microphone and Accessibility". */
@@ -99,26 +102,26 @@ function iconOf(item: DeviceSetupPage) {
 
 /** What the user does not get without the page, for the summary and the tooltip of Skip. */
 function consequenceOf(item: DeviceSetupPage) {
-  return item.type === 'permission' ? t(`${flowKey}.${item.key}.off`) : t(item.feature.offKey)
+  return item.type === 'permission' ? permissionOff[item.key]() : translateMetadata(t, item.feature.offKey)
 }
 
 function stateLabelOf(item: DeviceSetupPage) {
   if (isDone(item))
-    return item.type === 'permission' ? t(`${flowKey}.state.granted`) : t(`${flowKey}.state.done`)
+    return item.type === 'permission' ? t('settings.dialogs.onboarding.permissions.flow.state.granted') : t('settings.dialogs.onboarding.permissions.flow.state.done')
   const unmet = unmetOf(item)
   if (unmet.length > 0)
-    return t(`${flowKey}.state.blocked`, { requirement: namesOf(unmet) })
-  return isSkipped(item) ? t(`${flowKey}.state.skipped`) : t(`${flowKey}.state.todo`)
+    return t('settings.dialogs.onboarding.permissions.flow.state.blocked', { requirement: namesOf(unmet) })
+  return isSkipped(item) ? t('settings.dialogs.onboarding.permissions.flow.state.skipped') : t('settings.dialogs.onboarding.permissions.flow.state.todo')
 }
 
 function detailOf(item: DeviceSetupPage) {
   if (isDone(item))
-    return item.type === 'permission' ? t(`${flowKey}.${item.key}.on`) : t(item.feature.onKey)
+    return item.type === 'permission' ? permissionOn[item.key]() : translateMetadata(t, item.feature.onKey)
   const consequence = consequenceOf(item)
   const unmet = unmetOf(item)
   if (unmet.length > 0)
-    return t(`${flowKey}.summary.blocked`, { requirement: namesOf(unmet), consequence })
-  return isSkipped(item) ? t(`${flowKey}.summary.skipped`, { consequence }) : consequence
+    return t('settings.dialogs.onboarding.permissions.flow.summary.blocked', { requirement: namesOf(unmet), consequence })
+  return isSkipped(item) ? t('settings.dialogs.onboarding.permissions.flow.summary.skipped', { consequence }) : consequence
 }
 
 const steps = computed<PermissionStepItem[]>(() => [
@@ -127,7 +130,7 @@ const steps = computed<PermissionStepItem[]>(() => [
     state: isDone(item) ? 'granted' as const : isSkipped(item) ? 'skipped' as const : 'todo' as const,
     stateLabel: stateLabelOf(item),
   })),
-  { name: t(`${flowKey}.summary.name`), state: 'todo', stateLabel: t(`${flowKey}.state.review`) },
+  { name: t('settings.dialogs.onboarding.permissions.flow.summary.name'), state: 'todo', stateLabel: t('settings.dialogs.onboarding.permissions.flow.state.review') },
 ])
 
 const summaryItems = computed<PermissionSummaryItem[]>(() => pages.value.map(item => ({
@@ -135,7 +138,7 @@ const summaryItems = computed<PermissionSummaryItem[]>(() => pages.value.map(ite
   name: nameOf(item),
   icon: iconOf(item),
   done: isDone(item),
-  doneLabel: item.type === 'permission' ? t('settings.dialogs.onboarding.permissions.stateGranted') : t(`${flowKey}.state.done`),
+  doneLabel: item.type === 'permission' ? t('settings.dialogs.onboarding.permissions.stateGranted') : t('settings.dialogs.onboarding.permissions.flow.state.done'),
   detail: detailOf(item),
 })))
 
@@ -178,24 +181,24 @@ const ready = computed(() => {
 const primaryLabel = computed(() => {
   const item = current.value
   if (!item)
-    return t(`${flowKey}.done`)
+    return t('settings.dialogs.onboarding.permissions.flow.done')
   const [requirement] = currentUnmet.value
   if (requirement)
-    return t(`${flowKey}.blocked.action`, { requirement: nameOf(requirement) })
+    return t('settings.dialogs.onboarding.permissions.flow.blocked.action', { requirement: nameOf(requirement) })
   // A feature page has its own actions on the page, for example Start recording. Continue waits until it is done.
   if (item.type === 'feature' || isDone(item))
-    return t(`${flowKey}.continue`)
+    return t('settings.dialogs.onboarding.permissions.flow.continue')
   const permission = item.permission
   if (permission.requestLabelKey)
-    return t(permission.requestLabelKey)
+    return translateMetadata(t, permission.requestLabelKey)
   const denied = statuses.value[permission.id] === 'denied'
   if (denied && permission.deniedHintKey)
-    return t(`${flowKey}.tryAgain`)
+    return t('settings.dialogs.onboarding.permissions.flow.tryAgain')
   if (denied || permission.settingsLocationKey)
     return t('settings.dialogs.onboarding.permissions.openSettingsAction')
   if (permission.kind === 'microphone')
-    return t(`${flowKey}.microphone.allow`)
-  return t(`${flowKey}.allow`)
+    return t('settings.dialogs.onboarding.permissions.flow.microphone.allow')
+  return t('settings.dialogs.onboarding.permissions.flow.allow')
 })
 
 /** Continue waits on a page that is not ready. A request or a move to a required page can always start. */
@@ -253,10 +256,10 @@ async function primary() {
         >
           <span :class="['i-mingcute:left-line', 'size-5']" aria-hidden="true" />
         </button>
-        <PermissionSteps :steps="steps" :current="pageIndex" :label="t(`${flowKey}.steps`)" @select="go" />
+        <PermissionSteps :steps="steps" :current="pageIndex" :label="t('settings.dialogs.onboarding.permissions.flow.steps')" @select="go" />
         <span :class="['text-[13px] text-neutral-500 dark:text-neutral-400']">{{ steps[pageIndex]?.name }}</span>
       </div>
-      <GhostButton v-if="props.onLater && !onSummary" :label="t(`${flowKey}.setUpLater`)" @click="props.onLater()" />
+      <GhostButton v-if="props.onLater && !onSummary" :label="t('settings.dialogs.onboarding.permissions.flow.setUpLater')" @click="props.onLater()" />
     </div>
 
     <Transition :name="direction === 'next' ? 'permission-next' : 'permission-prev'" mode="out-in">
@@ -315,7 +318,7 @@ async function primary() {
       <TooltipProvider v-if="current" :delay-duration="200">
         <TooltipRoot>
           <TooltipTrigger as-child>
-            <Button variant="secondary" :label="t(`${flowKey}.skip`)" @click="skip" />
+            <Button variant="secondary" :label="t('settings.dialogs.onboarding.permissions.flow.skip')" @click="skip" />
           </TooltipTrigger>
           <TooltipPortal>
             <TooltipContent

@@ -383,6 +383,6 @@ function hitVSequence() {
 <route lang="yaml">
 meta:
   layout: settings
-  titleKey: settings.pages.modules.beat_sync.title
+  titleKey: tamagotchi.settings.devtools.pages.beat-sync.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

@@ -4,7 +4,7 @@ import type { ChatToolReference } from '../../../../types/chat'
 import type { VoiceComposerMode, VoiceComposerSend } from '../composables/use-voice-composer'
 
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
-import { BasicButton, DropdownMenu, MenuItem, menuItemClasses, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
+import { BasicButton, DropdownMenu, MenuItem, menuItemClasses, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem, TransitionVertical } from '@proj-airi/ui'
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import {
@@ -61,15 +61,21 @@ const draft = defineModel<string>({ required: true })
 const LEVEL_MONITOR_RENEW_MS = 1000
 
 const { t } = useI18n()
+
+const modeLabels = {
+  audio: () => t('stage.chat.voice-composer.audio'),
+  transcription: () => t('stage.chat.voice-composer.transcription'),
+  walkie: () => t('stage.chat.voice-composer.walkie'),
+}
 const mode = useProfileSetting<VoiceComposerMode>(defineProfileSetting('chat', 'voice-mode', { syncGroup: 'preferences' }), 'audio')
 const { autoSendEnabled, inputMode } = storeToRefs(useHearingStore())
 const { stranded: pushToTalkStranded } = usePushToTalkTrigger()
 /** The menu switch turns the selected Hearing input mode on, so its label names that mode. */
-const listenLabelKeys = {
-  'always-on': 'stage.chat.voice-composer.listen',
-  'push-to-talk': 'stage.chat.voice-composer.push-to-talk',
-  'wake-word': 'stage.chat.voice-composer.wake-word',
-} as const satisfies Record<HearingInputMode, string>
+const listenLabels = {
+  'always-on': () => t('stage.chat.voice-composer.listen'),
+  'push-to-talk': () => t('stage.chat.voice-composer.push-to-talk'),
+  'wake-word': () => t('stage.chat.voice-composer.wake-word'),
+} as const satisfies Record<HearingInputMode, () => string>
 const devices = useSettingsAudioDevice()
 const { audioInputOptions, heldOpen, off: microphoneOff, permission, selectedAudioInput, enabled: listening } = storeToRefs(devices)
 const controls = useVoiceControlsStore()
@@ -224,8 +230,8 @@ const buttonLabel = computed(() => {
   if (!active.value && microphoneOff.value)
     return t('stage.chat.voice-composer.microphone-off')
   if (!active.value)
-    return t(`stage.chat.voice-composer.${mode.value}`)
-  return t(autoSendEnabled.value ? 'stage.chat.voice-composer.stop-send' : 'stage.chat.voice-composer.stop')
+    return modeLabels[mode.value]()
+  return autoSendEnabled.value ? t('stage.chat.voice-composer.stop-send') : t('stage.chat.voice-composer.stop')
 })
 
 /** Buttons in the status row share one size, so the row lines up. */
@@ -237,7 +243,7 @@ const statusButtonClasses = [
 </script>
 
 <template>
-  <div :class="['relative shrink-0']" @pointerenter="menu.enter()" @pointerleave="menu.leave()">
+  <div :class="['relative shrink-0']" @pointermove="menu.enter()" @pointerleave="menu.leave()">
     <BasicButton
       size="unset"
       type="button"
@@ -331,7 +337,7 @@ const statusButtonClasses = [
         </MenuSwitchItem>
         <!-- The switch turns on the Hearing input mode. The mode itself is chosen in Hearing settings. It waits while the microphone is off. -->
         <MenuSwitchItem :model-value="listening" :disabled="microphoneOff" data-testid="voice-menu-listen" @update:model-value="setListening">
-          {{ t(listenLabelKeys[inputMode]) }}
+          {{ listenLabels[inputMode]() }}
         </MenuSwitchItem>
         <!-- Push to Talk keeps the microphone closed until a hold. Without a hold trigger the switch alone never listens. -->
         <p
@@ -363,7 +369,7 @@ const statusButtonClasses = [
       v-if="active"
       data-testid="voice-status-bar"
       role="status"
-      :aria-label="t(phase === 'processing' ? 'stage.chat.voice-composer.processing' : activeMode === 'audio' ? 'stage.chat.voice-composer.recording' : 'stage.chat.voice-composer.listening')"
+      :aria-label="phase === 'processing' ? t('stage.chat.voice-composer.processing') : activeMode === 'audio' ? t('stage.chat.voice-composer.recording') : t('stage.chat.voice-composer.listening')"
       :data-phase="phase"
       :class="['h-8 min-w-0 flex flex-1 items-center gap-2 px-1 text-neutral-600 dark:text-neutral-300', 'animate-fadeIn motion-reduce:animate-none']"
     >
@@ -392,26 +398,29 @@ const statusButtonClasses = [
   </Teleport>
   <!-- A recorded voice message that waits for the host's send button: Auto send was off, or the send failed. -->
   <Teleport v-if="attachmentElement" :to="attachmentElement">
-    <VoiceMessagePlayer
-      v-if="pendingMessage"
-      data-testid="voice-pending-card"
-      :audio="pendingMessage.audio"
-      :class="[pendingMessage.error && 'ring-1 ring-red-500/60', 'animate-fadeIn motion-reduce:animate-none']"
-    >
-      <template #actions>
-        <span v-if="pendingMessage.error" role="alert" :title="pendingMessage.error" :class="['i-solar:danger-triangle-linear size-4 shrink-0 text-red-500']" />
-        <BasicButton
-          size="unset"
-          type="button"
-          data-testid="voice-pending-discard"
-          :aria-label="t('stage.chat.voice-composer.discard')"
-          :title="t('stage.chat.voice-composer.discard')"
-          :class="statusButtonClasses"
-          @click="voice.discard(pendingMessage.id)"
+    <TransitionVertical>
+      <div v-if="pendingMessage" :class="['pt-1']">
+        <VoiceMessagePlayer
+          data-testid="voice-pending-card"
+          :audio="pendingMessage.audio"
+          :class="[pendingMessage.error && 'ring-1 ring-red-500/60']"
         >
-          <span :class="['i-solar:close-circle-linear size-4.5']" aria-hidden="true" />
-        </BasicButton>
-      </template>
-    </VoiceMessagePlayer>
+          <template #actions>
+            <span v-if="pendingMessage.error" role="alert" :title="pendingMessage.error" :class="['i-solar:danger-triangle-linear size-4 shrink-0 text-red-500']" />
+            <BasicButton
+              size="unset"
+              type="button"
+              data-testid="voice-pending-discard"
+              :aria-label="t('stage.chat.voice-composer.discard')"
+              :title="t('stage.chat.voice-composer.discard')"
+              :class="statusButtonClasses"
+              @click="voice.discard(pendingMessage.id)"
+            >
+              <span :class="['i-solar:close-circle-linear size-4.5']" aria-hidden="true" />
+            </BasicButton>
+          </template>
+        </VoiceMessagePlayer>
+      </div>
+    </TransitionVertical>
   </Teleport>
 </template>
