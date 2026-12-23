@@ -249,12 +249,11 @@ async function executeSetAsBackground(params: { query?: string | null }, session
 }
 
 async function executeImageJournalAction(input: unknown, options?: ToolExecutionContext) {
-  const sessionId = options?.attribution?.sessionId
   const params = v.parse(actionSchema, input)
   if (params.action === 'create')
-    return await executeCreateImageJournalEntry(params, sessionId)
+    return await executeCreateImageJournalEntry(params, options?.attribution?.sessionId)
   if (params.action === 'apply' || params.action === 'set_as_background')
-    return await executeSetAsBackground(params, sessionId)
+    return await executeSetAsBackground(params, options?.attribution?.sessionId)
   return 'No action performed.'
 }
 
