@@ -4,6 +4,7 @@ import { provider302AI } from './cloud/302-ai'
 import { providerAIHubMix } from './cloud/aihubmix'
 import { providerAmazonBedrock } from './cloud/amazon-bedrock'
 import { providerAnthropic } from './cloud/anthropic'
+import { providerAnthropicCompatible } from './cloud/anthropic-compatible'
 import { providerAtlasCloud } from './cloud/atlascloud'
 import { providerAzureAIFoundry } from './cloud/azure-ai-foundry'
 import { providerAzureOpenAI } from './cloud/azure-openai'
@@ -13,10 +14,12 @@ import { providerCerebrasAI } from './cloud/cerebras-ai'
 import { providerCloudflareWorkersAI } from './cloud/cloudflare-workers-ai'
 import { providerCometAPI, providerCometAPISpeech, providerCometAPITranscription } from './cloud/comet-api'
 import { providerDeepSeek } from './cloud/deepseek'
+import { providerDemonRoute } from './cloud/demonroute'
 import { providerElevenLabs } from './cloud/elevenlabs'
 import { providerFeatherlessAI } from './cloud/featherless-ai'
 import { providerFireworksAI } from './cloud/fireworks-ai'
 import { providerGoogleGeminiAudioSpeech } from './cloud/google-gemini-audio-speech'
+import { providerGoogleGeminiTranscription } from './cloud/google-gemini-transcription'
 import { providerGoogleGenerativeAI } from './cloud/google-generative-ai'
 import { providerGroq } from './cloud/groq'
 import { providerMimo } from './cloud/mimo'
@@ -90,6 +93,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerAIHubMix,
   providerAmazonBedrock,
   providerAnthropic,
+  providerAnthropicCompatible,
   providerAtlasCloud,
   providerAzureAIFoundry,
   providerAzureOpenAI,
@@ -101,10 +105,12 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerCometAPISpeech,
   providerCometAPITranscription,
   providerDeepSeek,
+  providerDemonRoute,
   providerElevenLabs,
   providerFeatherlessAI,
   providerFireworksAI,
   providerGoogleGeminiAudioSpeech,
+  providerGoogleGeminiTranscription,
   providerGoogleGenerativeAI,
   providerGroq,
   providerMinimax,

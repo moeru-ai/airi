@@ -1,9 +1,9 @@
-import type { DisplayModelSettingsScope } from '@proj-airi/stage-shared/composables'
+import type { DisplayModelSettingsScope } from '@proj-airi/stage-shared/storage'
 import type {} from 'pinia-plugin-synced'
 
 import type { DisplayModel } from '../display-models'
 
-import { setActiveDisplayModelForSettings } from '@proj-airi/stage-shared/composables'
+import { setActiveDisplayModelForSettings } from '@proj-airi/stage-shared/storage'
 import { refManualReset, useEventListener } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'

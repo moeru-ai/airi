@@ -1,3 +1,4 @@
+import type { JSONSchema7 } from '@xsai/text'
 import type { TaskRunContext } from 'vieval/config'
 
 import type { Language } from '../../cases/formula-speech/languages'
@@ -28,32 +29,26 @@ export const readingScores: Readonly<Record<Reading, number>> = { natural: 1, mi
 /** Independent judge answers per case. The case takes the median, so one unstable answer does not decide it. */
 export const judgeVotes = 3
 
+/** The answer contract in `judge.velin.md`. The JSON Schema below sends the same shape to the provider. */
+const verdictSchema = object({ reason: string(), reading: picklist(['natural', 'mixed', 'spelled']) })
+
+/** The answer contract in `judge.velin.md`, as the JSON Schema the provider receives. */
+const verdictOutputSchema = {
+  type: 'object',
+  additionalProperties: false,
+  // The reason comes first, so the model names the spelled parts before it chooses the reading.
+  required: ['reason', 'reading'],
+  properties: {
+    reason: { type: 'string' },
+    reading: { type: 'string', enum: ['natural', 'mixed', 'spelled'] },
+  },
+} satisfies JSONSchema7
+
 /** One vote of the judge. */
 export interface Verdict {
   reading: Reading
   /** One short sentence that names the spelled parts. Reports show it, so a reader can check the judge. */
   reason: string
-}
-
-/** The answer contract in `judge.velin.md`. The JSON Schema below sends the same shape to the provider. */
-const verdictSchema = object({ reason: string(), reading: picklist(['natural', 'mixed', 'spelled']) })
-
-const verdictFormat = {
-  type: 'json_schema',
-  json_schema: {
-    name: 'judge_verdict',
-    strict: true,
-    schema: {
-      type: 'object',
-      additionalProperties: false,
-      // The reason comes first, so the model names the spelled parts before it chooses the reading.
-      required: ['reason', 'reading'],
-      properties: {
-        reason: { type: 'string' },
-        reading: { type: 'string', enum: ['natural', 'mixed', 'spelled'] },
-      },
-    },
-  },
 }
 
 /** The system prompt of the judge. It judges only the style of a reading. The listener and the grader judge correctness. */
@@ -94,10 +89,10 @@ export async function judgeReading(spoken: string, source: string, language: Lan
 
   const { text } = await generateTextWithTelemetry(context, 'judge', {
     ...endpoint,
-    abortSignal: signal,
-    maxCompletionTokens: 400,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: `LaTeX source: ${source}\nSpoken text: ${spoken}` }],
-    responseFormat: verdictFormat,
+    input: [{ role: 'system', content: system }, { role: 'user', content: `LaTeX source: ${source}\nSpoken text: ${spoken}` }],
+    maxOutputTokens: 400,
+    outputFormat: verdictOutputSchema,
+    signal,
     temperature: 0,
   })
   // A malformed verdict throws. The case then fails as a judge error instead of scoring a wrong 0.

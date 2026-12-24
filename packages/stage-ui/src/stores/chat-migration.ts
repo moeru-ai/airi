@@ -2,7 +2,7 @@ import type { ChatSource } from '@proj-airi/chat-importers'
 
 import type { MigrationCharacterKey, MigrationPlan } from '../libs/chat-migration'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { chunk } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -12,6 +12,9 @@ import { historyItemsOf } from '../libs/chat-migration'
 import { useChatSessionStore } from './chat/session-store'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
+
+// The settings that this module reads and writes.
+defineProfileSetting('chat-migration', 'batches', { syncGroup: 'none' })
 
 /**
  * One import from another AI app, as the device records it. The sessions of the import carry its id in their
@@ -50,7 +53,7 @@ const sessionsPerWrite = 50
  * See `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md`.
  */
 export const useChatMigrationStore = defineStore('chat-migration', () => {
-  const batches = useLocalStorageManualReset<MigrationBatch[]>('chat-migration/batches', [])
+  const batches = useProfileSetting<MigrationBatch[]>('chat-migration.batches', [])
   const sessions = useChatSessionStore()
   const memory = useMemoryStore()
   const cards = useAiriCardStore()
@@ -101,7 +104,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
         version: '1.0.0',
         description: character.description ?? '',
         systemPrompt: character.systemPrompt ?? '',
-      }, 'import')
+      }, 'migration')
       characterIds.set(character.key, id)
       batch.characterIds.push(id)
       saveBatch(batch)

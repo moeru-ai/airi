@@ -1,4 +1,4 @@
-import type { DocumentSyncClient } from './client'
+import type { DocumentSyncClient, PushField } from './client'
 import type { ConflictCopy, DocumentFields, SyncState } from './reconcile'
 
 import { DocumentSyncRequestError } from './client'
@@ -10,6 +10,32 @@ import { applyPushResult, reconcile } from './reconcile'
  * from holding the run open.
  */
 const MAX_ROUNDS = 3
+/** Matches the server `parsePushRequest` limit so large documents (for example imported memories) upload in batches. */
+const MAX_PUSH_FIELDS = 256
+/** Keeps serialized push bodies well below the server's 1 MiB JSON request limit. */
+const MAX_PUSH_BYTES = 700 * 1024
+const textEncoder = new TextEncoder()
+
+/** Splits push fields into batches bounded by both field count and serialized UTF-8 byte size. */
+function chunkPushFields(fields: PushField[]): PushField[][] {
+  const chunks: PushField[][] = []
+  let batch: PushField[] = []
+  let batchBytes = 16 // `{"fields":[]}` framing
+
+  for (const field of fields) {
+    const fieldBytes = textEncoder.encode(JSON.stringify(field)).byteLength + 1
+    if (batch.length > 0 && (batch.length >= MAX_PUSH_FIELDS || batchBytes + fieldBytes > MAX_PUSH_BYTES)) {
+      chunks.push(batch)
+      batch = []
+      batchBytes = 16
+    }
+    batch.push(field)
+    batchBytes += fieldBytes
+  }
+  if (batch.length > 0)
+    chunks.push(batch)
+  return chunks
+}
 
 /** The local document changes that one round found. */
 export interface LocalDocumentChanges {
@@ -25,8 +51,7 @@ export interface AppliedLocalChanges {
   /**
    * The ids of the documents in `upserts` that the caller could not apply, for
    * example because the content is invalid. The run keeps the sync state of
-   * these documents. Without that, the next run reads the missing local
-   * document as a deletion and deletes the server copy.
+   * these documents, so the next run compares them again.
    *
    * A rejected document must keep its local content and get no conflict copy.
    * Its state does not change, so each later round finds the same conflict.
@@ -56,6 +81,11 @@ export interface SynchronizeOptions {
   state: SyncState
   /** Reads the current local documents. */
   readLocal: () => Record<string, DocumentFields>
+  /**
+   * Reads the ids of the documents that this device deleted, from their deletion records. The run calls it in the
+   * same task as `readLocal`. It receives the sync state of the run, for a collection that finds its records through it.
+   */
+  readDeleted: (state: SyncState) => ReadonlySet<string>
   /**
    * Writes the changes to the local documents. The run calls it in the same task
    * as `readLocal`, so it must write the documents before it awaits anything.
@@ -95,7 +125,7 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
 
     // No `await` between `readLocal` and the document write in `applyLocal`. A
     // local edit in between would be overwritten by the planned content.
-    const plan = reconcile({ local: options.readLocal(), state, remote })
+    const plan = reconcile({ local: options.readLocal(), deleted: options.readDeleted(state), state, remote })
     const applying = options.applyLocal({
       upserts: plan.upserts,
       removals: plan.removals,
@@ -118,26 +148,34 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
     let needsAnotherRound = plan.conflictCopies.some(copy => !rejected.includes(copy.documentId))
 
     for (const push of plan.pushes) {
-      if (!isCurrent())
-        return outcome()
-      let result
-      try {
-        result = await client.push(push.documentId, push.fields)
+      const batches = chunkPushFields(push.fields)
+      for (const [index, batchFields] of batches.entries()) {
+        if (!isCurrent())
+          return outcome()
+        const chunk = { documentId: push.documentId, fields: batchFields }
+        let result
+        try {
+          result = await client.push(chunk.documentId, chunk.fields)
+        }
+        catch (error) {
+          if (!isRefusal(error))
+            throw error
+          refused.add(push.documentId)
+          break
+        }
+        if (!isCurrent())
+          return outcome()
+        state = applyPushResult(state, chunk, result)
+        if (result.document.deletedAt !== null) {
+          needsAnotherRound = true
+          break
+        }
+        // The state keeps an older document revision when the document has a field from another device
+        // that this run has not merged. Another round reads that field.
+        needsAnotherRound ||= result.conflicts.length > 0
+          || (index === batches.length - 1
+            && state.documents[push.documentId]?.revision !== result.document.revision)
       }
-      catch (error) {
-        if (!isRefusal(error))
-          throw error
-        refused.add(push.documentId)
-        continue
-      }
-      if (!isCurrent())
-        return outcome()
-      state = applyPushResult(state, push, result)
-      // The state keeps an older document revision when the document has a field from another device
-      // that this run has not merged. Another round reads that field.
-      needsAnotherRound ||= result.conflicts.length > 0
-        || result.document.deletedAt !== null
-        || state.documents[push.documentId]?.revision !== result.document.revision
     }
 
     for (const { documentId, revision } of plan.deletions) {

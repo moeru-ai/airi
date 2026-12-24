@@ -10,9 +10,10 @@ import { useI18n } from 'vue-i18n'
 import ReplyAnswerRow from './reply-answer-row.vue'
 import ReplyQuestion from './reply-question.vue'
 
+import { useAnalytics } from '../../../../composables/use-analytics'
 import { useScrollStrip } from '../../../../composables/use-scroll-strip'
-import { useChatSessionStore } from '../../../../stores/chat/session-store'
-import { useReplyActions } from '../composables/use-reply-actions'
+import { useBubbleCardContext } from '../../../../libs/bubble-cards'
+import { questionsText } from '../../../../tools/ask-questions'
 
 /**
  * The questions that a reply asks the owner, under the reply. Each question has answers to pick, and one line takes an
@@ -31,16 +32,11 @@ import { useReplyActions } from '../composables/use-reply-actions'
  */
 const props = defineProps<{
   choices: ChatSlicesChoices
-  /** The reply that asks. A reply that streams now has no answers yet. */
-  messageId?: string
-  /** Which questions of the reply these are, when a reply asks more than once. */
-  choicesIndex: number
 }>()
 
 const { t } = useI18n()
-const KEY = 'stage.chat.reply-choices'
-const sessions = useChatSessionStore()
-const { locked, send } = useReplyActions(() => props.messageId)
+const { trackReplyCardInteracted } = useAnalytics()
+const { locked, send, update } = useBubbleCardContext()
 
 const questions = computed(() => props.choices.questions)
 const several = computed(() => questions.value.length > 1)
@@ -73,7 +69,7 @@ function answerOf(index: number) {
 /** The steps in the headers: each question, done once it has an answer, and the review, done once the answers went. */
 const steps = computed(() => [
   ...questions.value.map((question, index) => ({ label: question.header, done: Boolean(answerOf(index)) })),
-  { label: t(`${KEY}.review`), done: Boolean(sentAnswers.value) },
+  { label: t('stage.chat.reply-choices.review'), done: Boolean(sentAnswers.value) },
 ])
 
 /** Sends the answers in one message. Resolves whether the chat took it. */
@@ -82,14 +78,20 @@ async function sendAnswers(answers: string[]) {
   // line, and the model guesses what it needs from it.
   const text = several.value
     ? questions.value
-        .flatMap((question, index) => answers[index] ? [`- ${t(`${KEY}.answer-line`, { header: question.header, answer: answers[index] })}`] : [])
+        .flatMap((question, index) => answers[index] ? [`- ${t('stage.chat.reply-choices.answer-line', { header: question.header, answer: answers[index] })}`] : [])
         .join('\n')
     : answers[0]!
-  const sessionId = await send(text)
-  // A synced action clones its arguments to the window that runs it, and a reactive array does not clone.
-  if (sessionId && props.messageId)
-    await sessions.storeQuestionAnswers(sessionId, props.messageId, props.choicesIndex, [...answers])
-  return Boolean(sessionId)
+  const sent = await send(text)
+  // The answers are the state of the part. A reactive array does not clone, so the state is a plain copy.
+  if (sent) {
+    await update([...answers], questionsText(props.choices))
+    trackReplyCardInteracted({
+      card_type: 'reply_choices',
+      question_count: questions.value.length,
+      answered_count: answers.filter(answer => answer.trim().length > 0).length,
+    })
+  }
+  return sent
 }
 
 /** The question of the last pick. The next page comes after it. */
@@ -123,7 +125,7 @@ async function take(index: number, answer: string) {
 </script>
 
 <template>
-  <div role="group" :aria-label="t(`${KEY}.label`)" :class="['flex flex-col gap-2']">
+  <div role="group" :aria-label="t('stage.chat.reply-choices.label')" :class="['flex flex-col gap-2']">
     <TabsRoot v-if="several" v-model="tab" :class="['flex flex-col gap-2']">
       <!-- The headers in their order. A header takes the owner to its page. -->
       <TabsList :class="['flex flex-wrap items-center gap-x-1 gap-y-1']">
@@ -175,7 +177,7 @@ async function take(index: number, answer: string) {
         <!-- The answers, each a way back to its question while they can change. -->
         <div
           role="tabpanel"
-          :aria-label="t(`${KEY}.review`)"
+          :aria-label="t('stage.chat.reply-choices.review')"
           :inert="page !== reviewPage"
           :class="['w-full shrink-0 snap-start p-1 flex flex-col gap-1']"
         >
@@ -204,7 +206,7 @@ async function take(index: number, answer: string) {
             :class="['mt-1 self-end']"
             @click="sendAnswers(picks)"
           >
-            {{ t(`${KEY}.send-answers`) }}
+            {{ t('stage.chat.reply-choices.send-answers') }}
           </Button>
         </div>
       </div>

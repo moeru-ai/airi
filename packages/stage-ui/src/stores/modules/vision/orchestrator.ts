@@ -1,4 +1,4 @@
-import type { CommonContentPart } from '@xsai/shared-chat'
+import type { CommonContentPart } from '@proj-airi/core-agent'
 
 import type { VisionWorkloadId } from '../../../composables/vision/use-vision-workloads'
 

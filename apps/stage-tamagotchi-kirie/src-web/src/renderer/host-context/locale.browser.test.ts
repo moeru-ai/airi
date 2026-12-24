@@ -27,12 +27,15 @@ describe('kirie host locale', () => {
     await expect(locale.get()).resolves.toBe('ja')
   })
 
-  it('propagates a renderer storage error', async () => {
+  // The profile settings hold the locale. `localStorage` only keeps a copy for the first paint of the page.
+  it('keeps the locale when the copy for the first paint cannot be written', async () => {
     const error = new DOMException('Locale storage is full.', 'QuotaExceededError')
     vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
       throw error
     })
+    const locale = useHostLocale()
 
-    await expect(useHostLocale().set('ja')).rejects.toBe(error)
+    await expect(locale.set('ja')).resolves.toBeUndefined()
+    await expect(locale.get()).resolves.toBe('ja')
   })
 })

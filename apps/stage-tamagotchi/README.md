@@ -21,6 +21,13 @@ The root lint command runs Oxlint and ESLint. Their rule handoff is explicit, in
 Desktop builds download model artifacts. They need network access and space for downloads, unpacked assets, and output.
 Keep download caches and generated assets separate from frozen experiment evidence.
 
+## Global Push to Talk
+
+Each chat window reports the session that its composer shows. A fullscreen panel withdraws its session when another surface covers it.
+On key down, the main process sends the most recently shown or changed visible chat session to the voice host.
+Hidden, minimized, and closed windows do not count. When no chat shows, Stage uses its local session.
+A session switch during the hold leaves the recording with the original session.
+
 ## Local model files
 
 Sherpaw downloads remote model files into the app user data directory. The main
@@ -31,9 +38,23 @@ remote downloads. The Resource Status Island shows transfer progress and errors.
 ## Host approval
 
 The Desktop Host uses `ask`, `auto`, or `full` on each lane.
-Ask confirms every action.
+Ask confirms every action, except a narrow read-only command without path arguments, which runs without a dialog.
+Each action in Ask shows an approval card under its tool call in the reply.
+When that place is out of view, for example after the reader scrolled away, the card shows above the composer.
+When no chat window has focus, a system notification opens the chat at that card.
+Main sends each action to each chat window, and takes the decision only over IPC from a chat window.
+The card stays out of the shared approval channel of the windows, because any page of the app origin can use it.
 Auto stands in for the user until the grant expires, then the lane returns to Ask.
 Full grants session-scoped execution for that lane.
+A turn that a recipe card started uses Ask, unless the owner let the cards of that recipe keep the mode of the session on that lane.
+The owner sets this on the edit page of the recipe, for each lane.
+A card starts a turn with a report, or with a message that it sends when the owner presses it.
+An approved change of the code of the recipe turns that off.
+Full and Auto stand for the owner. A card can report on a timer, and its code writes the text of both.
+The Auto review does not count a message that a card sent as text of the owner.
+Before Auto or Full applies, the chat menu shows a note of what the mode allows.
+The note carries a token. The grant with that token keeps the workspace or the app that the note names.
+With Remember on, the menu skips the note of that mode on this device. Settings > MCP shows the notes again.
 Terminal and Computer Use are separate lanes.
 These three modes do not change the MCP service settings `actions`, `all`, and `never`.
 Those settings are in `services/computer-use-mcp/README.md`.
@@ -46,6 +67,16 @@ It consumes that approval once, before execution.
 Cancellation invalidates waiting approvals for the same source, session, and turn.
 A committed operation keeps its actual result.
 Cancellation does not report that the operation never ran.
+
+For `computer_act`, Stage matches the Host receipt to the completed reply.
+Main checks the execution IDs and sends the receipt to other open chat windows over Eventa.
+Stage waits for Main to confirm the same delivery before it shows the receipt.
+A chat window retains the receipt across synchronized copies of the same reply.
+A change to the reply, the next request in that session, or a Stage reload revokes it.
+The transcript retains the tool result. A reopened reply asks the owner to check the app before another action.
+Delivery alone cannot confirm the task result. Desktop tools need a new call because a rerun replaces the original evidence.
+Chat also blocks a turn retry if it would discard a `computer_act` call, even when the stream ended before a result arrived.
+Check the app before sending a new request.
 
 A new MCP config leaves the bundled Terminal off.
 `terminalEnabled: true` starts it with the packaged Electron executable.
@@ -147,3 +178,113 @@ pnpm -F @proj-airi/stage-tamagotchi exec vitest run src/renderer/stores/fullscre
 Set `AIRI_COMPUTER_USE_LIVE=1` to include the bundled CLI/private-daemon test.
 It invokes help and an invalid argument, without injecting desktop input.
 For renderer verification, launch with `APP_REMOTE_DEBUG=true` and an unused `APP_REMOTE_DEBUG_PORT`, then attach `agent-browser` to the chat CDP target.
+
+## Local WebStorm reference check
+
+The local command asks WebStorm for a declaration at one saved JavaScript or
+TypeScript position. It uses the desktop MCP client and does not register a
+Chat tool. It does not change the AIRI or WebStorm configuration.
+
+Use a trusted WebStorm MCP server on the same machine. Supply its port, the
+canonical ASCII project path, and a source directory relative to that project.
+Use forward slashes for relative paths. Do not run this command through a
+client that forwards private paths or results.
+
+Give the saved reference file's SHA-256, not the target file's hash. Use
+zero-based UTF-16 line and character offsets. The result ranges are half-open.
+
+```sh
+pnpm -F @proj-airi/stage-tamagotchi exec tsx scripts/inspect-ide-reference.ts \
+  --project /home/user/demo --scope src --port 64321 --file app.ts \
+  --line 4 --character 6 --revision <saved-reference-sha256>
+```
+
+The command contacts only the loopback IDE endpoint and calls only its
+read-only symbol lookup. It returns relative paths, saved byte hashes, and
+name ranges. It does not return Quick Documentation or source text.
+
+A resolved result contains one usable WebStorm candidate. Saved byte hashes
+do not identify the WebStorm index or its unsaved buffers. A partial result
+can contain no candidate. It does not prove that the definition is absent.
+Aliases are not forced to match the target's name. The adapter does not
+guess a target when WebStorm reports only an unsupported declaration or
+an index error.
+
+When WebStorm returns a saved, single-line named import alias, the command
+can ask about the imported name once. Both lookups share one time limit.
+It does not follow default, namespace, multiline, or ambiguous imports.
+
+## Local TypeScript reference check
+
+Use this separate command for a saved JavaScript or TypeScript snapshot. It
+runs the installed TypeScript language service in memory. It does not start
+WebStorm, add a Chat tool, or fall back to another provider.
+
+The `@proj-airi/saved-source-navigation` resolver receives only the selected snapshots.
+The command checks the file list and saved revisions.
+
+Supply the saved reference file's SHA-256, zero-based UTF-16 position, and
+each other file the service can read. With the workspace tools installed,
+run this command from the desktop app directory:
+
+```sh
+node --import tsx scripts/inspect-typescript-reference.ts \
+  --project /home/user/demo --scope src --file app.ts \
+  --line 4 --character 6 --revision <saved-reference-sha256> \
+  --include lib/index.ts --include lib/definition.ts --alias '@app/*=lib/*'
+```
+
+The source and includes are relative to the source directory. The limit is
+64 files, 1 MiB per file, and 4 MiB for the snapshot. The service resolves
+relative specifiers, explicit alias mappings, and ambient modules declared in
+the listed files. An alias has an exact key and target, or one trailing wildcard
+on each side. The service does not load
+project configs, plugins, packages, or source outside the selected files.
+
+The index revision identifies the captured bytes and compiler settings.
+It does not identify an editor buffer or a complete project. An unresolved
+import or triple-slash path or type reference keeps a single candidate partial.
+Multiple locations stay ambiguous. A module path can point to the start of a
+file with a zero-length range. If the list includes the module, a namespace
+reference can point to the import in code or JSDoc.
+
+For a list you use again, put a JSON file in the source directory. Give sorted
+relative paths, including the reference file. Use sorted explicit aliases if
+needed. A preview does not grant access or open source files.
+
+~~~json
+{
+  "files": ["app.ts", "lib/definition.ts", "lib/index.ts"],
+  "aliases": ["@app/*=lib/*"]
+}
+~~~
+
+~~~sh
+node --import tsx scripts/inspect-typescript-reference-list.ts preview \
+  --project /home/user/demo --scope src --manifest reference-list.json
+~~~
+
+To run a lookup, replace `preview` with `lookup` and add
+`--file`, `--line`, `--character`, and `--revision`. In a local terminal,
+review the displayed list and type the confirmation for that run. This is a
+local confirmation, not proof of identity. A changed list, directory, or
+listed file invalidates it. No approval is saved.
+
+### Local reference regression checks
+
+With the workspace tools already installed, run the focused checks from the
+desktop app directory:
+
+```sh
+node --import tsx scripts/check-local-reference.ts --scratch /absolute/test-storage
+```
+
+Choose an existing directory with an ASCII path on a drive you allow the test to write. The
+command makes and cleans its own temporary subdirectory. It has no default
+scratch directory, does not start an IDE, and does not run the browser test
+configuration. Run it explicitly. The default Vitest and CI suites do not
+include it.
+
+The checks use the real TypeScript service on synthetic files. They exercise
+the local manifest lifecycle in process. That is separate from testing
+confirmation input through a terminal.

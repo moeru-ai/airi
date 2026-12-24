@@ -1,9 +1,9 @@
 import type { JsonSchema } from 'xsschema'
 
 import { errorMessageFrom } from '@moeru/std'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 import { collapseToolSchemaPrimitiveAnyOf } from '../../tool-schema'
 
@@ -155,8 +155,7 @@ function createAzureOpenAIFetch(config: AzureOpenAIConfig) {
   const completionsApiVersion = resolveCompletionsApiVersion(config, endpointHints)
   const apiKey = (config.apiKey || '').trim()
 
-  return async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init)
+  return async (request: Request) => {
     const url = new URL(request.url)
     const isChatCompletionsCall = request.method.toUpperCase() === 'POST' && CHAT_COMPLETIONS_PATH_REGEX.test(url.pathname)
 
@@ -237,36 +236,11 @@ export const providerAzureOpenAI = defineProvider<AzureOpenAIConfig, 'azure-open
   }),
   createProvider(config) {
     const normalizedBaseUrl = resolveProviderBaseUrl(config.baseUrl || DEFAULT_AZURE_BASE_URL)
-    const provider = createOpenAI(config.apiKey || '', normalizedBaseUrl) as any
-    const fetch = createAzureOpenAIFetch(config)
-
-    return {
-      ...provider,
-      model: (...args: any[]) => ({
-        ...provider.model(...args),
-        fetch,
-      }),
-      chat: (...args: any[]) => ({
-        ...provider.chat(...args),
-        fetch,
-      }),
-      embed: (...args: any[]) => ({
-        ...provider.embed(...args),
-        fetch,
-      }),
-      image: (...args: any[]) => ({
-        ...provider.image(...args),
-        fetch,
-      }),
-      speech: (...args: any[]) => ({
-        ...provider.speech(...args),
-        fetch,
-      }),
-      transcription: (...args: any[]) => ({
-        ...provider.transcription(...args),
-        fetch,
-      }),
-    }
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey || '',
+      baseURL: normalizedBaseUrl,
+      fetch: createAzureOpenAIFetch(config),
+    })
   },
 
   validationRequiredWhen(config) {

@@ -192,7 +192,7 @@ onUnmounted(() => {
             </div>
 
             <button
-              title="Reset settings"
+              :title="t('settings.pages.modules.beat_sync.sections.parameters.reset')"
               flex items-center justify-center rounded-full p-2
               transition="all duration-250 ease-in-out"
               text="neutral-500 dark:neutral-400"

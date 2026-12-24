@@ -1,6 +1,7 @@
 import type { JsonSchema } from 'xsschema'
 
 import { getDefinedProvider } from '@proj-airi/provider-inference'
+import { generateText } from '@xsai/text'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createSparkCommandTool } from './tools'
@@ -40,7 +41,11 @@ describe('providerAzureOpenAI tool schemas', () => {
     const tools = await createSparkCommandTool({
       sendSparkCommand: () => undefined,
     })
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'))
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+    )
     vi.stubGlobal('fetch', fetchMock)
 
     const provider = await providerAzureOpenAI.createProvider({
@@ -50,23 +55,15 @@ describe('providerAzureOpenAI tool schemas', () => {
     if (!('chat' in provider) || !provider.chat)
       throw new Error('Azure OpenAI did not create a chat provider.')
 
-    const providerFetch = provider.chat('test-deployment').fetch
-    if (!providerFetch)
-      throw new Error('Azure OpenAI did not create a fetch adapter.')
-
-    await providerFetch(new URL('https://example.openai.azure.com/openai/v1/chat/completions'), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'test-deployment',
-        messages: [],
-        tools,
-      }),
+    await generateText(provider.chat('test-deployment').model, {
+      input: [],
+      tools,
     })
 
-    const requestBody = fetchMock.mock.calls[0]?.[1]?.body
+    const firstCall = fetchMock.mock.calls[0]
+    const requestBody = firstCall?.[0] instanceof Request
+      ? await firstCall[0].text()
+      : firstCall?.[1]?.body
     if (typeof requestBody !== 'string')
       throw new Error('Azure OpenAI did not send a JSON request body.')
 

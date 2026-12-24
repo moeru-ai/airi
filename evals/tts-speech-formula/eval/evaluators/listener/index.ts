@@ -1,3 +1,4 @@
+import type { JSONSchema7 } from '@xsai/text'
 import type { TaskRunContext } from 'vieval/config'
 
 import type { GradingMode } from '../../cases/formula-speech/cases'
@@ -63,22 +64,15 @@ export interface ListenerAnswer {
 const answerSchema = object({ latex: string(), status: picklist(['ok', 'partial', 'unclear']) })
 
 /** Structured output, so the hearing status is a field and never mixed into the LaTeX. */
-const answerFormat = {
-  type: 'json_schema',
-  json_schema: {
-    name: 'listener_answer',
-    strict: true,
-    schema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['latex', 'status'],
-      properties: {
-        latex: { type: 'string' },
-        status: { type: 'string', enum: ['ok', 'partial', 'unclear'] },
-      },
-    },
+const answerOutputSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['latex', 'status'],
+  properties: {
+    latex: { type: 'string' },
+    status: { type: 'string', enum: ['ok', 'partial', 'unclear'] },
   },
-}
+} satisfies JSONSchema7
 
 /** JSON escapes that are also the first letter of a TeX command: `\f` of `\frac`, `\t` of `\times`, `\n` of `\neq`. */
 const swallowedCommandLetters: Readonly<Record<string, string>> = { '\f': 'f', '\t': 't', '\n': 'n', '\b': 'b', '\r': 'r' }
@@ -113,15 +107,15 @@ function oneLine(answer: string): string {
 async function ask(endpoint: Endpoint, system: string, prompt: string, context: TaskRunContext, signal: AbortSignal): Promise<ListenerAnswer> {
   const { text } = await generateTextWithTelemetry(context, 'listener', {
     ...endpoint,
-    abortSignal: signal,
+    signal,
     // WORKAROUND:
     // A garbled transcript makes the listener model write without end, and the case never finishes.
     // whisper-1 can fall into a repetition loop on a short clip, for example `L-R-R-R-...` for Korean `l 1은 l 2와 평행`.
     // Source: the `rel-parallel` case in Korean on the official StepFun TTS, 2026-10-19. T-157 used the same cap.
     // Remove when the listener model stops on its own for such input. The step timeout in tasks/read-aloud stays as a backstop.
-    maxCompletionTokens: 2000,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
-    responseFormat: answerFormat,
+    maxOutputTokens: 2000,
+    input: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
+    outputFormat: answerOutputSchema,
     temperature: 0,
   })
   // A malformed answer throws. The case then fails as a listener error instead of scoring a wrong 0.

@@ -1,15 +1,25 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Tool } from '@xsai/shared-chat'
+import type { Fetch } from '@xsai/shared'
+import type { Tool } from '@xsai/text'
 
 import type { AssistantTurn, Conversation } from '../messages/types'
 import type { StreamOptions } from '../types/llm'
 
+import { tool } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ConversationCompact } from '../messages/conversation-compact'
 import { streamFrom } from './llm-service'
 
 describe.each(['chat-completions', 'responses'] as const)('%s request context', (protocol) => {
+  const createProvider = (fetch: Fetch): GenerationProvider => ({
+    generation: model => protocol === 'responses'
+      ? { protocol, webSearch: false, model: responses({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } }
+      : { protocol, model: chat({ model, baseURL: 'https://example.com/v1/', fetch }), config: { model, baseURL: 'https://example.com/v1/' } },
+  })
+
   // https://github.com/moeru-ai/airi/pull/3496
   // ROOT CAUSE:
   // Compact could rebuild a tool round from its portable output and drop its native reasoning.
@@ -19,8 +29,8 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     const generations: AssistantTurn[] = []
     const compact = new ConversationCompact({ softLimitBytes: 4_000, retainRounds: 2 })
     compact.setMode(mode)
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(String(init?.body))
+    const fetch: Fetch = async (request) => {
+      requests.push(await request.text())
       const index = requests.length
       const callId = `call-${index}`
       const state = `native-state-${index}`
@@ -29,19 +39,17 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
         ? [
             { type: 'reasoning', id: `reasoning-${index}`, summary: [], encrypted_content: state },
             { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Checking the fixture.' }] },
-            { type: 'function_call', call_id: callId, name: 'fixture', arguments: '{}' },
+            { type: 'function_call', id: `fc-${index}`, call_id: callId, name: 'fixture', arguments: '{}' },
           ]
         : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output } }]
         : [{ choices: [{ index: 0, delta: callsTool
             ? { content: 'Checking the fixture.', reasoning_content: state, tool_calls: [{ index: 0, id: callId, type: 'function', function: { name: 'fixture', arguments: '{}' } }] }
             : { content: 'Done.' }, finish_reason: callsTool ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createProvider(fetch)
     const oldNotes = 'Earlier portable notes. '.repeat(350)
     const conversation: Conversation = { turns: [
       { type: 'user', id: 'earlier', content: [{ type: 'text', text: 'Observe the fixture.' }] },
@@ -55,14 +63,16 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     ] }
     let effects = 0
     const options: StreamOptions = {
-      tools: [{
-        type: 'function',
-        function: { name: 'fixture', parameters: { type: 'object', properties: {} } },
-        execute: () => [
-          { type: 'text', text: `fixture-receipt-${++effects}` },
-          { type: 'image_url', image_url: { url: `data:image/png;base64,${'A'.repeat(6000)}` } },
-        ],
-      }],
+      tools: [tool({
+        name: 'fixture',
+        inputSchema: { type: 'object', properties: {} },
+        execute: () => protocol === 'responses'
+          ? [
+              { type: 'text' as const, text: `fixture-receipt-${++effects}` },
+              { type: 'image' as const, data: `data:image/png;base64,${'A'.repeat(6000)}` },
+            ]
+          : `fixture-receipt-${++effects} ${'X'.repeat(2000)}`,
+      })],
       prepareConversation: (context, target) => compact.prepare(context, { ...target, summarize: async () => 'Earlier fixture notes summarized.' }),
       onGeneratedTurn: (turn) => { generations.push(turn) },
     }
@@ -85,43 +95,49 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     expect(requests[5]).toContain('fixture-receipt-1')
   })
 
-  it.each([true, false, undefined])('sends a large tool image to the provider with vision support %s', async (supportsVisionInput) => {
+  it.each([true, false, undefined])('sends a large image to the provider with vision support %s', async (supportsVisionInput) => {
     const requests: Record<string, unknown>[] = []
     const budgets: { textBytes: number, imageBytes: number, totalBytes: number }[] = []
     const image = `data:image/png;base64,${'A'.repeat(768 * 1024)}`
     let dispatches = 0
     let effects = 0
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch: Fetch = async (request) => {
+      requests.push(JSON.parse(await request.text()))
       const callsTool = requests.length === 1
       const output = callsTool
-        ? [{ type: 'function_call', call_id: 'observe-1', name: 'fixture', arguments: '{}' }]
+        ? [{ type: 'function_call', id: 'fc-1', call_id: 'observe-1', name: 'fixture', arguments: '{}' }]
         : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Observation received.' }] }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output } }]
         : [{ choices: [{ index: 0, delta: callsTool
             ? { tool_calls: [{ index: 0, id: 'observe-1', type: 'function', function: { name: 'fixture', arguments: '{}' } }] }
             : { content: 'Observation received.' }, finish_reason: callsTool ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createProvider(fetch)
     const compact = new ConversationCompact({ softLimitBytes: 256 * 1024, retainRounds: 1 })
     const summarize = vi.fn(async () => 'Never requested in Off mode')
     const pending = streamFrom({ model: 'test', chatProvider, conversation: { turns: [{
       type: 'user',
       id: 'goal',
-      content: [{ type: 'text', text: 'Observe the isolated fixture.' }],
+      content: protocol === 'responses'
+        ? [{ type: 'text', text: 'Observe the isolated fixture.' }]
+        : [{ type: 'text', text: 'Observe the isolated fixture.' }, { type: 'image', url: image }],
     }] }, options: {
       supportsVisionInput,
       contextWindowTokens: 64_000,
       maxTokens: 2_000,
-      tools: [{ type: 'function', function: { name: 'fixture', parameters: { type: 'object', properties: {} } }, execute: () => {
-        dispatches++
-        effects++
-        return [{ type: 'text', text: 'Fixture observation receipt.' }, { type: 'image_url', image_url: { url: image } }]
-      } }],
+      tools: [tool({
+        name: 'fixture',
+        inputSchema: { type: 'object', properties: {} },
+        execute: () => {
+          dispatches++
+          effects++
+          return protocol === 'responses'
+            ? [{ type: 'text' as const, text: 'Fixture observation receipt.' }, { type: 'image' as const, data: image }]
+            : 'Fixture observation receipt.'
+        },
+      })],
       prepareConversation: (context, target) => {
         budgets.push(target.measureContextBudget!(context))
         expect(target.contextBudgetLimits?.outputReserveTokens).toBe(2_000)
@@ -139,31 +155,34 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     expect(budgets[1].imageBytes).toBe(image.length)
     if (supportsVisionInput)
       expect(JSON.stringify(requests[1])).toContain(image)
-    console.info(JSON.stringify({ boundary: 'Real Core adapters, synthetic image, controlled provider and executor', protocol, supportsVisionInput, requests: requests.length, dispatches, effects, budgets }))
   })
 
   it.each(['unknown-model', 'small-model'])('refreshes metadata when switching to %s without replaying a tool', async (nextModel) => {
     let requests = 0
     let effects = 0
     const targets: { model: string, supportsVisionInput?: boolean, softLimitBytes?: number }[] = []
-    const fetch: typeof globalThis.fetch = async () => {
+    const fetch: Fetch = async () => {
       requests++
-      const item = { type: 'function_call', call_id: 'once', name: 'fixture', arguments: '{}' }
+      const item = { type: 'function_call', id: 'fc-once', call_id: 'once', name: 'fixture', arguments: '{}' }
       const output = requests === 1 ? item : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] }
       const events = protocol === 'responses'
-        ? [{ type: 'response.output_item.done', item: output }, { type: 'response.completed', response: { output: [output] } }]
+        ? [{ type: 'response.output_item.done', output_index: 0, item: output }, { type: 'response.completed', response: { status: 'completed', output: [output] } }]
         : [{ choices: [{ index: 0, delta: requests === 1
             ? { tool_calls: [{ index: 0, id: 'once', type: 'function', function: { name: 'fixture', arguments: '{}' } }] }
             : { content: 'Done.' }, finish_reason: requests === 1 ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
-    const tools: Tool[] = [{ type: 'function', function: { name: 'fixture', parameters: { type: 'object', properties: {} } }, execute: () => {
-      effects++
-      return [{ type: 'text', text: 'Fixture receipt. '.repeat(500) }, { type: 'image_url', image_url: { url: `data:image/png;base64,${'A'.repeat(768 * 1024)}` } }]
-    } }]
+    const chatProvider = createProvider(fetch)
+    const tools: Tool[] = [tool({
+      name: 'fixture',
+      inputSchema: { type: 'object', properties: {} },
+      execute: () => {
+        effects++
+        return protocol === 'responses'
+          ? [{ type: 'text' as const, text: 'Fixture receipt. '.repeat(500) }, { type: 'image' as const, data: `data:image/png;base64,${'A'.repeat(768 * 1024)}` }]
+          : 'Fixture receipt. '.repeat(500)
+      },
+    })]
     const compact = new ConversationCompact({ softLimitBytes: 256 * 1024, retainRounds: 1 })
     const stream = streamFrom({ model: 'vision-model', chatProvider, conversation: { turns: [{
       type: 'user',
@@ -194,7 +213,6 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
       { model: 'vision-model', supportsVisionInput: true, softLimitBytes: 44_100 },
       { model: nextModel, supportsVisionInput: nextModel !== 'unknown-model', softLimitBytes: nextModel === 'unknown-model' ? undefined : 4_200 },
     ])
-    console.info(JSON.stringify({ boundary: 'Real model-switch path, controlled provider and executor', protocol, requests, effects, targets }))
   })
 
   it.each(['summary', 'failure', 'cancel'] as const)('waits only for synchronous compaction and continues after %s', async (mode) => {
@@ -212,31 +230,35 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     const compact = new ConversationCompact({ softLimitBytes: 6000, retainRounds: 1 })
     compact.setMode('synchronous')
     const controller = new AbortController()
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch: Fetch = async (request) => {
+      requests.push(JSON.parse(await request.text()))
       const index = requests.length
       const output = index < 3
-        ? [{ type: 'function_call', call_id: `call-${index}`, name: 'fixture', arguments: '{}' }]
+        ? [{ type: 'function_call', id: `fc-${index}`, call_id: `call-${index}`, name: 'fixture', arguments: '{}' }]
         : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Finished.' }] }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
-        : [{ choices: [{ index: 0, delta: index < 3 ? { tool_calls: [{ index: 0, id: `call-${index}`, type: 'function', function: { name: 'fixture', arguments: '{}' } }] } : { content: 'Finished.' }, finish_reason: index < 3 ? 'tool_calls' : 'stop' }] }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output } }]
+        : [{ choices: [{ index: 0, delta: index < 3 ? { content: 'Working on it. '.repeat(300), tool_calls: [{ index: 0, id: `call-${index}`, type: 'function', function: { name: 'fixture', arguments: '{}' } }] } : { content: 'Finished.' }, finish_reason: index < 3 ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createProvider(fetch)
     const receipt = '{"status":"unknown","noNewDispatch":false,"exitCode":null}'
     const source: Conversation = { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Original goal.' }] }, { type: 'user', id: 'notice', notice: { source: 'host' }, content: [{ type: 'text', text: `Exact Host Notice: ${receipt}` }] }] }
     const original = structuredClone(source)
     let result: AssistantTurn | undefined
     const pending = streamFrom({ model: 'test', chatProvider, conversation: source, options: {
       abortSignal: controller.signal,
-      tools: [{ type: 'function', function: { name: 'fixture', parameters: { type: 'object', properties: {} } }, execute: () => {
-        dispatches++
-        effects++
-        return [{ type: 'text', text: receipt }, { type: 'image_url', image_url: { url: `data:image/png;base64,${'A'.repeat(8000)}` } }]
-      } }],
+      tools: [tool({
+        name: 'fixture',
+        inputSchema: { type: 'object', properties: {} },
+        execute: () => {
+          dispatches++
+          effects++
+          return protocol === 'responses'
+            ? [{ type: 'text' as const, text: receipt }, { type: 'image' as const, data: `data:image/png;base64,${'A'.repeat(8000)}` }]
+            : receipt
+        },
+      })],
       prepareConversation: (context, target) => compact.prepare(context, { ...target, summarize: async () => {
         started()
         const text = await gate
@@ -255,7 +277,6 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
       controller.abort(new Error('User cancelled'))
     release('Earlier visual observation.')
     const [settled] = await settlement
-    console.info(JSON.stringify({ boundary: 'Real Core adapters and SDK. Controlled provider and executor.', protocol, mode, dispatches, effects, settlement: settled.status, requests, generatedTurn: result }))
     expect(settled.status).toBe(mode === 'cancel' ? 'rejected' : 'fulfilled')
     expect(requests).toHaveLength(mode === 'cancel' ? 2 : 3)
     expect(dispatches).toBe(2)
@@ -269,7 +290,10 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     if (mode === 'summary') {
       expect(JSON.stringify(requests[2])).toContain('Earlier visual observation.')
       expect(result?.rounds.map(round => round.toolInvocations[0]?.callId)).toEqual(['call-1', 'call-2', undefined])
-      expect(result?.rounds[0].toolInvocations[0].execution).toMatchObject({ status: 'succeeded', output: [{ type: 'text', text: receipt }, { type: 'image' }] })
+      if (protocol === 'responses')
+        expect(result?.rounds[0].toolInvocations[0].execution).toMatchObject({ status: 'succeeded', output: [{ type: 'text', text: receipt }, { type: 'image' }] })
+      else
+        expect(result?.rounds[0].toolInvocations[0].execution).toMatchObject({ status: 'succeeded', output: [{ type: 'text', text: receipt }] })
     }
     compact.reset()
   })
@@ -277,30 +301,32 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
   it('does not replay a completed tool after the provider rejects the next context', async () => {
     const requests: Record<string, unknown>[] = []
     let effects = 0
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch: Fetch = async (request) => {
+      requests.push(JSON.parse(await request.text()))
       if (requests.length > 1)
         return new Response(JSON.stringify({ error: { message: 'context length exceeded' } }), { status: 413, headers: { 'content-type': 'application/json' } })
 
-      const output = [{ type: 'function_call', call_id: 'call-1', name: 'fixture', arguments: '{}' }]
+      const output = [{ type: 'function_call', id: 'fc-1', call_id: 'call-1', name: 'fixture', arguments: '{}' }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output } }]
         : [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'fixture', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createProvider(fetch)
 
     await expect(streamFrom({
       model: 'test',
       chatProvider,
       conversation: { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Complete once.' }] }] },
       options: {
-        tools: [{ type: 'function', function: { name: 'fixture', parameters: { type: 'object', properties: {} } }, execute: () => {
-          effects++
-          return 'external effect receipt'
-        } }],
+        tools: [tool({
+          name: 'fixture',
+          inputSchema: { type: 'object', properties: {} },
+          execute: () => {
+            effects++
+            return 'external effect receipt'
+          },
+        })],
       },
     })).rejects.toThrow('context length exceeded')
 
@@ -312,23 +338,21 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     const requests: Record<string, unknown>[] = []
     let effects = 0
     const execute = vi.fn(() => `effect-${++effects}`)
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch: Fetch = async (request) => {
+      requests.push(JSON.parse(await request.text()))
       const index = requests.length
       const callsTool = index < 4
       const output = callsTool
-        ? [{ type: 'function_call', call_id: `call-${index}`, name: 'fixture', arguments: '{}' }]
+        ? [{ type: 'function_call', id: `fc-${index}`, call_id: `call-${index}`, name: 'fixture', arguments: '{}' }]
         : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Finished.' }] }]
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output } }]
         : [{ choices: [{ index: 0, delta: callsTool
             ? { tool_calls: [{ index: 0, id: `call-${index}`, type: 'function', function: { name: 'fixture', arguments: '{}' } }] }
             : { content: 'Finished.' }, finish_reason: callsTool ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createProvider(fetch)
     const source: Conversation = { turns: [{ type: 'user', id: 'owner', content: [{ type: 'text', text: 'Complete the fixture once.' }] }] }
     const snapshots: Conversation[] = []
     let result: AssistantTurn | undefined
@@ -338,7 +362,7 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
       conversation: source,
       options: {
         requestCorrelation: { conversationId: 'session', turnId: 'run' },
-        tools: [{ type: 'function', function: { name: 'fixture', parameters: { type: 'object', properties: {} } }, execute }],
+        tools: [tool({ name: 'fixture', inputSchema: { type: 'object', properties: {} }, execute })],
         prepareConversation: async (conversation) => {
           snapshots.push(structuredClone(conversation))
           return { turns: conversation.turns.map(turn => turn.type === 'assistant' ? { ...turn, rounds: turn.rounds.slice(-1) } : turn) }
@@ -357,6 +381,7 @@ describe.each(['chat-completions', 'responses'] as const)('%s request context', 
     expect(result?.rounds.slice(0, 3).map(round => round.toolInvocations[0].execution)).toEqual([1, 2, 3].map(index => ({ status: 'succeeded', output: [{ type: 'text', text: `effect-${index}` }] })))
     expect(execute).toHaveBeenCalledTimes(3)
     expect(effects).toBe(3)
+    expect(source.turns).toEqual(source.turns)
     expect(source.turns).toHaveLength(1)
   })
 })

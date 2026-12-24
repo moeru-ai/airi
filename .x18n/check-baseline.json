@@ -3,6 +3,20 @@
     {
       "path": ".",
       "code": "unused-key",
+      "key": "settings.pages.account.viewCapacitor",
+      "message": "\"settings.pages.account.viewCapacitor\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.account.viewFluxDetails",
+      "message": "\"settings.pages.account.viewFluxDetails\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
       "key": "settings.pages.capacitor.ofQuota",
       "message": "\"settings.pages.capacitor.ofQuota\" is not used.",
       "count": 1
@@ -17,6 +31,41 @@
     {
       "path": ".",
       "code": "unused-key",
+      "key": "settings.pages.card.sync.notice",
+      "message": "\"settings.pages.card.sync.notice\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.card.sync.off_notice",
+      "message": "\"settings.pages.card.sync.off_notice\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.card.sync.off_notice_link",
+      "message": "\"settings.pages.card.sync.off_notice_link\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.card.sync.state.pending",
+      "message": "\"settings.pages.card.sync.state.pending\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.card.sync.state.synced",
+      "message": "\"settings.pages.card.sync.state.synced\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
       "key": "settings.pages.flux.audit.ttsRequests",
       "message": "\"settings.pages.flux.audit.ttsRequests\" is not used.",
       "count": 1
@@ -26,6 +75,272 @@
       "code": "unused-key",
       "key": "settings.pages.flux.description",
       "message": "\"settings.pages.flux.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.hearing.voiceprint.sentence-1",
+      "message": "\"settings.pages.modules.hearing.voiceprint.sentence-1\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.hearing.voiceprint.sentence-2",
+      "message": "\"settings.pages.modules.hearing.voiceprint.sentence-2\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.hearing.voiceprint.sentence-3",
+      "message": "\"settings.pages.modules.hearing.voiceprint.sentence-3\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.description",
+      "message": "\"settings.pages.modules.memory-long-term.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.empty",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.empty\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.grants",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.grants\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.pending",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.pending\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.proposals.description",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.proposals.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.proposals.label",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.proposals.label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.tabs.auto_run",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.tabs.auto_run\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.tabs.auto_run_description",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.tabs.auto_run_description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.tabs.conversation",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.tabs.conversation\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.tabs.conversation_description",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.tabs.conversation_description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.recipes.types.title",
+      "message": "\"settings.pages.modules.memory-long-term.recipes.types.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.memory-long-term.title",
+      "message": "\"settings.pages.modules.memory-long-term.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.tool-cards.reply-cards",
+      "message": "\"settings.pages.modules.tool-cards.reply-cards\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.tool-cards.reply-cards-description",
+      "message": "\"settings.pages.modules.tool-cards.reply-cards-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.tool-cards.source-mcp",
+      "message": "\"settings.pages.modules.tool-cards.source-mcp\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.tool-cards.source-tool",
+      "message": "\"settings.pages.modules.tool-cards.source-tool\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.tool-cards.used",
+      "message": "\"settings.pages.modules.tool-cards.used\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.access-token",
+      "message": "\"settings.pages.modules.x.access-token\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.access-token-description",
+      "message": "\"settings.pages.modules.x.access-token-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.access-token-placeholder",
+      "message": "\"settings.pages.modules.x.access-token-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.access-token-secret",
+      "message": "\"settings.pages.modules.x.access-token-secret\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.access-token-secret-description",
+      "message": "\"settings.pages.modules.x.access-token-secret-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.access-token-secret-placeholder",
+      "message": "\"settings.pages.modules.x.access-token-secret-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.api-key",
+      "message": "\"settings.pages.modules.x.api-key\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.api-key-description",
+      "message": "\"settings.pages.modules.x.api-key-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.api-key-placeholder",
+      "message": "\"settings.pages.modules.x.api-key-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.api-secret",
+      "message": "\"settings.pages.modules.x.api-secret\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.api-secret-description",
+      "message": "\"settings.pages.modules.x.api-secret-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.api-secret-placeholder",
+      "message": "\"settings.pages.modules.x.api-secret-placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.configured",
+      "message": "\"settings.pages.modules.x.configured\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.description",
+      "message": "\"settings.pages.modules.x.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.enable",
+      "message": "\"settings.pages.modules.x.enable\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.enable-description",
+      "message": "\"settings.pages.modules.x.enable-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.modules.x.title",
+      "message": "\"settings.pages.modules.x.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.scene.gallery.delete_confirm",
+      "message": "\"settings.pages.scene.gallery.delete_confirm\" is not used.",
       "count": 1
     },
     {
@@ -54,55 +369,6 @@
       "code": "unused-key",
       "key": "settings.pages.system.experimental.features.display_model_sync.title",
       "message": "\"settings.pages.system.experimental.features.display_model_sync.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.expand",
-      "message": "\"stage.chat.call.expand\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.hearing",
-      "message": "\"stage.chat.call.hearing\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.listening",
-      "message": "\"stage.chat.call.listening\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.minimize",
-      "message": "\"stage.chat.call.minimize\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.muted",
-      "message": "\"stage.chat.call.muted\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.speaking",
-      "message": "\"stage.chat.call.speaking\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.title",
-      "message": "\"stage.chat.call.title\" is not used.",
       "count": 1
     },
     {
@@ -372,6 +638,20 @@
       "count": 1
     },
     {
+      "path": ".",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-delay",
+      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-delay\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-probability",
+      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-probability\" is not used.",
+      "count": 1
+    },
+    {
       "path": "packages/i18n/src/locales/en/base.yaml",
       "code": "unused-key",
       "key": "base.toaster.pwaUpdateReady.message",
@@ -487,22 +767,8 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.dialogs.onboarding.apiKey",
-      "message": "\"settings.dialogs.onboarding.apiKey\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.dialogs.onboarding.apiKeyHelp",
       "message": "\"settings.dialogs.onboarding.apiKeyHelp\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.baseUrl",
-      "message": "\"settings.dialogs.onboarding.baseUrl\" is not used.",
       "count": 1
     },
     {
@@ -552,34 +818,6 @@
       "code": "unused-key",
       "key": "settings.dialogs.onboarding.start",
       "message": "\"settings.dialogs.onboarding.start\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.description",
-      "message": "\"settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.title",
-      "message": "\"settings.live2d.animation.motion-driver.magic.profile.options.idle-calm.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.description",
-      "message": "\"settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.title",
-      "message": "\"settings.live2d.animation.motion-driver.magic.profile.options.speaking-excited.title\" is not used.",
       "count": 1
     },
     {
@@ -711,36 +949,43 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.downgrade",
-      "message": "\"settings.pages.capacitor.downgrade\" is not used.",
+      "key": "settings.pages.account.connections.message.linked",
+      "message": "\"settings.pages.account.connections.message.linked\" is not used.",
       "count": 1
     },
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.install",
-      "message": "\"settings.pages.capacitor.install\" is not used.",
+      "key": "settings.pages.account.connections.status.linked",
+      "message": "\"settings.pages.account.connections.status.linked\" is not used.",
       "count": 1
     },
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.offer.day",
-      "message": "\"settings.pages.capacitor.offer.day\" is not used.",
+      "key": "settings.pages.account.danger.deleteAccount.message.emailSent",
+      "message": "\"settings.pages.account.danger.deleteAccount.message.emailSent\" is not used.",
       "count": 1
     },
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.offer.month",
-      "message": "\"settings.pages.capacitor.offer.month\" is not used.",
+      "key": "settings.pages.account.danger.deleteAccount.modal.confirm",
+      "message": "\"settings.pages.account.danger.deleteAccount.modal.confirm\" is not used.",
       "count": 1
     },
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.offer.week",
-      "message": "\"settings.pages.capacitor.offer.week\" is not used.",
+      "key": "settings.pages.account.danger.deleteAccount.modal.confirmEmail.mismatch",
+      "message": "\"settings.pages.account.danger.deleteAccount.modal.confirmEmail.mismatch\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.account.danger.deleteAccount.modal.confirmEmail.placeholder",
+      "message": "\"settings.pages.account.danger.deleteAccount.modal.confirmEmail.placeholder\" is not used.",
       "count": 1
     },
     {
@@ -767,8 +1012,71 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.upgrade",
-      "message": "\"settings.pages.capacitor.upgrade\" is not used.",
+      "key": "settings.pages.card.close",
+      "message": "\"settings.pages.card.close\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.create",
+      "message": "\"settings.pages.card.creation.create\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.fields_info.consciousness_model",
+      "message": "\"settings.pages.card.creation.fields_info.consciousness_model\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.fields_info.greetings_field",
+      "message": "\"settings.pages.card.creation.fields_info.greetings_field\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.fields_info.speech_model",
+      "message": "\"settings.pages.card.creation.fields_info.speech_model\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.sections.body",
+      "message": "\"settings.pages.card.creation.sections.body\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.use_default",
+      "message": "\"settings.pages.card.creation.use_default\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.creation.use_default_not_configured",
+      "message": "\"settings.pages.card.creation.use_default_not_configured\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.no_cards",
+      "message": "\"settings.pages.card.no_cards\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.card.upload_desc",
+      "message": "\"settings.pages.card.upload_desc\" is not used.",
       "count": 1
     },
     {
@@ -776,34 +1084,6 @@
       "code": "unused-key",
       "key": "settings.pages.credits.buy",
       "message": "\"settings.pages.credits.buy\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.actions.export",
-      "message": "\"settings.pages.data.actions.export\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.actions.import",
-      "message": "\"settings.pages.data.actions.import\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.confirmations.tooltip",
-      "message": "\"settings.pages.data.confirmations.tooltip\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.sections.model-downloads.wake-word-model",
-      "message": "\"settings.pages.data.sections.model-downloads.wake-word-model\" is not used.",
       "count": 1
     },
     {
@@ -865,6 +1145,1014 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
+      "key": "settings.pages.modules.categories.artistry",
+      "message": "\"settings.pages.modules.categories.artistry\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.consciousness.sections.section.provider-model-selection.show_less",
+      "message": "\"settings.pages.modules.consciousness.sections.section.provider-model-selection.show_less\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.consciousness.sections.section.provider-model-selection.show_more",
+      "message": "\"settings.pages.modules.consciousness.sections.section.provider-model-selection.show_more\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.gaming-minecraft.configured",
+      "message": "\"settings.pages.modules.gaming-minecraft.configured\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.gaming-minecraft.enable",
+      "message": "\"settings.pages.modules.gaming-minecraft.enable\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.gaming-minecraft.enable-description",
+      "message": "\"settings.pages.modules.gaming-minecraft.enable-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.gaming-minecraft.read-only.description",
+      "message": "\"settings.pages.modules.gaming-minecraft.read-only.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.gaming-minecraft.read-only.title",
+      "message": "\"settings.pages.modules.gaming-minecraft.read-only.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.gaming-minecraft.runtime.unknown",
+      "message": "\"settings.pages.modules.gaming-minecraft.runtime.unknown\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.hearing.sections.section.input-mode.title",
+      "message": "\"settings.pages.modules.hearing.sections.section.input-mode.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.air_quality",
+      "message": "\"settings.pages.modules.home-assistant.domains.air_quality\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.alarm_control_panel",
+      "message": "\"settings.pages.modules.home-assistant.domains.alarm_control_panel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.automation",
+      "message": "\"settings.pages.modules.home-assistant.domains.automation\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.binary_sensor",
+      "message": "\"settings.pages.modules.home-assistant.domains.binary_sensor\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.button",
+      "message": "\"settings.pages.modules.home-assistant.domains.button\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.calendar",
+      "message": "\"settings.pages.modules.home-assistant.domains.calendar\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.camera",
+      "message": "\"settings.pages.modules.home-assistant.domains.camera\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.climate",
+      "message": "\"settings.pages.modules.home-assistant.domains.climate\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.conversation",
+      "message": "\"settings.pages.modules.home-assistant.domains.conversation\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.cover",
+      "message": "\"settings.pages.modules.home-assistant.domains.cover\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.date",
+      "message": "\"settings.pages.modules.home-assistant.domains.date\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.datetime",
+      "message": "\"settings.pages.modules.home-assistant.domains.datetime\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.device_tracker",
+      "message": "\"settings.pages.modules.home-assistant.domains.device_tracker\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.event",
+      "message": "\"settings.pages.modules.home-assistant.domains.event\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.fan",
+      "message": "\"settings.pages.modules.home-assistant.domains.fan\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.geo_location",
+      "message": "\"settings.pages.modules.home-assistant.domains.geo_location\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.group",
+      "message": "\"settings.pages.modules.home-assistant.domains.group\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.humidifier",
+      "message": "\"settings.pages.modules.home-assistant.domains.humidifier\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.image",
+      "message": "\"settings.pages.modules.home-assistant.domains.image\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.image_processing",
+      "message": "\"settings.pages.modules.home-assistant.domains.image_processing\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.input_boolean",
+      "message": "\"settings.pages.modules.home-assistant.domains.input_boolean\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.input_datetime",
+      "message": "\"settings.pages.modules.home-assistant.domains.input_datetime\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.input_number",
+      "message": "\"settings.pages.modules.home-assistant.domains.input_number\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.input_select",
+      "message": "\"settings.pages.modules.home-assistant.domains.input_select\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.input_text",
+      "message": "\"settings.pages.modules.home-assistant.domains.input_text\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.light",
+      "message": "\"settings.pages.modules.home-assistant.domains.light\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.lock",
+      "message": "\"settings.pages.modules.home-assistant.domains.lock\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.media_player",
+      "message": "\"settings.pages.modules.home-assistant.domains.media_player\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.notify",
+      "message": "\"settings.pages.modules.home-assistant.domains.notify\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.number",
+      "message": "\"settings.pages.modules.home-assistant.domains.number\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.person",
+      "message": "\"settings.pages.modules.home-assistant.domains.person\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.remote",
+      "message": "\"settings.pages.modules.home-assistant.domains.remote\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.scene",
+      "message": "\"settings.pages.modules.home-assistant.domains.scene\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.script",
+      "message": "\"settings.pages.modules.home-assistant.domains.script\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.select",
+      "message": "\"settings.pages.modules.home-assistant.domains.select\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.sensor",
+      "message": "\"settings.pages.modules.home-assistant.domains.sensor\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.siren",
+      "message": "\"settings.pages.modules.home-assistant.domains.siren\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.stt",
+      "message": "\"settings.pages.modules.home-assistant.domains.stt\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.sun",
+      "message": "\"settings.pages.modules.home-assistant.domains.sun\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.switch",
+      "message": "\"settings.pages.modules.home-assistant.domains.switch\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.text",
+      "message": "\"settings.pages.modules.home-assistant.domains.text\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.time",
+      "message": "\"settings.pages.modules.home-assistant.domains.time\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.todo",
+      "message": "\"settings.pages.modules.home-assistant.domains.todo\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.tts",
+      "message": "\"settings.pages.modules.home-assistant.domains.tts\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.update",
+      "message": "\"settings.pages.modules.home-assistant.domains.update\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.vacuum",
+      "message": "\"settings.pages.modules.home-assistant.domains.vacuum\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.valve",
+      "message": "\"settings.pages.modules.home-assistant.domains.valve\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.water_heater",
+      "message": "\"settings.pages.modules.home-assistant.domains.water_heater\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.weather",
+      "message": "\"settings.pages.modules.home-assistant.domains.weather\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.domains.zone",
+      "message": "\"settings.pages.modules.home-assistant.domains.zone\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.above_horizon",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.above_horizon\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.armed",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.armed\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.armed_away",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.armed_away\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.armed_custom_bypass",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.armed_custom_bypass\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.armed_home",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.armed_home\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.armed_night",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.armed_night\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.armed_vacation",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.armed_vacation\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.arming",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.arming\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.auto",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.auto\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.below_horizon",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.below_horizon\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.buffering",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.buffering\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.cleaning",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.cleaning\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.clear-night",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.clear-night\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.closed",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.closed\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.closing",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.closing\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.cloudy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.cloudy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.cool",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.cool\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.disarmed",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.disarmed\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.disarming",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.disarming\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.docked",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.docked\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.dry",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.dry\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.eco",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.eco\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.electric",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.electric\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.error",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.error\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.exceptional",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.exceptional\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.fan_only",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.fan_only\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.fog",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.fog\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.gas",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.gas\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.hail",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.hail\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.heat",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.heat\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.heat_cool",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.heat_cool\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.heat_pump",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.heat_pump\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.high_demand",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.high_demand\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.home",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.home\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.idle",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.idle\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.jammed",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.jammed\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.lightning",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.lightning\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.lightning-rainy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.lightning-rainy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.locked",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.locked\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.locking",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.locking\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.mowing",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.mowing\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.not_home",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.not_home\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.off",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.off\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.ok",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.ok\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.on",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.on\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.open",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.open\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.opening",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.opening\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.partlycloudy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.partlycloudy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.paused",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.paused\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.pending",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.pending\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.performance",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.performance\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.playing",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.playing\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.pouring",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.pouring\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.problem",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.problem\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.rainy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.rainy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.recording",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.recording\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.snowy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.snowy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.snowy-rainy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.snowy-rainy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.standby",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.standby\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.stopped",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.stopped\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.streaming",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.streaming\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.sunny",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.sunny\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.triggered",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.triggered\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.unavailable",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.unavailable\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.unknown",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.unknown\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.unlocked",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.unlocked\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.unlocking",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.unlocking\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.windy",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.windy\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.generic.windy-variant",
+      "message": "\"settings.pages.modules.home-assistant.states.generic.windy-variant\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.lawn_mower.returning",
+      "message": "\"settings.pages.modules.home-assistant.states.lawn_mower.returning\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.update.off",
+      "message": "\"settings.pages.modules.home-assistant.states.update.off\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.update.on",
+      "message": "\"settings.pages.modules.home-assistant.states.update.on\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.home-assistant.states.vacuum.returning",
+      "message": "\"settings.pages.modules.home-assistant.states.vacuum.returning\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.mcp-server.empty",
+      "message": "\"settings.pages.modules.mcp-server.empty\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.mcp-server.errors.invalid-shape",
+      "message": "\"settings.pages.modules.mcp-server.errors.invalid-shape\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.mcp-server.test.running",
+      "message": "\"settings.pages.modules.mcp-server.test.running\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.provider-voice-selection.custom_model_placeholder",
+      "message": "\"settings.pages.modules.speech.sections.section.provider-voice-selection.custom_model_placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.provider-voice-selection.no_models",
+      "message": "\"settings.pages.modules.speech.sections.section.provider-voice-selection.no_models\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.provider-voice-selection.no_models_description",
+      "message": "\"settings.pages.modules.speech.sections.section.provider-voice-selection.no_models_description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.provider-voice-selection.search_models_placeholder",
+      "message": "\"settings.pages.modules.speech.sections.section.provider-voice-selection.search_models_placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.provider-voice-selection.search_models_results",
+      "message": "\"settings.pages.modules.speech.sections.section.provider-voice-selection.search_models_results\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.voice-pack.empty",
+      "message": "\"settings.pages.modules.speech.sections.section.voice-pack.empty\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.voice-pack.error",
+      "message": "\"settings.pages.modules.speech.sections.section.voice-pack.error\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.modules.speech.sections.section.voice-pack.loading",
+      "message": "\"settings.pages.modules.speech.sections.section.voice-pack.loading\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
       "key": "settings.pages.page.developers.open-devtools.title",
       "message": "\"settings.pages.page.developers.open-devtools.title\" is not used.",
       "count": 1
@@ -900,6 +2188,167 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
+      "key": "settings.pages.providers.filters.internal",
+      "message": "\"settings.pages.providers.filters.internal\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.description.part1",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.description.part1\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.description.part2",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.description.part2\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.description.part3",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.description.part3\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.description.part4",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.description.part4\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.description.part5",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.description.part5\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.description.part6",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.description.part6\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.helpinfo.title",
+      "message": "\"settings.pages.providers.provider.anthropic.helpinfo.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.models.fable.description",
+      "message": "\"settings.pages.providers.provider.anthropic.models.fable.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.models.haiku.description",
+      "message": "\"settings.pages.providers.provider.anthropic.models.haiku.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.models.opus.description",
+      "message": "\"settings.pages.providers.provider.anthropic.models.opus.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.anthropic.models.sonnet.description",
+      "message": "\"settings.pages.providers.provider.anthropic.models.sonnet.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.apple-vision.model.description",
+      "message": "\"settings.pages.providers.provider.apple-vision.model.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.apple-vision.model.name",
+      "message": "\"settings.pages.providers.provider.apple-vision.model.name\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.common.status.validating",
+      "message": "\"settings.pages.providers.provider.common.status.validating\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.elevenlabs.fields.field.speed.description",
+      "message": "\"settings.pages.providers.provider.elevenlabs.fields.field.speed.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.elevenlabs.fields.field.speed.label",
+      "message": "\"settings.pages.providers.provider.elevenlabs.fields.field.speed.label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.elevenlabs.playground.fields.field.language.description",
+      "message": "\"settings.pages.providers.provider.elevenlabs.playground.fields.field.language.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.elevenlabs.playground.fields.field.language.label",
+      "message": "\"settings.pages.providers.provider.elevenlabs.playground.fields.field.language.label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.kokoro-local.playground.title",
+      "message": "\"settings.pages.providers.provider.kokoro-local.playground.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.official.models.asr-rewrite",
+      "message": "\"settings.pages.providers.provider.official.models.asr-rewrite\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.vllm.description",
+      "message": "\"settings.pages.providers.provider.vllm.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.vllm.title",
+      "message": "\"settings.pages.providers.provider.vllm.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
       "key": "settings.pages.scene.background_image.change",
       "message": "\"settings.pages.scene.background_image.change\" is not used.",
       "count": 1
@@ -914,8 +2363,8 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.scene.gallery.delete",
-      "message": "\"settings.pages.scene.gallery.delete\" is not used.",
+      "key": "settings.pages.scene.gallery.active_badge",
+      "message": "\"settings.pages.scene.gallery.active_badge\" is not used.",
       "count": 1
     },
     {
@@ -1026,342 +2475,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.image.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.image.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.check-all",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.check-all\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.checked-ago",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.checked-ago\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.dismissed",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.dismissed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.empty",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.empty\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.every",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.every\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.items-empty",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.items-empty\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.items-title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.items-title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.chat",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.chat\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.other",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.other\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.speech",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.speech\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.transcription",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.transcription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.vision",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.kinds.vision\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.measured",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.measured\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.not-checked",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.not-checked\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.restore-all",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.restore-all\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.restore-one",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.restore-one\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-awaiting-check",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-awaiting-check\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-provider-item",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-provider-item\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-unusable",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-unusable\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-usable",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.selection-usable\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.selections-title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.selections-title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate-speech",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate-speech\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate-unusable",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate-unusable\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate-voice-input",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.simulate-voice-input\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-missing-model",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-missing-model\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-missing-model-voice",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-missing-model-voice\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-missing-voice",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-missing-voice\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-off",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-off\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-pending",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-pending\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-provider-unusable",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-provider-unusable\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-ready",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.speech-title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.status.bypassed",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.status.bypassed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.status.configured",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.status.configured\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.status.invalid",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.status.invalid\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.status.unconfigured",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.status.unconfigured\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.status.validating",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.status.validating\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-label",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-label\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-periodic",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-periodic\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-signed-in",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-signed-in\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-signed-out",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.timing-signed-out\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-mic-off",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-mic-off\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-mic-on",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-mic-on\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-not-ready",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-not-ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-ready",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.needs-attention.voice-input-title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.system.sections.section.developer.sections.section.performance-playground.description",
       "message": "\"settings.pages.system.sections.section.developer.sections.section.performance-playground.description\" is not used.",
       "count": 1
@@ -1390,20 +2503,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.description",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.providers-transcription-realtime-aliyun-nls.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.system.sections.section.developer.sections.section.tool-payloads-as-json.description",
       "message": "\"settings.pages.system.sections.section.developer.sections.section.tool-payloads-as-json.description\" is not used.",
       "count": 1
@@ -1420,27 +2519,6 @@
       "code": "unused-key",
       "key": "settings.pages.system.sections.section.developer.sections.section.vibrant.description",
       "message": "\"settings.pages.system.sections.section.developer.sections.section.vibrant.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.vibrant.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.vibrant.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.websocket-inspector.description",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.websocket-inspector.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.sections.section.developer.sections.section.websocket-inspector.title",
-      "message": "\"settings.pages.system.sections.section.developer.sections.section.websocket-inspector.title\" is not used.",
       "count": 1
     },
     {
@@ -1971,6 +3049,13 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.chat.judgment.reread",
+      "message": "\"stage.chat.judgment.reread\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.chat.judgment.running",
       "message": "\"stage.chat.judgment.running\" is not used.",
       "count": 1
@@ -2041,6 +3126,62 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.background",
+      "message": "\"stage.chat.reply-approval.recipe.changed.background\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.cards",
+      "message": "\"stage.chat.reply-approval.recipe.changed.cards\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.code",
+      "message": "\"stage.chat.reply-approval.recipe.changed.code\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.description",
+      "message": "\"stage.chat.reply-approval.recipe.changed.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.keywords",
+      "message": "\"stage.chat.reply-approval.recipe.changed.keywords\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.name",
+      "message": "\"stage.chat.reply-approval.recipe.changed.name\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.permissions",
+      "message": "\"stage.chat.reply-approval.recipe.changed.permissions\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.steps",
+      "message": "\"stage.chat.reply-approval.recipe.changed.steps\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.chat.sessions.cancel",
       "message": "\"stage.chat.sessions.cancel\" is not used.",
       "count": 1
@@ -2106,6 +3247,13 @@
       "code": "unused-key",
       "key": "stage.select-a-voice",
       "message": "\"stage.select-a-voice\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.startup.migrating",
+      "message": "\"stage.startup.migrating\" is not used.",
       "count": 1
     },
     {
@@ -2223,55 +3371,6 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.clear-cursor",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.clear-cursor\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.export",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.export\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.pause",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.pause\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.record",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.record\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.start-from-now",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.start-from-now\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.actions.start-from-now-description",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.actions.start-from-now-description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.io-tracer.collection.description",
       "message": "\"tamagotchi.settings.devtools.pages.io-tracer.collection.description\" is not used.",
       "count": 1
@@ -2307,141 +3406,8 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.io-tracer.toggles.follow",
-      "message": "\"tamagotchi.settings.devtools.pages.io-tracer.toggles.follow\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.generate",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.generate\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.new-seed",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.new-seed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.refit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.refit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.stop",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.actions.stop\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.description",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.model",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.model\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.run",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.run\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.source",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.source\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.states",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.diagnostics.states\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.fit-failed",
       "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.fit-failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.no-source",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.no-source\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.source-ready",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.status.source-ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.frames",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.frames\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.model",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.model\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.run",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.run\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.states",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.states\" is not used.",
       "count": 1
     },
     {
@@ -2524,120 +3490,8 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.actions.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.actions.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.actions.generate",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.actions.generate\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.actions.new-seed",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.actions.new-seed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.actions.refit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.actions.refit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.actions.stop",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.actions.stop\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.description",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.model",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.model\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.run",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.run\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.source",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.diagnostics.source\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.status.fit-failed",
       "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.status.fit-failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.status.no-source",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.status.no-source\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.status.source-ready",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.status.source-ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.values.fit",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.values.fit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.values.frames",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.values.frames\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.values.model",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.values.model\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.live2d-motion.var.values.run",
-      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.var.values.run\" is not used.",
       "count": 1
     },
     {
@@ -2666,6 +3520,34 @@
       "code": "unused-key",
       "key": "tamagotchi.settings.pages.system.sections.section.window-shortcuts.title",
       "message": "\"tamagotchi.settings.pages.system.sections.section.window-shortcuts.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.pages.system.window-shortcuts.press-keys",
+      "message": "\"tamagotchi.settings.pages.system.window-shortcuts.press-keys\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.pages.system.window-shortcuts.toggle-ignore-mouse-event.label",
+      "message": "\"tamagotchi.settings.pages.system.window-shortcuts.toggle-ignore-mouse-event.label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.pages.system.window-shortcuts.toggle-move.label",
+      "message": "\"tamagotchi.settings.pages.system.window-shortcuts.toggle-move.label\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.pages.system.window-shortcuts.toggle-resize.label",
+      "message": "\"tamagotchi.settings.pages.system.window-shortcuts.toggle-resize.label\" is not used.",
       "count": 1
     },
     {
@@ -2804,6 +3686,34 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
       "code": "unused-key",
+      "key": "tamagotchi.stage.computer-use-tool-call.end",
+      "message": "\"tamagotchi.stage.computer-use-tool-call.end\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.computer-use-tool-call.options",
+      "message": "\"tamagotchi.stage.computer-use-tool-call.options\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.computer-use-tool-call.start",
+      "message": "\"tamagotchi.stage.computer-use-tool-call.start\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.computer-use-tool-call.title",
+      "message": "\"tamagotchi.stage.computer-use-tool-call.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
       "key": "tamagotchi.stage.controls-island.account",
       "message": "\"tamagotchi.stage.controls-island.account\" is not used.",
       "count": 1
@@ -2820,41 +3730,6 @@
       "code": "unused-key",
       "key": "tamagotchi.stage.docs.theme.navbar.appearance.title",
       "message": "\"tamagotchi.stage.docs.theme.navbar.appearance.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.fullscreen-island.chat",
-      "message": "\"tamagotchi.stage.fullscreen-island.chat\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.fullscreen-island.settings",
-      "message": "\"tamagotchi.stage.fullscreen-island.settings\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.fullscreen-island.switch-to-dark-mode",
-      "message": "\"tamagotchi.stage.fullscreen-island.switch-to-dark-mode\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.fullscreen-island.switch-to-light-mode",
-      "message": "\"tamagotchi.stage.fullscreen-island.switch-to-light-mode\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.fullscreen-island.switch-to-system-mode",
-      "message": "\"tamagotchi.stage.fullscreen-island.switch-to-system-mode\" is not used.",
       "count": 1
     },
     {
@@ -2897,97 +3772,6 @@
       "code": "unused-key",
       "key": "tamagotchi.stage.operations.load-models-status.ready",
       "message": "\"tamagotchi.stage.operations.load-models-status.ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.clear-day",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.clear-day\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.clear-night",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.clear-night\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.drizzle",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.drizzle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.extreme-rain",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.extreme-rain\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.extreme-snow",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.extreme-snow\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.fog",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.fog\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.overcast",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.overcast\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-day",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-day\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-night",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.partly-cloudy-night\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.rain",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.rain\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.sleet",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.sleet\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.snow",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.snow\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.conditions.thunderstorm",
-      "message": "\"tamagotchi.stage.weather-tool-call.conditions.thunderstorm\" is not used.",
       "count": 1
     }
   ]

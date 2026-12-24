@@ -1,4 +1,4 @@
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { providerOpenRouterAudioSpeech } from './index'
@@ -38,7 +38,7 @@ it.each([
   const provider = await providerOpenRouterAudioSpeech.createProvider({ apiKey: 'test-key', baseUrl: 'https://example.com/v1/' })
   if (!('speech' in provider))
     throw new Error('The provider has no speech method')
-  const audio = await generateSpeech({ ...provider.speech(model), input: 'Hello.', voice: 'test-voice' })
+  const audio = await (await generateSpeech(provider.speech(model), { input: 'Hello.', voice: 'test-voice' })).arrayBuffer()
   const context = new AudioContext({ sampleRate })
   try {
     const decoded = await context.decodeAudioData(audio)
@@ -69,7 +69,7 @@ it('decodes Issue #3456 MP3 output through the real browser decoder', async () =
   const provider = await providerOpenRouterAudioSpeech.createProvider({ apiKey: 'test-key', baseUrl: 'https://example.com/v1/' })
   if (!('speech' in provider))
     throw new Error('The provider has no speech method')
-  const audio = await generateSpeech({ ...provider.speech('minimax/speech-2.8-hd'), input: 'Hello.', voice: 'test-voice' })
+  const audio = await (await generateSpeech(provider.speech('minimax/speech-2.8-hd'), { input: 'Hello.', voice: 'test-voice' })).arrayBuffer()
   expect(new Uint8Array(audio)).toEqual(mp3)
   const context = new AudioContext({ sampleRate: 44100 })
   try {

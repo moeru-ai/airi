@@ -1,4 +1,5 @@
 import { errorMessageFrom } from '@moeru/std'
+import { speech } from '@xsai/audio'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
@@ -25,9 +26,9 @@ export const providerIndexTtsVllm = defineProvider<IndexTtsConfig, 'index-tts-vl
   createProviderConfig: () => indexTtsConfigSchema,
   createProvider(config) {
     return {
-      speech: () => ({
+      speech: (model?: string) => speech({
         baseURL: config.baseUrl ?? 'http://localhost:11996/tts/',
-        model: config.model || 'IndexTTS-1.5',
+        model: model || config.model || 'IndexTTS-1.5',
       }),
     }
   },

@@ -1,8 +1,9 @@
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
-import type { CommonContentPart, CompletionToolCall, Tool, ToolChoice } from '@xsai/shared-chat'
+import type { Tool, ToolChoice } from '@xsai/text'
 
 import type { ContextBudget, ContextBudgetLimits } from '../messages/context-budget'
 import type { AssistantTurn, Conversation } from '../messages/types'
+import type { CommonContentPart, CompletionToolCall } from './chat'
 
 /** Describes whether generation usage came from the provider or a local fallback. */
 export type LlmUsageSource = 'reported' | 'estimated' | 'unavailable'
@@ -39,6 +40,11 @@ export interface StreamOptions {
    */
   maxSteps?: number
   /**
+   * Receives the conversation that a model request carries, after the host prepared it, before the request goes out.
+   * It runs for every model request of a send, so the host reads which results of tools the model sees now.
+   */
+  readRequest?: (conversation: Conversation) => void
+  /**
    * Adapts the conversation to the provider request that the runtime resolved.
    *
    * It runs before every provider request, including tool continuations, after `resolveStep`.
@@ -73,6 +79,18 @@ export interface StreamOptions {
     /** True only when the resolved model accepts image content in this request. */
     supportsVisionInput?: boolean
   }) => Promise<Conversation>
+  /** Enter an ordinary turn's local executor and return its settlement callback. */
+  onLocalToolStart?: () => () => void
+  /** Per-request host guard for task-scoped stateless dispatch, including continuations and retries. */
+  contextDispatch?: {
+    scope: string
+    routeTag?: string
+    assertCurrent: () => void
+    /** Reports actual SDK tool exposure, not whether a tool executed or whether an effect settled. */
+    onDispatch?: (toolsAvailable: boolean) => void
+    /** Enter a local executor. The optional release callback runs after it settles, even on cancellation. */
+    onEffectPossible?: () => void | (() => void)
+  }
   /** Reads the pinned character's current settings before each model request. */
   resolveStep?: () => Promise<{
     model: string

@@ -10,8 +10,8 @@ import { useI18n } from 'vue-i18n'
 import SessionNameField from './session-name-field.vue'
 import SessionRowSummary from './session-row-summary.vue'
 
+import { iconButtonClasses, quietIconClasses } from '../../../misc/icon-button-classes'
 import { useMenuCloseAction } from '../composables/use-menu-close-action'
-import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
 import { SESSION_ROW_HEIGHT } from './session-row-model'
 
 const props = defineProps<{

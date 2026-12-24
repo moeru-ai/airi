@@ -42,7 +42,7 @@ Local observability is maintained in `proj-airi/airi-railway`; run its `otel/doc
 - **Services** (`src/services/`): core business logic and DB transactions.
 - **Schemas** (`src/schemas/`): Drizzle table definitions. Drizzle loads migrations from `drizzle/` at startup.
 
-**Middleware chain** (`/api/*`): CORS → hono/logger → optional otel → sessionMiddleware → bodyLimit(1MB) → per-route guards. WebSocket `/ws/chat` registered before bodyLimit.
+**Middleware chain** (`/api/*`): CORS → hono/logger → optional otel → sessionMiddleware → bodyLimit → per-route guards. The body limit is 1 MiB. Chat completions and responses authenticate first and take `INFERENCE_MAX_REQUEST_BYTES` from `@proj-airi/server-sdk-shared`. WebSocket `/ws/chat` registered before bodyLimit.
 
 **Error model**: `ApiError(statusCode, errorCode, message, details)` and `createErrorHandler` in `@proj-airi/backend-shared/http`. Throw an `ApiError`. Do not write an error body in a route or middleware.
 

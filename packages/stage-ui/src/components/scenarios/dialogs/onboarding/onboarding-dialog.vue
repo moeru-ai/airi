@@ -2,6 +2,7 @@
 import type { OnboardingStep } from './types'
 
 import { ResponsiveDialog } from '@proj-airi/ui'
+import { useI18n } from 'vue-i18n'
 
 import Onboarding from './onboarding.vue'
 
@@ -17,13 +18,15 @@ const emit = defineEmits<{
   (e: 'configured'): void
 }>()
 
+const { t } = useI18n()
+
 const showDialog = defineModel({ type: Boolean, default: false, required: false })
 </script>
 
 <template>
   <ResponsiveDialog
     v-model="showDialog"
-    title="Onboarding"
+    :title="t('settings.dialogs.onboarding.dialog-title')"
     size="2xl"
     :instant-open="props.instantOpen"
     :drawer-scale-background="props.scaleBackground"

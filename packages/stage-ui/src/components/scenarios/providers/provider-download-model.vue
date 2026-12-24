@@ -2,6 +2,7 @@
 import type { Availability } from 'xsai-chromium-prompt'
 
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   label?: string
@@ -10,6 +11,8 @@ const props = defineProps<{
   download: (onProgress: (progress: number) => void) => Promise<Availability>
   setVaild: () => void
 }>()
+
+const { t } = useI18n()
 
 const availability = ref('unavailable')
 const progress = ref(0)
@@ -56,7 +59,7 @@ async function download() {
         </div>
       </div>
       <button rounded-lg bg="blue-100 dark:blue-900" px-4 py-2 @click="download">
-        Download
+        {{ t('settings.pages.providers.common.download') }}
       </button>
     </div>
   </div>

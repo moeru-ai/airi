@@ -170,7 +170,7 @@ const variants: StoryVariant[] = [
 </script>
 
 <template>
-  <Story title="Timeline capsules" group="devtools" :layout="{ type: 'single', iframe: false }">
+  <Story title="Timeline capsules" group="devtools" :layout="{ type: 'grid', width: 960, height: 480 }">
     <Variant v-for="variant in variants" :id="variant.id" :key="variant.id" :title="variant.title">
       <div :class="['flex flex-col gap-3 p-4 text-xs text-neutral-500']">
         <p>{{ variant.description }}</p>

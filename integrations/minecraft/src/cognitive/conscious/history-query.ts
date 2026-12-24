@@ -1,4 +1,4 @@
-import type { Message } from '@xsai/shared-chat'
+import type { Message } from '@xsai/text'
 
 import type { LlmLogEntry } from './llm-log'
 
@@ -11,6 +11,12 @@ export interface TurnSummary {
   actionCount: number
   hasError: boolean
   text: string
+}
+
+function messageText(content: Message['content']): string {
+  if (typeof content === 'string')
+    return content
+  return content.map(part => part.type === 'text' ? part.text : part.type === 'refusal' ? part.refusal : '').join('')
 }
 
 interface HistoryQueryDeps {
@@ -38,7 +44,7 @@ export function createHistoryRuntime(deps: HistoryQueryDeps) {
         if (msg.role === 'user' || msg.role === 'assistant') {
           pairs.unshift({
             role: msg.role,
-            content: typeof msg.content === 'string' ? msg.content : String(msg.content),
+            content: messageText(msg.content),
           })
         }
       }
@@ -58,7 +64,7 @@ export function createHistoryRuntime(deps: HistoryQueryDeps) {
       const results: Array<{ role: string, content: string, source: 'conversation' }> = []
 
       for (const msg of deps.getConversationHistory()) {
-        const content = typeof msg.content === 'string' ? msg.content : String(msg.content)
+        const content = messageText(msg.content)
         if (content.toLowerCase().includes(needle)) {
           results.push({
             role: msg.role,

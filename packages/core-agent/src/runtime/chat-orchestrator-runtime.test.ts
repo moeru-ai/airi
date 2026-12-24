@@ -1,12 +1,13 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Message } from '@xsai/shared-chat'
 
 import type { Conversation } from '../messages/types'
-import type { ChatHistoryItem, ContextMessage, StreamingAssistantMessage } from '../types/chat'
+import type { ChatHistoryItem, ContextMessage, Message, StreamingAssistantMessage } from '../types/chat'
 import type { StreamEvent, StreamOptions } from '../types/llm'
 import type { ChatOrchestratorSessionPort } from './chat-orchestrator-runtime'
 
 import { ContextUpdateStrategy } from '@proj-airi/server-shared/types'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { describe, expect, it, vi } from 'vitest'
 
 import { chatMessagesToTurns, conversationToChatMessages } from '../messages/chat-completions'
@@ -14,7 +15,7 @@ import { createChatOrchestratorRuntime } from './chat-orchestrator-runtime'
 import { streamFrom } from './llm-service'
 
 const provider: GenerationProvider = {
-  generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+  generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
 }
 
 function createHarness(getActiveProvider = () => 'mock-provider') {
@@ -1336,6 +1337,7 @@ describe('createChatOrchestratorRuntime', () => {
       roundId: 'user-id',
       durationMs: 360,
       hasVoice: true,
+      inputMode: 'voice_plugin',
       inputTokens: 12,
       model: 'gpt-test',
       outputTokens: 8,
@@ -1476,12 +1478,28 @@ describe('createChatOrchestratorRuntime', () => {
       conversationId: 'session-1',
       errorCode: 'llm_response_failed',
       failureStage: 'llm_response',
+      inputMode: 'text_input',
       model: 'gpt-test',
       provider: 'mock-provider',
       roundId: 'user-id',
       source: 'text',
       turnIndex: 1,
     }])
+  })
+
+  it('marks explicit voice_call inputMode as voice telemetry without plugin input metadata', async () => {
+    const harness = createHarness()
+
+    await harness.runtime.ingest('hello from voice call', {
+      model: 'gpt-test',
+      chatProvider: provider,
+      inputMode: 'voice_call',
+    })
+
+    expect(harness.telemetry.messageRound).toEqual([expect.objectContaining({
+      hasVoice: true,
+      inputMode: 'voice_call',
+    })])
   })
 
   it('emits a round failure for later turns without repeating activation failure', async () => {
@@ -1560,6 +1578,95 @@ describe('createChatOrchestratorRuntime', () => {
 
     await expect(secondSend).rejects.toThrow('Chat session was reset before send could start')
     await firstSend
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3853#discussion_r4958579661
+  // ROOT CAUSE:
+  //
+  // A changed card from the full session was copied into the new scoped user message before projection.
+  // Scoped turns now omit card snapshots both when recording and when building the prompt.
+  it('sends only selected task history through the orchestrator (Issue #3853)', async () => {
+    const harness = createHarness()
+    harness.sessionMessages['session-1'].push(
+      { role: 'user', id: 'task-a-saved', content: 'saved goal for this task', createdAt: 1 },
+      { role: 'user', id: 'task-b-saved', content: 'saved goal for another task', createdAt: 2 },
+      {
+        role: 'assistant',
+        id: 'task-b-card',
+        content: 'Other board',
+        slices: [{ type: 'part', id: 'board', kind: 'board', data: {}, state: { move: 2 }, text: 'other board state' }],
+        tool_results: [],
+      },
+    )
+    harness.contextSnapshot['fixture:shared'] = [{
+      id: 'shared',
+      contextId: 'fixture:shared',
+      strategy: ContextUpdateStrategy.ReplaceSelf,
+      text: 'context outside this task',
+      createdAt: 3,
+    }]
+    const selected = new Set(['task-a-saved'])
+    const record = vi.fn(async (message: { id: string, role: string }) => {
+      expect(harness.sessionMessages['session-1'].map(item => item.id)).toContain(message.id)
+      selected.add(message.id)
+    })
+
+    await harness.runtime.ingest('continue the selected task', {
+      model: 'fixture',
+      chatProvider: provider,
+      contextScope: {
+        id: 'task-a',
+        assertCurrent: () => {},
+        selectHistory: messages => messages.filter(message => message.id !== undefined && selected.has(message.id)),
+        record,
+      },
+    })
+
+    expect(harness.stream).toHaveBeenCalledOnce()
+    const [, , input, options] = harness.stream.mock.calls[0]!
+    expect(JSON.stringify(input)).toContain('saved goal for this task')
+    expect(JSON.stringify(input)).toContain('continue the selected task')
+    expect(JSON.stringify(input)).not.toContain('saved goal for another task')
+    expect(JSON.stringify(input)).not.toContain('other board state')
+    expect(harness.commitUserMessage.mock.calls[0]?.[1]).not.toHaveProperty('cards')
+    expect(JSON.stringify(input)).not.toContain('context outside this task')
+    expect(options?.contextDispatch?.scope).toBe('task-a')
+    expect(record.mock.calls.map(([message]) => message.role)).toEqual(['user', 'assistant'])
+    expect(harness.sessionMessages['session-1'].map(item => item.id)).toContain('task-b-saved')
+  })
+
+  it('rejects a stale queued task before storing or dispatching it', async () => {
+    const harness = createHarness()
+    const released = Promise.withResolvers<void>()
+    harness.stream.mockImplementationOnce(() => released.promise)
+    const first = harness.runtime.ingest('hold the queue', { model: 'fixture', chatProvider: provider })
+    let current = 'task-a'
+    try {
+      await vi.waitFor(() => expect(harness.stream).toHaveBeenCalledOnce())
+      const stale = harness.runtime.ingest('discard this queued task input', {
+        model: 'fixture',
+        chatProvider: provider,
+        contextScope: {
+          id: 'task-a',
+          assertCurrent() {
+            if (current !== 'task-a')
+              throw new Error('Task selection changed')
+          },
+          selectHistory: messages => messages,
+          record: async () => {},
+        },
+      })
+      const rejected = expect(stale).rejects.toThrow('Task selection changed')
+      current = 'task-b'
+      released.resolve()
+      await first
+      await rejected
+      expect(harness.commitUserMessage).toHaveBeenCalledOnce()
+      expect(harness.stream).toHaveBeenCalledOnce()
+    }
+    finally {
+      released.resolve()
+    }
   })
 
   // https://github.com/moeru-ai/airi/pull/2489#discussion_r3967818108
@@ -1952,12 +2059,12 @@ describe('responses generated turn ownership', () => {
   it('keeps portable history and opaque continuation together for the selected adapter', async () => {
     const harness = createHarness()
     const responsesProvider: GenerationProvider = {
-      generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://example.com/' } }),
+      generation: model => ({ protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
     }
     const [generatedTurn] = chatMessagesToTurns([{ role: 'assistant', content: 'answer' }])
     if (generatedTurn.type !== 'assistant')
       throw new Error('Expected assistant turn')
-    generatedTurn.rounds[0].continuation = { protocol: 'responses', scope: 'adapter-scope', data: [{ type: 'reasoning', summary: [], encrypted_content: 'opaque' }] }
+    generatedTurn.rounds[0].continuation = { protocol: 'responses', version: 2, scope: 'adapter-scope', data: [{ role: 'assistant', content: [{ type: 'reasoning', content: [], providerMetadata: { responses: { encryptedContent: 'opaque' } } }] }] }
     harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
       await options?.onGeneratedTurn?.(generatedTurn)
       await options?.onStreamEvent?.({ type: 'text-delta', text: 'answer' })
@@ -2027,22 +2134,24 @@ it('runs consecutive orchestrator turns through the real Responses adapter', asy
   const requests: { input: unknown[] }[] = []
   const native = [
     { type: 'reasoning', id: 'rs-1', summary: [], encrypted_content: 'opaque' },
-    { type: 'message', id: 'msg-1', role: 'assistant', content: [{ type: 'output_text', text: 'answer', annotations: [] }], phase: 'final_answer' },
+    { type: 'message', id: 'msg-1', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] },
   ]
+  const fetchImpl = async (request: Request) => {
+    requests.push(JSON.parse(await request.text()))
+    const events = [
+      { type: 'response.output_text.delta', output_index: 1, content_index: 0, delta: 'answer' },
+      ...native.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+      { type: 'response.completed', response: { status: 'completed', output: native, usage: null } },
+    ]
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+  }
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: false, config: {
-      model,
-      baseURL: 'https://example.test/v1/',
-      fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-        requests.push(JSON.parse(String(init?.body)))
-        const events = [
-          { type: 'response.output_text.delta', delta: 'answer' },
-          ...native.map(item => ({ type: 'response.output_item.done', item })),
-          { type: 'response.completed', response: { output: native, usage: null } },
-        ]
-        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
-      },
-    } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: false,
+      model: responses({ model, baseURL: 'https://example.test/v1/', fetch: fetchImpl }),
+      config: { model, baseURL: 'https://example.test/v1/' },
+    }),
   }
   harness.stream.mockImplementation((model, chatProvider, context, options) => streamFrom({ model, chatProvider, conversation: context, options }))
   await harness.runtime.ingest('first', { model: 'test', chatProvider: provider })

@@ -21,6 +21,11 @@ export function userChatBroadcastRedisKey(userId: string): string {
   return redisKeyFrom('user', userId, 'chat', 'broadcast')
 }
 
+/** The Pub/Sub channel that carries the `sync:changes` events of one user between API instances. */
+export function userSyncChangesRedisKey(userId: string): string {
+  return redisKeyFrom('user', userId, 'sync', 'changes')
+}
+
 /**
  * Matches every per-user chat broadcast channel currently known to Redis.
  *
@@ -63,4 +68,12 @@ export function ttsPoolSaturatedRedisKey(poolId: string): string {
  */
 export function ttsPoolKnownRedisKey(): string {
   return redisKeyFrom('tts', 'pool', 'known')
+}
+
+/**
+ * Per-user in-flight LLM generation counter used across API replicas to prevent
+ * concurrent burst requests from racing past low Flux balances.
+ */
+export function userLlmInflightRedisKey(userId: string): string {
+  return redisKeyFrom('llm', 'user', userId, 'inflight')
 }

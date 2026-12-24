@@ -3,10 +3,10 @@ import type { ProviderDefinition, ProviderExtraMethods, ProviderInstance } from 
 import isNetworkError from 'is-network-error'
 
 import { errorMessageFrom } from '@moeru/std'
-import { responses } from '@xsai-ext/responses'
-import { generateText } from '@xsai/generate-text'
-import { listModels } from '@xsai/model'
-import { message } from '@xsai/utils-chat'
+import { models as createModels, listModels } from '@xsai/model'
+import { HttpError, XSAIError } from '@xsai/shared'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 import { Mutex } from 'es-toolkit'
 
 import { getGenerationProvider, isModelProvider, ProviderValidationCheck } from '../types'
@@ -15,6 +15,12 @@ interface OpenAICompatibleValidationOptions<TConfig extends { apiKey?: string, b
   checks?: ProviderValidationCheck[]
   additionalHeaders?: Record<string, string>
   allowValidationWithoutModel?: boolean
+  /**
+   * Accepts an endpoint that lists no models: one that answers 404 to the list request, or gives an empty list.
+   * The user then names the model. Another error, for example a rejected key, still fails the check.
+   * @default false
+   */
+  modelListOptional?: boolean
   normalizeModelId?: (modelId: string) => string
   schedule?: {
     mode: 'once' | 'interval'
@@ -30,7 +36,12 @@ function extractStatusCode(error: unknown): number | null {
   if (!error)
     return null
 
+  if (HttpError.isInstance(error))
+    return error.status
+
   const anyError = error as {
+    status?: unknown
+    statusCode?: unknown
     cause?: {
       status?: unknown
       statusCode?: unknown
@@ -39,6 +50,8 @@ function extractStatusCode(error: unknown): number | null {
   }
 
   const candidates = [
+    anyError.status,
+    anyError.statusCode,
     anyError.cause?.status,
     anyError.cause?.statusCode,
     anyError.cause?.response?.status,
@@ -80,7 +93,7 @@ async function resolveModels<TConfig extends { apiKey?: string | null, baseUrl?:
     return providerExtra.listModels(config, provider)
   }
   if (!isModelProvider(provider)) {
-    return listModels({ baseURL: config.baseUrl!, apiKey: config.apiKey! })
+    return listModels(createModels({ baseURL: config.baseUrl!, apiKey: config.apiKey ?? undefined }))
   }
 
   return listModels(provider.model())
@@ -140,43 +153,55 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
 
     const generation = getGenerationProvider(provider)?.generation(normalizedModel)
     try {
-      if (generation?.protocol === 'responses') {
-        const result = responses({
-          ...generation.config,
+      // The probe goes to the protocol that chat uses. A protocol other than Chat Completions goes through the model of
+      // the provider, so it keeps the endpoint, the headers, and the request rules of that protocol.
+      if (generation && generation.protocol !== 'chat-completions') {
+        await generateText(generation.model, {
           input: 'ping',
-          maxOutputTokens: 16,
-          store: false,
           headers: additionalHeaders,
+          maxOutputTokens: 16,
+          ...(generation.protocol === 'responses' ? { providerOptions: { responses: { store: false } } } : {}),
         })
-        await Promise.all([result.steps, result.input, result.usage, result.totalUsage])
         return { connectivityOk: true, chatOk: true }
       }
-      await generateText({
-        apiKey: config.apiKey,
-        baseURL: config.baseUrl!,
-        headers: additionalHeaders,
-        model: normalizedModel,
-        messages: message.messages(message.user('ping')),
-        // NOTICE:
-        // Some OpenAI-compatible providers reject output limits below 16.
-        // OpenRouter documents this minimum for some upstream providers.
-        // Source/context: https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request
-        // Removal condition: All supported providers accept lower limits, or the probe learns each model's minimum.
-        ...(options?.chatCompletionTokenParameter === 'max_completion_tokens'
-          ? { max_completion_tokens: 16 }
-          : { max_tokens: 16 }),
-      })
+      // NOTICE:
+      // Some OpenAI-compatible providers reject output limits below 16.
+      // OpenRouter documents this minimum for some upstream providers.
+      // Source/context: https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request
+      // Removal condition: All supported providers accept lower limits, or the probe learns each model's minimum.
+      const useMaxCompletionTokens = options?.chatCompletionTokenParameter === 'max_completion_tokens'
+      const pingChat = async (limitOutput: boolean) => {
+        const chatModel = chat({
+          apiKey: config.apiKey,
+          baseURL: config.baseUrl!,
+          extraBody: limitOutput && useMaxCompletionTokens ? { max_completion_tokens: 16, max_tokens: undefined } : undefined,
+          headers: additionalHeaders,
+          model: normalizedModel,
+        })
+        await generateText(chatModel, {
+          input: 'ping',
+          ...(limitOutput && !useMaxCompletionTokens ? { maxOutputTokens: 16 } : {}),
+        })
+      }
+
+      try {
+        await pingChat(true)
+      }
+      catch (e) {
+        // A provider can reject the output limit of the probe with 400. Chat requests send no limit, so the probe retries without it.
+        if (extractStatusCode(e) !== 400)
+          throw e
+        await pingChat(false)
+      }
 
       return { connectivityOk: true, chatOk: true }
     }
     catch (e) {
-      if (isNetworkError(e)) {
+      if (isNetworkError(e) || (XSAIError.isInstance(e) && e.code === 'network-error')) {
         return { connectivityOk: false, chatOk: false, error: e, errorMessage: errorMessageFrom(e) }
       }
 
-      const status = extractStatusCode(e)
-      const chatOk = generation?.protocol !== 'responses' && (status === 400 || Boolean(status && status >= 200 && status < 300))
-      return { connectivityOk: true, chatOk, errorMessage: errorMessageFrom(e) }
+      return { connectivityOk: true, chatOk: false, error: e, errorMessage: errorMessageFrom(e) }
     }
   }
 
@@ -346,16 +371,18 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
         const errors: Array<{ error: unknown }> = []
         try {
           const models = await resolveModels(config, provider, providerExtra)
-          if (!models || models.length === 0) {
+          if (!options?.modelListOptional && (!models || models.length === 0)) {
             errors.push({ error: new Error('Model list check failed: no models found') })
           }
         }
         catch (e) {
-          const errorMessage = errorMessageFrom(e) || 'Unknown error.'
-          const reason = options?.modelListFailureReason
-            ? options.modelListFailureReason({ config, error: e, errorMessage })
-            : `Model list check failed: ${errorMessage}`
-          errors.push({ error: new Error(reason) })
+          if (!options?.modelListOptional || extractStatusCode(e) !== 404) {
+            const errorMessage = errorMessageFrom(e) || 'Unknown error.'
+            const reason = options?.modelListFailureReason
+              ? options.modelListFailureReason({ config, error: e, errorMessage })
+              : `Model list check failed: ${errorMessage}`
+            errors.push({ error: new Error(reason) })
+          }
         }
 
         return {

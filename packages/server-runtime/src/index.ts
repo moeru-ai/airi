@@ -775,6 +775,12 @@ export function setupApp(options?: AppOptions): { app: H3, closeAllPeers: () => 
       }
 
       case 'ui:configure': {
+        const p = peers.get(peer.id)
+        if (authToken && !p?.authenticated) {
+          send(peer, RESPONSES.notAuthenticated(event.metadata?.event.id))
+          return
+        }
+
         const data = event.data as {
           moduleName?: string
           moduleIndex?: number

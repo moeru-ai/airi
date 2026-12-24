@@ -8,6 +8,7 @@ export function createSentryAdapter({ beforeSend }: ErrorReportingAdapterOptions
   init({
     ...sharedSentryOptions,
     dsn: SENTRY_PROJECTS.web.dsn,
+    sampleRate: SENTRY_PROJECTS.web.sampleRate,
     environment: import.meta.env.MODE,
     beforeSend,
     initialScope: { tags: { app_surface: 'auth' } },

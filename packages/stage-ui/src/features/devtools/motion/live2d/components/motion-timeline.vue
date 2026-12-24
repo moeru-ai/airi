@@ -47,6 +47,22 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
+const trackLabels = {
+  viewTargetX: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.viewTargetX'),
+  viewTargetY: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.viewTargetY'),
+  eyeX: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.eyeX'),
+  eyeY: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.eyeY'),
+  eyeOpen: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.eyeOpen'),
+  headX: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.headX'),
+  headY: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.headY'),
+  headZ: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.headZ'),
+  bodyX: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.bodyX'),
+  bodyY: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.bodyY'),
+  bodyZ: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.bodyZ'),
+  mouthForm: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.mouthForm'),
+  mouthOpen: () => t('tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.mouthOpen'),
+}
+
 /** The default width of the label column. It holds the controls of the selected overlay, so it is wider than a name. */
 const LABEL_WIDTH = 208
 /** The height of the axis. The corner over the labels has the same height. */
@@ -88,7 +104,7 @@ function formatSeconds(atMs: number) {
 }
 
 function trackLabel(trackId: Live2DMotionEditableTrackId) {
-  return t(`tamagotchi.settings.devtools.pages.live2d-motion.editor.tracks.${trackId}`)
+  return trackLabels[trackId]()
 }
 
 /** Stops a press or a wheel event before the axis and the lanes see it, while the timeline is disabled. */

@@ -1,7 +1,7 @@
-import type { ChatRequestOptions } from '../../types'
+import type { ChatReasoningCapability } from '../../types'
 
+import { createOpenAICompatibleProvider, REASONING_SWITCH } from '@proj-airi/provider-inference'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../types'
@@ -19,6 +19,11 @@ const nvidiaConfigSchema = z.object({
 
 type NvidiaConfig = z.input<typeof nvidiaConfigSchema>
 
+const reasoning: ChatReasoningCapability = {
+  of: () => REASONING_SWITCH,
+  switchBody: enabled => ({ chat_template_kwargs: { enable_thinking: enabled } }),
+}
+
 export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
   id: 'nvidia',
   name: 'NVIDIA NIM',
@@ -26,7 +31,7 @@ export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
   description: 'build.nvidia.com',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.nvidia.description'),
   tasks: ['chat'],
-  capabilities: { chat: { reasoning: { modes: ['enabled', 'disabled'] } } },
+  capabilities: { chat: { reasoning } },
   icon: 'i-simple-icons:nvidia',
   isAvailableBy: isStageTamagotchi,
 
@@ -44,17 +49,11 @@ export const providerNvidia = defineProvider<NvidiaConfig, 'nvidia'>({
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, chatTemplateKwargs: { enable_thinking: options.reasoning === 'enabled' } }
-      },
-    }
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://integrate.api.nvidia.com/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

@@ -21,8 +21,6 @@ export class ComputerUseSession {
   private pendingActions = new Map<string, PendingActionRecord>()
   private traceEntries: SessionTraceEntry[] = []
   private pointerPosition?: { x: number, y: number }
-  private operationsExecuted = 0
-  private operationUnitsConsumed = 0
   private unconfirmedDispatches = new Map<string, UnconfirmedDispatch>()
   private auditWrites = Promise.resolve()
   private needsAuditSeparator = false
@@ -77,8 +75,6 @@ export class ComputerUseSession {
 
   getSnapshot() {
     return {
-      operationsExecuted: this.operationsExecuted,
-      operationUnitsConsumed: this.operationUnitsConsumed,
       pendingActions: this.pendingActions.size,
       pointerPosition: this.pointerPosition,
       lastScreenshot: this.lastScreenshot,
@@ -114,18 +110,6 @@ export class ComputerUseSession {
 
   getLastScreenshot() {
     return this.lastScreenshot
-  }
-
-  consumeOperation(units: number) {
-    this.operationsExecuted += 1
-    this.operationUnitsConsumed += units
-  }
-
-  getBudgetState() {
-    return {
-      operationsExecuted: this.operationsExecuted,
-      operationUnitsConsumed: this.operationUnitsConsumed,
-    }
   }
 
   createPendingAction(record: Omit<PendingActionRecord, 'id' | 'createdAt'>) {

@@ -1,4 +1,5 @@
 import type { RehypeShikiOptions } from '@shikijs/rehype'
+import type { Root } from 'mdast'
 import type { BundledLanguage } from 'shiki'
 import type { Processor } from 'unified'
 
@@ -11,7 +12,7 @@ import RemarkRehype from 'remark-rehype'
 
 import { defaultPerfTracer } from '@proj-airi/stage-shared'
 import { unified } from 'unified'
-import { visit } from 'unist-util-visit'
+import { SKIP, visit } from 'unist-util-visit'
 
 import { chatMathPreset, isChatMathFenceLanguage } from './chat-math'
 
@@ -35,6 +36,23 @@ function extractLangs(markdown: string): BundledLanguage[] {
       langs.add(node.lang as BundledLanguage)
   })
   return [...langs]
+}
+
+/**
+ * Starts a new line at each line break inside a paragraph, as the writer typed it. CommonMark joins such lines, which
+ * takes the lines of a chat message together.
+ */
+function keepLineBreaks() {
+  return (tree: Root) => visit(tree, 'text', (node, index, parent) => {
+    if (!parent || index === undefined || !node.value.includes('\n'))
+      return
+    const lines = node.value.split('\n')
+    const children = lines.flatMap((value, line) => line === 0
+      ? [{ type: 'text' as const, value }]
+      : [{ type: 'break' as const }, { type: 'text' as const, value }])
+    parent.children.splice(index, 1, ...children)
+    return [SKIP, index + children.length]
+  })
 }
 
 function measuredKatex(options?: Parameters<typeof rehypeKatex>[0]) {
@@ -71,6 +89,7 @@ async function createProcessor(langs: BundledLanguage[]): Promise<MarkdownProces
     .use(RemarkParse)
     .use(remarkCjkFriendly)
     .use(chatMathPreset)
+    .use(keepLineBreaks)
     .use(RemarkRehype)
     .use(measuredKatex, { output: 'mathml' })
     .use(rehypeShiki, options)
@@ -94,6 +113,7 @@ export function useMarkdown() {
     .use(RemarkParse)
     .use(remarkCjkFriendly)
     .use(chatMathPreset)
+    .use(keepLineBreaks)
     .use(RemarkRehype)
     .use(measuredKatex, { output: 'mathml' })
     .use(RehypeStringify)

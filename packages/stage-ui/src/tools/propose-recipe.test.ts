@@ -19,7 +19,7 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
     proposals.push(recipe)
     return { ...recipe, id: 'model:1', source: 'model', approved: false, enabled: false }
   })
-  const approve = vi.fn(async () => {})
+  const approve = vi.fn(async (_id: string, _shown: Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>) => 'accepted' as const)
   const discard = vi.fn(async () => {})
   let settled: ((approved: boolean) => void) | undefined
   const stopWatching = vi.fn()
@@ -27,10 +27,11 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
     settled = listener
     return stopWatching
   })
-  const [tool] = await createProposeRecipeTool({ propose, approve, discard, watchProposal })
+  const [tool] = await createProposeRecipeTool({ turnId: 'turn-1', recipes: () => [], propose, proposeChange: async () => undefined, approve, discard, watchProposal })
   const toolCallId = `call-${++calls}`
   let done = false
-  const running = Promise.resolve(tool!.execute(input, { messages: [], toolCallId })).finally(() => done = true)
+  // A new recipe changes no recipe, so the fields of a change are null.
+  const running = Promise.resolve(tool!.execute({ recipe: null, moduleEdits: null, ...input as object }, { callId: toolCallId })).finally(() => done = true)
   const answered = () => done
   // A proposal that fits starts to wait on its card. One that does not returns at once.
   while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')
@@ -60,21 +61,25 @@ describe('recipe proposal tool', () => {
       answerType: null,
       answers: null,
       background: false,
+      module: null,
+      cards: null,
+      permissions: null,
     })
 
-    expect(tool.function.name).toBe(PROPOSE_RECIPE_TOOL_NAME)
+    expect(tool.name).toBe(PROPOSE_RECIPE_TOOL_NAME)
     expect(proposals).toEqual([{
       name: 'Summarize context',
       description: 'When the owner asks for a recap.',
       instructions: 'Collect the relevant turns, drop small talk, and list goals, decisions, and open questions.',
-      keywords: ['总结一下'],
+      keywords: ['/总结一下'],
     }])
     expect(result).toContain('"status":"approved"')
-    expect(approve).toHaveBeenCalledWith('model:1')
+    // The approval carries what the card showed, so a record that differs from it stays unsaved.
+    expect(approve).toHaveBeenCalledWith('model:1', expect.objectContaining({ name: 'Summarize context', instructions: proposals[0]!.instructions }))
   })
 
   it('removes the proposal when the owner says no on the card', async () => {
-    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false }
+    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
     const { result, approve, discard } = await proposeWith(input, { approved: false })
 
     expect(result).toContain('"status":"rejected"')
@@ -83,7 +88,7 @@ describe('recipe proposal tool', () => {
   })
 
   it('ends the card with the decision that the owner made in Settings', async () => {
-    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false }
+    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
 
     // Approved in Settings: the card ends approved, and the tool leaves the recipe as Settings left it.
     const approved = await proposeWith(input, undefined, true)
@@ -101,9 +106,9 @@ describe('recipe proposal tool', () => {
   })
 
   it('explains what is missing instead of saving an incomplete recipe', async () => {
-    const nulls = { instructions: null, keywords: null, question: null, answerType: null, answers: null, background: false }
+    const nulls = { instructions: null, keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
     expect(problemsOf((await proposeWith({ ...nulls, name: 'Empty', description: '', style: 'instructions' })).result)).toEqual(['Recipe not saved: An instructions recipe needs instructions.'])
-    expect(problemsOf((await proposeWith({ ...nulls, name: 'Odd', description: '', style: 'decision', keywords: ['ok'], question: 'Yes?', answerType: 'noul', answers: [{ meaning: 'a', action: 'reply', hint: null }, { meaning: 'b', action: 'reply', hint: null }, { meaning: 'c', action: 'reply', hint: null }] })).result))
+    expect(problemsOf((await proposeWith({ ...nulls, name: 'Odd', description: '', style: 'decision', keywords: ['ok'], question: 'Yes?', answerType: 'noul', answers: [{ meaning: 'a', action: 'reply', hint: null, recipe: null }, { meaning: 'b', action: 'reply', hint: null, recipe: null }, { meaning: 'c', action: 'reply', hint: null, recipe: null }] })).result))
       .toEqual(['Recipe not saved: A yes-or-no decision needs exactly two answers, yes first.'])
     // A model once sent the string "null" and left fields out. A bare schema error made it retry nine times.
     const broken = await proposeWith({ ...nulls, name: 'Broken', description: '', style: 'instructions', instructions: 'Say hi.', answerType: 'null', question: undefined })
@@ -112,7 +117,7 @@ describe('recipe proposal tool', () => {
     expect(broken.result).toContain('→ at question')
   })
 
-  // A decision runs only after a keyword matches, so one without keywords is refused.
+  // A decision also runs when its description fits, so it needs no code words.
   it('saves a choice decision behind its keywords, with one action per answer', async () => {
     const input = {
       name: 'Owner energy',
@@ -123,10 +128,13 @@ describe('recipe proposal tool', () => {
       question: 'How does the owner seem?',
       answerType: 'choice',
       answers: [
-        { meaning: 'Tired', action: 'hint', hint: 'Keep it short.' },
-        { meaning: 'Fine', action: 'reply', hint: null },
+        { meaning: 'Tired', action: 'hint', hint: 'Keep it short.', recipe: null },
+        { meaning: 'Fine', action: 'reply', hint: null, recipe: null },
       ],
       background: false,
+      module: null,
+      cards: null,
+      permissions: null,
     }
     const { proposals } = await proposeWith(input)
 
@@ -134,20 +142,20 @@ describe('recipe proposal tool', () => {
       question: { type: 'choice', instructions: 'How does the owner seem?', criteria: { option_1: 'Tired', option_2: 'Fine' } },
       actions: { option_1: { kind: 'hint', text: 'Keep it short.' } },
     })
-    expect(proposals[0]?.keywords).toEqual(['累'])
-    expect(problemsOf((await proposeWith({ ...input, keywords: null })).result)).toEqual(['Recipe not saved: A decision runs only after a keyword matches, so it needs keywords.'])
+    expect(proposals[0]?.keywords).toEqual(['/累'])
+    expect((await proposeWith({ ...input, keywords: null })).proposals[0]?.keywords).toEqual([])
   })
 
   // A task with a result runs in the background.
   it('marks a task as a background recipe', async () => {
-    const base = { name: 'Research', description: 'Researches a purchase.', style: 'instructions', instructions: 'Compare three options.', keywords: null, question: null, answerType: null, answers: null, background: true }
+    const base = { name: 'Research', description: 'Researches a purchase.', style: 'instructions', instructions: 'Compare three options.', keywords: null, question: null, answerType: null, answers: null, background: true, module: null, cards: null, permissions: null }
     expect((await proposeWith(base)).proposals[0]?.background).toBe(true)
   })
 
   // Strict function calling rejects a schema whose objects leave a property out of `required`.
   it('declares every property as required, with null for values that do not apply', async () => {
     const { tool } = await proposeWith({})
-    const parameters = tool.function.parameters as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
+    const parameters = tool.inputSchema.schema as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
 
     expect(parameters.required.sort()).toEqual(Object.keys(parameters.properties).sort())
     expect(parameters.additionalProperties).toBe(false)

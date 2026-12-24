@@ -2,7 +2,7 @@ import type { ExportFiles, ImportedChat, ImportedExport, ImportedGroup, Imported
 
 import * as v from 'valibot'
 
-import { fileNameOf, readJson, timeOf } from '../json'
+import { candidateJsonPaths, readJson, timeOf } from '../json'
 
 /**
  * The export of ChatGPT (Settings, Data controls, Export data). OpenAI publishes no schema for it.
@@ -132,9 +132,17 @@ function messagesOf(chat: Chat): ImportedMessage[] {
   return messages
 }
 
+/** DeepSeek exports also use `mapping`, with `fragments` on messages instead of `author` and `content`. */
+function looksLikeDeepSeekChat(chat: Chat): boolean {
+  return Object.values(chat.mapping).some((node) => {
+    const message = node.message as Record<string, unknown> | null | undefined
+    return Boolean(message && Array.isArray(message.fragments) && !message.author && !message.content)
+  })
+}
+
 /** Reads a ChatGPT export. Resolves to `undefined` when the files are not a ChatGPT export. */
 export async function readChatGptExport(files: ExportFiles): Promise<ImportedExport | undefined> {
-  const paths = files.paths.filter(path => chatFileName.test(fileNameOf(path))).sort()
+  const paths = candidateJsonPaths(files, chatFileName)
   const chats: ImportedChat[] = []
   const groups = new Map<string, ImportedGroup>()
   let emptyChats = 0
@@ -146,7 +154,7 @@ export async function readChatGptExport(files: ExportFiles): Promise<ImportedExp
       continue
     for (const [index, item] of parsed.output.entries()) {
       const chat = v.safeParse(chatSchema, item)
-      if (!chat.success)
+      if (!chat.success || looksLikeDeepSeekChat(chat.output))
         continue
       matched = true
 

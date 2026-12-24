@@ -16,6 +16,7 @@ import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { usePerfTracerBridgeStore } from '@proj-airi/stage-ui/stores/perf-tracer-bridge'
+import { useProfilesStore } from '@proj-airi/stage-ui/stores/profiles'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { ErrorBoundary, useTheme } from '@proj-airi/ui'
@@ -112,6 +113,7 @@ const stopLeadershipListener = syncedPinia.onLeadershipChange((isLeader) => {
 
 function createFullStageRuntime() {
   const authStore = useAuthStore()
+  const profilesStore = useProfilesStore()
   const onboardingStore = useOnboardingStore()
   const displayModelsStore = useDisplayModelsStore()
   const cardStore = useAiriCardStore()
@@ -138,6 +140,8 @@ function createFullStageRuntime() {
     stopAuthenticatedSetup ??= authStore.onAuthenticated(async () => {
       if (!syncedPinia.isLeader())
         return
+      if (authStore.isSessionVerified && !(await profilesStore.reconcileSignedInAccount()))
+        return
 
       await cardStore.configureForAuthentication(true)
       await onboardingStore.closeAfterAuthentication()
@@ -156,8 +160,16 @@ function createFullStageRuntime() {
 
   return {
     async initialize() {
-      initializeAnalytics()
+      if (isMainRenderer)
+        initializeAnalytics()
+      else
+        connectAnalytics()
       await authStore.initialize()
+      if (authStore.isAuthenticated && authStore.isSessionVerified) {
+        const profileReady = await profilesStore.reconcileSignedInAccount()
+        if (!profileReady)
+          return
+      }
       await displayModelsStore.initialize()
       await cardStore.initialize()
       registerAuthenticatedSetup()

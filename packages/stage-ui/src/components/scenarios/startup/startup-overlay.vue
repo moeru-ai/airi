@@ -14,10 +14,23 @@ const emit = defineEmits<{
   (e: 'skipModel'): void
 }>()
 const { t } = useI18n()
+
+const resourceLabels = new Map([
+  ['auth', () => t('stage.startup.resources.auth')],
+  ['modelIndex', () => t('stage.startup.resources.modelIndex')],
+  ['card', () => t('stage.startup.resources.card')],
+  ['chat', () => t('stage.startup.resources.chat')],
+  ['services', () => t('stage.startup.resources.services')],
+  ['modelData', () => t('stage.startup.resources.modelData')],
+  ['modelSelection', () => t('stage.startup.resources.modelSelection')],
+  ['audio', () => t('stage.startup.resources.audio')],
+  ['route', () => t('stage.startup.resources.route')],
+  ['model', () => t('stage.startup.resources.model')],
+])
 const startup = useStartupResourcesStore()
 const { progress, failed, ready } = storeToRefs(startup)
 const errorTitle = computed(() => failed.value
-  ? t('stage.startup.failed-resource', { resource: t(`stage.startup.resources.${failed.value.id}`) })
+  ? t('stage.startup.failed-resource', { resource: resourceLabels.get(failed.value.id)?.() ?? failed.value.id })
   : t('stage.startup.failed'))
 const phase = ref<'splash' | 'loading' | 'done'>('splash')
 const opened = ref(false)
@@ -54,7 +67,7 @@ watch([ready, opened], async ([isReady, isOpen]) => {
     :logo-src="logoSrc"
     :label="t('stage.operations.load-models-status.loading')"
     :error-title="errorTitle"
-    :error-hint="t(failed?.id === 'model' ? 'stage.startup.recover-model' : 'stage.startup.recover')"
+    :error-hint="failed?.id === 'model' ? t('stage.startup.recover-model') : t('stage.startup.recover')"
     :error-message="failed?.error"
     :error-details-label="t('stage.startup.details')"
     :error-details-close-label="t('stage.startup.close-details')"

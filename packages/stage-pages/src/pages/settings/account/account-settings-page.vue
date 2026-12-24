@@ -26,6 +26,14 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const sectionLabels = computed(() => ({
+  usage: t('settings.pages.account.usage.tab'),
+  profile: t('settings.pages.account.profile.tab'),
+  security: t('settings.pages.account.security.tab'),
+  connections: t('settings.pages.account.connections.tab'),
+  sync: t('settings.pages.account.sync.tab'),
+  danger: t('settings.pages.account.danger.tab'),
+}))
 const route = useRoute()
 const router = useRouter()
 const {
@@ -113,6 +121,13 @@ const connectionsSectionRef = ref<HTMLElement | null>(null)
 const syncSectionRef = ref<HTMLElement | null>(null)
 const dangerSectionRef = ref<HTMLElement | null>(null)
 const linkedAccountsRouteErrorKey = shallowRef<string | null>(null)
+const linkedAccountsRouteError = computed(() => {
+  if (!linkedAccountsRouteErrorKey.value)
+    return null
+  return linkedAccountsRouteErrorKey.value === 'settings.pages.account.connections.error.accountAlreadyLinkedToDifferentUser'
+    ? t('settings.pages.account.connections.error.accountAlreadyLinkedToDifferentUser')
+    : t('settings.pages.account.connections.error.oauthCallbackFailed')
+})
 
 function scrollToSection(id: SectionId) {
   activeSection.value = id
@@ -505,7 +520,7 @@ async function handleConfirmDelete(event: Event) {
             ]"
             @click="scrollToSection(section)"
           >
-            {{ t(`settings.pages.account.${section}.tab`) }}
+            {{ sectionLabels[section] }}
           </button>
 
           <div :class="['my-2 border-t border-neutral-200/70 dark:border-neutral-800/60']" />
@@ -819,7 +834,7 @@ async function handleConfirmDelete(event: Event) {
               role="alert"
               aria-live="polite"
             >
-              {{ linkedAccountsRouteErrorKey ? t(linkedAccountsRouteErrorKey) : linkedAccountsError }}
+              {{ linkedAccountsRouteError ?? linkedAccountsError }}
             </div>
             <div
               v-else-if="linkedAccountsMessage"

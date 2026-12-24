@@ -11,6 +11,7 @@ import { electron } from '@proj-airi/electron-eventa'
 import { getElectronEventaContext, resetElectronEventaContextForTesting } from '@proj-airi/electron-vueuse'
 import { parseEvent, stringifyEvent } from '@proj-airi/server-sdk'
 import { artistrySyncConfig } from '@proj-airi/stage-shared'
+import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { storage } from '@proj-airi/stage-ui/database/storage'
 import { setupSynced, usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
@@ -206,7 +207,7 @@ async function renderStage(routePath: string, search: string) {
   defineInvokeHandler(bridge.main, electronPluginListXsaiTools, () => ({ prompts: [], tools: [] }))
 
   const pinia = createPinia()
-  const synced = setupSynced({ leadership: windowContext.leadership })
+  const synced = setupSynced({ leadership: windowContext.leadership, profileId: 'test-profile' })
   pinia.use(synced.pinia)
   let unmount: (() => void | Promise<void>) | undefined
   let disposeCharacter: (() => void) | undefined
@@ -231,7 +232,7 @@ async function renderStage(routePath: string, search: string) {
 
   if (windowContext.leadership === 'follower-only') {
     const leaderPinia = createPinia()
-    const leaderSynced = setupSynced({ leadership: 'leader-only' })
+    const leaderSynced = setupSynced({ leadership: 'leader-only', profileId: 'test-profile' })
     leaderPinia.use(leaderSynced.pinia)
     let disposeLeaderChat: (() => void) | undefined
     const leaderApp = createApp(defineComponent({
@@ -382,7 +383,9 @@ describe('renderer startup', () => {
     expect(stage.initializeCharacter).toHaveBeenCalledTimes(1)
     await expect(stage.listProviders()).resolves.toContainEqual({ name: 'Kokoro TTS' })
     await expect.poll(() => inference.loadModel.mock.calls, { timeout: 5000 }).toHaveLength(1)
-    expect(inference.loadModel).toHaveBeenCalledWith('q8', 'wasm', { signal: expect.any(AbortSignal) })
+    expect(inference.loadModel).toHaveBeenCalledWith('q8', 'wasm', expect.objectContaining({
+      signal: expect.any(AbortSignal),
+    }))
     await expect.poll(() => stage.refreshHomeAssistantTools.mock.calls, { timeout: 5000 }).toHaveLength(1)
   }, 15000)
 
@@ -392,12 +395,22 @@ describe('renderer startup', () => {
   it('starts chat as a minimal follower', async () => {
     // The main window initializes the cards in production. This leader does not, so the device starts with a stored
     // card and its selection, as a returning device does.
-    localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, avatarModels: [], modules: {
-      consciousness: { provider: '', model: '' },
-      vision: { provider: '', model: '' },
-      speech: { provider: '', model: '', voice_id: '' },
-    } } } }]]))
-    localStorage.setItem('airi-card-active-id', 'default')
+    seedCachedCharacters([['default', {
+      name: 'Character',
+      version: '1.0',
+      extensions: {
+        airi: {
+          agents: {},
+          avatarModels: [],
+          modules: {
+            consciousness: { provider: '', model: '' },
+            vision: { provider: '', model: '' },
+            speech: { provider: '', model: '', voice_id: '' },
+          },
+        },
+      },
+    }]])
+    seedProfileSetting('card.active-id', 'default')
     const stage = await renderStage('/chat', '?stage-runtime=minimal&synced-leader=false')
     const sessions = useChatSessionStore(stage.pinia)
     const leaderSessions = stage.leader && useChatSessionStore(stage.leader.pinia)

@@ -2,6 +2,7 @@
 import type { DevicePermission, DevicePermissionKind, DevicePermissionStatus, ShortcutTryEvent } from '../../../stores/device-permissions'
 import type { PermissionSummaryItem } from './permission-summary.vue'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, defineComponent, h, reactive, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -17,8 +18,11 @@ import PermissionSummary from './permission-summary.vue'
 
 import { useDevicePermissionsStore } from '../../../stores/device-permissions'
 import { permissionIcons } from './permission-icons'
+import { usePermissionLabels } from './use-permission-labels'
 
 const { t } = useI18n()
+
+const { permissionOn, permissionOff } = usePermissionLabels()
 
 const statusOptions = [
   { label: 'Not determined', value: 'not-determined' },
@@ -128,15 +132,15 @@ const summarySkipped = computed(() => new Set(summary.skipAccessibility ? ['acce
 const summaryItems = computed<PermissionSummaryItem[]>(() => {
   const rows: PermissionSummaryItem[] = summaryPermissions.map((permission) => {
     const done = summaryStatuses.value[permission.id] === 'granted'
-    const consequence = t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.off`)
+    const consequence = permissionOff[permission.kind]()
     return {
       id: permission.id,
-      name: t(permission.titleKey),
+      name: translateMetadata(t, permission.titleKey),
       icon: permissionIcons[permission.kind],
       done,
       doneLabel: t('settings.dialogs.onboarding.permissions.stateGranted'),
       detail: done
-        ? t(`settings.dialogs.onboarding.permissions.flow.${permission.kind}.on`)
+        ? permissionOn[permission.kind]()
         : summarySkipped.value.has(permission.id) ? t('settings.dialogs.onboarding.permissions.flow.summary.skipped', { consequence }) : consequence,
     }
   })
@@ -187,14 +191,14 @@ const notificationsPermission = fakePermission('notifications', () => notificati
 </script>
 
 <template>
-  <Story title="Permissions" group="scenarios" :layout="{ type: 'single', iframe: true }">
+  <Story title="Permissions" group="scenarios" :layout="{ type: 'grid', width: 1000, height: 650 }">
     <Variant id="flow" title="Onboarding step (whole flow)">
       <template #controls>
         <HstSelect v-model="flow.microphone" title="Microphone" :options="statusOptions" />
         <HstSelect v-model="flow.accessibility" title="Accessibility" :options="statusOptions" />
         <HstSelect v-model="flow.screen" title="Screen Recording" :options="statusOptions" />
       </template>
-      <div :class="['h-screen max-h-[650px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <FlowHost />
       </div>
     </Variant>
@@ -207,13 +211,13 @@ const notificationsPermission = fakePermission('notifications', () => notificati
           Press in another app (needs Accessibility)
         </button>
       </template>
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <PermissionShortcutPage :permission="shortcutPermission" :granted="shortcut.status === 'granted'" :waiting="shortcut.waiting" />
       </div>
     </Variant>
 
     <Variant id="push-to-talk-web" title="Push to Talk (web, in the page)">
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <PermissionShortcutPage :permission="webPushToTalkPermission" :granted="true" :waiting="false" />
       </div>
     </Variant>
@@ -223,7 +227,7 @@ const notificationsPermission = fakePermission('notifications', () => notificati
         <HstSelect v-model="screen.status" title="Screen Recording" :options="statusOptions" />
         <HstCheckbox v-model="screen.waiting" title="Waiting for the system settings" />
       </template>
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <PermissionScreenPage :permission="screenPermission" :granted="screen.status === 'granted'" :waiting="screen.waiting" />
       </div>
     </Variant>
@@ -242,7 +246,7 @@ const notificationsPermission = fakePermission('notifications', () => notificati
     </Variant>
 
     <Variant id="microphone-ask" title="Microphone (before access)">
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <PermissionMicrophonePage :granted="false" />
       </div>
     </Variant>
@@ -251,7 +255,7 @@ const notificationsPermission = fakePermission('notifications', () => notificati
       <template #controls>
         <HstCheckbox v-model="notifications.granted" title="Granted" />
       </template>
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <PermissionBasicPage :permission="notificationsPermission" :granted="notifications.granted" />
       </div>
     </Variant>
@@ -264,13 +268,13 @@ const notificationsPermission = fakePermission('notifications', () => notificati
         <HstCheckbox v-model="summary.skipAccessibility" title="Accessibility was skipped" />
         <HstSelect v-model="summary.voiceprint" title="Voiceprint" :options="voiceprintOptions" />
       </template>
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <PermissionSummary :items="summaryItems" />
       </div>
     </Variant>
 
     <Variant id="blocked" title="Page that needs another page">
-      <div :class="['h-screen max-h-[560px] w-full max-w-[1000px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
+      <div :class="['h-screen max-h-[560px] flex flex-col bg-white p-4 md:p-8 dark:bg-[#121212]']">
         <BlockedPage
           :page="t('settings.pages.modules.hearing.voiceprint.title')"
           :requirement="t('settings.dialogs.onboarding.permissions.microphoneTitle')"

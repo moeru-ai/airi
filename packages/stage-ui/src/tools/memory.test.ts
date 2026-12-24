@@ -21,9 +21,9 @@ describe('memory tools', () => {
     const bound = options()
     const tools = await createMemoryTools(bound)
     const [read, write, forget] = tools
-    const call = { messages: [], toolCallId: 'call' }
+    const call = { callId: 'call' }
 
-    expect(tools.map(tool => tool.function.name)).toEqual([READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME])
+    expect(tools.map(tool => tool.name)).toEqual([READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME])
     // One call reads or writes every entry that the turn needs.
     expect(await read!.execute({ ids: ['nickname-id', 'unknown'] }, call)).toBe('nickname-id (general): Yumeka.\nNo memory entry with id "unknown".')
     // An id changes that entry. A null id adds an entry, and the store gives it an id.
@@ -33,16 +33,70 @@ describe('memory tools', () => {
     expect(await forget!.execute({ id: 'nickname-id' }, call)).toBe('Forgot memory "nickname-id".')
   })
 
+  it('asks for at least one memory when the batch is empty', async () => {
+    const bound = options()
+    const [, write] = await createMemoryTools(bound)
+
+    const result = await write!.execute({ entries: [] }, { callId: 'call' })
+
+    expect(result).toBe('No memories saved. Give an entries array with at least one memory.')
+    expect(bound.write).not.toHaveBeenCalled()
+  })
+
+  it('asks to remove extra fields beside entries', async () => {
+    const bound = options()
+    const [, write] = await createMemoryTools(bound)
+    const entries = [{ id: null, description: 'Tea', body: 'Oolong' }]
+
+    const result = await write!.execute({ entries, extra: true }, { callId: 'call' })
+
+    expect(result).toBe('No memories saved. Remove unexpected top-level fields.')
+    expect(bound.write).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { problem: 'extra field', invalid: { id: null, description: 'Tea', body: 'Oolong', extra: true }, reason: 'must contain only id, description, and body.' },
+    { problem: 'missing id', invalid: { description: 'Tea', body: 'Oolong' }, reason: 'needs an id to update a memory or null to add one.' },
+    { problem: 'empty description', invalid: { id: null, description: '', body: 'Oolong' }, reason: 'needs a nonblank description.' },
+    { problem: 'blank description on update', invalid: { id: 'nickname-id', description: ' \t\n', body: 'Oolong' }, reason: 'needs a nonblank description.' },
+    { problem: 'long description', invalid: { id: null, description: 'a'.repeat(151), body: 'Oolong' }, reason: 'exceeds the description limit of 150 characters.' },
+    { problem: 'empty body', invalid: { id: null, description: 'Tea', body: '' }, reason: 'needs a nonblank body.' },
+    { problem: 'blank body', invalid: { id: null, description: 'Tea', body: '  ' }, reason: 'needs a nonblank body.' },
+    { problem: 'long body', invalid: { id: null, description: 'Tea', body: 'a'.repeat(2001) }, reason: 'exceeds the body limit of 2000 characters.' },
+  ])('reports $problem before writing any memories', async ({ invalid, reason }) => {
+    const bound = options()
+    const [, write] = await createMemoryTools(bound)
+    const entries = [{ id: null, description: 'Language', body: 'English' }, invalid]
+
+    const result = await write!.execute({ entries }, { callId: 'call' })
+
+    expect(bound.write).not.toHaveBeenCalled()
+    expect(result).toBe(`No memories saved. Entry 2 ${reason}`)
+  })
+
+  it('accepts a description and body at their length limits', async () => {
+    const bound = options()
+    const [, write] = await createMemoryTools(bound)
+    const description = '茶'.repeat(150)
+    const body = 'a'.repeat(2000)
+
+    await write!.execute({ entries: [{ id: null, description, body }] }, { callId: 'call' })
+
+    expect(bound.write).toHaveBeenCalledExactlyOnceWith({ id: undefined, description, body })
+  })
+
   // Strict function calling rejects a schema whose objects leave a property out of `required`.
   it('declares every write property as required, in each entry too', async () => {
     const [, write] = await createMemoryTools(options())
-    const parameters = write!.function.parameters as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
+    const parameters = write!.inputSchema.schema as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
     const item = (parameters.properties.entries as { items: typeof parameters }).items
 
     expect(parameters.required.sort()).toEqual(Object.keys(parameters.properties).sort())
     expect(parameters.additionalProperties).toBe(false)
     expect(item.required.sort()).toEqual(Object.keys(item.properties).sort())
     expect(item.additionalProperties).toBe(false)
+    expect(item.properties.description).toMatchObject({ minLength: 1, maxLength: 150, pattern: '\\S' })
+    expect(item.properties.body).toMatchObject({ minLength: 1, maxLength: 2000, pattern: '\\S' })
   })
 
   it('asks for few, plain writes and shows the index', () => {
@@ -86,7 +140,7 @@ describe('memory approval tools', () => {
   async function run(tool: Awaited<ReturnType<typeof approvalTools>>['share'], input: unknown, decision?: ApprovalDecision, abort?: AbortController, whileWaiting?: () => void) {
     const toolCallId = `call-${++calls}`
     let done = false
-    const running = Promise.resolve(tool.execute(input, { messages: [], toolCallId, abortSignal: abort?.signal })).finally(() => done = true)
+    const running = Promise.resolve(tool.execute(input, { callId: toolCallId, signal: abort?.signal })).finally(() => done = true)
     const answered = () => done
     // A request that fits starts to wait on its card. One that does not returns at once.
     while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')
@@ -105,7 +159,7 @@ describe('memory approval tools', () => {
 
   it('shares own entries only after the owner approves, in one request', async () => {
     const { share, bound } = await approvalTools()
-    expect(share.function.name).toBe(SHARE_MEMORY_TOOL_NAME)
+    expect(share.name).toBe(SHARE_MEMORY_TOOL_NAME)
 
     const rejected = await run(share, { ids: ['own-id'] }, { approved: false })
     expect(rejected.status).toBe('rejected')
@@ -143,7 +197,7 @@ describe('memory approval tools', () => {
 
   it('makes only the changes of general entries that the owner kept', async () => {
     const { change, bound } = await approvalTools()
-    expect(change.function.name).toBe(CHANGE_GENERAL_MEMORY_TOOL_NAME)
+    expect(change.name).toBe(CHANGE_GENERAL_MEMORY_TOOL_NAME)
 
     const input = { changes: [
       { action: 'merge', ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' },

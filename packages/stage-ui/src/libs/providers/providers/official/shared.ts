@@ -1,5 +1,7 @@
+import type { HttpOptions } from '@xsai/shared'
+
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { fetchWithResponseTimeout, GENERATION_RESPONSE_TIMEOUT_MS } from '@proj-airi/stage-shared/request-timeout'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { isAfter } from 'date-fns'
 import { getActivePinia } from 'pinia'
 
@@ -64,7 +66,16 @@ export function withCredentials() {
       credentials: 'omit',
     } as RequestInit & { duplex?: 'half' }
 
-    if (init?.body instanceof ReadableStream) {
+    // NOTICE:
+    // Safari and Firefox cannot upload a ReadableStream with native fetch.
+    // Buffer only here so custom transports receive live audio.
+    // Source: https://developer.mozilla.org/en-US/docs/Web/API/Request/duplex
+    // Remove when all supported browsers expose Request.prototype.duplex.
+    if (init?.body instanceof ReadableStream && !('duplex' in Request.prototype)) {
+      requestInit.body = await new Response(init.body).arrayBuffer()
+      delete requestInit.duplex
+    }
+    else if (init?.body instanceof ReadableStream) {
       const backend = getAuthSessionBackend()
       requestInit.duplex = 'half'
       const body = init.body
@@ -116,20 +127,55 @@ export function withCredentials() {
   }
 }
 
-export function createOfficialOpenAIProvider() {
-  return createOpenAI('', `${SERVER_URL}/api/v1/openai/`)
+/**
+ * Adapts {@link withCredentials} to the xsAI v1 fetch signature `(request) => Promise<Response>`.
+ * Speech and chat bodies are JSON. Multipart bodies keep their form data.
+ */
+export function withCredentialsFetch(): HttpOptions['fetch'] {
+  const fetchWithCredentials = withCredentials()
+  return async (request: Request) => {
+    const init: RequestInit = {
+      headers: request.headers,
+      method: request.method,
+      signal: request.signal,
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
+      const contentType = request.headers.get('content-type') ?? ''
+      init.body = contentType.includes('multipart/form-data')
+        ? await request.clone().formData()
+        : await request.clone().text()
+    }
+    return fetchWithCredentials(request.url, init)
+  }
+}
+
+export function createOfficialOpenAIProvider(options: {
+  protocol?: 'chat-completions' | 'responses'
+  webSearch?: (baseURL: string | URL) => boolean
+} = {}) {
+  return createOpenAICompatibleProvider({
+    apiKey: '',
+    baseURL: `${SERVER_URL}/api/v1/openai/`,
+    fetch: withCredentialsFetch(),
+    protocol: options.protocol,
+    webSearch: options.webSearch,
+  })
 }
 
 /**
- * Provider scoped to the audio surface (`/api/v1/audio/`). The OpenAI helper
- * (`createOpenAI`) builds upstream URLs as `<baseURL><resource>`, where
- * `<resource>` is e.g. `audio/speech`. We point baseURL at `/api/v1/` so the
- * generated URL is `/api/v1/audio/speech` — matching the audio routes
- * mounted in app.ts after they were split out of `/api/v1/openai/`.
+ * Provider scoped to the audio surface (`/api/v1/audio/`). The OpenAI-compatible
+ * provider builds upstream URLs as `<baseURL><resource>`, where `<resource>` is
+ * e.g. `audio/speech`. We point baseURL at `/api/v1/` so the generated URL is
+ * `/api/v1/audio/speech` — matching the audio routes mounted in app.ts after
+ * they were split out of `/api/v1/openai/`.
  *
- * Returned provider still exposes the OpenAI-shaped `.speech()` API so xsai's
+ * The returned provider exposes a v1 `.speech()` model factory so xsAI's
  * `generateSpeech()` can consume it directly.
  */
 export function createOfficialAudioProvider() {
-  return createOpenAI('', `${SERVER_URL}/api/v1/`)
+  return createOpenAICompatibleProvider({
+    apiKey: '',
+    baseURL: `${SERVER_URL}/api/v1/`,
+    fetch: withCredentialsFetch(),
+  })
 }

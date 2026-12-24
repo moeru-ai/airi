@@ -2,10 +2,11 @@ import type { Session, User } from 'better-auth'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
@@ -49,7 +50,7 @@ interface ServerDocument {
  */
 function createFakeCardServer() {
   const documents = new Map<string, ServerDocument>()
-  const requests = { list: 0, push: 0 }
+  const requests = { list: 0, push: 0, remove: 0 }
   /** The cards that the server refuses, as it does when the account has no room left. */
   const refusing = new Set<string>()
 
@@ -122,6 +123,16 @@ function createFakeCardServer() {
       return Response.json({ document: toWire().documents.find(candidate => candidate.id === id), conflicts: [] })
     }
 
+    if (init?.method === 'DELETE') {
+      requests.remove += 1
+      const document = documents.get(id)
+      if (!document || document.revision !== Number(url.searchParams.get('revision')))
+        return new Response(null, { status: 409 })
+      document.revision += 1
+      document.deletedAt = new Date(0).toISOString()
+      return new Response(null, { status: 204 })
+    }
+
     requests.list += 1
     return Response.json(toWire())
   })
@@ -148,23 +159,6 @@ function cardRequestsOf(fetchCards: { mock: { calls: unknown[][] } }) {
   return fetchCards.mock.calls.filter(call => String(call[0]).includes('/character-cards'))
 }
 
-const nativeFetch = globalThis.fetch
-
-// The built-in card selects the preset Live2D model. While these tests run, a
-// background loader then compiles inline WASM (wlipsync) from a data URL. A
-// broad fetch stub answers that request with card JSON, and the compile fails
-// as an unhandled rejection. Keep WASM requests on the browser fetch, as
-// speech.browser.test.ts does.
-function stubServerFetch(fetchCards: typeof fetch) {
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
-    const url = input instanceof Request ? input.url : String(input)
-    if (url.startsWith('data:application/wasm') || url.split('?')[0].endsWith('.wasm'))
-      return nativeFetch(input, init)
-
-    return fetchCards(input, init)
-  }))
-}
-
 const accountId = () => `account-${crypto.randomUUID()}`
 
 function signIn(auth: ReturnType<typeof useAuthStore>, id: string) {
@@ -181,7 +175,7 @@ describe('card synchronization across windows', () => {
   beforeEach(() => {
     localStorage.clear()
     server = createFakeCardServer()
-    stubServerFetch(server.fetchCards)
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(server.fetchCards))
   })
 
   // ROOT CAUSE:
@@ -190,12 +184,19 @@ describe('card synchronization across windows', () => {
   //
   // We fixed this by waiting for the active run of each leader before teardown.
   afterEach(async () => {
+    // End the test sessions before disposing their stores. Auth and card
+    // watchers can still have work queued from the last replicated update.
+    for (const pinia of piniaInstances)
+      useAuthStore(pinia).$patch({ user: null, session: null })
+    await nextTick()
+
     // A call during a run returns that run, so this waits for its last request.
     await Promise.allSettled(leaders.splice(0).map(cards => cards.synchronizeCards()))
     for (const runtime of runtimes.splice(0))
       runtime.dispose()
     for (const pinia of piniaInstances.splice(0))
       disposePinia(pinia)
+    setActivePinia(undefined)
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     localStorage.clear()
@@ -226,10 +227,10 @@ describe('card synchronization across windows', () => {
     signIn(leader.auth, accountId())
     await expect.poll(() => server.requests.list).toBeGreaterThan(0)
     await leader.cards.synchronizeCards()
-    stubServerFetch((input, init) => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
       const url = input instanceof Request ? input.url : String(input)
       return url.includes('/get-session') ? new Promise<Response>(() => {}) : server.fetchCards(input, init)
-    })
+    }))
     const pushesBefore = server.requests.push
 
     // The session answer never arrives, so the runtime rejects this call during teardown.
@@ -280,14 +281,14 @@ describe('card synchronization across windows', () => {
       server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
       // The first run saves the cards of the account, then the upload of the own card fails once.
       let failedUploads = 0
-      stubServerFetch((input, init) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
         const url = input instanceof Request ? input.url : String(input)
         if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
           failedUploads += 1
           return Promise.resolve(new Response(null, { status: 503 }))
         }
         return server.fetchCards(input, init)
-      })
+      }))
 
       signIn(leader.auth, accountId())
       await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
@@ -306,14 +307,14 @@ describe('card synchronization across windows', () => {
       const ownCardId = await leader.cards.addCard({ name: 'Mira', version: '1.0.0', description: 'Bright' }, 'scratch')
       // The account has no cards. The first run uploads the starter card, then the upload of the own card fails once.
       let failedUploads = 0
-      stubServerFetch((input, init) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
         const url = input instanceof Request ? input.url : String(input)
         if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
           failedUploads += 1
           return Promise.resolve(new Response(null, { status: 503 }))
         }
         return server.fetchCards(input, init)
-      })
+      }))
 
       signIn(leader.auth, accountId())
       await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
@@ -352,8 +353,9 @@ describe('card synchronization across windows', () => {
     it('keeps a starter card that the user talked to before the sign-in', async () => {
       const { leader } = await createWindows()
       const starterCardId = leader.cards.activeCardId
-      await chatSessionsRepo.saveIndex({ userId: 'local', characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
-      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
+      // A profile has one chat space. The chats from before the sign-in are in it.
+      await chatSessionsRepo.saveIndex({ userId: PROFILE_CHAT_SCOPE_ID, characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: PROFILE_CHAT_SCOPE_ID, characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
+      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: PROFILE_CHAT_SCOPE_ID, characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
       server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
 
       signIn(leader.auth, accountId())
@@ -372,7 +374,7 @@ describe('card synchronization across windows', () => {
       expect(leader.cards.activeCardId).toBe(starterCardId)
       // Found in the review of https://github.com/moeru-ai/airi/pull/3702
       // An account owns the card now. A later account must not replace it, because the removal would sync back.
-      await expect.poll(() => localStorage.getItem('airi-card-starter-seed')).toBeNull()
+      await expect.poll(() => getProfileSettingValue('card.starter-seed')).toBeNull()
     })
   })
 
@@ -416,7 +418,7 @@ describe('card synchronization across windows', () => {
     await follower.cards.activateCard(cardId)
 
     expect(leader.cards.activeCardId).toBe(cardId)
-    expect(localStorage.getItem('airi-card-active-id')).toBe(cardId)
+    expect(getProfileSettingValue('card.active-id')).toBe(cardId)
     expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
     expect(onError).not.toHaveBeenCalled()
   })
@@ -590,6 +592,42 @@ describe('card synchronization across windows', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
+  describe('deletion records', () => {
+    async function uploadedCard() {
+      const { leader, onError } = await createWindows()
+      const cardId = leader.cards.activeCardId
+      signIn(leader.auth, accountId())
+      await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      await leader.cards.synchronizeCards()
+      return { leader, cardId, onError }
+    }
+
+    it('deletes the server copy of a card that the user deleted', async () => {
+      const { leader, cardId, onError } = await uploadedCard()
+
+      expect(await leader.cards.removeCard(cardId)).toBe(true)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => server.documents.get(cardId)?.deletedAt, { timeout: 8000 }).not.toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    // The local records of the cards can go while the sync state stays, for example after a partial clear of the
+    // browser storage. A missing card must come back. Sending a deletion removes it from every device.
+    it('downloads a card again when the device lost it and kept the sync state', async () => {
+      const { leader, cardId, onError } = await uploadedCard()
+
+      leader.cards.resetState()
+      expect(leader.cards.cards.size).toBe(0)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => leader.cards.cards.get(cardId)?.name, { timeout: 8000 }).toBe('Iru')
+      expect(server.requests.remove).toBe(0)
+      expect(server.documents.get(cardId)?.deletedAt).toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
+  })
+
   // Found in the review of https://github.com/moeru-ai/airi/pull/3702
   describe('a device that loses its last card to another device', () => {
     async function deleteLastCardElsewhere() {
@@ -633,7 +671,7 @@ describe('card synchronization across windows', () => {
 
       await vi.waitFor(() => expect(put).toHaveBeenCalled())
       expect(await trashRepo.get('character', cardId)).toBeUndefined()
-      expect(localStorage.getItem('airi-card-trash-held')).toContain(cardId)
+      expect(getProfileSettingValue<Array<{ id: string }>>('card.trash-held')).toEqual(expect.arrayContaining([expect.objectContaining({ id: cardId })]))
       // The Stage left the removed card although the recycle bin write failed.
       // Found in the review of https://github.com/moeru-ai/airi/pull/3723
       await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
@@ -641,7 +679,7 @@ describe('card synchronization across windows', () => {
       await leader.cards.synchronizeCards()
 
       await expect.poll(async () => (await trashRepo.get('character', cardId))?.name, { timeout: 8000 }).toBe('Iru')
-      expect(localStorage.getItem('airi-card-trash-held')).toBeNull()
+      expect(getProfileSettingValue('card.trash-held')).toBeUndefined()
       put.mockRestore()
     })
 
@@ -684,6 +722,67 @@ describe('card synchronization across windows', () => {
     useSyncPreferencesStore(leader.pinia).setEnabled('characters', true)
 
     await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value).toBe('Luna')
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2855
+  // ROOT CAUSE:
+  //
+  // A remote edit to the active card called `activateCard`, which reset
+  // `selectedAvatarModelId` to the card default across leader and follower windows.
+  //
+  // We fixed this by keeping `selectedAvatarModelId` when reactivating the same
+  // card if the updated card still lists that model.
+  it('keeps the selected Avatar Model in leader and follower after a remote edit (Issue #2855)', async () => {
+    const { leader, follower, onError } = await createWindows()
+    signIn(leader.auth, accountId())
+    await expect.poll(() => follower.auth.userId).toBe(leader.auth.userId)
+
+    const cardId = await leader.cards.addCard({
+      name: 'Luna',
+      version: '1.0.0',
+      description: 'Initial',
+      extensions: {
+        airi: {
+          defaultAvatarModelId: 'default-model',
+          avatarModels: [
+            {
+              id: 'default-model',
+              displayModelId: 'preset-live2d-1',
+              type: 'live2d',
+              config: { controls: { disabledExpressions: [], disabledMotions: [] } },
+            },
+            {
+              id: 'alt-model',
+              displayModelId: 'preset-vrm-1',
+              type: 'vrm',
+              config: {},
+            },
+          ],
+          modules: {
+            consciousness: { provider: '', model: '' },
+            vision: { provider: '', model: '' },
+            speech: { provider: '', model: '', voice_id: '' },
+          },
+          agents: {},
+        },
+      },
+    }, 'scratch')
+    await leader.cards.activateCard(cardId)
+    await leader.cards.selectAvatarModel('alt-model')
+    await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Luna')
+    await expect.poll(() => follower.cards.selectedAvatarModelId).toBe('alt-model')
+
+    // Another device edits the active card without removing the selected model.
+    const document = server.documents.get(cardId)!
+    document.revision += 1
+    document.fields.set('/description', { revision: document.revision, value: 'Edited from another device' })
+    await leader.cards.synchronizeCards()
+
+    await expect.poll(() => leader.cards.cards.get(cardId)?.description, { timeout: 8000 }).toBe('Edited from another device')
+    await expect.poll(() => follower.cards.cards.get(cardId)?.description, { timeout: 8000 }).toBe('Edited from another device')
+    expect(leader.cards.selectedAvatarModelId).toBe('alt-model')
+    expect(follower.cards.selectedAvatarModelId).toBe('alt-model')
     expect(onError).not.toHaveBeenCalled()
   })
 })

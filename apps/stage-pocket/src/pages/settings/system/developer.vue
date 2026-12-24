@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { CheckBar, IconItem } from '@proj-airi/stage-ui/components'
+import { CheckBar, IconItem, RippleGrid } from '@proj-airi/stage-ui/components'
+import { useRippleGridState } from '@proj-airi/stage-ui/composables/use-ripple-grid-state'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+const { lastClickedIndex, setLastClickedIndex } = useRippleGridState()
 const settings = useSettings()
 
 const menu = computed(() => [
@@ -120,21 +122,23 @@ const menu = computed(() => [
   />
 
   <div :class="['flex flex-col gap-4', 'pb-12']">
-    <IconItem
-      v-for="(item, index) in menu"
-      :key="item.to"
-      v-motion
-      :initial="{ opacity: 0, y: 10 }"
-      :enter="{ opacity: 1, y: 0 }"
-      :duration="250"
-      :style="{
-        transitionDelay: `${index * 50}ms`, // Stagger items because UnoCSS cannot generate classes from runtime values.
-      }"
-      :title="item.title"
-      :description="item.description"
-      :icon="item.icon"
-      :to="item.to"
-    />
+    <RippleGrid
+      :items="menu"
+      :get-key="item => item.to"
+      :columns="1"
+      :origin-index="lastClickedIndex"
+      :delay-per-unit="50"
+      @item-click="({ globalIndex }) => setLastClickedIndex(globalIndex)"
+    >
+      <template #item="{ item }">
+        <IconItem
+          :title="item.title"
+          :description="item.description"
+          :icon="item.icon"
+          :to="item.to"
+        />
+      </template>
+    </RippleGrid>
   </div>
 
   <div

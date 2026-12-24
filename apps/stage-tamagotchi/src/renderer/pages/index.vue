@@ -28,6 +28,7 @@ import { useVoiceStore } from '@proj-airi/stage-ui/stores/voice'
 import { refDebounced, until } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, toRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -56,6 +57,15 @@ import { artistryToolReferences } from '../stores/tools'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
 import { isStageLoading } from '../utils/stage-loading'
 import { shouldSampleStageTransparency } from '../utils/stage-three-transparency'
+
+const { t } = useI18n()
+// NOTICE:
+// The loading overlay reads its text from this value, with no call in the template.
+// The attributify extractor of UnoCSS takes the text after the last class of that element as an attribute value. A
+// bracket in it, such as `t(`, makes `/__uno.css` fail to parse, and no window mounts.
+// Source: `/__uno.css` answers 500 with "Unclosed bracket" when the template calls `t` there.
+// Removal condition: the extractor reads a `:class` array without its quotes, or the repository drops attributify.
+const loadingText = computed(() => t('tamagotchi.stage.loading'))
 
 const authStatusElement = ref<HTMLElement>()
 const { isOutside: outsideAuthStatus } = useElectronMouseInElement(authStatusElement)
@@ -802,9 +812,8 @@ const cursorPosition = computed(() => ({
             'select-none',
             'animate-flash animate-duration-5s animate-count-infinite',
           ]"
-        >
-          Loading...
-        </div>
+          v-text="loadingText"
+        />
       </div>
     </div>
   </div>

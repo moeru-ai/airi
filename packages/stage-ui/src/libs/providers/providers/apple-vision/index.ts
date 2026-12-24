@@ -1,9 +1,12 @@
+import type { GenerationRequest, ProviderContext, ProviderInstance } from '@proj-airi/provider-inference'
+
 import type { ProviderModelCatalog } from '../../types'
 
 import { createContext } from '@moeru/eventa/adapters/electron/renderer'
 import { errorMessageFrom } from '@moeru/std'
 import { isElectronWindow, isStageTamagotchi } from '@proj-airi/stage-shared'
 import { APPLE_VISION_MODEL, createAppleVisionProvider as createElectronProvider } from '@xsai-apple-vision/vision-electron-plugin'
+import { chat } from '@xsai/text-chat'
 import { z } from 'zod'
 
 import { defineProvider } from '../registry'
@@ -32,13 +35,42 @@ function requireHostWindow() {
 function createRendererProvider() {
   const eventa = createContext(requireHostWindow().electron.ipcRenderer)
   const provider = createElectronProvider({ context: eventa.context })
-  return {
+  // TODO: Remove legacy v0 adapter once @xsai-apple-vision upgrades to xsAI v1.
+  const generation = (_model: string): GenerationRequest => {
     // Apple Foundation Models has one on-device model. The addon rejects any
     // other name, so a stored model name never reaches it.
-    chat: () => provider.chat(),
+    const legacy = provider.chat()
+    const baseURL = legacy.baseURL || 'http://localhost/'
+    const resolvedModel = legacy.model || APPLE_VISION_MODEL
+    return {
+      config: {
+        apiKey: legacy.apiKey,
+        baseURL,
+        model: resolvedModel,
+      },
+      model: chat({
+        apiKey: legacy.apiKey,
+        baseURL,
+        fetch: legacy.fetch
+          ? async (request: Request) => legacy.fetch(new URL(request.url), {
+            body: request.body ? await request.clone().text() : undefined,
+            headers: request.headers,
+            method: request.method,
+            signal: request.signal,
+          })
+          : undefined,
+        model: resolvedModel,
+      }),
+      protocol: 'chat-completions',
+    }
+  }
+
+  return {
+    chat: generation,
     dispose() {
       eventa.dispose()
     },
+    generation,
   }
 }
 
@@ -78,13 +110,13 @@ async function checkAvailability() {
 }
 
 /** Apple Foundation Models exposes one on-device model, so the catalog is fixed. */
-async function listModelCatalog(): Promise<ProviderModelCatalog> {
+async function listModelCatalog(_config: Config, _provider: ProviderInstance, contextOptions?: ProviderContext): Promise<ProviderModelCatalog> {
   return {
     models: [{
       id: APPLE_VISION_MODEL,
-      name: 'Apple Foundation Model',
+      name: contextOptions?.t('settings.pages.providers.provider.apple-vision.model.name') ?? 'Apple Foundation Model',
       provider: PROVIDER_ID,
-      description: 'The on-device model of Apple Foundation Models',
+      description: contextOptions?.t('settings.pages.providers.provider.apple-vision.model.description'),
     }],
     defaultModel: APPLE_VISION_MODEL,
   }

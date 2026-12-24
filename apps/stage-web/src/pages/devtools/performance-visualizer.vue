@@ -17,31 +17,31 @@ const { enabled, lastRecording, recording, recordingElapsedMs, supported } = sto
 
 const metricDefinitions: Array<{
   key: LagMetric
-  labelKey: string
-  descriptionKey: string
-  unsupportedKey?: string
+  label: () => string
+  description: () => string
+  unsupported?: () => string
 }> = [
   {
     key: 'fps',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.label',
-    descriptionKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.description',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.label'),
+    description: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.description'),
   },
   {
     key: 'frameDuration',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.label',
-    descriptionKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.description',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.label'),
+    description: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.description'),
   },
   {
     key: 'longtask',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.label',
-    descriptionKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.description',
-    unsupportedKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.unsupported',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.label'),
+    description: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.description'),
+    unsupported: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.unsupported'),
   },
   {
     key: 'memory',
-    labelKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.label',
-    descriptionKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.description',
-    unsupportedKey: 'tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.unsupported',
+    label: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.label'),
+    description: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.description'),
+    unsupported: () => t('tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.unsupported'),
   },
 ]
 
@@ -74,10 +74,10 @@ function exportCsv() {
 }
 
 function metricDescription(metric: typeof metricControls.value[number]) {
-  if (metric.supported || !metric.unsupportedKey)
-    return t(metric.descriptionKey)
+  if (metric.supported || !metric.unsupported)
+    return metric.description()
 
-  return t(metric.unsupportedKey)
+  return metric.unsupported()
 }
 </script>
 
@@ -126,7 +126,7 @@ function metricDescription(metric: typeof metricControls.value[number]) {
       >
         <FieldCheckbox
           v-model="enabled[metric.key]"
-          :label="t(metric.labelKey)"
+          :label="metric.label()"
           :description="metricDescription(metric)"
           :disabled="!metric.supported"
         />

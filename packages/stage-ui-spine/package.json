@@ -41,7 +41,7 @@
     "@proj-airi/stage-shared": "workspace:^",
     "@proj-airi/ui": "workspace:^",
     "@vueuse/core": "catalog:",
-    "@xsai/tool": "catalog:",
+    "@xsai/text": "catalog:",
     "es-toolkit": "catalog:",
     "jszip": "catalog:",
     "pinia": "catalog:",

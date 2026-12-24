@@ -4,6 +4,7 @@ import type { TerminalNotice, TerminalSnapshot } from '@proj-airi/stage-shared/t
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { createChatOrchestratorRuntime, streamFrom } from '@proj-airi/core-agent'
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { terminalNoticeText } from '@proj-airi/stage-shared/terminal-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -19,7 +20,7 @@ vi.mock('electron', async () => ({
   webContents: { fromId: electron.fromId },
 }))
 
-const provider: GenerationProvider = { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }) }
+const provider: GenerationProvider = createOpenAICompatibleProvider({ baseURL: 'https://example.com/' })
 const cleanup: Array<() => void> = []
 afterEach(() => {
   for (const close of cleanup.splice(0))
@@ -33,14 +34,13 @@ function fixture(projectToProvider = false) {
   const messages: Record<string, ChatHistoryItem[]> = { 'session-a': [], 'session-b': [] }
   const providerInputs: Conversation[] = []
   const providerRequests: unknown[] = []
-  const projectionProvider: GenerationProvider = { generation: model => ({ protocol: 'chat-completions', config: {
-    model,
+  const projectionProvider: GenerationProvider = createOpenAICompatibleProvider({
     baseURL: 'https://example.com/v1/',
-    fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-      providerRequests.push(JSON.parse(String(init?.body)))
+    fetch: async (request: Request) => {
+      providerRequests.push(await request.json())
       return new Response('data: {"choices":[{"index":0,"delta":{"content":"Controlled notice response."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
     },
-  } }) }
+  })
   const stream = vi.fn(async (_model: string, _provider: GenerationProvider, conversation: Conversation, options?: StreamOptions) => {
     providerInputs.push(structuredClone(conversation))
     if (projectToProvider) {

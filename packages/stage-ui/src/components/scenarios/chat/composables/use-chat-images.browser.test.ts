@@ -25,7 +25,7 @@ describe('chat image drafts', () => {
     await images.addFiles([file])
     expect(composer.attachments.value[0].data).toBe(btoa('image bytes'))
     expect(composer.attachments.value[0].mimeType).toBe('image/png')
-    expect(images.pending.value).toBe(0)
+    expect(images.reading.value).toEqual([])
     expect(await composer.submit()).toBe('restored')
     expect(composer.attachments.value).toHaveLength(1)
     activeSessionId.value = 'second'
@@ -46,7 +46,7 @@ describe('chat image drafts', () => {
     }), { global: { plugins: [createI18n({ legacy: false, locale: 'en', missingWarn: false, fallbackWarn: false })] } })
     const reading = images.addFiles([new File(['image'], 'image.png', { type: 'image/png' })])
     activeSessionId.value = 'second'
-    expect(images.pending.value).toBe(0)
+    expect(images.reading.value).toEqual([])
     activeSessionId.value = 'first'
     await reading
     expect(composer.attachments.value).toHaveLength(0)
@@ -71,7 +71,7 @@ describe('chat image drafts', () => {
     const files = Array.from({ length: 5 }, (_, index) => new File(['image'], `${index}.png`, { type: 'image/png' }))
     await images.addFiles(files)
     expect(images.error.value).toBe('stage.chat.images.too-many')
-    expect(images.pending.value).toBe(0)
+    expect(images.reading.value).toEqual([])
 
     const largeFiles = [0, 1].map((index) => {
       const file = new File(['image'], `${index}.png`, { type: 'image/png' })
@@ -80,7 +80,7 @@ describe('chat image drafts', () => {
     })
     await images.addFiles(largeFiles)
     expect(images.error.value).toBe('stage.chat.images.too-large')
-    expect(images.pending.value).toBe(0)
+    expect(images.reading.value).toEqual([])
     expect(composer.attachments.value).toHaveLength(0)
     screen.unmount()
   })
@@ -107,7 +107,7 @@ describe('chat image drafts', () => {
 
     expect(images.error.value).toBe('stage.chat.images.too-many')
     expect(composer.attachments.value).toHaveLength(3)
-    expect(images.pending.value).toBe(0)
+    expect(images.reading.value).toEqual([])
     screen.unmount()
   })
 })

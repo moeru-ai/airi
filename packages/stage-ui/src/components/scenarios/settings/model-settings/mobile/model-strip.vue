@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useDisplayModelsStore } from '../../../../../stores/display-models'
 import { ModelSelectorDialog } from '../../../dialogs/model-selector'
+import { useListedDisplayModels } from '../../../dialogs/model-selector/use-listed-display-models'
 
 /**
  * A row of model thumbnails that scrolls sideways. A tap picks the model.
@@ -28,12 +29,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const displayModelStore = useDisplayModelsStore()
-const { displayModels, cloudOnlyModels, syncStatuses } = storeToRefs(displayModelStore)
-
-const models = computed(() => [
-  ...displayModels.value.map(model => ({ id: model.id, name: model.name, previewImage: model.previewImage, cloudOnly: false })),
-  ...cloudOnlyModels.value.map(model => ({ id: model.id, name: model.name, previewImage: undefined, cloudOnly: true })),
-])
+const { displayModels, syncStatuses } = storeToRefs(displayModelStore)
+const { listedModels: models } = useListedDisplayModels()
 
 /**
  * Counts picks. A download that finishes after a newer pick is dropped, so the latest pick always wins.

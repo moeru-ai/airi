@@ -1,5 +1,7 @@
+import type { SpeechModel, SpeechModelOptions } from '@xsai/audio'
+
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
-import { EventSourceParserStream } from '@xsai/shared-stream'
+import { EventSourceParserStream } from '@xsai/shared'
 import { z } from 'zod'
 
 import * as v from 'valibot'
@@ -54,12 +56,6 @@ type DiscoveredModel = CatalogModel & {
   speech: boolean
   chatAudio: boolean
 }
-
-const requestSchema = v.looseObject({
-  input: v.string(),
-  voice: v.optional(v.string()),
-  response_format: v.optional(v.string()),
-})
 
 const chunkSchema = v.object({
   error: v.optional(v.unknown()),
@@ -224,35 +220,43 @@ class OpenRouterSpeech {
     }))
   }
 
-  speech(model?: string) {
+  speech(model?: string, extraOptions?: Record<string, unknown>): SpeechModel {
     const resolvedModel = model || DEFAULT_MODEL
-    return {
-      baseURL: this.baseUrl,
-      model: resolvedModel,
-      fetch: (_input: RequestInfo | URL, init?: RequestInit) => this.synthesize(resolvedModel, init),
-    }
+    return (options: SpeechModelOptions) => this.synthesize(resolvedModel, options, extraOptions)
   }
 
-  private async synthesize(id: string, init?: RequestInit) {
-    if (typeof init?.body !== 'string')
-      throw new Error('Invalid request body')
-    const body = v.parse(requestSchema, JSON.parse(init.body))
-    const model = await this.resolveModel(id, init.signal)
-    const format = model.speech ? v.parse(v.optional(v.picklist(['mp3', 'pcm'])), body.response_format) : undefined
+  private async synthesize(id: string, options: SpeechModelOptions, extraOptions?: Record<string, unknown>) {
+    options.signal?.throwIfAborted()
+    const model = await this.resolveModel(id, options.signal)
+    const speechOptions = options.providerOptions?.speech
+    const format = model.speech ? v.parse(v.optional(v.picklist(['mp3', 'pcm'])), speechOptions?.outputFormat) : undefined
     const sampleRate = pcmSampleRate(id)
-    const headers = this.headers(init.headers)
+    const extraHeaders = extraOptions && 'headers' in extraOptions ? extraOptions.headers as HeadersInit : undefined
+    const headers = this.headers(extraHeaders)
     headers.set('Content-Type', 'application/json')
+
+    const speechBody: Record<string, unknown> = {
+      input: options.input,
+      model: id,
+      response_format: sampleRate ? 'pcm' : format ?? 'mp3',
+      voice: options.voice,
+    }
+    if (speechOptions?.instructions !== undefined)
+      speechBody.instructions = speechOptions.instructions
+    if (speechOptions?.speed !== undefined)
+      speechBody.speed = speechOptions.speed
+
     const response = await globalThis.fetch(new URL(model.speech ? 'audio/speech' : 'chat/completions', this.baseUrl), {
-      ...init,
       method: 'POST',
       headers,
+      signal: options.signal,
       body: JSON.stringify(model.speech
-        ? { ...body, model: id, response_format: sampleRate ? 'pcm' : format ?? 'mp3' }
+        ? speechBody
         : {
             model: id,
-            messages: [{ role: 'user', content: ttsPrompt(body.input) }],
+            messages: [{ role: 'user', content: ttsPrompt(options.input) }],
             modalities: ['text', 'audio'],
-            audio: { voice: body.voice, format: 'pcm16' },
+            audio: { voice: options.voice, format: 'pcm16' },
             stream: true,
           }),
     })
@@ -263,7 +267,7 @@ class OpenRouterSpeech {
 
     if (!model.speech) {
       const audio = await collectAudio(response.body)
-      init.signal?.throwIfAborted()
+      options.signal?.throwIfAborted()
       return wavResponse(audio, 24000)
     }
 
@@ -271,7 +275,7 @@ class OpenRouterSpeech {
     if (contentType !== 'audio/pcm' && contentType !== 'audio/wav' && contentType !== 'audio/mpeg')
       throw new Error(`Unexpected OpenRouter speech response: ${contentType} ${await response.text()}`)
     const bytes = new Uint8Array(await response.arrayBuffer())
-    init.signal?.throwIfAborted()
+    options.signal?.throwIfAborted()
     if (!bytes.length)
       throw new Error('OpenRouter audio response contains no audio')
 

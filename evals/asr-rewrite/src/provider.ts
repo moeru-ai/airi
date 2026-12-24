@@ -1,4 +1,4 @@
-import type { ChatReasoningMode, GenerationProvider } from '@proj-airi/provider-inference'
+import type { ChatReasoningChoice, GenerationProvider } from '@proj-airi/provider-inference'
 import type { OpenRouterChatModelRuntimeConfig } from 'vieval/plugins/chat-models'
 
 import { getDefinedProvider, getGenerationProvider, withReasoning } from '@proj-airi/provider-inference'
@@ -8,7 +8,7 @@ import { getDefinedProvider, getGenerationProvider, withReasoning } from '@proj-
  *
  * It uses the OpenRouter definition of AIRI, so the request carries the same reasoning fields as the product.
  */
-export async function generationProviderFrom(config: OpenRouterChatModelRuntimeConfig, reasoning: ChatReasoningMode): Promise<GenerationProvider> {
+export async function generationProviderFrom(config: OpenRouterChatModelRuntimeConfig, reasoning: ChatReasoningChoice): Promise<GenerationProvider> {
   const definition = getDefinedProvider('openrouter-ai')
   if (!definition)
     throw new Error('The provider registry has no OpenRouter definition')

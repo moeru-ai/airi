@@ -199,8 +199,9 @@ and `REVENUECAT_PROJECT_ID`, and calls
 `BillingService.syncCapacitor`. A new period resets the bucket to the quota.
 A known period keeps its spent Flux and takes the reported end time.
 No active Capacitor expires the bucket now.
-Product-to-Capacitor mapping lives in ConfigKV `REVENUECAT_CAPACITORS`.
-A promotional subscription, which an operator grants in RevenueCat, has no product. It uses the one quota of the products of its entitlement.
+Product-to-Capacitor mapping lives in ConfigKV `REVENUECAT_CAPACITORS`. The client lists only mapped one-month products.
+Any other subscription uses the plan quota, that is, the one quota of the mapped products of its entitlement.
+This covers a promotional grant, which has no product, and a store product outside the map, such as a yearly or replaced one.
 The server grants only the subscriptions of `REVENUECAT_ENVIRONMENT`, which is `production` by default.
 `REVENUECAT_SANDBOX_USER_IDS` lists the test accounts whose sandbox subscriptions production also grants.
 A missed webhook delays the grant until the next webhook for that
@@ -274,6 +275,7 @@ The script `src/scripts/rotate-llm-router-master-key/index.ts` re-encrypts these
 - ConfigKV `LLM_ROUTER_CONFIG`: LLM, TTS, and ASR upstream keys
 - ConfigKV `UNSPEECH_UPSTREAM`: streaming TTS keys
 - `user_provider_configs.config`, soft-deleted rows included
+- The sealed fields of `account_settings_fields`: secret settings and provider connections, past revisions included
 
 Steps:
 

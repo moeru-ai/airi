@@ -1,13 +1,15 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
+import type { InferIssue } from 'valibot'
 
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 import type { ApprovalRequest, ApprovalText } from './approval'
 
-import { rawTool } from '@xsai/tool'
-import { array, description, maxLength, minLength, nullable, picklist, pipe, safeParse, strictObject, string } from 'valibot'
+import { tool } from '@xsai/text'
+import { array, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
 import { approvalProblems, approvalSettled, keptUnits, requestApproval } from './approval'
+import { PROPOSE_RECIPE_TOOL_NAME } from './propose-recipe'
 
 export const READ_MEMORY_TOOL_NAME = 'builtIn_readMemory'
 export const WRITE_MEMORY_TOOL_NAME = 'builtIn_writeMemory'
@@ -29,12 +31,32 @@ const BODY_LIMIT = 2000
 // Strict function calling needs every property in `required`, in nested objects too, so a new entry gives a null id.
 const entrySchema = strictObject({
   id: pipe(nullable(string()), description('The id of the entry to change, as the memory index shows it. Null for a new entry.')),
-  description: pipe(string(), maxLength(DESCRIPTION_LIMIT), description('One line for the index. When the fact fits in one line, write the fact itself. Otherwise write when the fact matters.')),
-  body: pipe(string(), minLength(1), maxLength(BODY_LIMIT), description('The fact itself, with what makes it true or when it was said.')),
+  description: pipe(string(), minLength(1), maxLength(DESCRIPTION_LIMIT), regex(/\S/), description('One line for the index. When the fact fits in one line, write the fact itself. Otherwise write when the fact matters.')),
+  body: pipe(string(), minLength(1), maxLength(BODY_LIMIT), regex(/\S/), description('The fact itself, with what makes it true or when it was said.')),
 })
 const writeParameters = strictObject({
   entries: pipe(array(entrySchema), minLength(1), description('Every fact to save in this turn, one entry per fact.')),
 })
+
+function writeProblem(issue: InferIssue<typeof writeParameters>) {
+  if (issue.path && issue.path[0].key !== 'entries')
+    return 'Remove unexpected top-level fields.'
+
+  const index = issue.path?.[1]?.key
+  if (typeof index !== 'number')
+    return 'Give an entries array with at least one memory.'
+
+  const entry = `Entry ${index + 1}`
+  const field = issue.path?.[2]?.key
+  if (field === 'id')
+    return `${entry} needs an id to update a memory or null to add one.`
+  if (field === 'description' || field === 'body') {
+    if (issue.type === 'max_length')
+      return `${entry} exceeds the ${field} limit of ${issue.requirement} characters.`
+    return `${entry} needs a nonblank ${field}.`
+  }
+  return `${entry} must contain only id, description, and body.`
+}
 
 /** Sharing takes the ids of the character's own entries, all of them in one call, so the owner decides once. */
 const shareParameters = strictObject({
@@ -57,7 +79,7 @@ const changeGeneralParameters = strictObject({
  * The memory part of a run's prompt: how to use memory, and the index of the run's persona.
  * The index changes only when an entry changes, so it stays in the cacheable prefix.
  */
-export function composeMemoryPrompt(index: string, options: { approvals?: boolean } = {}) {
+export function composeMemoryPrompt(index: string, options: { approvals?: boolean, recipes?: boolean } = {}) {
   return [
     '',
     '',
@@ -65,6 +87,7 @@ export function composeMemoryPrompt(index: string, options: { approvals?: boolea
     `Read entries with ${READ_MEMORY_TOOL_NAME} when they matter for your reply. An index line that already states the fact needs no read.`,
     `Save with ${WRITE_MEMORY_TOOL_NAME} only when someone asks you to remember something, or states a lasting fact. Most turns save nothing.`,
     'One fact per entry. To update an entry, write it with its id instead of adding a near copy. Never save what a recipe already holds, your own rules, codes, passwords, or secrets.',
+    ...(options.recipes ? [`A rule for how you act later, such as "when I say X, do Y", is a recipe and no memory. Propose it with ${PROPOSE_RECIPE_TOOL_NAME}.`] : []),
     `Forget an entry by its id with ${FORGET_MEMORY_TOOL_NAME} when it turns out wrong or someone asks.`,
     options.approvals
       ? `General entries belong to the owner. To rewrite, merge, or forget them, ask with ${CHANGE_GENERAL_MEMORY_TOOL_NAME}. To make your own entries general, so every character knows them, ask with ${SHARE_MEMORY_TOOL_NAME}. Put every entry of a request in one call, because each call shows one card to the owner and waits. Nothing changes until the owner approves, and the result tells you the decision.`
@@ -81,12 +104,13 @@ interface CreateMemoryToolsOptions {
 }
 
 /** Creates the memory tools for one run. The run reads its card's memories and the general ones, and changes only its card's. */
-export async function createMemoryTools(options: CreateMemoryToolsOptions): Promise<Tool[]> {
+export async function createMemoryTools(options: CreateMemoryToolsOptions): Promise<ExecutableTool[]> {
   return [
-    rawTool({
+    tool({
       name: READ_MEMORY_TOOL_NAME,
       description: 'Read long-term memory entries by their index ids.',
-      parameters: await toJsonSchema(readParameters),
+      inputSchema: await toJsonSchema(readParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(readParameters, rawInput)
         if (!parsed.success)
@@ -97,14 +121,15 @@ export async function createMemoryTools(options: CreateMemoryToolsOptions): Prom
         }).join('\n')
       },
     }),
-    rawTool({
+    tool({
       name: WRITE_MEMORY_TOOL_NAME,
       description: 'Save or update lasting facts in long-term memory, one entry per fact.',
-      parameters: await toJsonSchema(writeParameters),
+      inputSchema: await toJsonSchema(writeParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
-        const parsed = safeParse(writeParameters, rawInput)
+        const parsed = safeParse(writeParameters, rawInput, { abortEarly: true })
         if (!parsed.success)
-          return 'Memory not saved: each entry needs an id or null, and a body.'
+          return `No memories saved. ${writeProblem(parsed.issues[0])}`
         const lines: string[] = []
         for (const input of parsed.output.entries) {
           const entry = await options.write({ id: input.id ?? undefined, description: input.description, body: input.body })
@@ -113,10 +138,11 @@ export async function createMemoryTools(options: CreateMemoryToolsOptions): Prom
         return lines.join('\n')
       },
     }),
-    rawTool({
+    tool({
       name: FORGET_MEMORY_TOOL_NAME,
       description: 'Forget one long-term memory entry.',
-      parameters: await toJsonSchema(forgetParameters),
+      inputSchema: await toJsonSchema(forgetParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(forgetParameters, rawInput)
         return parsed.success && await options.forget(parsed.output.id) ? `Forgot memory "${parsed.output.id}".` : 'No memory entry with that id.'
@@ -222,13 +248,16 @@ function changeRequestOf(changes: Array<{ action: 'rewrite' | 'merge' | 'forget'
  * Use when:
  * - The run is the owner's own conversation, where the owner sees and answers the card.
  */
-export async function createMemoryApprovalTools(options: CreateMemoryApprovalToolsOptions): Promise<Tool[]> {
+export async function createMemoryApprovalTools(options: CreateMemoryApprovalToolsOptions): Promise<ExecutableTool[]> {
   return [
-    rawTool({
+    tool({
       name: SHARE_MEMORY_TOOL_NAME,
       description: 'Ask the owner to make your own memory entries general, so every character knows them. Put every entry to share in one call: the owner sees one card. The call waits for the owner.',
-      parameters: await toJsonSchema(shareParameters),
-      execute: async (rawInput, { toolCallId, abortSignal }) => {
+      inputSchema: await toJsonSchema(shareParameters) as JSONSchema7,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
+        const toolCallId = executeOptions?.callId ?? ''
+        const abortSignal = executeOptions?.signal
         const parsed = safeParse(shareParameters, rawInput)
         if (!parsed.success)
           return approvalProblems(['Give the ids of your own entries from the memory index.'])
@@ -256,11 +285,14 @@ export async function createMemoryApprovalTools(options: CreateMemoryApprovalToo
           : allowed.length ? `Only these entries are general now: ${allowed.join(', ')}.` : 'No entry became general.')
       },
     }),
-    rawTool({
+    tool({
       name: CHANGE_GENERAL_MEMORY_TOOL_NAME,
       description: 'Ask the owner to rewrite, merge, or forget general memory entries. The call waits for the owner. Every character reads these entries, and a change cannot be undone.',
-      parameters: await toJsonSchema(changeGeneralParameters),
-      execute: async (rawInput, { toolCallId, abortSignal }) => {
+      inputSchema: await toJsonSchema(changeGeneralParameters) as JSONSchema7,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
+        const toolCallId = executeOptions?.callId ?? ''
+        const abortSignal = executeOptions?.signal
         const parsed = safeParse(changeGeneralParameters, rawInput)
         if (!parsed.success)
           return approvalProblems(['Each change needs an action, the ids of general entries, and a description and a body, or nulls to forget.'])

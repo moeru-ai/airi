@@ -80,6 +80,7 @@ describe('migrated provider definitions', () => {
       'player2-speech',
       'kokoro-local',
       'google-gemini-audio-speech',
+      'google-gemini-transcription',
       'voicevox',
       'aivis-speech',
     ]
@@ -93,10 +94,11 @@ describe('migrated provider definitions', () => {
     const provider = await definition.createProvider({})
 
     expect(provider).toHaveProperty('speech')
-    expect('speech' in provider && provider.speech('unused')).toMatchObject({
-      baseURL: 'http://speech-noop.invalid/v1/',
-      model: 'noop',
-    })
+    if (!('speech' in provider))
+      throw new Error('speech-noop provider does not expose speech')
+
+    const response = await provider.speech('noop')({ input: '', voice: '' })
+    expect(response.status).toBe(200)
   })
 
   it('keeps local audio providers split by inference task', () => {

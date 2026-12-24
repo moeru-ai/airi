@@ -1,23 +1,28 @@
 import type { StreamTranscriptionSnapshot } from '@proj-airi/provider-inference'
-import type { CommonRequestOptions } from '@xsai/shared'
-import type { StreamTranscriptionDelta, StreamTranscriptionResult } from '@xsai/stream-transcription'
 
 type AudioChunk = ArrayBuffer | ArrayBufferView
 
 export type { StreamTranscriptionSnapshot } from '@proj-airi/provider-inference'
 
-export type AIRIStreamTranscriptionDelta = StreamTranscriptionDelta | StreamTranscriptionSnapshot
-
-/** xsAI stream result with AIRI's replaceable snapshot event. */
-export interface AIRIStreamTranscriptionResult extends Omit<StreamTranscriptionResult, 'fullStream'> {
-  fullStream: ReadableStream<AIRIStreamTranscriptionDelta>
+export interface StreamTranscriptionDelta {
+  delta: string
+  type: 'transcript.text.delta' | 'transcript.text.done'
 }
 
-/** Options for adapting an SSE transcription request to xsAI stream results. */
+export type AIRIStreamTranscriptionDelta = StreamTranscriptionDelta | StreamTranscriptionSnapshot
+
+/** Streaming transcription result with AIRI's replaceable snapshot event. */
+export interface AIRIStreamTranscriptionResult {
+  fullStream: ReadableStream<AIRIStreamTranscriptionDelta>
+  text: Promise<string>
+  textStream: ReadableStream<string>
+}
+
+/** Options for adapting an SSE transcription request to AIRI stream results. */
 export interface StreamTranscriptionOptions {
   abortSignal?: AbortSignal
-  baseURL?: CommonRequestOptions['baseURL']
-  fetch?: CommonRequestOptions['fetch']
+  baseURL?: string | URL
+  fetch?: typeof globalThis.fetch
   headers?: HeadersInit
   file?: Blob
   inputAudioStream?: ReadableStream<AudioChunk>
@@ -132,24 +137,14 @@ export function streamTranscription(options: StreamTranscriptionOptions): AIRISt
       const requestTarget = options.baseURL instanceof URL
         ? options.baseURL
         : new URL(typeof options.baseURL === 'string' ? options.baseURL : 'http://localhost')
-      // NOTICE:
-      // Safari 27 fetch throws NotSupportedError when the request body is a ReadableStream.
-      // Chromium needs duplex half for a stream body. Firefox and Safari do not expose duplex.
-      // Source: https://developer.mozilla.org/en-US/docs/Web/API/Request/duplex
-      // Removal condition: `'duplex' in Request.prototype` is true in the Safari and Firefox versions we support.
-      const canStreamUpload = 'duplex' in Request.prototype
-      const requestInit: RequestInit & { duplex?: 'half' } = {
-        body: canStreamUpload
-          ? audioStream
-          : await new Response(audioStream).arrayBuffer(),
+      const response = await fetcher(requestTarget, {
+        body: audioStream,
+        // Browser fetch requires half-duplex mode for a ReadableStream body.
+        duplex: 'half',
         headers: options.headers,
         method: 'POST',
         signal: options.abortSignal,
-      }
-      if (canStreamUpload)
-        requestInit.duplex = 'half'
-
-      const response = await fetcher(requestTarget, requestInit)
+      } as RequestInit & { duplex: 'half' })
 
       if (!response.ok)
         throw new Error(`Streaming transcription request failed with status ${response.status}`)

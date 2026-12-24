@@ -1,9 +1,25 @@
 import type { ArtistryGlobals, ComfyUIWorkflowTemplate } from '@proj-airi/stage-shared'
 import type {} from 'pinia-plugin-synced'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, isRef, ref, watch } from 'vue'
+
+// The settings that this module reads and writes.
+defineProfileSetting('artistry', 'provider', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'model', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'prompt-prefix', { syncGroup: 'preferences' })
+defineProfileSetting('artistry', 'nanobanana-api-key', { syncGroup: 'providers', secret: true })
+defineProfileSetting('artistry', 'nanobanana-model', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'nanobanana-resolution', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'replicate-api-key', { syncGroup: 'providers', secret: true })
+defineProfileSetting('artistry', 'replicate-default-model', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'replicate-aspect-ratio', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'replicate-inference-steps', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'comfyui-active-workflow', { syncGroup: 'preferences' })
+defineProfileSetting('artistry', 'comfyui-saved-workflows', { syncGroup: 'preferences' })
+defineProfileSetting('artistry', 'provider-options', { syncGroup: 'providers' })
+defineDeviceSetting('comfyui', 'server-url')
 
 export interface ResolvedArtistryConfig {
   provider?: string
@@ -17,13 +33,13 @@ export const useArtistryStore = defineStore('artistry', () => {
   // Pinia synchronization is the only cross-window state channel. These refs
   // still load and save durable values, but storage events must not echo a
   // second copy of the same state between Electron renderers.
-  const persistenceOptions = { listenToStorageChanges: false }
+  const persistenceOptions = { listenToChanges: false }
 
   // --- Persistent Global Settings (User Preferences) ---
-  const globalProvider = useLocalStorageManualReset<string>('artistry-provider', 'none', persistenceOptions)
-  const globalModel = useLocalStorageManualReset<string>('artistry-model', '', persistenceOptions)
-  const globalPromptPrefix = useLocalStorageManualReset<string>('artistry-prompt-prefix', '', persistenceOptions)
-  const globalProviderOptions = useLocalStorageManualReset<Record<string, any> | undefined>('artistry-provider-options', undefined, persistenceOptions)
+  const globalProvider = useProfileSetting<string>('artistry.provider', 'none', persistenceOptions)
+  const globalModel = useProfileSetting<string>('artistry.model', '', persistenceOptions)
+  const globalPromptPrefix = useProfileSetting<string>('artistry.prompt-prefix', '', persistenceOptions)
+  const globalProviderOptions = useProfileSetting<Record<string, any> | undefined>('artistry.provider-options', undefined, persistenceOptions)
 
   // --- Active settings (transient, can be overridden by cards) ---
   const activeProvider = ref(globalProvider.value)
@@ -32,49 +48,49 @@ export const useArtistryStore = defineStore('artistry', () => {
   const providerOptions = ref(globalProviderOptions.value)
 
   // --- ComfyUI provider settings ---
-  const comfyuiServerUrl = useLocalStorageManualReset<string>(
-    'artistry-comfyui-server-url',
+  const comfyuiServerUrl = useDeviceSetting<string>(
+    'comfyui.server-url',
     'http://localhost:8188',
     persistenceOptions,
   )
-  const comfyuiSavedWorkflows = useLocalStorageManualReset<ComfyUIWorkflowTemplate[]>(
-    'artistry-comfyui-saved-workflows',
+  const comfyuiSavedWorkflows = useProfileSetting<ComfyUIWorkflowTemplate[]>(
+    'artistry.comfyui-saved-workflows',
     [],
     persistenceOptions,
   )
-  const comfyuiActiveWorkflow = useLocalStorageManualReset<string>(
-    'artistry-comfyui-active-workflow',
+  const comfyuiActiveWorkflow = useProfileSetting<string>(
+    'artistry.comfyui-active-workflow',
     '',
     persistenceOptions,
   )
 
   // --- Replicate provider settings ---
-  const replicateApiKey = useLocalStorageManualReset<string>('artistry-replicate-api-key', '', persistenceOptions)
-  const replicateDefaultModel = useLocalStorageManualReset<string>(
-    'artistry-replicate-default-model',
+  const replicateApiKey = useProfileSetting<string>('artistry.replicate-api-key', '', persistenceOptions)
+  const replicateDefaultModel = useProfileSetting<string>(
+    'artistry.replicate-default-model',
     'black-forest-labs/flux-schnell',
     persistenceOptions,
   )
-  const replicateAspectRatio = useLocalStorageManualReset<string>(
-    'artistry-replicate-aspect-ratio',
+  const replicateAspectRatio = useProfileSetting<string>(
+    'artistry.replicate-aspect-ratio',
     '16:9',
     persistenceOptions,
   )
-  const replicateInferenceSteps = useLocalStorageManualReset<number>(
-    'artistry-replicate-inference-steps',
+  const replicateInferenceSteps = useProfileSetting<number>(
+    'artistry.replicate-inference-steps',
     4,
     persistenceOptions,
   )
 
   // --- Nano Banana (Google AI Studio) provider settings ---
-  const nanobananaApiKey = useLocalStorageManualReset<string>('artistry-nanobanana-api-key', '', persistenceOptions)
-  const nanobananaModel = useLocalStorageManualReset<string>(
-    'artistry-nanobanana-model',
+  const nanobananaApiKey = useProfileSetting<string>('artistry.nanobanana-api-key', '', persistenceOptions)
+  const nanobananaModel = useProfileSetting<string>(
+    'artistry.nanobanana-model',
     'gemini-3.1-flash-image-preview',
     persistenceOptions,
   )
-  const nanobananaResolution = useLocalStorageManualReset<string>(
-    'artistry-nanobanana-resolution',
+  const nanobananaResolution = useProfileSetting<string>(
+    'artistry.nanobanana-resolution',
     '1K',
     persistenceOptions,
   )

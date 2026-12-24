@@ -147,7 +147,7 @@ const VoiceHostFixture = defineComponent({
 </script>
 
 <template>
-  <Story title="Voice Presence" group="chat" auto-props-disabled :layout="{ type: 'grid', width: 600 }">
+  <Story title="Voice Presence" group="chat" auto-props-disabled :layout="{ type: 'grid', width: 600, height: 320 }">
     <template #controls>
       <HstSelect v-model="state" title="State" :options="stateOptions" />
       <HstSelect v-model="problems" title="Problems" :options="issueOptions" />
@@ -159,7 +159,7 @@ const VoiceHostFixture = defineComponent({
 
     <Variant id="inlay" title="Card (State control)">
       <!-- A busy backdrop makes the translucent surface visible. -->
-      <div :class="['min-h-80 w-full flex items-end justify-center p-6', 'bg-[linear-gradient(135deg,#0ea5e9_0%,#a855f7_45%,#f97316_100%)]']">
+      <div :class="['h-screen flex items-end justify-center p-6', 'bg-[linear-gradient(135deg,#0ea5e9_0%,#a855f7_45%,#f97316_100%)]']">
         <!-- The same size and alignment as the desktop inlay window: 520 by 200, anchored to the bottom. -->
         <div
           :class="['h-50 w-130 flex flex-col items-center justify-end px-4 pb-4', 'text-neutral-900 dark:text-neutral-100']"
@@ -182,7 +182,7 @@ const VoiceHostFixture = defineComponent({
     </Variant>
 
     <Variant id="problems" title="Draft with problems (hover the count)">
-      <div :class="['min-h-80 w-full flex items-end justify-center p-6', 'bg-[linear-gradient(135deg,#0ea5e9_0%,#a855f7_45%,#f97316_100%)]']">
+      <div :class="['h-screen flex items-end justify-center p-6', 'bg-[linear-gradient(135deg,#0ea5e9_0%,#a855f7_45%,#f97316_100%)]']">
         <div
           :class="['h-50 w-130 flex flex-col items-center justify-end px-4 pb-4', 'text-neutral-900 dark:text-neutral-100']"
         >
@@ -204,7 +204,7 @@ const VoiceHostFixture = defineComponent({
     </Variant>
 
     <Variant id="capsule" title="Capsule">
-      <div :class="['min-h-80 w-full flex items-end justify-center p-6', 'bg-[linear-gradient(135deg,#0ea5e9_0%,#a855f7_45%,#f97316_100%)]']">
+      <div :class="['h-screen flex items-end justify-center p-6', 'bg-[linear-gradient(135deg,#0ea5e9_0%,#a855f7_45%,#f97316_100%)]']">
         <div
           :class="['h-50 w-130 flex flex-col items-center justify-end px-4 pb-4', 'text-neutral-900 dark:text-neutral-100']"
         >

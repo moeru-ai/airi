@@ -1,11 +1,19 @@
 <script setup lang="ts">
+import type { MemoryApprovalKind } from '../../../../composables/use-analytics'
 import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approval'
 import type { ApprovalCall } from './approval-tools'
 
-import { useElementSize, useResizeObserver } from '@vueuse/core'
+import { translateMetadata } from '@proj-airi/i18n'
+import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import CardBodyFold from '../../../../libs/cards/parts/card-body-fold.vue'
+import ChatApprovalActions from './approval-actions.vue'
+import ChatApprovalCheck from './approval-check.vue'
+import RecipeCardsPreview from './recipe-cards-preview.vue'
+
+import { useAnalytics } from '../../../../composables/use-analytics'
 import { cardEdgeMotionClasses, cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardTrayClasses, cardWatermarkClasses } from '../../../../libs/cards/classes'
 import { TablerIcon } from '../../../../libs/tabler-icons'
 import { approvalOutcomeOf, approvalStates, decideApproval, forgetApproval, holdApproval, keptUnits } from '../../../../tools/approval'
@@ -29,8 +37,14 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { textOf } = useApprovalText()
-const KEY = 'stage.chat.reply-approval'
+const { textOf, paramOf } = useApprovalText()
+const { trackMemoryApprovalResolved } = useAnalytics()
+
+const MEMORY_APPROVAL_KINDS: Record<string, MemoryApprovalKind> = {
+  'memory-share': 'memory_share',
+  'memory-change': 'memory_change',
+  'recipe': 'recipe',
+}
 
 interface CallEntry {
   id: string
@@ -97,85 +111,18 @@ const kept = computed(() => {
   })
 })
 
+/** The owner asked for changes instead of a yes or a no. */
+const changesAsked = computed(() => entries.value.some(entry => entry.decision?.feedback))
 const result = computed(() => {
   if (stopped.value)
-    return t(`${KEY}.result.stopped`)
+    return t('stage.chat.reply-approval.result.stopped')
+  if (changesAsked.value)
+    return t('stage.chat.reply-approval.result.changes')
   const count = kept.value.length
   if (!count)
-    return t(`${KEY}.result.rejected`)
-  return count < units.value.length ? t(`${KEY}.result.partly`, { count, total: units.value.length }) : t(`${KEY}.result.approved`)
+    return t('stage.chat.reply-approval.result.rejected')
+  return count < units.value.length ? t('stage.chat.reply-approval.result.partly', { count, total: units.value.length }) : t('stage.chat.reply-approval.result.approved')
 })
-
-/** The lines of a body that the card shows before the owner shows all of it. */
-const FOLDED_LINES = 4
-/** The most lines that a body shown in full takes. A longer one scrolls inside them. */
-const SHOWN_LINES = 10
-
-// A body shows its folded lines. Shown in full, it scrolls inside the shown lines. Only its bottom edge
-// moves, on the curve of the table fold of the small cards. An edge that cuts text off fades over one line.
-const list = useTemplateRef<HTMLElement>('list')
-const bodies = new Map<string, HTMLElement>()
-/** The bodies that are longer than four lines, by `unit:row`, with their full height and their line height in pixels. */
-const folds = ref<Record<string, { full: number, line: number }>>({})
-const unfolded = ref<string[]>([])
-/** Whether an unfolded body has text above or below its scrolled view. */
-const cut = ref<Record<string, { top: boolean, bottom: boolean }>>({})
-
-function measure() {
-  const next: Record<string, { full: number, line: number }> = {}
-  for (const [key, element] of bodies) {
-    const line = Number.parseFloat(getComputedStyle(element).lineHeight)
-    if (line > 0 && element.scrollHeight > line * FOLDED_LINES + 1)
-      next[key] = { full: element.scrollHeight, line }
-  }
-  folds.value = next
-}
-useResizeObserver(list, measure)
-watch(units, () => nextTick(measure))
-
-function bodyRef(key: string) {
-  return (element: unknown) => {
-    if (element instanceof HTMLElement)
-      bodies.set(key, element)
-    else
-      bodies.delete(key)
-  }
-}
-
-function bodyStyle(key: string) {
-  const fold = folds.value[key]
-  // Before the card measures a body, it keeps the body folded, so a long one never shows in full for a frame.
-  if (!fold)
-    return { maxHeight: `${FOLDED_LINES}lh` }
-  const open = unfolded.value.includes(key)
-  const edges = open ? cut.value[key] ?? { top: false, bottom: fold.full > fold.line * SHOWN_LINES } : { top: false, bottom: true }
-  const mask = `linear-gradient(to bottom, transparent 0, black ${edges.top ? fold.line : 0}px, black calc(100% - ${edges.bottom ? fold.line : 0}px), transparent 100%)`
-  return {
-    maxHeight: `${open ? Math.min(fold.full, fold.line * SHOWN_LINES) : fold.line * FOLDED_LINES}px`,
-    maskImage: mask,
-    WebkitMaskImage: mask,
-  }
-}
-
-function scrolls(key: string) {
-  const fold = folds.value[key]
-  return Boolean(fold && unfolded.value.includes(key) && fold.full > fold.line * SHOWN_LINES)
-}
-
-function bodyScrolled(key: string, event: Event) {
-  const element = event.target as HTMLElement
-  cut.value = { ...cut.value, [key]: { top: element.scrollTop > 0, bottom: element.scrollTop + element.clientHeight < element.scrollHeight - 1 } }
-}
-
-function toggleBody(key: string) {
-  if (unfolded.value.includes(key)) {
-    // The edge moves back up over the first four lines, so the view goes back to them while it moves.
-    bodies.get(key)?.scrollTo({ top: 0, behavior: 'smooth' })
-    unfolded.value = unfolded.value.filter(item => item !== key)
-    return
-  }
-  unfolded.value = [...unfolded.value, key]
-}
 
 // The tray changes from the buttons to the result line when the owner decides, here or in another window. The bottom
 // edge of the card moves to the new height on the same curve, and the two lines cross-fade in place, on time.
@@ -207,10 +154,43 @@ function toggle(unit: number) {
     : [...picks.value, unit].sort((first, second) => first - second)
 }
 
+/** Whether the tray holds the field of the changes that the owner asks for. */
+const revising = ref(false)
+const feedback = ref('')
+const feedbackInput = useTemplateRef<HTMLTextAreaElement>('feedbackInput')
+
+function startRevising() {
+  if (!open.value)
+    return
+  revising.value = true
+  void nextTick(() => feedbackInput.value?.focus())
+}
+
+/** Sends the changes to the call. The change does not happen, and the model asks again with the changes. */
+function askChanges() {
+  const text = feedback.value.trim()
+  if (!open.value || !text)
+    return
+  sent.value = true
+  revising.value = false
+  entries.value.forEach(entry => decideApproval(entry.id, { approved: false, feedback: text }))
+}
+
 function decide(approved: boolean) {
   if (!open.value)
     return
   sent.value = true
+  const totalUnits = units.value.length
+  const keptCount = approved ? picks.value.length : 0
+  const approvalKind = MEMORY_APPROVAL_KINDS[entries.value[0]?.request.kind ?? '']
+  if (approvalKind) {
+    trackMemoryApprovalResolved({
+      approval_kind: approvalKind,
+      decision: keptCount === 0 ? 'rejected' : keptCount < totalUnits ? 'partially_approved' : 'approved',
+      unit_count: totalUnits,
+      kept_count: keptCount,
+    })
+  }
   entries.value.forEach((entry, request) => {
     const items = units.value.flatMap((unit, index) => unit.request === request && picks.value.includes(index) ? [unit.local] : [])
     decideApproval(entry.id, approved && items.length ? { approved: true, items } : { approved: false })
@@ -221,7 +201,7 @@ function decide(approved: boolean) {
 <template>
   <section
     v-if="labels"
-    :aria-label="t(`${KEY}.label`)"
+    :aria-label="t('stage.chat.reply-approval.label')"
     :class="cardSurfaceClasses"
   >
     <!-- The head of a small card. The shield says that the change waits for the owner. -->
@@ -231,13 +211,13 @@ function decide(approved: boolean) {
         <span :class="cardIconSquareClasses">
           <TablerIcon name="shield" :class="['text-base']" />
         </span>
-        <span :class="cardTitleClasses">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
+        <span :class="cardTitleClasses">{{ translateMetadata(t, labels.titleKey, { count: units.length }, units.length) }}</span>
       </div>
     </div>
 
     <!-- One list item for each unit, such as one memory entry or one recipe. A thin line between the units keeps the
       text as wide as the card allows. The rows of one unit stay together without a line. -->
-    <ul ref="list" :class="['m-0 flex list-none flex-col px-2 py-1']">
+    <ul :class="['m-0 flex list-none flex-col px-2 py-1']">
       <li
         v-for="(unit, index) in units"
         :key="index"
@@ -250,23 +230,13 @@ function decide(approved: boolean) {
         ]"
         @click="pickUnit(index, $event)"
       >
-        <button
+        <ChatApprovalCheck
           v-if="units.length > 1 && open"
-          type="button"
-          role="checkbox"
-          :aria-checked="picks.includes(index)"
-          :aria-labelledby="labelOf(index)"
-          :class="['mt-px shrink-0 grid place-items-center rounded-full outline-none', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
-          @click="toggle(index)"
-        >
-          <span
-            aria-hidden="true"
-            :class="[
-              picks.includes(index) ? 'i-tabler:circle-check-filled text-primary-500' : 'i-tabler:circle text-neutral-300 dark:text-neutral-600',
-              'text-base',
-            ]"
-          />
-        </button>
+          :checked="picks.includes(index)"
+          :labelledby="labelOf(index)"
+          :class="['mt-px shrink-0 rounded-full']"
+          @toggle="toggle(index)"
+        />
         <span :class="['min-w-0 flex flex-1 flex-col gap-2']">
           <!-- An inset row is the content of its unit, such as the steps of a recipe. The light fill copies the rows of the
             small cards. -->
@@ -282,42 +252,42 @@ function decide(approved: boolean) {
               :key="`before-${lineIndex}`"
               :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
-            <span v-if="row.text" :id="rowIndex === 0 ? labelOf(index) : undefined" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
+            <!-- The main line, such as a command with a script in it, says what the owner approves, so it starts open until the
+              decision. A long one scrolls inside its height, so the card never fills the chat. -->
+            <CardBodyFold v-if="row.text" :starts-open="!settled" :body-class="['break-words text-xs font-medium whitespace-pre-wrap', 'text-neutral-800 dark:text-neutral-100']">
+              <span :id="rowIndex === 0 ? labelOf(index) : undefined">{{ row.text }}</span>
+            </CardBodyFold>
             <span v-if="row.meta?.length" :class="['break-words text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ row.meta.map(textOf).filter(Boolean).join(' · ') }}</span>
-            <span
+            <CardBodyFold
               v-if="row.body"
-              :ref="bodyRef(`${index}:${rowIndex}`)"
-              :style="bodyStyle(`${index}:${rowIndex}`)"
-              :class="[
-                'break-words text-xs whitespace-pre-wrap',
-                'text-neutral-700 dark:text-neutral-200',
-                '[scrollbar-gutter:stable]',
-                'transition-[max-height]', cardEdgeMotionClasses,
-                scrolls(`${index}:${rowIndex}`) ? 'overflow-y-auto' : 'overflow-hidden',
-              ]"
-              @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
-            >{{ row.body }}</span>
-            <!-- The button of a long table in a small card. -->
-            <button
-              v-if="folds[`${index}:${rowIndex}`]"
-              type="button"
-              :aria-expanded="unfolded.includes(`${index}:${rowIndex}`)"
-              :class="[
-                'self-start flex items-center gap-1 rounded-lg px-1 py-0.5 text-[11px] outline-none',
-                'text-primary-600 transition-colors duration-150 hover:text-primary-700',
-                'dark:text-primary-300 dark:hover:text-primary-200',
-                'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-              ]"
-              @click="toggleBody(`${index}:${rowIndex}`)"
-            >
-              <span aria-hidden="true" :class="[unfolded.includes(`${index}:${rowIndex}`) ? 'i-tabler:chevron-up' : 'i-tabler:chevron-down', 'text-xs']" />
-              {{ unfolded.includes(`${index}:${rowIndex}`) ? t('stage.chat.card.show-less') : t(`${KEY}.show-all`) }}
-            </button>
+              :body-class="['break-words text-xs whitespace-pre-wrap', 'text-neutral-700 dark:text-neutral-200']"
+            >{{ row.body }}</CardBodyFold>
+            <!-- Each label sits light beside its value, in the columns of the table of the small cards. A long list folds
+              like a body. -->
+            <CardBodyFold v-if="row.fields?.length" :body-class="['text-[11px] leading-4']">
+              <dl :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3']">
+                <template v-for="(field, fieldIndex) in row.fields" :key="fieldIndex">
+                  <dt :class="['whitespace-nowrap', 'text-neutral-400 dark:text-neutral-500']">
+                    {{ textOf(field.label) }}
+                  </dt>
+                  <dd :class="['m-0 break-all', 'text-neutral-700 dark:text-neutral-200']">
+                    {{ paramOf(field.value) }}
+                  </dd>
+                </template>
+              </dl>
+            </CardBodyFold>
             <span
               v-for="(line, lineIndex) in row.details?.map(textOf).filter(Boolean)"
               :key="`detail-${lineIndex}`"
               :class="['break-words text-[11px]', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
+            <!-- A loss that the approval cannot undo, in red, so the owner reads it before deciding. -->
+            <span v-if="row.warning && textOf(row.warning)" role="alert" :class="['flex items-start gap-1 break-words text-[11px] font-medium', 'text-red-600 dark:text-red-400']">
+              <TablerIcon name="alert-triangle" :class="['mt-px shrink-0 text-xs']" />
+              <span>{{ textOf(row.warning) }}</span>
+            </span>
+            <!-- The cards of the request draw their examples. While the card waits, the owner can try them. -->
+            <RecipeCardsPreview v-if="row.cards" :source="row.cards" :interactive="open" />
           </span>
         </span>
       </li>
@@ -334,38 +304,53 @@ function decide(approved: boolean) {
             leave-to-class="opacity-0"
           >
             <span v-if="settled" key="result" :class="['flex items-center gap-1 text-[11px] font-medium', 'text-neutral-600 dark:text-neutral-300']">
-              <span aria-hidden="true" :class="[kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
+              <span aria-hidden="true" :class="[changesAsked ? 'i-tabler:pencil' : kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
               {{ result }}
             </span>
-            <div v-else key="actions" :class="['flex flex-wrap items-center gap-2']">
-              <button
-                type="button"
-                :disabled="!open || picks.length === 0"
+            <form v-else-if="revising" key="revise" :class="['flex flex-col gap-2']" @submit.prevent="askChanges">
+              <textarea
+                ref="feedbackInput"
+                v-model="feedback"
+                rows="2"
+                :placeholder="t('stage.chat.reply-approval.revise.placeholder')"
+                :aria-label="t('stage.chat.reply-approval.revise.placeholder')"
                 :class="[
-                  'rounded-md px-2.5 py-1 text-xs font-medium outline-none',
-                  'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600',
-                  'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500',
+                  'w-full resize-none rounded-md px-2 py-1.5 text-xs outline-none',
+                  'bg-white text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-100 dark:shadow-none',
                   'focus-visible:ring-2 focus-visible:ring-primary-400/60',
                 ]"
-                @click="decide(true)"
-              >
-                {{ t(labels.approveKey, { count: picks.length }, picks.length) }}
-              </button>
-              <button
-                type="button"
-                :disabled="!open"
-                :class="[
-                  'rounded-md px-2 py-1 text-xs outline-none',
-                  'transition-colors duration-150',
-                  'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100',
-                  'disabled:cursor-default disabled:opacity-50',
-                  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-                ]"
-                @click="decide(false)"
-              >
-                {{ t(labels.rejectKey) }}
-              </button>
-            </div>
+                @keydown.enter.exact.prevent="askChanges"
+                @keydown.esc.prevent="revising = false"
+              />
+              <div :class="['flex items-center justify-end gap-2']">
+                <button
+                  type="button"
+                  :class="['rounded-md px-2 py-1 text-xs outline-none', 'text-neutral-500 transition-colors duration-150 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
+                  @click="revising = false"
+                >
+                  {{ t('stage.chat.reply-approval.revise.cancel') }}
+                </button>
+                <button
+                  type="submit"
+                  :disabled="!feedback.trim()"
+                  :class="['rounded-md px-2.5 py-1 text-xs font-medium outline-none', 'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600', 'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
+                >
+                  {{ t('stage.chat.reply-approval.revise.send') }}
+                </button>
+              </div>
+            </form>
+            <ChatApprovalActions
+              v-else
+              key="actions"
+              :approve-label="translateMetadata(t, labels.approveKey, { count: picks.length }, picks.length)"
+              :reject-label="translateMetadata(t, labels.rejectKey)"
+              :revise-label="labels.reviseKey && units.length === 1 ? translateMetadata(t, labels.reviseKey) : undefined"
+              :approve-disabled="picks.length === 0"
+              :disabled="!open"
+              @approve="decide(true)"
+              @reject="decide(false)"
+              @revise="startRevising"
+            />
           </Transition>
         </div>
       </div>

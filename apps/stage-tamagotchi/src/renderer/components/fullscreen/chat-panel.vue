@@ -2,7 +2,7 @@
 import type { ChatDraftHandover } from '../../../shared/eventa'
 
 import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
-import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { storeToRefs } from 'pinia'
 import { shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,11 +13,13 @@ import InteractiveArea from '../InteractiveArea.vue'
 
 import { useChatDraftHandover } from '../../composables/use-chat-draft-handover'
 import { useFullscreenCarry } from '../../composables/use-fullscreen-carry'
+import { useFullscreenStore } from '../../stores/fullscreen'
 
 // The page of the chat surface: the legacy chat window, inside the fullscreen panel. The header takes the place of its
 // title bar, because the panel is not a window to drag.
 const { t } = useI18n()
-const { activeCard } = storeToRefs(useAiriCardStore())
+const fullscreen = useFullscreenStore()
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
 const sessionsDrawerOpen = shallowRef(false)
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 
@@ -46,7 +48,7 @@ useFullscreenCarry<ChatDraftHandover>('chat', {
         @click="sessionsDrawerOpen = true"
       >
         <div :class="['i-solar:chat-line-bold', 'text-neutral-400 dark:text-neutral-500']" />
-        <span :class="['whitespace-nowrap text-sm']">{{ activeCard?.name || t('stage.character-switcher.empty') }}</span>
+        <span :class="['whitespace-nowrap text-sm']">{{ windowCharacter?.name || t('stage.character-switcher.empty') }}</span>
       </button>
       <div :class="['flex-1']" />
       <ChatSpeechMuteButton />
@@ -54,6 +56,7 @@ useFullscreenCarry<ChatDraftHandover>('chat', {
     </div>
     <InteractiveArea
       ref="interactive-area"
+      :chat-visible="fullscreen.active && fullscreen.surface === 'chat'"
       :class="['min-h-0 w-full flex-1']"
     />
     <ChatSessionsDrawer v-model="sessionsDrawerOpen" />

@@ -33,7 +33,9 @@ describe('sherpaw transcription definition', () => {
     if (!('transcription' in provider))
       throw new Error('Sherpaw did not create a transcription provider.')
 
-    expect(provider.transcription('paraformer-zh-en')).toMatchObject({
+    const transcriptionModel = provider.transcription('paraformer-zh-en')
+    expect(transcriptionModel).toBeTypeOf('function')
+    expect({ ...transcriptionModel }).toMatchObject({
       baseURL: 'sherpaw://transcription',
       model: 'paraformer-zh-en',
     })

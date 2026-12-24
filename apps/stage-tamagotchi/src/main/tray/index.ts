@@ -113,7 +113,6 @@ interface SetupTrayParams {
   serverChannel: ServerChannel
   i18n: I18n
   appConfig: Config<typeof globalAppConfigSchema>
-  terminalApproval: { restore: () => void }
 }
 
 const setupTrayOnce = once((params: SetupTrayParams): void => {
@@ -152,7 +151,6 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
 
     const contextMenu = Menu.buildFromTemplate([
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.show'), click: () => toggleWindowShow(params.mainWindow) },
-      { label: params.i18n.t('settings.pages.modules.mcp-server.terminal.restore'), click: params.terminalApproval.restore },
       { type: 'separator' },
       {
         label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.adjust_sizes'),
@@ -226,9 +224,9 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.open_inlay'), click: () => params.inlayWindow().then(window => toggleWindowShow(window)) },
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.open_widgets'), click: () => params.widgetsWindow.getWindow().then(window => toggleWindowShow(window)) },
       {
-        label: params.i18n.t(params.captionWindow.isVisible()
-          ? 'tamagotchi.electron.tray.menu.labels.label.close_caption'
-          : 'tamagotchi.electron.tray.menu.labels.label.open_caption'),
+        label: params.captionWindow.isVisible()
+          ? params.i18n.t('tamagotchi.electron.tray.menu.labels.label.close_caption')
+          : params.i18n.t('tamagotchi.electron.tray.menu.labels.label.open_caption'),
         click: () => {
           void params.captionWindow.toggleVisibility().then(() => rebuildContextMenu())
         },

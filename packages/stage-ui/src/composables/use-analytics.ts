@@ -1,4 +1,5 @@
-import type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
+import type { ChatSource } from '@proj-airi/chat-importers'
+
 import type { AnalyticsSurface } from '../libs/product-signals/surface'
 
 import { computed } from 'vue'
@@ -20,9 +21,18 @@ export type VoiceType = 'official_default' | 'official_selected' | 'custom_confi
 export type VoiceAnalyticsSource = 'settings' | 'onboarding' | 'chat_auto_tts' | 'manual_preview'
 export type FluxBalanceBucket = 'zero' | '1_100' | '101_1000' | '1001_10000' | '10000_plus' | 'unknown'
 export type PricingViewReason = 'manual_topup' | 'insufficient_balance' | 'checkout_recovery' | 'unknown'
-export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'pricing' | 'quota_banner' | 'unknown'
-/** Stable, low-cardinality actions emitted by the Electron controls island. */
-export type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
+/** The app that an import came from. `paste` is an import of a pasted reply without an export file. */
+export type ChatMigrationAnalyticsSource = ChatSource | 'paste'
+export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'chat_menu' | 'pricing' | 'quota_banner' | 'unknown'
+export type PaymentAnalyticsChannel = 'stripe' | 'revenuecat' | 'apple_iap'
+export type CharacterCreationSource = 'scratch' | 'import' | 'duplicate' | 'template' | 'migration' | 'cloud_dialog'
+export type VoiceCallStartOutcome = 'started' | 'unconfigured' | 'microphone_off' | 'denied' | 'busy'
+export type VoiceCallEndReason = 'user_hangup' | 'unconfigured' | 'microphone_off' | 'disposed'
+export type MemoryApprovalKind = 'memory_share' | 'memory_change' | 'recipe'
+export type MemoryApprovalDecision = 'approved' | 'partially_approved' | 'rejected'
+export type MemoryManagedAction = 'added' | 'updated' | 'deleted' | 'made_general' | 'toggled'
+export type DesktopApprovalLane = 'terminal' | 'computer_use'
+export type ReplyCardInteractionType = 'reply_card' | 'reply_choices'
 
 /**
  * Full stage vocabulary of the cross-surface `oauth_callback_failed` event.
@@ -66,10 +76,11 @@ export function getConversationAnalyticsSurface(): ConversationAnalyticsSurface 
 
 export function useAnalytics() {
   const settingsAnalytics = useSettingsAnalytics()
-  const settingsGeneral = useSettingsGeneral()
   const { locale } = useI18n()
 
-  const privacyPolicyUrl = computed(() => getAnalyticsPrivacyPolicyUrl(locale.value || settingsGeneral.language))
+  // Resolve general settings lazily so SSR story builds that initialize stores
+  // calling `useAnalytics()` do not trigger browser-only `localStorage` hooks.
+  const privacyPolicyUrl = computed(() => getAnalyticsPrivacyPolicyUrl(locale.value || useSettingsGeneral().language))
 
   const isAnalyticsEnabled = computed(() => isAnalyticsAvailableInBuild() && settingsAnalytics.analyticsEnabled)
 
@@ -122,7 +133,12 @@ export function useAnalytics() {
    * Pricing funnel — step 2. Fires when the user selects a plan before
    * server-side `checkout_created` and `payment_completed` complete the funnel.
    */
-  function trackPlanSelected(planId: string, properties: { entry_surface: string, price_minor_unit?: number, currency?: string }) {
+  function trackPlanSelected(planId: string, properties: {
+    entry_surface: string
+    price_minor_unit?: number
+    currency?: string
+    payment_channel?: PaymentAnalyticsChannel
+  }) {
     if (!canCapture())
       return
     captureAnalyticsEvent('plan_selected', { plan_id: planId, ...properties })
@@ -233,10 +249,18 @@ export function useAnalytics() {
   }
 
   /** Retention driver — character creation is a strong D7 retention predictor. */
-  function trackCharacterCreated(properties: { character_type: 'built_in' | 'custom', voice_enabled: boolean }) {
+  function trackCharacterCreated(properties: {
+    character_id?: string
+    character_type?: 'built_in' | 'custom' | 'card'
+    source?: CharacterCreationSource
+    voice_enabled?: boolean
+  }) {
     if (!canCapture())
       return
-    captureAnalyticsEvent('character_created', properties)
+    captureAnalyticsEvent('character_created', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
   }
 
   function trackModelSwitched(fromModel: string, toModel: string, reason: 'manual' | 'auto' = 'manual') {
@@ -408,11 +432,57 @@ export function useAnalytics() {
     })
   }
 
-  // ─── Desktop (Electron / Tamagotchi) differentiators ─────────────────
+  // ─── Import from another AI app ──────────────────────────────────────
 
-  function trackControlsIslandAction(properties: { action: ControlsIslandAction }) {
-    captureTrackButtonEvent({ name: 'controls_island_action', ...properties })
+  /** One finished import. The counts say what the import added. */
+  function trackChatMigrationCompleted(properties: {
+    source: ChatMigrationAnalyticsSource
+    chat_count: number
+    memory_count: number
+    character_count: number
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_completed', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
   }
+
+  /** An import that stopped. `stage` says whether the export file or the write failed. */
+  function trackChatMigrationFailed(properties: {
+    stage: 'file' | 'import'
+    error_code: 'unknown_export' | 'file_too_large' | 'file_read_failed' | 'import_failed'
+    source?: ChatMigrationAnalyticsSource
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_failed', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  /** The owner deleted the chats, the characters, and the memory of one earlier import. */
+  function trackChatMigrationDeleted(properties: { source: ChatMigrationAnalyticsSource }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_deleted', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  /** The owner copied the prompt that asks another AI app for its memory. */
+  function trackChatMigrationPromptCopied() {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_prompt_copied', {
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Desktop (Electron / Tamagotchi) differentiators ─────────────────
 
   function trackSpotlightUsed() {
     if (!canCapture())
@@ -476,6 +546,90 @@ export function useAnalytics() {
     captureAnalyticsEvent('announcement_action_clicked', properties)
   }
 
+  // ─── Voice call lifecycle ────────────────────────────────────────────
+
+  function trackVoiceCallStarted(properties: {
+    outcome: VoiceCallStartOutcome
+    stt_provider_id: string
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('voice_call_started', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  function trackVoiceCallEnded(properties: {
+    duration_ms: number
+    end_reason: VoiceCallEndReason
+    stt_provider_id: string
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('voice_call_ended', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Long-term memory & recipes ──────────────────────────────────────
+
+  function trackMemoryApprovalResolved(properties: {
+    approval_kind: MemoryApprovalKind
+    decision: MemoryApprovalDecision
+    unit_count: number
+    kept_count: number
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('memory_approval_resolved', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  function trackMemoryItemManaged(properties: {
+    item_type: 'memory' | 'recipe'
+    action: MemoryManagedAction
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('memory_item_managed', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Desktop tool approval ───────────────────────────────────────────
+
+  function trackDesktopToolApprovalResolved(properties: {
+    lane: DesktopApprovalLane
+    outcome: 'approved' | 'rejected'
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('desktop_tool_approval_resolved', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Rich reply cards & choice questions ─────────────────────────────
+
+  function trackReplyCardInteracted(properties: {
+    card_type: ReplyCardInteractionType
+    question_count?: number
+    answered_count?: number
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('reply_card_interacted', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
   return {
     privacyPolicyUrl,
     trackProviderConfigured,
@@ -508,7 +662,10 @@ export function useAnalytics() {
     trackSceneBackgroundSet,
     trackFeatureUsed,
     trackDataAction,
-    trackControlsIslandAction,
+    trackChatMigrationCompleted,
+    trackChatMigrationFailed,
+    trackChatMigrationDeleted,
+    trackChatMigrationPromptCopied,
     trackSpotlightUsed,
     trackWidgetOpened,
     trackUpdateDownloaded,
@@ -518,5 +675,11 @@ export function useAnalytics() {
     trackDevicePairingQrShown,
     trackAnnouncementViewed,
     trackAnnouncementActionClicked,
+    trackVoiceCallStarted,
+    trackVoiceCallEnded,
+    trackMemoryApprovalResolved,
+    trackMemoryItemManaged,
+    trackDesktopToolApprovalResolved,
+    trackReplyCardInteracted,
   }
 }

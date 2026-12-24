@@ -28,6 +28,7 @@ import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { usePerfTracerBridgeStore } from '@proj-airi/stage-ui/stores/perf-tracer-bridge'
 import { listProvidersForPluginHost, shouldPublishPluginHostCapabilities } from '@proj-airi/stage-ui/stores/plugin-host-capabilities'
+import { useProfilesStore } from '@proj-airi/stage-ui/stores/profiles'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useTheme } from '@proj-airi/ui'
@@ -312,8 +313,20 @@ function createFullStageRuntime() {
 
   return {
     async initialize() {
-      initializeAnalytics()
+      // Only the synced-leader main window owns the app lifecycle (`app_loaded`, `character_switched`,
+      // and companion session duration). Secondary full-runtime windows (Settings, Widgets) only sync
+      // consent and identity so opening a sub-window never duplicates startup events.
+      if (windowContext.leadership === 'leader-only')
+        initializeAnalytics()
+      else
+        connectAnalytics()
+      const profilesStore = useProfilesStore()
       await authStore.initialize()
+      if (authStore.isAuthenticated && authStore.isSessionVerified) {
+        const matched = await profilesStore.reconcileSignedInAccount()
+        if (!matched || profilesStore.switching)
+          return
+      }
       await displayModelsStore.initialize()
       await cardStore.initialize()
       registerAuthenticatedSetup()

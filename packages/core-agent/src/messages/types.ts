@@ -1,5 +1,5 @@
-import type { ItemParam } from '@xsai-ext/responses'
-import type { Message as ChatMessage, CompletionStep } from '@xsai/shared-chat'
+import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { FinishReason, Message, Usage } from '@xsai/text'
 
 /**
  * Provider-ready message payload.
@@ -66,7 +66,14 @@ export type RoundContent = SegmentText | SegmentRefusal | ContextSegment | { typ
 export interface GenerationRound {
   id: string
   /** Absent for imported history whose original model invocation is not known. */
-  modelCall?: { model: string, finishReason: CompletionStep['finishReason'], usage?: CompletionStep['usage'] }
+  modelCall?: {
+    model: string
+    providerId?: string
+    /** The context window of the model at the call. Chat reads it with `usage` after a restart, before a model list loads. */
+    contextWindowTokens?: number
+    finishReason?: FinishReason
+    usage?: Usage
+  }
   content: RoundContent[]
   /** Model decisions are stored separately from their later execution results. */
   modelDecisions?: ModelDecisionRecord[]
@@ -166,10 +173,10 @@ export interface SegmentToolResult {
  * A different scope uses the turn's portable messages instead of this state.
  * Replay preserves provider extensions without parsing or rebuilding their nested payloads.
  */
-export type ProviderContinuation = { scope: string } & (
-  | { protocol: 'chat-completions', data: ChatMessage[] }
-  | { protocol: 'responses', data: ItemParam[] }
-)
+// TODO: Remove v0 continuation fallback once stored histories have migrated.
+export type ProviderContinuation
+  = | { protocol: GenerationRequest['protocol'], version: 2, scope: string, data: Message[] }
+    | { protocol: 'chat-completions' | 'responses', version?: undefined, scope: string, data: unknown[] }
 
 /**
  * Plain text segment for projected message rendering.

@@ -1,5 +1,5 @@
-import { useModelScopedLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
-import { useBroadcastChannel } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
+import { useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
@@ -51,9 +51,7 @@ export interface SpineOneShotAnimation {
 }
 
 export const useSpine = defineStore('spine', () => {
-  const { post, data } = useBroadcastChannel<BroadcastChannelEvents, BroadcastChannelEvents>({
-    name: 'airi-stores-stage-ui-spine',
-  })
+  const { post, data } = useCrossWindowChannel<BroadcastChannelEvents>('airi-stores-stage-ui-spine')
   const shouldUpdateViewHooks = ref(new Set<() => void>())
 
   const onShouldUpdateView = (hook: () => void) => {
@@ -75,41 +73,41 @@ export const useSpine = defineStore('spine', () => {
   })
 
   /** Currently active idle animation (track 0). */
-  const currentAnimation = useModelScopedLocalStorageManualReset<SpineCurrentAnimation>(
+  const currentAnimation = useModelScopedSetting<SpineCurrentAnimation>(
     'spine',
-    'settings/spine/current-animation',
+    'spine.current-animation',
     () => ({ ...defaultSpineAnimation }),
   )
 
   /** All animations discovered on the loaded skeleton. */
-  const availableAnimations = useModelScopedLocalStorageManualReset<SpineAnimationDescriptor[]>(
+  const availableAnimations = useModelScopedSetting<SpineAnimationDescriptor[]>(
     'spine',
-    'settings/spine/available-animations',
+    'spine.available-animations',
     () => [],
   )
 
   /** All skins discovered on the loaded skeleton. */
-  const availableSkins = useModelScopedLocalStorageManualReset<SpineSkinDescriptor[]>(
+  const availableSkins = useModelScopedSetting<SpineSkinDescriptor[]>(
     'spine',
-    'settings/spine/available-skins',
+    'spine.available-skins',
     () => [],
   )
 
   /** Active skin name. Empty string means use the model's default skin. */
-  const currentSkin = useModelScopedLocalStorageManualReset<string>('spine', 'settings/spine/current-skin', '')
+  const currentSkin = useModelScopedSetting<string>('spine', 'spine.current-skin', '')
 
   /** All skeleton variants discovered in the ZIP. */
-  const availableVariants = useModelScopedLocalStorageManualReset<SpineVariantDescriptor[]>(
+  const availableVariants = useModelScopedSetting<SpineVariantDescriptor[]>(
     'spine',
-    'settings/spine/available-variants',
+    'spine.available-variants',
     () => [],
   )
 
   /** Active variant name. Empty string means use the default (first) variant. */
-  const currentVariant = useModelScopedLocalStorageManualReset<string>('spine', 'settings/spine/current-variant', '')
+  const currentVariant = useModelScopedSetting<string>('spine', 'spine.current-variant', '')
 
   /** Animation playback speed multiplier (1.0 = normal). */
-  const animationSpeed = useModelScopedLocalStorageManualReset<number>('spine', 'settings/spine/animation-speed', 1)
+  const animationSpeed = useModelScopedSetting<number>('spine', 'spine.animation-speed', 1)
 
   // NOTICE:
   // Premultiplied-alpha, default-mix, idle-enabled, and max-fps live in

@@ -1,4 +1,5 @@
 import type { AnalyticsCaptureOptions } from './client'
+import type { CompanionSessionTracker } from './companion-session'
 import type { AnalyticsEvent, InferAnalyticsEventPayload } from './utils/dsl'
 
 import { effectScope, watch } from 'vue'
@@ -20,11 +21,13 @@ import {
   resetAnalyticsIdentity,
   resolveAnalyticsIdentity,
 } from './client'
+import { startCompanionSessionTracker } from './companion-session'
 import { setErrorReportingEnabled, setErrorReportingUser } from './error-reporting'
 import {
   analyticsSettingChangedEvent,
   appLoadedEvent,
   characterSwitchedEvent,
+  companionSessionEndedEvent,
   firstMessageSentEvent,
 } from './events/app'
 import { analyticsSurface } from './surface'
@@ -69,6 +72,7 @@ const identityWaitMs = 10_000
  */
 class Analytics implements AnalyticsRecorder {
   private appStartTime: number | null = null
+  private companionTracker: CompanionSessionTracker | null = null
   private connected = false
   private firstMessageRecorded = false
   private initialized = false
@@ -131,6 +135,8 @@ class Analytics implements AnalyticsRecorder {
         if (!enabled) {
           if (previousEnabled)
             reportChange()
+          this.companionTracker?.stop({ clearSnapshot: true })
+          this.companionTracker = null
           disableAnalytics()
           return
         }
@@ -145,6 +151,9 @@ class Analytics implements AnalyticsRecorder {
           this.appStartTime = null
           this.firstMessageRecorded = true
         }
+
+        if (this.initialized && !this.companionTracker)
+          this.startCompanionTracker()
 
         registerAnalyticsBuildInfo(buildInfo)
         const userId = currentAccount()
@@ -177,6 +186,9 @@ class Analytics implements AnalyticsRecorder {
       version: buildInfo.version,
     })
 
+    if (useSettingsAnalytics().analyticsEnabled)
+      this.startCompanionTracker()
+
     const cardStore = useAiriCardStore()
     watch(() => cardStore.activeCardId, (next, previous) => {
       if (!next || !previous || previous === next)
@@ -186,6 +198,16 @@ class Analytics implements AnalyticsRecorder {
         from_character_id: previous,
         to_character_id: next,
       })
+    })
+  }
+
+  private startCompanionTracker(): void {
+    this.companionTracker?.stop()
+    this.companionTracker = startCompanionSessionTracker({
+      platform: analyticsSurface(),
+      emit: (payload, options) => {
+        this.emit(companionSessionEndedEvent, payload, options)
+      },
     })
   }
 

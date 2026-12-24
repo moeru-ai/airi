@@ -80,7 +80,7 @@ export async function setupMainWindowElectronInvokes(params: {
 
   await setupBaseWindowElectronInvokes({ context, window: params.window, serverChannel: params.serverChannel, i18n: params.i18n, setAlwaysOnTop: params.setPinned })
   // The stage renderer owns the voice host, so it registers the Push to Talk hold shortcut and receives its key events.
-  params.globalShortcut.registerWindow({ context, window: params.window })
+  params.globalShortcut.registerWindow({ context, window: params.window, voiceHost: true })
   createWidgetsService({ context, widgetsManager: params.widgetsManager, window: params.window })
   createAutoUpdaterService({ context, window: params.window, service: params.autoUpdater })
   defineInvokeHandler(context, electronMainPageMounted, () => params.autoUpdater.markMainPageMounted())

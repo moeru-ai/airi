@@ -17,7 +17,6 @@ const emit = defineEmits<{
 const draft = defineModel<string>({ required: true })
 
 const { t } = useI18n()
-const tn = (key: string) => t(`settings.pages.modules.mcp-server.${key}`)
 
 const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-100 bg-white px-3 py-2 text-sm font-mono leading-relaxed shadow-sm outline-none transition-all duration-200 ease-in-out focus:border-primary-300 focus:bg-white dark:border-primary-900/60 dark:bg-neutral-950 dark:focus:border-primary-400/50 dark:focus:bg-neutral-900'
 </script>
@@ -27,16 +26,16 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div flex="~ col gap-1">
         <h3 class="text-sm font-semibold">
-          {{ tn('json.title') }}
+          {{ t('settings.pages.modules.mcp-server.json.title') }}
         </h3>
         <p class="text-xs text-neutral-500 dark:text-neutral-400">
-          {{ tn('json.description') }}
+          {{ t('settings.pages.modules.mcp-server.json.description') }}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <GhostButton size="sm" icon="i-solar:folder-open-bold-duotone" :label="tn('actions.open-config')" @click="emit('openConfig')" />
-        <GhostButton size="sm" icon="i-solar:restart-line-duotone" :label="tn('actions.reset-draft')" @click="emit('resetDraft')" />
-        <GhostButton size="sm" icon="i-solar:magic-stick-3-bold-duotone" :label="tn('actions.format-json')" @click="emit('format')" />
+        <GhostButton size="sm" icon="i-solar:folder-open-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.open-config')" @click="emit('openConfig')" />
+        <GhostButton size="sm" icon="i-solar:restart-line-duotone" :label="t('settings.pages.modules.mcp-server.actions.reset-draft')" @click="emit('resetDraft')" />
+        <GhostButton size="sm" icon="i-solar:magic-stick-3-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.format-json')" @click="emit('format')" />
       </div>
     </div>
 
@@ -44,17 +43,17 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
       v-model="draft"
       rows="18"
       spellcheck="false"
-      :placeholder="tn('json.placeholder')"
+      :placeholder="t('settings.pages.modules.mcp-server.json.placeholder')"
       :class="JSON_TEXTAREA"
     />
 
-    <Alert v-if="props.error" tone="danger" :title="tn('error-title')" live="polite">
+    <Alert v-if="props.error" tone="danger" :title="t('settings.pages.modules.mcp-server.error-title')" live="polite">
       {{ props.error }}
     </Alert>
 
     <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-      <Button size="sm" :label="tn('actions.cancel')" @click="emit('close')" />
-      <Button size="sm" icon="i-solar:check-circle-bold-duotone" :label="tn('actions.apply-json')" @click="emit('apply')" />
+      <Button size="sm" :label="t('settings.pages.modules.mcp-server.actions.cancel')" @click="emit('close')" />
+      <Button size="sm" icon="i-solar:check-circle-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.apply-json')" @click="emit('apply')" />
     </div>
   </section>
 </template>

@@ -1,4 +1,4 @@
-import { foreignKey, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, foreignKey, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { jsonValue } from '../../../libs/json-value'
 
@@ -47,6 +47,11 @@ function _describeTables(name: string) {
        * revision still knows that the part was absent from that point on.
        */
       value: jsonValue('value'),
+      /**
+       * `true` when `value` is a sealed credential: a JSON string that only the store opens. A store without
+       * `secrets` never writes `true`.
+       */
+      secret: boolean('secret').notNull().default(false),
       /** The store never updates or deletes a row. Each push only inserts new rows. */
       revision: integer('revision').notNull(),
       updatedAt: timestamp('updated_at').defaultNow().notNull(),

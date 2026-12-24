@@ -1,7 +1,14 @@
 import en from '@proj-airi/i18n/locales/en'
+import zhHans from '@proj-airi/i18n/locales/zh-Hans'
 
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
+import { OFFICIAL_CHAT_PROVIDER_ID } from '@proj-airi/stage-ui/libs/providers/providers/official/constants'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { addMinutes } from 'date-fns'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from 'vitest-browser-vue'
@@ -19,14 +26,13 @@ afterEach(() => {
   cleanup()
   pinias.splice(0).forEach(pinia => disposePinia(pinia))
   vi.restoreAllMocks()
-  localStorage.clear()
 })
 
 /**
  * Renders the Hearing overview in a host that declares whether it has a Push to Talk trigger. `undefined` provides nothing.
  * The page renders selects on a wide screen and row lists on a narrow one, so each test sets its width.
  */
-async function renderHearing(trigger: boolean | undefined, width = 1280) {
+async function renderHearing(trigger: boolean | undefined, width = 1280, { locale = 'en', messages = en }: { locale?: string, messages?: typeof en } = {}) {
   await page.viewport(width, 800)
   const pinia = createPinia()
   pinias.push(pinia)
@@ -38,7 +44,7 @@ async function renderHearing(trigger: boolean | undefined, width = 1280) {
 
   return render(HearingPage, {
     global: {
-      plugins: [pinia, router, createI18n({ legacy: false, locale: 'en', messages: { en }, missingWarn: false, fallbackWarn: false })],
+      plugins: [pinia, router, createI18n({ legacy: false, locale, messages: { [locale]: messages }, missingWarn: false, fallbackWarn: false })],
       provide: trigger === undefined ? {} : { [pushToTalkTriggerKey as symbol]: trigger },
     },
   })
@@ -54,8 +60,8 @@ describe('hearing overview', () => {
   // ROOT CAUSE:
   // The overview lacked a module switch. The switch now preserves the selected provider and model.
   it('issue #3153: switches hearing off and on without clearing its selection', async () => {
-    localStorage.setItem('settings/hearing/active-provider', 'browser-web-speech-api')
-    localStorage.setItem('settings/hearing/active-model', 'web-speech-api')
+    seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('hearing.active-model', 'web-speech-api')
     const screen = await renderHearing(true)
     const hearing = useHearingStore(pinias[pinias.length - 1])
     const toggle = screen.getByRole('switch', { name: 'Hearing', exact: true })
@@ -87,10 +93,44 @@ describe('hearing overview', () => {
   })
 
   it('shows the wake word status when the input mode is wake words', async () => {
-    localStorage.setItem('settings/hearing/input-mode', 'wake-word')
+    seedProfileSetting('hearing.input-mode', 'wake-word')
     const screen = await renderHearing(true)
 
     await expect.element(screen.getByTestId('hearing-wake-word-status')).toHaveTextContent('No character has wake words.')
+  })
+})
+
+describe('hearing transcript rewrite', () => {
+  /**
+   * @example
+   * seedProfileSetting('hearing.rephrase-provider', 'official-provider')
+   */
+  it.each([
+    ['en', en, 'Transcript rewrite'],
+    ['zh-Hans', zhHans, '语音改写'],
+  ])('offers the official asr-rewrite alias as the rewrite model in %s', async (locale, messages, label) => {
+    // The signed-in session requests account data. No test server answers it.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+    seedProfileSetting('hearing.rephrase-provider', OFFICIAL_CHAT_PROVIDER_ID)
+    const screen = await renderHearing(true, 1280, { locale, messages })
+    const pinia = pinias[pinias.length - 1]
+    const now = new Date()
+    useAuthStore(pinia).$patch({
+      token: 'access-token',
+      user: { id: 'owner', name: 'Owner', email: 'owner@example.com', emailVerified: true, createdAt: now, updatedAt: now },
+      session: { id: 'session', userId: 'owner', token: 'session-token', createdAt: now, updatedAt: now, expiresAt: addMinutes(now, 1) },
+    })
+    await useProviderConfigStore(pinia).ensureProvider(OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_CHAT_PROVIDER_ID, {})
+    await useProviderStore(pinia).forceProviderConfigured(OFFICIAL_CHAT_PROVIDER_ID)
+    await useProviderStore(pinia).fetchModelsForProvider(OFFICIAL_CHAT_PROVIDER_ID)
+
+    const model = screen.getByTestId('hearing-rephrase-model').getByRole('combobox')
+    await model.click()
+    const option = screen.getByRole('option', { name: label })
+    await expect.element(option).toBeVisible()
+    await option.click()
+
+    expect(useHearingStore(pinia).rephraseModel).toBe('asr-rewrite')
   })
 })
 
@@ -124,7 +164,7 @@ describe('hearing input mode', () => {
   })
 
   it('warns when the saved mode is Push to Talk and the host has no trigger', async () => {
-    localStorage.setItem('settings/hearing/input-mode', 'push-to-talk')
+    seedProfileSetting('hearing.input-mode', 'push-to-talk')
     const screen = await renderHearing(false)
 
     await expect.element(screen.getByTestId('hearing-input-mode-stranded')).toBeVisible()
@@ -132,7 +172,7 @@ describe('hearing input mode', () => {
   })
 
   it('shows no warning for a saved Push to Talk mode when the host has a trigger', async () => {
-    localStorage.setItem('settings/hearing/input-mode', 'push-to-talk')
+    seedProfileSetting('hearing.input-mode', 'push-to-talk')
     const screen = await renderHearing(true)
 
     await expect.element(screen.getByTestId('hearing-input-mode')).toBeVisible()

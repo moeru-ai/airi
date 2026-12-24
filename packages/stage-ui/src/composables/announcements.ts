@@ -7,16 +7,30 @@ import {
   announcementReadServiceMarkAnnouncementsRead,
   announcementServiceListAnnouncements,
 } from '@proj-airi/cloud-client'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useStorage, useWindowFocus } from '@vueuse/core'
 import { isAfter, parseISO } from 'date-fns'
 import { array, boolean, isoTimestamp, nonEmpty, object, optional, parse, picklist, pipe, safeParse, string, unknown } from 'valibot'
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
+import { normalizeClientVersion } from '../libs/client-version'
 import { getCloudUrl } from '../libs/server'
 
 /** Cloud accepts one concrete client surface per announcement query. */
 export type AnnouncementClient = 'web' | 'desktop' | 'mobile'
+
+export const normalizeAnnouncementClientVersion = normalizeClientVersion
+
+export interface UseAnnouncementsOptions {
+  /**
+   * Optional client SemVer string sent to Cloud for version-targeted announcements.
+   * - `undefined` or `''`: omit `clientVersion` (e.g. Web, which Cloud always treats as latest).
+   * - `null`: version is still resolving asynchronously (for example Electron IPC); wait before
+   *   sending the first request so the client never flashes an unversioned response.
+   */
+  clientVersion?: MaybeRefOrGetter<string | null | undefined>
+}
 
 /** Polling cadence for public announcements while a stage stays open. */
 const REFRESH_INTERVAL_MS = 60_000
@@ -27,10 +41,10 @@ const REQUEST_TIMEOUT_MS = 10_000
 
 /** Maximum number of announcement IDs retained in local read history. */
 const MAX_STORED_IDS = 100
-/** LocalStorage key tracking announcements the user has viewed. */
-export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = 'airi:announcements:seen-ids'
-/** LocalStorage key tracking auto-open announcements already dismissed by the user. */
-export const DISMISSED_AUTO_OPEN_STORAGE_KEY = 'airi:announcements:dismissed-auto-open-ids'
+/** Profile setting key tracking announcements the user has viewed. */
+export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = defineProfileSetting('announcements', 'seen-ids', { syncGroup: 'preferences' })
+/** Profile setting key tracking auto-open announcements already dismissed by the user. */
+export const DISMISSED_AUTO_OPEN_STORAGE_KEY = defineProfileSetting('announcements', 'dismissed-auto-open-ids', { syncGroup: 'preferences' })
 
 const storedIdsSchema = array(pipe(string(), nonEmpty()))
 const readsResponseSchema = object({
@@ -177,6 +191,7 @@ export function isAnnouncementActive(item: AnnouncementContent, now: Date): bool
 export function useAnnouncements(
   client: MaybeRefOrGetter<AnnouncementClient>,
   locale: MaybeRefOrGetter<string>,
+  options: UseAnnouncementsOptions = {},
 ) {
   const baseUrl = getCloudUrl()
   const entries = shallowRef<AnnouncementContent[]>([])
@@ -188,15 +203,41 @@ export function useAnnouncements(
   let controller: AbortController | undefined
   let disposed = false
 
+  function resolvedClientVersion(): string | null | undefined {
+    const raw = toValue(options.clientVersion)
+    if (raw === null)
+      return null
+    if (raw === undefined)
+      return undefined
+    return normalizeAnnouncementClientVersion(raw)
+  }
+
   async function refresh() {
+    const version = resolvedClientVersion()
+    if (version === null)
+      return
+
     controller?.abort()
     const request = new AbortController()
     controller = request
 
     try {
+      const query: {
+        client: AnnouncementClient
+        locale: string
+        limit: number
+        clientVersion?: string
+      } = {
+        client: toValue(client),
+        locale: toValue(locale),
+        limit: 100,
+      }
+      if (version)
+        query.clientVersion = version
+
       const { data } = await announcementServiceListAnnouncements({
         baseUrl,
-        query: { client: toValue(client), locale: toValue(locale), limit: 100 },
+        query,
         credentials: 'omit',
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
         throwOnError: true,
@@ -217,9 +258,12 @@ export function useAnnouncements(
     }
   }
 
-  watch([() => toValue(client), () => toValue(locale)], () => {
+  watch([() => toValue(client), () => toValue(locale), resolvedClientVersion], ([, , version]) => {
+    controller?.abort()
     entries.value = []
     loading.value = true
+    if (version === null)
+      return
     void refresh()
   }, { immediate: true })
 
@@ -245,6 +289,13 @@ export function useAnnouncements(
     loading,
     refresh,
   }
+}
+
+function deserializeStoredIds(raw: unknown): string[] {
+  if (typeof raw === 'string')
+    return readStoredIds(raw)
+  const parsed = safeParse(storedIdsSchema, raw)
+  return parsed.success ? parsed.output.slice(-MAX_STORED_IDS) : []
 }
 
 function readStoredIds(raw: string): string[] {
@@ -302,8 +353,17 @@ export function useAnnouncementReadState(
     read: readStoredIds,
     write: (value: string[]) => JSON.stringify(value.slice(-MAX_STORED_IDS)),
   }
-  const guestSeenIds = useStorage<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
-  const dismissedAutoOpenIds = useStorage<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+  const settingOptions = {
+    flush: 'sync' as const,
+    deserialize: deserializeStoredIds,
+    serialize: (value: string[]) => value.slice(-MAX_STORED_IDS),
+  }
+  const guestSeenIds = options.storage
+    ? useStorage<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+    : useProfileSetting<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], settingOptions)
+  const dismissedAutoOpenIds = options.storage
+    ? useStorage<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+    : useProfileSetting<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], settingOptions)
 
   const serverSeenIds = shallowRef<string[]>([])
   const serverReadsLoaded = shallowRef(false)

@@ -1,27 +1,36 @@
 import type {} from 'pinia-plugin-synced'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 
 import { useProviderStore } from '../../providers/provider'
 
+// The settings that this module reads and writes.
+defineProfileSetting('vision', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('vision', 'active-provider', { syncGroup: 'preferences' })
+defineProfileSetting('vision', 'active-model', { syncGroup: 'preferences' })
+defineProfileSetting('vision', 'active-custom-model', { syncGroup: 'preferences' })
+defineProfileSetting('vision', 'ollama-thinking-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('vision', 'use-for-chat', { syncGroup: 'preferences' })
+defineProfileSetting('vision', 'use-for-tool-images', { syncGroup: 'preferences' })
+
 export const useVisionStore = defineStore('vision', () => {
   const providersStore = useProviderStore()
 
   // Pinia synchronization owns live cross-window state. localStorage only
   // loads and saves durable values for this synchronized store.
-  const persistenceOptions = { listenToStorageChanges: false }
-  const enabled = useLocalStorageManualReset('settings/vision/enabled', true, persistenceOptions)
+  const persistenceOptions = { listenToChanges: false }
+  const enabled = useProfileSetting('vision.enabled', true, persistenceOptions)
 
-  const activeProvider = useLocalStorageManualReset('settings/vision/active-provider', '', persistenceOptions)
-  const activeModel = useLocalStorageManualReset('settings/vision/active-model', '', persistenceOptions)
-  const activeCustomModelName = useLocalStorageManualReset('settings/vision/active-custom-model', '', persistenceOptions)
-  const ollamaThinkingEnabled = useLocalStorageManualReset('settings/vision/ollama-thinking-enabled', false, persistenceOptions)
-  const useForChat = useLocalStorageManualReset('settings/vision/use-for-chat', true, persistenceOptions)
+  const activeProvider = useProfileSetting('vision.active-provider', '', persistenceOptions)
+  const activeModel = useProfileSetting('vision.active-model', '', persistenceOptions)
+  const activeCustomModelName = useProfileSetting('vision.active-custom-model', '', persistenceOptions)
+  const ollamaThinkingEnabled = useProfileSetting('vision.ollama-thinking-enabled', false, persistenceOptions)
+  const useForChat = useProfileSetting('vision.use-for-chat', true, persistenceOptions)
   /** Whether the vision model reads the images that tools return, such as computer-use screenshots. */
-  const useForToolImages = useLocalStorageManualReset('settings/vision/use-for-tool-images', true, persistenceOptions)
+  const useForToolImages = useProfileSetting('vision.use-for-tool-images', true, persistenceOptions)
   const modelSearchQuery = refManualReset('')
 
   const supportsModelListing = computed(() => {

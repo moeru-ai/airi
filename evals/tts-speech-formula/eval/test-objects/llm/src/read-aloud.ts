@@ -24,14 +24,14 @@ export const readAloud: ReadAloud = async (markdown, language, context) => {
 
   const { text } = await generateTextWithTelemetry(context, 'rewrite', {
     ...endpoint,
-    abortSignal: signal,
+    signal,
     // WORKAROUND:
     // A rewrite model can write without end, and the case never finishes.
     // xsai sends no output limit unless the caller sets one, and a spoken reply needs far fewer tokens.
     // Source: the same failure of the listener model, see eval/evaluators/listener.
     // Remove when the rewrite model always stops on its own.
-    maxCompletionTokens: 2000,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: markdown }],
+    maxOutputTokens: 2000,
+    input: [{ role: 'system', content: system }, { role: 'user', content: markdown }],
     temperature: 0,
   })
   const spoken = text?.trim() ?? ''

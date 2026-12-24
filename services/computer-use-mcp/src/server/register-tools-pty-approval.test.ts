@@ -61,8 +61,6 @@ describe('registerComputerUseTools: PTY approval bridge', () => {
         listPendingActions: vi.fn(() => [...pendingActions.values()]),
         removePendingAction: vi.fn((id: string) => pendingActions.delete(id)),
         record: vi.fn().mockResolvedValue(undefined),
-        consumeOperation: vi.fn(),
-        getBudgetState: vi.fn(() => ({ operationsExecuted: 0, operationUnitsConsumed: 0 })),
         getLastScreenshot: vi.fn(() => undefined),
       },
       executor: {
@@ -132,7 +130,6 @@ describe('registerComputerUseTools: PTY approval bridge', () => {
         requiresApproval: true,
         reasons: ['Creating an interactive PTY session requires approval.'],
         riskLevel: 'high',
-        estimatedOperationUnits: 4,
       },
       context: {
         available: false,
@@ -192,7 +189,6 @@ describe('registerComputerUseTools: PTY approval bridge', () => {
         requiresApproval: true,
         reasons: ['Opening Chrome requires approval.'],
         riskLevel: 'medium',
-        estimatedOperationUnits: 2,
       },
       context: {
         available: true,
@@ -249,7 +245,6 @@ describe('registerComputerUseTools: PTY approval bridge', () => {
         requiresApproval: true,
         reasons: ['Opening Chrome requires approval.'],
         riskLevel: 'medium',
-        estimatedOperationUnits: 2,
       },
       context: {
         available: true,
@@ -273,7 +268,6 @@ describe('registerComputerUseTools: PTY approval bridge', () => {
     expect(result.structuredContent).toMatchObject({ status: 'denied', reason: 'trusted_approval_required' })
     expect(runtime.chromeSessionManager.ensureAgentWindow).not.toHaveBeenCalled()
     expect(runtime.cdpBridgeManager.ensureBridge).not.toHaveBeenCalled()
-    expect(runtime.session.consumeOperation).not.toHaveBeenCalled()
     expect(executeAction).not.toHaveBeenCalled()
     expect(runtime.session.getPendingAction('pending-chrome-1')).toBeDefined()
   })

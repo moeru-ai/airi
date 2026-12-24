@@ -2,31 +2,36 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 
-export async function packageJSONForVSCode(name: string) {
+export async function readPackageJSONForVSCode(name: string) {
   const json = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf-8'))
   const originalName = json.name
   const originalVersion = json.version
-
-  if (json.name !== name) {
-    json.name = name
-
-    await writeFile(new URL('../package.json', import.meta.url), `${JSON.stringify(json, null, 2)}\n`, 'utf-8')
-  }
-
   const numericVersion = encodeNumericVersion(originalVersion)
-  if (json.version !== numericVersion.version) {
-    json.version = numericVersion.version
-
-    await writeFile(new URL('../package.json', import.meta.url), `${JSON.stringify(json, null, 2)}\n`, 'utf-8')
-  }
 
   return {
-    json,
+    json: {
+      ...json,
+      name,
+      version: numericVersion.version,
+    },
     originalName,
     originalVersion,
     name,
     version: numericVersion.version,
     isPreview: numericVersion.preview,
+  }
+}
+
+export async function packageJSONForVSCode(name: string) {
+  const manifest = await readPackageJSONForVSCode(name)
+  const { json, originalName, originalVersion } = manifest
+
+  if (originalName !== json.name || originalVersion !== json.version) {
+    await writeFile(new URL('../package.json', import.meta.url), `${JSON.stringify(json, null, 2)}\n`, 'utf-8')
+  }
+
+  return {
+    ...manifest,
     restore: async () => {
       json.name = originalName
       json.version = originalVersion
@@ -90,5 +95,5 @@ function parsePrerelease(prerelease?: string) {
   const sequenceParsed = Number.parseInt(sequenceRaw ?? '', 10)
   const sequence = Number.isFinite(sequenceParsed) ? sequenceParsed : 0
 
-  return { stage, sequence }
+  return { stage, sequence } as const
 }

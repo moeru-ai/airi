@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DevicePermission } from '../../../stores/device-permissions'
 
+import { translateMetadata } from '@proj-airi/i18n'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -23,7 +24,6 @@ const { t } = useI18n()
  * page does not compare a global hook with a hook of this window, and a press in this window is the whole result.
  */
 const inApp = computed(() => props.permission.kind === 'push-to-talk')
-const copyKey = computed(() => `settings.dialogs.onboarding.permissions.flow.${inApp.value ? 'push-to-talk' : 'accessibility'}`)
 
 /** Each keycap moves with its key in this window, so the user sees each key as it goes down. */
 const { keycaps, held, allHeld } = useShortcutKeys(() => props.permission.shortcutKeys?.() ?? [])
@@ -66,8 +66,8 @@ onScopeDispose(() => stopListening?.())
 
 <template>
   <PermissionPageLayout
-    :title="t(`${copyKey}.title`)"
-    :description="t(`${copyKey}.body`)"
+    :title="inApp ? t('settings.dialogs.onboarding.permissions.flow.push-to-talk.title') : t('settings.dialogs.onboarding.permissions.flow.accessibility.title')"
+    :description="inApp ? t('settings.dialogs.onboarding.permissions.flow.push-to-talk.body') : t('settings.dialogs.onboarding.permissions.flow.accessibility.body')"
   >
     <ul v-if="!inApp" :class="['m-0 flex flex-col list-none gap-2 p-0']">
       <li
@@ -96,7 +96,7 @@ onScopeDispose(() => stopListening?.())
       </li>
     </ul>
     <PermissionStatusLine v-if="waiting && permission.settingsLocationKey" tone="busy">
-      {{ t(permission.settingsLocationKey) }}
+      {{ translateMetadata(t, permission.settingsLocationKey) }}
     </PermissionStatusLine>
 
     <template #stage>
@@ -158,7 +158,7 @@ onScopeDispose(() => stopListening?.())
           {{ t('settings.dialogs.onboarding.permissions.flow.accessibility.worksHere') }}
         </PermissionStatusLine>
         <span v-else :class="['text-[13px] text-neutral-500 dark:text-neutral-400']">
-          {{ t(`${copyKey}.try`) }}
+          {{ inApp ? t('settings.dialogs.onboarding.permissions.flow.push-to-talk.try') : t('settings.dialogs.onboarding.permissions.flow.accessibility.try') }}
         </span>
       </div>
     </template>

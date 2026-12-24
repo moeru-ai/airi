@@ -17,8 +17,8 @@
     "@moeru/std": "catalog:",
     "@proj-airi/server-sdk": "workspace:*",
     "@proj-airi/server-shared": "workspace:*",
-    "@xsai/generate-text": "catalog:",
-    "@xsai/shared-chat": "catalog:",
+    "@xsai/text": "catalog:",
+    "@xsai/text-chat": "catalog:",
     "alien-signals": "catalog:",
     "canvas": "catalog:",
     "crossws": "catalog:",
@@ -45,10 +45,10 @@
     "vec3": "catalog:",
     "ws": "catalog:",
     "yaml": "catalog:",
-    "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/ws": "catalog:"
+    "@types/ws": "catalog:",
+    "prismarine-registry": "catalog:"
   }
 }

@@ -180,11 +180,14 @@ export type VoiceMessageCommand
     id: string
     /** Composer text that goes into the same user message as the recording. */
     text?: string
+    /** The recipe that the owner picked in the `/` menu for the code word of `text`, for `ChatSendPayload.recipeId`. */
+    recipeId?: string
   }
+  | { type: 'transcribe', id: string }
   | { type: 'discard', id: string }
 
 /** Completed media uses structured cloning. Live PCM stays on the audio host's source channel. */
-export const voiceMessageCommand = defineInvokeEventa<{ status: 'accepted' | 'closed' }, VoiceMessageCommand>('eventa:voice:message-command')
+export const voiceMessageCommand = defineInvokeEventa<{ status: 'accepted' | 'closed', text?: string }, VoiceMessageCommand>('eventa:voice:message-command')
 export const voiceMessagesChanged = defineEventa<readonly VoiceMessageSnapshot[]>('eventa:voice:messages-changed')
 export const voiceRequestMessages = defineEventa('eventa:voice:request-messages')
 /**

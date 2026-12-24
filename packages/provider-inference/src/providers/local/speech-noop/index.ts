@@ -17,9 +17,9 @@ export const providerSpeechNoop = defineProvider({
   createProviderConfig: () => speechNoopConfigSchema,
   createProvider() {
     return {
-      speech: () => ({
-        baseURL: 'http://speech-noop.invalid/v1/',
-        model: 'noop',
+      speech: () => () => new Response(new Uint8Array(), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/wav' },
       }),
     }
   },

@@ -1,4 +1,4 @@
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '../../../types'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -74,18 +74,17 @@ async function synthesize(body: string, responseInit?: ResponseInit) {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(body, responseInit))
   vi.stubGlobal('fetch', fetchMock)
 
-  const provider = await providerMinimaxSpeech.createProvider(config) as SpeechProviderWithExtraOptions<string, { model?: string }>
-  const options = provider.speech('speech-2.8-turbo')
+  const provider = await providerMinimaxSpeech.createProvider(config) as SpeechProvider
+  const speechModel = provider.speech('speech-2.8-turbo')
 
-  const response = await options.fetch!(new URL('https://api.minimax.io/v1/audio/speech'), {
-    method: 'POST',
-    body: JSON.stringify({ input: 'hola', voice: 'Spanish_SereneWoman', model: options.model }),
+  const response = await speechModel({
+    input: 'hola',
+    voice: 'Spanish_SereneWoman',
   })
 
   const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as { model: string }
 
   return {
-    requested: options.model,
     sentModel: sent.model,
     audioBytes: (await response.arrayBuffer()).byteLength,
   }
@@ -224,26 +223,22 @@ describe('providerMinimaxSpeech synthesis model', () => {
   // The settings page selector therefore changed nothing: the request always
   // asked for HD, even when the user chose Turbo.
   it('synthesizes with the model the caller requested', async () => {
-    const { requested, sentModel } = await synthesize(`${audioEvent()}\n\ndata: [DONE]`)
+    const { sentModel } = await synthesize(`${audioEvent()}\n\ndata: [DONE]`)
 
-    expect(requested).toBe('speech-2.8-turbo')
     expect(sentModel).toBe('speech-2.8-turbo')
   })
 
-  // A caller that names no model still needs a valid one, because the request
-  // body is built from `options.model`.
+  // A caller that names no model still needs a valid one.
   it('falls back to the default model when the caller names none', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => sseResponse([audioEvent()]))
     vi.stubGlobal('fetch', fetchMock)
 
-    const provider = await providerMinimaxSpeech.createProvider(config) as SpeechProviderWithExtraOptions<string, { model?: string }>
-    const options = provider.speech('')
+    const provider = await providerMinimaxSpeech.createProvider(config) as SpeechProvider
+    const speechModel = provider.speech('')
 
-    expect(options.model).toBe('speech-2.8-hd')
-
-    await options.fetch!(new URL('https://api.minimax.io/v1/audio/speech'), {
-      method: 'POST',
-      body: JSON.stringify({ input: 'hola', voice: 'Spanish_SereneWoman', model: options.model }),
+    await speechModel({
+      input: 'hola',
+      voice: 'Spanish_SereneWoman',
     })
 
     const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as { model: string }

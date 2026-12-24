@@ -1,0 +1,4 @@
+interface:
+  display_name: xsAI Migrate v1
+  short_description: Migrate a codebase from xsAI v0 to v1
+  default_prompt: Use $xsai-migrate-v1 to migrate this codebase from xsAI v0 to v1.

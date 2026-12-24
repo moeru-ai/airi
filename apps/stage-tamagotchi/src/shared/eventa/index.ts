@@ -28,7 +28,7 @@ import type {
   VrmLoadStartTracePayload,
   VrmUpdateFrameTracePayload,
 } from '@proj-airi/stage-ui-three/trace'
-import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { ChatComposerCommand, ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { McpDispatchOutcome } from '@proj-airi/stage-ui/tools/mcp'
 import type { TraceFeedMessage } from '@proj-airi/trace-kit'
 import type { Rectangle, Size } from 'electron'
@@ -313,6 +313,8 @@ export interface ChatDraftHandover {
   replyTarget?: ChatHistoryReplyPayload
   /** Images as the composer sends them: base64 data without the data URL prefix. */
   attachments: { data: string, mimeType: string, name: string }[]
+  /** The recipe that the owner picked in the `/` menu for the code word of `text`. */
+  command?: ChatComposerCommand
 }
 
 /**
@@ -663,6 +665,15 @@ export interface ElectronMcpCallToolPayload {
   attribution?: import('./computer-use').InvocationAttributionPayload
 }
 
+/** Private Eventa return only. Never part of the model-facing MCP result. */
+export interface ElectronMcpRendererReceipt {
+  sessionId: string
+  turnId: string
+  requestId: string
+  toolCallId: string
+  executionId: string
+}
+
 export interface ElectronMcpCallToolResult {
   content?: Array<Record<string, unknown>>
   structuredContent?: Record<string, unknown>
@@ -692,7 +703,7 @@ export const electronMcpOpenConfigFile = defineInvokeEventa<{ path: string }>('e
 export const electronMcpApplyAndRestart = defineInvokeEventa<ElectronMcpApplyResult>('eventa:invoke:electron:mcp:apply-and-restart')
 export const electronMcpGetRuntimeStatus = defineInvokeEventa<ElectronMcpRuntimeStatus>('eventa:invoke:electron:mcp:get-runtime-status')
 export const electronMcpListTools = defineInvokeEventa<ElectronMcpToolDescriptor[], { name?: string } | undefined>('eventa:invoke:electron:mcp:list-tools')
-export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
+export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult & { rendererReceipt?: ElectronMcpRendererReceipt }, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
 export const electronMcpReadConfigText = defineInvokeEventa<ElectronMcpConfigText>('eventa:invoke:electron:mcp:read-config-text')
 export const electronMcpWriteConfigText = defineInvokeEventa<ElectronMcpConfigText, { text: string }>('eventa:invoke:electron:mcp:write-config-text')
 export const electronMcpTestServer = defineInvokeEventa<ElectronMcpTestResult, ElectronMcpTestPayload>('eventa:invoke:electron:mcp:test-server')
@@ -761,6 +772,10 @@ export const electronGetWindowLifecycleState = defineInvokeEventa<ElectronWindow
 export const electronWindowSetAlwaysOnTop = defineInvokeEventa<void, boolean>('eventa:invoke:electron:window:set-always-on-top')
 export const electronAppOpenUserDataFolder = defineInvokeEventa<{ path: string }>('eventa:invoke:electron:app:open-user-data-folder')
 export const electronAppQuit = defineInvokeEventa<void>('eventa:invoke:electron:app:quit')
+/** Reloads every open renderer window after an active local profile switch so all windows hydrate the new profile. */
+export const electronAppReloadWindows = defineInvokeEventa<void>('eventa:invoke:electron:app:reload-windows')
+/** Reads the legacy `artistry/options.json` config once for the `v0 -> v1` client storage migrator. */
+export const electronAppGetLegacyArtistryConfig = defineInvokeEventa<{ artistryProvider?: string, artistryGlobals?: Record<string, unknown> } | null>('eventa:invoke:electron:app:get-legacy-artistry-config')
 /**
  * The version of the installed app, from `app.getVersion()` in the main process.
  *
@@ -840,6 +855,12 @@ export const electronGodotStageViewStateError = defineEventa<StageViewErrorPaylo
 
 // Global shortcut ->
 
+/** The shortcut keeps this ID when its key combination changes. */
+export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
+
+/** Each chat window reports its session on its own IPC context. An empty ID withdraws a hidden panel. */
+export const electronChatSessionShown = defineEventa<string>('eventa:event:electron:chat:session-shown')
+
 /**
  * Phase of a shortcut trigger event.
  *
@@ -856,6 +877,8 @@ export type ElectronShortcutTriggerPhase = 'down' | 'up'
 export interface ElectronShortcutTriggerPayload {
   id: string
   phase: ElectronShortcutTriggerPhase
+  /** Only the voice host receives a session on Push to Talk key down. */
+  sessionId?: string
 }
 
 export const electronShortcutRegister = defineInvokeEventa<ShortcutRegistrationResult, ShortcutBinding>('eventa:invoke:electron:shortcut:register')

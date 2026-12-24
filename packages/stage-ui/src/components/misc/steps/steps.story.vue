@@ -97,7 +97,7 @@ function skipTTSSetup() {
 </script>
 
 <template>
-  <Story title="Steps" group="misc" :layout="{ type: 'grid', width: '100%' }">
+  <Story title="Steps" group="misc">
     <template #controls>
       <ThemeColorsHueControl />
     </template>

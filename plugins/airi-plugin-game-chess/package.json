@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/airi-plugin-game-chess",
   "type": "module",
-  "version": "0.16.0",
+  "version": "0.17.1",
   "private": true,
   "description": "Chess plugin for AIRI gamelet/widget runtime",
   "scripts": {
@@ -33,9 +33,8 @@
     "@unocss/reset": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "@xsai-ext/providers": "catalog:",
-    "@xsai/generate-text": "catalog:",
-    "@xsai/shared-chat": "catalog:",
-    "@xsai/stream-text": "catalog:",
+    "@xsai/text": "catalog:",
+    "@xsai/text-chat": "catalog:",
     "pinia": "catalog:",
     "unocss": "catalog:",
     "vieval": "catalog:",

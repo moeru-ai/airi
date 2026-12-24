@@ -6,6 +6,7 @@ import type { Env } from '../../libs/env'
 import type { ConfigKVService } from '../../services/adapters/config-kv'
 import type { RouterConfig } from '../../services/domain/llm-router/types'
 import type { ProviderCatalogService } from '../../services/domain/provider-catalog'
+import type { VoiceUsageMeter } from '../../services/domain/voice-usage'
 import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
 import type { AliyunNlsCredentials, AliyunNlsToken } from './session'
 import type { AsrMetricsSink } from './telemetry'
@@ -207,6 +208,7 @@ export function createAudioTranscriptionStreamHandler(input: {
   providerCatalogService: ProviderCatalogService
   internalRequestSigner?: InternalRequestSigner
   genAi?: AsrMetricsSink | null
+  voiceUsage?: VoiceUsageMeter | null
   resolveAuth?: typeof resolveRequestAuth
   createAliyunToken?: (credentials: AliyunNlsCredentials) => Promise<AliyunNlsToken>
 }) {
@@ -247,6 +249,7 @@ export function createAudioTranscriptionStreamHandler(input: {
         audioStream: audioStream as ReadableStream<Uint8Array>,
         credentials: asrRoute.credentials,
         genAi: input.genAi,
+        voiceUsage: input.voiceUsage,
       })
     }
 
@@ -274,6 +277,7 @@ export function createAudioTranscriptionStreamHandler(input: {
       credentials: asrRoute.credentials,
       token,
       genAi: input.genAi,
+      voiceUsage: input.voiceUsage,
       modelName: asrRoute.modelName,
     })
   }

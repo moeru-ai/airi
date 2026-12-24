@@ -36,6 +36,7 @@ import { ErrorReporting } from './app/error-reporting'
 import { nullFileLoggerHandle, setupFileLogger } from './app/file-logger'
 import { resolveIsWayland } from './app/ozone'
 import { installSingleInstanceGuard } from './app/single-instance'
+import { installBrokenPipeGuard } from './app/stdout-pipe-guard'
 import { trustSystemCACertificates } from './app/system-ca'
 import { createArtistryConfig } from './configs/artistry'
 import { createGlobalAppConfig } from './configs/global'
@@ -50,6 +51,7 @@ import { setupElectronAuthManager } from './services/airi/auth-manager'
 import { setupServerChannel } from './services/airi/channel-server'
 import { setupComputerUse } from './services/airi/computer-use'
 import { PendingActionManager } from './services/airi/computer-use/action-manager'
+import { setupHostApprovals } from './services/airi/computer-use/host-approvals'
 import { setupChatRequests } from './services/airi/computer-use/requests'
 import { setupGodotStageManager } from './services/airi/godot-stage'
 import { setupHomeAssistant } from './services/airi/home-assistant'
@@ -86,9 +88,10 @@ import { setupOnboardingWindowManager } from './windows/onboarding'
 import { setupSettingsWindowReusableFunc } from './windows/settings'
 import { moveFullscreen } from './windows/shared/fullscreen'
 import { setupSpotlightWindowManager } from './windows/spotlight'
-import { setupTerminalApprovalWindow } from './windows/terminal-approval'
 import { setupWidgetsWindowManager } from './windows/widgets'
 import { setupWorkspaceWindowManager } from './windows/workspace'
+
+installBrokenPipeGuard([process.stdout, process.stderr])
 
 // TODO: once we refactored eventa to support window-namespaced contexts,
 // we can remove the setMaxListeners call below since eventa will be able to dispatch and
@@ -350,9 +353,14 @@ app.whenReady().then(async () => {
   })
 
   const pendingActions = injeca.provide('services:pending-actions', () => new PendingActionManager())
-  const terminalApproval = injeca.provide('windows:terminal-approval', {
-    dependsOn: { actions: pendingActions, i18n, serverChannel },
-    build: ({ dependsOn }) => setupTerminalApprovalWindow(dependsOn),
+  const hostApprovals = injeca.provide('services:host-approvals', {
+    dependsOn: { actions: pendingActions, i18n },
+    build: ({ dependsOn }) => setupHostApprovals({
+      ...dependsOn,
+      getRuntime: () => userFacingMainWindow?.webContents,
+      isChatWindow: window => chatWindowManager?.owns(window) === true,
+      openChat: () => chatWindowManager?.open(),
+    }),
   })
   const approvalDispatch: { presentComputerUse?: (request: ComputerUseApprovalRequest, signal?: AbortSignal) => Promise<boolean> } = {}
   const computerUse = injeca.provide('services:computer-use', {
@@ -363,11 +371,11 @@ app.whenReady().then(async () => {
     },
   })
   const mcpManager = injeca.provide('modules:mcp-manager', {
-    dependsOn: { pendingActions, computerUse, terminalApproval },
+    dependsOn: { pendingActions, computerUse, hostApprovals },
     build: async ({ dependsOn }) => {
       const manager = await setupMcpManager({
         actions: dependsOn.pendingActions,
-        present: dependsOn.terminalApproval.present,
+        present: dependsOn.hostApprovals.present,
         presentComputerUse: (request, signal) => approvalDispatch.presentComputerUse?.(request, signal) ?? Promise.resolve(false),
         executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
         notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
@@ -377,14 +385,13 @@ app.whenReady().then(async () => {
     },
   })
   const approvalGrantHandlers = injeca.provide('services:approval-grant-handlers', {
-    dependsOn: { i18n, mcpManager, pendingActions, terminalApproval },
+    dependsOn: { mcpManager, pendingActions, hostApprovals },
     build: ({ dependsOn }) => {
       const { context } = createContext(ipcMain)
       const handlers = setupChatRequests(context, dependsOn.pendingActions, {
         getRuntime: () => userFacingMainWindow?.webContents,
         isChatWindow: window => chatWindowManager?.owns(window) === true,
-        i18n: dependsOn.i18n,
-        presentConfirmation: dependsOn.terminalApproval.confirm,
+        presentConfirmation: (view, signal) => dependsOn.hostApprovals.ask(view, { signal }),
         readCommandWorkspace: dependsOn.mcpManager.readBundledTerminalCwd,
         readForegroundApp: dependsOn.mcpManager.readBundledForeground,
       })
@@ -492,7 +499,7 @@ app.whenReady().then(async () => {
   })
 
   const chatWindow = injeca.provide('windows:chat', {
-    dependsOn: { widgetsManager, serverChannel, mcpManager, i18n },
+    dependsOn: { widgetsManager, serverChannel, mcpManager, i18n, globalShortcut },
     build: ({ dependsOn }) => chatWindowManager = setupChatWindowManager({
       ...dependsOn,
       getMainWindow: () => userFacingMainWindow,
@@ -605,7 +612,7 @@ app.whenReady().then(async () => {
   })
 
   const tray = injeca.provide('app:tray', {
-    dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig, terminalApproval },
+    dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig },
     build: async ({ dependsOn }) => setupTray(dependsOn),
   })
 

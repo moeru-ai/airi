@@ -9,13 +9,14 @@ import {
   checkInServiceGetDailyCheckInCalendar,
   checkInServiceGetDailyCheckInStatus,
 } from '@proj-airi/cloud-client'
-import { useLocalStorage } from '@vueuse/core'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { format } from 'date-fns'
 import { defineStore } from 'pinia'
 import { array, boolean, number, object, optional, parse, picklist, string, union } from 'valibot'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
+import { analyticsSurface } from '../libs/product-signals/surface'
 import { getCloudUrl } from '../libs/server'
 import { currentUtcMonth } from '../utils/checkin-calendar'
 import { useAuthStore } from './auth'
@@ -24,8 +25,8 @@ import { useAuthStore } from './auth'
 const REQUEST_TIMEOUT_MS = 3_000
 /** Keep the `+N` indicator visible beside the Flux number long enough to notice. */
 const BADGE_DURATION_MS = 8_000
-const CLAIMED_DAY_STORAGE_KEY = 'airi:daily-checkin:claimed-day'
-const NOTICE_MUTED_STORAGE_KEY = 'airi:daily-checkin:notice-muted'
+const CLAIMED_DAY_STORAGE_KEY = defineProfileSetting('checkin', 'claimed-day', { syncGroup: 'preferences' })
+const NOTICE_MUTED_STORAGE_KEY = defineProfileSetting('checkin', 'notice-muted', { syncGroup: 'preferences' })
 
 const protoInt64Schema = union([string(), number()])
 
@@ -206,9 +207,9 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   const badgeStore = useCheckInBadgeStore()
   const baseUrl = getCloudUrl()
 
-  const persistenceOptions = { listenToStorageChanges: false }
-  const claimedDays = useLocalStorage<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {}, persistenceOptions)
-  const noticeMuted = useLocalStorage<boolean>(NOTICE_MUTED_STORAGE_KEY, false, persistenceOptions)
+  const persistenceOptions = { listenToChanges: false }
+  const claimedDays = useProfileSetting<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {}, persistenceOptions)
+  const noticeMuted = useProfileSetting<boolean>(NOTICE_MUTED_STORAGE_KEY, false, persistenceOptions)
 
   const badgeVisible = shallowRef(false)
   const badgeAmount = shallowRef(0)
@@ -474,6 +475,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
           baseUrl,
           body: {},
           fetch: authedFetch,
+          headers: { 'x-airi-client': analyticsSurface() },
           signal: requestController.signal,
           throwOnError: true,
         })
@@ -522,6 +524,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
       baseUrl,
       body: {},
       fetch: authedFetch,
+      headers: { 'x-airi-client': analyticsSurface() },
       signal: controller.signal,
       throwOnError: true,
     })

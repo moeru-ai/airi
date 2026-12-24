@@ -1076,7 +1076,6 @@ pages:
         proposals:
           label: 캐릭터가 레시피를 제안하도록 허용
           description: 요청한 레시피는 제안으로 저장됩니다. 승인한 뒤에만 작동합니다.
-        model_flow: 실행할 때마다 캐릭터가 할 일을 정함
       title: 장기 기억
     memory-short-term:
       description: 단기 기억 관련 설정 및 관리

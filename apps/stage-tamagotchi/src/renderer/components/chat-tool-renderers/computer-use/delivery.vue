@@ -10,22 +10,22 @@ const props = defineProps<{
   action: ComputerUseInputAction
 }>()
 
-const { t, KEY, label } = useComputerUseLabels()
+const { t, label } = useComputerUseLabels()
 
 const disturbances = computed(() => [
-  { name: t(`${KEY}.delivery.mouse`), value: props.action.mouse_disturbance },
-  { name: t(`${KEY}.delivery.focus`), value: props.action.focus_disturbance },
-  { name: t(`${KEY}.delivery.clipboard`), value: props.action.clipboard_disturbance },
+  { name: t('tamagotchi.stage.computer-use-tool-call.delivery.mouse'), value: props.action.mouse_disturbance },
+  { name: t('tamagotchi.stage.computer-use-tool-call.delivery.focus'), value: props.action.focus_disturbance },
+  { name: t('tamagotchi.stage.computer-use-tool-call.delivery.clipboard'), value: props.action.clipboard_disturbance },
 ])
 </script>
 
 <template>
   <div :class="['grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px]']">
-    <span :class="['text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.delivery.path`) }}</span>
+    <span :class="['text-neutral-500 dark:text-neutral-400']">{{ t('tamagotchi.stage.computer-use-tool-call.delivery.path') }}</span>
     <span :class="['min-w-0 break-words', 'text-neutral-800 dark:text-neutral-100']">
-      {{ label('paths', props.action.selected_path) }} · {{ props.action.verified ? t(`${KEY}.delivery.verified`) : t(`${KEY}.delivery.not-verified`) }}
+      {{ label('paths', props.action.selected_path) }} · {{ props.action.verified ? t('tamagotchi.stage.computer-use-tool-call.delivery.verified') : t('tamagotchi.stage.computer-use-tool-call.delivery.not-verified') }}
     </span>
-    <span :class="['text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.delivery.disturbance`) }}</span>
+    <span :class="['text-neutral-500 dark:text-neutral-400']">{{ t('tamagotchi.stage.computer-use-tool-call.delivery.disturbance') }}</span>
     <span :class="['flex flex-wrap gap-1']">
       <span
         v-for="item in disturbances"
@@ -42,9 +42,9 @@ const disturbances = computed(() => [
       </span>
     </span>
     <template v-for="(attempt, index) in props.action.attempts" :key="index">
-      <span :class="['text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.delivery.attempt`, { index: index + 1 }) }}</span>
+      <span :class="['text-neutral-500 dark:text-neutral-400']">{{ t('tamagotchi.stage.computer-use-tool-call.delivery.attempt', { index: index + 1 }) }}</span>
       <span :class="['min-w-0 break-words', attempt.succeeded ? 'text-neutral-800 dark:text-neutral-100' : 'text-red-600 dark:text-red-400']">
-        {{ label('paths', attempt.path) }} · {{ attempt.succeeded ? t(`${KEY}.delivery.attempt-succeeded`) : t(`${KEY}.delivery.attempt-failed`) }}
+        {{ label('paths', attempt.path) }} · {{ attempt.succeeded ? t('tamagotchi.stage.computer-use-tool-call.delivery.attempt-succeeded') : t('tamagotchi.stage.computer-use-tool-call.delivery.attempt-failed') }}
         <template v-if="attempt.message"> · {{ attempt.message }}</template>
       </span>
     </template>

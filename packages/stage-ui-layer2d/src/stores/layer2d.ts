@@ -1,4 +1,4 @@
-import { useModelScopedLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
 export const layer2dControlConfig = {
@@ -9,17 +9,17 @@ export const layer2dControlConfig = {
 
 export const useLayer2D = defineStore('layer2d', () => {
   /** Offset from the center of the stage, in CSS pixels. Positive is right and down. */
-  const position = useModelScopedLocalStorageManualReset('layer2d', 'settings/layer2d/position', {
+  const position = useModelScopedSetting('layer2d', 'layer2d.position', {
     x: layer2dControlConfig.x.default,
     y: layer2dControlConfig.y.default,
   })
   /** At 1 the model fits the stage. */
-  const scale = useModelScopedLocalStorageManualReset('layer2d', 'settings/layer2d/scale', layer2dControlConfig.scale.default)
-  const view = useModelScopedLocalStorageManualReset('layer2d', 'settings/layer2d/view', 'bust')
-  const idleEnabled = useModelScopedLocalStorageManualReset('layer2d', 'settings/layer2d/idle-enabled', true)
+  const scale = useModelScopedSetting('layer2d', 'layer2d.scale', layer2dControlConfig.scale.default)
+  const view = useModelScopedSetting('layer2d', 'layer2d.view', 'bust')
+  const idleEnabled = useModelScopedSetting('layer2d', 'layer2d.idle-enabled', true)
 
   /** Views of the model, kept for a settings window that has no scene. */
-  const availableViews = useModelScopedLocalStorageManualReset<string[]>('layer2d', 'settings/layer2d/available-views', () => ['bust', 'full'])
+  const availableViews = useModelScopedSetting<string[]>('layer2d', 'layer2d.available-views', () => ['bust', 'full'])
 
   function resetState() {
     position.reset()

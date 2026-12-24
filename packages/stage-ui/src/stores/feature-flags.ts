@@ -3,35 +3,42 @@ import type { InferOutput } from 'valibot'
 import type { FeatureFlag } from '../libs/feature-flags'
 
 import { errorMessageFrom } from '@moeru/std'
-import { isStageTamagotchi } from '@proj-airi/stage-shared'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { isStageCapacitor, isStageTamagotchi } from '@proj-airi/stage-shared'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { parse } from 'valibot'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { useCloudFetch } from '../composables/cloud'
-import { featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureVariant } from '../libs/feature-flags'
+import { useBuildInfo } from '../composables/use-build-info'
+import { buildFeatureFlagsPath, collectActiveFeatureFlagKeys, featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from '../libs/feature-flags'
+import { registerAnalyticsFeatureFlags } from '../libs/product-signals/client'
 import { useAuthStore } from './auth'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('telemetry', 'feature-flags')
+defineDeviceSetting('telemetry', 'feature-flag-variants')
 
 /** Owns device preferences and a non-persisted policy snapshot for the current account. */
 export const useFeatureFlagsStore = defineStore('feature-flags', () => {
   const auth = useAuthStore()
   const cloudFetch = useCloudFetch()
+  const buildInfo = useBuildInfo()
+  const client = isStageTamagotchi()
+    ? 'desktop'
+    : isStageCapacitor()
+      ? 'mobile'
+      : 'web'
   const offered = offeredFeatureFlags(isStageTamagotchi())
-  const preferences = useLocalStorageManualReset<Record<string, boolean>>('settings/feature-flags', {}, {
-    serializer: {
-      read: value => parse(featureFlagPreferencesSchema, JSON.parse(value)),
-      write: value => JSON.stringify(value),
-    },
+  const preferences = useDeviceSetting<Record<string, boolean>>('telemetry.feature-flags', {}, {
+    deserialize: raw => parse(featureFlagPreferencesSchema, typeof raw === 'string' ? JSON.parse(raw) : raw),
   })
   /** The variant that the user chose for each feature that has variants. It is a device choice. */
-  const variantPreferences = useLocalStorageManualReset<Record<string, string>>('settings/feature-flag-variants', {}, {
-    serializer: {
-      read: value => parse(featureFlagVariantPreferencesSchema, JSON.parse(value)),
-      write: value => JSON.stringify(value),
-    },
+  const variantPreferences = useDeviceSetting<Record<string, string>>('telemetry.feature-flag-variants', {}, {
+    deserialize: raw => parse(featureFlagVariantPreferencesSchema, typeof raw === 'string' ? JSON.parse(raw) : raw),
   })
   const policies = shallowRef<InferOutput<typeof featureFlagResponseSchema>['flags']>([])
+  const policiesResolved = shallowRef(false)
   const loading = shallowRef(false)
   const error = shallowRef<string>()
   let requestVersion = 0
@@ -65,6 +72,10 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     variant: variantOf(feature.key),
   })).filter(feature => feature.selectable))
 
+  const activeFeatureFlags = computed(() =>
+    collectActiveFeatureFlagKeys(offered, policies.value, feature => decision(feature).enabled),
+  )
+
   function setPreference(key: string, value: boolean | undefined) {
     const feature = offered.find(feature => feature.key === key)
     if (!feature || !decision(feature).selectable)
@@ -95,17 +106,25 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     request?.abort()
     request = new AbortController()
     policies.value = []
+    policiesResolved.value = false
     loading.value = true
     error.value = undefined
     try {
-      const response = await cloudFetch('/v1/feature-flags', {
+      const clientVersion = client === 'web'
+        ? undefined
+        : await resolveFeatureFlagClientVersion(buildInfo.version)
+      if (version !== requestVersion)
+        return
+      const response = await cloudFetch(buildFeatureFlagsPath(client, clientVersion), {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
       })
       if (!response.ok)
         throw new Error(`Feature policy request failed (${response.status})`)
       const result = parse(featureFlagResponseSchema, await response.json())
-      if (version === requestVersion)
+      if (version === requestVersion) {
         policies.value = result.flags
+        policiesResolved.value = true
+      }
     }
     catch (cause) {
       if (version === requestVersion)
@@ -121,8 +140,13 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     requestVersion++
     request?.abort()
     policies.value = []
+    policiesResolved.value = false
     error.value = undefined
   }, { flush: 'sync' })
+
+  watch([policiesResolved, activeFeatureFlags], ([resolved, keys]) => {
+    registerAnalyticsFeatureFlags(resolved ? keys : null)
+  }, { immediate: true, flush: 'sync' })
 
   watch([() => auth.sessionVersion, () => auth.user?.id, () => auth.hasCredentials], () => {
     void refresh()
@@ -133,5 +157,5 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     request?.abort()
   })
 
-  return { features, loading, error, setPreference, isEnabled, variantOf, setVariant, refresh }
+  return { features, activeFeatureFlags, loading, error, setPreference, isEnabled, variantOf, setVariant, refresh }
 })

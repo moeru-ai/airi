@@ -92,7 +92,7 @@ When the limit is exceeded, the newest `ceil(limit * 0.9)` turns remain. The ret
 The runtime scans backward through the needed turns instead of rebuilding an index for all saved history on each send.
 An omitted limit or `-1` keeps all history. `0` sends only the current input and system messages. Saved chat records stay intact.
 
-After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records model usage, its finish reason, tool invocations, and native continuation data. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
+After all SDK steps settle, `onGeneratedTurn` receives the new `AssistantTurn`. Each round records its model call, tool invocations, and native continuation data. The model call has the provider, the context window, the usage, and the finish reason. SDK input snapshots define round boundaries; message roles do not define runtime rounds.
 
 The generated turn contains settled rounds. It is stored under the existing `generationTranscript` history key. A step-limited turn keeps `stopReason: { type: 'step-limit', maxSteps, completedSteps }`. Its provider projection adds `goalState: 'not-verified'`. Continuation does not treat the checkpoint as a completed task. Live deltas still use the existing stream event contract. An interrupted execution does not store a generated turn. If it produced visible output, local Chat history preserves that output with `interrupted: true` so the user can read and retry it.
 
@@ -117,7 +117,7 @@ Realtime transport is not implemented. A future session adapter can project the 
 - `scene` marks a reply to an external scene, for example a Discord channel. It never speaks.
 - `background` marks work beside the conversation, for example a recipe task. It never speaks.
 - `notice` sends text that is not owner speech, for example a finished task. History stores it with `notice`, and requests mark it with its source. The reply carries `proactive`.
-- `skills` stores invoked skill steps with the owner's message. Later requests project them after that message.
+- `invoked` stores the recipes that the owner started with `/` and a code word with the owner's message. Later requests project them after that message.
 
 The stream context carries `speaks`. Only a send that is neither `background` nor `scene` speaks.
 
@@ -127,16 +127,9 @@ With `getSystemPrompt`, each run reads the identity of its own session when it s
 
 ## Recipes
 
-A recipe is a skill with `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
-`matchKeywordRecipes` finds recipes whose keyword appears in a message. `isBackgroundRecipe` tells whether a recipe runs in its own session.
+A recipe has `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
+`commandOf` reads the code word at the start of a text, and `commandRecipesOf` finds the recipes whose code word a message starts with. `commandRecipeOf` picks one of them: the only one, or the one whose name follows a shared code word. `leadingNameOf` reads that name with the boundary of a code word, so the host, the `/` menu, and the composer agree. `commandWordOf` writes a code word in its standard form, `/` and letters, numbers, `-`, or `_`. `isStartableRecipe` tells whether a conversation can start a recipe, and `calledRecipeOf` finds the recipe that a tool call names by its id. `invocationsOf` reads the recipes that a stored message invoked. `isBackgroundRecipe` tells whether a recipe runs in its own session.
 A decision recipe has a `decision` instead of steps. `decisionOptions` numbers its answers, and `judgeDecision` returns the action of the answer that the model picked.
-`isAutoRunRecipe` marks a recipe with an `automation` or `modelTimed`. `MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
-
-## Automations
-
-An `Automation` has triggers, conditions, and an optional cooldown. `checkAutomations` returns the recipes whose trigger fired and whose conditions hold.
-Each trigger event counts once. A recipe in its cooldown, or with a run that still runs, spends the event without a run.
-Each trigger keeps its own time, so one trigger that fires never spends the event of another.
 
 ## Verify
 
@@ -389,3 +382,23 @@ To add a language or change one, call `mathSpeech.register(pack)`. A language wi
 Special tokens and flushes keep their position relative to the text.
 Cancelling an acknowledgment releases its place without reporting a user interruption.
 Whole-turn interruption aborts generation, synthesis, queued audio, and playback for that response.
+
+## Experimental task-scoped Compact (core API only)
+
+Stage does not use this adapter; existing sessions and Compact settings are unchanged.
+`TaskScopedCompact` is for callers that **already know the current task**. One foreground agent selects one task in a session; the two lines are the foreground request and the existing background summarizer, not two agents. Task grouping and background scheduling are independent. A new adapter has no selected task, and its summary mode is `off`.
+
+- The host supplies an authoritative `TaskCompactJournal`: a namespaced project and session, a non-reusable session generation, explicitly bound tasks with their **live** evidence revisions, and strictly ordered, task-tagged whole turns. A revision must cover the actual checkout/branch/object and evidence generation relevant to that task, not a title or an old observed hash. Normalize journal rows as JSON data in a stable property order.
+- Only system/developer policy may be shared (`taskId: null`). Owner goals, task-local context (including decisions and unanswered questions), and exact tool receipts come from that task's current rows. This adapter neither extracts these facts nor guesses a task for untagged/mixed turns. Host authorization, tools, pending effects and execution stay outside the adapter.
+- `select(id)` changes the active working set. `prepare(resolvedCompactRequest, signal?)` projects its complete turns through `ConversationCompact`. A switch aborts the outgoing logical summary job. Only the selected task can apply its immutable-prefix summary at a later request boundary. At most two in-memory compactor caches are retained. Changed foreground inputs during asynchronous measurement require a fresh prepare; a valid background prefix can still merge with an appended tail.
+- A pending tool result anywhere in this session or an unsettled host boundary blocks projection. The caller still owns the gap between a returned projection and dispatch. The optional exact token measurement rejects this adapter's oversized returned input rather than dropping receipts; without a trustworthy count this is not a context-window guarantee.
+- `await exportHandoff()` yields a **v1 pointer**, not portable Markdown or a saved model prompt. Persist it atomically in a trusted host store. It binds project/session/generation/task/evidence revision, the last visible sequence, and SHA-256 of the visible shared and task prefix. It contains no summary, authority, call parameters, result, or execution state. A fresh adapter can `await restore(expectedTaskId, bytes)` and `prepare(...)`; it re-reads raw records, including the live tail. Missing/replaced records or a changed binding reject restoration. Hashes catch accidental mismatches, not malicious replacement of both host data and handoff.
+- After restart the first projection may be longer: summaries are deliberately disposable. The raw journal and live evidence have to be accessible; this is not standalone cross-session memory. The proof currently scans the journal; no token, latency or storage benefit is claimed.
+
+A later Stage adapter needs to attach task identities at ingestion, bind them to user/character/session plus the actual workspace, tag new settled rounds before every provider request, store the pointer separately, and re-check the live selection at dispatch. Do not reinterpret a session's background-job `task` field, authorize from a summary, or enable this over unlabelled legacy history.
+
+The wire tests cover fresh portable records over Chat Completions and Responses. They do not establish isolation for opaque native continuations originally generated from mixed-task prompts. A real host must bind their provenance to the same task and provider, or withhold such histories rather than relabel them.
+
+`ChatOrchestratorRuntime` accepts an optional `contextScope` from its host. It reads only the scoped history and omits shared runtime context.
+The host records saved turns and owns the session and provider binding. Before dispatch, core checks the live binding and the payload.
+Task-scoped Responses sends portable input without stored continuations or provider-managed tools. Stage does not call this contract.

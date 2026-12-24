@@ -64,13 +64,14 @@ describe('chat assets', () => {
     const [attachment] = (await storeChatAttachments([{ type: 'audio', data: 'UklGRg==', mimeType: 'audio/wav' }], 'a'))!
     const record = recordWith([{ type: 'input_audio', input_audio: { data: attachment.url!, format: 'wav' } }])
     await chatSessionsRepo.saveSession('a', record)
-    await chatSessionsRepo.saveSession('fork', record)
+    const fork = { ...record, meta: { ...record.meta, sessionId: 'fork' } }
+    await chatSessionsRepo.saveSession('fork', fork)
     const id = chatAssetIdFrom(attachment.url!)!
 
-    await chatSessionsRepo.deleteSession('a')
+    await chatSessionsRepo.deleteSession('a', record.meta)
     expect((await chatAssetsRepo.get(id))?.owners).toEqual(['fork'])
 
-    await chatSessionsRepo.deleteSession('fork')
+    await chatSessionsRepo.deleteSession('fork', fork.meta)
     expect(await chatAssetsRepo.get(id)).toBeNull()
   })
 

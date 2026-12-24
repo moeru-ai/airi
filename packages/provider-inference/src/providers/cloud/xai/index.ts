@@ -1,8 +1,13 @@
-import { createXai } from '@xsai-ext/providers/create'
+import type { ChatReasoningCapability } from '../../../types'
+
+import xaiData from '@xsai-ext/providers-data/xai'
+
 import { z } from 'zod'
 
+import { catalogReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const xaiConfigSchema = z.object({
@@ -16,6 +21,8 @@ const xaiConfigSchema = z.object({
 
 type XAIConfig = z.input<typeof xaiConfigSchema>
 
+const reasoning: ChatReasoningCapability = { of: catalogReasoning(xaiData) }
+
 export const providerXAI = defineProvider<XAIConfig, 'xai'>({
   id: 'xai',
   name: 'xAI',
@@ -23,6 +30,7 @@ export const providerXAI = defineProvider<XAIConfig, 'xai'>({
   description: 'x.ai',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.xai.description'),
   tasks: ['chat'],
+  capabilities: { chat: { reasoning } },
   icon: 'i-lobe-icons:xai',
 
   createProviderConfig: ({ t }) => xaiConfigSchema.extend({
@@ -39,7 +47,11 @@ export const providerXAI = defineProvider<XAIConfig, 'xai'>({
     }),
   }),
   createProvider(config) {
-    return createXai(config.apiKey, config.baseUrl)
+    return createCatalogProvider(xaiData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.x.ai/v1/',
+      reasoning,
+    })
   },
 
   validationRequiredWhen(config) {

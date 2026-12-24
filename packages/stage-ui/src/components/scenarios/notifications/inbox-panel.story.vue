@@ -46,14 +46,14 @@ function reset() {
 </script>
 
 <template>
-  <Story title="Inbox Panel" group="widgets" :layout="{ type: 'single', iframe: true }">
+  <Story title="Inbox Panel" group="widgets" :layout="{ type: 'grid', width: 560, height: 780 }">
     <template #controls>
       <ThemeColorsHueControl />
       <Button size="sm" label="Reset unread" @click="reset" />
     </template>
 
     <Variant id="desktop-unread" title="Desktop · unread messages">
-      <div :class="['inbox-story-stage relative h-[640px] w-full overflow-hidden']">
+      <div :class="['inbox-story-stage relative h-[640px] overflow-hidden']">
         <div :class="['absolute bottom-10 left-6 flex flex-col items-start gap-3']">
           <div :class="['w-108 rounded-2xl border border-neutral-100/80 bg-neutral-100/90 shadow-lg backdrop-blur-md dark:border-neutral-800/60 dark:bg-neutral-800/90']">
             <InboxPanel :messages="messages" :now="now" @open="markRead" @read-all="markAllRead" />
@@ -70,7 +70,7 @@ function reset() {
     </Variant>
 
     <Variant id="desktop-all-read" title="Desktop · all read">
-      <div :class="['inbox-story-stage relative h-[560px] w-full overflow-hidden']">
+      <div :class="['inbox-story-stage relative h-[560px] overflow-hidden']">
         <div :class="['absolute bottom-10 left-6 w-108 rounded-2xl border border-neutral-100/80 bg-neutral-100/90 shadow-lg backdrop-blur-md dark:border-neutral-800/60 dark:bg-neutral-800/90']">
           <InboxPanel :messages="readMessages" :now="now" />
         </div>
@@ -78,7 +78,7 @@ function reset() {
     </Variant>
 
     <Variant id="desktop-empty" title="Desktop · empty inbox">
-      <div :class="['inbox-story-stage relative h-[420px] w-full overflow-hidden']">
+      <div :class="['inbox-story-stage relative h-[420px] overflow-hidden']">
         <div :class="['absolute bottom-10 left-6 w-108 rounded-2xl border border-neutral-100/80 bg-neutral-100/90 shadow-lg backdrop-blur-md dark:border-neutral-800/60 dark:bg-neutral-800/90']">
           <InboxPanel :messages="[]" :now="now" />
         </div>
@@ -86,7 +86,7 @@ function reset() {
     </Variant>
 
     <Variant id="desktop-error" title="Desktop · load failure">
-      <div :class="['inbox-story-stage relative h-[420px] w-full overflow-hidden']">
+      <div :class="['inbox-story-stage relative h-[420px] overflow-hidden']">
         <div :class="['absolute bottom-10 left-6 w-108 rounded-2xl border border-neutral-100/80 bg-neutral-100/90 shadow-lg backdrop-blur-md dark:border-neutral-800/60 dark:bg-neutral-800/90']">
           <InboxPanel :messages="[]" :now="now" error />
         </div>

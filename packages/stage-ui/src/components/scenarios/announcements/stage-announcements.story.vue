@@ -68,7 +68,7 @@ const unreadSample = new Set(['winter-event', 'maintenance'])
 </script>
 
 <template>
-  <Story title="Announcements / Board" group="scenarios" :layout="{ type: 'grid', width: 900 }">
+  <Story title="Announcements / Board" group="scenarios" :layout="{ type: 'grid', width: 900, height: 640 }">
     <Variant title="Desktop modal (multiple items)">
       <div :class="['relative h-[540px] w-[860px] max-w-full flex flex-col overflow-hidden rounded-2xl border border-white/70 bg-white/92 shadow-xl backdrop-blur-2xl dark:border-white/[0.08] dark:bg-neutral-900/84']">
         <span aria-hidden="true" :class="['i-mingcute:announcement-line pointer-events-none absolute -bottom-8 -left-4 z-0 size-40 -rotate-12 text-neutral-400/18 dark:text-neutral-500/16']" />

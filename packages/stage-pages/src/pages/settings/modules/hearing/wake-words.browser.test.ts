@@ -26,7 +26,6 @@ const pinias: ReturnType<typeof createPinia>[] = []
 afterEach(() => {
   cleanup()
   pinias.splice(0).forEach(pinia => disposePinia(pinia))
-  localStorage.clear()
 })
 
 /**

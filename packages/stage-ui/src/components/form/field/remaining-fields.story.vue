@@ -18,16 +18,12 @@ const clicks = shallowRef(0)
       </div>
     </Variant>
     <Variant id="text-area" title="Multiline field">
-      <div :class="['p-4']">
-        <FieldTextArea v-model="text" label="Character description" description="Enter a short description." :required="false" :rows="3" />
-        <p>Value: {{ text }}</p>
-      </div>
+      <FieldTextArea v-model="text" label="Character description" description="Enter a short description." :required="false" :rows="3" />
+      <p>Value: {{ text }}</p>
     </Variant>
     <Variant id="values" title="Add, edit, and remove values">
-      <div :class="['p-4']">
-        <FieldValues v-model="values" label="Languages" description="Add the supported languages." value-placeholder="Language" :required="false" />
-        <p>Values: {{ values }}</p>
-      </div>
+      <FieldValues v-model="values" label="Languages" description="Add the supported languages." value-placeholder="Language" :required="false" />
+      <p>Values: {{ values }}</p>
     </Variant>
   </Story>
 </template>

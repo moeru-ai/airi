@@ -34,9 +34,12 @@ function useObservedElements(
 export function useChatHistoryTopFade({
   container,
   fadeRatio,
+  fadePixels,
 }: {
   container: Readonly<ShallowRef<HTMLElement | null>>
   fadeRatio: Readonly<Ref<number>>
+  /** The height of an overlay over the top of the viewport, such as the header of the floating chat. Messages fade under it. */
+  fadePixels?: Readonly<Ref<number>>
 }) {
   const messageContainers = useObservedElements(container, '.chat-message-item-container')
 
@@ -45,7 +48,7 @@ export function useChatHistoryTopFade({
     if (!currentContainer)
       return
 
-    const fadeHeight = currentContainer.clientHeight * fadeRatio.value
+    const fadeHeight = Math.max(currentContainer.clientHeight * fadeRatio.value, fadePixels?.value ?? 0)
     const containerTop = currentContainer.getBoundingClientRect().top
 
     for (const messageContainer of messageContainers.value) {
@@ -73,7 +76,7 @@ export function useChatHistoryTopFade({
     },
     updateOnNextFrame,
   )
-  watch([messageContainers, fadeRatio], updateOnNextFrame, {
+  watch([messageContainers, fadeRatio, () => fadePixels?.value], updateOnNextFrame, {
     flush: 'post',
     immediate: true,
   })

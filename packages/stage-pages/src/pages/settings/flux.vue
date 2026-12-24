@@ -168,6 +168,7 @@ async function handleBuy(stripePriceId: string) {
   trackPlanSelected(stripePriceId, {
     currency: selectedCurrency.value,
     entry_surface: 'settings_flux',
+    payment_channel: 'stripe',
   })
 
   loadingPriceId.value = stripePriceId
@@ -210,7 +211,7 @@ async function handleBuy(stripePriceId: string) {
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-6 min-h-full p-4']">
+  <div :class="['flex flex-col gap-6 min-h-full']">
     <!-- Message banner -->
     <Alert
       v-if="message"
@@ -232,7 +233,7 @@ async function handleBuy(stripePriceId: string) {
       <div :class="['flex items-baseline justify-between gap-4']">
         <div>
           <h2 :class="['mb-1 text-xl']">
-            {{ t(fluxPurchaseDisabled ? 'settings.pages.account.fluxBalance' : 'settings.pages.flux.packages.title') }}
+            {{ fluxPurchaseDisabled ? t('settings.pages.account.fluxBalance') : t('settings.pages.flux.packages.title') }}
           </h2>
           <p v-if="!fluxPurchaseDisabled" :class="['text-[13px]', 'text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.flux.packages.description') }}

@@ -4,7 +4,6 @@ import type { TrackButtonEvent } from '../libs/product-signals/events/interactio
 
 import { captureTrackButtonEvent } from '../libs/product-signals/events/interaction'
 
-export type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 export type { TrackButtonEvent } from '../libs/product-signals/events/interaction'
 
 /**

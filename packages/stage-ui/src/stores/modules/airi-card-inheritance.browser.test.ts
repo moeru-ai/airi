@@ -1,6 +1,7 @@
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'en' }, t: (key: string) => key }),
 }))
 
+const nativeFetch = globalThis.fetch
 const runtimes: SyncedPiniaRuntime[] = []
 const piniaInstances: ReturnType<typeof createPinia>[] = []
 
@@ -33,7 +35,15 @@ function createContext(runtime?: SyncedPiniaRuntime) {
 describe('persisted and replicated card defaults', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ voices: [], recommended: {}, data: [] }))))
+    // https://github.com/moeru-ai/airi/actions/runs/50814030610/job/156819484793
+    // ROOT CAUSE: A broad fetch mock returns JSON to the WASM that a background loader compiles from a data URL.
+    // Keep WASM requests on the browser fetch, as `airi-card-sync.browser.test.ts` does.
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.startsWith('data:application/wasm') || url.split('?')[0].endsWith('.wasm'))
+        return nativeFetch(input, init)
+      return new Response(JSON.stringify({ voices: [], recommended: {}, data: [] }))
+    }))
   })
 
   afterEach(() => {
@@ -54,20 +64,20 @@ describe('persisted and replicated card defaults', () => {
   // The module stores now hold the defaults. Before that, they held the selection of the active character,
   // and this snapshot held the defaults. The first start moves the snapshot into the module stores.
   it('moves the saved defaults of an earlier version into the module stores', async () => {
-    localStorage.setItem('settings/consciousness/active-provider', 'ollama')
-    localStorage.setItem('settings/consciousness/active-model', 'model-of-the-active-character')
-    localStorage.setItem('airi-card-module-defaults', JSON.stringify({
+    seedProfileSetting('consciousness.active-provider', 'ollama')
+    seedProfileSetting('consciousness.active-model', 'model-of-the-active-character')
+    seedProfileSetting('card.legacy-module-defaults', {
       consciousness: { provider: 'ollama', model: 'global-model' },
       vision: { provider: '', model: '' },
       speech: { provider: 'speech-noop', model: '', voice_id: '' },
       displayModelId: 'preset-live2d-1',
-    }))
+    })
     const { cards, consciousness } = createContext()
     await cards.initialize()
     expect(consciousness.activeProvider).toBe('ollama')
     expect(consciousness.activeModel).toBe('global-model')
     expect(cards.moduleDefaults.consciousness).toEqual({ provider: 'ollama', model: 'global-model' })
-    expect(localStorage.getItem('airi-card-module-defaults')).toBeNull()
+    expect(getProfileSettingValue('card.legacy-module-defaults')).toBeUndefined()
   })
 
   // https://github.com/moeru-ai/airi/pull/3492#discussion_r4548192952
@@ -75,11 +85,11 @@ describe('persisted and replicated card defaults', () => {
   // Each window kept a copy of the snapshot from its start. The first leader moved the snapshot and removed the key.
   // A window that became the leader later moved its copy again and replaced the defaults that the user changed.
   it('does not move the saved defaults again in a window that started before the migration', async () => {
-    localStorage.setItem('airi-card-module-defaults', JSON.stringify({
+    seedProfileSetting('card.legacy-module-defaults', {
       consciousness: { provider: 'ollama', model: 'global-model' },
       vision: { provider: '', model: '' },
       speech: { provider: 'speech-noop', model: '', voice_id: '' },
-    }))
+    })
     const first = createContext()
     const later = createContext()
     await first.cards.initialize()
@@ -93,15 +103,15 @@ describe('persisted and replicated card defaults', () => {
   })
 
   it('removes an unreadable snapshot of saved defaults and keeps the module stores', async () => {
-    localStorage.setItem('settings/consciousness/active-provider', 'ollama')
-    localStorage.setItem('settings/consciousness/active-model', 'stored-model')
-    localStorage.setItem('airi-card-module-defaults', '{"consciousness":')
+    seedProfileSetting('consciousness.active-provider', 'ollama')
+    seedProfileSetting('consciousness.active-model', 'stored-model')
+    seedProfileSetting('card.legacy-module-defaults', '{"consciousness":')
     const { cards, consciousness } = createContext()
 
     await cards.initialize()
 
     expect(consciousness.activeModel).toBe('stored-model')
-    expect(localStorage.getItem('airi-card-module-defaults')).toBeNull()
+    expect(getProfileSettingValue('card.legacy-module-defaults')).toBeUndefined()
   })
 
   it('stores the catalog default when a follower selects a vision provider', async () => {

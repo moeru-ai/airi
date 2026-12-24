@@ -4,13 +4,18 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { BrowserDomExtensionBridge } from '../browser-dom/extension-bridge'
+import { chromeElementsToTargetCandidates } from '../chrome-semantic-adapter'
+import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import {
   createDisplayInfo,
+  createLastScreenshot,
   createLocalExecutionTarget,
   createRemoteExecutionTarget,
   createTerminalState,
   createTestConfig,
+  samplePngScreenshot,
 } from '../test-fixtures'
 import { createExecuteAction } from './action-executor'
 import { resolvePendingAction } from './register-tools'
@@ -21,13 +26,8 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
   const stateManager = new RunStateManager()
   const session = {
     listPendingActions: vi.fn().mockReturnValue([]),
-    getBudgetState: vi.fn().mockReturnValue({
-      operationsExecuted: 0,
-      operationUnitsConsumed: 0,
-    }),
     record: vi.fn().mockResolvedValue(undefined),
     createPendingAction: vi.fn(),
-    consumeOperation: vi.fn(),
     getLastScreenshot: vi.fn().mockReturnValue(undefined),
     setLastScreenshot: vi.fn(),
     getTerminalState: vi.fn().mockReturnValue(createTerminalState()),
@@ -81,6 +81,11 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
       connected: true,
       pendingRequests: 0,
     }),
+    getActiveTab: vi.fn().mockImplementation(async (tabId?: number) => ({
+      id: tabId ?? 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })),
     supportsAction: vi.fn().mockReturnValue(true),
     clickSelector: vi.fn().mockResolvedValue(undefined),
     setInputValue: vi.fn().mockResolvedValue([]),
@@ -106,6 +111,7 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
       executor: 'dry-run',
       approvalMode: 'never',
       defaultCaptureAfter: false,
+      denyWindowTitles: [],
       ...configOverrides,
     }),
     session,
@@ -174,7 +180,88 @@ function createCombinedDisplayBoundsConfig() {
   }
 }
 
+function groundedExtensionSnapshot(snapshotId: string) {
+  return {
+    snapshotId,
+    capturedAt: new Date().toISOString(),
+    foregroundApp: 'Google Chrome',
+    windows: [],
+    chromeSemanticSnapshot: { source: 'extension', tabId: 42, pageUrl: 'https://example.com/account' },
+    screenshot: {
+      dataBase64: '',
+      mimeType: 'image/png',
+      path: '',
+      capturedAt: new Date().toISOString(),
+    },
+    targetCandidates: [
+      {
+        id: 't_0',
+        source: 'chrome_dom',
+        appName: 'Google Chrome',
+        role: 'button',
+        label: 'Submit',
+        bounds: { x: 100, y: 200, width: 80, height: 30 },
+        confidence: 0.95,
+        interactable: true,
+        selector: '#submit',
+        frameId: 0,
+        isPageContent: true,
+      },
+    ],
+    staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+  }
+}
+
+function auvBrowserDisplayInfo() {
+  return createDisplayInfo({
+    platform: 'darwin',
+    displays: [{
+      displayId: 1,
+      isMain: true,
+      isBuiltIn: false,
+      bounds: { x: 0, y: 0, width: 1280, height: 720 },
+      visibleBounds: { x: 0, y: 0, width: 1280, height: 720 },
+      scaleFactor: 1,
+      pixelWidth: 1280,
+      pixelHeight: 720,
+    }],
+  })
+}
+
 describe('createExecuteAction', () => {
+  it.each([
+    { tool: 'desktop_screenshot', action: { kind: 'screenshot', input: { label: 'preview' } }, placeholder: true },
+    { tool: 'desktop_wait', action: { kind: 'wait', input: { durationMs: 0, captureAfter: true } }, placeholder: undefined },
+  ] as const)('keeps separate metadata snapshots for $tool', async ({ tool, action, placeholder }) => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    runtime.session = new ComputerUseSession(runtime.config)
+    vi.spyOn(runtime.session, 'record').mockImplementation(session.record)
+    const info = createLastScreenshot({ note: 'Preview', sourceWindowId: 'window-1', placeholder: placeholder ?? false })
+    executor.takeScreenshot.mockResolvedValue({ ...samplePngScreenshot(), ...info, placeholder, publicUrl: 'https://example.com/frame', observationRef: 'frame' })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const result = await createExecuteAction(runtime)(action, tool)
+    expect(result.isError).not.toBe(true)
+    expect(executor.takeScreenshot).toHaveBeenCalledOnce()
+    expect(runtime.session.getLastScreenshot()).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).not.toBe(runtime.session.getLastScreenshot())
+  })
+
+  it('skips default capture after an opt-out or a window observation', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ defaultCaptureAfter: true })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    executor.observeWindows.mockResolvedValue({ windows: [], observedAt: '2026-01-02T00:00:00.000Z' })
+    const execute = createExecuteAction(runtime)
+
+    const wait = await execute({ kind: 'wait', input: { durationMs: 0, captureAfter: false } }, 'desktop_wait')
+    const windows = await execute({ kind: 'observe_windows', input: {} }, 'desktop_observe_windows')
+
+    expect(wait.structuredContent?.status).toBe('executed')
+    expect(windows.structuredContent?.status).toBe('executed')
+    expect(executor.takeScreenshot).not.toHaveBeenCalled()
+  })
+
   it('denies direct Wayland desktop mutation before probing the target', async () => {
     const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
     const executeAction = createExecuteAction(runtime)
@@ -186,17 +273,8 @@ describe('createExecuteAction', () => {
     expect(executor.click).not.toHaveBeenCalled()
   })
 
-  it('runs two waits together when each call has budget', async () => {
-    const { runtime, executor, session } = createRuntimeForActionTest({
-      maxOperations: 2,
-      maxOperationUnits: 2,
-    })
-    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
-    session.getBudgetState.mockImplementation(() => ({ ...budget }))
-    session.consumeOperation.mockImplementation((units: number) => {
-      budget.operationsExecuted += 1
-      budget.operationUnitsConsumed += units
-    })
+  it('runs two waits together', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
     let entered = 0
     let release = () => {}
     const hold = new Promise<void>((resolve) => {
@@ -222,49 +300,6 @@ describe('createExecuteAction', () => {
     const results = await Promise.all([first, second])
     expect(results[0]?.isError).not.toBe(true)
     expect(results[1]?.isError).not.toBe(true)
-  })
-
-  // https://github.com/moeru-ai/airi/pull/3579
-  // Both calls read the same initial budget before asynchronous audit work finishes.
-  it('admits one overlapping call after both read the last operation unit', async () => {
-    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
-      maxOperations: 1,
-      maxOperationUnits: 1,
-    })
-    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
-    session.getBudgetState.mockImplementation(() => ({ ...budget }))
-    session.consumeOperation.mockImplementation((units: number) => {
-      budget.operationsExecuted += 1
-      budget.operationUnitsConsumed += units
-    })
-    const bothRequested = Promise.withResolvers<void>()
-    const releaseRequests = Promise.withResolvers<void>()
-    let requested = 0
-    session.record.mockImplementation(async (entry) => {
-      if (entry.event === 'requested') {
-        requested += 1
-        if (requested === 2)
-          bothRequested.resolve()
-        await releaseRequests.promise
-      }
-    })
-    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
-
-    const executeAction = createExecuteAction(runtime)
-    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
-    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
-    await bothRequested.promise
-    releaseRequests.resolve()
-    const results = await Promise.all([first, second])
-
-    expect(results.map(result => result.structuredContent?.status).sort()).toEqual(['denied', 'executed'])
-    expect(executor.wait).toHaveBeenCalledOnce()
-    expect(session.consumeOperation).toHaveBeenCalledExactlyOnceWith(1)
-    expect(stateManager.getState().lastPolicyDecision).toMatchObject({ allowed: false })
-    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
-      event: 'denied',
-      policy: expect.objectContaining({ reasons: expect.arrayContaining(['session operation budget exhausted']) }),
-    }))
   })
 
   it('executes desktop_click_target through the shared policy and audit pipeline', async () => {
@@ -306,7 +341,6 @@ describe('createExecuteAction', () => {
       clickCount: 1,
       pointerTrace: [{ x: 140, y: 215, delayMs: 0 }],
     }), expect.objectContaining({ signal: undefined }))
-    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.setPointerPosition).toHaveBeenCalledWith({ x: 140, y: 215 })
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'executed',
@@ -394,11 +428,10 @@ describe('createExecuteAction', () => {
     })
     expect(desktopSessionController.ensureControlledAppInForeground).not.toHaveBeenCalled()
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('refuses approved desktop_click_target when bound grounding no longer matches', async () => {
-    const { runtime, executor, stateManager, session } = createRuntimeForActionTest()
+    const { runtime, executor, stateManager } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_stale',
       capturedAt: new Date().toISOString(),
@@ -437,7 +470,6 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('clicks a bound target after refreshing a stale snapshot that still matches', async () => {
@@ -617,7 +649,6 @@ describe('createExecuteAction', () => {
         requiresApproval: true,
         reasons: [],
         riskLevel: 'medium' as const,
-        estimatedOperationUnits: 1,
       },
     }
     const pendingActions = new Map<string, typeof pending>([[pending.id, pending]])
@@ -785,6 +816,257 @@ describe('createExecuteAction', () => {
         executionMode: 'browser_surface',
       }),
     })
+    expect(runtime.browserDomBridge.clickSelector).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
+  })
+
+  it('keeps the native window identity for AUV preflight on a grounded browser click (PR #3850)', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest({
+      executor: 'auv',
+      approvalMode: 'never',
+      requireSessionTagForMutatingActions: false,
+      requireAllowedBoundsForMutatingActions: false,
+      requireCoordinateAlignmentForMutatingActions: false,
+    })
+    stateManager.updateGroundingSnapshot(groundedExtensionSnapshot('dg_auv_browser') as any)
+    executor.getForegroundContext.mockResolvedValue({
+      available: true,
+      appName: 'Google Chrome',
+      windowTitle: 'Example Account',
+      windowId: 'window-chrome',
+      platform: 'darwin',
+    })
+    executor.getDisplayInfo.mockResolvedValue(auvBrowserDisplayInfo())
+    vi.mocked(runtime.session.getLastScreenshot).mockReturnValue(createLastScreenshot({
+      capturedAt: new Date().toISOString(),
+      executionTargetMode: 'local-windowed',
+      sourceHostName: 'macbook-pro',
+      sourceDisplayId: undefined,
+      sourceWindowId: 'window-chrome',
+      sourceSessionTag: runtime.config.sessionTag,
+    }))
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target')
+
+    expect(result.isError).not.toBe(true)
+    expect(result.structuredContent).toMatchObject({ status: 'executed' })
+    expect(runtime.browserDomBridge.clickSelector).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
+  })
+
+  it('keeps the native foreground title in the approval context of a grounded browser click (PR #3850)', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
+      executor: 'auv',
+      approvalMode: 'actions',
+      requireSessionTagForMutatingActions: false,
+      requireAllowedBoundsForMutatingActions: false,
+      requireCoordinateAlignmentForMutatingActions: false,
+    })
+    const pendingInputs: Array<Record<string, unknown>> = []
+    session.createPendingAction.mockImplementation((input: Record<string, unknown>) => {
+      pendingInputs.push(input)
+      return { id: 'pending-browser', createdAt: new Date().toISOString(), ...input }
+    })
+    stateManager.updateGroundingSnapshot(groundedExtensionSnapshot('dg_auv_approval') as any)
+    executor.getForegroundContext.mockResolvedValue({
+      available: true,
+      appName: 'Google Chrome',
+      windowTitle: 'Example Account - Google Chrome',
+      windowId: 'window-chrome',
+      platform: 'darwin',
+    })
+    executor.getDisplayInfo.mockResolvedValue(auvBrowserDisplayInfo())
+    vi.mocked(runtime.session.getLastScreenshot).mockReturnValue(createLastScreenshot({
+      capturedAt: new Date().toISOString(),
+      executionTargetMode: 'local-windowed',
+      sourceHostName: 'macbook-pro',
+      sourceDisplayId: undefined,
+      sourceWindowId: 'window-chrome',
+      sourceSessionTag: runtime.config.sessionTag,
+    }))
+
+    const result = await createExecuteAction(runtime)({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target')
+
+    expect(result.structuredContent).toMatchObject({ status: 'approval_required' })
+    expect(pendingInputs[0]?.context).toMatchObject({
+      appName: 'Google Chrome',
+      windowTitle: 'Example Account - Google Chrome',
+      windowId: 'window-chrome',
+    })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3850#discussion_r4957711667
+  // ROOT CAUSE:
+  // A CDP observation and an extension observation both produce chrome_dom targets.
+  // Without an extension, the tab lookup blocked the native route before it checked the foreground title.
+  // Keep the foreground check for CDP-only clicks and reserve tab binding for the extension.
+  it.each([
+    { windowTitle: 'Example', allowed: true },
+    { windowTitle: 'Archive', allowed: false },
+    { windowTitle: undefined, allowed: false },
+  ])('checks the foreground title "$windowTitle" for a CDP-only target (PR #3850)', async ({ windowTitle, allowed }) => {
+    const { runtime, executor, stateManager, cdpBridgeManager } = createRuntimeForActionTest({
+      denyWindowTitles: ['Archive'],
+    })
+    runtime.browserDomBridge = new BrowserDomExtensionBridge(runtime.config.browserDomBridge)
+    const capturedAt = new Date().toISOString()
+    const pageUrl = 'https://example.com/'
+    const pageTitle = 'Example'
+    const interactiveElements = [{ tag: 'button', id: 'next', text: 'Next', rect: { x: 20, y: 30, w: 90, h: 24 } }]
+    const [candidate] = chromeElementsToTargetCandidates(interactiveElements, { x: 0, y: 0, width: 800, height: 600 })
+    cdpBridgeManager.getStatus.mockReturnValue({ connected: true, cdpUrl: 'http://localhost:9222', pageUrl, pageTitle })
+    cdpBridgeManager.probeAvailability.mockResolvedValue({ connected: true, connectable: true, endpoint: 'http://localhost:9222' })
+    executor.getForegroundContext.mockResolvedValue({ available: true, appName: 'Google Chrome', windowTitle, platform: 'darwin' })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'example',
+      capturedAt,
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: { ...samplePngScreenshot(), capturedAt },
+      chromeSemanticSnapshot: { source: 'cdp', capturedAt, interactiveElements, pageUrl, pageTitle },
+      targetCandidates: [{ ...candidate, id: 'next' }],
+      staleFlags: { screenshot: false, ax: true, chromeSemantic: false },
+    })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'desktop_click_target', input: { candidateId: 'next' } },
+      'desktop_click_target',
+    )
+
+    if (allowed) {
+      expect(result.structuredContent).toMatchObject({ status: 'executed', backendResult: { executionRoute: 'os_input' } })
+      expect(executor.click).toHaveBeenCalledOnce()
+    }
+    else {
+      expect(result.isError).toBe(true)
+      expect(executor.click).not.toHaveBeenCalled()
+    }
+  })
+
+  it('applies denyWindowTitles to a grounded browser target before desktop routing', async () => {
+    const { runtime, stateManager } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      denyWindowTitles: ['account settings'],
+    })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_1',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'AIRI',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      chromeSemanticSnapshot: {
+        tabId: 42,
+        pageUrl: 'https://example.com/account',
+        pageTitle: 'Example Account',
+        interactiveElements: [],
+        capturedAt: new Date().toISOString(),
+        source: 'extension',
+      },
+      targetCandidates: [{
+        id: 't_0',
+        source: 'chrome_dom',
+        appName: 'Google Chrome',
+        role: 'button',
+        label: 'Submit',
+        bounds: { x: 100, y: 200, width: 80, height: 30 },
+        confidence: 0.95,
+        interactable: true,
+        selector: '#submit',
+        frameId: 0,
+        isPageContent: true,
+      }],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account Settings',
+    })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
+      'desktop_click_target',
+    )
+
+    expect(result.structuredContent).toMatchObject({ status: 'denied' })
+    expect((result.structuredContent as Record<string, any>).policy.reasons).toContain('foreground window denied: Example Account Settings')
+    expect(runtime.browserDomBridge.clickSelector).not.toHaveBeenCalled()
+  })
+
+  it('rechecks denyWindowTitles after focusing before OS fallback for a browser target', async () => {
+    const { runtime, executor, stateManager, desktopSessionController } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      denyWindowTitles: ['account settings'],
+    })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_1',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'AIRI',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      chromeSemanticSnapshot: {
+        tabId: 42,
+        pageUrl: 'https://example.com/account',
+        pageTitle: 'Example Account',
+        interactiveElements: [],
+        capturedAt: new Date().toISOString(),
+        source: 'extension',
+      },
+      targetCandidates: [{
+        id: 't_0',
+        source: 'chrome_dom',
+        appName: 'Google Chrome',
+        role: 'button',
+        label: 'Submit',
+        bounds: { x: 100, y: 200, width: 80, height: 30 },
+        confidence: 0.95,
+        interactable: true,
+        selector: '#submit',
+        frameId: 0,
+        isPageContent: true,
+      }],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })
+    runtime.browserDomBridge.supportsAction = vi.fn().mockReturnValue(false)
+    desktopSessionController.getSession.mockReturnValue({
+      id: 'ds_1',
+      controlledApp: 'Google Chrome',
+      ownedWindows: [],
+      createdAt: new Date().toISOString(),
+      lastActiveAt: new Date().toISOString(),
+    })
+    desktopSessionController.ensureControlledAppInForeground.mockImplementation(async ({ activateApp }: any) => {
+      await activateApp('Google Chrome')
+      return false
+    })
+    executor.getForegroundContext
+      .mockResolvedValueOnce({ available: true, appName: 'AIRI', windowTitle: 'AIRI', platform: 'darwin' })
+      .mockResolvedValueOnce({ available: true, appName: 'AIRI', windowTitle: 'AIRI', platform: 'darwin' })
+      .mockResolvedValueOnce({ available: true, appName: 'Google Chrome', windowTitle: 'Account Settings', platform: 'darwin' })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
+      'desktop_click_target',
+    )
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toContainEqual(expect.objectContaining({ text: expect.stringContaining('target window is denied by policy') }))
+    expect(executor.focusApp).toHaveBeenCalledOnce()
+    expect(executor.click).not.toHaveBeenCalled()
   })
 
   it('refocuses when desktop_click_target falls back to OS input', async () => {
@@ -988,7 +1270,6 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Chrome session unavailable')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -997,7 +1278,7 @@ describe('createExecuteAction', () => {
     }))
   })
 
-  it('fails desktop_click_target before consuming budget when no observe snapshot exists', async () => {
+  it('fails desktop_click_target before dispatch when no observe snapshot exists', async () => {
     const { runtime, executor, session } = createRuntimeForActionTest()
 
     const executeAction = createExecuteAction(runtime)
@@ -1006,7 +1287,6 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('No computer_observe snapshot available')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -1076,13 +1356,8 @@ describe('createExecuteAction', () => {
 
     const session = {
       listPendingActions: vi.fn().mockReturnValue([]),
-      getBudgetState: vi.fn().mockReturnValue({
-        operationsExecuted: 0,
-        operationUnitsConsumed: 0,
-      }),
       record: vi.fn().mockResolvedValue(undefined),
       createPendingAction: vi.fn(),
-      consumeOperation: vi.fn(),
       getLastScreenshot: vi.fn().mockReturnValue(undefined),
       setLastScreenshot: vi.fn(),
       getTerminalState: vi.fn().mockReturnValue(createTerminalState()),
@@ -1218,13 +1493,8 @@ describe('createExecuteAction', () => {
 
     const session = {
       listPendingActions: vi.fn().mockReturnValue([]),
-      getBudgetState: vi.fn().mockReturnValue({
-        operationsExecuted: 0,
-        operationUnitsConsumed: 0,
-      }),
       record: vi.fn().mockResolvedValue(undefined),
       createPendingAction: vi.fn(),
-      consumeOperation: vi.fn(),
       getLastScreenshot: vi.fn().mockReturnValue(undefined),
       setLastScreenshot: vi.fn(),
       getTerminalState: vi.fn().mockReturnValue(createTerminalState()),
@@ -1408,6 +1678,35 @@ describe('createExecuteAction', () => {
     })
   })
 
+  it('checks scroll coordinates only when both axes are present, including zero', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
+    executor.scroll.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    const execute = createExecuteAction(runtime)
+    const partial = await execute({ kind: 'scroll', input: { x: -1, deltaY: 1 } }, 'desktop_scroll')
+    const outside = await execute({ kind: 'scroll', input: { x: -1, y: 0, deltaY: 1 } }, 'desktop_scroll')
+
+    expect(partial.structuredContent).toMatchObject({ status: 'executed' })
+    expect(outside.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['requested coordinate is outside the allowed bounds'] },
+    })
+    expect(executor.scroll).toHaveBeenCalledOnce()
+  })
+
+  it('reports the wrong execution target before missing screenshot issues', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({ executor: 'linux-x11', approvalMode: 'actions' })
+    executor.getExecutionTarget.mockResolvedValue(createLocalExecutionTarget({ sessionTag: runtime.config.sessionTag }))
+
+    const result = await createExecuteAction(runtime)({ kind: 'click', input: { x: 0, y: 0 } }, 'desktop_click')
+
+    expect(result.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['desktop tools require a remote linux-x11 execution target'] },
+    })
+    expect(session.createPendingAction).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
   it('denies terminal_exec under linux-x11 when remote execution target is tainted', async () => {
     const { runtime, executor } = createRuntimeForActionTest({
       executor: 'linux-x11',
@@ -1457,7 +1756,7 @@ describe('createExecuteAction', () => {
     expect(runtime.terminalRunner.execute).not.toHaveBeenCalled()
   })
 
-  it('routes browser DOM mutations through approval and avoids desktop preflight', async () => {
+  it('routes browser DOM mutations through approval and avoids desktop mutation readiness checks', async () => {
     const { runtime, session } = createRuntimeForActionTest({ approvalMode: 'actions', executor: 'auv' })
     session.createPendingAction.mockReturnValue({
       id: 'browser-pending',
@@ -1465,7 +1764,7 @@ describe('createExecuteAction', () => {
       toolName: 'browser_dom_set_input_value',
       action: { kind: 'browser_dom_set_input_value', input: { selector: '#name', value: 'AIRI' } },
       context: { available: false, platform: 'win32' },
-      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'medium', estimatedOperationUnits: 2 },
+      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'medium' },
     })
 
     const executeAction = createExecuteAction(runtime)
@@ -1474,6 +1773,52 @@ describe('createExecuteAction', () => {
     expect(result.structuredContent).toMatchObject({ status: 'approval_required', pendingActionId: 'browser-pending' })
     expect(runtime.browserDomBridge.setInputValue).not.toHaveBeenCalled()
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'approval_required', toolName: 'browser_dom_set_input_value' }))
+  })
+
+  it('applies denyWindowTitles to the bound browser tab and skips desktop preflight', async () => {
+    const { runtime } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      executor: 'linux-x11',
+      denyWindowTitles: ['account settings'],
+    })
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account Settings',
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({
+      kind: 'browser_dom_set_input_value',
+      input: { selector: '#name', value: 'AIRI' },
+    }, 'browser_dom_set_input_value')
+
+    expect(result.structuredContent).toMatchObject({ status: 'denied' })
+    expect((result.structuredContent as Record<string, any>).policy.reasons).toContain('foreground window denied: Example Account Settings')
+    expect(runtime.browserDomBridge.getActiveTab).toHaveBeenCalledWith(undefined)
+    expect(runtime.browserDomBridge.setInputValue).not.toHaveBeenCalled()
+  })
+
+  it('binds an allowed browser DOM mutation to the policy-checked tab on local linux-x11', async () => {
+    const { runtime } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      executor: 'linux-x11',
+    })
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({
+      kind: 'browser_dom_set_input_value',
+      input: { selector: '#name', value: 'AIRI' },
+    }, 'browser_dom_set_input_value')
+
+    expect(result.structuredContent).toMatchObject({ status: 'executed' })
+    expect(runtime.browserDomBridge.getActiveTab).toHaveBeenCalledWith(undefined)
+    expect(runtime.browserDomBridge.setInputValue).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
   })
 
   it('fails a browser DOM click when the bridge reports no successful frame', async () => {

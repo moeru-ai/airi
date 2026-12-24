@@ -1,6 +1,8 @@
-import type { SpeechOutput } from '@proj-airi/core-agent'
+import type { SpeechAudio, SpeechOutput } from '@proj-airi/core-agent'
 
 import { defineInvoke } from '@moeru/eventa'
+import { BrowserPlayback } from '@proj-airi/audio/browser'
+import { toWav } from '@proj-airi/audio/encoding'
 import { Playback } from '@proj-airi/pipelines-audio'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -9,6 +11,7 @@ import { createI18n } from 'vue-i18n'
 
 import { getSpeechBusContext, voiceInputLevel, voiceLevelMonitor, voiceSpeechCommand } from '../services/speech/bus'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
+import { useAudioContext, useSpeakingStore } from './audio'
 import { useChatStore } from './chat'
 import { useSpeechStore } from './modules/speech'
 import { useSettingsAudioDevice } from './settings/audio-device'
@@ -91,6 +94,107 @@ it.each(['local', 'remote'] as const)('issue #3153: disabling %s speech preserve
   await expect(generation.done).resolves.toEqual({ type: 'completed' })
 })
 
+// Several speech inputs can end before the first reply starts. Each input starts its own turn.
+// The reply to an older input kept speaking when a newer reply started, so the two replies played at once.
+it('stops an older reply of the session when a newer turn starts, and keeps replies of other sessions', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  const container = document.createElement('div')
+  app.mount(container)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  useSpeechStore(pinia).enabled = true
+  const chat = useChatStore(pinia)
+  const cancelChat = vi.spyOn(chat, 'cancelTurn').mockResolvedValue(undefined)
+  // The test has no chat session to store the interruption in.
+  const recordInterruption = vi.spyOn(chat, 'receiveInterruption').mockResolvedValue({ status: 'acknowledged' })
+  const output: SpeechOutput = {
+    playback: new Playback({ nowMs: () => 0, play: () => ({ done: new Promise<{ throughMs: number }>(() => {}), stop: async () => ({ throughMs: 0 }) }) }),
+    stream: async () => new ReadableStream({ start(controller) {
+      controller.enqueue({ audio: new Blob(['speech']), text: 'Hello.' })
+    } }),
+  }
+  cleanups.push(voice.connectOutput(() => output))
+
+  const older = { sessionId: 'alice', turnId: 'older' }
+  const otherSession = { sessionId: 'bob', turnId: 'other' }
+  const newer = { sessionId: 'alice', turnId: 'newer' }
+  voice.startResponse(older)
+  voice.startResponse(otherSession)
+  await voice.getSpeech(older)!.write('First answer.')
+
+  voice.startResponse(newer)
+
+  await expect.poll(() => voice.activeTurns).toEqual([otherSession, newer])
+  expect(cancelChat).toHaveBeenCalledWith(older)
+  expect(recordInterruption).toHaveBeenCalledWith(expect.objectContaining({ turn: older, cause: 'newer-turn' }))
+  expect(cancelChat).not.toHaveBeenCalledWith(otherSession)
+  expect(cancelChat).not.toHaveBeenCalledWith(newer)
+})
+
+// A notice of finished background work starts a reply in the owner's conversation. It does not answer the owner,
+// so it must not cut off the reply that the owner hears. The next message of the owner still stops both.
+it('plays a notice reply after the older reply of the session, and a newer turn stops both', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  useSpeechStore(pinia).enabled = true
+  const chat = useChatStore(pinia)
+  const cancelChat = vi.spyOn(chat, 'cancelTurn').mockResolvedValue(undefined)
+  // The test has no chat session to store the interruption in.
+  const recordInterruption = vi.spyOn(chat, 'receiveInterruption').mockResolvedValue({ status: 'acknowledged' })
+  const played: string[] = []
+  const playback = new Playback({ nowMs: () => 0, play: (clip) => {
+    void (clip.audio as Blob).text().then(text => played.push(text))
+    return { done: new Promise<{ throughMs: number }>(() => {}), stop: async () => ({ throughMs: 0 }) }
+  } })
+  // Each reply plays one clip named after its turn.
+  cleanups.push(voice.connectOutput(turn => ({
+    playback,
+    stream: async () => new ReadableStream<SpeechAudio>({ start(controller) {
+      controller.enqueue({ audio: new Blob([turn.turnId]), text: turn.turnId })
+    } }),
+  })))
+
+  const answer = { sessionId: 'alice', turnId: 'answer' }
+  const notice = { sessionId: 'alice', turnId: 'notice' }
+  const newer = { sessionId: 'alice', turnId: 'newer' }
+  voice.startResponse(answer)
+  await voice.getSpeech(answer)!.write('First answer.')
+  await expect.poll(() => played).toEqual(['answer'])
+
+  voice.startResponse(notice, { notice: true })
+  await voice.getSpeech(notice)!.write('Your task finished.')
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(voice.activeTurns).toEqual([answer, notice])
+  expect(played).toEqual(['answer'])
+  expect(cancelChat).not.toHaveBeenCalled()
+  expect(recordInterruption).not.toHaveBeenCalled()
+
+  voice.startResponse(newer)
+
+  await expect.poll(() => voice.activeTurns).toEqual([newer])
+  expect(cancelChat).toHaveBeenCalledWith(answer)
+  expect(cancelChat).toHaveBeenCalledWith(notice)
+  expect(cancelChat).not.toHaveBeenCalledWith(newer)
+})
+
 // A level meter in a menu asks for the level when a hover opens the menu. Users saw the system microphone indicator
 // turn on although microphone input was off, because the host opened the microphone for the meter.
 it('publishes a requested level only while microphone input holds the microphone open', async () => {
@@ -141,3 +245,53 @@ it('publishes a requested level only while microphone input holds the microphone
 
   await expect.poll(() => track.readyState).toBe('ended')
 })
+
+it('updates the speaking meter from playback with no avatar renderer mounted', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  app.mount(document.createElement('div'))
+  const { audioContext } = useAudioContext(pinia)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+    void audioContext.close()
+  })
+
+  await audioContext.resume()
+  const mute = audioContext.createGain()
+  mute.gain.value = 0
+  mute.connect(audioContext.destination)
+  const playback = new Playback(new BrowserPlayback(audioContext, { destination: mute }))
+  const { sampleRate } = audioContext
+  const samples = Float32Array.from({ length: 2 * sampleRate }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 600 * i / sampleRate))
+  const audio = new Blob([toWav(samples.buffer, sampleRate)], { type: 'audio/wav' })
+  const speaking = useSpeakingStore(pinia)
+  const idleOpacity = speaking.nowSpeakingAvatarBorderOpacity
+  cleanups.push(voice.connectOutput(() => ({
+    playback,
+    synthesize: async () => audio,
+    onPlaybackStart() {
+      speaking.nowSpeaking = true
+    },
+    onPlaybackEnd() {
+      speaking.nowSpeaking = false
+    },
+  }), playback))
+  useSpeechStore(pinia).enabled = true
+
+  const turn = { sessionId: 'alice', turnId: 'speech-output-meter' }
+  voice.startResponse(turn)
+  await voice.getSpeech(turn)!.write('Hello.')
+  const finished = voice.finishResponse(turn)
+
+  await expect.poll(() => speaking.mouthOpenSize, { timeout: 5000 }).toBeGreaterThan(0)
+  expect(speaking.mouthOpenSize).toBeLessThanOrEqual(1)
+  expect(speaking.nowSpeakingAvatarBorderOpacity).toBeGreaterThan(idleOpacity)
+  await finished
+  await expect.poll(() => speaking.mouthOpenSize).toBe(0)
+  expect(speaking.nowSpeakingAvatarBorderOpacity).toBe(idleOpacity)
+}, 15_000)

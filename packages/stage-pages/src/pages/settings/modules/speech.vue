@@ -1,18 +1,19 @@
 <script setup lang="ts">
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { VoiceType } from '@proj-airi/stage-ui/composables'
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import { errorMessageFrom } from '@moeru/std'
 import {
   RadioCardManySelect,
   RadioCardSimple,
+  ScrollRow,
   TestDummyMarker,
   VoiceCardManySelect,
 } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores'
-import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
+import { toSpeechRequestOptions, useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import {
@@ -24,7 +25,7 @@ import {
   Skeleton,
   Textarea,
 } from '@proj-airi/ui'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -63,7 +64,7 @@ const {
 
 const voiceSearchQuery = ref('')
 const useSSML = ref(false)
-const testText = ref('Hello, my name is AI Assistant')
+const testText = ref(t('settings.pages.modules.speech.sections.section.playground.default-text'))
 const ssmlText = ref('')
 const isGenerating = ref(false)
 const audioUrl = ref('')
@@ -282,24 +283,20 @@ function voiceAnalyticsPayload(
 /**
  * Adds server-side TTS analytics metadata to official preview requests.
  */
-function withManualPreviewAnalytics<TProviderConfig extends Record<string, unknown> | undefined>(
-  providerConfig: TProviderConfig,
+function withManualPreviewAnalytics(
+  providerConfig: Record<string, unknown> | undefined,
   providerId: string,
   voiceType: VoiceType,
-): TProviderConfig | Record<string, unknown> {
+): Record<string, unknown> {
   if (providerId !== OFFICIAL_SPEECH_PROVIDER_ID && providerId !== OFFICIAL_SPEECH_STREAMING_PROVIDER_ID)
-    return providerConfig
+    return providerConfig ?? {}
 
-  const baseConfig: Record<string, unknown> = providerConfig ?? {}
   return {
-    ...baseConfig,
-    extraBody: {
-      ...(baseConfig.extraBody as Record<string, unknown> | undefined),
-      airi_analytics: {
-        trigger: 'manual',
-        source: 'manual_preview',
-        voice_type: voiceType,
-      },
+    ...providerConfig,
+    airi_analytics: {
+      source: 'manual_preview',
+      trigger: 'manual',
+      voice_type: voiceType,
     },
   }
 }
@@ -407,7 +404,7 @@ async function generateTestSpeech() {
   if (useSSML.value && !ssmlText.value.trim())
     return
 
-  const provider = await providersStore.getProviderInstance<SpeechProviderWithExtraOptions<string, Record<string, unknown>>>(activeSpeechProvider.value)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(activeSpeechProvider.value)
   if (signal.aborted)
     return
   if (!provider) {
@@ -479,20 +476,19 @@ async function generateTestSpeech() {
           supportsSSML: speechStore.supportsSSML,
         })
 
-    const response = await generateSpeech({
-      ...provider.speech(
-        model,
-        withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
-      ),
+    const { extraOptions, providerOptions } = toSpeechRequestOptions(
+      withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
+    )
+    const blob = await generateSpeech(provider.speech(model, extraOptions), {
       input: speechRequest.input,
+      providerOptions,
+      signal,
       voice: voice.id,
-      abortSignal: signal,
     })
 
     signal.throwIfAborted()
 
-    // Convert the response to a blob and create an object URL
-    audioUrl.value = URL.createObjectURL(new Blob([response]))
+    audioUrl.value = URL.createObjectURL(blob)
     const previewDurationMs = Math.round(performance.now() - previewStartedAt)
 
     // Play the audio
@@ -607,9 +603,10 @@ async function handleDeleteProvider(providerId: string) {
           </div>
         </div>
         <div max-w-full>
-          <fieldset
-            v-if="selectableSpeechSources.length > 0" flex="~ row gap-4"
-            min-w-0 overflow-x-auto scroll-smooth role="radiogroup"
+          <ScrollRow
+            v-if="selectableSpeechSources.length > 0"
+            as="fieldset"
+            role="radiogroup"
           >
             <RadioCardSimple
               v-for="source in selectableSpeechSources"
@@ -649,7 +646,7 @@ async function handleDeleteProvider(providerId: string) {
                 style="background-size: 10px 10px; mask-image: linear-gradient(165deg, white 30%, transparent 50%);"
               />
             </RouterLink>
-          </fieldset>
+          </ScrollRow>
           <div v-else>
             <RouterLink
               class="flex items-center gap-3 rounded-lg p-4"
@@ -657,9 +654,8 @@ async function handleDeleteProvider(providerId: string) {
             >
               <div i-solar:warning-circle-line-duotone class="text-2xl text-amber-500 dark:text-amber-400" />
               <div class="flex flex-col">
-                <span class="font-medium">No Speech Providers Configured</span>
-                <span class="text-sm text-neutral-400 dark:text-neutral-500">Click here to set up your speech
-                  providers</span>
+                <span class="font-medium">{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_providers_configured_title') }}</span>
+                <span class="text-sm text-neutral-400 dark:text-neutral-500">{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_providers_configured_description') }}</span>
               </div>
               <div i-solar:arrow-right-line-duotone class="ml-auto text-xl text-neutral-400 dark:text-neutral-500" />
             </RouterLink>
@@ -671,12 +667,12 @@ async function handleDeleteProvider(providerId: string) {
       <div v-if="speechStore.enabled && activeSpeechProvider && activeSpeechProvider !== 'speech-noop'">
         <div flex="~ col gap-4">
           <div>
-            <h2 class="text-lg md:text-2xl">
+            <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
               {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
             </h2>
             <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400">
               <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
-              <span v-if="currentSpeechModelId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ currentSpeechModelId }}</span>
+              <span v-if="currentSpeechModelId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ displayedProviderModels.find(model => model.id === currentSpeechModelId)?.name ?? currentSpeechModelId }}</span>
             </div>
           </div>
 
@@ -684,8 +680,8 @@ async function handleDeleteProvider(providerId: string) {
           <div v-if="activeSpeechProvider === 'openai-compatible-audio-speech'">
             <FieldInput
               :model-value="activeSpeechModel || ''"
-              label="Model"
-              description="Enter the TTS model to use for speech generation"
+              :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
+              :description="t('settings.pages.providers.provider.common.fields.field.model.speech-description-manual')"
               placeholder="tts-1"
               @update:model-value="updateCustomModelName"
             />
@@ -709,8 +705,8 @@ async function handleDeleteProvider(providerId: string) {
 
               <FieldInput
                 :model-value="activeSpeechModel || ''"
-                label="Model"
-                description="Enter model name manually if model discovery fails"
+                :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
+                :description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.manual-model.discovery-failed')"
                 :placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
                 @update:model-value="updateCustomModelName"
               />
@@ -724,8 +720,8 @@ async function handleDeleteProvider(providerId: string) {
 
               <FieldInput
                 :model-value="activeSpeechModel || ''"
-                label="Model"
-                description="Enter model name manually when no models are returned"
+                :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
+                :description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.manual-model.none-returned')"
                 :placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.manual_model_placeholder')"
                 @update:model-value="updateCustomModelName"
               />
@@ -759,12 +755,12 @@ async function handleDeleteProvider(providerId: string) {
         <div flex="~ col gap-4">
           <div>
             <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
-              Voice Configuration
+              {{ t('settings.pages.modules.speech.sections.section.voice-settings.title') }}
             </h2>
             <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-500">
-              <span>Customize how your AI assistant speaks</span>
+              <span>{{ t('settings.pages.modules.speech.sections.section.voice-settings.description') }}</span>
               <span v-if="currentSpeechVoiceId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">
-                Current voice: {{ currentSpeechVoiceId }}
+                {{ t('settings.pages.modules.speech.sections.section.voice-settings.current-voice') }} {{ displayedVoiceOptions.find(voice => voice.id === currentSpeechVoiceId)?.name ?? currentSpeechVoiceId }}
               </span>
             </div>
           </div>
@@ -844,16 +840,16 @@ async function handleDeleteProvider(providerId: string) {
           <div flex="~ col gap-4">
             <FieldRange
               v-model="pitch"
-              label="Pitch"
-              description="Tune the pitch of the voice"
+              :label="t('settings.pages.providers.provider.common.fields.field.pitch.label')"
+              :description="t('settings.pages.modules.speech.sections.section.voice-settings.pitch-description')"
               :min="-100" :max="100" :step="1"
               :format-value="value => `${value}%`"
             />
             <!-- SSML Support -->
             <FieldCheckbox
               v-model="ssmlEnabled"
-              label="Enable SSML"
-              description="Enable Speech Synthesis Markup Language for more control over speech output"
+              :label="t('settings.pages.modules.speech.sections.section.voice-settings.ssml.label')"
+              :description="t('settings.pages.modules.speech.sections.section.voice-settings.ssml.description')"
             />
           </div>
 
@@ -865,9 +861,9 @@ async function handleDeleteProvider(providerId: string) {
             <FieldInput
               type="text"
               :model-value="activeSpeechVoiceId || ''"
-              label="Voice Name"
-              description="Enter the voice name for your custom voice"
-              placeholder="Enter voice name (e.g., 'alloy', 'echo')"
+              :label="t('settings.pages.modules.speech.sections.section.voice-settings.voice-name.label')"
+              :description="t('settings.pages.modules.speech.sections.section.voice-settings.voice-name.description')"
+              :placeholder="t('settings.pages.modules.speech.sections.section.voice-settings.voice-name.placeholder')"
               @change="commitCustomVoiceSelection"
               @update:model-value="updateCustomVoiceName"
             />
@@ -875,7 +871,7 @@ async function handleDeleteProvider(providerId: string) {
             <!-- Model selection for ElevenLabs -->
             <div v-if="activeSpeechProvider === 'elevenlabs'">
               <label class="mb-1 block text-sm font-medium">
-                Model
+                {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
               </label>
               <select
                 v-model="displayedSpeechModel"
@@ -914,8 +910,8 @@ async function handleDeleteProvider(providerId: string) {
         <div flex="~ col gap-4">
           <FieldCheckbox
             v-model="useSSML"
-            label="Use Custom SSML"
-            description="Enable to input raw SSML instead of plain text"
+            :label="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.label')"
+            :description="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.description')"
           />
 
           <template v-if="!useSSML">
@@ -928,7 +924,7 @@ async function handleDeleteProvider(providerId: string) {
           <template v-else>
             <textarea
               v-model="ssmlText"
-              placeholder="Enter SSML text..."
+              :placeholder="t('settings.pages.modules.speech.sections.section.voice-settings.input-ssml.placeholder')"
               border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
               transition="all duration-250 ease-in-out"
               bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
@@ -958,7 +954,7 @@ async function handleDeleteProvider(providerId: string) {
             >
               <div :class="['flex flex-row items-center gap-2']">
                 <div :class="['i-solar:stop-circle-bold-duotone']" />
-                <span>Stop</span>
+                <span>{{ t('settings.pages.modules.speech.sections.section.playground.buttons.stop.label') }}</span>
               </div>
             </button>
           </div>

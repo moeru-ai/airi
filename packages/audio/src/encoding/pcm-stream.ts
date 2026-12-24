@@ -1,7 +1,135 @@
 import type { create } from '@alexanderolsen/libsamplerate-js'
 import type { PcmBlock } from '@proj-airi/pipelines-audio'
 
-import { toPCM16FromFloat32 } from './wav'
+import { nanoid } from 'nanoid/non-secure'
+
+import { toFloat32FromPCM16, toPCM16FromFloat32 } from './wav'
+
+/**
+ * Converts mono little-endian PCM16 bytes to PCM blocks as the bytes arrive.
+ *
+ * A sample that a chunk boundary splits waits for its second byte. A last odd byte is half a sample, so it is dropped.
+ *
+ * @example
+ * const frames = decodePcm16(response.body!, { sampleRate: 24000 })
+ */
+export function decodePcm16(bytes: ReadableStream<Uint8Array>, options: { sampleRate: number }): ReadableStream<PcmBlock> {
+  if (!Number.isFinite(options.sampleRate) || options.sampleRate <= 0)
+    throw new Error('PCM input sample rate must be positive')
+  const sourceId = nanoid()
+  let frame = 0
+  let carry: number | undefined
+  return bytes.pipeThrough(new TransformStream<Uint8Array, PcmBlock>({
+    transform(chunk, output) {
+      let input = chunk
+      if (carry !== undefined) {
+        input = new Uint8Array(chunk.byteLength + 1)
+        input[0] = carry
+        input.set(chunk, 1)
+        carry = undefined
+      }
+      if (input.byteLength % 2 !== 0) {
+        carry = input[input.byteLength - 1]
+        input = input.subarray(0, input.byteLength - 1)
+      }
+      if (!input.byteLength)
+        return
+      const samples = toFloat32FromPCM16(input)
+      output.enqueue({ range: { sourceId, startFrame: frame, endFrame: frame + samples.length }, sampleRate: options.sampleRate, channels: [samples] })
+      frame += samples.length
+    },
+  }))
+}
+
+/** Encoded audio formats that a server can send when it ignores a request for raw PCM. */
+export type EncodedAudioFormat = 'wav' | 'mp3' | 'aac' | 'ogg' | 'opus' | 'flac'
+
+/** {@link detectEncodedAudio} reads this many bytes. */
+export const ENCODED_AUDIO_HEADER_BYTES = 4
+
+const encodedAudioTags: Record<string, EncodedAudioFormat> = { RIFF: 'wav', OggS: 'ogg', fLaC: 'flac' }
+
+const encodedAudioTypes: Record<string, EncodedAudioFormat> = {
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
+  'audio/mp3': 'mp3',
+  'audio/mpeg': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/x-flac': 'flac',
+  'audio/x-wav': 'wav',
+}
+
+/**
+ * Names the encoded audio format of a response body, or returns `undefined` for raw PCM.
+ *
+ * A file tag at the start of `head` decides first. These tags are loud samples as PCM16, so speech does not start with them.
+ * Without a tag, the `Content-Type` of the response decides.
+ * An MPEG frame header is not used, because quiet PCM16 samples can match it.
+ *
+ * @example
+ * detectEncodedAudio(new Uint8Array([0xFF, 0xFB, 0x90, 0x64]), 'audio/mpeg; charset=binary')
+ * // => 'mp3'
+ */
+export function detectEncodedAudio(head: Uint8Array, contentType?: string | null): EncodedAudioFormat | undefined {
+  if (head.byteLength >= ENCODED_AUDIO_HEADER_BYTES) {
+    const tag = String.fromCharCode(head[0], head[1], head[2], head[3])
+    if (tag.startsWith('ID3'))
+      return 'mp3'
+    if (Object.hasOwn(encodedAudioTags, tag))
+      return encodedAudioTags[tag]
+  }
+  const mediaType = contentType?.split(';')[0].trim().toLowerCase()
+  return mediaType && Object.hasOwn(encodedAudioTypes, mediaType) ? encodedAudioTypes[mediaType] : undefined
+}
+
+/**
+ * Reads at least `size` bytes from the start of `bytes`, or all of them when the stream is shorter.
+ *
+ * The returned stream yields the read bytes again, then the rest. Cancelling it cancels `bytes`.
+ *
+ * @example
+ * const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
+ */
+export async function readHead(bytes: ReadableStream<Uint8Array>, size: number): Promise<{ head: Uint8Array, bytes: ReadableStream<Uint8Array> }> {
+  const reader = bytes.getReader()
+  const chunks: Uint8Array[] = []
+  let length = 0
+  while (length < size) {
+    const result = await reader.read()
+    if (result.done)
+      break
+    chunks.push(result.value)
+    length += result.value.byteLength
+  }
+  const head = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    head.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  let replayed = !length
+  return {
+    head,
+    bytes: new ReadableStream<Uint8Array>({
+      async pull(output) {
+        if (!replayed) {
+          replayed = true
+          output.enqueue(head)
+          return
+        }
+        const result = await reader.read()
+        if (result.done)
+          output.close()
+        else
+          output.enqueue(result.value)
+      },
+      cancel: reason => reader.cancel(reason),
+    }),
+  }
+}
 
 /** Converts accepted PCM to mono PCM16 bytes. Each reader pull advances conversion without collecting the complete recording. */
 export class Pcm16Encoder {
