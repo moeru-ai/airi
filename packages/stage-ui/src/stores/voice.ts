@@ -54,6 +54,14 @@ const VOICE_REPHRASE_TIMEOUT_MS = 10_000
 const VOICE_END_SILENCE = { pauseMs: 1200, graceMs: 3000 } as const
 
 /** Application wiring owns presentation and durable chat adapters. The controller owns voice lifecycles. */
+export interface VoiceStartListeningOptions extends Pick<VoiceActivityOptions, 'detectWakeWord' | 'acceptSpeech'> {
+  /**
+   * The session for speech, read when the speech starts. Without a value, speech goes to the active session of the window.
+   * The desktop stage supplies the session of the visible chat, because each window has its own active session.
+   */
+  sessionId?: () => string | undefined
+}
+
 export const useVoiceStore = defineStore('voice', () => {
   const devices = useSettingsAudioDevice()
   const hearing = useHearingStore()
@@ -101,7 +109,7 @@ export const useVoiceStore = defineStore('voice', () => {
   let output: ((turn: TurnRef) => SpeechOutput) | undefined
   /** The plugins of continuous listening: voice activity detection, and speaker recognition. */
   let listening: VoicePluginHandle[] | undefined
-  let detectorOptions: Pick<VoiceActivityOptions, 'detectWakeWord' | 'acceptSpeech'> = {}
+  let detectorOptions: VoiceStartListeningOptions = {}
   const inputRequests = new Map<string, SpeechInputAttempt>()
   /**
    * Inputs that a composer began, keyed by attempt ID. Submission stores the final text here instead of creating a draft.
@@ -598,7 +606,7 @@ export const useVoiceStore = defineStore('voice', () => {
     }
   }
 
-  function startListening(options: Pick<VoiceActivityOptions, 'detectWakeWord' | 'acceptSpeech'> = detectorOptions) {
+  function startListening(options: VoiceStartListeningOptions = detectorOptions) {
     if (listening)
       return
 
@@ -641,9 +649,12 @@ export const useVoiceStore = defineStore('voice', () => {
       acceptSpeech: options.acceptSpeech ?? (async () => !speaking.nowSpeaking || devices.source.echoCancellation),
       // Wake word mode returns no target, so VAD alone cannot start an input. A wake supplies its own target.
       // A call starts an input on speech in every input mode.
-      target: () => sessions.activeSessionId && hearing.configured && (callActive.value || startsInputOnSpeech(hearing.inputMode))
-        ? { sessionId: sessions.activeSessionId, interruptTurns: activeTurns.value.filter(turn => turn.sessionId === sessions.activeSessionId) }
-        : undefined,
+      target: () => {
+        const sessionId = options.sessionId?.() || sessions.activeSessionId
+        return sessionId && hearing.configured && (callActive.value || startsInputOnSpeech(hearing.inputMode))
+          ? { sessionId, interruptTurns: activeTurns.value.filter(turn => turn.sessionId === sessionId) }
+          : undefined
+      },
     })
 
     listening = [
