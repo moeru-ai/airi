@@ -218,4 +218,40 @@ describe('createWebSearchTools', () => {
       { type: 'null' },
     ])
   })
+
+  it('normalizes omitted, null, and empty domain filter arrays to omitted request fields', async () => {
+    const fetchMock = stubTavily({ results: [] })
+
+    const [tool] = await createWebSearchTools({ provider: 'tavily', apiKey: 'key' })
+    await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year' }, ctx)
+    await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year', include_domains: [], exclude_domains: [] }, ctx)
+    await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year', include_domains: ['  a.com  '], exclude_domains: ['b.com'] }, ctx)
+
+    expect(bodyOfCall(fetchMock, 0).include_domains).toBeUndefined()
+    expect(bodyOfCall(fetchMock, 0).exclude_domains).toBeUndefined()
+    expect(bodyOfCall(fetchMock, 1).include_domains).toBeUndefined()
+    expect(bodyOfCall(fetchMock, 1).exclude_domains).toBeUndefined()
+    expect(bodyOfCall(fetchMock, 2).include_domains).toEqual(['a.com'])
+    expect(bodyOfCall(fetchMock, 2).exclude_domains).toEqual(['b.com'])
+  })
+
+  it('rejects placeholder or blank domain filter entries before calling fetch', async () => {
+    const fetchMock = stubTavily({ results: [] })
+
+    const [tool] = await createWebSearchTools({ provider: 'tavily', apiKey: 'key' })
+    await expect(tool.execute({ query: 'demo', max_results: 5, include_domains: ['null'], exclude_domains: null }, ctx))
+      .rejects
+      .toThrow('web search failed: tavily invalid input: include_domains contains invalid domain placeholder "null"')
+    await expect(tool.execute({ query: 'demo', max_results: 5, include_domains: null, exclude_domains: ['undefined'] }, ctx))
+      .rejects
+      .toThrow('web search failed: tavily invalid input: exclude_domains contains invalid domain placeholder "undefined"')
+    await expect(tool.execute({ query: 'demo', max_results: 5, include_domains: ['   '], exclude_domains: null }, ctx))
+      .rejects
+      .toThrow('web search failed: tavily invalid input: include_domains contains invalid domain placeholder "   "')
+    await expect(tool.execute({ query: 'demo', max_results: 5, include_domains: 'example.com' as unknown as string[], exclude_domains: null }, ctx))
+      .rejects
+      .toThrow('web search failed: tavily invalid input: include_domains must be an array of domains or null')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
