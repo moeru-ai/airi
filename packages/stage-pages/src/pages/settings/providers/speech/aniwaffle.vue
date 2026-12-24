@@ -66,6 +66,13 @@ watch(voiceCatalogStatus, (status) => {
     voiceCatalogError.value = status?.error ?? null
 }, { immediate: true })
 
+const modelsLoading = computed(() => providersStore.isLoadingModels[providerId] ?? false)
+const modelCatalogError = ref<string | null>(null)
+watch([modelsLoading, () => providersStore.modelLoadError[providerId]], ([loading, error]) => {
+  if (!loading)
+    modelCatalogError.value = error ?? null
+}, { immediate: true })
+
 // The check result shows under the key. A rejected key otherwise leaves only an empty voice list.
 const { isValidating, isValid, validationMessage, forceValid } = useProviderValidation(providerId)
 
@@ -148,6 +155,16 @@ watchDebounced([
         layout="horizontal"
         @update:model-value="setModel"
       />
+      <Alert v-if="isValid && modelCatalogError" tone="danger" :title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.error')">
+        <div :class="['whitespace-pre-wrap break-all']">
+          {{ modelCatalogError }}
+        </div>
+        <template #actions>
+          <Button size="sm" :loading="modelsLoading" @click="loadCatalogs">
+            {{ t('settings.pages.providers.catalog.edit.config.retry') }}
+          </Button>
+        </template>
+      </Alert>
       <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
         <div :class="['whitespace-pre-wrap break-all']">
           {{ validationMessage }}
