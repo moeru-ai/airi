@@ -30,9 +30,11 @@ import Live2DExpression from '../../live2d/expression.vue'
 import {
   createBeatSyncController,
   createLive2DFocusBias,
+  createLive2DFocusFollow,
   createLive2DHeadTracker,
   createLive2DMotionSpring,
   createLive2DTouchReaction,
+  defaultLive2DFocusFollowOptions,
   disableLive2DSdkBreath,
   findLive2DTouchMotionGroup,
   isPointInLive2DMesh,
@@ -75,6 +77,12 @@ const props = withDefaults(defineProps<{
   focusAt?: { x: number, y: number }
   eyeTracking?: boolean
   eyeFocusSourceActive?: boolean
+  /** Time constant of the focus motion, in seconds. */
+  focusSmoothing?: number
+  /** Share of the full head and body turn toward the cursor, from 0 to 1. */
+  focusHeadStrength?: number
+  /** Share of the full eye turn toward the cursor, from 0 to 1. */
+  focusEyeStrength?: number
   /** Turns a manual pose, for example a MAGIC pose, toward `focusAt` while the focus source is active. */
   focusBias?: boolean
   themeColorsHue?: number
@@ -98,6 +106,9 @@ const props = withDefaults(defineProps<{
   focusAt: () => ({ x: 0, y: 0 }),
   eyeTracking: false,
   eyeFocusSourceActive: false,
+  focusSmoothing: defaultLive2DFocusFollowOptions.smoothingSeconds,
+  focusHeadStrength: defaultLive2DFocusFollowOptions.headStrength,
+  focusEyeStrength: defaultLive2DFocusFollowOptions.eyeStrength,
   focusBias: false,
   disableFocusAt: false,
   scale: 1,
@@ -502,7 +513,9 @@ async function performModelLoad() {
     const cubismMotionManager = motionManager as Cubism4MotionManager
     let idleMotion: ReturnType<Cubism4MotionManager['createMotion']> | undefined
     const hookedUpdate = motionManager.update as (model: PixiLive2DInternalModel['coreModel'], now: number) => boolean
+    let frameSeconds = 0
     motionManager.update = function (model: PixiLive2DInternalModel['coreModel'], now: number) {
+      frameSeconds = lastUpdateTime.value ? now - lastUpdateTime.value : 0
       restoreBaseMouth()
       if (idleMotion && !live2dIdleAnimationEnabled.value) {
         idlePose.select([], CubismConfig.setOpacityFromMotion)
@@ -510,6 +523,22 @@ async function performModelLoad() {
       }
       idlePose.observeInput()
       return motionManagerUpdate.hookUpdate(model, now, hookedUpdate)
+    }
+
+    // Pixi calls `updateFocus` in each frame, after `motionManager.update`. Its factors are fixed, so AIRI replaces it.
+    const focusFollow = createLive2DFocusFollow()
+    internalModel.updateFocus = () => {
+      const offsets = focusFollow.step({
+        focus: internalModel.focusController,
+        followsCursor: focusTargetMode() === 'follow',
+        elapsedSeconds: frameSeconds,
+      }, {
+        smoothingSeconds: props.focusSmoothing,
+        headStrength: props.focusHeadStrength,
+        eyeStrength: props.focusEyeStrength,
+      })
+      for (const [id, offset] of Object.entries(offsets))
+        coreModel.addParameterValueById(id, offset)
     }
 
     motionManager.on('motionStart', (group: string, index: number) => {
@@ -943,6 +972,14 @@ watch(live2dExpressionEnabled, (enabled) => {
   }
 })
 
+function focusTargetMode() {
+  return resolveLive2DFocusTargetMode({
+    eyeTracking: props.eyeTracking,
+    sourceActive: props.eyeFocusSourceActive,
+    idleEyeFocus: props.live2dForceIdleEyeAnimation,
+  })
+}
+
 /**
  * Sets the target of the Pixi focus controller.
  *
@@ -956,11 +993,7 @@ function updateFocusTarget() {
   if (!current)
     return
 
-  const mode = resolveLive2DFocusTargetMode({
-    eyeTracking: props.eyeTracking,
-    sourceActive: props.eyeFocusSourceActive,
-    idleEyeFocus: props.live2dForceIdleEyeAnimation,
-  })
+  const mode = focusTargetMode()
   if (mode === 'follow')
     current.focus(focusAt.value.x, focusAt.value.y)
   else if (mode === 'center')
