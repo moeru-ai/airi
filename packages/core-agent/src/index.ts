@@ -43,7 +43,7 @@ export { createChatOrchestratorRuntime } from './runtime/chat-orchestrator-runti
 export type { ContextHistoryEntry, ContextIngestResult, ContextRegistry } from './runtime/context-registry'
 export { createContextRegistry } from './runtime/context-registry'
 export { ChatSetupError, classifyFailure, NetworkFailure } from './runtime/failure'
-export { useLlmmarkerParser } from './runtime/llm-marker-parser'
+export { stripLlmControlTokens, useLlmmarkerParser } from './runtime/llm-marker-parser'
 export {
   isContentArrayRelatedError,
   isToolRelatedError,
