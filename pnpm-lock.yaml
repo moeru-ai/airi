@@ -1018,8 +1018,8 @@ catalogs:
       specifier: 0.29.5
       version: 0.29.5
     layer2d-player:
-      specifier: ^0.1.0
-      version: 0.1.0
+      specifier: ^0.2.0
+      version: 0.2.0
     less:
       specifier: ^4.9.1
       version: 4.9.1
@@ -5724,7 +5724,7 @@ importers:
         version: 1.54.0
       layer2d-player:
         specifier: 'catalog:'
-        version: 0.1.0
+        version: 0.2.0
       pinia:
         specifier: 'catalog:'
         version: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))
@@ -17628,8 +17628,8 @@ packages:
   launch-editor@2.14.2:
     resolution: {integrity: sha512-NHJEb30MGBCkmZXLZwz25t37QR4aY03ZzPYUJXOJaOa92uWwExI9SBQUuIznBYc1xkD7cJNGX7oc3Nl3sq2kQQ==}
 
-  layer2d-player@0.1.0:
-    resolution: {integrity: sha512-zH2MdQpXVb5cTLwJS3zXiih637wTP2KK+R6s2u2BPrTRCVPmEtG0zKo9TCqQHmSvQl8It0mF8D/icR0yryHZJg==}
+  layer2d-player@0.2.0:
+    resolution: {integrity: sha512-dkMW6jAaMLZQBcEc7UFDLSOMzqCzlW0uIMOtwBqAArLt6ZVcdVukHVk5+yUKaImYxgHJLM/A5ZuG31rB6RkFLw==}
     engines: {node: '>=18'}
 
   lazy-val@1.0.5:
@@ -33596,7 +33596,7 @@ snapshots:
       picocolors: 1.1.1
       shell-quote: 1.12.0
 
-  layer2d-player@0.1.0: {}
+  layer2d-player@0.2.0: {}
 
   lazy-val@1.0.5: {}
 
