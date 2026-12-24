@@ -17,6 +17,8 @@ const props = defineProps<{
    * keep the choice local to this preview.
    */
   voice?: string
+  // Hides the SSML switch for a provider that reads markup as ordinary text.
+  hideSsml?: boolean
 
   // Provider-specific handlers (provided from parent)
   generateSpeech: (input: string, voice: string, useSSML: boolean) => Promise<ArrayBuffer>
@@ -178,6 +180,7 @@ defineExpose({
     </h2>
     <div flex="~ col gap-4">
       <FieldCheckbox
+        v-if="!hideSsml"
         v-model="useSSML"
         :label="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.label')"
         :description="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.description')"
