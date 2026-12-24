@@ -78,6 +78,11 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
  * the active selection, so a page for another provider must not take it over.
  */
 async function selectVoice(value: string) {
+  // The playground also emits when the bound prop changes, so a replicated
+  // snapshot (possibly older than the leader's) comes back here as an update.
+  // That value is already the saved one: saving it again could undo a newer pick.
+  if (value === voice.value)
+    return
   // Save through the leader-owned action. A follower window that changes the
   // replicated config directly sends its whole store, which can be older than
   // the leader's and undo newer credentials.
