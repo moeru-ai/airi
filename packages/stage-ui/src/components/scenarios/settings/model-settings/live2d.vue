@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import MagicMotionSettings from '../../../../features/motions/live2d/components/magic-settings.vue'
 import Live2DExpressionList from './live2d-expression-list.vue'
 
+import { formatPercent } from '../../../../utils/format-percent'
 import { PropertyPoint } from '../../../data-pane'
 import { Section } from '../../../layouts'
 import { ColorPalette } from '../../../widgets'
@@ -47,10 +48,6 @@ const {
   live2dRenderScale,
   live2dForceIdleEyeAnimation,
 } = storeToRefs(settings)
-
-function formatPercent(value: number) {
-  return `${Math.round(value * 100)}%`
-}
 
 const motionDriverOptions = computed<SelectTabOption<Live2DMotionDriver>[]>(() => [
   {

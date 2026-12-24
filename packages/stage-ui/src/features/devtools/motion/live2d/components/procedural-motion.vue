@@ -11,6 +11,7 @@ import { useI18n } from 'vue-i18n'
 
 import OutputFilter from './output-filter.vue'
 
+import { formatPercent } from '../../../../../utils/format-percent'
 import { useLive2DMotionMagic } from '../../../../motions/live2d'
 
 const props = defineProps<{
@@ -92,7 +93,7 @@ const diagnostics = computed(() => {
   }
   else if (model?.method === 'ar-hmm') {
     const occupancy = model.diagnostics.stateOccupancy
-      .map(value => `${Math.round(value * 100)}%`)
+      .map(formatPercent)
       .join(' / ')
     items.push(
       {
@@ -160,10 +161,6 @@ function formatOrder(value: number): string {
 
 function formatStateCount(value: number): string {
   return t('tamagotchi.settings.devtools.pages.live2d-motion.ar-hmm.values.count', { count: value })
-}
-
-function formatStrength(value: number): string {
-  return `${Math.round(value * 100)}%`
 }
 </script>
 
@@ -268,7 +265,7 @@ function formatStrength(value: number): string {
         :max="3"
         :step="0.025"
         :default-value="1.15"
-        :format-value="formatStrength"
+        :format-value="formatPercent"
         as="div"
       />
       <FieldRange
@@ -280,7 +277,7 @@ function formatStrength(value: number): string {
         :max="3"
         :step="0.025"
         :default-value="0.8"
-        :format-value="formatStrength"
+        :format-value="formatPercent"
         as="div"
       />
     </div>
