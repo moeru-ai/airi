@@ -148,6 +148,7 @@ function wrapUntrusted(snippet: string, sourceUrl: string, faviconUrl?: string):
   return `<untrusted_content source="${sanitizeUrl(sourceUrl)}"${favicon}>\n${body}\n</untrusted_content>`
 }
 
+/** Rejects placeholder words that models emit when omitting a domain filter. */
 const INVALID_DOMAIN_PLACEHOLDERS = new Set(['null', 'undefined', 'none', 'n/a'])
 
 const domainFilterSchema = v.nullish(
@@ -171,12 +172,15 @@ const domainFilterSchema = v.nullish(
 )
 
 /**
- * Treats omitted (`undefined`), `null`, and empty arrays as "no filter" so the
- * field is omitted from the outgoing request body; trims valid entries.
+ * Treats omitted (`undefined`), `null`, and empty arrays as no filter.
+ * Trims valid entries before sending them in the request body.
  *
  * @example
- * normalizeDomainFilter('include_domains', ['  include.example.com  ']) // => ['include.example.com']
- * normalizeDomainFilter('exclude_domains', null) // => undefined
+ * normalizeDomainFilter('include_domains', ['  include.example.com  '])
+ * // => ['include.example.com']
+ *
+ * normalizeDomainFilter('exclude_domains', null)
+ * // => undefined
  */
 function normalizeDomainFilter(fieldName: 'include_domains' | 'exclude_domains', value: unknown): string[] | undefined {
   const parsed = v.safeParse(domainFilterSchema, value)
