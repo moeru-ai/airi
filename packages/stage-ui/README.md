@@ -224,6 +224,7 @@ The voice host publishes the detector preparation in its snapshot as `wakeWords`
 
 Each stage page calls `useVoiceListening` once. It is the one place that starts or stops continuous listening.
 A voice call always listens. Disposing the scope also ends the call, because the stage page that listens shows the call controls. Outside a call, the `continuous` option decides if the input mode can listen. The web and Pocket stages turn it off on small screens, because they have no control for it there. The microphone settings store reads the same decision as `continuousAllowed`, so the listening preference does not hold the microphone open there either. `HearingConfig` then hides the input mode and the microphone switch outside the desktop app.
+The `sessionId` option supplies the session for speech, and `useVoiceListening` reads it when speech starts. Without a value, speech goes to the active session of the window. The desktop stage supplies the session of the visible chat, because each window has its own active session.
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 

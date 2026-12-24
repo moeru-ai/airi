@@ -19,6 +19,8 @@ import {
   electronShortcutTriggered,
   electronShortcutUnregister,
   electronShortcutUnregisterAll,
+  electronVoiceHostChatSession,
+  electronVoiceHostChatSessionChanged,
   PUSH_TO_TALK_SHORTCUT_ID,
 } from '../../../shared/eventa'
 import { onAppBeforeQuit } from '../../libs/bootkit/lifecycle'
@@ -54,12 +56,14 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
   let voiceHost: EventaContext | undefined
   // Insertion order tracks the last session change or window reveal. Stage can reload without asking chats to report again.
   const chats = new Map<BrowserWindow, string>()
+  let announcedSession = ''
 
   function registerChatWindow({ window, context }: RegisterWindowParams) {
     function report(sessionId?: string) {
       chats.delete(window)
       if (sessionId)
         chats.set(window, sessionId)
+      announceSession()
     }
 
     // Only the chat manager supplies these window-scoped IPC contexts. The renderer never chooses a window ID.
@@ -67,7 +71,10 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
     const reveal = () => report(chats.get(window))
     window.on('show', reveal)
     window.on('restore', reveal)
-    const clear = () => chats.delete(window)
+    // Push to Talk reads the session on each press. Continuous listening reads it when speech starts, so it needs each change.
+    window.on('hide', announceSession)
+    window.on('minimize', announceSession)
+    const clear = () => report()
     window.webContents.on('did-navigate', clear)
     window.webContents.on('render-process-gone', clear)
     onWindowClosed(window, clear)
@@ -81,6 +88,19 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
         latest = sessionId
     }
     return latest
+  }
+
+  function announceSession() {
+    const sessionId = shownSession() ?? ''
+    if (sessionId === announcedSession)
+      return
+    announcedSession = sessionId
+    try {
+      voiceHost?.emit(electronVoiceHostChatSessionChanged, sessionId)
+    }
+    catch (error) {
+      log.withError(error).warn('Failed to send the shown chat session to the voice host')
+    }
   }
 
   const active = new Map<string, ActiveBinding>()
@@ -236,8 +256,10 @@ export function setupGlobalShortcutService(): GlobalShortcutService {
   }
 
   const registerWindow: GlobalShortcutService['registerWindow'] = ({ context, window, voiceHost: hostsVoice }) => {
-    if (hostsVoice)
+    if (hostsVoice) {
       voiceHost = context
+      defineInvokeHandler(context, electronVoiceHostChatSession, () => shownSession() ?? '')
+    }
     contexts.add(context)
     onWindowClosed(window, () => {
       contexts.delete(context)

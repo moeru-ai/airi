@@ -861,6 +861,11 @@ export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
 /** Each chat window reports its session on its own IPC context. An empty ID withdraws a hidden panel. */
 export const electronChatSessionShown = defineEventa<string>('eventa:event:electron:chat:session-shown')
 
+/** Tells the voice host which session the visible chat shows. An empty ID means that no chat shows. */
+export const electronVoiceHostChatSessionChanged = defineEventa<string>('eventa:event:electron:voice-host:chat-session-changed')
+/** Reads that session. The voice host asks once, because the chats can report before its page loads. */
+export const electronVoiceHostChatSession = defineInvokeEventa<string>('eventa:invoke:electron:voice-host:chat-session')
+
 /**
  * Phase of a shortcut trigger event.
  *
