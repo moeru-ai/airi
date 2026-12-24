@@ -171,13 +171,12 @@ const domainFilterSchema = v.nullish(
 )
 
 /**
- * Normalizes a Tavily domain filter list before dispatch using Valibot.
+ * Treats omitted (`undefined`), `null`, and empty arrays as "no filter" so the
+ * field is omitted from the outgoing request body; trims valid entries.
  *
- * Omitted (`undefined`), `null`, and empty arrays represent "no filter" and
- * return `undefined` so the field is omitted from the request body. Non-array
- * values, >10 entries, non-string entries, blank entries, and literal
- * placeholder strings (for example `"null"`) throw a field-specific error
- * before any outbound fetch.
+ * @example
+ * normalizeDomainFilter('include_domains', ['  include.example.com  ']) // => ['include.example.com']
+ * normalizeDomainFilter('exclude_domains', null) // => undefined
  */
 function normalizeDomainFilter(fieldName: 'include_domains' | 'exclude_domains', value: unknown): string[] | undefined {
   const parsed = v.safeParse(domainFilterSchema, value)
