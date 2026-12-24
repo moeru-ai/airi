@@ -73,6 +73,7 @@ export default defineConfig({
     ],
   },
   resolve: {
+    dedupe: ['vue-router'],
     alias: {
       '@proj-airi/server-sdk': resolve(join(import.meta.dirname, '..', '..', 'packages', 'server-sdk', 'src')),
       '@proj-airi/i18n': resolve(join(import.meta.dirname, '..', '..', 'packages', 'i18n', 'src')),
