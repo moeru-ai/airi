@@ -530,7 +530,7 @@ async function performModelLoad() {
     internalModel.updateFocus = () => {
       const offsets = focusFollow.step({
         focus: internalModel.focusController,
-        followsCursor: focusTargetMode() === 'follow',
+        mode: focusTargetMode(),
         elapsedSeconds: frameSeconds,
       }, {
         smoothingSeconds: props.focusSmoothing,

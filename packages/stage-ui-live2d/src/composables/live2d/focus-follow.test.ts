@@ -1,3 +1,4 @@
+import type { Live2DFocusTargetMode } from './eye-tracking'
 import type { Live2DFocusFollowOptions, Live2DFocusOffsets } from './focus-follow'
 
 import { describe, expect, it } from 'vitest'
@@ -7,9 +8,9 @@ import { createLive2DFocusFollow, defaultLive2DFocusFollowOptions } from './focu
 const upperRight = { x: 0.8, y: 0.6 }
 
 /** Runs the follower at a fixed frame rate and returns the offsets of the last frame. */
-function run(options: Partial<Live2DFocusFollowOptions>, seconds: number, framesPerSecond = 60, followsCursor = true): Live2DFocusOffsets {
+function run(options: Partial<Live2DFocusFollowOptions>, seconds: number, framesPerSecond = 60, mode: Live2DFocusTargetMode = 'follow'): Live2DFocusOffsets {
   const follower = createLive2DFocusFollow()
-  const frame = { focus: upperRight, followsCursor, elapsedSeconds: 1 / framesPerSecond }
+  const frame = { focus: upperRight, mode, elapsedSeconds: 1 / framesPerSecond }
   let offsets = follower.step(frame, { ...defaultLive2DFocusFollowOptions, ...options })
   for (let index = 1; index < Math.round(seconds * framesPerSecond); index++)
     offsets = follower.step(frame, { ...defaultLive2DFocusFollowOptions, ...options })
@@ -59,21 +60,35 @@ describe('createLive2DFocusFollow', () => {
   })
 
   it('does not limit the idle focus', () => {
-    const offsets = run({ headStrength: 0, eyeStrength: 0 }, 1, 60, false)
+    const offsets = run({ headStrength: 0, eyeStrength: 0 }, 1, 60, 'idle')
 
     expect(offsets.ParamAngleX).toBeCloseTo(0.8 * 30)
     expect(offsets.ParamEyeBallX).toBeCloseTo(0.8)
   })
 
-  it('fades the strength when the cursor stops, so the head does not jump', () => {
+  it('fades the strength when the idle focus starts, so the head does not jump', () => {
     const follower = createLive2DFocusFollow()
     const options = { ...defaultLive2DFocusFollowOptions, headStrength: 0 }
     for (let index = 0; index < 180; index++)
-      follower.step({ focus: upperRight, followsCursor: true, elapsedSeconds: 1 / 60 }, options)
+      follower.step({ focus: upperRight, mode: 'follow', elapsedSeconds: 1 / 60 }, options)
 
-    const firstIdleFrame = follower.step({ focus: upperRight, followsCursor: false, elapsedSeconds: 1 / 60 }, options)
+    const firstIdleFrame = follower.step({ focus: upperRight, mode: 'idle', elapsedSeconds: 1 / 60 }, options)
 
     expect(firstIdleFrame.ParamAngleX).toBeGreaterThan(0)
     expect(firstIdleFrame.ParamAngleX).toBeLessThan(3)
+  })
+
+  it('keeps the strength while the focus returns to the center', () => {
+    const follower = createLive2DFocusFollow()
+    const options = { smoothingSeconds: 1, headStrength: 0, eyeStrength: 0 }
+    for (let index = 0; index < 180; index++)
+      follower.step({ focus: upperRight, mode: 'follow', elapsedSeconds: 1 / 60 }, options)
+
+    let offsets = follower.step({ focus: { x: 0, y: 0 }, mode: 'center', elapsedSeconds: 1 / 60 }, options)
+    for (let index = 0; index < 11; index++)
+      offsets = follower.step({ focus: { x: 0, y: 0 }, mode: 'center', elapsedSeconds: 1 / 60 }, options)
+
+    expect(offsets.ParamAngleX).toBeCloseTo(0)
+    expect(offsets.ParamEyeBallX).toBeCloseTo(0)
   })
 })

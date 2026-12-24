@@ -1,3 +1,5 @@
+import type { Live2DFocusTargetMode } from './eye-tracking'
+
 import { live2DPoseAngleDegrees } from './focus-bias'
 
 /** How the head and the eyes follow the focus of the Pixi model. */
@@ -24,8 +26,8 @@ const strengthFadeSeconds = 0.2
 export interface Live2DFocusFollowFrame {
   /** Focus of the Pixi focus controller, from -1 to 1 on each axis. */
   focus: { x: number, y: number }
-  /** The cursor drives the focus. The strengths apply only in this case. */
-  followsCursor: boolean
+  /** Target of the focus. The strengths apply in each mode except `idle`. */
+  mode: Live2DFocusTargetMode
   /** Time since the previous frame, in seconds. */
   elapsedSeconds: number
 }
@@ -63,9 +65,10 @@ export function createLive2DFocusFollow() {
     focus.x += (frame.focus.x - focus.x) * follow
     focus.y += (frame.focus.y - focus.y) * follow
 
+    const idle = frame.mode === 'idle'
     const fade = stepShare(frame.elapsedSeconds, strengthFadeSeconds)
-    strength.head += ((frame.followsCursor ? options.headStrength : 1) - strength.head) * fade
-    strength.eye += ((frame.followsCursor ? options.eyeStrength : 1) - strength.eye) * fade
+    strength.head += ((idle ? 1 : options.headStrength) - strength.head) * fade
+    strength.eye += ((idle ? 1 : options.eyeStrength) - strength.eye) * fade
 
     const headDegrees = live2DPoseAngleDegrees.head * strength.head
     return {
