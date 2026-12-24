@@ -24,6 +24,7 @@ const MODEL_EXT: Partial<Record<DisplayModelFormat, string>> = {
   [DisplayModelFormat.SpineZip]: 'zip',
   [DisplayModelFormat.TachieZip]: 'tachie.zip',
   [DisplayModelFormat.VRM]: 'vrm',
+  [DisplayModelFormat.Layer2D]: 'l2d',
 }
 
 type DisplayModelsStore = ReturnType<typeof useDisplayModelsStore>
@@ -36,7 +37,7 @@ const manifestSchema = object({
   resources: optional(object({
     displayModel: object({
       path: string(),
-      format: picklist([DisplayModelFormat.Live2dZip, DisplayModelFormat.SpineZip, DisplayModelFormat.TachieZip, DisplayModelFormat.VRM]),
+      format: picklist([DisplayModelFormat.Live2dZip, DisplayModelFormat.SpineZip, DisplayModelFormat.TachieZip, DisplayModelFormat.VRM, DisplayModelFormat.Layer2D]),
       name: string(),
       controls: optional(object({
         disabledExpressions: array(string()),

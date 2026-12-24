@@ -18,6 +18,7 @@ withDefaults(defineProps<{
   spineSceneClass?: string | string[]
   tachieSceneClass?: string | string[]
   mmdSceneClass?: string | string[]
+  layer2dSceneClass?: string | string[]
 }>(), {
   allowExtractColors: true,
 })
@@ -62,6 +63,7 @@ defineExpose({
     :spine-scene-class="spineSceneClass"
     :tachie-scene-class="tachieSceneClass"
     :mmd-scene-class="mmdSceneClass"
+    :layer2d-scene-class="layer2dSceneClass"
     @runtime-snapshot-changed="handleRuntimeSnapshotChanged"
   />
 </template>

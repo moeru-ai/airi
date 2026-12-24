@@ -3,6 +3,7 @@ import type { Live2DContext } from '@proj-airi/stage-ui-live2d'
 
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
+import { Layer2DScene } from '@proj-airi/stage-ui-layer2d'
 import { Live2DScene, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
@@ -28,6 +29,7 @@ const props = defineProps<{
   spineSceneClass?: string | string[]
   tachieSceneClass?: string | string[]
   mmdSceneClass?: string | string[]
+  layer2dSceneClass?: string | string[]
 }>()
 
 const emit = defineEmits<{
@@ -43,10 +45,12 @@ const vrmSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>(
 const spineSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const tachieSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const mmdSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
+const layer2dSceneRef = ref<InstanceType<typeof Layer2DScene>>()
 const live2dComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const spineComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const tachieComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const mmdComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
+const layer2dComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const vrmPreviewStageInstanceId = `model-settings-preview-stage:${Math.random().toString(36).slice(2, 10)}`
 
 const {
@@ -77,6 +81,7 @@ const vrmSceneClassList = computed(() => normalizeClassList(props.vrmSceneClass)
 const spineSceneClassList = computed(() => normalizeClassList(props.spineSceneClass))
 const tachieSceneClassList = computed(() => normalizeClassList(props.tachieSceneClass))
 const mmdSceneClassList = computed(() => normalizeClassList(props.mmdSceneClass))
+const layer2dSceneClassList = computed(() => normalizeClassList(props.layer2dSceneClass))
 
 function normalizeClassList(value?: string | string[]) {
   if (!value)
@@ -109,6 +114,9 @@ async function capturePreviewFrame() {
 
   if (stageModelRenderer.value === 'mmd')
     return captureCanvasFrame(mmdSceneRef.value?.canvasElement())
+
+  if (stageModelRenderer.value === 'layer2d')
+    return captureCanvasFrame(layer2dSceneRef.value?.canvasElement())
 
   return undefined
 }
@@ -180,6 +188,20 @@ const runtimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() => {
       controlsLocked: hasModel ? phase !== 'mounted' : false,
       previewAvailable: hasModel,
       canCapturePreview: !!mmdSceneRef.value?.canvasElement(),
+      updatedAt: Date.now(),
+    })
+  }
+
+  if (stageModelRenderer.value === 'layer2d') {
+    const phase = resolveComponentStateToRuntimePhase(layer2dComponentState.value, { hasModel })
+
+    return createEmptyModelSettingsRuntimeSnapshot({
+      ownerInstanceId: vrmPreviewStageInstanceId,
+      renderer: 'layer2d',
+      phase,
+      controlsLocked: hasModel ? phase !== 'mounted' : false,
+      previewAvailable: hasModel,
+      canCapturePreview: phase === 'mounted',
       updatedAt: Date.now(),
     })
   }
@@ -271,6 +293,16 @@ const cursorPosition = computed(() => ({
         :model-id="stageModelSelected"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"
+      />
+    </div>
+  </template>
+  <template v-if="stageModelRenderer === 'layer2d'">
+    <div :class="layer2dSceneClassList">
+      <Layer2DScene
+        ref="layer2dSceneRef"
+        v-model:state="layer2dComponentState"
+        :model-src="stageModelSelectedUrl"
+        :cursor-position="cursorPosition"
       />
     </div>
   </template>

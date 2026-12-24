@@ -3641,6 +3641,23 @@ tachie:
     detected: 'Detected:'
     none: None
     ignored: 'Ignored: {names}'
+layer2d:
+  scale-and-position:
+    title: Scale And Position
+    scale: Scale
+    x: X
+    'y': 'Y'
+  theme-color-from-model:
+    title: Extract colors from model
+    button-extract:
+      title: Extract
+  framing:
+    title: Framing And Motion
+    view: Camera View
+    idle-motion: Idle Motion
+    views:
+      bust: Bust
+      full: Full Body
 websocket-secure-enabled:
   title: Serve as Secure WebSocket (WSS)
   description: >-

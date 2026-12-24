@@ -40,6 +40,11 @@ minimumReleaseAgeExclude:
   - vieval
   - '@ergosphere-it/*'
   - injeca
+  # NOTICE:
+  # Install layer2d-player 0.2.0 before the release-age delay ends.
+  # Source: https://github.com/JagTheHero/layer2d
+  # Remove this exception after 2026-12-27T20:24:00Z.
+  - layer2d-player@0.2.0
 
 shellEmulator: true
 packages:
@@ -361,6 +366,7 @@ catalog:
   knip: ^6.56.2
   kokoro-js: ^1.2.1
   kysely: 0.29.5
+  layer2d-player: ^0.2.0
   less: ^4.9.1
   libsodium-wrappers: ^0.8.4
   localforage: ^1.10.0

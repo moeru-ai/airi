@@ -189,6 +189,45 @@ describe('airi card package import/export', () => {
     expect(airiFrom(imported).avatarModels[0]).toMatchObject({ displayModelId: 'imported-tachie', type: 'tachie' })
     expect(airiFrom(imported).defaultAvatarModelId).toBe(airiFrom(imported).avatarModels[0].id)
   })
+
+  it('exports and imports a Layer2D model', async () => {
+    const displayModelsStore = useDisplayModelsStore()
+    vi.spyOn(displayModelsStore, 'getDisplayModel').mockResolvedValue({
+      id: 'layer2d-model',
+      format: DisplayModelFormat.Layer2D,
+      type: 'file',
+      file: new File(['layer2d-model'], 'character.l2d'),
+      name: 'character.l2d',
+      importedAt: 1,
+    })
+    mockAddDisplayModel(displayModelsStore, 'imported-layer2d')
+
+    const exported = await exportAiriCardPackage({
+      card: createCard('layer2d-model'),
+      displayModelsStore,
+    })
+    const zip = await JSZip.loadAsync(await exported.arrayBuffer())
+    const imported = await importAiriCardPackage({
+      file: new File([exported], 'card.zip'),
+      displayModelsStore,
+    })
+
+    expect(await readJson(zip, 'manifest.json')).toMatchObject({
+      resources: {
+        displayModel: {
+          path: 'models/body-model.l2d',
+          format: DisplayModelFormat.Layer2D,
+          name: 'character.l2d',
+        },
+      },
+    })
+    expect(await zip.file('models/body-model.l2d')?.async('string')).toBe('layer2d-model')
+    expect(displayModelsStore.addDisplayModel).toHaveBeenCalledWith(
+      DisplayModelFormat.Layer2D,
+      expect.objectContaining({ name: 'character.l2d' }),
+    )
+    expect(airiFrom(imported).avatarModels[0]).toMatchObject({ displayModelId: 'imported-layer2d', type: 'layer2d' })
+  })
 })
 
 function mockAddDisplayModel(store: ReturnType<typeof useDisplayModelsStore>, id = 'unused') {
@@ -214,7 +253,7 @@ function createCard(displayModelId = 'preset-vrm-1'): AiriCard {
     extensions: {
       airi: {
         contextWindow: 42,
-        avatarModels: [{ id: 'selected-avatar-model', displayModelId, type: displayModelId === 'tachie-model' ? 'tachie' : 'vrm', config: {} }],
+        avatarModels: [{ id: 'selected-avatar-model', displayModelId, type: displayModelId === 'tachie-model' ? 'tachie' : displayModelId === 'layer2d-model' ? 'layer2d' : 'vrm', config: {} }],
         defaultAvatarModelId: 'selected-avatar-model',
         modules: {
           consciousness: { provider: 'openai', model: 'gpt-4o' },

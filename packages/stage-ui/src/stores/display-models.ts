@@ -22,6 +22,7 @@ export enum DisplayModelFormat {
   PMXZip = 'pmx-zip',
   PMXDirectory = 'pmx-directory',
   PMD = 'pmd',
+  Layer2D = 'layer2d',
 }
 
 /** The name of each format for users. Several file layouts of one format share a name. */
@@ -34,6 +35,7 @@ export const displayModelFormatNames: Record<DisplayModelFormat, string> = {
   [DisplayModelFormat.PMXDirectory]: 'MMD',
   [DisplayModelFormat.PMXZip]: 'MMD',
   [DisplayModelFormat.PMD]: 'MMD',
+  [DisplayModelFormat.Layer2D]: 'Layer2D',
 }
 
 export type DisplayModel
@@ -113,6 +115,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   let generateSpinePreview: (file: File) => Promise<string | undefined>
   let generateTachiePreview: (file: File) => Promise<string | undefined>
   let generateMMDPreview: (file: File) => Promise<string | undefined>
+  let generateLayer2DPreview: (file: File) => Promise<string | undefined>
 
   const displayModelsFromIndexedDBLoading = ref(false)
   let displayModelsLoadPromise: Promise<void> | undefined
@@ -190,6 +193,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   const loadSpineModelPreview = (file: File) => generateSpinePreview(file)
   const loadTachieModelPreview = (file: File) => generateTachiePreview(file)
   const loadMMDModelPreview = (file: File) => generateMMDPreview(file)
+  const loadLayer2DModelPreview = (file: File) => generateLayer2DPreview(file)
 
   async function generatePreview(format: DisplayModelFormat, file: File): Promise<string | undefined> {
     if (format === DisplayModelFormat.Live2dZip) {
@@ -218,6 +222,15 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
       }
       catch (err) {
         console.error('[display-models] MMD preview generation failed; importing without a thumbnail:', err)
+      }
+    }
+    else if (format === DisplayModelFormat.Layer2D) {
+      try {
+        return await loadLayer2DModelPreview(file)
+      }
+      catch (err) {
+        console.error('[display-models] Layer2D preview generation failed:', err)
+        return undefined
       }
     }
     return undefined
@@ -548,6 +561,9 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     catch (err) {
       console.error('[display-models] failed to load MMD preview module:', err)
     }
+
+    const { loadLayer2DModelPreview } = await import('@proj-airi/stage-ui-layer2d/utils/layer2d-preview')
+    generateLayer2DPreview = loadLayer2DModelPreview
   }
 
   return {

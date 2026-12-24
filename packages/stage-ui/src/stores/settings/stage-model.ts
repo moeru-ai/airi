@@ -10,7 +10,7 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { DisplayModelFormat, useDisplayModelsStore } from '../display-models'
 
-export type StageModelRenderer = 'live2d' | 'vrm' | 'spine' | 'tachie' | 'mmd' | 'godot' | 'disabled' | undefined
+export type StageModelRenderer = 'live2d' | 'vrm' | 'spine' | 'tachie' | 'mmd' | 'layer2d' | 'godot' | 'disabled' | undefined
 type BuiltInStageModelRenderer = Exclude<StageModelRenderer, 'godot'>
 
 /** The settings group that each built-in renderer reads. A renderer without settings has no entry. */
@@ -20,6 +20,7 @@ const settingsScopeByRenderer: Partial<Record<NonNullable<BuiltInStageModelRende
   mmd: 'mmd',
   spine: 'spine',
   tachie: 'tachie',
+  layer2d: 'layer2d',
 }
 
 const useStageModelSelectionStore = defineStore('settings-stage-model-selection', () => {
@@ -109,6 +110,8 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
       case DisplayModelFormat.PMXDirectory:
       case DisplayModelFormat.PMD:
         return 'mmd'
+      case DisplayModelFormat.Layer2D:
+        return 'layer2d'
       default:
         return 'disabled'
     }
