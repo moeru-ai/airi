@@ -12,7 +12,6 @@ import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/con
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { Alert, Button, FieldCombobox } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
-import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -20,9 +19,9 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 
 const providerId = 'aniwaffle'
-// Flash starts speaking first, which suits a conversation.
+// Flash suits everyday conversation at a lower cost than Mono.
 const defaultModel = 'waffle:0.1-flash-preview'
-// Waffle voices speak Japanese, so the sample text is Japanese in every locale.
+// Most built-in voices speak Japanese, so the sample text is Japanese in every locale.
 const defaultText = 'こんにちは！今日もいっしょにお話ししようね。'
 
 // The API ignores speed and pitch. Tags in the text direct the delivery.
@@ -33,7 +32,7 @@ const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
 const { configs: providers } = storeToRefs(providerStore)
 
-const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
+const apiKeyConfigured = computed(() => !!(providers.value[providerId]?.apiKey as string | undefined)?.trim())
 
 const model = computed(() => providers.value[providerId]?.model as string | undefined || defaultModel)
 
@@ -106,7 +105,7 @@ async function loadCatalogs() {
   ])
 }
 
-/** Accepts the settings without a passed check. The catalogs load here too, so a failure shows its reason. */
+/** Accepts the settings without a passed check and loads the catalogs again. */
 async function continueAnyway() {
   forceValid()
   await loadCatalogs()
@@ -119,12 +118,6 @@ async function loadCatalogsWhenConfigured() {
   // The Speech module reads the model from the config, so the shown default is saved too.
   // A config change runs the key check again. A save after "Continue anyway" would undo that choice.
   await providerStore.setProviderModelIfUnset(providerId, defaultModel)
-
-  // Clone nested reactive values before the synchronized action sends its arguments.
-  const configSnapshot = cloneDeep(providerStore.getProviderConfig(providerId))
-  if (!(await providersStore.validateProviderConfig(providerId, configSnapshot)).valid)
-    return
-
   await loadCatalogs()
 }
 

@@ -51,9 +51,9 @@ describe('providerAniwaffle', () => {
     })
   })
 
-  it('lists the voices of the workspace as Japanese voices', async () => {
+  it('lists the voices of the workspace', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({
-      voices: [{ id: 'builtin_voice_062', name: 'Nagi', output_formats: ['pcm_48000'] }],
+      voices: [{ id: 'builtin_voice_062', name: 'Nagi', output_formats: ['pcm_24000', 'pcm_48000'] }],
     }))
     vi.stubGlobal('fetch', fetchMock)
     const provider = await providerAniwaffle.createProvider(config)
@@ -65,8 +65,24 @@ describe('providerAniwaffle', () => {
       id: 'builtin_voice_062',
       name: 'Nagi',
       provider: 'aniwaffle',
-      languages: [{ code: 'ja', title: 'Japanese' }],
+      languages: [],
     }])
+  })
+
+  it('lists only the voices that work with Waffle', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({
+      voices: [
+        { id: 'waffle', output_formats: ['pcm_24000', 'pcm_48000'] },
+        { id: 'without-48000', output_formats: ['pcm_24000'] },
+        { id: 'without-24000', output_formats: ['pcm_48000'] },
+        { id: 'without-formats' },
+      ],
+    })))
+    const provider = await providerAniwaffle.createProvider(config)
+
+    const voices = await providerAniwaffle.extraMethods!.listVoices!(config, provider)
+
+    expect(voices.map(voice => voice.id)).toEqual(['waffle', 'without-formats'])
   })
 
   it('lists the models that the host serves', async () => {
@@ -90,6 +106,9 @@ describe('providerAniwaffle', () => {
 
     expect(result.valid).toBe(false)
     expect(result.reason).toBe('Request rejected: invalid_api_key.')
+
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(null, 502)))
+    expect((await checkConfig(config)).reason).toContain('Aniwaffle request failed: 502')
   })
 
   it('accepts a key that the API accepts', async () => {
