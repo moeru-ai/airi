@@ -15,9 +15,6 @@ const aniwaffleConfigSchema = z.object({
 
 type AniwaffleConfig = z.input<typeof aniwaffleConfigSchema>
 
-/** Waffle voices speak Japanese. */
-const JAPANESE = { code: 'ja', title: 'Japanese' }
-
 function normalizeBaseUrl(baseUrl: string | undefined) {
   const value = baseUrl?.trim() || DEFAULT_BASE_URL
   return value.endsWith('/') ? value : `${value}/`
@@ -33,8 +30,8 @@ async function getAniwaffleJson<T>(config: AniwaffleConfig, path: string, signal
     signal,
   })
   if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { detail?: string }
-    throw new Error(body.detail || `Aniwaffle request failed: ${response.status} ${response.statusText}`)
+    const body = await response.json().catch(() => ({})) as { detail?: string } | null
+    throw new Error(body?.detail || `Aniwaffle request failed: ${response.status} ${response.statusText}`)
   }
 
   return await response.json() as T
@@ -102,14 +99,17 @@ export const providerAniwaffle = defineProvider<AniwaffleConfig, 'aniwaffle'>({
       }))
     },
     voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey, baseUrl }),
-    // Every voice works with every Waffle model, so one catalog serves all models.
+    // Every Waffle voice works with every Waffle model, so one catalog serves all models.
     listVoices: async (config, _provider, _model, signal) => {
-      const { voices } = await getAniwaffleJson<{ voices: Array<{ id: string, name: string }> }>(config, 'voices', signal)
-      return voices.map(voice => ({
+      const { voices } = await getAniwaffleJson<{ voices: Array<{ id: string, name: string, output_formats?: string[] | null }> }>(config, 'voices', signal)
+      // A workspace can also list voices of other suppliers. A voice that works with Waffle has both formats.
+      const waffleVoices = voices.filter(({ output_formats: formats }) =>
+        !formats || (formats.includes('pcm_24000') && formats.includes('pcm_48000')))
+      return waffleVoices.map(voice => ({
         id: voice.id,
         name: voice.name,
         provider: 'aniwaffle',
-        languages: [JAPANESE],
+        languages: [],
       }))
     },
   },

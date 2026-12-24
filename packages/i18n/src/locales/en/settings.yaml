@@ -2609,7 +2609,7 @@ pages:
         fields:
           field:
             model:
-              description: Every voice works with every model. Flash starts speaking first. Stereo places the voice left or right.
+              description: Every voice works with every model. Flash suits everyday conversation. Mono is more expressive. Stereo places the voice with position tags in the text.
               label: Model
               placeholder: Select a Waffle model...
       deepgram-tts:
