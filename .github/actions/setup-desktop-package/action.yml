@@ -114,10 +114,12 @@ runs:
             ;;
           macOS)
             mkdir -p out/mac
-            arch=${TARGET_ARCH/x64/x86_64}
-            sed -i '' "s|binary_format/architecture=\"universal\"|binary_format/architecture=\"$arch\"|" export_presets.cfg
+            # Godot 4.7.1 Mono ships only a universal macOS template. Select the target slice after export.
             godot --headless --export-release macOS out/mac/godot-stage.app
-            lipo -verify_arch "$arch" out/mac/godot-stage.app/Contents/MacOS/*
+            arch=${TARGET_ARCH/x64/x86_64}
+            binary=out/mac/godot-stage.app/Contents/MacOS/stage-tamagotchi-godot
+            lipo "$binary" -thin "$arch" -output "$binary"
+            lipo -verify_arch "$arch" "$binary"
             ;;
           Linux)
             mkdir -p out/linux
