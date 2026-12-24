@@ -225,14 +225,14 @@ describe('createWebSearchTools', () => {
     const [tool] = await createWebSearchTools({ provider: 'tavily', apiKey: 'key' })
     await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year' }, ctx)
     await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year', include_domains: [], exclude_domains: [] }, ctx)
-    await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year', include_domains: ['  a.com  '], exclude_domains: ['b.com'] }, ctx)
+    await tool.execute({ query: 'demo version', max_results: 5, time_range: 'year', include_domains: ['  include.example.com  '], exclude_domains: ['exclude.example.com'] }, ctx)
 
     expect(bodyOfCall(fetchMock, 0).include_domains).toBeUndefined()
     expect(bodyOfCall(fetchMock, 0).exclude_domains).toBeUndefined()
     expect(bodyOfCall(fetchMock, 1).include_domains).toBeUndefined()
     expect(bodyOfCall(fetchMock, 1).exclude_domains).toBeUndefined()
-    expect(bodyOfCall(fetchMock, 2).include_domains).toEqual(['a.com'])
-    expect(bodyOfCall(fetchMock, 2).exclude_domains).toEqual(['b.com'])
+    expect(bodyOfCall(fetchMock, 2).include_domains).toEqual(['include.example.com'])
+    expect(bodyOfCall(fetchMock, 2).exclude_domains).toEqual(['exclude.example.com'])
   })
 
   it('rejects placeholder or blank domain filter entries before calling fetch', async () => {
