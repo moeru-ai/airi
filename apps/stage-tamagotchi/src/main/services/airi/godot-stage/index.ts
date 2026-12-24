@@ -861,7 +861,7 @@ async function resolveExportedGodotBinary(): Promise<string | undefined> {
     binaryName = 'godot-stage.exe'
   }
   else if (platform === 'darwin') {
-    binaryName = join('godot-stage.app', 'Contents', 'MacOS', 'godot-stage')
+    binaryName = join('godot-stage.app', 'Contents', 'MacOS', 'stage-tamagotchi-godot')
   }
   else {
     binaryName = 'godot-stage'
