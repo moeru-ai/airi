@@ -235,6 +235,9 @@ describe('createWebSearchTools', () => {
     expect(bodyOfCall(fetchMock, 2).exclude_domains).toEqual(['exclude.example.com'])
   })
 
+  // Regression test for Issue #3924: https://github.com/moeru-ai/airi/issues/3924
+  // ROOT CAUSE: The Tavily branch cast `rawInput as WebSearchInput` without runtime
+  // validation, so literal placeholder strings like ["null"] were forwarded to Tavily.
   it('rejects placeholder or blank domain filter entries before calling fetch', async () => {
     const fetchMock = stubTavily({ results: [] })
 
