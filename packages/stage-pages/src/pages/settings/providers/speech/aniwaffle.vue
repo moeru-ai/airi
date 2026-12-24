@@ -174,6 +174,7 @@ watchDebounced([
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
         :voices-loading="voiceCatalogStatus?.loading ?? false"
+        hide-ssml
         :default-text="defaultText"
         @update:voice="selectVoice"
       >
