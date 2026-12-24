@@ -27,7 +27,7 @@ export function mergeLinuxFeeds(primary: Feed, archLinux: Feed) {
 
 /**
  * Call stack:
- *   package-linux.sh -> main -> {@link mergeLinuxFeeds}
+ *   release-tamagotchi.yml -> main -> {@link mergeLinuxFeeds}
  */
 async function main() {
   const [, , primary, archLinux] = argv

@@ -13,8 +13,10 @@ After the bundle artifact expires, rerun all jobs to rebuild it.
 Both macOS targets use Apple Silicon runners. The Intel job builds the x64 backdrop with Intel Node and runs its smoke test.
 Each macOS job checks the executable architecture, signature and notarization ticket.
 
-Linux builds the unpacked app once. Flatpak reads it while two electron-builder processes package separate copies.
-The first group builds AppImage, deb and rpm. The second builds pacman.
+The default desktop matrix starts one Windows job, two macOS jobs and six Linux jobs after the bundle build.
+Linux pairs x64 and arm64 with three groups. One builds AppImage, deb and rpm. Pacman and Flatpak each run separately.
+Each runner repeats native setup. GitHub can retry a failed group independently.
+After all six jobs succeed, one job per architecture downloads the packages and merges the updater feeds.
 The merged feed keeps the AppImage default and lists the four installer hashes.
 
 ## Packages and VSIX
