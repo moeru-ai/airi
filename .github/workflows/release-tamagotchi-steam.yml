@@ -33,25 +33,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  bundle:
+    uses: ./.github/workflows/build-desktop-bundle.yml
+    with:
+      distribution: steam
+    secrets:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+
   build:
+    needs: bundle
     name: Build ${{ matrix.depot }} depot
     runs-on: ${{ matrix.os }}
     env:
       VITE_DISTRIBUTION: steam
-      # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
-      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - depot: windows
             os: windows-latest
-            builder-args: --windows --x64
+            builder-args: --windows dir --x64
             arch: x64
 
           - depot: macos
             os: macos-26
-            builder-args: --macos --arm64
+            builder-args: --macos dir --arm64
             arch: arm64
 
           - depot: linux
@@ -80,46 +86,10 @@ jobs:
           xcodebuild -version
           actool --version
 
-      - uses: pnpm/setup@v2
+      - uses: ./.github/actions/setup-desktop-package
         with:
-          runtime: node@^26.12.1
-          cache: true
-          install: false
-
-      - name: Install macOS system dependencies for node-canvas
-        if: matrix.depot == 'macos'
-        run: brew install pkg-config cairo pango jpeg giflib librsvg
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm run build:packages
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Setup Godot
-        uses: chickensoft-games/setup-godot@v2
-        with:
-          version: '4.7.1'
-          use-dotnet: true
-          include-templates: true
-
-      - name: Export Godot Stage for Windows
-        if: matrix.depot == 'windows'
-        working-directory: ./engines/stage-tamagotchi-godot
-        shell: bash
-        run: |
-          mkdir -p out/win
-          godot --headless --export-release "Windows Desktop" out/win/godot-stage.exe
-
-      - name: Export Godot Stage for macOS
-        if: matrix.depot == 'macos'
-        working-directory: ./engines/stage-tamagotchi-godot
-        run: |
-          mkdir -p out/mac
-          godot --headless --export-release "macOS" out/mac/godot-stage.app
+          distribution: steam
+          arch: ${{ matrix.arch }}
 
       - name: Clean Godot Stage for Steam on macOS
         if: matrix.depot == 'macos'
@@ -133,28 +103,17 @@ jobs:
           find out/mac/godot-stage.app -name '*.pdb' -delete
           find out/mac/godot-stage.app -name '._*' -delete
 
-      - name: Export Godot Stage for Linux
-        if: matrix.depot == 'linux'
-        working-directory: ./engines/stage-tamagotchi-godot
-        run: |
-          mkdir -p out/linux
-          godot --headless --export-release "Linux ${{ matrix.arch }}" out/linux/godot-stage
-
       - name: Build Windows app
         if: matrix.depot == 'windows'
-        run: pnpm run -F @proj-airi/stage-tamagotchi build && pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=never
 
       - name: Build macOS app
         if: matrix.depot == 'macos'
         run: |
           echo "$CSC_CONTENT" | base64 --decode > apps/stage-tamagotchi/apple-developer-code-signing.p12
           export CSC_LINK="./apple-developer-code-signing.p12"
-          pnpm run -F @proj-airi/stage-tamagotchi build
           pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_CONTENT: ${{ secrets.CSC_CONTENT }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_DEVELOPER_APPLE_ID }}
@@ -163,9 +122,7 @@ jobs:
 
       - name: Build Linux app
         if: matrix.depot == 'linux'
-        run: pnpm run -F @proj-airi/stage-tamagotchi build && pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=never
 
       - name: Package Windows depot
         if: matrix.depot == 'windows'
@@ -178,12 +135,14 @@ jobs:
       - name: Package macOS depot
         if: matrix.depot == 'macos'
         run: |
-          app_path="apps/stage-tamagotchi/dist/mac-arm64/AIRI.app"
+          app_path="apps/stage-tamagotchi/dist/mac-arm64/airi.app"
           if [[ ! -d "$app_path" ]]; then
             echo "::error::No macOS app bundle was produced."
             exit 1
           fi
 
+          codesign --verify --deep --strict "$app_path"
+          xcrun stapler validate "$app_path"
           mkdir -p steam-content/macos
           ditto --norsrc "$app_path" steam-content/macos/AIRI.app
           find steam-content/macos -name '._*' -delete
@@ -199,6 +158,7 @@ jobs:
       - name: Upload depot artifact
         uses: actions/upload-artifact@v7
         with:
+          compression-level: 1
           name: steam-content-${{ matrix.depot }}
           path: steam-content-${{ matrix.depot }}.tar
           if-no-files-found: error
