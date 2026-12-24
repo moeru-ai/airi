@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import type { PresenceBubbleState } from '@proj-airi/stage-shared'
 
+import type { Layer2DBackgroundCompositor } from '../../utils/layer2d-background'
+
 import { Screen } from '@proj-airi/ui'
+import { useResizeObserver } from '@vueuse/core'
 import { Layer2DPlayer } from 'layer2d-player'
 import { storeToRefs } from 'pinia'
 import { nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
@@ -9,6 +12,7 @@ import { nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watc
 import Layer2DPresenceBubble from './layer2d-presence-bubble.vue'
 
 import { useLayer2D } from '../../stores/layer2d'
+import { createLayer2DBackgroundCompositor } from '../../utils/layer2d-background'
 import { resolveLayer2DExpression } from '../../utils/layer2d-emotions'
 
 const props = withDefaults(defineProps<{
@@ -39,7 +43,6 @@ const TAP_MAX_DURATION_MS = 450
 const componentState = defineModel<'pending' | 'loading' | 'mounted'>('state', { default: 'pending' })
 
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
-const backgroundRef = useTemplateRef<HTMLImageElement>('background')
 const canvasGeneration = ref(0)
 const player = shallowRef<Layer2DPlayer>()
 
@@ -47,16 +50,88 @@ const { position, scale, view, idleEnabled, availableViews } = storeToRefs(useLa
 
 let loadGeneration = 0
 let press: { x: number, y: number, atMs: number } | undefined
+let backgroundCompositor: Layer2DBackgroundCompositor | undefined
+let rafId: number | undefined
+let lastFrameMs = 0
+
+function drawFrame(dt: number) {
+  const current = player.value
+  if (!current)
+    return
+
+  current.renderFrame(dt)
+  backgroundCompositor?.draw()
+}
+
+function stopLoop() {
+  if (rafId !== undefined) {
+    cancelAnimationFrame(rafId)
+    rafId = undefined
+  }
+}
+
+function startLoop() {
+  if (rafId !== undefined || !player.value || props.paused)
+    return
+
+  lastFrameMs = performance.now()
+  const tick = (now: number) => {
+    if (!player.value || props.paused) {
+      rafId = undefined
+      return
+    }
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameMs) / 1000))
+    lastFrameMs = now
+    drawFrame(dt)
+    rafId = requestAnimationFrame(tick)
+  }
+  rafId = requestAnimationFrame(tick)
+}
+
+async function syncBackground() {
+  const current = player.value
+  const compositor = backgroundCompositor
+  if (!current || !compositor)
+    return
+
+  const url = props.backgroundUrl
+  if (!url) {
+    compositor.setImage(null)
+    drawFrame(0)
+    return
+  }
+
+  let image: HTMLImageElement
+  try {
+    image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.src = url
+    await image.decode()
+  }
+  catch {
+    return
+  }
+
+  if (props.backgroundUrl !== url || player.value !== current || backgroundCompositor !== compositor)
+    return
+
+  compositor.setImage(image)
+  drawFrame(0)
+}
 
 function applyFrame() {
   player.value?.setFrame({
     zoom: scale.value,
     offset: [position.value.x, position.value.y],
   })
+  if (props.paused)
+    drawFrame(0)
 }
 
 function applyView() {
   player.value?.setView(view.value)
+  if (props.paused)
+    drawFrame(0)
 }
 
 function applyIdle() {
@@ -72,6 +147,9 @@ function followPointer() {
 }
 
 function disposePlayer() {
+  stopLoop()
+  backgroundCompositor?.dispose()
+  backgroundCompositor = undefined
   const current = player.value
   // The lip sync watcher runs at this assignment. It must stop before the player is freed.
   player.value = undefined
@@ -102,19 +180,23 @@ async function loadModel() {
       view: view.value,
       idle: idleEnabled.value,
       blinking: true,
+      autoStart: false,
     })
     if (generation !== loadGeneration) {
       created.dispose()
       return
     }
 
+    backgroundCompositor = createLayer2DBackgroundCompositor(created.engine.gl)
     player.value = created
     availableViews.value = created.views()
     applyView()
     applyFrame()
     applyIdle()
-    if (props.paused)
-      created.pause()
+    drawFrame(0)
+    void syncBackground()
+    if (!props.paused)
+      startLoop()
 
     componentState.value = 'mounted'
   }
@@ -125,6 +207,7 @@ async function loadModel() {
 }
 
 watch(() => props.modelSrc, () => void loadModel())
+watch(() => props.backgroundUrl, () => void syncBackground())
 onMounted(() => void loadModel())
 
 onUnmounted(() => {
@@ -139,9 +222,14 @@ watch(() => [props.cursorPosition?.x, props.cursorPosition?.y], followPointer)
 
 watch(() => props.paused, (paused) => {
   if (paused)
-    player.value?.pause()
+    stopLoop()
   else
-    player.value?.resume()
+    startLoop()
+})
+
+useResizeObserver(canvasRef, () => {
+  if (props.paused)
+    drawFrame(0)
 })
 
 watch(
@@ -191,7 +279,7 @@ async function captureFrame(): Promise<Blob | null> {
   if (!current)
     return null
 
-  return await current.capture({ background: backgroundRef.value })
+  return await current.capture()
 }
 
 function handlePointerDown(event: PointerEvent) {
@@ -224,14 +312,6 @@ defineExpose({
 
 <template>
   <Screen :class="['relative']">
-    <img
-      v-if="backgroundUrl"
-      ref="background"
-      :src="backgroundUrl"
-      crossorigin="anonymous"
-      alt=""
-      :class="['pointer-events-none absolute inset-0 h-full w-full object-cover']"
-    >
     <canvas
       :key="canvasGeneration"
       ref="canvas"
