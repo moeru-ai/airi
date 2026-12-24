@@ -1,0 +1,46 @@
+name: Release timings
+
+on:
+  workflow_run:
+    workflows:
+      - Release
+      - Release VSCE & OVSX
+      - Release Pocket (Android)
+      - Release Pocket (iOS)
+      - Release Tamagotchi
+      - Release Tamagotchi to Steam
+      - Mirror release to GitCode
+    types: [completed]
+
+permissions:
+  actions: read
+
+jobs:
+  report:
+    if: github.event.workflow_run.event != 'push' || startsWith(github.event.workflow_run.head_branch, 'v') || github.event.workflow_run.name == 'Release VSCE & OVSX'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report runner time and the longest step of each job
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          START: ${{ github.event.workflow_run.run_started_at }}
+          URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          {
+            echo "[Workflow run]($URL)"
+            echo
+            echo 'Start includes dependencies and runner wait. Times are in seconds.'
+            echo
+            echo '| Job | Result | Start | Runtime | Longest step | Step runtime |'
+            echo '| --- | --- | ---: | ---: | --- | ---: |'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --paginate |
+              jq -r --arg start "$START" '
+                def seconds: (.completed_at | fromdate) - (.started_at | fromdate);
+                .jobs[] | select(.conclusion != "skipped" and .completed_at and .started_at)
+                | (.steps | map(select(.completed_at and .started_at)) | max_by(seconds)) as $step
+                | [.name, .conclusion, ((.started_at | fromdate) - ($start | fromdate)), seconds,
+                   ($step.name // "-"), (if $step then ($step | seconds) else 0 end)]
+                | "| " + join(" | ") + " |"'
+          } >> "$GITHUB_STEP_SUMMARY"
