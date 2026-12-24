@@ -57,8 +57,11 @@ async function setSelfVoice(logger: Logg, me?: GuildMember | null) {
 
 export class VoiceManager extends EventEmitter {
   private logger = useLogg('VoiceManager').useGlobalConfig()
-  private processingVoice: boolean = false
-  private transcriptionTimeout: NodeJS.Timeout | null = null
+  /**
+   * Settles after the last finished phrase is transcribed and sent, also when the bot leaves the channel before that.
+   * It never rejects, because `processTranscription` catches its errors.
+   */
+  private transcriptionQueue: Promise<void> = Promise.resolve()
   private userStates: Map<
     string,
     {
@@ -66,6 +69,8 @@ export class VoiceManager extends EventEmitter {
       totalLength: number
       lastActive: number
       transcriptionText: string
+      /** Runs while the member is silent, until the phrase counts as finished. */
+      transcriptionTimeout?: NodeJS.Timeout
     }
   > = new Map()
 
@@ -280,7 +285,6 @@ export class VoiceManager extends EventEmitter {
         if (avgVolume > SPEAKING_THRESHOLD) {
           volumeBuffer.length = 0
           this.cleanupAudioPlayer(this.activeAudioPlayer)
-          this.processingVoice = false
         }
       }
     }
@@ -376,31 +380,28 @@ export class VoiceManager extends EventEmitter {
       this.logger.log('Cleaning up idle audio player.')
       this.cleanupAudioPlayer(this.activeAudioPlayer)
     }
-    if (this.activeAudioPlayer || this.processingVoice) {
-      const state = this.userStates.get(userId)
-      if (state) {
-        state.buffers.length = 0
-        state.totalLength = 0
-      }
+
+    const state = this.userStates.get(userId)
+    if (!state)
+      return
+
+    // While the bot speaks, only a member who is loud enough to stop the player gets a transcription.
+    if (this.activeAudioPlayer) {
+      state.buffers.length = 0
+      state.totalLength = 0
       return
     }
-    if (this.transcriptionTimeout) {
-      clearTimeout(this.transcriptionTimeout)
-    }
 
-    this.transcriptionTimeout = setTimeout(async () => {
-      this.processingVoice = true
-      try {
-        await this.processTranscription(userId, member, guildId, channelId)
-        // Clean all users' previous buffers
-        this.userStates.forEach((state, _) => {
-          state.buffers.length = 0
-          state.totalLength = 0
-        })
-      }
-      finally {
-        this.processingVoice = false
-      }
+    // The timer belongs to one member. With a shared timer, a member who speaks cancels the phrase of another member.
+    clearTimeout(state.transcriptionTimeout)
+    state.transcriptionTimeout = setTimeout(() => {
+      // The phrase leaves the buffers before it waits in the queue, because the member can speak again in that time.
+      const phrase = Buffer.concat(state.buffers, state.totalLength)
+      state.buffers.length = 0
+      state.totalLength = 0
+
+      // One transcription runs at a time, so that AIRI gets the phrases in the order in which the members finished them.
+      this.transcriptionQueue = this.transcriptionQueue.then(() => this.processTranscription(phrase, userId, member, guildId, channelId))
     }, DEBOUNCE_TRANSCRIPTION_THRESHOLD)
   }
 
@@ -440,10 +441,7 @@ export class VoiceManager extends EventEmitter {
     const _ = new AudioMonitor(
       audioStream,
       10000000,
-      () => {
-        if (this.transcriptionTimeout)
-          clearTimeout(this.transcriptionTimeout)
-      },
+      () => clearTimeout(state!.transcriptionTimeout),
       async (buffer) => {
         if (!buffer) {
           this.logger.error('Received empty buffer')
@@ -456,23 +454,19 @@ export class VoiceManager extends EventEmitter {
   }
 
   private async processTranscription(
+    phrase: Buffer,
     userId: string,
     member: GuildMember,
     guildId: string,
     channelId: string,
   ) {
     const state = this.userStates.get(userId)
-    if (!state || state.buffers.length === 0)
+    if (!state || phrase.length === 0)
       return
 
     try {
-      const inputBuffer = Buffer.concat(state.buffers, state.totalLength)
-
-      state.buffers.length = 0 // Clear the buffers
-      state.totalLength = 0
-
       // Convert Opus to WAV
-      const wavBuffer = await convertOpusToWav(inputBuffer)
+      const wavBuffer = await convertOpusToWav(phrase)
       const result = await openaiTranscribe(wavBuffer)
       const transcriptionText = result
 
