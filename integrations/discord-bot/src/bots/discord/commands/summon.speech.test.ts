@@ -4,6 +4,8 @@ import type { BaseGuildVoiceChannel, ChatInputCommandInteraction } from 'discord
 import { Buffer } from 'node:buffer'
 import { PassThrough } from 'node:stream'
 
+import OpusScript from 'opusscript'
+
 import { entersState, getVoiceConnections, joinVoiceChannel } from '@discordjs/voice'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,6 +30,15 @@ function oggPage(...packets: Buffer[]): Buffer {
   return Buffer.concat([header, Buffer.from(packets.map(packet => packet.length)), ...packets])
 }
 
+/** One Opus packet with 20 ms of a sound that is loud enough to interrupt the bot. */
+function loudPacket(): Buffer {
+  const samples = Int16Array.from({ length: 320 }, (_, index) => index % 32 < 16 ? 30_000 : -30_000)
+  const encoder = new OpusScript(16000, 1)
+  const packet = Buffer.from(encoder.encode(Buffer.from(samples.buffer), samples.length))
+  encoder.delete()
+  return packet
+}
+
 const oggHeaders = Buffer.concat([oggPage(Buffer.from('OpusHead')), oggPage(Buffer.from('OpusTags'))])
 
 describe('voiceManager voice replies', () => {
@@ -35,6 +46,9 @@ describe('voiceManager voice replies', () => {
   let playedPackets: string[]
   let manager: VoiceManager
   let connectionState: { status: string }
+  let channel: BaseGuildVoiceChannel
+  /** The sound of the member in the voice channel. */
+  let memberSound: PassThrough
 
   beforeEach(async () => {
     vi.stubEnv('OPENAI_TTS_API_BASE_URL', 'http://localhost:8880/v1')
@@ -42,10 +56,12 @@ describe('voiceManager voice replies', () => {
 
     playedPackets = []
     connectionState = { status: 'ready' }
+    memberSound = new PassThrough()
     const connection = {
       state: connectionState,
       on: vi.fn(),
-      receiver: { speaking: { on: vi.fn() } },
+      joinConfig: { guildId: 'guild-1' },
+      receiver: { speaking: { on: vi.fn() }, subscribe: () => memberSound },
       // The real connection registers itself in the same way.
       subscribe: (player: AudioPlayer) => (player as unknown as { subscribe: (target: unknown) => void }).subscribe(connection),
       setSpeaking: vi.fn(),
@@ -55,13 +71,14 @@ describe('voiceManager voice replies', () => {
           playedPackets.push(packet.toString())
       },
     }
-    vi.mocked(getVoiceConnections).mockReturnValue(new Map() as never)
+    vi.mocked(getVoiceConnections).mockReturnValueOnce(new Map() as never).mockReturnValue(new Map([['channel-1', connection]]) as never)
     vi.mocked(joinVoiceChannel).mockReturnValue(connection as never)
     vi.mocked(entersState).mockResolvedValue(connection as never)
 
     manager = new VoiceManager({ user: { id: 'bot-1' } } as never, {} as never)
     const interaction = { reply: vi.fn(), editReply: vi.fn() } as unknown as ChatInputCommandInteraction
-    const channel = { id: 'channel-1', name: 'General', guild: { id: 'guild-1', members: { me: null } } } as unknown as BaseGuildVoiceChannel
+    const member = { id: 'alice', displayName: 'Alice', guild: { id: 'guild-1' }, user: { bot: false } }
+    channel = { id: 'channel-1', name: 'General', guild: { id: 'guild-1', members: { me: null } }, members: new Map([['alice', member]]) } as unknown as BaseGuildVoiceChannel
     await manager.joinChannel(interaction, channel)
   })
 
@@ -148,6 +165,27 @@ describe('voiceManager voice replies', () => {
     newer.end(Buffer.concat([oggHeaders, oggPage(Buffer.from('packet 1'))]))
 
     await vi.waitFor(() => expect(playedPackets).toEqual(['packet 1']))
+  })
+
+  it('drops a reply that still waits for its speech when a member interrupts the bot', async () => {
+    const playing = new PassThrough()
+    const waitingSpeech = Promise.withResolvers<PassThrough>()
+    const waiting = new PassThrough()
+    vi.mocked(synthesizeSpeech).mockResolvedValueOnce(playing).mockReturnValueOnce(waitingSpeech.promise)
+
+    await manager.speak('channel-1', 'First reply.')
+    playing.write(Buffer.concat([oggHeaders, oggPage(Buffer.from('packet 1'))]))
+    await vi.waitFor(() => expect(playedPackets).toEqual(['packet 1']))
+    const speaking = manager.speak('channel-1', 'Second reply.')
+    await manager.handleAudioReceiveStreamStart(channel)('alice')
+    const packet = loudPacket()
+    for (let index = 0; index < 40; index++)
+      memberSound.write(packet)
+    await vi.waitFor(() => expect(playing.destroyed).toBe(true))
+    waitingSpeech.resolve(waiting)
+    await speaking
+
+    expect(waiting.destroyed).toBe(true)
   })
 
   // The bot ignores what users say while a player is active, so a paused player blocks voice input.

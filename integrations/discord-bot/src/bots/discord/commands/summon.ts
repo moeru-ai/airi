@@ -282,6 +282,8 @@ export class VoiceManager extends EventEmitter {
 
         if (avgVolume > SPEAKING_THRESHOLD) {
           volumeBuffer.length = 0
+          // A reply that still waits for its speech must not start over the member either.
+          this.latestSpeechId++
           this.cleanupAudioPlayer(this.activeAudioPlayer)
           this.processingVoice = false
         }
