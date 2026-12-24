@@ -1,3 +1,5 @@
+import type { Live2DInputMappingMode } from '../../controls/input-mapping'
+
 import { defineDeviceSetting, useDeviceSetting, useModelScopedSetting, useVersionedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
@@ -10,6 +12,8 @@ defineDeviceSetting('live2d', 'render-scale')
 export type Live2DMotionDriver = 'magic' | 'universal'
 
 const live2dMotionDriver = useModelScopedSetting<Live2DMotionDriver>('live2d', 'live2d.motion-driver', 'universal')
+/** Routes AIRI control signals through the input bindings of the active model. */
+const live2dInputMappingMode = useModelScopedSetting<Live2DInputMappingMode>('live2d', 'live2d.input-mapping-mode', 'default')
 const live2dEyeTracking = useModelScopedSetting<boolean>('live2d', 'live2d.eye-tracking', true)
 /** Offset from model center to the eyes of the model, in percentages of full model width/height */
 const live2dModelEyeOffset = useModelScopedSetting('live2d', 'live2d.model-eye-offset', { x: 0, y: 0 })
@@ -43,6 +47,7 @@ const live2dRenderScale = useDeviceSetting<number>('live2d.render-scale', 2)
 
 function resetState() {
   live2dMotionDriver.reset()
+  live2dInputMappingMode.reset()
   live2dEyeTracking.reset()
   live2dModelEyeOffset.reset()
   live2dIdleAnimationEnabled.reset()
@@ -58,6 +63,7 @@ function resetState() {
 export const useSettingsLive2d = defineStore('settings-live2d', () => {
   return {
     live2dMotionDriver,
+    live2dInputMappingMode,
     live2dEyeTracking,
     live2dModelEyeOffset,
     live2dIdleAnimationEnabled,
