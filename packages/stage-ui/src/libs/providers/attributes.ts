@@ -69,6 +69,7 @@ const providerAttributesById = {
   'fireworks-ai': paidCloud,
   'google-gemini-transcription': paidCloud,
   'google-generative-ai': paidCloud,
+  'gpt-sovits': freeLocal,
   'groq': paidCloud,
   'index-tts-vllm': freeLocal,
   'kokoro-local': freeLocal,
