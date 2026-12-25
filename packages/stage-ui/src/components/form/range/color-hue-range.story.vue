@@ -14,15 +14,15 @@ const maxValue = ref(100)
     </template>
 
     <Variant id="default-min" title="Default (min)">
-      <ColorHueRange v-model="minValue" w-full />
+      <ColorHueRange v-model="minValue" class="w-full" />
     </Variant>
 
     <Variant id="default-mid" title="Default (mid)">
-      <ColorHueRange v-model="midValue" w-full />
+      <ColorHueRange v-model="midValue" class="w-full" />
     </Variant>
 
     <Variant id="default-max" title="Default (max)">
-      <ColorHueRange v-model="maxValue" w-full />
+      <ColorHueRange v-model="maxValue" class="w-full" />
     </Variant>
   </Story>
 </template>

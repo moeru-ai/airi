@@ -1,5 +1,4 @@
 import type { Bot } from 'mineflayer'
-import type { Vec3 } from 'vec3'
 
 import { useLogger } from '../utils/logger'
 
@@ -77,7 +76,7 @@ export function hasMeaningfulPathfindingProgress(snapshot: PathfindProgressSnaps
     || snapshot.isBuilding
 }
 
-function vecToCoord(v: Vec3): { x: number, y: number, z: number } {
+function vecToCoord(v: { x: number, y: number, z: number }): { x: number, y: number, z: number } {
   return { x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, z: Math.round(v.z * 10) / 10 }
 }
 

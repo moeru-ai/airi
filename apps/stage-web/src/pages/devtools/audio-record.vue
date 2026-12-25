@@ -55,7 +55,7 @@ function handleCancel() {
         </option>
       </select>
     </div>
-    <div space-x-2>
+    <div class="space-x-2">
       <button @click="handleStart">
         Start
       </button>

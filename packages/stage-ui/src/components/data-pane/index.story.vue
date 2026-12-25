@@ -148,7 +148,7 @@ const { data, schema } = useDataPane({
     </template>
 
     <Variant id="default-min" title="Default">
-      <div grid grid-cols-5 gap-2>
+      <div class="grid grid-cols-5 gap-2">
         <template v-for="(fieldSchema, fieldName) in schema" :key="fieldName">
           <template v-if="fieldSchema.type === 'number'">
             <PropertyNumber

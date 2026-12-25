@@ -152,6 +152,14 @@ export default defineConfig({
   preload: {
     build: {
       sourcemap: sentryAuthToken ? 'hidden' : false,
+      externalizeDeps: false,
+      isolatedEntries: true,
+      // NOTICE:
+      // Initialize rolldownOptions so electron-vite can write isolated preload entries.
+      // electron-vite@6.0.0 assigns viteConfig.build.rolldownOptions.input without guarding undefined.
+      // Source: node_modules/electron-vite/dist/chunks/lib-*.js (bundleEntryFile).
+      // Removal condition: electron-vite initializes build.rolldownOptions before assigning input.
+      rolldownOptions: {},
       lib: {
         entry: {
           'index': resolve(join(import.meta.dirname, 'src', 'preload', 'index.ts')),

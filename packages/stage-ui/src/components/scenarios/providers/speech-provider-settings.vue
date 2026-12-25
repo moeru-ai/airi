@@ -236,7 +236,12 @@ function handleResetVoiceSettings() {
     :provider-icon-color="providerMetadata?.iconColor"
     :on-back="() => router.back()"
   >
-    <div flex="~ col md:row gap-6">
+    <div
+      :class="[
+        'flex flex-col gap-6',
+        'md:flex-row',
+      ]"
+    >
       <ProviderSettingsContainer class="w-full md:w-[40%]">
         <!-- Basic settings section -->
         <ProviderBasicSettings
@@ -250,11 +255,17 @@ function handleResetVoiceSettings() {
         </ProviderBasicSettings>
 
         <!-- Voice settings section -->
-        <div flex="~ col gap-6">
-          <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+        <div class="flex flex-col gap-6">
+          <h2
+            :class="[
+              'text-lg text-neutral-500',
+              'md:text-2xl',
+              'dark:text-neutral-400',
+            ]"
+          >
             {{ t('settings.pages.providers.common.section.voice.title') }}
           </h2>
-          <div flex="~ col gap-4">
+          <div class="flex flex-col gap-4">
             <!-- Common voice settings with ranges -->
             <slot name="voice-settings" :voice-settings="voiceSettings" />
           </div>
@@ -272,8 +283,14 @@ function handleResetVoiceSettings() {
       </ProviderSettingsContainer>
 
       <!-- Playground section -->
-      <div flex="~ col gap-6" class="w-full md:w-[60%]">
-        <div w-full rounded-xl>
+      <div
+        :class="[
+          'w-full',
+          'flex flex-col gap-6',
+          'md:w-[60%]',
+        ]"
+      >
+        <div class="w-full rounded-xl">
           <!-- Custom playground slot -->
           <slot name="playground" />
         </div>

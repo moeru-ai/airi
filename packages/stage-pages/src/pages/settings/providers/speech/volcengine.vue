@@ -109,7 +109,7 @@ watchDebounced([
   >
     <!-- Voice settings specific to ElevenLabs -->
     <template #basic-settings>
-      <div flex="~ col gap-4">
+      <div class="flex flex-col gap-4">
         <FieldInput
           v-model="appId"
           :label="t('settings.pages.providers.provider.volcengine.fields.field.appId.label')"
