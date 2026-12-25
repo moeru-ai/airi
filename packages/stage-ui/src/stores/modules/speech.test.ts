@@ -1003,6 +1003,42 @@ describe('openAI-compatible PCM speech', () => {
     expect(new Uint8Array(await (audio as Blob).arrayBuffer())).toEqual(new Uint8Array([73, 68, 51]))
   })
 
+  it('omits stream_format and ignores streamPcm when streamAudio is off', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const output = createOpenAICompatibleOutput({ streamAudio: false, streamPcm: true }, async (request) => {
+      bodies.push(await request.json() as Record<string, unknown>)
+      return new Response(new Uint8Array([73, 68, 51]))
+    })
+
+    const audio = await output.synthesize(request, new AbortController().signal)
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).not.toHaveProperty('stream_format')
+    expect(bodies[0]).not.toHaveProperty('streamAudio')
+    expect(bodies[0]).not.toHaveProperty('streamPcm')
+    expect(bodies[0]).toMatchObject({ response_format: 'mp3' })
+    expect(audio).toBeInstanceOf(Blob)
+  })
+
+  it('omits stream_format for manual speech when streamAudio is off', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const provider = createOpenAICompatibleProvider({
+      apiKey: 'key',
+      baseURL: 'https://example.com/v1/',
+      fetch: async (input) => {
+        bodies.push(await (input as Request).json() as Record<string, unknown>)
+        return new Response(new Uint8Array([73, 68, 51]))
+      },
+    })
+
+    const audio = await useSpeechStore().speech(provider, 'tts-1', 'Hello', 'alloy', { streamAudio: false, streamPcm: true })
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).not.toHaveProperty('stream_format')
+    expect(bodies[0]).toMatchObject({ response_format: 'mp3' })
+    expect(new Uint8Array(audio)).toEqual(new Uint8Array([73, 68, 51]))
+  })
+
   it('requests pcm and wraps PCM16 bytes in a WAV header for manual speech when PCM streaming is on', async () => {
     const bodies: unknown[] = []
     const pcmBytes = new Uint8Array([0x00, 0x40, 0x00, 0x40])

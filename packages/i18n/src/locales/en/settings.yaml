@@ -2882,8 +2882,11 @@ pages:
         description: OpenAI Compatible
         fields:
           field:
+            stream-audio:
+              description: Play audio as it arrives. Turn this off for servers or models that only support non-streaming speech.
+              label: Stream audio
             stream-pcm:
-              description: Speech starts to play as the audio arrives. The server must send pcm audio as 24 kHz, 16-bit mono samples.
+              description: Request PCM output from the server. The server must send PCM audio as 24 kHz, 16-bit mono samples.
               label: Stream PCM audio
         title: OpenAI Compatible
       nvidia:
