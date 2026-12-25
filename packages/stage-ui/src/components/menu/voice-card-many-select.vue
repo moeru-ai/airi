@@ -322,17 +322,34 @@ const customVoiceName = ref('')
 <template>
   <div class="voice-preview-player">
     <!-- Search bar -->
-    <div v-if="searchable" class="relative" inline-flex="~" w-full items-center>
-      <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-        <div i-solar:magnifer-line-duotone class="text-neutral-500 dark:text-neutral-400" />
+    <div
+      v-if="searchable" :class="[
+        'relative',
+        'w-full',
+        'inline-flex items-center',
+      ]"
+    >
+      <div
+        :class="[
+          'pointer-events-none',
+          'absolute inset-y-0 left-0',
+          'flex items-center',
+          'pl-3',
+        ]"
+      >
+        <div class="i-solar:magnifer-line-duotone text-neutral-500 dark:text-neutral-400" />
       </div>
       <input
         v-model="searchQuery"
         type="search"
         :class="[
-          'w-full rounded-xl border-2 border-solid border-neutral-100 bg-white p-2.5 pl-10 text-sm outline-none',
+          'w-full',
+          'rounded-xl border-2 border-solid border-neutral-100',
+          'bg-white p-2.5 pl-10 text-sm outline-none',
           'transition-all duration-200 ease-in-out',
-          'focus:border-primary-300 dark:border-neutral-900 dark:bg-neutral-900 dark:focus:border-primary-400/50',
+          'focus:border-primary-300 dark:border-neutral-900',
+          'dark:bg-neutral-900',
+          'dark:focus:border-primary-400/50',
         ]"
         :placeholder="searchPlaceholder"
       >
@@ -355,6 +372,8 @@ const customVoiceName = ref('')
         <!-- Responsive grid container -->
         <div
           :class="[
+            'transition-all',
+            'duration-200 ease-in-out',
             'grid gap-4 mb-2',
             isListExpanded
               ? 'grid-cols-1 md:grid-cols-[repeat(var(--cols),minmax(0,1fr))] snap-y snap-proximity'
@@ -369,7 +388,6 @@ const customVoiceName = ref('')
                 : []
             ),
           ]"
-          transition="all duration-200 ease-in-out"
           :style="{ '--cols': props.columns }"
         >
           <!-- Not support voices warning -->
@@ -398,25 +416,32 @@ const customVoiceName = ref('')
         <!-- Expand/collapse handle -->
         <div
           v-if="showExpandCollapseBtn"
-          bg="neutral-100 dark:[rgba(0,0,0,0.3)]"
-          rounded-xl
           :class="[
+            'rounded-xl',
+            'bg-neutral-100 dark:bg-[rgba(0,0,0,0.3)]',
             isListExpanded ? 'w-full' : 'mt-4 w-full rounded-lg',
           ]"
         >
           <button
-            w-full
-            flex items-center justify-center gap-2 rounded-lg py-2 transition="all duration-200 ease-in-out"
             :class="[
+              'w-full',
+              'flex items-center justify-center gap-2',
+              'rounded-lg',
+              'py-2',
+              'transition-all duration-200 ease-in-out',
               isListExpanded ? 'bg-primary-500 hover:bg-primary-600 text-white' : 'bg-white dark:bg-neutral-900 hover:bg-neutral-100 dark:hover:bg-neutral-800',
             ]"
+
             @click="isListExpanded = !isListExpanded"
           >
             <span>{{ isListExpanded ? collapseButtonText : expandButtonText }}</span>
             <div
-              :class="isListExpanded ? 'rotate-180' : ''"
-              i-solar:alt-arrow-down-linear transition="transform duration-200 ease-in-out"
-              class="text-lg"
+
+              :class="[
+                'i-solar:alt-arrow-down-linear text-lg',
+                'transition-transform duration-200 ease-in-out',
+                isListExpanded ? 'rotate-180' : '',
+              ]"
             />
           </button>
         </div>

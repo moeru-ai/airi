@@ -36,7 +36,7 @@ const props = defineProps<{
         'text-current',
       ]"
     >
-      <div i-solar:alt-arrow-right-outline class="size-4" />
+      <div class="i-solar:alt-arrow-right-outline size-4" />
     </SelectItemIndicator>
 
     <SelectItemText :class="['sr-only']">

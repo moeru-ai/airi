@@ -205,6 +205,7 @@ function getApiKeyPlaceholder(providerId: string): string {
     'google-generative-ai': 'AI...',
     'openrouter-ai': 'sk-or-...',
     'deepseek': 'sk-...',
+    'demonroute': 'dr-...',
     'xai': 'xai-...',
     'together-ai': 'togetherapi-...',
     'mistral-ai': 'mis-...',
@@ -231,15 +232,32 @@ initializeForm()
 </script>
 
 <template>
-  <div h-full flex flex-col gap-4>
-    <div sticky top-0 z-100 flex flex-shrink-0 items-center gap-2>
-      <button outline-none @click="props.onPrevious">
-        <div i-solar:alt-arrow-left-line-duotone h-5 w-5 />
+  <div
+    :class="[
+      'h-full',
+      'flex flex-col gap-4',
+    ]"
+  >
+    <div
+      :class="[
+        'sticky top-0 z-100',
+        'flex flex-shrink-0 items-center gap-2',
+      ]"
+    >
+      <button class="outline-none" @click="props.onPrevious">
+        <div class="i-solar:alt-arrow-left-line-duotone h-5 w-5" />
       </button>
-      <h2 class="flex-1 text-center text-xl text-neutral-800 font-semibold md:text-left md:text-2xl dark:text-neutral-100">
+      <h2
+        :class="[
+          'flex-1',
+          'text-center text-xl text-neutral-800 font-semibold',
+          'md:text-left md:text-2xl',
+          'dark:text-neutral-100',
+        ]"
+      >
         {{ t('settings.dialogs.onboarding.configureProvider', { provider: props.selectedProvider?.localizedName }) }}
       </h2>
-      <div h-5 w-5 />
+      <div class="h-5 w-5" />
     </div>
     <ScrollableArea v-if="props.selectedProvider" :class="['min-h-0 flex-1']">
       <div :class="['space-y-4']">
@@ -251,8 +269,13 @@ initializeForm()
             <div>
               <i18n-t keypath="settings.dialogs.onboarding.credentialsSafeOpenSource" tag="span">
                 <template #github>
-                  <span inline-flex translate-y-1 items-center gap-1>
-                    <span i-simple-icons:github inline-block /><a decoration-underline decoration-dashed href="https://github.com/moeru-ai/airi" target="_blank" rel="noopener noreferrer">GitHub</a>
+                  <span
+                    :class="[
+                      'inline-flex items-center gap-1',
+                      'translate-y-1',
+                    ]"
+                  >
+                    <span class="i-simple-icons:github inline-block" /><a class="decoration-underline decoration-dashed" href="https://github.com/moeru-ai/airi" target="_blank" rel="noopener noreferrer">GitHub</a>
                   </span>
                 </template>
               </i18n-t>

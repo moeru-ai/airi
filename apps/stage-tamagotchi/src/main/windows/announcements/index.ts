@@ -42,7 +42,7 @@ export function setupAnnouncementsWindowReusable(params: {
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

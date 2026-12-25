@@ -6,7 +6,7 @@ import { Skeleton } from '@proj-airi/ui'
   <Story
     title="Skeleton"
     group="misc"
-    :layout="{ type: 'grid' }"
+    :layout="{ type: 'grid', width: 320, height: 432 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

@@ -1,0 +1,63 @@
+name: Build desktop bundle
+
+on:
+  workflow_call:
+    inputs:
+      distribution:
+        type: string
+        required: true
+      bundle-id:
+        type: string
+      installer-id:
+        type: string
+      version:
+        type: string
+    secrets:
+      SENTRY_AUTH_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    env:
+      SHERPAW_BUNDLE_MODELS: 'true'
+      VITE_DISTRIBUTION: ${{ inputs.distribution }}
+      ERGOSPHERE_IT_RELEASE_ID: ${{ inputs.bundle-id }}
+      ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ inputs.installer-id }}
+      ERGOSPHERE_IT_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-workspace
+      - uses: actions/cache@v5
+        with:
+          path: |
+            .cache/sherpaw
+            .cache/vrm
+            .cache/live2d
+          key: desktop-models-${{ hashFiles('apps/stage-tamagotchi/electron.vite.config.ts', 'packages/provider-inference/**/models.ts', 'pnpm-lock.yaml') }}
+      - name: Build launcher, main, preload and renderer
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: pnpm -F @proj-airi/stage-tamagotchi run build
+
+      - name: Record the largest resources
+        working-directory: apps/stage-tamagotchi
+        run: |
+          test -s out/launcher/index.mjs
+          test -s out/bundle/main/index.mjs
+          test -d out/bundle/renderer
+          test -d out/bundle/preload
+          du -ah out | sort -hr | sed -n '1,25p' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ inputs.distribution }}
+          path: apps/stage-tamagotchi/out
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7
+          overwrite: true

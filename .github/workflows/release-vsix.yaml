@@ -13,26 +13,25 @@ jobs:
   release-vsix:
     name: Release
     runs-on: ubuntu-latest
+    env:
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
     steps:
       - uses: actions/checkout@v6
 
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3
         with:
           runtime: node@^26.12.1
-          cache: true
+          cache: false
           install: false
 
-      - name: Configure npm registry
-        uses: actions/setup-node@v6
-        with:
-          # registry-url required. Learn more at
-          # https://docs.github.com/en/actions/publishing-packages/publishing-nodejs-packages
-          registry-url: 'https://registry.npmjs.org'
+      - name: Build the extension and its workspace dependencies
+        shell: bash
+        run: |
+          filters=(--filter 'vscode-airi...' --filter '@proj-airi/airi-plugin-vscode...')
+          pnpm install --frozen-lockfile --ignore-scripts --filter @proj-airi/root "${filters[@]}"
+          pnpm -F vscode-airi run update
+          pnpm -r "${filters[@]}" run build
 
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:packages
-      - run: pnpm run -F @proj-airi/airi-plugin-vscode build
-      - run: pnpm run -F vscode-airi build
       - run: pnpm run publish
         working-directory: ./integrations/vscode/vscode-airi
         env:

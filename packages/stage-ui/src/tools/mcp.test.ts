@@ -159,7 +159,7 @@ describe('tools mcp schema', () => {
 
     expect(JSON.parse(String(await list.execute({ name: null }, { callId: 'list' })))).toEqual([externalSearch])
     expect(JSON.parse(String(await call.execute({ name: bundledDesktopClick.name, arguments: '{}' }, { callId: 'blocked' }))))
-      .toMatchObject({ isError: true })
+      .toMatchObject({ isError: true, dispatchOutcome: 'failed_before_dispatch' })
     expect(runtime.callTool).not.toHaveBeenCalled()
 
     await computerAct.execute({}, { callId: 'direct' })

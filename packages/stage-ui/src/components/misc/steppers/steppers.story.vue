@@ -30,7 +30,7 @@ function handleFinish() {
 </script>
 
 <template>
-  <Story title="Steppers" group="misc" :layout="{ type: 'grid' }">
+  <Story title="Steppers" group="misc">
     <template #controls>
       <ThemeColorsHueControl />
     </template>
