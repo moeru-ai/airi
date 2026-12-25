@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ResizeDirection } from '@proj-airi/electron-eventa'
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
+import type { CSSProperties } from 'vue'
 
 import type { CardWindowFit } from '../../shared/eventa'
 
@@ -148,19 +149,21 @@ useEventListener(window, 'blur', release)
 // across from this corner follow the hand.
 const { state: isWayland } = useAsyncState(useElectronEventaInvoke(electronAppIsWayland), false)
 const handles = computed((): ResizeDirection[] => isWayland.value ? ['s', 'e', 'se'] : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'])
+const edge = `${CARD_WINDOW_FRAME.side}px`
+const corner = { width: `${CARD_WINDOW_FRAME.radius}px`, height: `${CARD_WINDOW_FRAME.radius}px` }
 /**
  * Each edge takes the space beside the card, except that the top edge leaves the bar for moving the window. A corner is
  * as large as the round corner of the panel, and comes after the edges, so it lies over their ends.
  */
-const handleClasses: Record<ResizeDirection, string[]> = {
-  n: ['inset-x-0 top-0 h-[5px]', 'cursor-n-resize'],
-  s: ['inset-x-0 bottom-0 h-[12px]', 'cursor-s-resize'],
-  e: ['inset-y-0 right-0 w-[12px]', 'cursor-e-resize'],
-  w: ['inset-y-0 left-0 w-[12px]', 'cursor-w-resize'],
-  ne: ['right-0 top-0 size-[28px]', 'cursor-ne-resize'],
-  nw: ['left-0 top-0 size-[28px]', 'cursor-nw-resize'],
-  se: ['bottom-0 right-0 size-[28px]', 'cursor-se-resize'],
-  sw: ['bottom-0 left-0 size-[28px]', 'cursor-sw-resize'],
+const handleBoxes: Record<ResizeDirection, CSSProperties> = {
+  n: { inset: '0 0 auto', height: '5px' },
+  s: { inset: 'auto 0 0', height: edge },
+  e: { inset: '0 0 0 auto', width: edge },
+  w: { inset: '0 auto 0 0', width: edge },
+  ne: { inset: '0 0 auto auto', ...corner },
+  nw: { inset: '0 auto auto 0', ...corner },
+  se: { inset: 'auto 0 0 auto', ...corner },
+  sw: { inset: 'auto auto 0 0', ...corner },
 }
 
 // macOS draws native glass behind the panel. Other platforms have no glass, so the panel is solid there.
@@ -176,15 +179,17 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
         v-if="part"
         ref="panel"
         :class="[
-          'card-panel', 'absolute inset-0 overflow-hidden rounded-[28px] drag-region',
+          'card-panel', 'absolute inset-0 overflow-hidden rounded-[var(--panel-radius)] drag-region',
           'font-cute break-words', 'text-primary-700 dark:text-primary-100', 'shadow-primary-200/50',
           nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
         ]"
+        :style="{ '--panel-radius': `${CARD_WINDOW_FRAME.radius}px` }"
       >
         <div
           v-for="direction in handles"
           :key="direction"
-          :class="['absolute touch-none select-none [-webkit-app-region:no-drag]', handleClasses[direction]]"
+          :class="['absolute touch-none select-none [-webkit-app-region:no-drag]']"
+          :style="{ ...handleBoxes[direction], cursor: `${direction}-resize` }"
           @pointerdown.left="hold($event, direction)"
           @pointermove="follow"
           @lostpointercapture="release"
@@ -270,19 +275,19 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
 
 .card-fold-left-enter-from .card-panel,
 .card-fold-left-leave-to .card-panel {
-  clip-path: inset(100% 100% 0 0 round 28px);
+  clip-path: inset(100% 100% 0 0 round var(--panel-radius));
 }
 
 .card-fold-right-enter-from .card-panel,
 .card-fold-right-leave-to .card-panel {
-  clip-path: inset(100% 0 0 100% round 28px);
+  clip-path: inset(100% 0 0 100% round var(--panel-radius));
 }
 
 .card-fold-left-enter-to .card-panel,
 .card-fold-left-leave-from .card-panel,
 .card-fold-right-enter-to .card-panel,
 .card-fold-right-leave-from .card-panel {
-  clip-path: inset(0 0 0 0 round 28px);
+  clip-path: inset(0 0 0 0 round var(--panel-radius));
 }
 
 @media (prefers-reduced-motion: reduce) {

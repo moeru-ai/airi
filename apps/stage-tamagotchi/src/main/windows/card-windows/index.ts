@@ -90,7 +90,7 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
       ...transparentWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
     showWindowOnAllWorkspaces(window)
@@ -111,7 +111,7 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
     })
     let isMounted = false
     defineInvokeHandler(context, electronCardWindowMounted, () => {
-      // A page that loads again lost its card, and its window would stay clear on the desktop.
+      // A page that loads again lost its card, and its window then shows nothing.
       if (isMounted)
         return window.close()
       isMounted = true

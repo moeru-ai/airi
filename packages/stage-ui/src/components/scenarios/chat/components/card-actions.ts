@@ -1,4 +1,4 @@
-/** A small icon button in the row under a card, as the icon buttons in a row of a tool call. */
+/** A small icon button in the row under a card, and in a row of a tool call. */
 export const cardActionClasses = [
   'size-6 shrink-0 inline-flex items-center justify-center rounded-lg',
   'outline-none transition-[color,background-color,opacity] duration-200',

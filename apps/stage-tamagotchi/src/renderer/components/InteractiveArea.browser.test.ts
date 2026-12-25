@@ -35,7 +35,8 @@ import 'virtual:uno.css'
 const { mcpRuntimeStatusInvoke, openSettings, sessionApprovalGrantInvoke, sessionApprovalDetailsInvoke, sessionApprovalPreviewInvoke, hostApprovalListInvoke } = vi.hoisted(() => ({
   // The bundled Terminal is off, so chat has no desktop tools.
   mcpRuntimeStatusInvoke: vi.fn(async () => ({ path: '', servers: [], updatedAt: 0 })),
-  openSettings: vi.fn(),
+  // It answers each invoke without a mock of its own, and an invoke always returns a promise.
+  openSettings: vi.fn(async () => {}),
   sessionApprovalGrantInvoke: vi.fn(),
   sessionApprovalDetailsInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use' }): Promise<{ mode: 'ask' | 'auto' | 'full' }> => ({ mode: 'ask' })),
   sessionApprovalPreviewInvoke: vi.fn(async () => ({ token: 'preview-token' })),
