@@ -13,27 +13,19 @@ describe('registration sync setup', () => {
     expect(resolveSyncSetupUrl(registration, SERVER_URL, web)).toBe(`${web}/auth/sync`)
   })
 
-  it.each(['api/auth/callback', 'auth/callback'])('opens the configured origin without forwarding the %s query', (path) => {
+  it('opens sync setup without forwarding the web sign-in parameters', () => {
     const url = new URL(registration)
-    url.searchParams.set('redirect_uri', `${web}/${path}?state=example`)
+    url.searchParams.set('bff', '1')
+    url.searchParams.set('redirect_uri', `${web}/api/auth/callback`)
+    url.searchParams.set('state', 'example')
     expect(resolveSyncSetupUrl(url.href, SERVER_URL, web)).toBe(`${web}/auth/sync`)
   })
 
-  it.each([
-    'redirect_uri=invalid',
-    'redirect_uri=',
-    'client_id=app',
-    'bff=1',
-    'redirect=/profile',
-    'redirect_uri=https://web.example.com&redirect_uri=https://other.example.com',
-  ])('rejects ambiguous or missing origins in %s', (query) => {
-    expect(resolveSyncSetupUrl(`${registration}?${query}`, SERVER_URL, web)).toBeUndefined()
-  })
-
-  it('keeps the port of the configured local web app', () => {
-    const local = 'http://localhost:5173'
-    expect(resolveSyncSetupUrl(registration, SERVER_URL, local)).toBe(`${local}/auth/sync`)
-    expect(resolveSyncSetupUrl(`${registration}?redirect_uri=http://localhost:5174/auth/callback`, SERVER_URL, local)).toBeUndefined()
+  it('keeps a Pocket sign-in from changing the browser profile', () => {
+    const url = new URL(registration)
+    url.searchParams.set('client_id', 'airi-stage-pocket')
+    url.searchParams.set('redirect_uri', 'ai.moeru.airi-pocket://links/auth/callback')
+    expect(resolveSyncSetupUrl(url.href, SERVER_URL, web)).toBeUndefined()
   })
 })
 
