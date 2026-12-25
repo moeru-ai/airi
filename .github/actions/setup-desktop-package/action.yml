@@ -1,0 +1,135 @@
+name: Prepare a desktop package
+description: Install native dependencies and restore the bundle for this distribution.
+inputs:
+  distribution:
+    required: true
+    description: The direct or Steam bundle of this run
+  arch:
+    required: true
+    description: Electron target architecture
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/setup@v3
+      with:
+        runtime: node@^26.12.1
+        cache: true
+        save-cache: false
+        install: false
+
+    - name: Install the packaging tools and runtime dependencies
+      shell: bash
+      env:
+        TARGET_ARCH: ${{ inputs.arch }}
+      run: |
+        echo 'PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false' >> "$GITHUB_ENV"
+        host=$(node -p 'process.arch')
+        cpus=$host
+        if [[ "$host" != "$TARGET_ARCH" ]]; then
+          cpus="$host,$TARGET_ARCH"
+        fi
+        pnpm install --frozen-lockfile --ignore-scripts --cpu="$cpus" \
+          --filter @proj-airi/root --filter @proj-airi/stage-tamagotchi --filter @proj-airi/electron-native-backdrop
+
+    - name: Build the native backdrop
+      shell: bash
+      run: pnpm -F @proj-airi/electron-native-backdrop run build
+
+    - name: Install Intel Node for the x64 native module
+      if: runner.os == 'macOS' && runner.arch == 'ARM64' && inputs.arch == 'x64'
+      uses: actions/setup-node@v6
+      with:
+        node-version: '26'
+        architecture: x64
+        package-manager-cache: false
+
+    - name: Compile and load the Intel backdrop
+      if: runner.os == 'macOS' && runner.arch == 'ARM64' && inputs.arch == 'x64'
+      shell: bash
+      run: |
+        test "$(node -p process.arch)" = x64
+        node packages/electron-native-backdrop/scripts/build-native.mjs
+        node packages/electron-native-backdrop/scripts/smoke-native.mjs
+
+    - uses: actions/download-artifact@v5
+      with:
+        name: desktop-${{ inputs.distribution }}
+        path: apps/stage-tamagotchi/out
+
+    - name: Verify the bundle files
+      shell: bash
+      working-directory: apps/stage-tamagotchi/out/bundle
+      run: |
+        jq -er '.components[].files[] | "\(.sha256)  \(.path)"' ../bundle.json > "$RUNNER_TEMP/bundle.sha256"
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          shasum -a 256 -c "$RUNNER_TEMP/bundle.sha256" > /dev/null
+        else
+          sha256sum --check --quiet "$RUNNER_TEMP/bundle.sha256"
+        fi
+
+    - name: Restore Electron downloads
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.cache/electron
+          ~/.cache/electron-builder
+          ~/Library/Caches/electron
+          ~/Library/Caches/electron-builder
+          ~/AppData/Local/electron/Cache
+          ~/AppData/Local/electron-builder/Cache
+        key: electron-${{ runner.os }}-${{ inputs.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: electron-${{ runner.os }}-${{ inputs.arch }}-
+
+    - name: Restore the Godot export
+      id: godot
+      uses: actions/cache/restore@v5
+      with:
+        path: engines/stage-tamagotchi-godot/out
+        key: godot-4.7.1-${{ runner.os }}-${{ inputs.arch }}-${{ hashFiles('engines/stage-tamagotchi-godot/**', '.github/actions/setup-desktop-package/action.yml') }}
+
+    - uses: actions/setup-dotnet@v4
+      if: steps.godot.outputs.cache-hit != 'true'
+      with:
+        dotnet-version: '10.0.x'
+
+    - uses: chickensoft-games/setup-godot@v2
+      if: steps.godot.outputs.cache-hit != 'true'
+      with:
+        version: '4.7.1'
+        use-dotnet: true
+        include-templates: true
+
+    - name: Export Godot for the target architecture
+      if: steps.godot.outputs.cache-hit != 'true'
+      working-directory: engines/stage-tamagotchi-godot
+      shell: bash
+      env:
+        TARGET_ARCH: ${{ inputs.arch }}
+      run: |
+        case "$RUNNER_OS" in
+          Windows)
+            mkdir -p out/win
+            godot --headless --export-release "Windows Desktop" out/win/godot-stage.exe
+            ;;
+          macOS)
+            mkdir -p out/mac
+            # Godot 4.7.1 Mono ships only a universal macOS template. Select the target slice after export.
+            godot --headless --export-release macOS out/mac/godot-stage.app
+            arch=${TARGET_ARCH/x64/x86_64}
+            binary=out/mac/godot-stage.app/Contents/MacOS/stage-tamagotchi-godot
+            lipo "$binary" -thin "$arch" -output "$binary"
+            lipo -verify_arch "$arch" "$binary"
+            ;;
+          Linux)
+            mkdir -p out/linux
+            godot --headless --export-release "Linux $TARGET_ARCH" out/linux/godot-stage
+            ;;
+        esac
+
+    # Steam removes debug files before it signs the app. Cache the original export for both distributions.
+    - uses: actions/cache/save@v5
+      if: steps.godot.outputs.cache-hit != 'true'
+      with:
+        path: engines/stage-tamagotchi-godot/out
+        key: ${{ steps.godot.outputs.cache-primary-key }}

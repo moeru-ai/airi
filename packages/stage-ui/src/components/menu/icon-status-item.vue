@@ -40,42 +40,73 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
 
 <template>
   <div
-    flex="~ col"
-    bg="neutral-50 dark:neutral-800"
-    border="neutral-100 dark:neutral-800/25 hover:primary-500/30 dark:hover:primary-400/30 solid 2"
-    drop-shadow="none hover:[0px_4px_4px_rgba(220,220,220,0.4)] active:[0px_0px_0px_rgba(220,220,220,0.25)] dark:hover:none"
-    class="menu-icon-status-item"
-    transition="all ease-in-out duration-400"
-    h-full w-full cursor-pointer of-hidden rounded-xl
+    :class="[
+      'menu-icon-status-item',
+      'h-full w-full',
+      'flex flex-col',
+      'cursor-pointer',
+      'of-hidden',
+      'border-2 border-neutral-100 rounded-xl border-solid',
+      'bg-neutral-50 drop-shadow-none',
+      'transition-all duration-400 ease-in-out',
+      'dark:border-neutral-800/25 dark:bg-neutral-800',
+      'hover:border-primary-500/30 hover:drop-shadow-[0px_4px_4px_rgba(220,220,220,0.4)]',
+      'active:drop-shadow-[0px_0px_0px_rgba(220,220,220,0.25)]',
+      'dark:hover:border-primary-400/30 dark:hover:drop-shadow-none',
+    ]"
   >
     <RouterLink
-      flex="~ row"
-      class="menu-icon-status-item-link"
-      bg="white dark:neutral-900"
-      transition="all ease-in-out duration-400"
-      relative w-full flex-1 items-start overflow-hidden rounded-lg p-5 text-left
+      :class="[
+        'menu-icon-status-item-link',
+        'relative',
+        'w-full',
+        'flex flex-1 flex-row items-start',
+        'overflow-hidden',
+        'rounded-lg',
+        'bg-white',
+        'p-5',
+        'text-left',
+        'transition-all duration-400 ease-in-out',
+        'dark:bg-neutral-900',
+      ]"
       :to=" props.to"
     >
-      <div z-1 flex-1>
+      <div class="z-1 flex-1">
         <div
-          text-lg font-normal
-          class="menu-icon-status-item-title"
-          transition="all ease-in-out duration-400"
+          :class="[
+            'menu-icon-status-item-title',
+            'text-lg font-normal',
+            'transition-all duration-400 ease-in-out',
+          ]"
         >
           {{ props.title }}
         </div>
         <div
-          text="sm neutral-500 dark:neutral-400"
-          class="menu-icon-status-item-description"
-          transition="all ease-in-out duration-400"
+          :class="[
+            'menu-icon-status-item-description',
+            'text-sm text-neutral-500',
+            'transition-all duration-400 ease-in-out',
+            'dark:text-neutral-400',
+          ]"
         >
           <span>{{ props.description || '' }}</span>
         </div>
 
-        <div v-if="props.pricing || props.deployment || props.beginnerRecommended" mt-2 flex flex-wrap gap-1.5>
+        <div
+          v-if="props.pricing || props.deployment || props.beginnerRecommended"
+          :class="[
+            'mt-2',
+            'flex flex-wrap gap-1.5',
+          ]"
+        >
           <div
             v-if="props.beginnerRecommended"
-            text="[10px] white" rounded-md bg-green-500 px-1.5 py-0.5 font-bold tracking-wider uppercase
+            :class="[
+              'rounded-md',
+              'bg-green-500',
+              'px-1.5 py-0.5',
+              'text-[10px] text-white font-bold tracking-wider uppercase',
+            ]"
           >
             {{ $t('settings.pages.providers.labels.recommended') }}
           </div>
@@ -101,31 +132,39 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
       </div>
       <template v-if="props.icon">
         <div
-          class="menu-icon-status-item-icon"
-          transition="all ease-in-out duration-400"
-          absolute right-0 size-16 translate-y-2
-          text="neutral-400/50 dark:neutral-600/50"
-          grayscale-100
-          :class="props.icon"
+          :class="[
+            'menu-icon-status-item-icon grayscale-100',
+            'absolute right-0',
+            'size-16',
+            'translate-y-2 transition-all duration-400 ease-in-out',
+            'text-neutral-400/50',
+            'dark:text-neutral-600/50',
+            props.icon,
+          ]"
         />
       </template>
       <template v-if="props.iconColor">
         <div
-          class="menu-icon-status-item-icon-color"
-          transition="all ease-in-out duration-400"
-          absolute right-0 size-16 translate-y-2
-          text="neutral-400/50 dark:neutral-600/50"
-          grayscale-100
-          :class="[props.iconColor]"
+          :class="[
+            'menu-icon-status-item-icon-color grayscale-100',
+            'absolute right-0',
+            'size-16',
+            'translate-y-2 transition-all duration-400 ease-in-out',
+            'text-neutral-400/50',
+            'dark:text-neutral-600/50',
+            props.iconColor,
+          ]"
         />
       </template>
       <template v-if="props.iconImage">
         <img
           :src="props.iconImage"
-          class="menu-icon-status-item-icon-image"
-          transition="all ease-in-out duration-400"
-          absolute right-0 size-16 translate-y-2
-          grayscale-100
+          :class="[
+            'menu-icon-status-item-icon-image grayscale-100',
+            'absolute right-0',
+            'size-16',
+            'translate-y-2 transition-all duration-400 ease-in-out',
+          ]"
         >
       </template>
     </RouterLink>
@@ -140,9 +179,24 @@ const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : u
         'text-neutral-400 dark:text-neutral-500',
       ]"
     />
-    <div p-2>
-      <div v-if="props.configured" size-4 bg="green-500" rounded-full shadow="lg" />
-      <div v-else size-4 border="2 neutral-200 dark:neutral-700" rounded-full bg="white dark:neutral-900" />
+    <div class="p-2">
+      <div
+        v-if="props.configured"
+        :class="[
+          'size-4',
+          'rounded-full',
+          'bg-green-500 shadow-lg',
+        ]"
+      />
+      <div
+        v-else
+        :class="[
+          'size-4',
+          'border-2 border-neutral-200 rounded-full',
+          'bg-white',
+          'dark:border-neutral-700 dark:bg-neutral-900',
+        ]"
+      />
     </div>
   </div>
 </template>

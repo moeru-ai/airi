@@ -11,8 +11,12 @@ Exposure metadata grants no execution permission. External server metadata canno
 The Host rejects disabled bundled Desktop tools even when a caller invokes them through MCP directly.
 Unadmitted native AUV tools are absent from normal Chat registration. Their Main observation gates remain closed.
 
-The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are disabled by default. A Host that needs secondary MCP work registers them with `proxy: 'explicit'` and passes the allowed external names in `proxyServers`.
-This keeps them out of the default Agent catalog and blocks generic routing to the bundled Computer Use server. `proxy: 'active'` is reserved for an intentional model-visible route.
+The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are off by default in `createMcpTools`. The Host selects their exposure with the `proxy` option.
+With `proxy: 'active'`, the model receives both proxies in each normal chat. With `proxy: 'explicit'`, a request must select them.
+If an external MCP server is connected, the desktop app registers both proxies with `proxy: 'active'`. Without an external server, it registers neither proxy.
+
+The desktop app passes the external server names in `proxyServers`. The proxies refuse a call to the bundled Computer Use server and return `failed_before_dispatch`.
+The Host refuses a call to an external tool that the user disabled. Other external calls run without an approval step.
 
 `builtIn_mcpListTools` returns the live catalog. Supply an exact `name` for one current schema, or null for the full catalog.
 Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.

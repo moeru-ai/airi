@@ -53,7 +53,13 @@ const availableProviders = computed(() => [
   <div class="flex flex-col gap-6">
     <SettingsCard>
       <div>
-        <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+        <h2
+          :class="[
+            'text-lg text-neutral-500',
+            'md:text-2xl',
+            'dark:text-neutral-400',
+          ]"
+        >
           {{ t('settings.pages.modules.artistry.page.title') }}
         </h2>
         <div class="text-neutral-400 dark:text-neutral-500">
@@ -63,8 +69,12 @@ const availableProviders = computed(() => [
 
       <div class="max-w-full">
         <fieldset
-          flex="~ row gap-4"
-          min-w-0 of-x-auto scroll-smooth role="radiogroup"
+          :class="[
+            'min-w-0',
+            'flex flex-row gap-4',
+            'of-x-auto scroll-smooth',
+          ]"
+          role="radiogroup"
         >
           <RadioCardSimple
             v-for="provider in availableProviders"
@@ -84,7 +94,14 @@ const availableProviders = computed(() => [
 
   <div
     v-motion
-    class="pointer-events-none fixed bottom-0 right-[-1.25rem] top-[calc(100dvh-15rem)] z-[-1] size-60 flex items-center justify-center text-neutral-200/50 dark:text-neutral-600/20"
+    :class="[
+      'pointer-events-none',
+      'fixed bottom-0 right-[-1.25rem] top-[calc(100dvh-15rem)] z-[-1]',
+      'size-60',
+      'flex items-center justify-center',
+      'text-neutral-200/50',
+      'dark:text-neutral-600/20',
+    ]"
     :initial="{ scale: 0.9, opacity: 0, x: 20 }"
     :enter="{ scale: 1, opacity: 1, x: 0 }"
     :duration="500"

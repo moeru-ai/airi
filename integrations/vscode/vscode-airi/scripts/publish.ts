@@ -1,66 +1,62 @@
-// https://github.com/unocss/unocss/blob/dba521e377887ed2b3b38dc86f36d4f292230ac8/packages-integrations/vscode/scripts/publish.ts
+import { execFileSync } from 'node:child_process'
+import { copyFile, cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { argv, env } from 'node:process'
 
-import process from 'node:process'
+import { readPackageJSONForVSCode } from './shared'
 
-import { copyFile, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-import { exec } from 'tinyexec'
-
-import { packageJSONForVSCode } from './shared'
-
-const dir = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url))
-const root = dirname(dir)
-
+/**
+ * Both stores receive the same VSIX. Keep the workspace manifest intact during packaging.
+ *
+ * Call stack:
+ *   publish -> readPackageJSONForVSCode -> vsce package -> vsce publish, ovsx publish
+ */
 async function publish() {
-  const { restore, isPreview } = await packageJSONForVSCode('airi-vscode')
-  const pkgPath = join(root, 'package.json')
-  const rawJSON = await readFile(pkgPath, 'utf-8')
-
-  const pkg = JSON.parse(rawJSON)
-
+  const { json, isPreview } = await readPackageJSONForVSCode('airi-vscode')
+  // tsdown bundles the dependencies. The stores cannot parse pnpm catalog ranges in devDependencies.
+  delete json.devDependencies
+  delete json.scripts
   if (isPreview)
-    pkg.preview = true
+    json.preview = true
   else
-    delete pkg.preview
+    delete json.preview
 
-  await writeFile(pkgPath, JSON.stringify(pkg, null, 2), 'utf-8')
-
-  await rm(join(root, 'LICENSE'), { force: true }).catch(() => {})
-  await copyFile(join(root, '..', '..', '..', 'LICENSE'), join(root, 'LICENSE'))
-
+  const root = join(import.meta.dirname, '..')
+  const directory = await mkdtemp(join(tmpdir(), 'airi-vsix-'))
   try {
-    {
-      // eslint-disable-next-line no-console
-      console.log('\nPublish to VSCE...\n')
-      const vsceArgs = ['@vscode/vsce', 'publish', '--no-dependencies', '-p', process.env.VSCE_TOKEN!]
-      if (isPreview)
-        vsceArgs.push('--pre-release')
+    for (const file of ['dist', 'res', 'README.md', '.vscodeignore'])
+      await cp(join(root, file), join(directory, file), { recursive: true, filter: file => !file.endsWith('.vsix') })
+    await copyFile(join(root, '..', '..', '..', 'LICENSE'), join(directory, 'LICENSE'))
+    await writeFile(join(directory, 'package.json'), JSON.stringify(json, null, 2))
 
-      const execPublish = exec('pnpx', vsceArgs, { nodeOptions: { cwd: root } })
-      for await (const line of execPublish) {
-      // eslint-disable-next-line no-console
-        console.log(line)
-      }
-    }
-    {
-      // eslint-disable-next-line no-console
-      console.log('\nPublish to OVSE...\n')
-      const ovseArgs = ['ovsx', 'publish', '--no-dependencies', '-p', process.env.OVSX_TOKEN!]
-      if (isPreview)
-        ovseArgs.push('--pre-release')
+    const { VSCE_TOKEN, OVSX_TOKEN, ...environment } = env
+    const output = join(root, 'dist', 'airi.vsix')
+    const args = ['@vscode/vsce', 'package', '--no-dependencies', '--out', output]
+    if (isPreview)
+      args.push('--pre-release')
+    execFileSync('pnpx', args, { cwd: directory, stdio: 'inherit', env: environment })
+    if (argv.includes('--package-only'))
+      return
 
-      const execPublish = exec('pnpx', ovseArgs, { nodeOptions: { cwd: root } })
-      for await (const line of execPublish) {
-      // eslint-disable-next-line no-console
-        console.log(line)
-      }
-    }
+    if (!VSCE_TOKEN || !OVSX_TOKEN)
+      throw new Error('Both marketplace tokens are required.')
+
+    const publishArgs = ['publish', '--skip-duplicate', '--packagePath', output]
+    execFileSync('pnpx', ['@vscode/vsce', ...publishArgs], {
+      cwd: directory,
+      stdio: 'inherit',
+      env: { ...environment, VSCE_PAT: VSCE_TOKEN },
+    })
+    execFileSync('pnpx', ['ovsx', ...publishArgs], {
+      cwd: directory,
+      stdio: 'inherit',
+      env: { ...environment, OVSX_PAT: OVSX_TOKEN },
+    })
   }
   finally {
-    await restore()
+    await rm(directory, { recursive: true, force: true })
   }
 }
 
-publish()
+await publish()

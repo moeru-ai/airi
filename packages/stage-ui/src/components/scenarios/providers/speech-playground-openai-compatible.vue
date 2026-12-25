@@ -115,8 +115,16 @@ defineExpose({
 </script>
 
 <template>
-  <div w-full rounded-xl>
-    <h2 class="mb-4 text-lg text-neutral-500 md:text-2xl dark:text-neutral-400" w-full>
+  <div class="w-full rounded-xl">
+    <h2
+      :class="[
+        'mb-4',
+        'w-full',
+        'text-lg text-neutral-500',
+        'md:text-2xl',
+        'dark:text-neutral-400',
+      ]"
+    >
       <div class="inline-flex items-center gap-4">
         <TestDummyMarker />
         <div>
@@ -124,7 +132,7 @@ defineExpose({
         </div>
       </div>
     </h2>
-    <div flex="~ col gap-4">
+    <div class="flex flex-col gap-4">
       <FieldInput
         v-model="voice"
         :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
@@ -141,20 +149,34 @@ defineExpose({
         <textarea
           v-model="testText"
           :placeholder="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.input.placeholder')"
-          border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-          transition="all duration-250 ease-in-out"
-          bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-          h-24 w-full rounded-lg px-3 py-2 text-sm outline-none
+          :class="[
+            'h-24 w-full',
+            'border-2 border-neutral-100 rounded-lg border-solid outline-none',
+            'bg-neutral-100',
+            'px-3 py-2',
+            'text-sm',
+            'transition-all duration-250 ease-in-out',
+            'dark:border-neutral-800 dark:bg-neutral-800',
+            'focus:border-neutral-200 focus:bg-neutral-50',
+            'dark:focus:border-neutral-700 dark:focus:bg-neutral-900',
+          ]"
         />
       </template>
       <template v-else>
         <textarea
           v-model="ssmlText"
           :placeholder="t('settings.pages.modules.speech.sections.section.voice-settings.input-ssml.placeholder')"
-          border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-          transition="all duration-250 ease-in-out"
-          bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-          h-48 w-full rounded-lg px-3 py-2 text-sm font-mono outline-none
+          :class="[
+            'h-48 w-full',
+            'border-2 border-neutral-100 rounded-lg border-solid outline-none',
+            'bg-neutral-100',
+            'px-3 py-2',
+            'text-sm font-mono',
+            'transition-all duration-250 ease-in-out',
+            'dark:border-neutral-800 dark:bg-neutral-800',
+            'focus:border-neutral-200 focus:bg-neutral-50',
+            'dark:focus:border-neutral-700 dark:focus:bg-neutral-900',
+          ]"
         />
       </template>
 

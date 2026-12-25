@@ -40,7 +40,7 @@ pnpm install
 Copy the example config and edit it:
 
 ```bash
-cp .env .env.local
+cp .env.example .env.local
 ```
 
 **Key Variables:**

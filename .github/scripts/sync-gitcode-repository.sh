@@ -116,7 +116,7 @@ sync_gitcode_repository() {
       "${GITCODE_REPOSITORY_DIR}/docs/README.zh-CN.md" "${WORK_DIR}/readme-release.json" \
       "${GITCODE_REPOSITORY_DIR}/README.md" "${GITCODE_OWNER}" "${GITCODE_REPO}" "${GITHUB_REPOSITORY_NAME}"
     git -C "${GITCODE_REPOSITORY_DIR}" add README.md
-    git -C "${GITCODE_REPOSITORY_DIR}" diff --cached --check
+    git -C "${GITCODE_REPOSITORY_DIR}" diff --cached --check -- README.md
     if ! git -C "${GITCODE_REPOSITORY_DIR}" diff --cached --quiet || \
       git -C "${GITCODE_REPOSITORY_DIR}" rev-parse -q --verify MERGE_HEAD > /dev/null; then
       git -C "${GITCODE_REPOSITORY_DIR}" commit -m 'chore(sync): update GitCode code and Chinese README'

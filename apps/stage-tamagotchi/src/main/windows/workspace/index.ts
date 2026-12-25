@@ -121,7 +121,7 @@ export function setupWorkspaceWindowManager(params: {
       roundedCorners: false,
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

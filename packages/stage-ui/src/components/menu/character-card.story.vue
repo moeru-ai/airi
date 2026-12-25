@@ -81,38 +81,60 @@ const subtitleTextColor = ref('#6693b6')
       id="poc-layout"
       title="Proof of Concept Layout"
     >
-      <div flex="1 ~ items-center justify-center" h-full w-full bg-gray-500>
-        <div h-180 w-100 rounded>
-          <div h-full flex>
-            <div flex="1 ~ col" h-full bg="[#1f1f1f]">
-              <div flex="1 ~ col" relative>
-                <div z-1 flex-1 bg-blue-300>
-                  <span text-5xl>BG</span>
+      <div
+        :class="[
+          'h-full w-full',
+          'flex flex-1 items-center justify-center',
+          'bg-gray-500',
+        ]"
+      >
+        <div class="h-180 w-100 rounded">
+          <div class="h-full flex">
+            <div
+              :class="[
+                'h-full',
+                'flex flex-1 flex-col',
+                'bg-[#1f1f1f]',
+              ]"
+            >
+              <div
+                :class="[
+                  'relative',
+                  'flex flex-1 flex-col',
+                ]"
+              >
+                <div class="z-1 flex-1 bg-blue-300">
+                  <span class="text-5xl">BG</span>
                 </div>
-                <div z-3 ml--10 py-2>
+                <div class="z-3 ml--10 py-2">
                   <div>
-                    <span text-lg>subtitle</span>
+                    <span class="text-lg">subtitle</span>
                   </div>
                   <div>
-                    <span text-5xl>Title</span>
+                    <span class="text-5xl">Title</span>
                   </div>
                 </div>
-                <div absolute bottom-0 left--10 right-0 top--10 z-2 bg-blue-500:50>
-                  <span text-5xl>Cover</span>
+                <div
+                  :class="[
+                    'absolute bottom-0 left--10 right-0 top--10 z-2',
+                    'bg-blue-500:50',
+                  ]"
+                >
+                  <span class="text-5xl">Cover</span>
                 </div>
               </div>
-              <div mx-10 h-1 bg-gray-500 />
-              <div px-10 py2>
+              <div class="mx-10 h-1 bg-gray-500" />
+              <div class="px-10 py2">
                 <div>
-                  <span text-2xl>Info 1111</span>
+                  <span class="text-2xl">Info 1111</span>
                 </div>
                 <div>
-                  <span text-2xl>Info 2222</span>
+                  <span class="text-2xl">Info 2222</span>
                 </div>
               </div>
             </div>
-            <div h-full w-15 bg-pink-500>
-              <span text-5xl>R</span>
+            <div class="h-full w-15 bg-pink-500">
+              <span class="text-5xl">R</span>
             </div>
           </div>
         </div>

@@ -49,11 +49,18 @@ function goToStep(index: number) {
 <template>
   <div class="w-full font-sans">
     <div
-      class="flex flex-col gap-1 overflow-hidden rounded-xl px-4 py-3"
-      bg="white/70 dark:neutral-900/70"
-      border="neutral-100 dark:neutral-800/25 hover:primary-500/30 dark:hover:primary-400/30 solid 2"
-      drop-shadow="none hover:[0px_4px_4px_rgba(220,220,220,0.4)] active:[0px_0px_0px_rgba(220,220,220,0.25)] dark:hover:none"
-      transition="all ease-in-out duration-400"
+      :class="[
+        'flex flex-col gap-1',
+        'overflow-hidden',
+        'border-2 border-neutral-100 rounded-xl border-solid',
+        'bg-white/70 drop-shadow-none',
+        'px-4 py-3',
+        'transition-all duration-400 ease-in-out',
+        'dark:border-neutral-800/25 dark:bg-neutral-900/70',
+        'hover:border-primary-500/30 hover:drop-shadow-[0px_4px_4px_rgba(220,220,220,0.4)]',
+        'active:drop-shadow-[0px_0px_0px_rgba(220,220,220,0.25)]',
+        'dark:hover:border-primary-400/30 dark:hover:drop-shadow-none',
+      ]"
     >
       <!-- Header Slot -->
       <div v-if="slots.header">
@@ -78,7 +85,14 @@ function goToStep(index: number) {
           <slot name="step" :step="step" :index="index" :is-active="index === value">
             <!-- Default step rendering -->
             <div class="flex flex-col gap-1">
-              <p v-if="typeof step === 'object' && step !== null && 'title' in step" class="mb-4 pb-0 pt-0 text-xl text-primary-600 font-normal dark:text-primary-300">
+              <p
+                v-if="typeof step === 'object' && step !== null && 'title' in step"
+                :class="[
+                  'mb-4 pb-0 pt-0',
+                  'text-xl text-primary-600 font-normal',
+                  'dark:text-primary-300',
+                ]"
+              >
                 {{ step.title }}
               </p>
               <p v-if="typeof step === 'object' && step !== null && 'description' in step" class="text-sm text-neutral-600 dark:text-neutral-300">
@@ -96,7 +110,11 @@ function goToStep(index: number) {
       <!-- Navigation Footer -->
       <div class="flex items-center justify-between">
         <!-- Progress Dots -->
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div
+          :class="[
+            'flex flex-wrap items-center gap-1.5',
+          ]"
+        >
           <template v-for="(step, index) in steps" :key="`dot-${getKey(step, index)}`">
             <slot
               name="step-dot"
@@ -107,8 +125,11 @@ function goToStep(index: number) {
             >
               <!-- Default dot rendering -->
               <div
-                class="size-2 cursor-pointer rounded-full transition-all duration-200"
                 :class="[
+                  'size-2',
+                  'cursor-pointer',
+                  'rounded-full',
+                  'transition-all duration-200',
                   index === value ? 'bg-primary-500 scale-125' : 'bg-neutral-300 dark:bg-neutral-600 hover:bg-neutral-400',
                   index < value ? 'bg-primary-300 dark:bg-primary-700 opacity-70' : '',
                 ]"
@@ -124,7 +145,16 @@ function goToStep(index: number) {
           <slot name="back-button" :back="back" :is-disabled="isFirstStep">
             <button
               :disabled="isFirstStep"
-              class="rounded bg-neutral-200 px-3 py-1 text-xs text-neutral-700 disabled:cursor-not-allowed dark:bg-neutral-700 hover:bg-neutral-300 dark:text-neutral-200 disabled:opacity-50 dark:hover:bg-neutral-600"
+              :class="[
+                'rounded',
+                'bg-neutral-200',
+                'px-3 py-1',
+                'text-xs text-neutral-700',
+                'disabled:cursor-not-allowed disabled:opacity-50',
+                'dark:bg-neutral-700 dark:text-neutral-200',
+                'hover:bg-neutral-300',
+                'dark:hover:bg-neutral-600',
+              ]"
               @click="back"
             >
               Back
@@ -133,7 +163,14 @@ function goToStep(index: number) {
           <slot name="next-button" :next="next" :is-disabled="false" :is-last="isLastStep">
             <!-- Default next/finish button -->
             <button
-              class="rounded bg-primary-500 px-3 py-1 text-xs text-white disabled:cursor-not-allowed hover:bg-primary-600 disabled:opacity-50"
+              :class="[
+                'rounded',
+                'bg-primary-500',
+                'px-3 py-1',
+                'text-xs text-white',
+                'disabled:cursor-not-allowed disabled:opacity-50',
+                'hover:bg-primary-600',
+              ]"
               @click="next"
             >
               {{ isLastStep ? 'Finish' : 'Next' }}

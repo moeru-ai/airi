@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/saved-source-navigation",
   "type": "module",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "private": true,
   "description": "TypeScript references in an explicit list of saved sources",
   "license": "MIT",
