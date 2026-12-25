@@ -61,6 +61,8 @@ const signInContext = computed(() => createServerSignInContext(currentUrl, apiSe
 // `/ui/profile` so this is not the dead-end empty RouterView it once was.
 const uiHomeURL = buildCurrentOriginAuthUiUrl()
 const verifySuccessURL = buildCurrentOriginAuthUiUrl('/verify-email?verified=true')
+// Only AIRI Web can save the choice in its local profile. Keep the sign-up form open in this tab.
+const syncSetupURL = new URL('/auth/sync', import.meta.env.VITE_WEB_APP_URL).href
 
 const effectiveCallbackURL = computed(() =>
   signInContext.value.callbackURL === '/' ? uiHomeURL : signInContext.value.callbackURL,
@@ -435,6 +437,20 @@ async function handleEmailSignUp(event: Event) {
         required
         hide-required-mark
       />
+
+      <div :class="['flex flex-col gap-2 rounded-lg p-3', 'bg-neutral-100 dark:bg-neutral-900', 'text-sm']">
+        <p :class="['text-neutral-600 dark:text-neutral-300']">
+          {{ t('server.auth.signIn.step.create.syncDescription') }}
+        </p>
+        <a
+          :href="syncSetupURL"
+          target="_blank"
+          rel="noopener noreferrer"
+          :class="['self-start font-medium underline underline-offset-4']"
+        >
+          {{ t('server.auth.signIn.step.create.chooseSync') }}
+        </a>
+      </div>
 
       <Button
         type="submit"

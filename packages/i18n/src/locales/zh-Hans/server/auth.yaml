@@ -22,6 +22,11 @@ electronCallback:
     openAiriManually: 手动打开 AIRI
   hint:
     closeTabManually: 一些浏览器不允许自动关闭这个页面，你可以手动关掉它。
+syncSetup:
+  title: AIRI 网页版同步设置
+  description: AIRI 会在当前浏览器的本地档案中保存你的选择。下次绑定账号时，选中的数据（包括已有数据）会上传到该账号。
+  bound: 当前档案已绑定账号。请在登录新账号后，前往「设置 > 账号 > 同步」选择要同步的数据。
+  return: 关闭此标签页即可返回注册页面。
 signIn:
   title: 登录
   step:
@@ -34,6 +39,8 @@ signIn:
     create:
       heading: 创建账户
       description: 我们将为 {email} 创建一个新账户...
+      syncDescription: 同步默认关闭。你可以在每台设备的「设置 > 账号 > 同步」中分别开启聊天记录和设置同步。设置包含 API 密钥。
+      chooseSync: 选择 AIRI 网页版要同步的数据
   email:
     label: 邮箱
   password:

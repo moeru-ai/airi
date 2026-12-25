@@ -102,11 +102,13 @@ const officialProvider = {
   configuredBy: 'authentication',
 } satisfies InferenceServiceProvider
 
-function installStore() {
+function installStore(enableSync = true) {
   const app = createApp({})
   const pinia = createPinia()
   app.use(pinia)
   setActivePinia(pinia)
+  if (enableSync)
+    useSyncPreferencesStore().setEnabled('settings', true)
   return useProviderConfigStore()
 }
 
@@ -139,9 +141,10 @@ describe('provider config store', () => {
     vi.useRealTimers()
   })
 
-  it('sends no request while the settings sync is off on this device', async () => {
-    const store = installStore()
-    useSyncPreferencesStore().setEnabled('settings', false)
+  it.each(['default', 'disabled'])('sends no request with settings sync %s', async (choice) => {
+    const store = installStore(false)
+    if (choice === 'disabled')
+      useSyncPreferencesStore().setEnabled('settings', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
 
