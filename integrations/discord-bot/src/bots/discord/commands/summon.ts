@@ -34,10 +34,14 @@ import { convertOpusToWav } from '../../../utils/audio'
 import { AudioMonitor } from '../../../utils/audio-monitor'
 import { OpusDecoder } from '../../../utils/opus'
 
+/** A speech recognizer writes a sound as a label, for example "(wind)", "[Music]", or "*sighs*". */
+const soundLabel = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g
+
+/** Noise is transcribed as sound labels and punctuation. Speech has a letter or a digit outside the labels. */
 function isValidTranscription(text: string): boolean {
-  if (!text || text.includes('[BLANK_AUDIO]'))
+  if (text.includes('[BLANK_AUDIO]'))
     return false
-  return true
+  return /[\p{L}\p{N}]/u.test(text.replace(soundLabel, ''))
 }
 
 async function setSelfVoice(logger: Logg, me?: GuildMember | null) {
