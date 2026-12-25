@@ -32,7 +32,9 @@ const { showToolPayloadsAsJson } = storeToRefs(useSettingsDeveloper())
 const showProgram = ref(false)
 const programLabel = computed(() => showProgram.value ? t('stage.chat.reply-card.card') : t('stage.chat.reply-card.raw'))
 const row = inject(cardActionsRowKey, shallowRef(null))
+/** The row that takes the switch. Without one, the switch stays under the card. */
 const actionsRow = computed(() => row ? row.value : null)
+const offersProgram = computed(() => showToolPayloadsAsJson.value && row !== false)
 
 // A Suggestion or an Input of the card is an action of the reply, as the questions of a reply are. The reply locks all
 // of them while one sends.
@@ -63,7 +65,7 @@ provide(cardRepliesKey, {
     </p>
     <CardView v-else :program="props.card.program" @broken="broken = true" />
     <Teleport :to="actionsRow" :disabled="!actionsRow">
-      <div v-if="showToolPayloadsAsJson && row" :class="['flex justify-end']">
+      <div v-if="offersProgram" :class="['flex justify-end']">
         <!-- The same icon switch as on a tool call. It shows the view that it opens: the program, or the card again. -->
         <Tooltip :label="programLabel">
           <button type="button" :aria-label="programLabel" :class="cardActionClasses" @click="showProgram = !showProgram">

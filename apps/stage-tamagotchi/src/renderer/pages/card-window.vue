@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ResizeDirection } from '@proj-airi/electron-eventa'
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
+import type { CardViewState } from '@proj-airi/stage-ui/libs/cards/view-state'
 import type { CSSProperties } from 'vue'
 
 import type { CardWindowFit } from '../../shared/eventa'
@@ -12,16 +13,17 @@ import { ChatBubblePart, chatOwnerSendKey, replyPartOf, useRecipeCardRegistratio
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { cardPlaceKey } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { cardActionsRowKey } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
+import { cardViewKey } from '@proj-airi/stage-ui/libs/cards/view-state'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { dockItemClasses, Tooltip } from '@proj-airi/ui'
 import { until, useAsyncState, useEventListener, useResizeObserver, useWindowSize } from '@vueuse/core'
-import { computed, nextTick, onMounted, onScopeDispose, provide, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, provide, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { CARD_WINDOW_FRAME } from '../../shared/card-window-frame'
-import { electronAppIsWayland, electronCardWindowDraw, electronCardWindowFit, electronCardWindowMounted, electronCardWindowsClose, electronCardWindowShown, electronCardWindowsPrepare } from '../../shared/eventa'
+import { electronAppIsWayland, electronCardWindowDraw, electronCardWindowFit, electronCardWindowMounted, electronCardWindowsClose, electronCardWindowShown, electronCardWindowsPrepare, electronCardWindowViewChanged } from '../../shared/eventa'
 import { useWindowControls } from '../composables/use-window-controls'
 import { artistryToolReferences } from '../stores/tools'
 
@@ -43,6 +45,7 @@ const reportMounted = useElectronEventaInvoke(electronCardWindowMounted)
 const fit = useElectronEventaInvoke(electronCardWindowFit)
 const putBack = useElectronEventaInvoke(electronCardWindowsClose)
 const prepareNext = useElectronEventaInvoke(electronCardWindowsPrepare)
+const reportView = useElectronEventaInvoke(electronCardWindowViewChanged)
 
 const home = shallowRef<CardHome>()
 const shown = shallowRef(false)
@@ -53,6 +56,11 @@ const side = shallowRef<'left' | 'right'>('right')
 provide(chatOwnerSendKey, payload => chat.submit({ ...payload, tools: artistryToolReferences }))
 // The bar holds the buttons of the window only. The card shows its small buttons in the chat.
 provide(cardActionsRowKey, false)
+
+// The view comes from the chat with the card. Each change goes back at once, so the chat has it when the window closes.
+const view: CardViewState = shallowReactive(new Map())
+provide(cardViewKey, () => view)
+watch(() => Object.fromEntries(view), next => void reportView(next))
 
 const part = computed(() => {
   if (!home.value)
@@ -78,6 +86,7 @@ onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindo
   await recipes.ready()
   await until(settled).toBe(true)
   cardWidth.value = card.width
+  Object.entries(card.view).forEach(([name, value]) => view.set(name, value))
   home.value = card.home
   await nextTick()
   return Boolean(bubble.value?.drawn)

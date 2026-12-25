@@ -145,6 +145,8 @@ export interface ChatSendPayload {
   topP?: number
   /** The text comes from a card that the owner pressed, not from the owner. See `sentByCard` of a stored message. */
   sentByCard?: { source: string, recipeId: string }
+  /** The reply whose question or card sent the text. A reply sends one message at a time, from all windows together. */
+  fromReplyId?: string
   /**
    * The recipe that the owner picked in the `/` menu for the code word at the start of `text`, or that a retried message
    * named. The host starts it while that code word is still one of its own (see `commandOfSend`).
@@ -2365,6 +2367,9 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /** The replies that have a message on its way. `submit` runs in one context, so the set covers every window. */
+  const sendingReplies = new Set<string>()
+
   /**
    * Stores a message of the owner and returns its receipt. The reply runs on in the window that plays speech, for as long
    * as the model needs, and a reply that fails leaves its error in the chat.
@@ -2372,8 +2377,12 @@ export const useChatStore = defineStore('chat', () => {
    * A message that the chat did not store rejects. The chat shows that error too, except for a refusal before the turn
    * starts (see {@link isSendErrorHandled}).
    */
-  async function submit(payload: ChatSubmitPayload) {
+  async function submit({ fromReplyId, ...payload }: ChatSubmitPayload) {
+    if (fromReplyId !== undefined && sendingReplies.has(fromReplyId))
+      throw new Error('The reply already sends a message')
     try {
+      if (fromReplyId !== undefined)
+        sendingReplies.add(fromReplyId)
       if (payload.audioTranscriptPending && taskContext.isEnabled(payload.sessionId))
         throw new TaskContextError('voice-transcript', 'Task voice input requires a completed transcript')
       assertSessionOpen(payload.sessionId)
@@ -2393,6 +2402,10 @@ export const useChatStore = defineStore('chat', () => {
     }
     catch (error) {
       throw localizeTaskError(error)
+    }
+    finally {
+      if (fromReplyId !== undefined)
+        sendingReplies.delete(fromReplyId)
     }
   }
 

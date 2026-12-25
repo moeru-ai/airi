@@ -1,7 +1,7 @@
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
 import type { Size, WebContents } from 'electron'
 
-import type { CardWindowFit } from '../../../shared/eventa'
+import type { CardViewSnapshot, CardWindowFit } from '../../../shared/eventa'
 import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 
@@ -25,6 +25,7 @@ import {
   electronCardWindowShown,
   electronCardWindowsOpen,
   electronCardWindowsPrepare,
+  electronCardWindowViewChanged,
 } from '../../../shared/eventa'
 import { clampBoundsWithinRect } from '../../../shared/utils/electron/display'
 import { showWindow } from '../../libs/electron/focus'
@@ -37,13 +38,20 @@ import { protectPrivilegedWindowNavigation, setupBaseWindowElectronInvokes, tran
 /** A window whose page can draw a card. */
 interface CardWindow {
   window: BrowserWindow
-  /** The width of the card in the chat, and the scale that the hand gave it. A window that waits has no card. */
-  card?: { width: number, scale: number }
-  draw: (card: { home: CardHome, width: number }) => Promise<boolean>
+  /** The width of the card in the chat, the scale that the hand gave it, and its view. A window that waits has no card. */
+  card?: { width: number, scale: number, view: CardViewSnapshot }
+  draw: (card: { home: CardHome, width: number, view: CardViewSnapshot }) => Promise<boolean>
   /** Unfolds or folds the card. After the fold, the page closes the window. */
   setShown: (shown: boolean) => void
   /** The window of the chat that the card belongs to. */
   chat?: BrowserWindow
+}
+
+interface OpenRequest {
+  key: string
+  home: CardHome
+  size: Size
+  view: CardViewSnapshot
 }
 
 /**
@@ -57,23 +65,25 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
   const log = useLogg('main/card-windows').useGlobalConfig()
   /** The windows that show, by the key of their card. */
   const windows = new Map<string, CardWindow>()
+  /** The cards whose window is on its way. A chat that draws the card again offers the button before the window shows. */
+  const opening = new Map<string, Promise<void>>()
   /** Sends the list to the windows with a chat, by the id of their contents. */
-  const chats = new Map<number, (keys: string[]) => void>()
+  const chats = new Map<number, (cards: { key: string, view: CardViewSnapshot }[]) => void>()
   /** The loaded window that waits for the next card. */
   let spare: Promise<CardWindow> | undefined
 
   function publish() {
-    const keys = [...windows.keys()]
-    chats.forEach(send => send(keys))
+    const cards = [...windows].map(([key, { card }]) => ({ key, view: card!.view }))
+    chats.forEach(send => send(cards))
   }
 
   function connect(contents: WebContents) {
     const window = BrowserWindow.fromWebContents(contents)
     if (window && !chats.has(contents.id)) {
       const { context } = createWindowContext(window)
-      chats.set(contents.id, (keys) => {
+      chats.set(contents.id, (cards) => {
         if (!isRendererUnavailable(window))
-          context.emit(electronCardWindowsChanged, keys)
+          context.emit(electronCardWindowsChanged, cards)
       })
       contents.once('destroyed', () => chats.delete(contents.id))
     }
@@ -123,6 +133,12 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
       setShown: shown => context.emit(electronCardWindowShown, { shown, side: chatSideOf(cardWindow) }),
     }
     defineInvokeHandler(context, electronCardWindowFit, change => fit(cardWindow, change))
+    defineInvokeHandler(context, electronCardWindowViewChanged, (view) => {
+      if (!cardWindow.card)
+        return
+      cardWindow.card.view = view
+      publish()
+    })
 
     try {
       await setupBaseWindowElectronInvokes({ context, window, serverChannel: params.serverChannel, i18n: params.i18n })
@@ -181,7 +197,7 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
     // The side across from the hand stays. Without a hand, the window grows down.
     const x = pulls('w') ? from.x + from.width - size.width : from.x
     const y = pulls('n') ? from.y + from.height - size.height : from.y
-    // The window grows inside the work area. A side that the owner moved out of it stays out.
+    // A window that reaches the end of the work area grows to the other side. A side that the owner moved out stays out.
     const left = Math.min(workArea.x, from.x)
     const top = Math.min(workArea.y, from.y)
     const room = {
@@ -208,18 +224,24 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
     return spare
   }
 
-  async function open({ key, home, size }: { key: string, home: CardHome, size: Size }, chat: WebContents) {
+  function open(request: OpenRequest, chat: WebContents) {
+    const running = opening.get(request.key) ?? openWindow(request, chat).finally(() => opening.delete(request.key))
+    opening.set(request.key, running)
+    return running
+  }
+
+  async function openWindow({ key, home, size, view }: OpenRequest, chat: WebContents) {
     // Another card that opens meanwhile gets a window of its own.
     const next = prepare()
     spare = undefined
     const cardWindow = await next
     const { window, draw, setShown } = cardWindow
     cardWindow.chat = BrowserWindow.fromWebContents(chat) ?? undefined
-    cardWindow.card = { width: size.width, scale: 1 }
+    cardWindow.card = { width: size.width, scale: 1, view }
     try {
       fit(cardWindow, { height: size.height })
       window.center()
-      if (!await draw({ home, width: size.width }))
+      if (!await draw({ home, width: size.width, view }))
         throw new Error('No card draws the part')
 
       onWindowClosed(window, () => {

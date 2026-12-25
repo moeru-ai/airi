@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BubblePart, BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { CardWindows } from '../../../../libs/bubble-cards/card-windows'
+import type { CardViewState } from '../../../../libs/cards/view-state'
 
 import { errorMessageFrom } from '@moeru/std'
 import { Tooltip, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
@@ -11,12 +12,13 @@ import { useI18n } from 'vue-i18n'
 import { cardPlaceKey } from '../../../../libs/bubble-cards/card-ledger'
 import { cardActionsRowKey } from '../../../../libs/bubble-cards/card-windows'
 import { drawCardFrame } from '../../../../libs/cards/catalog'
+import { cardViewKey } from '../../../../libs/cards/view-state'
 import { useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { cardActionClasses } from './card-actions'
 
 /**
- * The place of a card in a reply, in an app that can give the card a window. It shows the card, or the head of the card
- * while a window has it, and one row under both with the button that opens and closes the window.
+ * The place of a card in a reply, in an app that can give the card a window. It shows the card, or only its head while a
+ * window has the card. The row under them has the button that opens and closes the window.
  */
 const props = defineProps<{
   windows: CardWindows
@@ -24,7 +26,7 @@ const props = defineProps<{
   place: BubblePartPlace & { sessionId: string }
   /** Whether a card draws the part now. Without one, the bubble shows the text of the part, and nothing can leave. */
   drawn: boolean
-  /** The reply is still being written, so its card takes no presses and stays. */
+  /** The reply still streams. The button that moves the card stays hidden and disabled until the reply ends. */
   streaming?: boolean
 }>()
 
@@ -40,6 +42,11 @@ const home = computed(() => {
 const key = computed(() => home.value && cardPlaceKey(home.value))
 const isOut = computed(() => key.value !== undefined && props.windows.out.has(key.value))
 props.windows.prepare()
+
+/** The view of a card that had no window yet. */
+const firstView: CardViewState = new Map()
+const view = () => (key.value !== undefined && props.windows.views.get(key.value)) || firstView
+provide(cardViewKey, view)
 
 // A card can be narrower than its bubble. The row and the head that stays end where the card ends.
 const box = useTemplateRef<HTMLElement>('box')
@@ -65,7 +72,7 @@ async function press() {
   failed.value = false
   opening.value = true
   try {
-    await props.windows.open(home.value, card.value.getBoundingClientRect())
+    await props.windows.open(home.value, card.value.getBoundingClientRect(), view())
   }
   catch (error) {
     console.warn('[cards] No window opened for the card:', errorMessageFrom(error))

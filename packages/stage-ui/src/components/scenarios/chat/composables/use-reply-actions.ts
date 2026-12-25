@@ -14,7 +14,7 @@ import { useChatSessionStore } from '../../../../stores/chat/session-store'
  * uses, so a message from a reply gets the same tools and the same error handling as a typed one. It resolves once the
  * chat stores the message.
  */
-export type ChatOwnerSend = (payload: Pick<ChatSubmitPayload, 'sessionId' | 'text' | 'sentByCard' | 'messageId'>) => Promise<unknown>
+export type ChatOwnerSend = (payload: Pick<ChatSubmitPayload, 'sessionId' | 'text' | 'sentByCard' | 'messageId' | 'fromReplyId'>) => Promise<unknown>
 
 // NOTICE:
 // The key comes from the global symbol registry, so every copy of this module gives the same key.
@@ -26,7 +26,8 @@ export const chatOwnerSendKey: InjectionKey<ChatOwnerSend> = Symbol.for('airi:ch
 
 /**
  * The replies that have a message of the owner on its way, by id. A reply can hold several cards and questions, and
- * all of them wait for that message, so one reply sends one message at a time.
+ * all of them wait for that message, so one reply sends one message at a time. This set locks the reply in this window
+ * at the press. `submit` refuses a second message that another window sends from the same reply.
  */
 const sendingReplies = shallowReactive(new Set<string>())
 
@@ -78,7 +79,7 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>,
     if (replyId !== undefined)
       sendingReplies.add(replyId)
     try {
-      await ownerSend({ sessionId, text: text.trim(), messageId: nanoid() })
+      await ownerSend({ sessionId, text: text.trim(), messageId: nanoid(), fromReplyId: replyId })
       return sessionId
     }
     catch {

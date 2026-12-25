@@ -4,6 +4,7 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardEdgeMotionClasses } from '../classes'
+import { useCardView } from '../view-state'
 
 type Cell = string | number | boolean | null
 
@@ -22,7 +23,7 @@ const props = defineProps<{
 const { t } = useI18n()
 
 const rowCount = computed(() => Math.max(0, ...props.columns.map(column => column.values.length)))
-const expanded = shallowRef(false)
+const expanded = useCardView(`table:${props.columns.map(column => column.label).join('|')}`, false)
 const folds = computed(() => props.shown !== undefined && props.shown > 0 && props.shown < rowCount.value)
 const visibleRows = computed(() => folds.value && !expanded.value ? props.shown! : rowCount.value)
 

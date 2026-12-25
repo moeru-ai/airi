@@ -4,6 +4,7 @@ import type { VNodeChild } from 'vue'
 import { Collapsible } from '@proj-airi/ui'
 import { useId } from 'vue'
 
+import { useCardView } from '../view-state'
 import { DrawnNode } from './drawn-node'
 
 /**
@@ -16,10 +17,11 @@ const props = defineProps<{
 }>()
 
 const id = useId()
+const open = useCardView(`fold:${props.label}`, false)
 </script>
 
 <template>
-  <Collapsible>
+  <Collapsible v-model="open">
     <template #trigger="{ visible, setVisible }">
       <button
         type="button"
