@@ -45,4 +45,4 @@ The server redirects historical `/auth/*` URLs to `AUTH_UI_URL`, which defaults 
 
 The `server-dev` workflow deploys a Cloudflare Pages branch build at `https://server-dev.airi-server-auth.pages.dev/ui/`. That build sets `VITE_SERVER_URL` to `https://api-dev.airi.build`. It takes `VITE_WEB_APP_URL` from the stage-web preview in the same workflow. For local development, set `VITE_WEB_APP_URL` to the local stage-web origin. To keep the auth redirects on server-dev, set `AUTH_UI_URL` to `https://server-dev.airi-server-auth.pages.dev/ui`.
 
-The email and social sign-up page links to `/auth/sync` on the configured web app. Each web origin has its own local profile. If the callback or API belongs to another environment, the page shows instructions for account settings without a link.
+Only the email registration form links to `/auth/sync` on the configured web app. Each web origin has its own local profile. If the callback or API belongs to another environment, the form shows instructions for account settings without a link. After social sign-in, users can choose what to sync in Settings > Account > Sync.
