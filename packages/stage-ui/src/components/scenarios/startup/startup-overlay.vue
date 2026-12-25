@@ -53,7 +53,7 @@ watch([ready, opened], async ([isReady, isOpen]) => {
   await nextTick()
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   phase.value = 'done'
-  emit('finished')
+  startup.finish(() => emit('finished'))
 })
 </script>
 

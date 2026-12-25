@@ -7,6 +7,7 @@ import { useElectronEventaContext, useElectronEventaInvoke, useElectronMouseInEl
 import { IS_DEV, isElectronWindow } from '@proj-airi/stage-shared'
 import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
+import { useAnnouncementAutoOpen } from '@proj-airi/stage-ui/composables/use-announcement-auto-open'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { Badge, Dock, DockButton, dockEdgeItemClasses, dockItemClasses, Tooltip } from '@proj-airi/ui'
@@ -86,19 +87,22 @@ const { announcements, hasUnread: announcementsUnread, nextAutoOpenAnnouncement,
 // that it did, so a later read refresh or restart does not open it again. Other announcements wait for the app menu.
 // When several announcements ask at once, one window opens on the first, and the others wait in its list with a dot.
 // They are all recorded first, so the watcher does not run again for each one and race the window that is opening.
+// Auto-opening stays paused until startup session restore settles and onboarding is no longer pending or open.
 const openAnnouncementsWindow = useElectronEventaInvoke(electronOpenAnnouncements)
-watch(() => nextAutoOpenAnnouncement.value?.id, async (id) => {
-  if (!id)
-    return
-  markAutoOpenDismissed(announcements.value.filter(item => item.autoOpen).map(item => item.id))
-  try {
-    // The window selects the announcement that opened it, which is not always the first in the list.
-    await openAnnouncementsWindow({ announcementId: id })
-  }
-  catch (error) {
-    console.error('Failed to open the announcements window:', errorMessageFrom(error))
-  }
-}, { immediate: true })
+useAnnouncementAutoOpen(
+  () => nextAutoOpenAnnouncement.value?.id,
+  async (id) => {
+    markAutoOpenDismissed(announcements.value.filter(item => item.autoOpen).map(item => item.id))
+    try {
+      // The window selects the announcement that opened it, which is not always the first in the list.
+      await openAnnouncementsWindow({ announcementId: id })
+    }
+    catch (error) {
+      console.error('Failed to open the announcements window:', errorMessageFrom(error))
+    }
+  },
+  { waitForSessionRestore: true },
+)
 
 async function openAppMenu() {
   const button = islandElement.value?.querySelector<HTMLElement>('[aria-haspopup="menu"]')

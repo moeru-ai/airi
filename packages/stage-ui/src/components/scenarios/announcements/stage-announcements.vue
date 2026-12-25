@@ -10,6 +10,7 @@ import AnnouncementWatermark from './announcement-watermark.vue'
 
 import { useAnnouncementReadState, useAnnouncements } from '../../../composables/announcements'
 import { useAnalytics } from '../../../composables/use-analytics'
+import { useAnnouncementAutoOpen } from '../../../composables/use-announcement-auto-open'
 import { useAuthStore } from '../../../stores/auth'
 
 const props = withDefaults(defineProps<{
@@ -73,13 +74,17 @@ watch(announcements, (items) => {
   }
 })
 
-watch([nextAutoOpenAnnouncement, () => props.suppressAutoOpen], ([candidate, suppressed]) => {
-  if (!candidate || suppressed || open.value)
-    return
-  pendingOpenTrigger = 'auto'
-  selectedId.value = candidate.id
-  open.value = true
-}, { immediate: true })
+useAnnouncementAutoOpen(
+  () => nextAutoOpenAnnouncement.value?.id,
+  (id) => {
+    if (open.value)
+      return
+    pendingOpenTrigger = 'auto'
+    selectedId.value = id
+    open.value = true
+  },
+  { suppress: () => props.suppressAutoOpen },
+)
 
 watch([open, selectedId, announcements], ([isOpen, currentId, items], previous) => {
   const wasOpen = previous?.[0] ?? false
