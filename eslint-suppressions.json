@@ -121,7 +121,7 @@
   },
   "integrations/discord-bot/src/bots/discord/commands/summon.ts": {
     "ts/no-explicit-any": {
-      "count": 6
+      "count": 5
     }
   },
   "integrations/discord-bot/src/utils/opus.ts": {

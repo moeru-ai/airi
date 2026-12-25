@@ -53,6 +53,27 @@ ELEVENLABS_API_BASE_URL=''
 pnpm run -F @proj-airi/discord-bot start
 ```
 
+## Voice replies
+
+After `/summon`, the bot can speak its replies to that voice channel. It also sends each reply as text.
+A reply in another channel is text only.
+
+Voice replies are off by default. To turn them on, set an OpenAI-compatible speech server in `.env.local`.
+This example uses a local [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) server:
+
+```shell
+OPENAI_TTS_API_BASE_URL='http://localhost:8880/v1'
+OPENAI_TTS_API_KEY=''
+OPENAI_TTS_MODEL='kokoro'
+OPENAI_TTS_VOICE='af_heart'
+```
+
+The server must support `response_format: "opus"` on `/audio/speech` and send Ogg Opus.
+
+- A newer reply replaces the reply that plays. The bot has one player for all servers.
+- When a user speaks over the bot, the bot stops.
+- The bot ignores quieter speech while it speaks.
+
 ## Other similar projects
 
 - [pladisdev/Discord-AI-With-STT](https://github.com/pladisdev/Discord-AI-With-STT)

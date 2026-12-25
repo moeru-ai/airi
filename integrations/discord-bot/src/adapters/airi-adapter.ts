@@ -162,6 +162,9 @@ export class DiscordAdapter {
         const discordContext = (event.data)['gen-ai:chat'].input.data.discord
 
         if (message?.content && discordContext?.channelId) {
+          // The text is sent while the speech is generated. A speech error does not stop the text.
+          void this.voiceManager.speak(discordContext.channelId, message.content)
+
           const channel = await this.discordClient.channels.fetch(discordContext.channelId)
           if (channel?.isTextBased() && 'send' in channel && typeof channel.send === 'function') {
             const content = message.content

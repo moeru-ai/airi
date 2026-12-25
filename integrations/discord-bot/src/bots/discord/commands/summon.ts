@@ -17,6 +17,7 @@ import { EventEmitter } from 'node:events'
 import { pipeline } from 'node:stream'
 
 import {
+  AudioPlayerStatus,
   createAudioPlayer,
   createAudioResource,
   entersState,
@@ -29,6 +30,7 @@ import {
 import { useLogg } from '@guiiai/logg'
 
 import { DECODE_SAMPLE_RATE } from '../../../constants/audio'
+import { isSpeechConfigured, synthesizeSpeech, toSpokenReply } from '../../../pipelines/speech'
 import { openaiTranscribe } from '../../../pipelines/tts'
 import { convertOpusToWav } from '../../../utils/audio'
 import { AudioMonitor } from '../../../utils/audio-monitor'
@@ -70,6 +72,7 @@ export class VoiceManager extends EventEmitter {
   > = new Map()
 
   private activeAudioPlayer: AudioPlayer | null = null
+  private latestSpeechId = 0
   private client: DiscordClient
   private airiClient: AiriClient
   private streams: Map<string, Readable> = new Map()
@@ -279,6 +282,8 @@ export class VoiceManager extends EventEmitter {
 
         if (avgVolume > SPEAKING_THRESHOLD) {
           volumeBuffer.length = 0
+          // A reply that still waits for its speech must not start over the member either.
+          this.latestSpeechId++
           this.cleanupAudioPlayer(this.activeAudioPlayer)
           this.processingVoice = false
         }
@@ -504,17 +509,48 @@ export class VoiceManager extends EventEmitter {
     }
   }
 
-  async playAudioStream(userId: string, audioStream: Readable) {
-    const connection = this.connections.get(userId)
+  /** Speaks a reply in the voice channel that it belongs to. Does nothing when the bot is not in that channel. */
+  async speak(channelId: string, content: string) {
+    if (!isSpeechConfigured() || !this.connections.has(channelId))
+      return
+
+    try {
+      const text = toSpokenReply(content)
+      if (!text)
+        return
+
+      // The manager has one player for all channels, so the latest reply wins in all of them.
+      const speechId = ++this.latestSpeechId
+      const audioStream = await synthesizeSpeech(text)
+      if (speechId !== this.latestSpeechId) {
+        audioStream.destroy()
+        return
+      }
+      await this.playAudioStream(channelId, audioStream)
+    }
+    catch (error) {
+      this.logger.withError(error).error('Failed to speak a reply')
+    }
+  }
+
+  /** Plays an Ogg Opus stream in a voice channel that the bot joined. Replaces the audio that plays now. */
+  async playAudioStream(channelId: string, audioStream: Readable) {
+    const connection = this.connections.get(channelId)
     if (connection == null) {
-      this.logger.log(`No connection for user ${userId}`)
+      // The bot can leave while the server generates the speech.
+      audioStream.destroy()
+      this.logger.log(`No connection for channel ${channelId}`)
       return
     }
 
     this.cleanupAudioPlayer(this.activeAudioPlayer)
     const audioPlayer = createAudioPlayer({
       behaviors: {
-        noSubscriber: NoSubscriberBehavior.Pause,
+        // The bot ignores what users say while a player is active, so a lost connection must end the playback.
+        noSubscriber: NoSubscriberBehavior.Stop,
+        // The server sends the audio while it generates it, with gaps between sentences. One frame is 20 ms, so the
+        // player waits up to 5 seconds. The default is 100 ms.
+        maxMissedFrames: 250,
       },
     })
 
@@ -523,26 +559,34 @@ export class VoiceManager extends EventEmitter {
 
     const audioStartTime = Date.now()
     const resource = createAudioResource(audioStream, {
-      inputType: StreamType.Arbitrary,
+      inputType: StreamType.OggOpus,
     })
 
     audioPlayer.on('error', error => this.logger.withError(error).log('Audio player error'))
-    audioPlayer.on('stateChange', (_oldState: any, newState: { status: string }) => {
-      if (newState.status === 'idle') {
+    audioPlayer.on('stateChange', (_oldState, newState) => {
+      if (newState.status === AudioPlayerStatus.Idle) {
         const idleTime = Date.now()
         this.logger.withField('elapsed', idleTime - audioStartTime).log(`Audio playback done`)
       }
     })
 
     audioPlayer.play(resource)
+
+    // A server that accepts the request but sends no audio must not block voice input.
+    // The stream error ends the player and closes the request.
+    setTimeout(() => {
+      if (audioPlayer.state.status === AudioPlayerStatus.Buffering)
+        audioStream.destroy(new Error('The speech server sent no audio within 15 seconds'))
+    }, 15_000).unref()
   }
 
   cleanupAudioPlayer(audioPlayer: AudioPlayer) {
     if (!audioPlayer)
       return
 
+    // The player plays 5 silence frames before it stops, and its stream can fail in that time. The error listener stays,
+    // because an error event without a listener ends the process.
     audioPlayer.stop()
-    audioPlayer.removeAllListeners()
     if (audioPlayer === this.activeAudioPlayer) {
       this.activeAudioPlayer = null
     }
