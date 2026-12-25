@@ -4,7 +4,7 @@ import type { SelectTabOption } from '@proj-airi/ui'
 
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
-import { defaultModelParameters, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
+import { defaultLive2DFocusFollowOptions, defaultModelParameters, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { Button, Checkbox, FieldCheckbox, FieldCombobox, FieldRange, SelectTab } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import MagicMotionSettings from '../../../../features/motions/live2d/components/magic-settings.vue'
 import Live2DExpressionList from './live2d-expression-list.vue'
 
+import { formatPercent } from '../../../../utils/format-percent'
 import { PropertyPoint } from '../../../data-pane'
 import { Section } from '../../../layouts'
 import { ColorPalette } from '../../../widgets'
@@ -37,6 +38,9 @@ const {
   live2dMotionDriver,
   live2dEyeTracking,
   live2dModelEyeOffset,
+  live2dFocusSmoothing,
+  live2dFocusHeadStrength,
+  live2dFocusEyeStrength,
   live2dAutoBlinkEnabled,
   live2dExpressionEnabled,
   live2dShadowEnabled,
@@ -344,6 +348,41 @@ const blinkModeOptions = computed(() => [
         </template>
       </PropertyPoint>
     </div>
+    <template v-if="live2dMotionDriver === 'universal' && live2dEyeTracking">
+      <FieldRange
+        v-model="live2dFocusSmoothing"
+        as="div"
+        :min="0"
+        :max="1"
+        :step="0.05"
+        :label="t('settings.live2d.animation.focus.smoothing.title')"
+        :description="t('settings.live2d.animation.focus.smoothing.description')"
+        :format-value="value => `${value.toFixed(2)} s`"
+        :default-value="defaultLive2DFocusFollowOptions.smoothingSeconds"
+      />
+      <FieldRange
+        v-model="live2dFocusHeadStrength"
+        as="div"
+        :min="0"
+        :max="1"
+        :step="0.05"
+        :label="t('settings.live2d.animation.focus.head-strength.title')"
+        :description="t('settings.live2d.animation.focus.head-strength.description')"
+        :format-value="formatPercent"
+        :default-value="defaultLive2DFocusFollowOptions.headStrength"
+      />
+      <FieldRange
+        v-model="live2dFocusEyeStrength"
+        as="div"
+        :min="0"
+        :max="1"
+        :step="0.05"
+        :label="t('settings.live2d.animation.focus.eye-strength.title')"
+        :description="t('settings.live2d.animation.focus.eye-strength.description')"
+        :format-value="formatPercent"
+        :default-value="defaultLive2DFocusFollowOptions.eyeStrength"
+      />
+    </template>
     <FieldCheckbox
       v-model="live2dForceIdleEyeAnimation"
       :label="t('settings.live2d.animation.force-idle-eye-animation.title')"

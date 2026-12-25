@@ -89,7 +89,7 @@ export function setupSpotlightWindowManager(params: {
       icon,
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

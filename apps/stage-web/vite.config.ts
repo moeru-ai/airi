@@ -140,6 +140,20 @@ export default defineConfig({
     manifest: true,
     rolldownOptions: {
       output: {
+        codeSplitting: {
+          groups: [
+            {
+              // Keep startup dependencies out of the entry map to stay below the 25 MiB Cloudflare asset limit.
+              // Group by package or npm scope after the last node_modules segment in pnpm paths.
+              debugName: 'startup-dependencies',
+              tags: ['$initial'],
+              test: /\/node_modules\//,
+              name: id => id.split('/node_modules/').at(-1)?.split('/')[0] ?? null,
+              // Leave smaller groups to automatic splitting to limit startup requests.
+              minSize: 128 * 1024,
+            },
+          ],
+        },
         chunkFileNames: (chunkInfo) => {
           const containsAnalyticsModule = chunkInfo.moduleIds.some((moduleId) => {
             const normalizedModuleId = moduleId.replaceAll('\\', '/').toLowerCase()

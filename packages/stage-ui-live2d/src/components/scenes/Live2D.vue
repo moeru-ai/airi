@@ -67,6 +67,9 @@ let clearCursorFocusTimeout: ReturnType<typeof setTimeout> | undefined
 const {
   live2dMotionDriver,
   live2dEyeTracking,
+  live2dFocusSmoothing,
+  live2dFocusHeadStrength,
+  live2dFocusEyeStrength,
   live2dIdleAnimationEnabled,
   live2dForceIdleEyeAnimation,
   live2dAutoBlinkEnabled,
@@ -266,6 +269,9 @@ defineExpose({
         :focus-at="mouseFocus"
         :eye-tracking="universalMotionEnabled && live2dEyeTracking"
         :eye-focus-source-active="!!activeCursorPosition"
+        :focus-smoothing="live2dFocusSmoothing"
+        :focus-head-strength="live2dFocusHeadStrength"
+        :focus-eye-strength="live2dFocusEyeStrength"
         :focus-bias="magicMotionEnabled && live2dEyeTracking"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"

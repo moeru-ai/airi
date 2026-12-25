@@ -74,36 +74,38 @@ async function mountIslandDragFixture() {
 }
 
 describe('useChatFloatingDragRegions', () => {
+  // https://github.com/moeru-ai/airi/actions/runs/51294430419/job/158453795169
+  // Fixed delays let the test check for lostpointercapture before Chromium processed the capture transfer.
   it('keeps a touch island drag active when taking capture fires a bubbled child lostpointercapture', async () => {
     const { island, child, start, move, end, lostTargets } = await mountIslandDragFixture()
     const rect = child.getBoundingClientRect()
     const x = Math.round(rect.left + rect.width / 2)
     const y = Math.round(rect.top + rect.height / 2)
 
+    const childCaptured = vi.fn()
+    child.addEventListener('gotpointercapture', childCaptured, { once: true })
+
     await dispatchTouchEvent('touchStart', [{ x, y, id: 1 }])
-    await new Promise(resolve => setTimeout(resolve, 20))
+    try {
+      // Keep the first move below handJitter until Chromium confirms implicit capture on the child.
+      await dispatchTouchEvent('touchMove', [{ x: x + 2, y: y + 1, id: 1 }])
+      await expect.poll(() => childCaptured).toHaveBeenCalledOnce()
 
-    // Move within handJitter so Chromium activates implicit touch capture on child.
-    await dispatchTouchEvent('touchMove', [{ x: x + 2, y: y + 1, id: 1 }])
-    await new Promise(resolve => setTimeout(resolve, 20))
+      // The next pointer event applies the capture requested by start.
+      await dispatchTouchEvent('touchMove', [{ x: x + 30, y: y + 30, id: 1 }])
+      await expect.poll(() => start.mock.calls[0]?.[1]).toBe(island)
 
-    // Move past handJitter so island takes capture and child fires bubbling lostpointercapture.
-    await dispatchTouchEvent('touchMove', [{ x: x + 30, y: y + 30, id: 1 }])
-    await new Promise(resolve => setTimeout(resolve, 20))
+      await dispatchTouchEvent('touchMove', [{ x: x + 60, y: y + 60, id: 1 }])
+      await expect.poll(() => lostTargets).toContain('child')
+      await expect.poll(() => move.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(start).toHaveBeenCalledTimes(1)
+      expect(end).not.toHaveBeenCalled()
+    }
+    finally {
+      await dispatchTouchEvent('touchEnd', [])
+    }
 
-    await dispatchTouchEvent('touchMove', [{ x: x + 60, y: y + 60, id: 1 }])
-    await new Promise(resolve => setTimeout(resolve, 30))
-
-    expect(start).toHaveBeenCalledTimes(1)
-    expect(start.mock.calls[0]?.[1]).toBe(island)
-    expect(lostTargets).toContain('child')
-    expect(end).not.toHaveBeenCalled()
-    expect(move.mock.calls.length).toBeGreaterThanOrEqual(2)
-
-    await dispatchTouchEvent('touchEnd', [])
-    await new Promise(resolve => setTimeout(resolve, 30))
-
-    expect(end).toHaveBeenCalledTimes(1)
+    await expect.poll(() => end).toHaveBeenCalledTimes(1)
   })
 
   it('ends the drag when the captured element itself loses capture for the active pointer', async () => {
