@@ -946,6 +946,7 @@ describe('chat session synchronization', () => {
     const leaderAuthStore = useAuthStore()
     leaderAuthStore.user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
     leaderAuthStore.token = 'cloud-token'
+    useSyncPreferencesStore(leaderContext.pinia).setEnabled('characters', true)
     const leaderChatStore = useChatSessionStore()
     await leaderChatStore.initialize()
     expect(chatSyncMocks.clients).toHaveLength(1)
@@ -987,7 +988,7 @@ describe('chat session synchronization', () => {
     leaderAuthStore.user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
     leaderAuthStore.token = 'cloud-token'
     await useChatSessionStore().initialize()
-    expect(chatSyncMocks.clients).toHaveLength(1)
+    expect(chatSyncMocks.clients).toHaveLength(0)
 
     const followerContext = createSyncedContext(namespace, 'follower-preferred')
     setActivePinia(followerContext.pinia)
@@ -995,6 +996,8 @@ describe('chat session synchronization', () => {
     await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
     const followerSyncPreferences = useSyncPreferencesStore(followerContext.pinia)
 
+    followerSyncPreferences.setEnabled('characters', true)
+    await vi.waitFor(() => expect(chatSyncMocks.clients).toHaveLength(1))
     followerSyncPreferences.setEnabled('characters', false)
     await vi.waitFor(() => expect(chatSyncMocks.clients[0]?.destroy).toHaveBeenCalledOnce())
     expect(chatSyncMocks.clients).toHaveLength(1)

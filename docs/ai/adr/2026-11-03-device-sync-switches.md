@@ -19,10 +19,11 @@ The two experiments are ready to release. The user had no way to see or stop the
 
 ## Decision
 
-- `stores/sync-preferences.ts` owns one switch for each kind of data. Each switch is on by default.
+- `stores/sync-preferences.ts` owns the switches. Each switch is off until the user enables it in the local profile.
 - The switches belong to the device. They do not follow the account. Each device decides which of its local data leaves the device.
-- The account settings have a Sync section with the four switches.
-- The experiment flags `character-card-sync` and `display-model-sync` are removed. On the first start, the store copies a saved choice of these flags. A device that turned a sync off keeps it off.
+- Account settings and the AIRI Web registration link use the same Sync section. The link opens a separate tab so registration can continue.
+- A profile that already belongs to an account keeps its choices. Registration cannot change them.
+- Only an explicit choice of `characters` or `settings` enables that category. Earlier switches and experiments covered less data.
 - A switch that is off pauses the sync. It deletes no data on the device or in the account. Changes from the device wait and sync when the switch is on again:
   - Chats: the outbox keeps the messages, the tombstones keep the deletions, and `cloudTitlePending` keeps the titles. No WebSocket opens.
   - Providers: a changed provider stays dirty, and a deletion stays in `pendingDeletes`.
@@ -34,8 +35,8 @@ Status: accepted on 2026-12-06. It replaces the switches for chats, character ca
 
 A character is one whole: its card, its chats, and the models that it shows. A device that syncs a card without its chats shows the character with an empty history on the other device. So these three kinds of data share one switch, `characters`. Memory joins it when memory syncs.
 
-- `syncCategories` is `characters` and `providers`. Providers stay separate. They hold API keys and belong to the account, not to a character.
-- A device that turned off the old switch for chats, cards, or models keeps `characters` off. The check reads the old keys until the user changes the new switch, which then removes them.
+- The two categories are `characters` and `settings`. The settings switch covers provider connections and their API keys.
+- When the user changes a switch, the store removes the old keys for that category.
 - The rules above for a switch that is off apply unchanged.
 
 ## Scope and non-goals
@@ -46,7 +47,7 @@ A character is one whole: its card, its chats, and the models that it shows. A d
 
 ## Test plan
 
-- `stores/sync-preferences.test.ts`: the defaults, the copy of the experiment choices, and the old switches that keep `characters` off.
+- `stores/sync-preferences.test.ts` covers the defaults, explicit choices, unreadable data, and older switches.
 - `stores/providers/config.test.ts`: no request while the provider switch is off, and a sync when it is on again.
 - The existing card and model sync tests set the new switches.
 - The account settings browser test shows the Sync section and saves a switch.

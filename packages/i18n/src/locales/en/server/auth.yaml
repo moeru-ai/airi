@@ -22,6 +22,11 @@ electronCallback:
     openAiriManually: Open AIRI manually
   hint:
     closeTabManually: Some browsers do not allow this page to close itself automatically. You can close it manually.
+syncSetup:
+  title: Sync in AIRI Web
+  description: AIRI saves your choices in this browser profile. The next account you link to this profile receives the data you select, including existing data.
+  bound: This profile already belongs to an account. After you sign in to your new account, choose what to sync in Settings > Account > Sync.
+  return: You can close this tab and return to registration.
 signIn:
   title: Sign in
   step:
@@ -34,6 +39,8 @@ signIn:
     create:
       heading: Create your account
       description: We will create a new account for {email}.
+      syncDescription: Sync is off by default. Choose whether to sync chat history or settings, including API keys. On each device, go to Settings > Account > Sync.
+      chooseSync: Choose what to sync in AIRI Web
   email:
     label: Email
     placeholder: you{'@'}example.com

@@ -9,6 +9,7 @@ import { accountSyncRepo } from '../../database/repos/account-sync.repo'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useProfilesStore } from '../profiles'
+import { useSyncPreferencesStore } from '../sync-preferences'
 
 const repo = vi.hoisted(() => ({
   sessions: new Map<string, unknown>(),
@@ -331,6 +332,7 @@ describe('chat sessions with the account sync', () => {
 
   it('keeps the sync from before while the feature is off', async () => {
     flags.accountSync = false
+    useSyncPreferencesStore(pinia).setEnabled('characters', true)
     const store = await signedInStore()
     const sessionId = store.activeSessionId
 
