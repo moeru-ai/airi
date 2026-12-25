@@ -1244,6 +1244,36 @@ describe('createMcpManager', () => {
     expect(clientMocks.callTool).not.toHaveBeenCalled()
   })
 
+  it('refuses a disabled external tool through the active proxy', async () => {
+    const manager = createMcpManager()
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({
+      mcpServers: { external: { command: 'test-mcp-server' } },
+      toolExposure: { 'external::write': 'disabled' },
+    }))
+    expect((await manager.applyAndRestart()).failed).toEqual([])
+    clientMocks.listTools.mockResolvedValue({ tools: ['read', 'write'].map(name => ({ name, inputSchema: { type: 'object' } })) })
+    clientMocks.callTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
+    const [list, call] = await createMcpTools({
+      listTools: manager.listTools,
+      callTool: payload => manager.callTool(payload),
+    }, { proxy: 'active', proxyServers: ['external'] })
+
+    const listed = JSON.parse(String(await list.execute({ name: null }, { callId: 'list' })))
+    expect(listed).toEqual([expect.objectContaining({ name: 'external::read' })])
+
+    const refused = await call.execute({ name: 'external::write', arguments: '{}' }, { callId: 'disabled' })
+    expect(JSON.parse(String(refused))).toEqual({
+      dispatchOutcome: 'failed_before_dispatch',
+      isError: true,
+      content: [{ type: 'text', text: 'MCP tool is disabled by the Host: external::write' }],
+    })
+    expect(clientMocks.callTool).not.toHaveBeenCalled()
+
+    await call.execute({ name: 'external::read', arguments: '{}' }, { callId: 'enabled' })
+    expect(clientMocks.callTool).toHaveBeenCalledOnce()
+  })
+
   // https://github.com/moeru-ai/airi/pull/3496
   // ROOT CAUSE:
   // The SDK returns one page per request and replaces its metadata after each list call.

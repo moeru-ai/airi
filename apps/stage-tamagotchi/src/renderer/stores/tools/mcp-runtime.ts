@@ -198,7 +198,7 @@ export function useMcpRuntime() {
       servers,
       direct: catalog,
       proxyServers,
-      proxy: proxyServers.length ? 'explicit' : 'none',
+      proxy: proxyServers.length ? 'active' : 'none',
     })
     if (generation === refreshGeneration)
       return { tools, connected: Boolean(servers?.length || catalog?.length) }
