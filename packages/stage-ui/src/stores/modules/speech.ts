@@ -128,6 +128,8 @@ export function toSpeechRequestOptions(config: Record<string, unknown>): {
     baseURL: _baseURL,
     extraBody,
     model: _model,
+    streamAudio,
+    streamPcm: _streamPcm,
     voice: _voice,
     ...rest
   } = config
@@ -142,7 +144,11 @@ export function toSpeechRequestOptions(config: Record<string, unknown>): {
     : undefined
 
   return {
-    extraOptions: { ...rest, ...nested },
+    extraOptions: {
+      ...rest,
+      ...(streamAudio === false ? { stream_format: undefined } : {}),
+      ...nested,
+    },
     providerOptions: speed !== undefined || instructions !== undefined || outputFormat !== undefined
       ? {
           speech: {
@@ -775,13 +781,14 @@ export const useSpeechStore = defineStore('speech', () => {
       ? withAiriTtsAnalytics(providerConfig, analytics)
       : providerConfig
     const { extraOptions, providerOptions } = toSpeechRequestOptions(requestProviderConfig)
+    const streamAudio = providerConfig.streamAudio !== false
     const result = await requestSpeechAudio(provider.speech(model, extraOptions), {
       input,
       providerOptions,
       signal,
       voice,
     }, {
-      streamPcm: providerConfig.streamPcm === true,
+      streamPcm: streamAudio && providerConfig.streamPcm === true,
     })
 
     signal.throwIfAborted()
@@ -810,7 +817,8 @@ export const useSpeechStore = defineStore('speech', () => {
     const voice = selectedVoice ? structuredClone(toRaw(selectedVoice)) : undefined
     const { model, voiceId, streaming, streamingModel } = resolveSpeechSelection(selection, config, () => providersStore.getDefaultModelForProvider(providerId))
     const useSSML = ssmlEnabled.value
-    const streamPcm = providerId === 'openai-compatible-audio-speech' && config.streamPcm === true
+    const streamAudio = providerId !== 'openai-compatible-audio-speech' || config.streamAudio !== false
+    const streamPcm = providerId === 'openai-compatible-audio-speech' && streamAudio && config.streamPcm === true
     let pcmRejected = false
     const canUseSSML = ['elevenlabs', 'microsoft-speech', 'azure-speech'].includes(providerId) || (providerId === 'alibaba-cloud-model-studio' && model === 'cosyvoice-v2')
     const pitchValue = pitch.value

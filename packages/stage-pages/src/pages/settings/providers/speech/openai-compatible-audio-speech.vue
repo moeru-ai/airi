@@ -48,6 +48,13 @@ const model = computed({
   },
 })
 
+// Controls whether speech requests send `stream_format: "audio"`. Defaults to on.
+const streamAudio = computed(() => providers.value[providerId]?.streamAudio !== false)
+
+async function setStreamAudio(value: boolean) {
+  await providerStore.patchProviderConfig(providerId, { streamAudio: value })
+}
+
 // The speech store requests `pcm` for chat replies and the playground when this is on.
 const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true)
 
@@ -194,6 +201,13 @@ const apiKeyPlaceholder = computedAsync(async () => {
         :max="2.0" :step="0.01"
       />
       <FieldCheckbox
+        :model-value="streamAudio"
+        :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-audio.label')"
+        :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-audio.description')"
+        @update:model-value="setStreamAudio"
+      />
+      <FieldCheckbox
+        v-if="streamAudio"
         :model-value="streamPcm"
         :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.label')"
         :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.description')"
