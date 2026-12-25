@@ -1140,6 +1140,36 @@ describe('openAI-compatible PCM speech', () => {
     expect(formats).toEqual(['mp3', 'wav'])
     expect(warn).toHaveBeenCalledTimes(1)
   })
+
+  it('uses configured pcmSampleRate for streamed PCM blocks and omits it from the request body', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const output = createOpenAICompatibleOutput({ streamPcm: true, pcmSampleRate: 48000 }, async (request) => {
+      bodies.push(await request.json() as Record<string, unknown>)
+      return new Response(new Uint8Array([0x00, 0x40, 0x00, 0x40]), { headers: { 'content-type': 'application/octet-stream' } })
+    })
+
+    const audio = await output.synthesize(request, new AbortController().signal)
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).not.toHaveProperty('pcmSampleRate')
+    expect(audio).toBeInstanceOf(ReadableStream)
+    const block = await (audio as ReadableStream<PcmBlock>).getReader().read()
+    expect(block.value?.sampleRate).toBe(48000)
+  })
+
+  it('uses configured pcmSampleRate in the WAV header for manual speech', async () => {
+    const pcmBytes = new Uint8Array([0x00, 0x40, 0x00, 0x40])
+    const provider = createOpenAICompatibleProvider({
+      apiKey: 'key',
+      baseURL: 'https://example.com/v1/',
+      fetch: async () => new Response(pcmBytes, { headers: { 'content-type': 'application/octet-stream' } }),
+    })
+
+    const audio = await useSpeechStore().speech(provider, 'tts-1', 'Hello', 'alloy', { streamPcm: true, pcmSampleRate: 48000 })
+    const view = new DataView(audio)
+
+    expect(view.getUint32(24, true)).toBe(48000)
+  })
 })
 
 describe('speechFieldStatus', () => {
