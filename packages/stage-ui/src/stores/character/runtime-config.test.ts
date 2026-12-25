@@ -61,9 +61,7 @@ describe('useCharacterRuntimeConfig & useWindowCharacterStore', () => {
     artistryStore.globalProvider = 'replicate'
     artistryStore.globalModel = 'global-art-model'
     artistryStore.globalPromptPrefix = 'global-prefix'
-    // Simulate activeCardId overwriting transient artistry active fields for another character.
-    artistryStore.activeProvider = 'comfyui'
-    artistryStore.activeModel = 'stage-override-model'
+    artistryStore.cardSelection = { provider: 'comfyui', model: 'stage-override-model' }
 
     cardStore.cards = new Map([
       ['stage-char', createCard({
@@ -103,6 +101,31 @@ describe('useCharacterRuntimeConfig & useWindowCharacterStore', () => {
     expect(resolved?.artistry.autonomousTarget).toBe('assistant')
     expect(resolved?.artistry.spawnMode).toBe('bg')
     expect(resolved?.systemPrompt).toContain('Persona of SessionChar')
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3464#discussion_r5054972217
+  // ROOT CAUSE:
+  // Session defaults inherited the last generic model even when OpenAI had its own model.
+  // Sessions now resolve card overrides against the selected provider's defaults.
+  it('uses the configured OpenAI image model after a provider switch and keeps explicit card overrides', () => {
+    const artistry = useArtistryStore()
+    const cards = useAiriCardStore()
+    const runtime = useCharacterRuntimeConfig()
+    artistry.globalProvider = 'replicate'
+    artistry.globalModel = 'black-forest-labs/flux-schnell'
+    artistry.openaiImageModel = 'gateway-image-model'
+    cards.cards = new Map([
+      ['inherited', createCard({ name: 'Inherited' })],
+      ['custom', createCard({ name: 'Custom', artistry: { provider: 'openai-image', model: 'card-image-model' } })],
+    ])
+    artistry.globalProvider = 'openai-image'
+    expect(runtime.resolveAccountDefaults().artistry.model).toBe('gateway-image-model')
+    expect(runtime.resolveForCharacter('inherited')?.artistry.model).toBe('gateway-image-model')
+    expect(runtime.resolveForCharacter('custom')?.artistry.model).toBe('card-image-model')
+
+    artistry.globalProvider = 'replicate'
+    expect(runtime.resolveForCharacter('inherited')?.artistry.model).toBe('black-forest-labs/flux-schnell')
+    expect(runtime.resolveForCharacter('custom')?.artistry.model).toBe('card-image-model')
   })
 
   it('returns undefined for a missing session instead of silently falling back to activeCardId', () => {
