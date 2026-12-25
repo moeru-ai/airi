@@ -399,27 +399,37 @@ async function handleChatSendMessage() {
 </script>
 
 <template>
-  <div h-full flex flex-col gap-2>
-    <div flex="~ col" h-full gap-2>
-      <div flex flex-col gap-2>
+  <div
+    :class="[
+      'h-full',
+      'flex flex-col gap-2',
+    ]"
+  >
+    <div
+      :class="[
+        'h-full',
+        'flex flex-col gap-2',
+      ]"
+    >
+      <div class="flex flex-col gap-2">
         <div>
-          <span text-neutral-500 dark:text-neutral-400>LLM</span>
+          <span class="text-neutral-500 dark:text-neutral-400">LLM</span>
         </div>
-        <div grid grid-cols-2 gap-2>
-          <label flex items-center gap-2>
-            <span text-nowrap>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex items-center gap-2">
+            <span class="text-nowrap">
               Base URL
             </span>
             <Input v-model="baseUrl" />
           </label>
-          <label flex items-center gap-2>
-            <span text-nowrap>
+          <label class="flex items-center gap-2">
+            <span class="text-nowrap">
               API Key
             </span>
             <Input v-model="apiKey" type="password" />
           </label>
-          <label flex items-center gap-2>
-            <span text-nowrap>
+          <label class="flex items-center gap-2">
+            <span class="text-nowrap">
               Model
             </span>
             <Input v-model="model" />
@@ -432,14 +442,42 @@ async function handleChatSendMessage() {
           <component :is="componentDef.component" v-bind="componentDef.exampleProps" :props-loading="false" />
         </template>
       </div>
-      <div bg="neutral-50/20 dark:neutral-950/20" flex flex-1 flex-col gap-2 rounded-xl p-4 backdrop-blur-lg>
+      <div
+        :class="[
+          'flex flex-1 flex-col gap-2',
+          'rounded-xl',
+          'bg-neutral-50/20 backdrop-blur-lg',
+          'p-4',
+          'dark:bg-neutral-950/20',
+        ]"
+      >
         <div v-for="(message, index) of messages" :key="index">
-          <div v-if="message.role === 'error'" bg="red-100 dark:red-900" w-fit break-words rounded-lg px-3 py-1>
+          <div
+            v-if="message.role === 'error'"
+            :class="[
+              'w-fit',
+              'break-words',
+              'rounded-lg',
+              'bg-red-100',
+              'px-3 py-1',
+              'dark:bg-red-900',
+            ]"
+          >
             <span>
               {{ message.content }}
             </span>
           </div>
-          <div v-if="message.role === 'user' && !message.hidden" bg="primary-100 dark:primary-900" w-fit break-words rounded-lg px-3 py-1>
+          <div
+            v-if="message.role === 'user' && !message.hidden"
+            :class="[
+              'w-fit',
+              'break-words',
+              'rounded-lg',
+              'bg-primary-100',
+              'px-3 py-1',
+              'dark:bg-primary-900',
+            ]"
+          >
             <span>
               {{ message.content }}
             </span>
@@ -454,9 +492,18 @@ async function handleChatSendMessage() {
             </template>
           </template>
           <template v-else-if="message.role === 'assistant' && !message.component_calls">
-            <div bg="neutral-100 dark:neutral-800" w-fit break-words rounded-lg px-3 py-1>
+            <div
+              :class="[
+                'w-fit',
+                'break-words',
+                'rounded-lg',
+                'bg-neutral-100',
+                'px-3 py-1',
+                'dark:bg-neutral-800',
+              ]"
+            >
               <div v-if="index === messages.length - 1 && waiting">
-                <div i-svg-spinners:3-dots-scale />
+                <div class="i-svg-spinners:3-dots-scale" />
               </div>
               <div v-else-if="message.content">
                 <span>
@@ -467,11 +514,20 @@ async function handleChatSendMessage() {
           </template>
         </div>
       </div>
-      <div w-full>
+      <div class="w-full">
         <div>
           <Textarea v-model="sendingMessage" @submit="handleChatSendMessage" />
         </div>
-        <button bg="primary-200 dark:primary-900" w-full rounded-lg px-4 py-2 outline-none @click="handleChatSendMessage">
+        <button
+          :class="[
+            'w-full',
+            'rounded-lg outline-none',
+            'bg-primary-200',
+            'px-4 py-2',
+            'dark:bg-primary-900',
+          ]"
+          @click="handleChatSendMessage"
+        >
           Send
         </button>
       </div>

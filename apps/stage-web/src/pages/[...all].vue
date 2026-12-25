@@ -6,8 +6,13 @@ const router = useRouter()
 </script>
 
 <template>
-  <div h-full w-full flex flex-col items-center justify-center gap-4>
-    <div text-3xl>
+  <div
+    :class="[
+      'h-full w-full',
+      'flex flex-col items-center justify-center gap-4',
+    ]"
+  >
+    <div class="text-3xl">
       Where are we?
     </div>
     <div>

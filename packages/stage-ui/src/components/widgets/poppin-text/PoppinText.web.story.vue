@@ -46,7 +46,7 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
     :layout="{ type: 'grid', width: 500, height: 112 }"
   >
     <template #controls>
-      <div px-2>
+      <div class="px-2">
         <FieldRange
           v-model.number="duration"
           :min="50"
@@ -63,7 +63,7 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
     >
       <PoppinText
         :text="text" :animator="createFadeAnimator({ duration })"
-        font-m-plus-rounded text-2xl font-bold
+        class="font-m-plus-rounded text-2xl font-bold"
       />
     </Variant>
 
@@ -74,7 +74,7 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
       <PoppinText
         :text="textStream"
         :animator="createFloatAnimator({ duration })"
-        font-m-plus-rounded text-2xl font-bold
+        class="font-m-plus-rounded text-2xl font-bold"
       />
     </Variant>
 
@@ -85,7 +85,7 @@ const mixedLanguageStream = createStream('g̈각நிกำषिक्षि')
       <PoppinText
         :text="emojiStream"
         :animator="createFloatAnimator({ duration })"
-        font-m-plus-rounded text-2xl font-bold
+        class="font-m-plus-rounded text-2xl font-bold"
       />
     </Variant>
 

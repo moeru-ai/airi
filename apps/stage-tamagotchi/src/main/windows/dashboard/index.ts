@@ -70,7 +70,7 @@ export async function setupDashboardWindow(params: {
     icon,
     webPreferences: {
       preload: getPreloadPath(),
-      sandbox: false,
+      sandbox: true,
     },
   })
 

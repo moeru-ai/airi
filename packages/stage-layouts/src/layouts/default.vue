@@ -13,19 +13,30 @@ import HeaderLink from '../components/Layouts/HeaderLink.vue'
       paddingRight: 'env(safe-area-inset-right, 0px)',
       paddingLeft: 'env(safe-area-inset-left, 0px)',
     }"
-    h-full
+    class="h-full"
   >
     <!-- Header -->
     <div
       v-if="!isStageTamagotchi()"
-      class="px-0 py-1 md:px-3 md:py-3"
-      w-full gap-2
-      bg="$bg-color"
+      :class="[
+        'w-full',
+        'gap-2',
+        'bg-$bg-color',
+        'px-0 py-1',
+        'md:px-3 md:py-3',
+      ]"
     >
       <HeaderLink />
     </div>
     <!-- Content -->
-    <div class="px-3 py-2 md:px-5 md:py-5" flex="~ col" h="[calc(100%-56px)]">
+    <div
+      :class="[
+        'h-[calc(100%-56px)]',
+        'flex flex-col',
+        'px-3 py-2',
+        'md:px-5 md:py-5',
+      ]"
+    >
       <RouterView />
     </div>
   </div>

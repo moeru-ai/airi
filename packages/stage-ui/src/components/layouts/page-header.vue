@@ -77,22 +77,35 @@ watch([() => props.title, () => props.subtitle, route], async () => {
       right: 'env(safe-area-inset-right, 0px)',
       left: 'env(safe-area-inset-left, 0px)',
     }"
-    sticky inset-x-0 top-0 z-99 w-full pb-6 pt-10
-    flex="~ row items-center gap-2"
-    :class="[transparent ? 'bg-transparent' : 'bg-$bg-color']"
+    :class="[
+      'sticky inset-x-0 top-0 z-99',
+      'w-full',
+      'flex flex-row items-center gap-2',
+      'pb-6 pt-10',
+      transparent ? 'bg-transparent' : 'bg-$bg-color',
+    ]"
   >
     <button @click="handleBack">
       <div
         v-if="!finalizedDisableBackButton"
-        i-solar:alt-arrow-left-line-duotone text-2xl
-        :class="{ 'pointer-events-none op-0': !showBackButton }"
+        :class="[
+          'i-solar:alt-arrow-left-line-duotone',
+          'text-2xl',
+          { 'pointer-events-none op-0': !showBackButton },
+        ]"
       />
     </button>
-    <h1 relative>
-      <div v-if="subtitle" absolute left-0 top-0 translate-y="[-80%]">
-        <span text="neutral-300 dark:neutral-500" text-nowrap>{{ subtitle }}</span>
+    <h1 class="relative">
+      <div
+        v-if="subtitle"
+        :class="[
+          'absolute left-0 top-0',
+          'translate-y-[-80%]',
+        ]"
+      >
+        <span class="text-nowrap text-neutral-300 dark:text-neutral-500">{{ subtitle }}</span>
       </div>
-      <div text-nowrap text-3xl font-normal>
+      <div class="text-nowrap text-3xl font-normal">
         {{ title }}
       </div>
     </h1>

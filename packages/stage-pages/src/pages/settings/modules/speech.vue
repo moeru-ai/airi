@@ -590,19 +590,30 @@ async function handleDeleteProvider(providerId: string) {
   <Alert v-if="errorMessage" tone="danger">
     <pre :class="['whitespace-pre-wrap break-all']">{{ String(errorMessage) }}</pre>
   </Alert>
-  <div flex="~ col md:row gap-6">
+  <div
+    :class="[
+      'flex flex-col gap-6',
+      'md:flex-row',
+    ]"
+  >
     <SettingsCard class="md:w-[40%]">
       <FieldCheckbox v-model="speechStore.enabled" :label="t('settings.pages.modules.speech.title')" />
-      <div flex="~ col gap-4">
+      <div class="flex flex-col gap-4">
         <div>
-          <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+          <h2
+            :class="[
+              'text-lg text-neutral-500',
+              'md:text-2xl',
+              'dark:text-neutral-400',
+            ]"
+          >
             {{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.title') }}
           </h2>
-          <div text="neutral-400 dark:neutral-500">
+          <div class="text-neutral-400 dark:text-neutral-500">
             <span>{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.description') }}</span>
           </div>
         </div>
-        <div max-w-full>
+        <div class="max-w-full">
           <ScrollRow
             v-if="selectableSpeechSources.length > 0"
             as="fieldset"
@@ -623,41 +634,84 @@ async function handleDeleteProvider(providerId: string) {
                 <button
                   v-if="source.providerId && source.providerId !== 'speech-noop' && !source.providerId.startsWith('official-provider')"
                   type="button"
-                  class="rounded bg-neutral-100 p-1 text-neutral-600 transition-colors dark:bg-neutral-800/60 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700/60"
+                  :class="[
+                    'rounded',
+                    'bg-neutral-100',
+                    'p-1',
+                    'text-neutral-600',
+                    'transition-colors',
+                    'dark:bg-neutral-800/60 dark:text-neutral-300',
+                    'hover:bg-neutral-200',
+                    'dark:hover:bg-neutral-700/60',
+                  ]"
                   @click.stop.prevent="handleDeleteProvider(source.providerId)"
                 >
-                  <div i-solar:trash-bin-trash-bold-duotone class="text-base" />
+                  <div class="i-solar:trash-bin-trash-bold-duotone text-base" />
                 </button>
               </template>
             </RadioCardSimple>
             <RouterLink
               to="/settings/providers#speech"
               :class="[
-                'relative min-w-50 w-fit flex flex-col items-center justify-center rounded-xl p-4',
-                'border-2 border-solid border-neutral-100 bg-white dark:border-neutral-900 dark:bg-neutral-900/20',
+                'relative min-w-50 w-fit',
+                'flex flex-col items-center justify-center',
+                'rounded-xl p-4',
+                'border-2 border-solid border-neutral-100',
+                'bg-white dark:border-neutral-900',
+                'dark:bg-neutral-900/20',
                 'hover:bg-neutral-50 dark:hover:bg-neutral-900/50',
                 'transition-all duration-200 ease-in-out',
               ]"
             >
-              <div i-solar:add-circle-line-duotone class="text-2xl text-neutral-500 dark:text-neutral-500" />
               <div
-                class="bg-dotted-neutral-200/80 dark:bg-dotted-neutral-700/50"
-                absolute inset-0 z--1
+                :class="[
+                  'i-solar:add-circle-line-duotone',
+                  'text-2xl text-neutral-500',
+                  'dark:text-neutral-500',
+                ]"
+              />
+              <div
+                :class="[
+                  'bg-dotted-neutral-200/80',
+                  'dark:bg-dotted-neutral-700/50',
+                  'absolute inset-0 z--1',
+                ]"
+
                 style="background-size: 10px 10px; mask-image: linear-gradient(165deg, white 30%, transparent 50%);"
               />
             </RouterLink>
           </ScrollRow>
           <div v-else>
             <RouterLink
-              class="flex items-center gap-3 rounded-lg p-4"
-              bg="neutral-50 dark:neutral-800" transition="colors duration-200 ease-in-out" to="/settings/providers"
+              :class="[
+                'flex items-center gap-3',
+                'rounded-lg',
+                'bg-neutral-50',
+                'p-4',
+                'transition-colors duration-200 ease-in-out',
+                'dark:bg-neutral-800',
+              ]"
+              to="/settings/providers"
             >
-              <div i-solar:warning-circle-line-duotone class="text-2xl text-amber-500 dark:text-amber-400" />
+              <div
+                :class="[
+                  'i-solar:warning-circle-line-duotone',
+                  'text-2xl text-amber-500',
+                  'dark:text-amber-400',
+                ]"
+              />
               <div class="flex flex-col">
                 <span class="font-medium">{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_providers_configured_title') }}</span>
                 <span class="text-sm text-neutral-400 dark:text-neutral-500">{{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_providers_configured_description') }}</span>
               </div>
-              <div i-solar:arrow-right-line-duotone class="ml-auto text-xl text-neutral-400 dark:text-neutral-500" />
+              <div
+                :class="[
+                  'i-solar:arrow-right-line-duotone',
+                  'ml-auto',
+                  'text-xl text-neutral-400',
+                  'dark:text-neutral-500',
+                ]"
+              />
             </RouterLink>
           </div>
         </div>
@@ -665,14 +719,32 @@ async function handleDeleteProvider(providerId: string) {
 
       <!-- Model selection section -->
       <div v-if="speechStore.enabled && activeSpeechProvider && activeSpeechProvider !== 'speech-noop'">
-        <div flex="~ col gap-4">
+        <div class="flex flex-col gap-4">
           <div>
-            <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+            <h2
+              :class="[
+                'text-lg text-neutral-500',
+                'md:text-2xl',
+                'dark:text-neutral-400',
+              ]"
+            >
               {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
             </h2>
-            <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-400">
+            <div
+              :class="[
+                'flex flex-col items-start gap-1',
+                'text-neutral-400',
+                'md:flex-row md:items-center md:justify-between',
+                'dark:text-neutral-400',
+              ]"
+            >
               <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
-              <span v-if="currentSpeechModelId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ displayedProviderModels.find(model => model.id === currentSpeechModelId)?.name ?? currentSpeechModelId }}</span>
+              <span
+                v-if="currentSpeechModelId" :class="[
+                  'text-sm text-neutral-400 font-medium',
+                  'dark:text-neutral-400',
+                ]"
+              >{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.current_model_label') }} {{ displayedProviderModels.find(model => model.id === currentSpeechModelId)?.name ?? currentSpeechModelId }}</span>
             </div>
           </div>
 
@@ -690,9 +762,14 @@ async function handleDeleteProvider(providerId: string) {
           <!-- Model listing for other providers -->
           <div v-else-if="supportsModelListing" class="flex flex-col gap-4">
             <!-- Loading state -->
-            <div v-if="displayedModelsLoading" class="flex items-center justify-center py-4">
+            <div
+              v-if="displayedModelsLoading" :class="[
+                'flex items-center justify-center',
+                'py-4',
+              ]"
+            >
               <div class="mr-2 animate-spin">
-                <div i-solar:spinner-line-duotone text-xl />
+                <div class="i-solar:spinner-line-duotone text-xl" />
               </div>
               <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.loading') }}</span>
             </div>
@@ -752,14 +829,32 @@ async function handleDeleteProvider(providerId: string) {
 
       <!-- Voice Configuration Section -->
       <div v-if="speechStore.enabled && activeSpeechProvider && activeSpeechProvider !== 'speech-noop'">
-        <div flex="~ col gap-4">
+        <div class="flex flex-col gap-4">
           <div>
-            <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+            <h2
+              :class="[
+                'text-lg text-neutral-500',
+                'md:text-2xl',
+                'dark:text-neutral-400',
+              ]"
+            >
               {{ t('settings.pages.modules.speech.sections.section.voice-settings.title') }}
             </h2>
-            <div class="flex flex-col items-start gap-1 text-neutral-400 md:flex-row md:items-center md:justify-between dark:text-neutral-500">
+            <div
+              :class="[
+                'flex flex-col items-start gap-1',
+                'text-neutral-400',
+                'md:flex-row md:items-center md:justify-between',
+                'dark:text-neutral-500',
+              ]"
+            >
               <span>{{ t('settings.pages.modules.speech.sections.section.voice-settings.description') }}</span>
-              <span v-if="currentSpeechVoiceId" class="text-sm text-neutral-400 font-medium dark:text-neutral-400">
+              <span
+                v-if="currentSpeechVoiceId" :class="[
+                  'text-sm text-neutral-400 font-medium',
+                  'dark:text-neutral-400',
+                ]"
+              >
                 {{ t('settings.pages.modules.speech.sections.section.voice-settings.current-voice') }} {{ displayedVoiceOptions.find(voice => voice.id === currentSpeechVoiceId)?.name ?? currentSpeechVoiceId }}
               </span>
             </div>
@@ -768,21 +863,56 @@ async function handleDeleteProvider(providerId: string) {
           <!-- Loading state -->
           <div v-if="isLoadingSpeechProviderVoices">
             <div class="flex flex-col gap-4">
-              <Skeleton class="w-full rounded-lg p-2.5 text-sm">
+              <Skeleton
+                :class="[
+                  'w-full',
+                  'rounded-lg',
+                  'p-2.5',
+                  'text-sm',
+                ]"
+              >
                 <div class="h-1lh" />
               </Skeleton>
-              <div flex="~ row gap-4">
-                <Skeleton class="w-full rounded-lg p-4 text-sm">
+              <div class="flex flex-row gap-4">
+                <Skeleton
+                  :class="[
+                    'w-full',
+                    'rounded-lg',
+                    'p-4',
+                    'text-sm',
+                  ]"
+                >
                   <div class="h-1lh" />
                 </Skeleton>
-                <Skeleton class="w-full rounded-lg p-4 text-sm">
+                <Skeleton
+                  :class="[
+                    'w-full',
+                    'rounded-lg',
+                    'p-4',
+                    'text-sm',
+                  ]"
+                >
                   <div class="h-1lh" />
                 </Skeleton>
-                <Skeleton class="w-full rounded-lg p-4 text-sm">
+                <Skeleton
+                  :class="[
+                    'w-full',
+                    'rounded-lg',
+                    'p-4',
+                    'text-sm',
+                  ]"
+                >
                   <div class="h-1lh" />
                 </Skeleton>
               </div>
-              <Skeleton class="w-full rounded-lg p-3 text-sm">
+              <Skeleton
+                :class="[
+                  'w-full',
+                  'rounded-lg',
+                  'p-3',
+                  'text-sm',
+                ]"
+              >
                 <div class="h-1lh" />
               </Skeleton>
             </div>
@@ -837,7 +967,7 @@ async function handleDeleteProvider(providerId: string) {
           </Alert>
 
           <!-- Voice parameters -->
-          <div flex="~ col gap-4">
+          <div class="flex flex-col gap-4">
             <FieldRange
               v-model="pitch"
               :label="t('settings.pages.providers.provider.common.fields.field.pitch.label')"
@@ -870,7 +1000,13 @@ async function handleDeleteProvider(providerId: string) {
 
             <!-- Model selection for ElevenLabs -->
             <div v-if="activeSpeechProvider === 'elevenlabs'">
-              <label class="mb-1 block text-sm font-medium">
+              <label
+                :class="[
+                  'mb-1',
+                  'block',
+                  'text-sm font-medium',
+                ]"
+              >
                 {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
               </label>
               <select
@@ -897,9 +1033,23 @@ async function handleDeleteProvider(providerId: string) {
       </div>
     </SettingsCard>
 
-    <div flex="~ col gap-6" class="w-full md:w-[60%]">
-      <div w-full rounded-xl>
-        <h2 class="mb-4 text-lg text-neutral-500 md:text-2xl dark:text-neutral-400" w-full>
+    <div
+      :class="[
+        'w-full',
+        'flex flex-col gap-6',
+        'md:w-[60%]',
+      ]"
+    >
+      <div class="w-full rounded-xl">
+        <h2
+          :class="[
+            'mb-4',
+            'w-full',
+            'text-lg text-neutral-500',
+            'md:text-2xl',
+            'dark:text-neutral-400',
+          ]"
+        >
           <div class="inline-flex items-center gap-4">
             <TestDummyMarker />
             <div>
@@ -907,7 +1057,7 @@ async function handleDeleteProvider(providerId: string) {
             </div>
           </div>
         </h2>
-        <div flex="~ col gap-4">
+        <div class="flex flex-col gap-4">
           <FieldCheckbox
             v-model="useSSML"
             :label="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.label')"
@@ -916,8 +1066,7 @@ async function handleDeleteProvider(providerId: string) {
 
           <template v-if="!useSSML">
             <Textarea
-              v-model="testText" h-24
-              w-full
+              v-model="testText" class="h-24 w-full"
               :placeholder="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.input.placeholder')"
             />
           </template>
@@ -925,14 +1074,21 @@ async function handleDeleteProvider(providerId: string) {
             <textarea
               v-model="ssmlText"
               :placeholder="t('settings.pages.modules.speech.sections.section.voice-settings.input-ssml.placeholder')"
-              border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-              transition="all duration-250 ease-in-out"
-              bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-              h-48 w-full rounded-lg px-3 py-2 text-sm font-mono outline-none
+              :class="[
+                'h-48 w-full',
+                'border-2 border-neutral-100 rounded-lg border-solid outline-none',
+                'bg-neutral-100',
+                'px-3 py-2',
+                'text-sm font-mono',
+                'transition-all duration-250 ease-in-out',
+                'dark:border-neutral-800 dark:bg-neutral-800',
+                'focus:border-neutral-200 focus:bg-neutral-50',
+                'dark:focus:border-neutral-700 dark:focus:bg-neutral-900',
+              ]"
             />
           </template>
 
-          <div flex="~ row" gap-4>
+          <div class="flex flex-row gap-4">
             <button
               :disabled="!speechStore.enabled || isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !activeSpeechVoice"
               :class="[
@@ -966,15 +1122,20 @@ async function handleDeleteProvider(providerId: string) {
 
   <div
     v-motion
-    text="neutral-200/50 dark:neutral-600/20" pointer-events-none
-    fixed top="[calc(100dvh-15rem)]" bottom-0 right--5 z--1
+    :class="[
+      'pointer-events-none',
+      'fixed bottom-0 right--5 top-[calc(100dvh-15rem)] z--1',
+      'size-60',
+      'flex items-center justify-center',
+      'text-neutral-200/50',
+      'dark:text-neutral-600/20',
+    ]"
+
     :initial="{ scale: 0.9, opacity: 0, x: 20 }"
     :enter="{ scale: 1, opacity: 1, x: 0 }"
     :duration="500"
-    size-60
-    flex items-center justify-center
   >
-    <div text="60" i-solar:user-speak-rounded-bold-duotone />
+    <div class="i-solar:user-speak-rounded-bold-duotone text-60" />
   </div>
 </template>
 

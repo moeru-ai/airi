@@ -99,8 +99,8 @@ function handleViewControlsToggle(targetMode: string) {
       @click="controlEnabled && (controlEnabled.enabled.value = !controlEnabled.enabled.value)"
     >
       <Transition name="fade" mode="out-in">
-        <div v-if="controlEnabled?.enabled.value" i-solar:alt-arrow-right-outline size-5 />
-        <div v-else i-solar:tuning-outline size-5 />
+        <div v-if="controlEnabled?.enabled.value" class="i-solar:alt-arrow-right-outline size-5" />
+        <div v-else class="i-solar:tuning-outline size-5" />
       </Transition>
     </ChatToolbarButton>
   </div>

@@ -59,7 +59,11 @@ interface OwnedInput {
   readonly sessionId: string
   readonly speechMs: number
   readonly silenceMs: number
-  /** The end frame of the last counted window. Undefined until the first frame of the input is known. */
+  /**
+   * The next counted window must continue from this frame. It is the end of the last counted window, or the end of the
+   * straddling window. A speech onset sets it to its first frame. After a wake, it is undefined until one of these
+   * windows arrives.
+   */
   readonly activityEnd?: number
   /**
    * Windows that arrived before the first frame was known. After a wake, capture starts after playback silence, and
@@ -89,6 +93,7 @@ interface CountResult {
  * - Speech above `threshold`, or a wake word for another session, begins an input when the echo gate accepted it.
  * - For its own input, a window counts only when it is inside the input and continues the last counted window.
  *   Each counted window becomes an `input-activity` signal. The pause and speaker rules read that signal.
+ * - A straddling window is not counted, because it contains audio from before capture. Counting starts at its end.
  * - Silence of `silenceMs` seals the input, or cancels it when it has less than `minSpeechMs` of speech.
  * - A manual input owns its interval. The rule ignores windows while another input is active.
  */
@@ -119,7 +124,7 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
         if (!state.owned || state.owned.activityEnd !== undefined)
           return { state: { ...state, active } }
         // The first frame is known now. Count the windows that arrived before it.
-        const counted = count({ ...state.owned, activityEnd: event.body.from.frame, waiting: [] }, event.body.from, state.owned.waiting)
+        const counted = count({ ...state.owned, waiting: [] }, event.body.from, state.owned.waiting)
         return { state: { ...state, active, owned: counted.owned }, emit: counted.emit, commands: counted.commands }
       }
       // A finalizing input no longer accepts audio, and the controller can begin the next input.
@@ -180,8 +185,16 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
     const emit: Emission[] = []
     let owned = start
     for (const { range, durationMs, speech } of windows) {
+      // Capture starts at an audio block, and a block can start inside a VAD window. Without this alignment, the next
+      // window looks like it follows an audio gap, and the input never ends.
+      const straddling = range.sourceId === from.sourceId && range.startFrame < from.frame && range.endFrame > from.frame
+      if (owned.activityEnd === undefined && straddling) {
+        owned = { ...owned, activityEnd: range.endFrame }
+        continue
+      }
+
       const activityEnd = owned.activityEnd ?? from.frame
-      // A window counts when it is inside the input and continues the last counted window without a gap.
+      // A window counts when it is inside the input and continues from `activityEnd` without an audio gap.
       const inside = range.sourceId === from.sourceId && range.startFrame >= from.frame
       if (!inside || range.endFrame <= activityEnd || range.startFrame > activityEnd)
         continue

@@ -138,13 +138,18 @@ function removeMotion(id: string) {
     :class="['rounded-xl', 'bg-white/80 dark:bg-black/75', 'backdrop-blur-lg']"
   >
     <template v-if="allowExtractColors">
-      <ColorPalette class="mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" mx-auto />
+      <ColorPalette class="mx-auto mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" />
       <Button :disabled="!canExtractColors" @click="$emit('extractColorsFromModel')">
         {{ t('settings.mmd.theme-color-from-model.button-extract.title') }}
       </Button>
     </template>
 
-    <div grid="~ cols-5 gap-1" p-2>
+    <div
+      :class="[
+        'grid grid-cols-5 gap-1',
+        'p-2',
+      ]"
+    >
       <PropertyNumber
         v-model="scale"
         :config="{ min: controlConfig.scale.min, max: controlConfig.scale.max, step: controlConfig.scale.step, label: 'Scale', formatValue: val => val?.toFixed(2) }"
@@ -294,7 +299,7 @@ function removeMotion(id: string) {
             :aria-label="t('settings.mmd.animation.remove')"
             @click="removeMotion(motion.id)"
           >
-            <div i-solar:trash-bin-minimalistic-bold-duotone />
+            <div class="i-solar:trash-bin-minimalistic-bold-duotone" />
           </Button>
         </div>
       </div>
