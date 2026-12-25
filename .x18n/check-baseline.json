@@ -374,55 +374,6 @@
     {
       "path": ".",
       "code": "unused-key",
-      "key": "stage.chat.call.expand",
-      "message": "\"stage.chat.call.expand\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.hearing",
-      "message": "\"stage.chat.call.hearing\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.listening",
-      "message": "\"stage.chat.call.listening\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.minimize",
-      "message": "\"stage.chat.call.minimize\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.muted",
-      "message": "\"stage.chat.call.muted\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.speaking",
-      "message": "\"stage.chat.call.speaking\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "stage.chat.call.title",
-      "message": "\"stage.chat.call.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
       "key": "stage.chat.sessions.cloud-badge",
       "message": "\"stage.chat.sessions.cloud-badge\" is not used.",
       "count": 1
@@ -684,6 +635,20 @@
       "code": "unused-key",
       "key": "stage.promo-banner.items.spring.watermark",
       "message": "\"stage.promo-banner.items.spring.watermark\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-delay",
+      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-delay\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-probability",
+      "message": "\"tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-probability\" is not used.",
       "count": 1
     },
     {
@@ -2358,6 +2323,13 @@
       "code": "unused-key",
       "key": "settings.pages.providers.provider.kokoro-local.playground.title",
       "message": "\"settings.pages.providers.provider.kokoro-local.playground.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/settings.yaml",
+      "code": "unused-key",
+      "key": "settings.pages.providers.provider.official.models.asr-rewrite",
+      "message": "\"settings.pages.providers.provider.official.models.asr-rewrite\" is not used.",
       "count": 1
     },
     {

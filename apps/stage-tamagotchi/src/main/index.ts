@@ -500,7 +500,7 @@ app.whenReady().then(async () => {
   })
 
   const chatWindow = injeca.provide('windows:chat', {
-    dependsOn: { widgetsManager, serverChannel, mcpManager, i18n },
+    dependsOn: { widgetsManager, serverChannel, mcpManager, i18n, globalShortcut },
     build: ({ dependsOn }) => chatWindowManager = setupChatWindowManager({
       ...dependsOn,
       getMainWindow: () => userFacingMainWindow,

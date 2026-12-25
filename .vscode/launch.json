@@ -39,7 +39,7 @@
       "port": 9222,
       "request": "attach",
       "type": "chrome",
-      "webRoot": "${workspaceFolder}/src/renderer",
+      "webRoot": "${workspaceFolder}/apps/stage-tamagotchi/src/renderer",
       "timeout": 60000,
       "presentation": {
         "hidden": true
@@ -50,10 +50,10 @@
       "type": "extensionHost",
       "request": "launch",
       "args": [
-        "--extensionDevelopmentPath=${workspaceFolder}/plugins/airi-plugin-vscode"
+        "--extensionDevelopmentPath=${workspaceFolder}/integrations/vscode/vscode-airi"
       ],
       "outFiles": [
-        "${workspaceFolder}/plugins/airi-plugin-vscode/dist/**/*.cjs"
+        "${workspaceFolder}/integrations/vscode/vscode-airi/dist/**/*.cjs"
       ]
     }
   ],

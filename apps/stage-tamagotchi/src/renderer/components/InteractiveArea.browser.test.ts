@@ -6,6 +6,7 @@ import SharedInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/I
 import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/MobileInteractiveArea'
 
 import { PiniaColada } from '@pinia/colada'
+import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
@@ -25,6 +26,8 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import InteractiveArea from './InteractiveArea.vue'
+
+import { electronChatSessionShown } from '../../shared/eventa'
 
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
@@ -231,6 +234,28 @@ async function expectElectronReplyBubble(screen: Awaited<ReturnType<typeof rende
 }
 
 describe('interactive area synchronized state', () => {
+  // https://github.com/moeru-ai/airi/issues/3655
+  it('reports only the session shown by this chat for Push to Talk (Issue #3655)', async () => {
+    const reports: string[] = []
+    onTestFinished(useElectronEventaContext().value.on(electronChatSessionShown, ({ body }) => {
+      if (body !== undefined)
+        reports.push(body)
+    }))
+    const { screen, chatSession } = await renderArea()
+    expect(reports.at(-1)).toBe('session-b')
+
+    chatSession.activeSessionId = 'session-a'
+    await nextTick()
+    expect(reports.at(-1)).toBe('session-a')
+
+    await screen.rerender({ chatVisible: false })
+    expect(reports.at(-1)).toBe('')
+    await screen.rerender({ chatVisible: true })
+    expect(reports.at(-1)).toBe('session-a')
+    screen.unmount()
+    expect(reports.at(-1)).toBe('')
+  })
+
   beforeEach(async () => {
     await page.viewport(1280, 720)
   })

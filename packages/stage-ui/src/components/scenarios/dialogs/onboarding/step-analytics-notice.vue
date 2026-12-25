@@ -16,8 +16,18 @@ const { privacyPolicyUrl } = useAnalytics()
 </script>
 
 <template>
-  <div h-full flex flex-col gap-4>
-    <div sticky top-0 z-100 flex flex-shrink-0 items-center gap-2>
+  <div
+    :class="[
+      'h-full',
+      'flex flex-col gap-4',
+    ]"
+  >
+    <div
+      :class="[
+        'sticky top-0 z-100',
+        'flex flex-shrink-0 items-center gap-2',
+      ]"
+    >
       <button
         type="button"
         :class="[
@@ -31,10 +41,14 @@ const { privacyPolicyUrl } = useAnalytics()
       <h2 :class="['flex-1', 'text-center', 'text-xl', 'text-neutral-800', 'font-semibold', 'md:text-left', 'md:text-2xl', 'dark:text-neutral-100']">
         {{ t('settings.analytics.notice.title') }}
       </h2>
-      <div h-5 w-5 />
+      <div class="h-5 w-5" />
     </div>
 
-    <div flex flex-1 flex-col justify-center gap-4>
+    <div
+      :class="[
+        'flex flex-1 flex-col justify-center gap-4',
+      ]"
+    >
       <Callout theme="primary" :label="t('settings.analytics.notice.title')">
         <div :class="['flex', 'flex-col', 'gap-3', 'text-sm', 'leading-relaxed', 'md:text-base']">
           <p>{{ t('settings.analytics.notice.description') }}</p>

@@ -82,7 +82,6 @@ onMounted(async () => {
   <Story
     title="Chat Bubble (Minimalism)"
     group="gadgets"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -92,23 +91,34 @@ onMounted(async () => {
       id="default"
       title="Default"
     >
-      <ChatBubbleMinimalism :text="stream" font-xiaolai w-100 />
+      <ChatBubbleMinimalism :text="stream" class="font-xiaolai w-100" />
     </Variant>
 
     <Variant
       id="loading"
       title="Loading"
     >
-      <ChatBubbleMinimalism font-xiaolai w-100 side="left" :loading="true" />
+      <ChatBubbleMinimalism class="font-xiaolai w-100" side="left" :loading="true" />
     </Variant>
 
     <Variant
       id="chat"
       title="Chat"
     >
-      <div bg="neutral-50 dark:neutral-900" font-m-plus-rounded w-120 flex flex-col gap-2 overflow-y-scroll rounded-xl p-4>
-        <ChatBubbleMinimalism v-if="showSenderTextStream" :text="senderTextStream" side="left" w-100 self-start />
-        <ChatBubbleMinimalism v-if="showRecipientTextStream" :text="recipientTextStream" w-100 self-end :loading="recipientLoading" />
+      <div
+        :class="[
+          'font-m-plus-rounded',
+          'w-120',
+          'flex flex-col gap-2',
+          'overflow-y-scroll',
+          'rounded-xl',
+          'bg-neutral-50',
+          'p-4',
+          'dark:bg-neutral-900',
+        ]"
+      >
+        <ChatBubbleMinimalism v-if="showSenderTextStream" :text="senderTextStream" side="left" class="w-100 self-start" />
+        <ChatBubbleMinimalism v-if="showRecipientTextStream" :text="recipientTextStream" class="w-100 self-end" :loading="recipientLoading" />
       </div>
     </Variant>
   </Story>

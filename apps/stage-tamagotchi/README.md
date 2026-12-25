@@ -21,6 +21,13 @@ The root lint command runs Oxlint and ESLint. Their rule handoff is explicit, in
 Desktop builds download model artifacts. They need network access and space for downloads, unpacked assets, and output.
 Keep download caches and generated assets separate from frozen experiment evidence.
 
+## Global Push to Talk
+
+Each chat window reports the session that its composer shows. A fullscreen panel withdraws its session when another surface covers it.
+On key down, the main process sends the most recently shown or changed visible chat session to the voice host.
+Hidden, minimized, and closed windows do not count. When no chat shows, Stage uses its local session.
+A session switch during the hold leaves the recording with the original session.
+
 ## Local model files
 
 Sherpaw downloads remote model files into the app user data directory. The main

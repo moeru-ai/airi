@@ -7,7 +7,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import type { ChatDraftHandover } from '../../shared/eventa'
 
-import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
@@ -25,7 +25,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator, TransitionVertical } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
+import { until, useAsyncState, useDocumentVisibility, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -36,7 +36,7 @@ import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 import HostApprovalCards from './host-approval-cards.vue'
 
-import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
+import { electronAuthStartLogin, electronChatSessionShown, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { useCardWindows } from '../composables/use-card-windows'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
@@ -62,6 +62,8 @@ const props = withDefaults(defineProps<{
    * backgrounds that keep their contrast over any desktop.
    */
   floating?: boolean
+  /** The fullscreen workspace keeps its chat mounted behind other surfaces. */
+  chatVisible?: boolean
   /**
    * `true` when the window draws native glass behind the floating chat, such
    * as the floating panel on macOS. The chat then looks the same as in the
@@ -103,6 +105,7 @@ const props = withDefaults(defineProps<{
   settledWidth?: number
 }>(), {
   floating: false,
+  chatVisible: true,
   glassBackdrop: false,
   composerFoldable: false,
   passive: false,
@@ -153,6 +156,14 @@ const airiCardStore = useAiriCardStore()
 const windowCharacterStore = useWindowCharacterStore()
 
 const { activeSessionId, messages } = storeToRefs(chatSession)
+const context = useElectronEventaContext()
+const visibility = useDocumentVisibility()
+watch(
+  () => props.chatVisible && visibility.value === 'visible' ? activeSessionId.value : '',
+  sessionId => context.value.emit(electronChatSessionShown, sessionId),
+  { immediate: true },
+)
+onScopeDispose(() => context.value.emit(electronChatSessionShown, ''))
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { windowCharacter, windowCharacterId } = storeToRefs(windowCharacterStore)

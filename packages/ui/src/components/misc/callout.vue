@@ -57,17 +57,22 @@ const themeClasses: Record<ThemeVariant, {
 
 <template>
   <div
-    relative
-    flex flex-col gap-1
-    rounded-lg
-    py="2.5" pl="5" pr-3
     :class="[
+      'relative',
+      'flex flex-col gap-1',
+      'rounded-lg',
+      'py-2.5 pl-5 pr-3',
       ...themeClasses[props.theme || 'violet'].container,
       // eslint-disable-next-line vue/prefer-separate-static-class
       'before-position-absolute before:left-2 before:right-0 before:h-[calc(100%-1rem)] before:top-50% before:translate-y--50% before:w-1 before:rounded-full',
     ]"
   >
-    <div text="font-semibold" :class="[...(themeClasses[props.theme || 'violet'].label || [])]">
+    <div
+      :class="[
+        'font-semibold',
+        ...(themeClasses[props.theme || 'violet'].label || []),
+      ]"
+    >
       <slot name="label">
         {{ props.label || 'Callout' }}
       </slot>

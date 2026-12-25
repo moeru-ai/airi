@@ -11,8 +11,12 @@ Exposure metadata grants no execution permission. External server metadata canno
 The Host rejects disabled bundled Desktop tools even when a caller invokes them through MCP directly.
 Unadmitted native AUV tools are absent from normal Chat registration. Their Main observation gates remain closed.
 
-The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are disabled by default. A Host that needs secondary MCP work registers them with `proxy: 'explicit'` and passes the allowed external names in `proxyServers`.
-This keeps them out of the default Agent catalog and blocks generic routing to the bundled Computer Use server. `proxy: 'active'` is reserved for an intentional model-visible route.
+The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are off by default in `createMcpTools`. The Host selects their exposure with the `proxy` option.
+With `proxy: 'active'`, the model receives both proxies in each normal chat. With `proxy: 'explicit'`, a request must select them.
+If an external MCP server is connected, the desktop app registers both proxies with `proxy: 'active'`. Without an external server, it registers neither proxy.
+
+The desktop app passes the external server names in `proxyServers`. The proxies refuse a call to the bundled Computer Use server and return `failed_before_dispatch`.
+The Host refuses a call to an external tool that the user disabled. Other external calls run without an approval step.
 
 `builtIn_mcpListTools` returns the live catalog. Supply an exact `name` for one current schema, or null for the full catalog.
 Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.
@@ -229,7 +233,7 @@ A voice call always listens. Disposing the scope also ends the call, because the
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 
-`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the active session, so a session switch during the hold does not move the speech.
+`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the supplied session or the active local session. A session switch during the hold leaves that target unchanged.
 `useVoiceHold` owns the hold lifecycle: it ignores key repeats, cancels a tap shorter than 300 ms, and cancels on disable or disposal.
 `useVoiceHoldKey` drives a hold with an in-page key, Space by default. It ignores text fields, controls, and modified keys, and cancels when the page loses focus.
 The web stage uses Space. The desktop stage uses a configurable global shortcut.

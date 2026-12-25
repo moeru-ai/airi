@@ -44,7 +44,7 @@ export function setupInlayWindowReusable(params: {
       icon,
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

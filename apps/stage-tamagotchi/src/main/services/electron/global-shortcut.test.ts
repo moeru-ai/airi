@@ -1,7 +1,10 @@
+import type { ElectronMainContextExtensions, ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
 import type { ShortcutBinding } from '@proj-airi/stage-shared/global-shortcut'
 import type { BrowserWindow } from 'electron'
 
 import type { EventaContext } from './global-shortcut'
+
+import { EventEmitter } from 'node:events'
 
 import { ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -58,7 +61,7 @@ function asEventaContext(ctx: MockContext): EventaContext {
   return ctx as unknown as EventaContext
 }
 
-function asBrowserWindow(window: MockWindow): BrowserWindow {
+function asBrowserWindow(window: MockWindow | EventEmitter): BrowserWindow {
   return window as unknown as BrowserWindow
 }
 
@@ -355,6 +358,73 @@ describe('setupGlobalShortcutService', () => {
       expect.objectContaining({ id: 'eventa:event:electron:shortcut:triggered' }),
       { id: 'toggle', phase: 'down' },
     )
+  })
+
+  it('routes Push to Talk only to the voice host using the latest visible chat (Issue #3655)', async () => {
+    const m = await setupMocks()
+    const { createContext } = await import('@moeru/eventa')
+    const { electronChatSessionShown, PUSH_TO_TALK_SHORTCUT_ID: id } = await import('../../../shared/eventa')
+    const service = m.setupGlobalShortcutService()
+
+    function chat() {
+      const context = createContext<ElectronMainContextExtensions, ElectronMainEmitOptions>()
+      const window = Object.assign(new EventEmitter(), {
+        webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, isCrashed: () => false }),
+        isDestroyed: () => false,
+        isVisible: vi.fn(() => true),
+        isMinimized: vi.fn(() => false),
+      })
+      service.registerChatWindow({ context, window: asBrowserWindow(window) })
+      return { window, show: (sessionId: string) => context.emit(electronChatSessionShown, sessionId) }
+    }
+
+    // Both chats predate the stage renderer. Its reload needs no reports from them.
+    const floating = chat()
+    const workspace = chat()
+    floating.show('first')
+    workspace.show('second')
+    floating.window.isVisible.mockReturnValue(false)
+    floating.show('third')
+
+    const stage = createMockContext()
+    const settings = createMockContext()
+    registerMockWindow(service, settings)
+    service.registerWindow({ context: asEventaContext(stage), window: asBrowserWindow(createMockWindow()), voiceHost: true })
+    stage.invokeHandlers.get('eventa:invoke:electron:shortcut:register')!(exampleBinding(id))
+    const press = m.triggerCallbacks.get('CmdOrCtrl+Shift+K')!
+
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down', sessionId: 'second' })
+    expect(settings.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down' })
+
+    floating.window.isVisible.mockReturnValue(true)
+    floating.window.emit('show')
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down', sessionId: 'third' })
+    floating.window.isMinimized.mockReturnValue(true)
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down', sessionId: 'second' })
+
+    // Settings covers the fullscreen chat. The panel stays mounted.
+    workspace.show('')
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down' })
+    floating.window.isMinimized.mockReturnValue(false)
+    floating.window.emit('restore')
+    workspace.show('fourth')
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down', sessionId: 'fourth' })
+
+    workspace.window.emit('closed')
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down', sessionId: 'third' })
+    floating.window.webContents.emit('did-navigate')
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down' })
+    floating.show('after-reload')
+    floating.window.webContents.emit('render-process-gone')
+    press()
+    expect(stage.emit).toHaveBeenLastCalledWith(expect.anything(), { id, phase: 'down' })
   })
 
   it('unregister removes the active binding', async () => {

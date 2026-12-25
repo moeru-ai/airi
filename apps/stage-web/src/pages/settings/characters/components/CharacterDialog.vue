@@ -203,28 +203,80 @@ const isOpen = computed({
 <template>
   <DialogRoot v-model:open="isOpen">
     <DialogPortal>
-      <DialogOverlay class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-      <DialogContent class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] fixed left-1/2 top-1/2 z-50 max-h-85vh max-w-2xl w-full overflow-hidden rounded-2xl bg-white p-0 shadow-xl -translate-x-1/2 -translate-y-1/2 dark:bg-neutral-900">
+      <DialogOverlay
+        :class="[
+          'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
+          'data-[state=open]:fade-in-0',
+          'fixed inset-0 z-50',
+          'bg-black/50 backdrop-blur-sm',
+        ]"
+      />
+      <DialogContent
+        :class="[
+          'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
+          'data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+          'data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%]',
+          'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]',
+          'fixed left-1/2 top-1/2 z-50',
+          'max-h-85vh max-w-2xl w-full',
+          'overflow-hidden',
+          'rounded-2xl',
+          'bg-white shadow-xl',
+          'p-0',
+          '-translate-x-1/2 -translate-y-1/2',
+          'dark:bg-neutral-900',
+        ]"
+      >
         <div class="h-full flex flex-col">
           <!-- Header -->
-          <div class="flex items-center justify-between border-b border-neutral-100 p-4 dark:border-neutral-800">
+          <div
+            :class="[
+              'flex items-center justify-between',
+              'border-b border-neutral-100',
+              'p-4',
+              'dark:border-neutral-800',
+            ]"
+          >
             <DialogTitle class="text-lg font-semibold">
               {{ character ? 'Edit Character' : 'Create Character' }}
             </DialogTitle>
-            <button class="rounded-full p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800" @click="isOpen = false">
-              <div i-solar:close-circle-bold class="text-xl" />
+            <button
+              :class="[
+                'rounded-full',
+                'p-1',
+                'text-neutral-500',
+                'hover:bg-neutral-100',
+                'dark:hover:bg-neutral-800',
+              ]"
+              @click="isOpen = false"
+            >
+              <div class="i-solar:close-circle-bold text-xl" />
             </button>
           </div>
 
           <!-- Body -->
           <div class="flex flex-1 overflow-hidden">
             <!-- Sidebar / Tabs -->
-            <div class="w-48 bg-neutral-50 p-2 dark:bg-neutral-900/50">
+            <div
+              :class="[
+                'w-48',
+                'bg-neutral-50',
+                'p-2',
+                'dark:bg-neutral-900/50',
+              ]"
+            >
               <button
                 v-for="tab in tabs"
                 :key="tab.id"
-                class="mb-1 w-full flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                :class="activeTab === tab.id ? 'bg-white text-primary-600 shadow-sm dark:bg-neutral-800 dark:text-primary-400' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800'"
+                :class="[
+                  'mb-1 px-3 py-2',
+                  'w-full',
+                  'flex items-center gap-2',
+                  'rounded-lg',
+                  'text-sm font-medium',
+                  'transition-colors',
+                  activeTab === tab.id ? 'bg-white text-primary-600 shadow-sm dark:bg-neutral-800 dark:text-primary-400' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800',
+                ]"
                 @click="activeTab = tab.id"
               >
                 <div :class="tab.icon" />
@@ -253,50 +305,99 @@ const isOpen = computed({
               <!-- Capabilities Tab -->
               <div v-show="activeTab === 'capabilities'" class="space-y-6">
                 <div class="space-y-4">
-                  <h3 class="text-sm text-neutral-900 font-semibold dark:text-neutral-100">
+                  <h3
+                    :class="[
+                      'text-sm text-neutral-900 font-semibold',
+                      'dark:text-neutral-100',
+                    ]"
+                  >
                     LLM Configuration
                   </h3>
                   <FieldInput v-model="form.llmModel" label="Model" placeholder="gpt-4o" />
                   <!-- Use number input for temperature properly -->
                   <div class="flex flex-col gap-1.5">
-                    <label class="text-sm text-neutral-700 font-medium dark:text-neutral-300">Temperature</label>
+                    <label
+                      :class="[
+                        'text-sm text-neutral-700 font-medium',
+                        'dark:text-neutral-300',
+                      ]"
+                    >Temperature</label>
                     <input
                       v-model.number="form.llmTemperature"
                       type="number"
                       step="0.1"
                       min="0"
                       max="2"
-                      class="w-full border border-neutral-200 rounded-lg bg-white px-3 py-2 text-sm outline-none dark:border-neutral-700 focus:border-primary-500 dark:bg-neutral-800 focus:ring-2 focus:ring-primary-500/20"
+                      :class="[
+                        'w-full',
+                        'border border-neutral-200 rounded-lg outline-none',
+                        'bg-white',
+                        'px-3 py-2',
+                        'text-sm',
+                        'dark:border-neutral-700 dark:bg-neutral-800',
+                        'focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20',
+                      ]"
                     >
                   </div>
                   <!-- Use number input for top_p properly -->
                   <div class="flex flex-col gap-1.5">
-                    <label class="text-sm text-neutral-700 font-medium dark:text-neutral-300">Top P</label>
+                    <label
+                      :class="[
+                        'text-sm text-neutral-700 font-medium',
+                        'dark:text-neutral-300',
+                      ]"
+                    >Top P</label>
                     <input
                       v-model.number="form.llmTopP"
                       type="number"
                       step="0.1"
                       min="0"
                       max="1"
-                      class="w-full border border-neutral-200 rounded-lg bg-white px-3 py-2 text-sm outline-none dark:border-neutral-700 focus:border-primary-500 dark:bg-neutral-800 focus:ring-2 focus:ring-primary-500/20"
+                      :class="[
+                        'w-full',
+                        'border border-neutral-200 rounded-lg outline-none',
+                        'bg-white',
+                        'px-3 py-2',
+                        'text-sm',
+                        'dark:border-neutral-700 dark:bg-neutral-800',
+                        'focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20',
+                      ]"
                     >
                   </div>
                 </div>
 
                 <div class="space-y-4">
-                  <h3 class="text-sm text-neutral-900 font-semibold dark:text-neutral-100">
+                  <h3
+                    :class="[
+                      'text-sm text-neutral-900 font-semibold',
+                      'dark:text-neutral-100',
+                    ]"
+                  >
                     TTS Configuration
                   </h3>
                   <FieldInput v-model="form.ttsVoiceId" label="Voice ID" placeholder="Voice ID" />
                   <div class="flex flex-col gap-1.5">
-                    <label class="text-sm text-neutral-700 font-medium dark:text-neutral-300">Speed</label>
+                    <label
+                      :class="[
+                        'text-sm text-neutral-700 font-medium',
+                        'dark:text-neutral-300',
+                      ]"
+                    >Speed</label>
                     <input
                       v-model.number="form.ttsSpeed"
                       type="number"
                       step="0.1"
                       min="0.5"
                       max="2"
-                      class="w-full border border-neutral-200 rounded-lg bg-white px-3 py-2 text-sm outline-none dark:border-neutral-700 focus:border-primary-500 dark:bg-neutral-800 focus:ring-2 focus:ring-primary-500/20"
+                      :class="[
+                        'w-full',
+                        'border border-neutral-200 rounded-lg outline-none',
+                        'bg-white',
+                        'px-3 py-2',
+                        'text-sm',
+                        'dark:border-neutral-700 dark:bg-neutral-800',
+                        'focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20',
+                      ]"
                     >
                   </div>
                 </div>
@@ -305,7 +406,14 @@ const isOpen = computed({
           </div>
 
           <!-- Footer -->
-          <div class="flex items-center justify-end gap-2 border-t border-neutral-100 p-4 dark:border-neutral-800">
+          <div
+            :class="[
+              'flex items-center justify-end gap-2',
+              'border-t border-neutral-100',
+              'p-4',
+              'dark:border-neutral-800',
+            ]"
+          >
             <GhostButton @click="isOpen = false">
               Cancel
             </GhostButton>

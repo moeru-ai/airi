@@ -97,7 +97,7 @@ function skipTTSSetup() {
 </script>
 
 <template>
-  <Story title="Steps" group="misc" :layout="{ type: 'grid' }">
+  <Story title="Steps" group="misc">
     <template #controls>
       <ThemeColorsHueControl />
     </template>
@@ -105,14 +105,35 @@ function skipTTSSetup() {
     <!-- Variant 3: Vertical Timeline Icons -->
     <Variant title="3. Vertical Timeline Icons">
       <div class="w-full flex p-4">
-        <div class="relative flex flex-col gap-8">
+        <div
+          :class="[
+            'relative',
+            'flex flex-col gap-8',
+          ]"
+        >
           <!-- Connecting line -->
-          <div class="absolute bottom-4 left-[14px] top-4 w-0.5 bg-neutral-300 -z-1 dark:bg-neutral-700" />
+          <div
+            :class="[
+              'absolute bottom-4 left-[14px] top-4 -z-1',
+              'w-0.5',
+              'bg-neutral-300',
+              'dark:bg-neutral-700',
+            ]"
+          />
           <template v-for="step in stepper3.steps" :key="step.id">
-            <div class="flex cursor-pointer items-start gap-4" @click="updateStep(stepper3, step.id)">
+            <div
+              :class="[
+                'flex items-start gap-4',
+                'cursor-pointer',
+              ]"
+              @click="updateStep(stepper3, step.id)"
+            >
               <div
-                class="size-8 flex items-center justify-center border-2 rounded-full transition-all duration-300 ease-in-out"
                 :class="[
+                  'size-8',
+                  'flex items-center justify-center',
+                  'border-2 rounded-full',
+                  'transition-all duration-300 ease-in-out',
                   isStepActive(stepper3, step.id) ? 'bg-primary-100 dark:bg-primary-900 border-primary-500 scale-110' : 'border-transparent',
                   isStepCompleted(stepper3, step.id) ? 'bg-primary-500 dark:bg-primary-600 border-primary-500' : '',
                   !isStepActive(stepper3, step.id) && !isStepCompleted(stepper3, step.id) ? 'bg-neutral-200 dark:bg-neutral-800 border-neutral-300 dark:border-neutral-700' : '',
@@ -120,24 +141,36 @@ function skipTTSSetup() {
               >
                 <!-- Placeholder for Icon -->
                 <div
-                  v-if="isStepCompleted(stepper3, step.id)" i-solar:check-read-bold-duotone
-                  class="text-white dark:text-black"
+                  v-if="isStepCompleted(stepper3, step.id)"
+                  class="i-solar:check-read-bold-duotone text-white dark:text-black"
                 />
                 <span
-                  v-else class="text-sm font-semibold"
-                  :class="[isStepActive(stepper3, step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-600 dark:text-neutral-300']"
+                  v-else
+                  :class="[
+                    'text-sm font-semibold',
+                    isStepActive(stepper3, step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-600 dark:text-neutral-300',
+                  ]"
                 >
                   {{ step.id }}
                 </span>
               </div>
               <div class="mt-1">
                 <p
-                  class="font-medium"
-                  :class="[isStepActive(stepper3, step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-800 dark:text-neutral-200']"
+                  :class="[
+                    'font-medium',
+                    isStepActive(stepper3, step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-800 dark:text-neutral-200',
+                  ]"
                 >
                   {{ step.title }}
                 </p>
-                <p v-if="isStepActive(stepper3, step.id)" class="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                <p
+                  v-if="isStepActive(stepper3, step.id)"
+                  :class="[
+                    'mt-0.5',
+                    'text-xs text-neutral-500',
+                    'dark:text-neutral-400',
+                  ]"
+                >
                   {{ step.description }}
                 </p>
               </div>
@@ -149,46 +182,76 @@ function skipTTSSetup() {
 
     <!-- Variant 8: Accordion Steps -->
     <Variant title="8. Accordion Steps">
-      <div class="w-full flex flex-col gap-2 p-4">
+      <div
+        :class="[
+          'w-full',
+          'flex flex-col gap-2',
+          'p-4',
+        ]"
+      >
         <template v-for="step in stepper8.steps" :key="step.id">
           <div
-            class="overflow-hidden border rounded-lg transition-all duration-300 ease-in-out" :class="[
+            :class="[
+              'overflow-hidden',
+              'border rounded-lg',
+              'transition-all duration-300 ease-in-out',
               isStepActive(stepper8, step.id) ? 'border-primary-300 dark:border-primary-700 shadow-md' : 'border-neutral-200 dark:border-neutral-800',
               isStepCompleted(stepper8, step.id) ? 'bg-neutral-50 dark:bg-neutral-900/30' : 'bg-white dark:bg-neutral-900/20',
             ]"
           >
             <div
-              class="flex cursor-pointer items-center justify-between p-3"
-              :class="[isStepCompleted(stepper8, step.id) ? 'opacity-70' : '']"
+              :class="[
+                'flex items-center justify-between',
+                'cursor-pointer',
+                'p-3',
+                isStepCompleted(stepper8, step.id) ? 'opacity-70' : '',
+              ]"
               @click="updateStep(stepper8, step.id)"
             >
               <div class="flex items-center gap-3">
                 <div
-                  class="size-5 flex items-center justify-center border rounded-full text-xs font-medium transition-all duration-300 ease-in-out"
                   :class="[
+                    'size-5',
+                    'flex items-center justify-center',
+                    'border rounded-full',
+                    'text-xs font-medium',
+                    'transition-all duration-300 ease-in-out',
                     isStepActive(stepper8, step.id) ? 'bg-primary-100 dark:bg-primary-900 border-primary-500 text-primary-700 dark:text-primary-200' : '',
                     isStepCompleted(stepper8, step.id) ? 'bg-primary-500 dark:bg-primary-600 border-primary-500 text-white dark:text-black' : '',
                     !isStepActive(stepper8, step.id) && !isStepCompleted(stepper8, step.id) ? 'bg-neutral-200 dark:bg-neutral-800 border-neutral-300 dark:border-neutral-700 text-neutral-500 dark:text-neutral-400' : '',
                   ]"
                 >
-                  <div v-if="isStepCompleted(stepper8, step.id)" i-solar:check-read-bold-duotone text-xs />
+                  <div v-if="isStepCompleted(stepper8, step.id)" class="i-solar:check-read-bold-duotone text-xs" />
                   <span v-else>{{ step.id }}</span>
                 </div>
                 <span
-                  class="text-sm font-medium"
-                  :class="[isStepActive(stepper8, step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-700 dark:text-neutral-300']"
+                  :class="[
+                    'text-sm font-medium',
+                    isStepActive(stepper8, step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-700 dark:text-neutral-300',
+                  ]"
                 >
                   {{ step.title }}
                 </span>
               </div>
               <div
                 v-if="!isStepActive(stepper8, step.id)"
-                class="i-solar:alt-arrow-down-linear text-sm text-neutral-400 transition-transform duration-300 dark:text-neutral-600"
-                :class="{ 'rotate-180': isStepActive(stepper8, step.id) }"
+                :class="[
+                  'i-solar:alt-arrow-down-linear',
+                  'text-sm text-neutral-400',
+                  'transition-transform duration-300',
+                  'dark:text-neutral-600',
+                  { 'rotate-180': isStepActive(stepper8, step.id) },
+                ]"
               />
               <button
                 v-else-if="stepper8.currentStep.value < stepper8.totalSteps"
-                class="rounded bg-primary-500 px-2 py-0.5 text-xs text-white hover:bg-primary-600"
+                :class="[
+                  'rounded',
+                  'bg-primary-500',
+                  'px-2 py-0.5',
+                  'text-xs text-white',
+                  'hover:bg-primary-600',
+                ]"
                 @click.stop="updateStep(stepper8, step.id + 1)"
               >
                 Next
@@ -198,13 +261,25 @@ function skipTTSSetup() {
             <Transition name="expand">
               <div
                 v-if="isStepActive(stepper8, step.id)"
-                class="border-t border-neutral-200 px-3 pb-3 pt-1 dark:border-neutral-800"
+                :class="[
+                  'border-t border-neutral-200',
+                  'px-3 pb-3 pt-1',
+                  'dark:border-neutral-800',
+                ]"
               >
                 <p class="text-sm text-neutral-600 dark:text-neutral-400">
                   {{ step.description || 'No description available for this step.' }}
                 </p>
                 <!-- Placeholder for step content -->
-                <div class="mt-4 rounded bg-neutral-100 p-4 text-center text-sm text-neutral-500 dark:bg-neutral-800">
+                <div
+                  :class="[
+                    'mt-4 p-4',
+                    'rounded',
+                    'bg-neutral-100',
+                    'text-center text-sm text-neutral-500',
+                    'dark:bg-neutral-800',
+                  ]"
+                >
                   Step {{ step.id }} Content Area
                 </div>
               </div>
@@ -216,7 +291,14 @@ function skipTTSSetup() {
 
     <!-- Variant 16: Stacked Cards -->
     <Variant title="16. Stacked Cards">
-      <div class="h-48 w-full flex perspective-1000 items-center justify-center p-6">
+      <div
+        :class="[
+          'h-48 w-full',
+          'flex items-center justify-center',
+          'perspective-1000',
+          'p-6',
+        ]"
+      >
         <div class="relative h-28 w-48">
           <!-- Calculate relative position and apply dynamic styles for stacking -->
           <template v-for="step in stepper16.steps" :key="step.id">
@@ -244,8 +326,16 @@ function skipTTSSetup() {
                   filter,
                 };
               })()"
-              class="absolute h-full w-full flex flex-col preserve-3d cursor-pointer justify-between border border-2 rounded-lg p-3 shadow-lg transition-all duration-500 ease-out"
               :class="[
+                'absolute',
+                'h-full w-full',
+                'flex flex-col justify-between',
+                'preserve-3d',
+                'cursor-pointer',
+                'border border-2 rounded-lg',
+                'p-3',
+                'shadow-lg',
+                'transition-all duration-500 ease-out',
                 // Simplified classes: Active vs Inactive styling
                 (stepper16.currentStep.value === step.id)
                   ? 'bg-primary-50 dark:bg-primary-900/50 border-primary-300 dark:border-primary-700'
@@ -265,13 +355,19 @@ function skipTTSSetup() {
             >
               <div class="flex items-center justify-between">
                 <span
-                  class="text-sm font-medium"
-                  :class="(stepper16.currentStep.value === step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-600 dark:text-neutral-300'"
+                  :class="[
+                    'text-sm font-medium',
+                    (stepper16.currentStep.value === step.id) ? 'text-primary-700 dark:text-primary-200' : 'text-neutral-600 dark:text-neutral-300',
+                  ]"
                 >{{
                   step.title }}</span>
                 <span
-                  class="rounded px-1.5 py-0.5 text-xs"
-                  :class="(stepper16.currentStep.value === step.id) ? 'bg-primary-100 dark:bg-primary-800 text-primary-700 dark:text-primary-200' : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300'"
+                  :class="[
+                    'rounded',
+                    'px-1.5 py-0.5',
+                    'text-xs',
+                    (stepper16.currentStep.value === step.id) ? 'bg-primary-100 dark:bg-primary-800 text-primary-700 dark:text-primary-200' : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300',
+                  ]"
                 >
                   {{ step.id }} / {{ stepper16.totalSteps }}
                 </span>
@@ -279,7 +375,10 @@ function skipTTSSetup() {
               <!-- Show description only for the active card -->
               <p
                 v-if="stepper16.currentStep.value === step.id"
-                class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400"
+                :class="[
+                  'line-clamp-2 text-xs text-neutral-500',
+                  'dark:text-neutral-400',
+                ]"
               >
                 {{ step.description }}
               </p>
@@ -294,17 +393,41 @@ function skipTTSSetup() {
     <!-- Tutorial Variant E: Multi-Page Workflow Guide -->
     <Variant title="E. Tutorial: Setup Workflow">
       <div class="w-full p-4">
-        <div class="dark:from-neutral-850 flex flex-col overflow-hidden rounded-xl from-white to-neutral-100 bg-gradient-to-b shadow-md dark:to-neutral-900">
+        <div
+          :class="[
+            'dark:from-neutral-850 dark:to-neutral-900',
+            'flex flex-col',
+            'overflow-hidden',
+            'rounded-xl',
+            'from-white to-neutral-100 bg-gradient-to-b shadow-md',
+          ]"
+        >
           <!-- Header -->
-          <div class="bg-white/70 p-4 backdrop-blur-sm dark:bg-neutral-950/60">
-            <h4 class="text-base text-neutral-800 font-semibold dark:text-neutral-100">
+          <div
+            :class="[
+              'bg-white/70 backdrop-blur-sm',
+              'p-4',
+              'dark:bg-neutral-950/60',
+            ]"
+          >
+            <h4
+              :class="[
+                'text-base text-neutral-800 font-semibold',
+                'dark:text-neutral-100',
+              ]"
+            >
               StageWeb Setup Guide
             </h4>
           </div>
 
           <!-- Current Step Content -->
           <div class="p-4 space-y-3">
-            <p class="text-sm text-primary-600 font-medium dark:text-primary-300">
+            <p
+              :class="[
+                'text-sm text-primary-600 font-medium',
+                'dark:text-primary-300',
+              ]"
+            >
               Step {{ setupGuide.currentStep.value }}: {{ setupGuide.steps[setupGuide.currentStep.value - 1]?.title }}
             </p>
             <p class="text-sm text-neutral-600 dark:text-neutral-300">
@@ -313,13 +436,27 @@ function skipTTSSetup() {
             <!-- Special actions for step 6 (TTS decision) -->
             <div v-if="setupGuide.currentStep.value === 6" class="flex gap-2 pt-2">
               <button
-                class="rounded bg-primary-500 px-3 py-1 text-xs text-white hover:bg-primary-600"
+                :class="[
+                  'rounded',
+                  'bg-primary-500',
+                  'px-3 py-1',
+                  'text-xs text-white',
+                  'hover:bg-primary-600',
+                ]"
                 @click="nextSetupGuideStep"
               >
                 Yes, setup TTS
               </button>
               <button
-                class="rounded bg-neutral-200 px-3 py-1 text-xs text-neutral-700 dark:bg-neutral-700 hover:bg-neutral-300 dark:text-neutral-200 dark:hover:bg-neutral-600"
+                :class="[
+                  'rounded',
+                  'bg-neutral-200',
+                  'px-3 py-1',
+                  'text-xs text-neutral-700',
+                  'dark:bg-neutral-700 dark:text-neutral-200',
+                  'hover:bg-neutral-300',
+                  'dark:hover:bg-neutral-600',
+                ]"
                 @click="skipTTSSetup"
               >
                 Skip TTS
@@ -328,16 +465,26 @@ function skipTTSSetup() {
           </div>
 
           <!-- Navigation Footer -->
-          <div class="flex items-center justify-between bg-white/70 px-4 py-3 backdrop-blur-sm dark:bg-neutral-950/60">
+          <div
+            :class="[
+              'flex items-center justify-between',
+              'bg-white/70 backdrop-blur-sm',
+              'px-4 py-3',
+              'dark:bg-neutral-950/60',
+            ]"
+          >
             <!-- Progress Dots -->
             <div class="flex gap-1.5">
               <template v-for="step in setupGuide.steps" :key="`dot-${step.id}`">
                 <div
-                  class="size-2 cursor-pointer rounded-full transition-colors duration-200"
                   :class="[
+                    'size-2',
+                    'cursor-pointer',
+                    'rounded-full',
+                    'transition-colors duration-200',
                     step.id === setupGuide.currentStep.value ? 'bg-primary-500 scale-110' : 'bg-neutral-300 dark:bg-neutral-600 hover:bg-neutral-400',
                     step.id < setupGuide.currentStep.value ? 'bg-primary-300 dark:bg-primary-700' : '',
-                    (step.id >= 7 && step.id <= 9 && setupGuide.skippedTTS.value) ? 'bg-neutral-200 dark:bg-neutral-700 opacity-50' : '', // Visually indicate skipped steps
+                    (step.id >= 7 && step.id <= 9 && setupGuide.skippedTTS.value) ? 'bg-neutral-200 dark:bg-neutral-700 opacity-50' : '', // Visually indicate skipped steps,
                   ]"
                   :title="`Step ${step.id}: ${step.title}`"
                   @click="updateSetupGuideStep(step.id)"
@@ -349,14 +496,30 @@ function skipTTSSetup() {
             <div v-if="setupGuide.currentStep.value !== 6" class="flex gap-2">
               <button
                 :disabled="setupGuide.currentStep.value <= 1"
-                class="rounded bg-neutral-200 px-3 py-1 text-xs text-neutral-700 disabled:cursor-not-allowed dark:bg-neutral-700 hover:bg-neutral-300 dark:text-neutral-200 disabled:opacity-50 dark:hover:bg-neutral-600"
+                :class="[
+                  'rounded',
+                  'bg-neutral-200',
+                  'px-3 py-1',
+                  'text-xs text-neutral-700',
+                  'disabled:cursor-not-allowed disabled:opacity-50',
+                  'dark:bg-neutral-700 dark:text-neutral-200',
+                  'hover:bg-neutral-300',
+                  'dark:hover:bg-neutral-600',
+                ]"
                 @click="prevSetupGuideStep"
               >
                 Back
               </button>
               <button
                 :disabled="setupGuide.currentStep.value >= setupGuide.totalSteps"
-                class="rounded bg-primary-500 px-3 py-1 text-xs text-white disabled:cursor-not-allowed hover:bg-primary-600 disabled:opacity-50"
+                :class="[
+                  'rounded',
+                  'bg-primary-500',
+                  'px-3 py-1',
+                  'text-xs text-white',
+                  'disabled:cursor-not-allowed disabled:opacity-50',
+                  'hover:bg-primary-600',
+                ]"
                 @click="nextSetupGuideStep"
               >
                 {{ setupGuide.currentStep.value >= setupGuide.totalSteps ? 'Finish' : 'Next' }}

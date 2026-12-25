@@ -200,7 +200,12 @@ watch(model, () => {
     :provider-icon-color="providerMetadata?.iconColor"
     :on-back="() => router.back()"
   >
-    <div flex="~ col md:row gap-6">
+    <div
+      :class="[
+        'flex flex-col gap-6',
+        'md:flex-row',
+      ]"
+    >
       <ProviderSettingsContainer class="w-full md:w-[40%]">
         <ProviderBasicSettings
           :title="t('settings.pages.providers.common.section.basic.title')"
@@ -257,8 +262,14 @@ watch(model, () => {
       </ProviderSettingsContainer>
 
       <!-- Playground section -->
-      <div flex="~ col gap-6" class="w-full md:w-[60%]">
-        <div w-full rounded-xl>
+      <div
+        :class="[
+          'w-full',
+          'flex flex-col gap-6',
+          'md:w-[60%]',
+        ]"
+      >
+        <div class="w-full rounded-xl">
           <TranscriptionPlayground
             :generate-transcription="handleGenerateTranscription"
             :api-key-configured="apiKeyConfigured"

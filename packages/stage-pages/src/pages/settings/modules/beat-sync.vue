@@ -144,20 +144,36 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div flex="~ col md:row gap-6">
+  <div
+    :class="[
+      'flex flex-col gap-6',
+      'md:flex-row',
+    ]"
+  >
     <SettingsCard class="md:w-[60%]">
-      <div flex="~ col gap-6">
-        <div flex="~ col gap-4">
+      <div class="flex flex-col gap-6">
+        <div class="flex flex-col gap-4">
           <div>
-            <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-500">
+            <h2
+              :class="[
+                'text-lg text-neutral-500',
+                'md:text-2xl',
+                'dark:text-neutral-500',
+              ]"
+            >
               {{ t('settings.pages.modules.beat_sync.sections.audio_source.title') }}
             </h2>
-            <div text="neutral-400 dark:neutral-400">
+            <div class="text-neutral-400 dark:text-neutral-400">
               <span>{{ t('settings.pages.modules.beat_sync.sections.audio_source.description') }}</span>
             </div>
           </div>
 
-          <div max-w-full flex="~ row gap-4 wrap">
+          <div
+            :class="[
+              'max-w-full',
+              'flex flex-row flex-wrap gap-4',
+            ]"
+          >
             <template v-if="state?.isActive">
               <Button @click="toggleBeatSync(false)">
                 {{ t('settings.pages.modules.beat_sync.sections.audio_source.actions.stop') }}
@@ -180,30 +196,55 @@ onUnmounted(() => {
           {{ t('settings.pages.modules.beat_sync.sections.audio_source.no_audio.description') }}
         </Alert>
 
-        <div flex="~ col gap-4">
-          <div flex="~ row" items-center justify-between>
+        <div class="flex flex-col gap-4">
+          <div
+            :class="[
+              'flex',
+              'flex-row items-center justify-between',
+            ]"
+          >
             <div>
-              <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-500">
+              <h2
+                :class="[
+                  'text-lg text-neutral-500',
+                  'md:text-2xl',
+                  'dark:text-neutral-500',
+                ]"
+              >
                 {{ t('settings.pages.modules.beat_sync.sections.parameters.title') }}
               </h2>
-              <div text="neutral-400 dark:neutral-400">
+              <div class="text-neutral-400 dark:text-neutral-400">
                 <span>{{ t('settings.pages.modules.beat_sync.sections.parameters.description') }}</span>
               </div>
             </div>
 
             <button
               :title="t('settings.pages.modules.beat_sync.sections.parameters.reset')"
-              flex items-center justify-center rounded-full p-2
-              transition="all duration-250 ease-in-out"
-              text="neutral-500 dark:neutral-400"
-              bg="transparent dark:transparent hover:neutral-200 dark:hover:neutral-800 active:neutral-300 dark:active:neutral-700"
+              :class="[
+                'flex items-center justify-center',
+                'rounded-full',
+                'bg-transparent',
+                'p-2',
+                'text-neutral-500',
+                'transition-all duration-250 ease-in-out',
+                'active:bg-neutral-300',
+                'dark:bg-transparent dark:text-neutral-400',
+                'hover:bg-neutral-200',
+                'dark:active:bg-neutral-700',
+                'dark:hover:bg-neutral-800',
+              ]"
               @click="resetDefaultParameters"
             >
-              <div i-solar:refresh-bold-duotone text-xl />
+              <div class="i-solar:refresh-bold-duotone text-xl" />
             </button>
           </div>
 
-          <div max-w-full flex="~ col gap-4">
+          <div
+            :class="[
+              'max-w-full',
+              'flex flex-col gap-4',
+            ]"
+          >
             <FieldRange
               v-model="parameters.sensitivity"
               :label="t('settings.pages.modules.beat_sync.sections.parameters.parameters.sensitivity.label')"
@@ -224,7 +265,13 @@ onUnmounted(() => {
             />
 
             <div>
-              <h3 class="text text-neutral-500 md:text-xl dark:text-neutral-500">
+              <h3
+                :class="[
+                  'text text-neutral-500',
+                  'md:text-xl',
+                  'dark:text-neutral-500',
+                ]"
+              >
                 {{ t('settings.pages.modules.beat_sync.sections.parameters.advanced_parameters') }}
               </h3>
             </div>
@@ -291,20 +338,46 @@ onUnmounted(() => {
       </div>
     </SettingsCard>
 
-    <div flex="~ col gap-6 items-center" class="w-full md:w-[40%]">
-      <h2 class="mb-4 text-lg text-neutral-500 md:text-2xl dark:text-neutral-400" w-full>
+    <div
+      :class="[
+        'w-full',
+        'flex flex-col items-center gap-6',
+        'md:w-[40%]',
+      ]"
+    >
+      <h2
+        :class="[
+          'mb-4',
+          'w-full',
+          'text-lg text-neutral-500',
+          'md:text-2xl',
+          'dark:text-neutral-400',
+        ]"
+      >
         <div class="inline-flex items-center gap-4">
           {{ t('settings.pages.modules.beat_sync.sections.beat_visualizer.title') }}
         </div>
       </h2>
 
-      <div class="max-w-400px w-full flex flex-col gap-3">
-        <div bg="neutral/10" h-64px w-full overflow-hidden rounded-2xl>
+      <div
+        :class="[
+          'max-w-400px w-full',
+          'flex flex-col gap-3',
+        ]"
+      >
+        <div
+          :class="[
+            'h-64px w-full',
+            'overflow-hidden',
+            'rounded-2xl',
+            'bg-neutral/10',
+          ]"
+        >
           <AudioSpectrumVisualizer
             v-if="isUpdatingFrequencies"
             :frequencies="frequencies"
             :scale="spectrumScale"
-            h-full w-full gap-0
+            class="h-full w-full gap-0"
             bars-class="bg-primary-400/50 dark:bg-primary-500/50 rounded-none"
           />
         </div>
@@ -318,9 +391,14 @@ onUnmounted(() => {
 
       <TransitionGroup
         tag="div"
-        bg="neutral/10"
-        relative box-border aspect-square h-full max-h-400px max-w-400px w-full rounded-2xl
-        flex="~ row gap-2 wrap items-center"
+        :class="[
+          'relative box-border',
+          'aspect-square h-full max-h-400px max-w-400px w-full',
+          'flex flex-row flex-wrap items-center gap-2',
+          'rounded-2xl',
+          'bg-neutral/10',
+        ]"
+
         :css="false"
         @enter="onRippleEnter"
       >
@@ -328,8 +406,12 @@ onUnmounted(() => {
           v-for="beat in beatsHistory"
           :key="beat.id"
           :data-beat-id="beat.id"
-          absolute h-full w-full
-          rounded-full bg="primary/50"
+          :class="[
+            'absolute',
+            'h-full w-full',
+            'rounded-full',
+            'bg-primary/50',
+          ]"
         />
       </TransitionGroup>
     </div>

@@ -1142,6 +1142,44 @@ describe('airi-card store', () => {
 
       expect(cardStore.activeCard?.description).toBe('My own persona')
     })
+
+    it('applies the refreshed starter template default Avatar Model even when the bundled ID remains (Issue #2855)', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const bundledModel = JSON.parse(JSON.stringify(cardStore.activeCard!.extensions.airi.avatarModels[0]))
+      expect(cardStore.selectedAvatarModelId).toBe(bundledModel.id)
+
+      cloudDefault.mockResolvedValue({
+        data: {
+          locale: 'en',
+          detail: {
+            latest: {
+              content: {
+                card: {
+                  name: 'Iru',
+                  version: '2.0.0',
+                  description: 'Market template with new default avatar',
+                  extensions: {
+                    airi: {
+                      avatarModels: [
+                        bundledModel,
+                        { id: 'market-default-avatar', displayModelId: 'market-vrm-model', type: 'vrm', config: {} },
+                      ],
+                      defaultAvatarModelId: 'market-default-avatar',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      })
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cardStore.selectedAvatarModelId).toBe('market-default-avatar')
+      expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('market-vrm-model')
+    })
   })
 
   it('preserves a valid runtime Character selection during initialization', async () => {
@@ -1200,19 +1238,8 @@ describe('airi-card store', () => {
 
     function storeDefaultCard(cardStore: ReturnType<typeof useAiriCardStore>, card: { name: string, description: string }) {
       cardStore.cards.set('default', {
+        ...structuredClone(toRaw(cardStore.builtInCard)),
         ...card,
-        version: '1.0.0',
-        extensions: {
-          airi: {
-            avatarModels: [],
-            modules: {
-              consciousness: { provider: '', model: '' },
-              speech: { provider: '', model: '', voice_id: '' },
-              vision: { provider: '', model: '' },
-            },
-            agents: {},
-          },
-        },
       })
     }
 
@@ -1435,6 +1462,165 @@ describe('airi-card store', () => {
 
         const [copy] = [...cardStore.cards].filter(([id]) => id !== starterCardId)
         expect(copy[1]).toMatchObject({ description: cardStore.builtInCard.description, systemPrompt: 'Mine' })
+      })
+
+      // https://github.com/moeru-ai/airi/issues/2855
+      // ROOT CAUSE:
+      //
+      // `initialize()` added the preset Avatar Model whenever `default` had an
+      // empty `avatarModels` array, re-adding models that another device deleted.
+      //
+      // We fixed this by backfilling the preset only when the stored `default`
+      // card has no `avatarModels` array from before PR #2458.
+      it('does not re-add the preset Avatar Model to default on restart after all models were removed (Issue #2855)', async () => {
+        const cardStore = useAiriCardStore()
+        cardStore.$patch({
+          cards: new Map([['default', {
+            name: 'Iru',
+            version: '1.0.0',
+            description: 'Default card after removing every Avatar Model.',
+            extensions: {
+              airi: {
+                avatarModels: [],
+                modules: {
+                  consciousness: { provider: '', model: '' },
+                  vision: { provider: '', model: '' },
+                  speech: { provider: '', model: '', voice_id: '' },
+                },
+                agents: {},
+              },
+            },
+          } satisfies AiriCard]]),
+        })
+
+        await cardStore.initialize()
+
+        expect(cardStore.cards.get('default')?.extensions.airi.avatarModels).toEqual([])
+        expect(cardStore.cards.get('default')?.extensions.airi.defaultAvatarModelId).toBeUndefined()
+        expect(cardStore.selectedAvatarModelId).toBeUndefined()
+        expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('')
+      })
+    })
+
+    // https://github.com/moeru-ai/airi/issues/2855
+    // ROOT CAUSE:
+    //
+    // `activateCard` always reset `selectedAvatarModelId` to the card default,
+    // so a remote edit of the active card wiped the local runtime model choice.
+    //
+    // We fixed this by keeping `selectedAvatarModelId` when reactivating the
+    // same card if the card still lists that model, and resetting on card switches.
+    describe('device-local Avatar Model selection across remote sync (Issue #2855)', () => {
+      function twoModelCard(name: string): AiriCard {
+        return {
+          name,
+          version: '1.0.0',
+          description: 'Card with two Avatar Models.',
+          extensions: {
+            airi: {
+              defaultAvatarModelId: 'default-model',
+              avatarModels: [
+                {
+                  id: 'default-model',
+                  displayModelId: 'preset-live2d-1',
+                  type: 'live2d',
+                  config: { controls: { disabledExpressions: [], disabledMotions: [] } },
+                },
+                {
+                  id: 'alt-model',
+                  displayModelId: 'preset-vrm-1',
+                  type: 'vrm',
+                  config: {},
+                },
+              ],
+              modules: {
+                consciousness: { provider: '', model: '' },
+                vision: { provider: '', model: '' },
+                speech: { provider: '', model: '', voice_id: '' },
+              },
+              agents: {},
+            },
+          },
+        }
+      }
+
+      it('keeps the selected Avatar Model when reactivating the same card after a remote edit (Issue #2855)', async () => {
+        const cardStore = useAiriCardStore()
+        await cardStore.initialize()
+        const cardId = await cardStore.addCard(twoModelCard('Luna'), 'scratch')
+        await cardStore.activateCard(cardId)
+        await cardStore.selectAvatarModel('alt-model')
+        expect(cardStore.selectedAvatarModelId).toBe('alt-model')
+
+        const remoteFields = splitCard({ ...cardStore.cards.get(cardId)!, description: 'Edited remotely.' })
+        const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, upserts: { [cardId]: remoteFields } })
+        expect(activeCardChanged).toBe(true)
+
+        await cardStore.activateCard(cardStore.activeCardId)
+
+        expect(cardStore.selectedAvatarModelId).toBe('alt-model')
+        expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('preset-vrm-1')
+      })
+
+      it('falls back to the card default when a remote edit removes the selected Avatar Model (Issue #2855)', async () => {
+        const cardStore = useAiriCardStore()
+        await cardStore.initialize()
+        const cardId = await cardStore.addCard(twoModelCard('Luna'), 'scratch')
+        await cardStore.activateCard(cardId)
+        await cardStore.selectAvatarModel('alt-model')
+
+        const current = cardStore.cards.get(cardId)!
+        const remoteFields = splitCard({
+          ...current,
+          extensions: {
+            ...current.extensions,
+            airi: {
+              ...current.extensions.airi,
+              avatarModels: current.extensions.airi.avatarModels.filter(model => model.id !== 'alt-model'),
+            },
+          },
+        })
+        cardStore.applySynchronizedCards({ ...noChanges, upserts: { [cardId]: remoteFields } })
+
+        await cardStore.activateCard(cardStore.activeCardId)
+
+        expect(cardStore.selectedAvatarModelId).toBe('default-model')
+        expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('preset-live2d-1')
+      })
+
+      it('resets to the target card default when switching to a cloned card with matching Avatar Model IDs (Issue #2855)', async () => {
+        const cardStore = useAiriCardStore()
+        await cardStore.initialize()
+        const cardId = await cardStore.addCard(twoModelCard('Luna'), 'scratch')
+        const cloneId = await cardStore.addCard(structuredClone(toRaw(cardStore.cards.get(cardId)!)), 'duplicate')
+        await cardStore.activateCard(cardId)
+        await cardStore.selectAvatarModel('alt-model')
+        expect(cardStore.selectedAvatarModelId).toBe('alt-model')
+
+        await cardStore.activateCard(cloneId)
+
+        expect(cardStore.selectedAvatarModelId).toBe('default-model')
+        expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('preset-live2d-1')
+      })
+
+      it('resets to the fallback card default when remote sync deletes the active card and falls back to a clone (Issue #2855)', async () => {
+        const cardStore = useAiriCardStore()
+        await cardStore.initialize()
+        const starterCardId = cardStore.activeCardId
+        const fallbackCloneId = await cardStore.addCard(twoModelCard('Luna Copy'), 'scratch')
+        const activeId = await cardStore.addCard(structuredClone(toRaw(cardStore.cards.get(fallbackCloneId)!)), 'duplicate')
+        await cardStore.removeCard(starterCardId, { permanent: true })
+        await cardStore.activateCard(activeId)
+        await cardStore.selectAvatarModel('alt-model')
+
+        const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, removals: [activeId] })
+        expect(activeCardChanged).toBe(true)
+        expect(cardStore.activeCardId).toBe(fallbackCloneId)
+
+        await cardStore.activateCard(cardStore.activeCardId)
+
+        expect(cardStore.selectedAvatarModelId).toBe('default-model')
+        expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('preset-live2d-1')
       })
     })
   })

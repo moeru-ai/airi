@@ -14,7 +14,7 @@ export interface VoiceHoldInput {
 export interface VoiceHoldOptions {
   /** A disabled hold ignores presses. Disabling it during a hold cancels that hold. */
   enabled: MaybeRefOrGetter<boolean>
-  /** Reads the session at press time. An empty value ignores the press. */
+  /** Reads the local session when the press supplies no target. An empty value ignores the press. */
   sessionId: () => string | undefined
   /**
    * Starts one speech input for the session that the press captured.
@@ -44,11 +44,11 @@ export function useVoiceHold(options: VoiceHoldOptions) {
   const held = shallowRef(false)
   let active: { input: VoiceHoldInput, startedAt: number } | undefined
 
-  function press() {
+  function press(targetSessionId?: string) {
     if (active || !enabled.value)
       return
 
-    const sessionId = options.sessionId()
+    const sessionId = targetSessionId ?? options.sessionId()
     if (!sessionId)
       return
 

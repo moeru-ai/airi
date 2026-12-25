@@ -5,6 +5,7 @@ import type { ChatButtonState, ChatDraftHandover, ChatMagnetState, ChatWindowMod
 import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 import type { McpManager } from '../../services/airi/mcp-servers'
+import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
 import type { SettingsWindowManager } from '../settings'
 import type { WidgetsWindowManager } from '../widgets'
 
@@ -134,6 +135,7 @@ export function setupChatWindowManager(params: {
   openSettingsWindow: SettingsWindowManager['openWindow']
   /** Shows the chat in the fullscreen mode, in the window that the mode names. It creates that window when needed. */
   openFullscreenChat: () => void | Promise<void>
+  globalShortcut: GlobalShortcutService
   widgetsManager: WidgetsWindowManager
   serverChannel: ServerChannel
   mcpManager: McpManager
@@ -202,6 +204,7 @@ export function setupChatWindowManager(params: {
       openSettingsWindow: params.openSettingsWindow,
     })
 
+    params.globalShortcut.registerChatWindow({ window, context })
     setupPreferences(context, mode)
     setupDraftHandover(window, context, mode)
   }
@@ -221,7 +224,7 @@ export function setupChatWindowManager(params: {
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 
@@ -404,6 +407,7 @@ export function setupChatWindowManager(params: {
       fullscreenHosts.add(host)
       // A host already registers the services that every chat renderer uses, so it only needs the chat preferences
       // and the draft handover.
+      params.globalShortcut.registerChatWindow(host)
       setupPreferences(host.context, 'fullscreen')
       setupDraftHandover(host.window, host.context, 'fullscreen')
       return () => fullscreenHosts.delete(host)

@@ -35,7 +35,14 @@ const edition = isStageTamagotchi()
     ]"
     @click="show = !show"
   >
-    <div i-solar:info-circle-outline class="size-5" text="neutral-500 dark:neutral-400" />
+    <div
+      :class="[
+        'i-solar:info-circle-outline',
+        'size-5',
+        'text-neutral-500',
+        'dark:text-neutral-400',
+      ]"
+    />
   </button>
   <AboutDialog v-model="show">
     <AboutContent :subtitle="edition" :build-info="buildInfo" />
