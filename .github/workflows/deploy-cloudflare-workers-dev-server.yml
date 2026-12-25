@@ -14,6 +14,8 @@ jobs:
   deploy-stage-web:
     name: Deploy - stage-web (server-dev)
     runs-on: ubuntu-latest
+    outputs:
+      preview_url: ${{ steps.preview-urls.outputs.preview_url }}
     permissions:
       contents: read
       deployments: write
@@ -82,6 +84,7 @@ jobs:
 
   deploy-auth-ui:
     name: Deploy - ui-server-auth (server-dev)
+    needs: deploy-stage-web
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -114,7 +117,7 @@ jobs:
         run: pnpm -F @proj-airi/ui-server-auth run build
         env:
           VITE_SERVER_URL: 'https://api-dev.airi.build'
-          VITE_WEB_APP_URL: 'https://airi.moeru.ai/'
+          VITE_WEB_APP_URL: ${{ needs.deploy-stage-web.outputs.preview_url }}
 
       - name: Wrangler Pages Deploy
         uses: cloudflare/wrangler-action@v4
