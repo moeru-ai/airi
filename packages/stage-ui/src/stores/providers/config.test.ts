@@ -141,12 +141,10 @@ describe('provider config store', () => {
     vi.useRealTimers()
   })
 
-  it.each(['default', 'disabled'])('sends no request with settings sync %s', async (choice) => {
-    const store = installStore(false)
-    if (choice === 'disabled')
-      useSyncPreferencesStore().setEnabled('settings', false)
-    store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
+  it('sends no provider request on first sign-in by default', async () => {
     authState.isAuthenticated = true
+    const store = installStore(false)
+    store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
 
     await store.syncProviders()
     await store.pushProviders()
@@ -221,7 +219,11 @@ describe('provider config store', () => {
     syncPreferences.setEnabled('settings', false)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
     authState.isAuthenticated = true
-    await nextTick()
+    await store.syncProviders()
+    await store.pushProviders()
+    expect(mocks.service.listRemote).not.toHaveBeenCalled()
+    expect(mocks.service.upsertRemote).not.toHaveBeenCalled()
+    expect(store.replicaSyncState).toEqual({})
 
     syncPreferences.setEnabled('settings', true)
 
