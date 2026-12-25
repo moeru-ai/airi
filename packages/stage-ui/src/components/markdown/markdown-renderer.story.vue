@@ -13,15 +13,12 @@ This is a sample markdown content with a code block.
   <Story
     title="MarkdownRenderer"
     group="widgets"
-    :layout="{ type: 'grid' }"
   >
     <Variant
       id="markdown-renderer"
       title="MarkdownRenderer"
     >
-      <div h-auto w-full p-4>
-        <MarkdownRenderer :content="markdownContent" />
-      </div>
+      <MarkdownRenderer :content="markdownContent" />
     </Variant>
   </Story>
 </template>

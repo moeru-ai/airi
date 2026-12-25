@@ -42,7 +42,7 @@ export function setupEditorWindowManager(params: {
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

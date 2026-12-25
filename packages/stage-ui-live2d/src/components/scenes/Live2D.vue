@@ -31,8 +31,9 @@ const props = withDefaults(defineProps<{
   backgroundUrl?: string | null
 
   paused?: boolean
-  mouthOpenSize?: number
-  nowSpeaking?: boolean
+  audioContext?: AudioContext
+  connectSpeech?: (node: AudioNode) => () => void
+  speechActive?: boolean
   themeColorsHue?: number
   themeColorsHueDynamic?: boolean
   /** Drives the bubble above the character. */
@@ -40,8 +41,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   presence: () => presenceBubbleIdle,
   paused: false,
-  mouthOpenSize: 0,
-  nowSpeaking: false,
+  speechActive: false,
   themeColorsHue: 220.44,
   themeColorsHueDynamic: false,
 })
@@ -67,6 +67,9 @@ let clearCursorFocusTimeout: ReturnType<typeof setTimeout> | undefined
 const {
   live2dMotionDriver,
   live2dEyeTracking,
+  live2dFocusSmoothing,
+  live2dFocusHeadStrength,
+  live2dFocusEyeStrength,
   live2dIdleAnimationEnabled,
   live2dForceIdleEyeAnimation,
   live2dAutoBlinkEnabled,
@@ -239,7 +242,7 @@ defineExpose({
 </script>
 
 <template>
-  <Screen v-slot="{ width, height }" relative>
+  <Screen v-slot="{ width, height }" class="relative">
     <Live2DCanvas
       ref="live2dCanvasRef"
       v-slot="{ app }"
@@ -257,14 +260,18 @@ defineExpose({
         :model-src="modelSrc"
         :model-id="modelId"
         :app="app"
-        :mouth-open-size="mouthOpenSize"
-        :now-speaking="nowSpeaking"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        :speech-active="speechActive"
         :width="width"
         :height="height"
         :paused="paused"
         :focus-at="mouseFocus"
         :eye-tracking="universalMotionEnabled && live2dEyeTracking"
         :eye-focus-source-active="!!activeCursorPosition"
+        :focus-smoothing="live2dFocusSmoothing"
+        :focus-head-strength="live2dFocusHeadStrength"
+        :focus-eye-strength="live2dFocusEyeStrength"
         :focus-bias="magicMotionEnabled && live2dEyeTracking"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"

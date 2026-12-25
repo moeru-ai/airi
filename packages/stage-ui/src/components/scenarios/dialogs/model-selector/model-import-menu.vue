@@ -179,76 +179,113 @@ mmdDialog.onChange(handleAddMMDModel)
   />
   <DropdownMenuRoot>
     <DropdownMenuTrigger
-      bg="neutral-400/20 hover:neutral-400/45 active:neutral-400/60 dark:neutral-700/50 hover:dark:neutral-700/65 active:dark:neutral-700/90"
-      flex items-center justify-center gap-1 rounded-lg px-2 py-1 backdrop-blur-sm
-      transition="colors duration-200 ease-in-out"
+      :class="[
+        'flex items-center justify-center gap-1',
+        'rounded-lg',
+        'bg-neutral-400/20 backdrop-blur-sm',
+        'px-2 py-1',
+        'transition-colors duration-200 ease-in-out',
+        'active:bg-neutral-400/60',
+        'dark:bg-neutral-700/50',
+        'hover:bg-neutral-400/45',
+        'active:dark:bg-neutral-700/90',
+        'hover:dark:bg-neutral-700/65',
+      ]"
     >
-      <div i-solar:add-circle-bold />
+      <div class="i-solar:add-circle-bold" />
       <div>{{ t('settings.model-select.select-model.import') }}</div>
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
       <DropdownMenuContent
-        class="will-change-[opacity,transform] z-10000 max-w-45 rounded-lg p-0.5 shadow-md outline-none data-[side=bottom]:animate-slideUpAndFade data-[side=left]:animate-slideRightAndFade data-[side=right]:animate-slideLeftAndFade data-[side=top]:animate-slideDownAndFade"
-        bg="neutral-100/50 dark:neutral-950/50"
-        transition="colors duration-200 ease-in-out"
-        backdrop-blur-sm
+        :class="[
+          'will-change-[opacity,transform]',
+          'z-10000',
+          'max-w-45',
+          'rounded-lg outline-none',
+          'bg-neutral-100/50 shadow-md backdrop-blur-sm',
+          'p-0.5',
+          'transition-colors duration-200 ease-in-out',
+          'data-[side=bottom]:animate-slideUpAndFade data-[side=left]:animate-slideRightAndFade',
+          'data-[side=right]:animate-slideLeftAndFade data-[side=top]:animate-slideDownAndFade',
+          'dark:bg-neutral-950/50',
+        ]"
         align="end"
         side="bottom"
         :side-offset="8"
       >
         <DropdownMenuItem
           :class="[
-            'data-[disabled]:text-mauve8 relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none data-[disabled]:pointer-events-none',
+            'transition-colors',
+            'duration-200 ease-in-out',
+            'data-[disabled]:text-mauve8 relative flex',
+            'cursor-pointer select-none items-center',
+            'rounded-md px-3 py-2 leading-none outline-none',
+            'data-[disabled]:pointer-events-none',
             'text-base sm:text-sm',
             'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
             'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
           ]"
-          transition="colors duration-200 ease-in-out"
           @click="live2dDialog.open()"
         >
           Live2D
         </DropdownMenuItem>
         <DropdownMenuItem
           :class="[
-            'data-[disabled]:text-mauve8 relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none data-[disabled]:pointer-events-none',
+            'transition-colors',
+            'duration-200 ease-in-out',
+            'data-[disabled]:text-mauve8 relative flex',
+            'cursor-pointer select-none items-center',
+            'rounded-md px-3 py-2 leading-none outline-none',
+            'data-[disabled]:pointer-events-none',
             'text-base sm:text-sm',
             'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
             'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
-          ]"
-          transition="colors duration-200 ease-in-out" @click="vrmDialog.open()"
+          ]" @click="vrmDialog.open()"
         >
           VRM
         </DropdownMenuItem>
         <DropdownMenuItem
           :class="[
-            'data-[disabled]:text-mauve8 relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none data-[disabled]:pointer-events-none',
+            'transition-colors',
+            'duration-200 ease-in-out',
+            'data-[disabled]:text-mauve8 relative flex',
+            'cursor-pointer select-none items-center',
+            'rounded-md px-3 py-2 leading-none outline-none',
+            'data-[disabled]:pointer-events-none',
             'text-base sm:text-sm',
             'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
             'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
-          ]"
-          transition="colors duration-200 ease-in-out" @click="spineDialog.open()"
+          ]" @click="spineDialog.open()"
         >
           Spine
         </DropdownMenuItem>
         <DropdownMenuItem
           :class="[
-            'data-[disabled]:text-mauve8 relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none data-[disabled]:pointer-events-none',
+            'transition-colors',
+            'duration-200 ease-in-out',
+            'data-[disabled]:text-mauve8 relative flex',
+            'cursor-pointer select-none items-center',
+            'rounded-md px-3 py-2 leading-none outline-none',
+            'data-[disabled]:pointer-events-none',
             'text-base sm:text-sm',
             'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
             'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
-          ]"
-          transition="colors duration-200 ease-in-out" @click="mmdDialog.open()"
+          ]" @click="mmdDialog.open()"
         >
           MMD
         </DropdownMenuItem>
         <DropdownMenuItem
           :class="[
-            'data-[disabled]:text-mauve8 relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none data-[disabled]:pointer-events-none',
+            'transition-colors',
+            'duration-200 ease-in-out',
+            'data-[disabled]:text-mauve8 relative flex',
+            'cursor-pointer select-none items-center',
+            'rounded-md px-3 py-2 leading-none outline-none',
+            'data-[disabled]:pointer-events-none',
             'text-base sm:text-sm',
             'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
             'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
           ]"
-          transition="colors duration-200 ease-in-out"
           @click="tachieDialog.open()"
         >
           Tachie

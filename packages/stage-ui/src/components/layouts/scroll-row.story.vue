@@ -10,7 +10,7 @@ const cutOff = shallowRef('Ollama')
 </script>
 
 <template>
-  <Story title="Scroll Row" group="misc" :layout="{ type: 'grid', width: 420 }">
+  <Story title="Scroll Row" group="misc" :layout="{ type: 'grid', width: 420, height: 120 }">
     <template #controls>
       <ThemeColorsHueControl />
     </template>

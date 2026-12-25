@@ -7,7 +7,7 @@ interface Vec3Like { x: number, y: number, z: number }
 interface PlayerEntityLike {
   type?: string
   username?: string
-  position: Vec3
+  position: Vec3Like
   yaw?: number
   pitch?: number
 }

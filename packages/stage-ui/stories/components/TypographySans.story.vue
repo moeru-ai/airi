@@ -2,21 +2,25 @@
   <Story
     title="Typography Sans"
     group="design-system"
-    :layout="{ type: 'grid', width: 350 }"
   >
     <Variant title="Sans">
-      <div flex flex-col gap-1>
-        <div mb-3 text-4xl font-bold tracking-wide font-sans>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'mb-3',
+            'text-4xl font-bold tracking-wide font-sans',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-sans>
+        <div class="flex flex-col gap-1">
+          <div class="font-sans">
             Hello, world!
           </div>
-          <div font-sans>
+          <div class="font-sans">
             こんにちは、世界！
           </div>
-          <div font-sans>
+          <div class="font-sans">
             你好，世界！
           </div>
         </div>
@@ -24,18 +28,23 @@
     </Variant>
 
     <Variant title="Quanlai Sans">
-      <div flex flex-col gap-1>
-        <div font-quanlai mb-3 text-4xl font-bold tracking-wide>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'font-quanlai text-4xl font-bold tracking-wide',
+            'mb-3',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-quanlai>
+        <div class="flex flex-col gap-1">
+          <div class="font-quanlai">
             Hello, world!
           </div>
-          <div font-quanlai>
+          <div class="font-quanlai">
             こんにちは、世界！
           </div>
-          <div font-quanlai>
+          <div class="font-quanlai">
             你好，世界！
           </div>
         </div>
@@ -43,18 +52,23 @@
     </Variant>
 
     <Variant title="Xiaolai Sans">
-      <div flex flex-col gap-1>
-        <div font-xiaolai mb-3 text-4xl font-bold tracking-wide>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'font-xiaolai text-4xl font-bold tracking-wide',
+            'mb-3',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-xiaolai>
+        <div class="flex flex-col gap-1">
+          <div class="font-xiaolai">
             Hello, world!
           </div>
-          <div font-xiaolai>
+          <div class="font-xiaolai">
             こんにちは、世界！
           </div>
-          <div font-xiaolai>
+          <div class="font-xiaolai">
             你好，世界！
           </div>
         </div>
@@ -62,18 +76,23 @@
     </Variant>
 
     <Variant title="Cute Sans">
-      <div flex flex-col gap-1>
-        <div mb-3 text-4xl font-bold tracking-wide font-cuteen>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'mb-3',
+            'text-4xl font-bold tracking-wide font-cuteen',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-cuteen>
+        <div class="flex flex-col gap-1">
+          <div class="font-cuteen">
             Hello, world!
           </div>
-          <div font-cutejp>
+          <div class="font-cutejp">
             こんにちは、世界！
           </div>
-          <div font-cutejp>
+          <div class="font-cutejp">
             你好，世界！
           </div>
         </div>
@@ -81,18 +100,37 @@
     </Variant>
 
     <Variant title="Jura Sans">
-      <div flex flex-col gap-1>
-        <div font-jura mb-3 text-4xl font-bold tracking-wide>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'font-jura text-4xl font-bold tracking-wide',
+            'mb-3',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-jura>
+        <div class="flex flex-col gap-1">
+          <div class="font-jura">
             Hello, world!
           </div>
-          <div bg="red-100 dark:red-900" font-jura w-fit>
+          <div
+            :class="[
+              'font-jura',
+              'w-fit',
+              'bg-red-100',
+              'dark:bg-red-900',
+            ]"
+          >
             こんにちは、世界！
           </div>
-          <div bg="red-100 dark:red-900" font-jura w-fit>
+          <div
+            :class="[
+              'font-jura',
+              'w-fit',
+              'bg-red-100',
+              'dark:bg-red-900',
+            ]"
+          >
             你好，世界！
           </div>
         </div>
@@ -100,18 +138,37 @@
     </Variant>
 
     <Variant title="Tech Sans">
-      <div flex flex-col gap-1>
-        <div font-quicksand mb-3 text-4xl font-bold tracking-wide>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'font-quicksand text-4xl font-bold tracking-wide',
+            'mb-3',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-quicksand>
+        <div class="flex flex-col gap-1">
+          <div class="font-quicksand">
             Hello, world!
           </div>
-          <div bg="red-100 dark:red-900" font-quicksand w-fit>
+          <div
+            :class="[
+              'font-quicksand',
+              'w-fit',
+              'bg-red-100',
+              'dark:bg-red-900',
+            ]"
+          >
             こんにちは、世界！
           </div>
-          <div bg="red-100 dark:red-900" font-quicksand w-fit>
+          <div
+            :class="[
+              'font-quicksand',
+              'w-fit',
+              'bg-red-100',
+              'dark:bg-red-900',
+            ]"
+          >
             你好，世界！
           </div>
         </div>
@@ -119,18 +176,37 @@
     </Variant>
 
     <Variant title="Urbanist">
-      <div flex flex-col gap-1>
-        <div font-urbanist mb-3 text-4xl font-bold tracking-wide>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'font-urbanist text-4xl font-bold tracking-wide',
+            'mb-3',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-urbanist>
+        <div class="flex flex-col gap-1">
+          <div class="font-urbanist">
             Hello, world!
           </div>
-          <div bg="red-100 dark:red-900" font-quicksand w-fit>
+          <div
+            :class="[
+              'font-quicksand',
+              'w-fit',
+              'bg-red-100',
+              'dark:bg-red-900',
+            ]"
+          >
             こんにちは、世界！
           </div>
-          <div bg="red-100 dark:red-900" font-quicksand w-fit>
+          <div
+            :class="[
+              'font-quicksand',
+              'w-fit',
+              'bg-red-100',
+              'dark:bg-red-900',
+            ]"
+          >
             你好，世界！
           </div>
         </div>
@@ -138,19 +214,24 @@
     </Variant>
 
     <Variant title="M PLUS Rounded 1c">
-      <div flex flex-col gap-1>
-        <div font-m-plus-rounded mb-3 text-4xl font-bold tracking-wide>
-          <span text="neutral-500 dark:neutral-400">Project</span> <span text-pink>AIRI</span>
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'font-m-plus-rounded text-4xl font-bold tracking-wide',
+            'mb-3',
+          ]"
+        >
+          <span class="text-neutral-500 dark:text-neutral-400">Project</span> <span class="text-pink">AIRI</span>
         </div>
-        <div flex flex-col gap-1>
-          <div font-m-plus-rounded>
+        <div class="flex flex-col gap-1">
+          <div class="font-m-plus-rounded">
             Hello, world!
           </div>
-          <div font-m-plus-rounded>
+          <div class="font-m-plus-rounded">
             こんにちは、世界！
           </div>
-          <div font-m-plus-rounded>
-            <span bg="red-100 dark:red-900">你</span>好，世界！
+          <div class="font-m-plus-rounded">
+            <span class="bg-red-100 dark:bg-red-900">你</span>好，世界！
           </div>
         </div>
       </div>

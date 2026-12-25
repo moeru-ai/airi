@@ -1,4 +1,5 @@
 import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { LanguageModelExpected } from 'xsai-chromium-prompt'
 
 import { errorMessageFrom } from '@moeru/std'
 import { chat } from '@xsai/text-chat'
@@ -31,7 +32,8 @@ export const providerPromptAPICompatible = defineProvider<OpenAICompatibleConfig
   requiresCredentials: false,
   createProviderConfig: () => openAICompatibleConfigSchema,
   createProvider() {
-    const legacy = createChatProvider()
+    const expectedInputs: LanguageModelExpected[] = [{ type: 'image' }]
+    const legacy = createChatProvider({ expectedInputs })
     // TODO: Remove legacy v0 adapter once xsai-chromium-prompt upgrades to xsAI v1.
     const generation = (model: string): GenerationRequest => {
       const legacyRequest = legacy.chat()

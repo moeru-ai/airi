@@ -22,13 +22,24 @@ function reset() {
 </script>
 
 <template>
-  <div flex="~ col gap-6">
-    <div flex="~ row" items-center justify-between>
+  <div class="flex flex-col gap-6">
+    <div
+      :class="[
+        'flex',
+        'flex-row items-center justify-between',
+      ]"
+    >
       <div>
-        <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+        <h2
+          :class="[
+            'text-lg text-neutral-500',
+            'md:text-2xl',
+            'dark:text-neutral-400',
+          ]"
+        >
           {{ title || t('settings.pages.providers.common.section.basic.title') }}
         </h2>
-        <div text="neutral-400 dark:neutral-500">
+        <div class="text-neutral-400 dark:text-neutral-500">
           <span>{{ description || t('settings.pages.providers.common.section.basic.description') }}</span>
         </div>
       </div>

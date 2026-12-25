@@ -10,10 +10,17 @@ import { RouterView } from 'vue-router'
       paddingRight: 'env(safe-area-inset-right, 0px)',
       paddingLeft: 'env(safe-area-inset-left, 0px)',
     }"
-    h-full
+    class="h-full"
   >
     <!-- Content -->
-    <div class="px-3 py-2 md:px-5 md:py-5" flex="~ col" h-full>
+    <div
+      :class="[
+        'h-full',
+        'flex flex-col',
+        'px-3 py-2',
+        'md:px-5 md:py-5',
+      ]"
+    >
       <RouterView />
     </div>
   </div>

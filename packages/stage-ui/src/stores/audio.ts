@@ -74,8 +74,9 @@ export const useAudioContext = defineStore('audio-context', () => {
 })
 
 export const useSpeakingStore = defineStore('character-speaking', () => {
-  const nowSpeakingAvatarBorderOpacityMin = 30
-  const nowSpeakingAvatarBorderOpacityMax = 100
+  const nowSpeakingAvatarBorderOpacityMin = 0.3
+  const nowSpeakingAvatarBorderOpacityMax = 1
+  /** Normalized speech playback level for UI that follows the character's voice. */
   const mouthOpenSize = ref(0)
   const nowSpeaking = ref(false)
 
@@ -83,8 +84,8 @@ export const useSpeakingStore = defineStore('character-speaking', () => {
     if (!nowSpeaking.value)
       return nowSpeakingAvatarBorderOpacityMin
 
-    return ((nowSpeakingAvatarBorderOpacityMin
-      + (nowSpeakingAvatarBorderOpacityMax - nowSpeakingAvatarBorderOpacityMin) * mouthOpenSize.value) / 100)
+    return nowSpeakingAvatarBorderOpacityMin
+      + (nowSpeakingAvatarBorderOpacityMax - nowSpeakingAvatarBorderOpacityMin) * mouthOpenSize.value
   })
 
   return {

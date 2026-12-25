@@ -10,6 +10,9 @@ export default defineConfig({
     maxWorkers: 3,
   },
   routerMode: 'hash',
+  ui: {
+    framePadding: 16,
+  },
   backgroundPresets: [
     {
       label: 'Transparent',
@@ -57,6 +60,18 @@ export default defineConfig({
     base: '/ui/',
     plugins: [
       Info(),
+      {
+        name: 'airi:histoire-workbench',
+        // NOTICE:
+        // Load the preview defaults before Histoire reads the canvas preferences.
+        // Histoire runs setupFile in the sandbox and loads workbench plugins after startup.
+        // See @histoire/app/dist/bundle-main.js and histoire-app/src/app/stores/canvas.ts.
+        // Remove this hook when Histoire exposes workbench styles and a default content fit setting.
+        transform(code, id) {
+          if (/\/@histoire\/app\/dist\/bundle-main\.js(?:\?|$)/.test(id))
+            return `import '/stories/workbench'\n${code}`
+        },
+      },
     ],
     build: {
       target: 'esnext',

@@ -6,25 +6,53 @@ const { isDark, toggleDark } = useTheme()
 </script>
 
 <template>
-  <div mx-auto h-full max-w-screen-lg flex flex-col gap-2 p-4>
-    <header flex flex-row items-center justify-between>
-      <h1 text-2xl>
+  <div
+    :class="[
+      'mx-auto p-4',
+      'h-full max-w-screen-lg',
+      'flex flex-col gap-2',
+    ]"
+  >
+    <header
+      :class="[
+        'flex flex-row items-center justify-between',
+      ]"
+    >
+      <h1 class="text-2xl">
         Component Calling
       </h1>
-      <div flex flex-row items-center gap-2>
-        <button text-lg @click="() => toggleDark()">
-          <div v-if="isDark" i-solar:moon-stars-bold-duotone />
-          <div v-else i-solar:sun-bold />
+      <div
+        :class="[
+          'flex flex-row items-center gap-2',
+        ]"
+      >
+        <button class="text-lg" @click="() => toggleDark()">
+          <div v-if="isDark" class="i-solar:moon-stars-bold-duotone" />
+          <div v-else class="i-solar:sun-bold" />
         </button>
         <a href="https://github.com/moeru-ai/airi/tree/main/apps/component-calling">
-          <div i-simple-icons:github />
+          <div class="i-simple-icons:github" />
         </a>
       </div>
     </header>
-    <nav bg="neutral-100 dark:neutral-800" w-fit flex items-center of-hidden rounded-lg>
+    <nav
+      :class="[
+        'w-fit',
+        'flex items-center',
+        'of-hidden',
+        'rounded-lg',
+        'bg-neutral-100',
+        'dark:bg-neutral-800',
+      ]"
+    >
       <RouterLink
-        to="/" px-3 py-2 bg="hover:neutral-200 dark:hover:neutral-700"
-        transition="all duration-250 ease-in-out"
+        to="/"
+        :class="[
+          'px-3 py-2',
+          'transition-all duration-250 ease-in-out',
+          'hover:bg-neutral-200',
+          'dark:hover:bg-neutral-700',
+        ]"
       >
         <h1>Chat</h1>
       </RouterLink>
