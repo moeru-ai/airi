@@ -7,7 +7,6 @@ import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
 import { computed, inject, shallowReactive, toValue } from 'vue'
 
-import { useChatStore } from '../../../../stores/chat'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 
 /**
@@ -48,7 +47,6 @@ const noMessages: readonly ChatHistoryItem[] = Object.freeze([])
  */
 export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>, sessionId?: MaybeRefOrGetter<string | undefined>) {
   const ownerSend = inject(chatOwnerSendKey, undefined)
-  const { activeChatArchived } = storeToRefs(useChatStore())
   const sessions = useChatSessionStore()
   const { activeSessionId, messages } = storeToRefs(sessions)
 
@@ -61,9 +59,11 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>,
     const index = id ? replyMessages.value.findIndex(message => message.id === id) : -1
     return index >= 0 && replyMessages.value.slice(index + 1).some(message => message.role === 'user')
   })
+  // The chat of the reply can differ from the chat that this window shows, for example for a card in a window of its own.
+  const archived = computed(() => sessions.sessionMetas[replySessionId.value]?.archivedAt !== undefined)
   const locked = computed(() => {
     const id = toValue(messageId)
-    return !ownerSend || activeChatArchived.value || superseded.value || (id !== undefined && sendingReplies.has(id))
+    return !ownerSend || archived.value || superseded.value || (id !== undefined && sendingReplies.has(id))
   })
 
   /**

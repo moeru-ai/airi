@@ -55,6 +55,12 @@ chat:
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+  card-window:
+    take-out: 放到桌面
+    put-back: 放回对话
+    away: 已放到桌面
+    waiting: 等待允许
+    failed: 窗口没有打开
   timers:
     title: 定时器
     count: 共 {count} 个 | 共 {count} 个

@@ -3,9 +3,12 @@ import type { BubbleCardContext, BubbleCardEntry, BubblePart, BubblePartPlace } 
 
 import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { computed, onErrorCaptured, provide, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, h, inject, onErrorCaptured, provide, shallowReactive, shallowRef, watch } from 'vue'
+
+import CardWindowPlace from './card-window-place.vue'
 
 import { bubbleCardContextKey, cardKeyOf } from '../../../../libs/bubble-cards'
+import { cardWindowsKey } from '../../../../libs/bubble-cards/card-windows'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { chatBubbleCards } from '../bubble-cards'
 import { useReplyActions } from '../composables/use-reply-actions'
@@ -31,6 +34,13 @@ const props = defineProps<{
    * can try a card before saving its recipe.
    */
   preview?: boolean
+  /**
+   * The part stands in a reply of the chat, so a card that works on its own can leave for a window. A part in another
+   * place, for example in a row of a tool call, stays there.
+   */
+  inReply?: boolean
+  /** The reply that holds the part is still being written. */
+  streaming?: boolean
 }>()
 
 const sessions = useChatSessionStore()
@@ -103,12 +113,36 @@ onErrorCaptured((error) => {
   failed.add(card)
   return false
 })
+
+const cardWindows = inject(cardWindowsKey, undefined)
+/**
+ * The place stays once a card that can leave drew the part. A recipe that turns off takes the card away from its
+ * window too, and the place then closes the gap between the frame and the text of the part.
+ */
+const leavable = shallowRef(false)
+watch(() => Boolean(props.inReply && cardWindows && drawn.value?.card.standalone), can => leavable.value ||= can, { immediate: true, flush: 'sync' })
+
+/** The card, or the text of a part that no card draws. */
+function Content() {
+  if (drawn.value)
+    return h(drawn.value.view.component, { key: cardKeyOf(drawn.value.card), ...drawn.value.view.props })
+  if (!shown.value.text)
+    return undefined
+  return h('p', { class: ['m-0 flex items-center gap-1.5 text-sm', 'text-neutral-500 dark:text-neutral-400'] }, [
+    h('span', { 'class': ['i-mingcute:information-line shrink-0'], 'aria-hidden': 'true' }),
+    h('span', { class: ['min-w-0 break-words'] }, shown.value.text),
+  ])
+}
+
+defineExpose({
+  /** Whether a card draws the part. Otherwise the bubble shows its text. */
+  drawn: computed(() => drawn.value !== undefined),
+})
 </script>
 
 <template>
-  <component :is="drawn.view.component" v-if="drawn" :key="cardKeyOf(drawn.card)" v-bind="drawn.view.props" />
-  <p v-else-if="shown.text" :class="['m-0 flex items-center gap-1.5 text-sm', 'text-neutral-500 dark:text-neutral-400']">
-    <span :class="['i-mingcute:information-line shrink-0']" aria-hidden="true" />
-    <span :class="['min-w-0 break-words']">{{ shown.text }}</span>
-  </p>
+  <CardWindowPlace v-if="cardWindows && leavable" :windows="cardWindows" :part="shown" :place="place" :drawn="drawn !== undefined" :streaming="streaming">
+    <Content />
+  </CardWindowPlace>
+  <Content v-else />
 </template>

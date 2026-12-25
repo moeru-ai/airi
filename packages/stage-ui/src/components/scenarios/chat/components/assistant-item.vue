@@ -398,9 +398,9 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                     <ChatBubblePart v-else v-bind="segment.placed" />
                   </template>
                 </template>
-                <ChatBubblePart v-else-if="inlinePartOf(entry.sliceIndex)" v-bind="inlinePartOf(entry.sliceIndex)!" />
+                <ChatBubblePart v-else-if="inlinePartOf(entry.sliceIndex)" v-bind="inlinePartOf(entry.sliceIndex)!" in-reply :streaming="streaming" />
               </template>
-              <ChatBubblePart v-for="placed in lastParts" :key="placed.part.id" v-bind="placed" />
+              <ChatBubblePart v-for="placed in lastParts" :key="placed.part.id" v-bind="placed" in-reply :streaming="streaming" />
               <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
                 <span :class="[waitsForOwner ? 'i-tabler:shield' : 'i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
                 <span>{{ pendingLabel }}</span>
