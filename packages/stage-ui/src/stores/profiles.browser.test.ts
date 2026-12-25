@@ -10,6 +10,7 @@ import { useAuthStore } from './auth'
 import { resolveCloudOwnerId } from './display-model-cloud'
 import { useProfilesStore } from './profiles'
 import { useProviderConfigStore } from './providers/config'
+import { useSyncPreferencesStore } from './sync-preferences'
 
 describe('useProfilesStore cross-account isolation', () => {
   let pinia: ReturnType<typeof createPinia>
@@ -53,6 +54,10 @@ describe('useProfilesStore cross-account isolation', () => {
     expect(reloadSpy).not.toHaveBeenCalled()
     expect(getBootLocalProfile().boundAccountId).toBe('account-a')
     expect(profiles.canSyncAccount('account-a')).toBe(true)
+    expect(resolveCloudOwnerId(pinia)).toBeUndefined()
+    const preferences = useSyncPreferencesStore(pinia)
+    preferences.setEnabled('characters', true)
+    preferences.setEnabled('settings', true)
     expect(resolveCloudOwnerId(pinia)).toBe('account-a')
 
     // Sign out pauses sync without changing the profile binding or triggering a reload.

@@ -9,6 +9,7 @@ import { nextTick } from 'vue'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/official'
 import { inferenceServiceProvidersService } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
+import { useSyncPreferencesStore } from '../sync-preferences'
 import { useProviderConfigStore } from './config'
 import { useProviderStore } from './provider'
 
@@ -291,6 +292,7 @@ describe('provider store synchronization boundary', () => {
     // Login merge replaced the persisted OpenAI key and left providerInstanceCache
     // holding a client built from the previous key. Later chat returned that
     // client until reload.
+    useSyncPreferencesStore().setEnabled('settings', true)
     const store = useProviderStore()
     const configStore = useProviderConfigStore()
     const openaiConfig = {
@@ -361,6 +363,7 @@ describe('provider store synchronization boundary', () => {
     // fresh device threw and merge skipped the row (broken × none).
     //
     // The working check now uses row.definitionId.
+    useSyncPreferencesStore().setEnabled('settings', true)
     const configStore = useProviderConfigStore()
     useProviderStore()
     const instanceId = 'added-speech-1'
