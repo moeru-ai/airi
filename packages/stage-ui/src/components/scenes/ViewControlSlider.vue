@@ -115,7 +115,7 @@ onUnmounted(() => {
   <Transition name="fade-side-pops-in">
     <fieldset v-if="controlEnabled && activeControlConfig">
       <Transition name="fade-side-pops-in" mode="out-in">
-        <div :key="activeControlKey ?? 'none'" relative class="[&_.round-range-tooltip]:hover:opacity-100">
+        <div :key="activeControlKey ?? 'none'" class="relative [&_.round-range-tooltip]:hover:opacity-100">
           <RoundRange
             v-model="controlledValue"
             :min="activeControlConfig.min"
@@ -124,15 +124,16 @@ onUnmounted(() => {
             :step="activeControlConfig.step"
             handle-wheel
             data-direction="vertical"
-            h="50%"
-            write-vertical-left
+            class="h-50% write-vertical-left"
           />
           <div
-            class="round-range-tooltip"
-            absolute left-10 top="50%"
-            translate-y="[-50%]"
-            font-mono op-0
-            transition="all duration-200 ease-in-out"
+            :class="[
+              'round-range-tooltip',
+              'absolute left-10 top-50%',
+              'translate-y-[-50%] transition-all duration-200 ease-in-out',
+              'font-mono',
+              'op-0',
+            ]"
           >
             {{ formattedValue }}
           </div>

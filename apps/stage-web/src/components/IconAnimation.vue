@@ -48,28 +48,40 @@ function handleAnimationEnded(e: TransitionEvent) {
 
 <template>
   <div
-    pointer-events-none fixed w="100dvw" h="100dvh"
+    :class="[
+      'pointer-events-none',
+      'fixed',
+      'h-100dvh w-100dvw',
+    ]"
     :style="{
       zIndex: animationEnded ? zIndex : undefined,
     }"
   >
     <div
-      fixed inset-0 bg-primary-500 transition-opacity ease-linear :style="{
+      :class="[
+        'fixed inset-0',
+        'bg-primary-500',
+        'transition-opacity ease-linear',
+      ]"
+      :style="{
         opacity: clsAndProps.opacity,
         transitionDuration: `${duration}ms`,
       }"
     />
     <div
-      fixed inset-0 ease-in-out :style="{
-        width: `${clsAndProps.size}rem`,
-        height: `${clsAndProps.size}rem`,
-        transform: `translate(${clsAndProps.position})`,
-        transitionDuration: `${duration}ms`,
-      }" :class="[
+      :class="[
+        'fixed inset-0',
+        'ease-in-out',
         clsAndProps.textColor,
         props.icon,
         { 'transition-all': isAnimating },
       ]"
+      :style="{
+        width: `${clsAndProps.size}rem`,
+        height: `${clsAndProps.size}rem`,
+        transform: `translate(${clsAndProps.position})`,
+        transitionDuration: `${duration}ms`,
+      }"
       @transitionend="handleAnimationEnded"
     />
   </div>

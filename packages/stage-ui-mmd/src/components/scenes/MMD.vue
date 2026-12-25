@@ -656,7 +656,7 @@ defineExpose({
 </script>
 
 <template>
-  <Screen relative>
-    <canvas ref="canvasRef" h-full w-full />
+  <Screen class="relative">
+    <canvas ref="canvasRef" class="h-full w-full" />
   </Screen>
 </template>

@@ -22,9 +22,22 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
 </script>
 
 <template>
-  <section class="flex flex-col gap-3 border-2 border-primary-200 rounded-xl border-solid bg-primary-50/40 p-4 dark:border-primary-900/60 dark:bg-primary-900/10 md:p-5">
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div flex="~ col gap-1">
+  <section
+    :class="[
+      'flex flex-col gap-3',
+      'border-2 border-primary-200 rounded-xl border-solid',
+      'bg-primary-50/40',
+      'p-4',
+      'dark:border-primary-900/60 dark:bg-primary-900/10',
+      'md:p-5',
+    ]"
+  >
+    <div
+      :class="[
+        'flex flex-wrap items-start justify-between gap-2',
+      ]"
+    >
+      <div class="flex flex-col gap-1">
         <h3 class="text-sm font-semibold">
           {{ t('settings.pages.modules.mcp-server.json.title') }}
         </h3>
@@ -32,7 +45,11 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
           {{ t('settings.pages.modules.mcp-server.json.description') }}
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div
+        :class="[
+          'flex flex-wrap items-center gap-2',
+        ]"
+      >
         <GhostButton size="sm" icon="i-solar:folder-open-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.open-config')" @click="emit('openConfig')" />
         <GhostButton size="sm" icon="i-solar:restart-line-duotone" :label="t('settings.pages.modules.mcp-server.actions.reset-draft')" @click="emit('resetDraft')" />
         <GhostButton size="sm" icon="i-solar:magic-stick-3-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.format-json')" @click="emit('format')" />
@@ -51,7 +68,12 @@ const JSON_TEXTAREA = 'w-full rounded-lg border-2 border-solid border-primary-10
       {{ props.error }}
     </Alert>
 
-    <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+    <div
+      :class="[
+        'flex flex-wrap items-center justify-end gap-2',
+        'pt-1',
+      ]"
+    >
       <Button size="sm" :label="t('settings.pages.modules.mcp-server.actions.cancel')" @click="emit('close')" />
       <Button size="sm" icon="i-solar:check-circle-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.apply-json')" @click="emit('apply')" />
     </div>

@@ -1198,6 +1198,6 @@ import.meta.hot?.dispose(() => {
     :file-name="expression.fileName"
     :load="expressionLoader!"
   />
-  <div ref="dropShadowColorComputer" hidden bg="primary-400 dark:primary-500" />
+  <div ref="dropShadowColorComputer" hidden class="bg-primary-400 dark:bg-primary-500" />
   <slot />
 </template>

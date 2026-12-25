@@ -85,28 +85,68 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
 
 <template>
   <div class="h-100dvh w-100dvw">
-    <div class="relative h-full w-full flex flex-col gap-4 text-neutral-900 dark:text-neutral-100">
-      <div class="absolute inset-0 z-0 h-full w-full overflow-hidden text-xs text-neutral-600 dark:text-neutral-400">
+    <div
+      :class="[
+        'relative',
+        'h-full w-full',
+        'flex flex-col gap-4',
+        'text-neutral-900',
+        'dark:text-neutral-100',
+      ]"
+    >
+      <div
+        :class="[
+          'absolute inset-0 z-0',
+          'h-full w-full',
+          'overflow-hidden',
+          'text-xs text-neutral-600',
+          'dark:text-neutral-400',
+        ]"
+      >
         <video :src="isDark ? VideoTutorialFadeOnHoverDark : VideoTutorialFadeOnHoverLight" autoplay muted loop class="h-full w-full object-cover" />
       </div>
       <div
         :class="[
           'pointer-events-none absolute left-0 top-0',
           'h-100dvh w-100dvw',
+          'heading-backdrop',
         ]"
-        class="heading-backdrop"
       />
-      <div class="relative z-1 h-full w-full flex flex-col">
-        <div class="mb-2 flex items-center justify-between gap-2 px-4 pt-4">
+      <div
+        :class="[
+          'relative z-1',
+          'h-full w-full',
+          'flex flex-col',
+        ]"
+      >
+        <div
+          :class="[
+            'mb-2 px-4 pt-4',
+            'flex items-center justify-between gap-2',
+          ]"
+        >
           <div
             v-motion
             :initial="{ opacity: 0 }"
             :enter="{ opacity: 1 }"
             :duration="250"
-            class="inline-flex items-center gap-2 rounded-full bg-primary-50 px-3 py-1 text-[11px] text-primary-900 font-semibold tracking-[0.14em] uppercase dark:bg-primary-500 dark:text-primary-100"
+            :class="[
+              'inline-flex items-center gap-2',
+              'rounded-full',
+              'bg-primary-50',
+              'px-3 py-1',
+              'text-[11px] text-primary-900 font-semibold tracking-[0.14em] uppercase',
+              'dark:bg-primary-500 dark:text-primary-100',
+            ]"
           >
             Tutorial
-            <div class="h-1.5 w-1.5 rounded-full bg-primary-300 shadow-[0_0_12px_rgba(0,0,0,0.35)]" />
+            <div
+              :class="[
+                'h-1.5 w-1.5',
+                'rounded-full',
+                'bg-primary-300 shadow-[0_0_12px_rgba(0,0,0,0.35)]',
+              ]"
+            />
           </div>
         </div>
         <div
@@ -114,8 +154,8 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
           :initial="{ opacity: 0, x: -28 }"
           :enter="{ opacity: 1, x: 0 }"
           :duration="500"
-          transition="all ease-out"
           :class="[
+            'transition-all ease-out',
             'w-fit',
             'pl-4 pr-5 py-4 text-2xl font-semibold leading-tight',
             'rounded-r-xl',
@@ -134,8 +174,8 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
             :enter="{ opacity: 1, x: 0, width: '75%' }"
             :duration="650"
             :delay="100"
-            transition="all ease-out"
             :class="[
+              'transition-all ease-out',
               'flex flex-col overflow-hidden',
               'w-full',
               'bg-white/90 dark:bg-neutral-700/90',
@@ -146,7 +186,14 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
           >
             <div class="flex flex-col gap-3">
               <div class="flex items-center gap-3">
-                <div class="line-clamp-1 min-h-full flex-1 overflow-hidden text-ellipsis text-lg font-semibold">
+                <div
+                  :class="[
+                    'line-clamp-1 text-ellipsis text-lg font-semibold',
+                    'min-h-full',
+                    'flex-1',
+                    'overflow-hidden',
+                  ]"
+                >
                   <template v-if="!descriptionOpen">
                     <i18n-t keypath="tamagotchi.stage.notice.fade-on-hover.opacity" tag="div">
                       <template #value>
@@ -162,14 +209,19 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
                     </i18n-t>
                     <i18n-t keypath="tamagotchi.stage.notice.fade-on-hover.toggle" tag="div">
                       <template #controls>
-                        <span class="inline text-nowrap text-primary-600 font-semibold dark:text-primary-100">
+                        <span
+                          :class="[
+                            'inline',
+                            'text-nowrap text-primary-600 font-semibold',
+                            'dark:text-primary-100',
+                          ]"
+                        >
                           {{ t('tamagotchi.stage.notice.fade-on-hover.controls-label') }}
                         </span>
                       </template>
                       <template #icon>
                         <div
-                          i-ph:eye-slash
-                          class="inline-block align-middle"
+                          class="i-ph:eye-slash inline-block align-middle"
                           :aria-label="t('tamagotchi.stage.notice.fade-on-hover.icon-label')"
                         />
                       </template>
@@ -201,20 +253,36 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
                   </i18n-t>
                   <i18n-t keypath="tamagotchi.stage.notice.fade-on-hover.toggle" tag="div">
                     <template #controls>
-                      <span class="inline text-nowrap text-primary-600 font-semibold dark:text-primary-100">
+                      <span
+                        :class="[
+                          'inline',
+                          'text-nowrap text-primary-600 font-semibold',
+                          'dark:text-primary-100',
+                        ]"
+                      >
                         {{ t('tamagotchi.stage.notice.fade-on-hover.controls-label') }}
                       </span>
                     </template>
                     <template #icon>
                       <div
-                        i-ph:eye-slash
-                        class="inline-block align-middle text-primary-600 dark:text-primary-100"
+                        :class="[
+                          'i-ph:eye-slash',
+                          'inline-block align-middle',
+                          'text-primary-600',
+                          'dark:text-primary-100',
+                        ]"
                         :aria-label="t('tamagotchi.stage.notice.fade-on-hover.icon-label')"
                       />
                     </template>
                   </i18n-t>
 
-                  <div class="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <div
+                    :class="[
+                      'mt-3',
+                      'flex flex-col gap-2',
+                      'sm:flex-row',
+                    ]"
+                  >
                     <Button
 
                       size="md"
@@ -224,7 +292,13 @@ async function handleAction(action: 'confirm' | 'cancel' | 'close') {
                       :loading="waitingForRequest"
                       @click="handleAction('confirm')"
                     />
-                    <div class="flex items-center gap-2 whitespace-nowrap px-2">
+                    <div
+                      :class="[
+                        'flex items-center gap-2',
+                        'whitespace-nowrap',
+                        'px-2',
+                      ]"
+                    >
                       <Checkbox v-model="dontShowItAgainNoticeFadeOnHoverPending" />
                       <div class="whitespace-nowrap text-sm">
                         {{ t('tamagotchi.stage.notice.fade-on-hover.dont-show-again') }}

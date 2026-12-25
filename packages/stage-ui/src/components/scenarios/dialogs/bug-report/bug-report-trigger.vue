@@ -56,7 +56,6 @@ function onSubmit(payload: BugReportDialogSubmitPayload) {
     ]"
   >
     <Button
-
       :class="[
         'w-fit',
       ]"
@@ -70,8 +69,9 @@ function onSubmit(payload: BugReportDialogSubmitPayload) {
         <span
           :class="[
             'i-solar:danger-circle-outline h-4 w-4',
+            'color-red',
           ]"
-          color="red" variant="primary"
+          variant="primary"
         />
         {{ resolvedTriggerLabel }}
       </span>

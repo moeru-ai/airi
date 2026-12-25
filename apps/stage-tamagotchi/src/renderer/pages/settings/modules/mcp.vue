@@ -456,7 +456,7 @@ useIntervalFn(() => {
 </script>
 
 <template>
-  <div flex="~ col gap-4">
+  <div class="flex flex-col gap-4">
     <Alert v-if="errorMessage" tone="danger" :title="t('settings.pages.modules.mcp-server.error-title')" live="polite">
       {{ errorMessage }}
     </Alert>
@@ -468,7 +468,12 @@ useIntervalFn(() => {
       <p class="text-sm text-neutral-500 dark:text-neutral-400">
         {{ t('settings.pages.modules.mcp-server.description') }}
       </p>
-      <div class="break-all text-xs text-neutral-500 dark:text-neutral-400">
+      <div
+        :class="[
+          'break-all text-xs text-neutral-500',
+          'dark:text-neutral-400',
+        ]"
+      >
         <span class="font-medium">{{ t('settings.pages.modules.mcp-server.config-path') }}:</span> {{ configPath || '-' }}
       </div>
       <div class="flex justify-end">
@@ -543,7 +548,7 @@ useIntervalFn(() => {
     </SettingsCard>
 
     <SettingsCard>
-      <div flex="~ col gap-1">
+      <div class="flex flex-col gap-1">
         <TitleSearchField
           v-if="toolSearchOpen"
           ref="toolSearchField"
@@ -570,23 +575,52 @@ useIntervalFn(() => {
         <button
           type="button"
           :aria-expanded="!collapsedToolServers.has(group.serverName)"
-          class="flex items-center justify-between rounded-lg bg-neutral-100/70 px-3 py-2 text-left text-sm font-medium dark:bg-neutral-800/70"
+          :class="[
+            'flex items-center justify-between',
+            'rounded-lg',
+            'bg-neutral-100/70',
+            'px-3 py-2',
+            'text-left text-sm font-medium',
+            'dark:bg-neutral-800/70',
+          ]"
           @click="toggleToolServer(group.serverName)"
         >
           <span>{{ group.serverName }}</span>
-          <span :class="collapsedToolServers.has(group.serverName) ? 'i-solar:alt-arrow-right-line-duotone' : 'i-solar:alt-arrow-down-line-duotone'" class="size-4 text-neutral-500" />
+          <span
+            :class="[
+              'size-4',
+              'text-neutral-500',
+              collapsedToolServers.has(group.serverName) ? 'i-solar:alt-arrow-right-line-duotone' : 'i-solar:alt-arrow-down-line-duotone',
+            ]"
+          />
         </button>
         <div v-if="!collapsedToolServers.has(group.serverName)" class="flex flex-col gap-1">
           <div v-for="tool in group.tools" :key="tool.name" :class="['flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2', 'bg-white dark:bg-white/5']">
             <div class="min-w-0 flex-1 basis-48">
-              <div class="break-words text-xs font-medium font-mono">
+              <div
+                :class="[
+                  'break-words',
+                  'text-xs font-medium font-mono',
+                ]"
+              >
                 {{ tool.toolName }}
               </div>
-              <div v-if="tool.description" class="line-clamp-2 text-xs text-neutral-500 dark:text-neutral-400">
+              <div
+                v-if="tool.description" :class="[
+                  'line-clamp-2 text-xs text-neutral-500',
+                  'dark:text-neutral-400',
+                ]"
+              >
                 {{ tool.description }}
               </div>
             </div>
-            <div class="ml-auto flex shrink-0 items-center gap-3 text-xs text-neutral-600 dark:text-neutral-300">
+            <div
+              :class="[
+                'ml-auto',
+                'flex shrink-0 items-center gap-3',
+                'text-xs text-neutral-600 dark:text-neutral-300',
+              ]"
+            >
               <label class="flex items-center gap-1.5">
                 <Checkbox :model-value="toolExposure(tool) !== 'disabled'" :disabled="isHostDisabled(tool)" @update:model-value="setToolEnabled(tool, $event)" />
                 <span>{{ t('settings.pages.modules.mcp-server.tools.enabled') }}</span>
@@ -615,12 +649,25 @@ useIntervalFn(() => {
     </TransitionVertical>
 
     <SettingsCard>
-      <div flex="~ col gap-1">
-        <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-col gap-1">
+        <div
+          :class="[
+            'flex',
+            'items-center justify-between gap-2',
+          ]"
+        >
           <h3 class="text-sm font-semibold">
             {{ t('settings.pages.modules.mcp-server.existing.title') }}
           </h3>
-          <span class="rounded-full bg-neutral-200/60 px-2 py-0.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+          <span
+            :class="[
+              'rounded-full',
+              'bg-neutral-200/60',
+              'px-2 py-0.5',
+              'text-xs text-neutral-600',
+              'dark:bg-neutral-800 dark:text-neutral-300',
+            ]"
+          >
             {{ savedServers.length }}
           </span>
         </div>
@@ -642,14 +689,33 @@ useIntervalFn(() => {
         <div class="flex items-center gap-3">
           <button
             type="button"
-            class="flex items-center justify-center rounded-md p-1 text-neutral-500 transition-colors hover:bg-neutral-200/60 hover:text-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+            :class="[
+              'flex items-center justify-center',
+              'rounded-md',
+              'p-1',
+              'text-neutral-500',
+              'transition-colors',
+              'hover:bg-neutral-200/60 hover:text-neutral-800',
+              'dark:hover:bg-neutral-800 dark:hover:text-neutral-100',
+            ]"
             :aria-label="isExpanded(server.rowId) ? t('settings.pages.modules.mcp-server.actions.collapse') : t('settings.pages.modules.mcp-server.actions.expand')"
             @click="toggleExpanded(server.rowId)"
           >
-            <span :class="isExpanded(server.rowId) ? 'i-solar:alt-arrow-down-line-duotone' : 'i-solar:alt-arrow-right-line-duotone'" class="block size-4" />
+            <span
+              :class="[
+                'block',
+                'size-4',
+                isExpanded(server.rowId) ? 'i-solar:alt-arrow-down-line-duotone' : 'i-solar:alt-arrow-right-line-duotone',
+              ]"
+            />
           </button>
 
-          <div class="min-w-0 flex flex-1 flex-col gap-0.5">
+          <div
+            :class="[
+              'min-w-0',
+              'flex flex-1 flex-col gap-0.5',
+            ]"
+          >
             <div class="flex items-center gap-2">
               <span class="truncate text-sm font-medium">
                 {{ server.identifier || t('settings.pages.modules.mcp-server.test.untitled') }}
@@ -659,19 +725,37 @@ useIntervalFn(() => {
                 {{ statusLabel(server.identifier) }}
               </span>
             </div>
-            <div class="truncate text-xs text-neutral-500 font-mono dark:text-neutral-400">
+            <div
+              :class="[
+                'truncate text-xs text-neutral-500 font-mono',
+                'dark:text-neutral-400',
+              ]"
+            >
               {{ targetPreview(server) || '-' }}
             </div>
           </div>
 
-          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-neutral-600 dark:text-neutral-300">
+          <label
+            :class="[
+              'flex shrink-0 items-center gap-2',
+              'cursor-pointer',
+              'text-xs text-neutral-600',
+              'dark:text-neutral-300',
+            ]"
+          >
             <span>{{ t('settings.pages.modules.mcp-server.fields.enabled.label') }}</span>
             <Checkbox v-model="server.enabled" />
           </label>
         </div>
 
         <TransitionVertical>
-          <div v-if="isExpanded(server.rowId)" class="border-t border-neutral-200/70 pt-3 dark:border-neutral-800">
+          <div
+            v-if="isExpanded(server.rowId)" :class="[
+              'border-t border-neutral-200/70',
+              'pt-3',
+              'dark:border-neutral-800',
+            ]"
+          >
             <McpServerForm :model-value="server" @remove="removeServer(server.rowId)" />
           </div>
         </TransitionVertical>
@@ -679,7 +763,7 @@ useIntervalFn(() => {
     </SettingsCard>
 
     <SettingsCard>
-      <div flex="~ col gap-1">
+      <div class="flex flex-col gap-1">
         <h3 class="text-sm font-semibold">
           {{ t('settings.pages.modules.mcp-server.add.title') }}
         </h3>
@@ -693,11 +777,31 @@ useIntervalFn(() => {
         :key="server.rowId"
         :class="CARD_PRIMARY"
       >
-        <div class="flex items-center justify-between gap-2">
-          <span class="rounded-full bg-primary-500/15 px-2 py-0.5 text-[10px] text-primary-700 font-medium tracking-wide uppercase dark:text-primary-300">
+        <div
+          :class="[
+            'flex',
+            'items-center justify-between gap-2',
+          ]"
+        >
+          <span
+            :class="[
+              'rounded-full',
+              'bg-primary-500/15',
+              'px-2 py-0.5',
+              'text-[10px] text-primary-700 font-medium tracking-wide uppercase',
+              'dark:text-primary-300',
+            ]"
+          >
             {{ t('settings.pages.modules.mcp-server.add.pending-badge') }}
           </span>
-          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-neutral-600 dark:text-neutral-300">
+          <label
+            :class="[
+              'flex shrink-0 items-center gap-2',
+              'cursor-pointer',
+              'text-xs text-neutral-600',
+              'dark:text-neutral-300',
+            ]"
+          >
             <span>{{ t('settings.pages.modules.mcp-server.fields.enabled.label') }}</span>
             <Checkbox v-model="server.enabled" />
           </label>
@@ -732,17 +836,36 @@ useIntervalFn(() => {
       <div class="text-sm font-semibold">
         {{ t('settings.pages.modules.mcp-server.runtime-title') }}
       </div>
-      <ul flex="~ col gap-2">
+      <ul class="flex flex-col gap-2">
         <li
           v-for="s in runtime.servers" :key="s.name"
-          class="flex flex-col gap-1 rounded-md px-3 py-2"
-          :class="badgeClass(s.state)"
+          :class="[
+            'flex flex-col gap-1',
+            'rounded-md',
+            'px-3 py-2',
+            badgeClass(s.state),
+          ]"
         >
-          <div class="flex items-center justify-between gap-2 text-sm font-medium">
+          <div
+            :class="[
+              'flex items-center justify-between gap-2',
+              'text-sm font-medium',
+            ]"
+          >
             <span>{{ s.name }}</span>
-            <span class="text-xs tracking-wide uppercase opacity-80">{{ s.state }}</span>
+            <span
+              :class="[
+                'text-xs tracking-wide uppercase',
+                'opacity-80',
+              ]"
+            >{{ s.state }}</span>
           </div>
-          <div class="break-all text-xs font-mono opacity-80">
+          <div
+            :class="[
+              'break-all text-xs font-mono',
+              'opacity-80',
+            ]"
+          >
             {{ s.transport === 'stdio' ? `${s.command} ${s.args.join(' ')}`.trim() : s.url }}
           </div>
           <div v-if="s.lastError" class="break-all text-xs">

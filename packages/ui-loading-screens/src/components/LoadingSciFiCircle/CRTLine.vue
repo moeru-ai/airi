@@ -1,5 +1,5 @@
 <template>
-  <div class="glitch-content" whitespace-pre-wrap>
+  <div class="glitch-content whitespace-pre-wrap">
     <slot />
   </div>
 </template>

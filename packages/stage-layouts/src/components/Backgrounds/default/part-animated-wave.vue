@@ -101,7 +101,13 @@ watch(
 <template>
   <div class="relative">
     <slot />
-    <div absolute left-0 right-0 top-0 w-full overflow-hidden>
+    <div
+      :class="[
+        'absolute left-0 right-0 top-0',
+        'w-full',
+        'overflow-hidden',
+      ]"
+    >
       <div
         class="colored-area wave"
         :style="{
