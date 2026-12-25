@@ -72,12 +72,29 @@ interface OwnedInput {
   readonly waiting: readonly ActivityWindow[]
 }
 
+/** A begin command that waits for its `begun` event. */
+interface PendingBegin {
+  readonly cause: 'speech' | 'wake-word'
+  readonly sessionId: string
+  readonly start: BeginSpeechInput['start']
+  /** Windows that belong to this input and arrived before its `begun` event. */
+  readonly waiting: readonly ActivityWindow[]
+  /**
+   * - `pending`: this rule still owns the input once its `begun` event arrives.
+   * - `abandoned`: an audio gap broke continuity before `begun` arrived.
+   * - `cancelling`: automatic speech input paused before `begun` arrived.
+   * - `superseded`: a newer begin from this rule replaced this input in the controller.
+   */
+  readonly status: 'pending' | 'abandoned' | 'cancelling' | 'superseded'
+  readonly cancelReason?: string
+}
+
 interface SpeechActivityState {
   /** The active input of the controller. A manual input is active too, and this rule then does nothing. */
   readonly active?: TrackedInput
   readonly owned?: OwnedInput
-  /** A begin command that waits for its `begun` event. The window that began it counts for the new input. */
-  readonly beginning?: { readonly cause: 'speech' | 'wake-word', readonly firstWindow: ActivityWindow }
+  /** Begin commands that wait for their `begun` events, in command order. */
+  readonly pending?: readonly PendingBegin[]
 }
 
 /** The result of counting windows for the owned input. `owned` is undefined after a seal or cancel. */
@@ -85,6 +102,17 @@ interface CountResult {
   readonly owned?: OwnedInput
   readonly emit: readonly Emission[]
   readonly commands: readonly VoiceCommand[]
+}
+
+function matchesPendingBegin(
+  event: { readonly sessionId: string, readonly start: BeginSpeechInput['start'], readonly cause?: string },
+  pending: PendingBegin,
+): boolean {
+  if (event.cause !== pending.cause || event.sessionId !== pending.sessionId || event.start.kind !== pending.start.kind)
+    return false
+  if (event.start.kind === 'speech-onset' && pending.start.kind === 'speech-onset')
+    return event.start.at.sourceId === pending.start.at.sourceId && event.start.at.frame === pending.start.at.frame
+  return true
 }
 
 /**
@@ -103,19 +131,33 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
     initial: () => ({}),
     reduce(state, event): RuleStep<SpeechActivityState> {
       if (isEvent(event, inputBegunEvent)) {
-        const { inputId, sessionId, start, cause } = event.body
+        const { inputId, sessionId, start } = event.body
         const from = start.kind === 'speech-onset' ? start.at : undefined
         const active: TrackedInput = { inputId, sessionId, from }
-        const beginning = state.beginning
-        if (!beginning || cause !== beginning.cause)
-          return { state: { active } }
+        const pending = state.pending ?? []
+        const matchIndex = pending.findIndex(item => matchesPendingBegin(event.body, item))
+        if (matchIndex < 0)
+          return { state: { ...state, active, owned: undefined } }
 
-        // The rule began this input. A speech onset includes its first window, so that window counts now.
+        const matched = pending[matchIndex]
+        const remaining = pending.slice(matchIndex + 1)
+        const nextPending = remaining.length > 0 ? remaining : undefined
+
+        if (matched.status === 'cancelling') {
+          return {
+            state: { active, pending: nextPending },
+            commands: [{ type: 'cancel', inputId, reason: matched.cancelReason ?? 'Automatic speech input is paused' }],
+          }
+        }
+        if (matched.status !== 'pending')
+          return { state: { active, pending: nextPending } }
+
+        // The rule began this input. Replay any windows buffered while `begun` was queued.
         const owned: OwnedInput = { inputId, sessionId, speechMs: 0, silenceMs: 0, activityEnd: from?.frame, waiting: [] }
         if (!from)
-          return { state: { active, owned } }
-        const counted = count(owned, from, [beginning.firstWindow])
-        return { state: { active, owned: counted.owned }, emit: counted.emit, commands: counted.commands }
+          return { state: { active, owned: { ...owned, waiting: matched.waiting }, pending: nextPending } }
+        const counted = count(owned, from, matched.waiting)
+        return { state: { active, owned: counted.owned, pending: nextPending }, emit: counted.emit, commands: counted.commands }
       }
       if (isEvent(event, inputCapturingEvent)) {
         if (state.active?.inputId !== event.body.inputId)
@@ -137,20 +179,32 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
         return { state }
 
       const { range, durationMs, score, discontinuity, accepted, wake } = event.body
+      const latestPending = state.pending?.at(-1)
+
+      if (state.pending && latestPending) {
+        if (latestPending.status !== 'pending')
+          return { state }
+        if (discontinuity)
+          return { state: { ...state, pending: [...state.pending.slice(0, -1), { ...latestPending, status: 'abandoned' }] } }
+        if (options.enabled && !options.enabled())
+          return { state: { ...state, pending: [...state.pending.slice(0, -1), { ...latestPending, status: 'cancelling', cancelReason: 'Automatic speech input is paused' }] } }
+      }
+
       // A gap ends the rule's claim on its input. The capture fails on the same gap.
       const owned = discontinuity ? undefined : state.owned
-      const active = state.active
-      if (active && active.inputId !== owned?.inputId)
+      if (!latestPending && state.active && state.active.inputId !== owned?.inputId)
         return { state: { ...state, owned } }
 
-      if (options.enabled && !options.enabled()) {
+      if (!latestPending && options.enabled && !options.enabled()) {
         const commands: VoiceCommand[] = owned ? [{ type: 'cancel', inputId: owned.inputId, reason: 'Automatic speech input is paused' }] : []
         return { state: { ...state, owned: undefined }, commands }
       }
 
+      const currentSessionId = latestPending?.sessionId ?? owned?.sessionId
+      const hasOwned = Boolean(latestPending || owned)
       const threshold = options.threshold ?? DEFAULT_SPEECH_THRESHOLD
-      const speech = score >= (owned ? threshold * 0.3 : threshold)
-      if ((wake && wake.sessionId !== owned?.sessionId) || (!owned && speech)) {
+      const speech = score >= (hasOwned ? threshold * 0.3 : threshold)
+      if ((wake && wake.sessionId !== currentSessionId) || (!hasOwned && speech)) {
         if (!accepted)
           return { state: { ...state, owned } }
         const target = wake ?? options.target()
@@ -158,24 +212,36 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
           return { state: { ...state, owned } }
 
         const cause = wake ? 'wake-word' as const : 'speech' as const
+        const start: BeginSpeechInput['start'] = wake
+          ? { kind: 'after-silence' }
+          : { kind: 'speech-onset', at: { sourceId: range.sourceId, frame: range.startFrame }, preRollMs: options.preRollMs ?? 360 }
         const input: BeginSpeechInput = {
           sessionId: target.sessionId,
           interruptTurns: target.interruptTurns,
           cause,
-          start: wake
-            ? { kind: 'after-silence' }
-            : { kind: 'speech-onset', at: { sourceId: range.sourceId, frame: range.startFrame }, preRollMs: options.preRollMs ?? 360 },
+          start,
         }
-        return { state: { ...state, owned: undefined, beginning: { cause, firstWindow: { speech, durationMs, range } } }, commands: [{ type: 'begin', input }] }
+        const superseded = state.pending?.map(item => item.status === 'pending' ? { ...item, status: 'superseded' as const } : item) ?? []
+        const nextPending: PendingBegin = {
+          cause,
+          sessionId: target.sessionId,
+          start,
+          waiting: wake ? [] : [{ speech, durationMs, range }],
+          status: 'pending',
+        }
+        return { state: { ...state, owned: undefined, pending: [...superseded, nextPending] }, commands: [{ type: 'begin', input }] }
       }
 
-      if (!owned || !active)
+      const window: ActivityWindow = { range, durationMs, speech }
+      if (state.pending && latestPending)
+        return { state: { ...state, pending: [...state.pending.slice(0, -1), { ...latestPending, waiting: [...latestPending.waiting, window] }] } }
+
+      if (!owned || !state.active)
         return { state: { ...state, owned } }
 
-      const window = { range, durationMs, speech }
-      if (!active.from)
+      if (!state.active.from)
         return { state: { ...state, owned: { ...owned, waiting: [...owned.waiting, window] } } }
-      const counted = count(owned, active.from, [window])
+      const counted = count(owned, state.active.from, [window])
       return { state: { ...state, owned: counted.owned }, emit: counted.emit, commands: counted.commands }
     },
   }
