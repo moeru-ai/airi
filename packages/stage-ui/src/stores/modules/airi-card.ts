@@ -1785,13 +1785,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     await applyActiveAvatarModel()
 
     if (extension.modules?.artistry) {
-      const selection = resolveModuleSelection({
+      artistry.cardSelection = {
         provider: extension.modules.artistry.provider ?? '',
         model: extension.modules.artistry.model ?? '',
-      }, { provider: artistry.globalProvider, model: artistry.globalModel })
-      artistry.activeProvider = selection.provider
-      artistry.activeModel = selection.model
-      if (selection.provider !== artistry.globalProvider)
+      }
+      if (artistry.activeProvider !== artistry.globalProvider)
         artistry.providerOptions = undefined
       if (extension.modules.artistry.promptPrefix)
         artistry.defaultPromptPrefix = extension.modules.artistry.promptPrefix

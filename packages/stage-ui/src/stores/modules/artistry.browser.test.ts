@@ -34,6 +34,8 @@ it('replicates image configuration without a snapshot writeback', async () => {
   let stageMutations = 0
   stage.$subscribe(() => stageMutations++, { flush: 'sync' })
   stage.$patch({
+    globalProvider: 'openai-image',
+    globalModel: 'workflow-id',
     openaiImageApiKey: 'image-key',
     openaiImageBaseUrl: 'https://example.com/v1/',
     openaiImageModel: 'gpt-image-2',
@@ -41,6 +43,9 @@ it('replicates image configuration without a snapshot writeback', async () => {
     openaiImageHeight: '1024',
   })
   await vi.waitFor(() => expect(settings.openaiImageApiKey).toBe('image-key'))
+  expect(settings.activeProvider).toBe('openai-image')
+  expect(settings.activeModel).toBe('gpt-image-2')
+  expect(settings.globalModel).toBe('workflow-id')
   expect(settings.artistryGlobals).toMatchObject({
     openaiImageBaseUrl: 'https://example.com/v1/',
     openaiImageModel: 'gpt-image-2',

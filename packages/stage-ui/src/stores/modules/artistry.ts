@@ -7,6 +7,8 @@ import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfile
 import { defineStore } from 'pinia'
 import { computed, ref, unref, watch } from 'vue'
 
+import { resolveModuleSelection } from '../../services/airi-card-modules'
+
 // The settings that this module reads and writes.
 defineProfileSetting('artistry', 'provider', { syncGroup: 'providers' })
 defineProfileSetting('artistry', 'model', { syncGroup: 'providers' })
@@ -49,8 +51,7 @@ export const useArtistryStore = defineStore('artistry', () => {
   const globalProviderOptions = useProfileSetting<Record<string, unknown> | undefined>('artistry.provider-options', undefined, persistenceOptions)
 
   // --- Active settings (transient, can be overridden by cards) ---
-  const activeProvider = ref(globalProvider.value)
-  const activeModel = ref(globalModel.value)
+  const cardSelection = ref({ provider: '', model: '' })
   const defaultPromptPrefix = ref(globalPromptPrefix.value)
   const providerOptions = ref(globalProviderOptions.value)
 
@@ -108,13 +109,21 @@ export const useArtistryStore = defineStore('artistry', () => {
   const openaiImageWidth = useProfileSetting<string>('artistry.openai-image-width', '', persistenceOptions)
   const openaiImageHeight = useProfileSetting<string>('artistry.openai-image-height', '', persistenceOptions)
 
+  // The generic model can still hold a Replicate model or ComfyUI workflow after a provider switch.
+  const globalSelection = computed(() => ({
+    provider: globalProvider.value,
+    model: globalProvider.value === 'openai-image' ? openaiImageModel.value : globalModel.value,
+  }))
+  const activeSelection = computed(() => resolveModuleSelection(cardSelection.value, globalSelection.value))
+  const activeProvider = computed(() => activeSelection.value.provider)
+  const activeModel = computed(() => activeSelection.value.model)
+
   /**
    * Resets active settings to match current global user preferences.
    * This is typically called when switching to a card with no overrides.
    */
   function resetToGlobal() {
-    activeProvider.value = globalProvider.value
-    activeModel.value = globalModel.value
+    cardSelection.value = { provider: '', model: '' }
     defaultPromptPrefix.value = globalPromptPrefix.value
     providerOptions.value = globalProviderOptions.value
   }
@@ -150,8 +159,6 @@ export const useArtistryStore = defineStore('artistry', () => {
   }
 
   // Character overrides apply after the global defaults change.
-  watch(globalProvider, val => activeProvider.value = val)
-  watch(globalModel, val => activeModel.value = val)
   watch(globalPromptPrefix, val => defaultPromptPrefix.value = val)
 
   const configured = computed(() => {
@@ -202,12 +209,14 @@ export const useArtistryStore = defineStore('artistry', () => {
     configured,
     artistryGlobals,
     // Active settings (transient, resolved per card)
+    cardSelection,
     activeProvider,
     activeModel,
     defaultPromptPrefix,
     providerOptions,
 
     // Global settings (persistent user preferences)
+    globalSelection,
     globalProvider,
     globalModel,
     globalPromptPrefix,

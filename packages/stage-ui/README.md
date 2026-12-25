@@ -117,6 +117,7 @@ The `image_journal` tool accepts `width` and `height` together to override defau
 Blank dimensions omit `size` from generation and editing requests, so the upstream service chooses the size.
 Dimensions in an individual request override the complete default size.
 Character cards can select this provider and override the model through their Artistry settings.
+OpenAI uses its image model setting when the card has no model override. Switching providers preserves the previous generic model.
 
 The desktop Artistry runtime uses `POST images/generations` for text prompts and `POST images/edits` for source images.
 Generation sends JSON. Editing sends multipart form data with a PNG, JPEG, or WebP image.
