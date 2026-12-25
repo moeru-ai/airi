@@ -47,6 +47,13 @@ export function toSignedPercent(value: number): string {
 const OPENAI_PCM_SAMPLE_RATE = 24000
 const WAV_CONTENT_TYPE_RE = /audio\/(?:x-wav|vnd\.wave|wav|wave)\b/i
 
+function resolvePcmSampleRate(config: Record<string, unknown>): number {
+  const value = config.pcmSampleRate
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : OPENAI_PCM_SAMPLE_RATE
+}
+
 /** A field that a speech selection needs before it can speak. */
 export type MissingSpeechField = 'model' | 'voice'
 
@@ -129,6 +136,7 @@ export function toSpeechRequestOptions(config: Record<string, unknown>): {
     baseURL: _baseURL,
     extraBody,
     model: _model,
+    pcmSampleRate: _pcmSampleRate,
     streamAudio,
     streamPcm: _streamPcm,
     voice: _voice,
@@ -823,7 +831,7 @@ export const useSpeechStore = defineStore('speech', () => {
     if (result.kind === 'pcm') {
       const pcmBytes = new Uint8Array(await new Response(result.bytes).arrayBuffer())
       signal.throwIfAborted()
-      return toWavFromPCM16(pcmBytes, OPENAI_PCM_SAMPLE_RATE)
+      return toWavFromPCM16(pcmBytes, resolvePcmSampleRate(providerConfig))
     }
     return result.blob.arrayBuffer()
   }
@@ -847,6 +855,7 @@ export const useSpeechStore = defineStore('speech', () => {
     const useSSML = ssmlEnabled.value
     const streamAudio = providerId !== 'openai-compatible-audio-speech' || config.streamAudio !== false
     const streamPcm = providerId === 'openai-compatible-audio-speech' && streamAudio && config.streamPcm === true
+    const pcmSampleRate = resolvePcmSampleRate(config)
     let pcmRejected = false
     let wavFallback = false
     const canUseSSML = ['elevenlabs', 'microsoft-speech', 'azure-speech'].includes(providerId) || (providerId === 'alibaba-cloud-model-studio' && model === 'cosyvoice-v2')
@@ -893,7 +902,7 @@ export const useSpeechStore = defineStore('speech', () => {
         onWavFallback: () => { wavFallback = true },
       })
       if (result.kind === 'pcm')
-        return decodePcm16(result.bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
+        return decodePcm16(result.bytes, { sampleRate: pcmSampleRate })
       return result.blob
     } }
   }

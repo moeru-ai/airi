@@ -67,6 +67,31 @@ async function setStreamPcm(value: boolean) {
   await providerStore.patchProviderConfig(providerId, { streamPcm: value })
 }
 
+const defaultPcmSampleRate = 24000
+
+const pcmSampleRateInput = ref<number | undefined>(
+  typeof providers.value[providerId]?.pcmSampleRate === 'number'
+    ? providers.value[providerId].pcmSampleRate as number
+    : defaultPcmSampleRate,
+)
+
+const isPcmSampleRateInvalid = computed(() => {
+  const value = pcmSampleRateInput.value
+  return typeof value !== 'number' || !Number.isFinite(value) || value <= 0
+})
+
+async function setPcmSampleRate(value: number | string | undefined) {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== ''
+      ? Number(value)
+      : undefined
+  pcmSampleRateInput.value = parsed
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed) || parsed <= 0)
+    return
+  await providerStore.patchProviderConfig(providerId, { pcmSampleRate: Math.round(parsed) })
+}
+
 const voice = computed({
   get: () => {
     const raw = providers.value[providerId]?.voice as string | undefined | null
@@ -104,6 +129,7 @@ watch(
       speed.value = defaultVoiceSettings.speed
       model.value = defaultModel
       voice.value = defaultVoice
+      pcmSampleRateInput.value = defaultPcmSampleRate
     }
   },
   { deep: true, immediate: true },
@@ -226,6 +252,20 @@ const apiKeyPlaceholder = computedAsync(async () => {
 
     <!-- Validation Status -->
     <template #advanced-settings>
+      <div v-if="streamAudio && streamPcm" :class="['flex', 'flex-col', 'gap-1']">
+        <FieldInput
+          :model-value="pcmSampleRateInput"
+          type="number"
+          :label="t('settings.pages.providers.provider.openai-compatible.fields.field.pcm-sample-rate.label')"
+          :description="t('settings.pages.providers.provider.openai-compatible.fields.field.pcm-sample-rate.description')"
+          :input-class="isPcmSampleRateInvalid ? 'border-red-500! dark:border-red-400! focus:border-red-500! dark:focus:border-red-400!' : undefined"
+          placeholder="24000"
+          @update:model-value="setPcmSampleRate"
+        />
+        <p v-if="isPcmSampleRateInvalid" :class="['text-xs', 'text-red-500', 'dark:text-red-400']">
+          {{ t('settings.pages.providers.provider.openai-compatible.fields.field.pcm-sample-rate.invalid') }}
+        </p>
+      </div>
       <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
         <div :class="['whitespace-pre-wrap break-all']">
           {{ validationMessage }}
