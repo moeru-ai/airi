@@ -1002,6 +1002,64 @@ describe('openAI-compatible PCM speech', () => {
     expect(audio).toBeInstanceOf(Blob)
     expect(new Uint8Array(await (audio as Blob).arrayBuffer())).toEqual(new Uint8Array([73, 68, 51]))
   })
+
+  it('requests pcm and wraps PCM16 bytes in a WAV header for manual speech when PCM streaming is on', async () => {
+    const bodies: unknown[] = []
+    const pcmBytes = new Uint8Array([0x00, 0x40, 0x00, 0x40])
+    const provider = createOpenAICompatibleProvider({
+      apiKey: 'key',
+      baseURL: 'https://example.com/v1/',
+      fetch: async (input) => {
+        bodies.push(await (input as Request).json())
+        return new Response(pcmBytes, { headers: { 'content-type': 'application/octet-stream' } })
+      },
+    })
+
+    const audio = await useSpeechStore().speech(provider, 'tts-1', 'Hello', 'alloy', { streamPcm: true })
+    const bytes = new Uint8Array(audio)
+
+    expect(bodies).toEqual([expect.objectContaining({ input: 'Hello', model: 'tts-1', response_format: 'pcm', voice: 'alloy' })])
+    expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe('RIFF')
+    expect(new TextDecoder().decode(bytes.slice(8, 12))).toBe('WAVE')
+    expect(bytes.slice(44)).toEqual(pcmBytes)
+  })
+
+  it('keeps the encoded audio bytes for manual speech when the server ignores pcm and sends MP3', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0xFF, 0xFB])
+    const provider = createOpenAICompatibleProvider({
+      apiKey: 'key',
+      baseURL: 'https://example.com/v1/',
+      fetch: async () => new Response(mp3Bytes),
+    })
+
+    const audio = await useSpeechStore().speech(provider, 'tts-1', 'Hello', 'alloy', { streamPcm: true })
+
+    expect(new Uint8Array(audio)).toEqual(mp3Bytes)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('sent mp3'))
+  })
+
+  it('falls back to the default format for manual speech when the server labels its response as another format', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    warn.mockClear()
+    const formats: unknown[] = []
+    const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33])
+    const provider = createOpenAICompatibleProvider({
+      apiKey: 'key',
+      baseURL: 'https://example.com/v1/',
+      fetch: async (input) => {
+        const { response_format: format } = await (input as Request).json() as { response_format: string }
+        formats.push(format)
+        return new Response(mp3Bytes, { headers: { 'content-type': 'audio/mpeg' } })
+      },
+    })
+
+    const audio = await useSpeechStore().speech(provider, 'tts-1', 'Hello', 'alloy', { streamPcm: true })
+
+    expect(new Uint8Array(audio)).toEqual(mp3Bytes)
+    expect(formats).toEqual(['pcm', 'mp3'])
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('speechFieldStatus', () => {

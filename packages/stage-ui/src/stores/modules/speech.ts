@@ -7,7 +7,7 @@ import type { AiriExtension } from '../../types/airiCard'
 import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from '../providers/provider'
 
 import { errorMessageFrom } from '@moeru/std'
-import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead } from '@proj-airi/audio/encoding'
+import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead, toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech, streamSpeech as streamSpeechResponse } from '@xsai/audio'
@@ -707,6 +707,45 @@ export const useSpeechStore = defineStore('speech', () => {
     activeSpeechVoice.value = nextVoice
   }
 
+  async function requestSpeechAudio(
+    model$: ReturnType<SpeechProvider['speech']>,
+    speechOptions: Parameters<typeof generateSpeech>[1],
+    options: {
+      streamPcm: boolean
+      onPcmRejected?: () => void
+    },
+  ): Promise<{ kind: 'pcm', bytes: ReadableStream<Uint8Array> } | { kind: 'blob', blob: Blob }> {
+    const { signal, providerOptions } = speechOptions
+    if (options.streamPcm) {
+      try {
+        // Playback of this segment starts at its first bytes, not after its complete file arrives.
+        const response = await streamSpeechResponse(model$, {
+          ...speechOptions,
+          providerOptions: { ...providerOptions, speech: { ...providerOptions?.speech, outputFormat: 'pcm' } },
+        })
+        const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
+        signal?.throwIfAborted()
+        // Some servers ignore `pcm` and send their default format without a media type. Played as samples, an MP3 file is loud noise.
+        const format = detectEncodedAudio(head)
+        if (!format)
+          return { kind: 'pcm', bytes }
+        console.warn(`[Speech] The server ignored the pcm format and sent ${format}. Speech plays after each complete file.`)
+        options.onPcmRejected?.()
+        return { kind: 'blob', blob: new Blob([await new Response(bytes).arrayBuffer()]) }
+      }
+      catch (error) {
+        // xsAI rejects a response whose media type is not PCM. Such a server ignores `pcm`, so later segments use the default format.
+        if (!(error instanceof XSAIError) || error.code !== 'invalid-response')
+          throw error
+        console.warn(`[Speech] The server ignored the pcm format: ${errorMessageFrom(error)}. Speech plays after each complete file.`)
+        options.onPcmRejected?.()
+      }
+    }
+    const blob = await generateSpeech(model$, speechOptions)
+    signal?.throwIfAborted()
+    return { kind: 'blob', blob }
+  }
+
   /**
    * Generate speech using the specified provider and settings
    *
@@ -736,15 +775,22 @@ export const useSpeechStore = defineStore('speech', () => {
       ? withAiriTtsAnalytics(providerConfig, analytics)
       : providerConfig
     const { extraOptions, providerOptions } = toSpeechRequestOptions(requestProviderConfig)
-    const blob = await generateSpeech(provider.speech(model, extraOptions), {
+    const result = await requestSpeechAudio(provider.speech(model, extraOptions), {
       input,
       providerOptions,
       signal,
       voice,
+    }, {
+      streamPcm: providerConfig.streamPcm === true,
     })
 
     signal.throwIfAborted()
-    return blob.arrayBuffer()
+    if (result.kind === 'pcm') {
+      const pcmBytes = new Uint8Array(await new Response(result.bytes).arrayBuffer())
+      signal.throwIfAborted()
+      return toWavFromPCM16(pcmBytes, OPENAI_PCM_SAMPLE_RATE)
+    }
+    return result.blob.arrayBuffer()
   }
 
   /** Captures one response's provider, voice, model, and settings before any asynchronous work. */
@@ -803,34 +849,13 @@ export const useSpeechStore = defineStore('speech', () => {
       const { extraOptions, providerOptions } = toSpeechRequestOptions(settings)
       const model$ = client.speech(model, extraOptions)
       const speechOptions = { input, providerOptions, signal, voice: voiceId }
-      if (streamPcm && !pcmRejected) {
-        try {
-          // Playback of this segment starts at its first bytes, not after its complete file arrives.
-          const response = await streamSpeechResponse(model$, {
-            ...speechOptions,
-            providerOptions: { ...providerOptions, speech: { ...providerOptions?.speech, outputFormat: 'pcm' } },
-          })
-          const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
-          signal.throwIfAborted()
-          // Some servers ignore `pcm` and send their default format without a media type. Played as samples, an MP3 file is loud noise.
-          const format = detectEncodedAudio(head)
-          if (!format)
-            return decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
-          console.warn(`[Speech] The server ignored the pcm format and sent ${format}. Speech plays after each complete file.`)
-          pcmRejected = true
-          return new Blob([await new Response(bytes).arrayBuffer()])
-        }
-        catch (error) {
-          // xsAI rejects a response whose media type is not PCM. Such a server ignores `pcm`, so later segments use the default format.
-          if (!(error instanceof XSAIError) || error.code !== 'invalid-response')
-            throw error
-          console.warn(`[Speech] The server ignored the pcm format: ${errorMessageFrom(error)}. Speech plays after each complete file.`)
-          pcmRejected = true
-        }
-      }
-      const blob = await generateSpeech(model$, speechOptions)
-      signal.throwIfAborted()
-      return blob
+      const result = await requestSpeechAudio(model$, speechOptions, {
+        streamPcm: streamPcm && !pcmRejected,
+        onPcmRejected: () => { pcmRejected = true },
+      })
+      if (result.kind === 'pcm')
+        return decodePcm16(result.bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
+      return result.blob
     } }
   }
 

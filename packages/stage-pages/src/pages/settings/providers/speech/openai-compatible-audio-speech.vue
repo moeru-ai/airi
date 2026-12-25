@@ -48,7 +48,7 @@ const model = computed({
   },
 })
 
-// The speech store requests `pcm` for chat replies when this is on. The playground keeps the complete file.
+// The speech store requests `pcm` for chat replies and the playground when this is on.
 const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true)
 
 /**
