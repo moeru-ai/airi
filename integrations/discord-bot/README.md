@@ -6,6 +6,8 @@ Allow アイリ to talk to you and many other users in Discord voice channels.
 
 Text messages and voice transcriptions both bind to `discord:channel:<id>`. Without a binding, a reply would join the owner's private session.
 
+Each message starts with the display name of the sender and the name of the server, so the character knows who typed or spoke.
+
 ## Getting started
 
 ```shell

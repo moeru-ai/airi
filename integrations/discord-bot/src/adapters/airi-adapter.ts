@@ -8,6 +8,7 @@ import { Client as ServerChannel } from '@proj-airi/server-sdk'
 import { Client, Events, GatewayIntentBits, Partials } from 'discord.js'
 
 import { handlePing, registerCommands, VoiceManager } from '../bots/discord/commands'
+import { messagePrefixOf } from '../utils/message-prefix'
 
 const log = useLogg('DiscordAdapter').useGlobalConfig()
 
@@ -237,13 +238,6 @@ export class DiscordAdapter {
           },
         }
         const normalizedDiscord = normalizeDiscordMetadata(discordContext)
-        const displayName = normalizedDiscord?.guildMember?.displayName
-
-        // Enrich context and segment memory (moved from frontend)
-        const serverName = normalizedDiscord?.guildName
-        const contextPrefix = serverName
-          ? `on server '${serverName}'`
-          : 'in Direct Message'
 
         // Channels, including threads and DMs, own independent persistent conversations.
         const binding = `discord:channel:${message.channelId}`
@@ -254,9 +248,7 @@ export class DiscordAdapter {
             text: content,
             textRaw: rawContent,
             overrides: {
-              messagePrefix: displayName
-                ? `(From Discord user ${displayName} ${contextPrefix}): `
-                : `(From Discord user ${contextPrefix}): `,
+              messagePrefix: messagePrefixOf(normalizedDiscord),
               binding,
             },
             discord: normalizedDiscord,
