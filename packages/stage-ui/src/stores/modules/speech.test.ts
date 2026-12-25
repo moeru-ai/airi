@@ -1096,6 +1096,50 @@ describe('openAI-compatible PCM speech', () => {
     expect(formats).toEqual(['pcm', 'mp3'])
     expect(warn).toHaveBeenCalledTimes(1)
   })
+
+  it('falls back to wav when the server returns audio/wav for the default format', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    warn.mockClear()
+    const formats: unknown[] = []
+    const wavBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46])
+    const output = createOpenAICompatibleOutput({ streamAudio: false }, async (request) => {
+      const { response_format: format } = await request.json() as { response_format: string }
+      formats.push(format)
+      return new Response(wavBytes, { headers: { 'content-type': 'audio/wav' } })
+    })
+
+    const first = await output.synthesize(request, new AbortController().signal)
+    const second = await output.synthesize({ ...request, segmentId: 'segment-2', sequence: 1 }, new AbortController().signal)
+
+    expect(first).toBeInstanceOf(Blob)
+    expect(second).toBeInstanceOf(Blob)
+    expect(new Uint8Array(await (first as Blob).arrayBuffer())).toEqual(wavBytes)
+    expect(new Uint8Array(await (second as Blob).arrayBuffer())).toEqual(wavBytes)
+    expect(formats).toEqual(['mp3', 'wav', 'wav'])
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to wav for manual speech when the server returns audio/wav for the default format', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    warn.mockClear()
+    const formats: unknown[] = []
+    const wavBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46])
+    const provider = createOpenAICompatibleProvider({
+      apiKey: 'key',
+      baseURL: 'https://example.com/v1/',
+      fetch: async (input) => {
+        const { response_format: format } = await (input as Request).json() as { response_format: string }
+        formats.push(format)
+        return new Response(wavBytes, { headers: { 'content-type': 'audio/wav' } })
+      },
+    })
+
+    const audio = await useSpeechStore().speech(provider, 'tts-1', 'Hello', 'alloy', { streamAudio: false })
+
+    expect(new Uint8Array(audio)).toEqual(wavBytes)
+    expect(formats).toEqual(['mp3', 'wav'])
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('speechFieldStatus', () => {

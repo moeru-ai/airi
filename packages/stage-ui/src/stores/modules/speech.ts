@@ -45,6 +45,7 @@ export function toSignedPercent(value: number): string {
 
 /** The OpenAI speech API returns `pcm` audio as mono 16-bit samples at 24 kHz. */
 const OPENAI_PCM_SAMPLE_RATE = 24000
+const WAV_CONTENT_TYPE_RE = /audio\/(?:x-wav|vnd\.wave|wav|wave)\b/i
 
 /** A field that a speech selection needs before it can speak. */
 export type MissingSpeechField = 'model' | 'voice'
@@ -718,7 +719,9 @@ export const useSpeechStore = defineStore('speech', () => {
     speechOptions: Parameters<typeof generateSpeech>[1],
     options: {
       streamPcm: boolean
+      useWav?: boolean
       onPcmRejected?: () => void
+      onWavFallback?: () => void
     },
   ): Promise<{ kind: 'pcm', bytes: ReadableStream<Uint8Array> } | { kind: 'blob', blob: Blob }> {
     const { signal, providerOptions } = speechOptions
@@ -747,9 +750,34 @@ export const useSpeechStore = defineStore('speech', () => {
         options.onPcmRejected?.()
       }
     }
-    const blob = await generateSpeech(model$, speechOptions)
-    signal?.throwIfAborted()
-    return { kind: 'blob', blob }
+    const requestedFormat = options.useWav ? 'wav' : providerOptions?.speech?.outputFormat
+    const fallbackSpeechOptions = options.useWav
+      ? { ...speechOptions, providerOptions: { ...providerOptions, speech: { ...providerOptions?.speech, outputFormat: 'wav' as const } } }
+      : speechOptions
+    try {
+      const blob = await generateSpeech(model$, fallbackSpeechOptions)
+      signal?.throwIfAborted()
+      return { kind: 'blob', blob }
+    }
+    catch (error) {
+      // xsAI rejects a WAV response when the request asked for another format such as mp3.
+      if (
+        requestedFormat === 'wav'
+        || !(error instanceof XSAIError)
+        || error.code !== 'invalid-response'
+        || !WAV_CONTENT_TYPE_RE.test(errorMessageFrom(error) ?? '')
+      ) {
+        throw error
+      }
+      console.warn(`[Speech] The server returned wav instead of ${requestedFormat ?? 'mp3'}. Using wav for speech.`)
+      options.onWavFallback?.()
+      const blob = await generateSpeech(model$, {
+        ...speechOptions,
+        providerOptions: { ...providerOptions, speech: { ...providerOptions?.speech, outputFormat: 'wav' } },
+      })
+      signal?.throwIfAborted()
+      return { kind: 'blob', blob }
+    }
   }
 
   /**
@@ -820,6 +848,7 @@ export const useSpeechStore = defineStore('speech', () => {
     const streamAudio = providerId !== 'openai-compatible-audio-speech' || config.streamAudio !== false
     const streamPcm = providerId === 'openai-compatible-audio-speech' && streamAudio && config.streamPcm === true
     let pcmRejected = false
+    let wavFallback = false
     const canUseSSML = ['elevenlabs', 'microsoft-speech', 'azure-speech'].includes(providerId) || (providerId === 'alibaba-cloud-model-studio' && model === 'cosyvoice-v2')
     const pitchValue = pitch.value
     const language = voice?.languages[0]?.code
@@ -859,7 +888,9 @@ export const useSpeechStore = defineStore('speech', () => {
       const speechOptions = { input, providerOptions, signal, voice: voiceId }
       const result = await requestSpeechAudio(model$, speechOptions, {
         streamPcm: streamPcm && !pcmRejected,
+        useWav: wavFallback,
         onPcmRejected: () => { pcmRejected = true },
+        onWavFallback: () => { wavFallback = true },
       })
       if (result.kind === 'pcm')
         return decodePcm16(result.bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
