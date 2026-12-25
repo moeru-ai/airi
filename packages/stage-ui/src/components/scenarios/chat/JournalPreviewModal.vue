@@ -18,7 +18,11 @@ const { closePreview, downloadImage } = store
     <Transition name="modal-fade">
       <div
         v-if="previewModal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+        :class="[
+          'fixed inset-0 z-50',
+          'flex items-center justify-center',
+          'bg-black/60 backdrop-blur-sm',
+        ]"
         @click.self="closePreview"
       >
         <div
@@ -42,7 +46,7 @@ const { closePreview, downloadImage } = store
                 :aria-label="t('stage.journal-preview.download')"
                 @click="downloadImage(previewModal.content, previewModal.title)"
               >
-                <div i-solar:download-minimalistic-bold-duotone class="text-lg" />
+                <div class="i-solar:download-minimalistic-bold-duotone text-lg" />
               </button>
               <button
                 :class="['rounded-full p-1 text-neutral-400 transition-colors', 'hover:bg-neutral-100 hover:text-neutral-600', 'dark:hover:bg-neutral-800 dark:hover:text-neutral-200']"
@@ -50,7 +54,7 @@ const { closePreview, downloadImage } = store
                 :aria-label="t('stage.journal-preview.close')"
                 @click="closePreview"
               >
-                <div i-solar:close-circle-bold-duotone class="text-lg" />
+                <div class="i-solar:close-circle-bold-duotone text-lg" />
               </button>
             </div>
           </div>
@@ -63,11 +67,28 @@ const { closePreview, downloadImage } = store
           >
             <MarkdownRenderer
               :content="previewModal.content"
-              class="max-w-none prose prose-sm dark:prose-invert"
+              :class="[
+                'max-w-none',
+                'prose prose-sm',
+                'dark:prose-invert',
+              ]"
             />
           </ScrollableArea>
-          <div v-else class="flex items-center justify-center p-2">
-            <img :src="previewModal.content" class="max-h-[60vh] w-auto rounded-lg object-contain">
+          <div
+            v-else
+            :class="[
+              'flex items-center justify-center',
+              'p-2',
+            ]"
+          >
+            <img
+              :src="previewModal.content"
+              :class="[
+                'max-h-[60vh] w-auto',
+                'rounded-lg',
+                'object-contain',
+              ]"
+            >
           </div>
         </div>
       </div>

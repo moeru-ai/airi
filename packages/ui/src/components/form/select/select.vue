@@ -152,8 +152,8 @@ function toCssSize(value?: string | number): string | undefined {
       </div>
       <SelectIcon as-child>
         <div
-          i-solar:alt-arrow-down-linear
           :class="[
+            'i-solar:alt-arrow-down-linear',
             props.size === 'sm' ? 'size-3.5' : 'size-4',
             'shrink-0',
             'text-neutral-700 dark:text-neutral-200',

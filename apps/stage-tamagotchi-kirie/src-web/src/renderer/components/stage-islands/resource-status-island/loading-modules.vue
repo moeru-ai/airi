@@ -50,29 +50,43 @@ const totalProgress = computed(() => {
 </script>
 
 <template>
-  <div flex flex-col gap-3>
+  <div class="flex flex-col gap-3">
     <div>
-      <div v-if="atLeastOneLoading" flex items-center gap-2 text="sm orange-600 dark:orange-400">
-        <div i-solar:danger-triangle-bold-duotone />
-        <div text-nowrap>
+      <div
+        v-if="atLeastOneLoading"
+        :class="[
+          'flex items-center gap-2',
+          'text-sm text-orange-600',
+          'dark:text-orange-400',
+        ]"
+      >
+        <div class="i-solar:danger-triangle-bold-duotone" />
+        <div class="text-nowrap">
           Some modules haven't been available yet...
         </div>
       </div>
-      <div v-else flex items-center gap-2 text="sm green-600 dark:green-400">
-        <div i-solar:check-circle-bold-duotone />
-        <div text-nowrap>
+      <div
+        v-else
+        :class="[
+          'flex items-center gap-2',
+          'text-sm text-green-600',
+          'dark:text-green-400',
+        ]"
+      >
+        <div class="i-solar:check-circle-bold-duotone" />
+        <div class="text-nowrap">
           All modules are ready!
         </div>
       </div>
-      <ul ml-4 mt-3>
+      <ul class="ml-4 mt-3">
         <li v-for="[moduleName, module] in resources" :key="moduleName">
           <WindowRouterLink :to="`/settings/modules/${moduleName}`" label="settings">
-            <div flex items-center gap-1>
-              <div flex items-center gap-1>
-                <div i-solar:microphone-3-bold-duotone text="neutral-500 dark:neutral-400" />
-                <span decoration-underline decoration-dashed>{{ moduleTitle(moduleName) }}</span>
+            <div class="flex items-center gap-1">
+              <div class="flex items-center gap-1">
+                <div class="i-solar:microphone-3-bold-duotone text-neutral-500 dark:text-neutral-400" />
+                <span class="decoration-underline decoration-dashed">{{ moduleTitle(moduleName) }}</span>
               </div>
-              <div v-if="module.value.reason" text="neutral-500 dark:neutral-400 nowrap">
+              <div v-if="module.value.reason" class="text-nowrap text-neutral-500 dark:text-neutral-400">
                 {{ module.value.reason }}
               </div>
             </div>
@@ -80,16 +94,29 @@ const totalProgress = computed(() => {
         </li>
       </ul>
     </div>
-    <div flex items-center gap-2 text-sm>
-      <div v-if="totalProgress < 100" i-svg-spinners:pulse-ring />
-      <div v-else i-solar:check-circle-bold-duotone text="neutral-500 dark:neutral-400" />
+    <div
+      :class="[
+        'flex items-center gap-2',
+        'text-sm',
+      ]"
+    >
+      <div v-if="totalProgress < 100" class="i-svg-spinners:pulse-ring" />
+      <div v-else class="i-solar:check-circle-bold-duotone text-neutral-500 dark:text-neutral-400" />
       <div v-if="Array(pendingResources.values()).length > 0">
         Preparing resources...
       </div>
     </div>
-    <div v-if="Array(pendingResources.values()).length > 0" max-w="100%" max-h="[calc(50dvh)]" w-full flex flex-col gap-2 overflow-x-hidden overflow-y-scroll scrollbar="none">
-      <div v-for="[moduleName, module] in pendingResources" :key="moduleName" flex flex-col gap-2>
-        <div v-for="[componentName, component] in module.value.components" :key="componentName" flex flex-col gap-2>
+    <div
+      v-if="Array(pendingResources.values()).length > 0"
+      :class="[
+        'max-h-[calc(50dvh)] max-w-100% w-full',
+        'flex flex-col gap-2',
+        'overflow-x-hidden overflow-y-scroll',
+        'scrollbar-none',
+      ]"
+    >
+      <div v-for="[moduleName, module] in pendingResources" :key="moduleName" class="flex flex-col gap-2">
+        <div v-for="[componentName, component] in module.value.components" :key="componentName" class="flex flex-col gap-2">
           <LoadingComponent :component="component" />
         </div>
       </div>

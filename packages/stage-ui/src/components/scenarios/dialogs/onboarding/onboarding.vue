@@ -289,7 +289,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="onboarding-step-container" min-h-0 flex flex-1 flex-col>
+  <div
+    :class="[
+      'onboarding-step-container',
+      'min-h-0',
+      'flex flex-1 flex-col',
+    ]"
+  >
     <Transition :name="direction === 'next' ? 'slide-next' : 'slide-prev'" mode="out-in">
       <component
         :is="currentStep.component"

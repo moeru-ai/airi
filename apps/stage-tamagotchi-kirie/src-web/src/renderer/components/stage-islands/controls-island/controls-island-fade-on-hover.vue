@@ -68,8 +68,24 @@ async function handleToggle() {
       @click="handleToggle"
     >
       <Transition name="fade" mode="out-in">
-        <div v-if="enabled" i-ph:eye :class="props.iconClass" text="primary-700 dark:primary-300" />
-        <div v-else i-ph:eye-slash :class="props.iconClass" text="neutral-800 dark:neutral-300" />
+        <div
+          v-if="enabled"
+          :class="[
+            'i-ph:eye',
+            'text-primary-700',
+            'dark:text-primary-300',
+            props.iconClass,
+          ]"
+        />
+        <div
+          v-else
+          :class="[
+            'i-ph:eye-slash',
+            'text-neutral-800',
+            'dark:text-neutral-300',
+            props.iconClass,
+          ]"
+        />
       </Transition>
     </ControlButton>
 

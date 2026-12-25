@@ -139,7 +139,14 @@ const characters = computed(() => Array.from(characterStore.characters.values())
 
           <div :class="['relative z-7 overflow-hidden h-30%']">
             <div class="relative z-1 h-full">
-              <div class="relative h-full flex flex-col justify-between gap-2 px-3 pb-3 pt-2">
+              <div
+                :class="[
+                  'relative',
+                  'h-full',
+                  'flex flex-col justify-between gap-2',
+                  'px-3 pb-3 pt-2',
+                ]"
+              >
                 <div :class="['flex items-center justify-between gap-3']">
                   <div :class="['flex items-center gap-2']">
                     <img
@@ -157,8 +164,12 @@ const characters = computed(() => Array.from(characterStore.characters.values())
                       'px-2 py-1 flex flex-row items-center gap-1',
                     ]"
                   >
-                    <div class="flex flex items-center gap-1">
-                      <div i-tabler:coins />
+                    <div
+                      :class="[
+                        'flex flex items-center gap-1',
+                      ]"
+                    >
+                      <div class="i-tabler:coins" />
                       <div :class="['text-xs']">
                         {{ formatCount(character.priceCredit) }}
                       </div>

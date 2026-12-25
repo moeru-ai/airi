@@ -170,16 +170,25 @@ function handleLogin() {
     :on-back="() => router.back()"
   >
     <ProviderSettingsContainer>
-      <div v-if="!isAuthenticated" flex flex-col gap-4>
+      <div v-if="!isAuthenticated" class="flex flex-col gap-4">
         <Callout theme="primary">
           <template #label>
             {{ t('settings.pages.providers.provider.official.speech-streaming-title') }}
           </template>
-          <div flex flex-col gap-3>
+          <div class="flex flex-col gap-3">
             <p>{{ t('settings.dialogs.onboarding.loginPrompt') }}</p>
             <button
               type="button"
-              class="w-fit rounded-lg bg-primary-500 px-4 py-2 text-white transition-colors active:scale-95 hover:bg-primary-600"
+              :class="[
+                'w-fit',
+                'rounded-lg',
+                'bg-primary-500',
+                'px-4 py-2',
+                'text-white',
+                'transition-colors',
+                'active:scale-95',
+                'hover:bg-primary-600',
+              ]"
               @click="handleLogin"
             >
               {{ t('settings.dialogs.onboarding.loginAction') }}
@@ -188,21 +197,47 @@ function handleLogin() {
         </Callout>
       </div>
 
-      <div v-else flex flex-col gap-6>
-        <div class="rounded-xl bg-neutral-100/50 p-6 backdrop-blur-sm dark:bg-neutral-800/50">
-          <div flex items-center justify-between>
-            <div flex flex-col gap-1>
-              <span text="sm neutral-500 dark:neutral-400 font-medium uppercase tracking-wider">
+      <div v-else class="flex flex-col gap-6">
+        <div
+          :class="[
+            'rounded-xl',
+            'bg-neutral-100/50 backdrop-blur-sm',
+            'p-6',
+            'dark:bg-neutral-800/50',
+          ]"
+        >
+          <div class="flex items-center justify-between">
+            <div class="flex flex-col gap-1">
+              <span
+                :class="[
+                  'text-sm text-neutral-500 font-medium tracking-wider uppercase',
+                  'dark:text-neutral-400',
+                ]"
+              >
                 {{ t('settings.dialogs.onboarding.flux') }}
               </span>
-              <span text="3xl font-bold text-primary-600 dark:text-primary-400">
+              <span
+                :class="[
+                  'text-3xl text-primary-600 font-bold',
+                  'dark:text-primary-400',
+                ]"
+              >
                 {{ credits }}
               </span>
             </div>
             <button
               v-if="!fluxPurchaseDisabled"
               type="button"
-              class="rounded-full bg-primary-500/10 px-6 py-2 text-sm text-primary-600 font-semibold transition-all dark:bg-primary-400/10 hover:bg-primary-500 dark:text-primary-400 hover:text-white dark:hover:bg-primary-400 dark:hover:text-neutral-900"
+              :class="[
+                'rounded-full',
+                'bg-primary-500/10',
+                'px-6 py-2',
+                'text-sm text-primary-600 font-semibold',
+                'transition-all',
+                'dark:bg-primary-400/10 dark:text-primary-400',
+                'hover:bg-primary-500 hover:text-white',
+                'dark:hover:bg-primary-400 dark:hover:text-neutral-900',
+              ]"
               @click="router.push('/settings/flux')"
             >
               {{ t('settings.dialogs.onboarding.buyFlux') }}
@@ -210,10 +245,23 @@ function handleLogin() {
           </div>
         </div>
 
-        <div class="border border-neutral-200/50 rounded-xl p-4 dark:border-neutral-700/50">
-          <div flex items-center gap-3>
-            <div class="h-2 w-2 animate-pulse rounded-full bg-green-500" />
-            <span text="sm neutral-600 dark:neutral-300">
+        <div
+          :class="[
+            'border border-neutral-200/50 rounded-xl',
+            'p-4',
+            'dark:border-neutral-700/50',
+          ]"
+        >
+          <div class="flex items-center gap-3">
+            <div
+              :class="[
+                'h-2 w-2',
+                'animate-pulse',
+                'rounded-full',
+                'bg-green-500',
+              ]"
+            />
+            <span class="text-sm text-neutral-600 dark:text-neutral-300">
               {{ t('settings.pages.providers.provider.common.status.valid') }}
             </span>
           </div>

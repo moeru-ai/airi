@@ -89,7 +89,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div ref="containerRef" h="[80px]" w-full>
-    <canvas ref="canvasElemRef" h-full w-full />
+  <div ref="containerRef" class="h-[80px] w-full">
+    <canvas ref="canvasElemRef" class="h-full w-full" />
   </div>
 </template>
