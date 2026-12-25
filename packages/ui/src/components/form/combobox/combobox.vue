@@ -108,8 +108,8 @@ function toCssSize(value?: string | number): string | undefined {
       />
       <ComboboxTrigger>
         <div
-          i-solar:alt-arrow-down-linear
           :class="[
+            'i-solar:alt-arrow-down-linear',
             'h-4 w-4',
             'text-neutral-700 dark:text-neutral-200',
             'transition-colors duration-200 ease-in-out',
@@ -196,7 +196,7 @@ function toCssSize(value?: string | number): string | undefined {
                     'text-current',
                   ]"
                 >
-                  <div i-solar:alt-arrow-right-outline class="size-4" />
+                  <div class="i-solar:alt-arrow-right-outline size-4" />
                 </ComboboxItemIndicator>
 
                 <div :class="['col-start-2', 'min-w-0', 'flex', 'items-center', 'gap-2', 'py-1']">

@@ -37,7 +37,7 @@ watch(isDesktop, () => open.value = false)
       @click="open = !open"
       @keydown.esc="open = false"
     >
-      <span i-solar:question-circle-linear aria-hidden="true" />
+      <span class="i-solar:question-circle-linear" aria-hidden="true" />
       {{ label }}
     </Button>
     <div v-if="isDesktop && open" id="startup-error-details-tooltip" role="tooltip" class="startup-error-details-tooltip">
@@ -55,7 +55,7 @@ watch(isDesktop, () => open.value = false)
             {{ label }}
           </DrawerTitle>
           <button type="button" class="startup-error-details-close" :aria-label="closeLabel" @click="open = false">
-            <span i-solar:close-circle-linear aria-hidden="true" />
+            <span class="i-solar:close-circle-linear" aria-hidden="true" />
           </button>
         </div>
         <DrawerDescription class="startup-error-details-message">

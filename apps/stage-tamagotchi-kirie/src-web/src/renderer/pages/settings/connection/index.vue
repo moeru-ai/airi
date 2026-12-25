@@ -78,7 +78,12 @@ watch(authTokenInputDebounced, (value) => {
               <div :class="['flex', 'items-center', 'gap-1', 'text-sm', 'font-medium']">
                 {{ t('settings.pages.connection.server-auth-token.label') }}
               </div>
-              <div :class="['text-xs', 'text-neutral-500', 'dark:text-neutral-400']" text-wrap>
+              <div
+                :class="[
+                  'text-xs', 'text-neutral-500', 'dark:text-neutral-400',
+                  'text-wrap',
+                ]"
+              >
                 {{ t('settings.pages.connection.server-auth-token.description') }}
               </div>
             </div>

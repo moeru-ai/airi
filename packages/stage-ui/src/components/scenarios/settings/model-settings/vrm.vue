@@ -106,13 +106,19 @@ const envOptions = computed(() => [
     ]"
   >
     <template v-if="allowExtractColors">
-      <ColorPalette class="mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" mx-auto />
+      <ColorPalette class="mx-auto mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" />
       <Button :disabled="controlsLocked || !canExtractColors" @click="$emit('extractColorsFromModel')">
         {{ t('settings.vrm.theme-color-from-model.button-extract.title') }}
       </Button>
     </template>
 
-    <div grid="~ cols-5 gap-1" p-2 :class="settingsLockClass">
+    <div
+      :class="[
+        'grid grid-cols-5 gap-1',
+        'p-2',
+        settingsLockClass,
+      ]"
+    >
       <PropertyPoint
         v-model:x="modelOffset.x"
         v-model:y="modelOffset.y"
@@ -205,7 +211,13 @@ const envOptions = computed(() => [
       </div>
       <div v-if="envSelect === 'hemisphere'">
         <!-- hemisphere settings -->
-        <div grid="~ cols-5 gap-1" p-2 :class="settingsLockClass">
+        <div
+          :class="[
+            'grid grid-cols-5 gap-1',
+            'p-2',
+            settingsLockClass,
+          ]"
+        >
           <PropertyNumber
             v-model="hemisphereLightIntensity"
             :config="{ min: 0, max: 10, step: 0.01, label: 'Intensity', disabled: controlsLocked }"
@@ -225,7 +237,13 @@ const envOptions = computed(() => [
       </div>
       <div v-else>
         <!-- skybox settings -->
-        <div grid="~ cols-5 gap-1" p-2 :class="settingsLockClass">
+        <div
+          :class="[
+            'grid grid-cols-5 gap-1',
+            'p-2',
+            settingsLockClass,
+          ]"
+        >
           <PropertyNumber
             v-model="skyBoxIntensity"
             :config="{ min: 0, max: 1, step: 0.01, label: 'Intensity', disabled: controlsLocked }"
@@ -247,7 +265,13 @@ const envOptions = computed(() => [
   >
     <Callout :label="t('settings.vrm.scale-and-position.model-info-title')">
       <div>
-        <div class="text-sm text-neutral-600 space-y-1 dark:text-neutral-400">
+        <div
+          :class="[
+            'text-sm text-neutral-600',
+            'space-y-1',
+            'dark:text-neutral-400',
+          ]"
+        >
           <div class="flex justify-between">
             <span>{{ t('settings.vrm.scale-and-position.model-info-x') }}</span>
             <span>{{ modelSize.x.toFixed(4) }}</span>
@@ -267,7 +291,13 @@ const envOptions = computed(() => [
       theme="lime"
       :label="t('settings.vrm.scale-and-position.tips-title')"
     >
-      <div class="text-sm text-neutral-600 space-y-1 dark:text-neutral-400">
+      <div
+        :class="[
+          'text-sm text-neutral-600',
+          'space-y-1',
+          'dark:text-neutral-400',
+        ]"
+      >
         {{ t('settings.vrm.scale-and-position.tips') }}
       </div>
     </Callout>

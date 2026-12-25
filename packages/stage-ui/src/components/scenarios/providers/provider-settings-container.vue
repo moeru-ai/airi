@@ -3,7 +3,15 @@
 </script>
 
 <template>
-  <div bg="neutral-50 dark:[rgba(0,0,0,0.3)]" rounded-xl p-4 flex="~ col gap-6">
+  <div
+    :class="[
+      'flex flex-col gap-6',
+      'rounded-xl',
+      'bg-neutral-50',
+      'p-4',
+      'dark:bg-[rgba(0,0,0,0.3)]',
+    ]"
+  >
     <slot />
   </div>
 </template>

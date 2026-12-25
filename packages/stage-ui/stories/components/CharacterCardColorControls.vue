@@ -44,9 +44,14 @@ function resetToDefault() {
 </script>
 
 <template>
-  <div px-4 py-2 flex="~ col">
-    <div mb-4>
-      <h4 mb-2 font-medium>
+  <div
+    :class="[
+      'flex flex-col',
+      'px-4 py-2',
+    ]"
+  >
+    <div class="mb-4">
+      <h4 class="mb-2 font-medium">
         Card Colors
       </h4>
 
@@ -68,7 +73,7 @@ function resetToDefault() {
         name="backgroundColor"
       />
 
-      <h4 mb-2 mt-4 font-medium>
+      <h4 class="mb-2 mt-4 font-medium">
         Text Colors
       </h4>
 
@@ -90,7 +95,7 @@ function resetToDefault() {
         name="descriptionTextColor"
       />
 
-      <h4 mb-2 mt-4 font-medium>
+      <h4 class="mb-2 mt-4 font-medium">
         Text Shadow
       </h4>
 
@@ -100,19 +105,20 @@ function resetToDefault() {
         name="textShadowColor"
       />
 
-      <div mb-3>
-        <div mb-1>
-          <label text-sm>Shadow Size</label>
+      <div class="mb-3">
+        <div class="mb-1">
+          <label class="text-sm">Shadow Size</label>
         </div>
         <select
           v-model="textShadowSize"
-          class="shadow-size-select"
-          w-full
-          rounded-lg
-          border="1 solid neutral-300 dark:neutral-700"
-          p-2
-          bg="white dark:neutral-800"
-          text="neutral-800 dark:neutral-200"
+          :class="[
+            'shadow-size-select bg-white',
+            'w-full',
+            'border-1 border-neutral-300 rounded-lg border-solid',
+            'p-2',
+            'text-neutral-800',
+            'dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200',
+          ]"
         >
           <option
             v-for="option in textShadowSizeOptions"
@@ -126,9 +132,16 @@ function resetToDefault() {
     </div>
 
     <button
-      class="rounded-md px-2 py-1 text-xs transition-colors"
-      bg="neutral-200 dark:neutral-800 hover:neutral-200 dark:hover:neutral-700"
-      text="neutral-700 dark:neutral-300"
+      :class="[
+        'rounded-md',
+        'bg-neutral-200',
+        'px-2 py-1',
+        'text-xs text-neutral-700',
+        'transition-colors',
+        'dark:bg-neutral-800 dark:text-neutral-300',
+        'hover:bg-neutral-200',
+        'dark:hover:bg-neutral-700',
+      ]"
       @click="resetToDefault"
     >
       Reset to Default

@@ -142,7 +142,13 @@ defineExpose({
 </script>
 
 <template>
-  <div class="relative inline-block h-full w-full">
+  <div
+    :class="[
+      'relative',
+      'inline-block',
+      'h-full w-full',
+    ]"
+  >
     <!-- Slot content -->
     <div class="relative z-1">
       <slot />
@@ -150,10 +156,18 @@ defineExpose({
 
     <!-- Replay button -->
     <button
-      class="absolute z-10 flex cursor-pointer items-center gap-1 rounded-lg border-none p-1 backdrop-blur-md"
-      bg="neutral-300/50 dark:neutral-600/50 hover:neutral-300/60 dark:hover:neutral-600/60 focus:outline-none"
-      transition="all duration-150 ease-in-out"
       :class="[
+        'absolute z-10',
+        'flex items-center gap-1',
+        'cursor-pointer',
+        'rounded-lg border-none',
+        'bg-neutral-300/50 backdrop-blur-md',
+        'p-1',
+        'transition-all duration-150 ease-in-out',
+        'dark:bg-neutral-600/50',
+        'hover:bg-neutral-300/60',
+        'focus:outline-none',
+        'dark:hover:bg-neutral-600/60',
         disabled || isReplaying ? 'opacity-50 cursor-not-allowed' : '',
         position === 'top-right' ? 'top-1 right-1'
         : position === 'top-left' ? 'top-1 left-1'
@@ -166,10 +180,19 @@ defineExpose({
       type="button"
       @click="replay"
     >
-      <div i-solar:play-circle-bold-duotone h-4 w-4 flex-shrink-0 text="neutral-500 dark:neutral-400" :class="[isReplaying ? 'animate-spin' : '']" />
+      <div
+        :class="[
+          'i-solar:play-circle-bold-duotone',
+          'h-4 w-4',
+          'flex-shrink-0',
+          'text-neutral-500',
+          'dark:text-neutral-400',
+          isReplaying ? 'animate-spin' : '',
+        ]"
+      />
 
       <!-- Label -->
-      <span v-if="showLabel" text-nowrap>
+      <span v-if="showLabel" class="text-nowrap">
         {{ isReplaying ? 'Replaying...' : 'Replay' }}
       </span>
     </button>

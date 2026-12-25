@@ -15,7 +15,7 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="containerRef" h-full w-full>
+  <div ref="containerRef" class="h-full w-full">
     <slot :width="width" :height="height" />
   </div>
 </template>

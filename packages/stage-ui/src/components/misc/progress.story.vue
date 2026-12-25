@@ -19,7 +19,7 @@ import { Progress } from '@proj-airi/ui'
       id="all-progresses"
       title="All Progresses"
     >
-      <div flex flex-col gap-2>
+      <div class="flex flex-col gap-2">
         <Progress :progress="0" />
         <Progress :progress="10" />
         <Progress :progress="20" />

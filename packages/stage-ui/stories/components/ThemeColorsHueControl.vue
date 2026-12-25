@@ -23,7 +23,7 @@ watch(themeColorsHue, () => {
 </script>
 
 <template>
-  <div flex="~ col">
+  <div class="flex flex-col">
     <input
       v-model="themeColorsHue"
       type="range"
@@ -33,9 +33,16 @@ watch(themeColorsHue, () => {
       class="chromatic-hue-slider"
     >
     <button
-      class="mt-2 rounded-md px-2 py-1 text-xs transition-colors"
-      bg="neutral-200 dark:neutral-800 hover:neutral-200 dark:hover:neutral-700"
-      text="neutral-700 dark:neutral-300"
+      :class="[
+        'mt-2 px-2 py-1',
+        'rounded-md',
+        'bg-neutral-200',
+        'text-xs text-neutral-700',
+        'transition-colors',
+        'dark:bg-neutral-800 dark:text-neutral-300',
+        'hover:bg-neutral-200',
+        'dark:hover:bg-neutral-700',
+      ]"
       @click="resetToDefault"
     >
       Reset to Default
