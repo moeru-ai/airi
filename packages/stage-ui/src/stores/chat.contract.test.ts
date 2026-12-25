@@ -3394,4 +3394,59 @@ describe('chat store contract', () => {
       stop()
     }
   })
+
+  it('emits voicePaymentRequired when a non-voice HTTP 402 halts a concurrent automatic voice turn (Issue #2655)', async () => {
+    const events: Array<{ sessionId: string, turnId: string, automaticSessionId?: string }> = []
+    const stop = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+      if (body)
+        events.push(body)
+    })
+    try {
+      const voiceTurnStarted = Promise.withResolvers<void>()
+      const releaseVoiceTurn = Promise.withResolvers<void>()
+      let voiceAborted = false
+      llmStreamMock
+        .mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+          voiceTurnStarted.resolve()
+          options.abortSignal?.addEventListener('abort', () => {
+            voiceAborted = true
+            releaseVoiceTurn.resolve()
+          }, { once: true })
+          await releaseVoiceTurn.promise
+          options.abortSignal?.throwIfAborted()
+        })
+        .mockRejectedValueOnce(new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 }))
+
+      const store = useChatStore()
+      await store.submit({
+        sessionId: 'session-2',
+        messageId: 'voice-streaming-auto',
+        text: 'Concurrent automatic voice turn',
+        inputMode: 'voice_dictation',
+        automatic: true,
+        automaticSessionId: 'epoch-concurrent',
+      })
+      await voiceTurnStarted.promise
+
+      // A typed text turn in another session hits HTTP 402 while the automatic voice turn is streaming.
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'typed-402',
+        text: 'Typed prompt in another chat',
+        inputMode: 'text_input',
+      })
+
+      await vi.waitFor(() => expect(events).toEqual([{
+        sessionId: 'session-2',
+        turnId: 'voice-streaming-auto',
+        automaticSessionId: 'epoch-concurrent',
+      }]))
+      expect(voiceAborted).toBe(true)
+      expect(sessionMessages['session-2'].filter(message => message.role === 'error')).toEqual([])
+      expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1)
+    }
+    finally {
+      stop()
+    }
+  })
 })

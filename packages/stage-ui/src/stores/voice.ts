@@ -181,15 +181,24 @@ export const useVoiceStore = defineStore('voice', () => {
     { grants: ['input-control'], onError: event => report(event.error) },
   )
 
+  /** Whether an active speech input belongs to manual dictation rather than an automatic voice loop. */
+  function isProtectedManualInput(attempt: SpeechInputAttempt | undefined): boolean {
+    if (!attempt || attempt.cause !== 'control')
+      return false
+    if (composerInputs.has(attempt.id))
+      return true
+    return !callActive.value && !callInputs.has(attempt.id) && !hearing.autoSendEnabled
+  }
+
   /** Halts automatic voice loops on HTTP 402 without disabling manual Push to Talk or duplicating notices. */
   function pauseForPaymentRequired(failedTurn?: TurnRef) {
     const failedKey = failedTurn ? turnKey(failedTurn) : undefined
     const isAutomaticControlInput = (attempt: SpeechInputAttempt) => {
-      if (attempt.cause !== 'control' || composerInputs.has(attempt.id))
+      if (attempt.cause !== 'control' || isProtectedManualInput(attempt))
         return false
       if (callActive.value || callInputs.has(attempt.id))
         return true
-      return hearing.autoSendEnabled && attempt.state.phase !== 'settled'
+      return attempt.state.phase !== 'settled'
         && turnKey({ sessionId: attempt.sessionId, turnId: attempt.id }) !== failedKey
     }
     const continuousListeningActive = Boolean(listening) || devices.heldOpen
@@ -216,7 +225,6 @@ export const useVoiceStore = defineStore('voice', () => {
       if (attempt.cause !== 'control' || isAutomaticControlInput(attempt) || (attemptKey !== failedKey && turnsToCancel.has(attemptKey)))
         attempt.cancel('Voice input paused after payment failure')
     }
-    callInputs.clear()
 
     for (const [key, turn] of turnsToCancel) {
       if (key !== failedKey)
@@ -227,7 +235,9 @@ export const useVoiceStore = defineStore('voice', () => {
     if (devices.heldOpen)
       devices.enabled = false
     void stopListening()
-    presentedInput = undefined
+    if (!isProtectedManualInput(presentedInput?.attempt) || presentedInput?.attempt.state.phase === 'settled')
+      presentedInput = undefined
+    callInputs.clear()
 
     const pauseMessage = t('stage.chat.voice-composer.payment-paused')
     if (!alreadyPaused) {
@@ -336,6 +346,7 @@ export const useVoiceStore = defineStore('voice', () => {
       rotateAutomaticSession()
       return
     }
+    cancelInput()
     void stopListening()
     presentedInput = undefined
     publishSnapshot()
@@ -592,8 +603,10 @@ export const useVoiceStore = defineStore('voice', () => {
             if (!attempt)
               return { status: 'closed' }
             inputRequests.set(command.requestId, attempt)
-            if (command.target === 'composer')
+            if (command.target === 'composer') {
+              callInputs.delete(attempt.id)
               composerInputs.set(attempt.id, undefined)
+            }
             void attempt.done.then((outcome) => {
               if (inputRequests.get(command.requestId) === attempt)
                 inputRequests.delete(command.requestId)
@@ -853,7 +866,8 @@ export const useVoiceStore = defineStore('voice', () => {
       return
     callActive.value = false
     callMuted.value = false
-    cancelInput()
+    if (!composerInputs.has(controller.activeInput?.id ?? ''))
+      cancelInput()
   }
 
   /**
@@ -872,7 +886,8 @@ export const useVoiceStore = defineStore('voice', () => {
   async function stopListening() {
     const previous = listening
     listening = undefined
-    cancelInput()
+    if (!isProtectedManualInput(controller.activeInput))
+      cancelInput()
     if (previous)
       await Promise.all(previous.map(handle => handle.dispose()))
   }
@@ -880,6 +895,7 @@ export const useVoiceStore = defineStore('voice', () => {
   onScopeDispose(() => {
     stopAutoTurnTracking()
     stopPaymentRequired()
+    cancelInput()
     void stopListening()
   })
 

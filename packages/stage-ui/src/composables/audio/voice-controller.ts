@@ -7,7 +7,7 @@ import { markRaw, onScopeDispose, shallowRef, watch } from 'vue'
 import { useSettingsAudioDevice } from '../../stores/settings/audio-device'
 
 export interface UseVoiceControllerOptions extends Omit<VoiceControllerOptions<AudioNode>, 'audio'> {
-  /** Handles a failed speech input attempt with the original error object before display formatting. */
+  /** Receives the raw error object before display formatting. */
   onInputError?: (error: unknown) => void
 }
 

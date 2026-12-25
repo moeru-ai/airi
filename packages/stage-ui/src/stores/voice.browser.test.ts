@@ -1,16 +1,19 @@
 import type { SpeechAudio, SpeechOutput, StreamingTranscriber } from '@proj-airi/core-agent'
 import type { PcmBlock } from '@proj-airi/pipelines-audio'
 
+import type { VoiceHostSnapshot } from '../services/speech/bus'
+
 import { defineInvoke } from '@moeru/eventa'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { toWav } from '@proj-airi/audio/encoding'
 import { AudioInput, Playback } from '@proj-airi/pipelines-audio'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, watch } from 'vue'
+import { createApp, nextTick, watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { getSpeechBusContext, voiceGenerationEnded, voiceInputLevel, voiceLevelMonitor, voicePaymentRequired, voiceSpeechCommand } from '../services/speech/bus'
+import { useVoiceListening } from '../composables/voice-input-mode'
+import { getSpeechBusContext, voiceGenerationEnded, voiceInputCommand, voiceInputLevel, voiceLevelMonitor, voicePaymentRequired, voiceSnapshotChanged, voiceSpeechCommand } from '../services/speech/bus'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useAudioContext, useSpeakingStore } from './audio'
 import { useChatStore } from './chat'
@@ -305,9 +308,20 @@ function createLiveAudioInput() {
     live: true,
     open: () => {
       const sourceId = `mic-${++connectionId}`
+      let frame = 0
+      let timer: ReturnType<typeof setInterval> | undefined
+      const pushBlock = (controller: ReadableStreamDefaultController<PcmBlock>) => {
+        const startFrame = frame
+        frame += 4
+        controller.enqueue({ range: { sourceId, startFrame, endFrame: frame }, sampleRate: 1000, channels: [new Float32Array(4)] })
+      }
       return new ReadableStream<PcmBlock>({
         start(controller) {
-          controller.enqueue({ range: { sourceId, startFrame: 0, endFrame: 4 }, sampleRate: 1000, channels: [new Float32Array(4)] })
+          pushBlock(controller)
+          timer = setInterval(pushBlock, 15, controller)
+        },
+        cancel() {
+          clearInterval(timer)
         },
       })
     },
@@ -970,6 +984,129 @@ it('cancels pre-submission finalizing push-to-talk auto-sends on HTTP 402 while 
   manualPending.resolve()
   expect((await manualDone).status).toBe('drafted')
   expect(voice.drafts.map(draft => draft.text)).toEqual(['Manual draft dictation'])
+})
+
+it('preserves capturing composer and manual-only dictations with their presentation during HTTP 402 pauses (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    useVoiceListening()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.inputMode = 'always-on'
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+
+  let latestSnapshot: VoiceHostSnapshot | undefined
+  const bus = getSpeechBusContext()
+  const stopSnapshot = bus.on(voiceSnapshotChanged, ({ body }) => {
+    if (body)
+      latestSnapshot = body
+  })
+  const detachOutput = voice.connectOutput(() => ({
+    playback: new Playback({
+      nowMs: () => 0,
+      play: () => ({
+        done: Promise.resolve({ throughMs: 0 }),
+        stop: async () => ({ throughMs: 0 }),
+      }),
+    }),
+    synthesize: async () => new Blob([]),
+  }))
+  cleanups.push(() => {
+    stopSnapshot()
+    detachOutput()
+  })
+
+  const sendInputCommand = defineInvoke(bus, voiceInputCommand)
+  vi.spyOn(hearing, 'createTranscriber')
+    .mockImplementationOnce(() => createMockTranscriber('Composer note during 402'))
+    .mockImplementationOnce(() => createMockTranscriber('Composer note during call 402'))
+    .mockImplementationOnce(() => createMockTranscriber('Prior auto line'))
+    .mockImplementationOnce(() => createMockTranscriber('Capturing manual push-to-talk'))
+
+  const chat = useChatStore(pinia)
+  vi.spyOn(chat, 'submit').mockImplementation(async payload => ({ sessionId: payload.sessionId, messageId: payload.messageId }))
+
+  // 1. Composer dictation capturing while continuous listening pauses on an automatic turn 402 in another chat.
+  await nextTick()
+  expect(await sendInputCommand({ type: 'begin', requestId: 'composer-req-1', sessionId: 'chat-b', target: 'composer' })).toEqual({ status: 'accepted' })
+  await expect.poll(() => voice.controller.activeInput?.state.phase).toBe('capturing')
+
+  bus.emit(voicePaymentRequired, { sessionId: 'chat-a', turnId: 'auto-turn-1' })
+  await nextTick()
+
+  expect(voice.paymentPaused).toBe(true)
+  expect(devices.enabled).toBe(false)
+  expect(voice.controller.activeInput?.state.phase).toBe('capturing')
+  expect(latestSnapshot?.input).toMatchObject({ requestId: 'composer-req-1', sessionId: 'chat-b', phase: 'capturing' })
+  expect(latestSnapshot?.error).toBe(pauseNotice)
+  expect(await sendInputCommand({ type: 'end', requestId: 'composer-req-1' })).toEqual({ status: 'accepted', text: 'Composer note during 402' })
+
+  // 2. Composer dictation capturing while an active voice call pauses on HTTP 402.
+  voice.startCall()
+  await nextTick()
+  expect(await sendInputCommand({ type: 'begin', requestId: 'composer-req-2', sessionId: 'chat-b', target: 'composer' })).toEqual({ status: 'accepted' })
+  await expect.poll(() => voice.controller.activeInput?.state.phase).toBe('capturing')
+
+  bus.emit(voicePaymentRequired, { sessionId: 'chat-a', turnId: 'call-turn-1' })
+  await nextTick()
+
+  expect(voice.callActive).toBe(false)
+  expect(voice.paymentPaused).toBe(true)
+  expect(voice.controller.activeInput?.state.phase).toBe('capturing')
+  expect(latestSnapshot?.input).toMatchObject({ requestId: 'composer-req-2', sessionId: 'chat-b', phase: 'capturing' })
+  expect(await sendInputCommand({ type: 'end', requestId: 'composer-req-2' })).toEqual({ status: 'accepted', text: 'Composer note during call 402' })
+
+  // 3. Manual-only Push to Talk capturing outside a call when an earlier auto turn hits HTTP 402.
+  hearing.inputMode = 'push-to-talk'
+  hearing.autoSendEnabled = true
+  devices.enabled = true
+  await nextTick()
+  const priorAuto = voice.beginManual('chat-a')!
+  await expect.poll(() => priorAuto.input?.transcript.raw.text).toBe('Prior auto line')
+  await priorAuto.end()
+
+  hearing.autoSendEnabled = false
+  expect(await sendInputCommand({ type: 'begin', requestId: 'manual-ptt-req', sessionId: 'chat-b' })).toEqual({ status: 'accepted' })
+  const capturingManual = voice.controller.activeInput!
+  await expect.poll(() => capturingManual.state.phase).toBe('capturing')
+
+  bus.emit(voicePaymentRequired, { sessionId: 'chat-a', turnId: priorAuto.id })
+  await nextTick()
+
+  expect(voice.paymentPaused).toBe(true)
+  expect(voice.controller.activeInput).toBe(capturingManual)
+  expect(capturingManual.state.phase).toBe('capturing')
+  expect(latestSnapshot?.input).toMatchObject({ requestId: 'manual-ptt-req', sessionId: 'chat-b', phase: 'capturing' })
+
+  const manualDone = capturingManual.done
+  expect(await sendInputCommand({ type: 'end', requestId: 'manual-ptt-req' })).toEqual({ status: 'accepted' })
+  expect((await manualDone).status).toBe('drafted')
+  expect(voice.drafts.map(draft => draft.text)).toEqual(['Capturing manual push-to-talk'])
 })
 it('updates the speaking meter from playback with no avatar renderer mounted', async () => {
   const pinia = createPinia()

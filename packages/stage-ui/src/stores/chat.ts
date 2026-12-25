@@ -1677,8 +1677,9 @@ export const useChatStore = defineStore('chat', () => {
         catch (error) {
           const options = args[3]
           if (!options?.abortSignal?.aborted && isPaymentRequiredError(error)) {
-            const correlation = options?.requestCorrelation
-            const failedTurn = correlation ? { sessionId: correlation.conversationId, turnId: correlation.turnId } : undefined
+            const failedTurn = options?.requestCorrelation
+              ? { sessionId: options.requestCorrelation.conversationId, turnId: options.requestCorrelation.turnId }
+              : undefined
             handlePaymentRequiredFailure(failedTurn)
           }
           throw error
@@ -2425,6 +2426,7 @@ export const useChatStore = defineStore('chat', () => {
         paymentFailedTurns.add(failedKey)
       pauseAutomaticSession(failedAutoSessionId)
     }
+    const cancelledAutomaticTurns: Array<{ sessionId: string, turnId: string, automaticSessionId?: string }> = []
     for (const [key, turn] of pendingAutomaticTurns) {
       if (failedAutoSessionId && turn.automaticSessionId && turn.automaticSessionId !== failedAutoSessionId)
         continue
@@ -2432,6 +2434,7 @@ export const useChatStore = defineStore('chat', () => {
       pendingAutomaticTurns.delete(key)
       if (key === failedKey)
         continue
+      cancelledAutomaticTurns.push(turn)
       paymentCancelledTurns.add(key)
       void cancelTurn(turn, { silent: true })
     }
@@ -2441,6 +2444,21 @@ export const useChatStore = defineStore('chat', () => {
         ...failedTurn,
         ...(failedAutoSessionId ? { automaticSessionId: failedAutoSessionId } : {}),
       })
+    }
+    else if (cancelledAutomaticTurns.length > 0) {
+      // Notify voice hosts when a non-voice 402 halts active automatic voice turns so the paused epoch stops immediately.
+      const notifiedEpochs = new Set<string>()
+      for (const turn of cancelledAutomaticTurns) {
+        const epochKey = turn.automaticSessionId ?? ''
+        if (notifiedEpochs.has(epochKey))
+          continue
+        notifiedEpochs.add(epochKey)
+        getSpeechBusContext().emit(voicePaymentRequired, {
+          sessionId: turn.sessionId,
+          turnId: turn.turnId,
+          ...(turn.automaticSessionId ? { automaticSessionId: turn.automaticSessionId } : {}),
+        })
+      }
     }
   }
 
