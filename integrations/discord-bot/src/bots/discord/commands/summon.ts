@@ -27,6 +27,7 @@ import {
   VoiceConnectionStatus,
 } from '@discordjs/voice'
 import { useLogg } from '@guiiai/logg'
+import { errorMessageFrom } from '@moeru/std'
 
 import { DECODE_SAMPLE_RATE } from '../../../constants/audio'
 import { openaiTranscribe } from '../../../pipelines/tts'
@@ -196,7 +197,7 @@ export class VoiceManager extends EventEmitter {
 
       // Log connection success
       this.logger.withField('state', connection.state.status).log('Voice connection established in state')
-      await interaction.reply(`Joined: ${channel.name}.`)
+      await interaction.editReply(`Joined: ${channel.name}.`)
 
       // Set up ongoing state change monitoring
       connection.on('stateChange', this.handleVoiceConnectionStateChange(channel, connection))
@@ -550,15 +551,28 @@ export class VoiceManager extends EventEmitter {
 
   async handleJoinChannelCommand(interaction: ChatInputCommandInteraction<CacheType>) {
     try {
+      // Discord drops a command that has no response after 3 seconds, and a join can take longer.
+      await interaction.deferReply()
+
       const currVoiceChannel = (interaction.member as GuildMember).voice.channel
       if (!currVoiceChannel) {
-        return await interaction.reply('Please join a voice channel first.')
+        return await interaction.editReply('Please join a voice channel first.')
       }
 
       await this.joinChannel(interaction, currVoiceChannel)
     }
     catch (error) {
       this.logger.withError(error).log('Error joining voice channel')
+
+      // Only a deferred reply can be edited. If the deferral itself failed, Discord accepts no answer.
+      if (!interaction.deferred)
+        return
+      try {
+        await interaction.editReply(`Could not join: ${errorMessageFrom(error) ?? 'Unknown error'}`)
+      }
+      catch (replyError) {
+        this.logger.withError(replyError).log('Failed to report the join error')
+      }
     }
   }
 
