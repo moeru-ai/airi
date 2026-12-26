@@ -5,7 +5,7 @@ import type { Rectangle, Size } from 'electron'
 
 import { defineEventa, defineInvokeEventa } from '@moeru/eventa'
 
-/** What the owner changed in the view of a card, by name. It is the `CardViewState` of the card as a plain object. */
+/** What the owner changed in the view of a card, by the place of the part. It is the `CardViewState` of the card as a plain object. */
 export type CardViewSnapshot = Record<string, CardViewValue>
 
 /**
@@ -29,19 +29,27 @@ export interface CardWindowFit {
   }
 }
 
+/** What the main process tells the chats about the cards with a window, by their keys. */
+export interface CardWindowsState {
+  /** The cards that have a window now. */
+  out: string[]
+  /** The last views of the cards that came back. A view goes out once. While no chat is open, it waits for the next one. */
+  returned: Record<string, CardViewSnapshot>
+}
+
 /** Subscribes the window that sends it to `electronCardWindowsChanged`. The first list comes at once. */
 export const electronCardWindowsConnect = defineInvokeEventa<void>('eventa:invoke:electron:card-windows:connect')
 /** Loads a card window without showing it, so the next card opens without the load of a page. */
 export const electronCardWindowsPrepare = defineInvokeEventa<void>('eventa:invoke:electron:card-windows:prepare')
 /**
  * Opens a window for a card. `key` is the `cardPlaceKey` of `home`, and `size` is the size of the card in the chat, in
- * CSS pixels. While a window for the card opens, a second request waits for the first one. Resolves once the window shows. Rejects when no card draws the part.
+ * CSS pixels. While a window for the card opens, a second request waits for the first one. Resolves once the window
+ * shows. Rejects when no card draws the part.
  */
 export const electronCardWindowsOpen = defineInvokeEventa<void, { key: string, home: CardHome, size: Size, view: CardViewSnapshot }>('eventa:invoke:electron:card-windows:open')
 /** Closes the window of a card. The card leaves the list at once, and the window closes after its card folded. */
 export const electronCardWindowsClose = defineInvokeEventa<void, { key: string }>('eventa:invoke:electron:card-windows:close')
-/** The cards that have a window and their views, after each change of the list or of a view. */
-export const electronCardWindowsChanged = defineEventa<{ key: string, view: CardViewSnapshot }[]>('eventa:event:electron:card-windows:changed')
+export const electronCardWindowsChanged = defineEventa<CardWindowsState>('eventa:event:electron:card-windows:changed')
 
 /** Tells the main process that the page of a card window can take `electronCardWindowDraw`. */
 export const electronCardWindowMounted = defineInvokeEventa<void>('eventa:invoke:electron:card-window:mounted')
@@ -56,4 +64,5 @@ export const electronCardWindowDraw = defineInvokeEventa<boolean, { home: CardHo
  */
 export const electronCardWindowShown = defineEventa<{ shown: boolean, side: 'left' | 'right' }>('eventa:event:electron:card-window:shown')
 export const electronCardWindowFit = defineInvokeEventa<void, CardWindowFit>('eventa:invoke:electron:card-window:fit')
+/** The main process keeps the view, because the window can close and no chat has to be open then. */
 export const electronCardWindowViewChanged = defineInvokeEventa<void, CardViewSnapshot>('eventa:invoke:electron:card-window:view-changed')

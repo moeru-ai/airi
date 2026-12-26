@@ -18,6 +18,8 @@ import { useStripIndicator } from './use-strip-indicator'
  * frame, so it moves with the views and stops with them, and so does the height of the row.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   tabs: { label: string, panel: VNodeChild }[]
 }>()
 
@@ -25,7 +27,7 @@ const props = defineProps<{
 const marker = useTemplateRef<HTMLElement>('marker')
 const list = computed(() => marker.value?.parentElement)
 const track = useTemplateRef<HTMLElement>('track')
-const shown = useCardView(`tabs:${props.tabs.map(tab => tab.label).join('|')}`, 0)
+const shown = useCardView(props.place, 0)
 const { position, index, height, show } = useScrollStrip(track, () => props.tabs.length, shown.value)
 watch(index, tab => shown.value = tab)
 const pill = useStripIndicator(list, position)

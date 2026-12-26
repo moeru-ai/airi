@@ -12,6 +12,8 @@ import { DrawnNode } from './drawn-node'
  * button names them as its controlled element only while they are open.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   label: string
   content: VNodeChild
 }>()
@@ -22,7 +24,7 @@ const id = useId()
 // The template gives `open` as the default too, so a fold that starts open stays open.
 // Source: packages/ui/src/components/layouts/collapsible.vue.
 // Remove the default when `Collapsible` keeps a model without one.
-const open = useCardView(`fold:${props.label}`, false)
+const open = useCardView(props.place, false)
 </script>
 
 <template>

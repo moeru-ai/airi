@@ -16,6 +16,8 @@ type Cell = string | number | boolean | null
  * over them. The rows stay until the edge has passed them, so none of them vanishes or fades on its own.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   columns: { label: string, values: Cell[] }[]
   shown?: number
 }>()
@@ -23,7 +25,7 @@ const props = defineProps<{
 const { t } = useI18n()
 
 const rowCount = computed(() => Math.max(0, ...props.columns.map(column => column.values.length)))
-const expanded = useCardView(`table:${props.columns.map(column => column.label).join('|')}`, false)
+const expanded = useCardView(props.place, false)
 const folds = computed(() => props.shown !== undefined && props.shown > 0 && props.shown < rowCount.value)
 const visibleRows = computed(() => folds.value && !expanded.value ? props.shown! : rowCount.value)
 

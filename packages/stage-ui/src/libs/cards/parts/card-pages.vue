@@ -16,12 +16,14 @@ import { DrawnNode } from './drawn-node'
  * a motion of their own.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   pages: VNodeChild[]
 }>()
 
 const { t } = useI18n()
 const track = useTemplateRef<HTMLElement>('track')
-const shown = useCardView(`pages:${props.pages.length}`, 0)
+const shown = useCardView(props.place, 0)
 const { position, index: current, height, show } = useScrollStrip(track, () => props.pages.length, shown.value)
 watch(current, page => shown.value = page)
 

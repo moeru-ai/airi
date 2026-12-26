@@ -14,6 +14,8 @@ import { useCardView } from '../view-state'
  * pencil and the send button are gone.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   label: string
   message?: string
 }>()
@@ -21,7 +23,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const replies = inject(cardRepliesKey, undefined)
 const disabled = computed(() => !replies || replies.disabled.value)
-const value = useCardView(`input:${props.label}:${props.message ?? ''}`, '')
+const value = useCardView(props.place, '')
 
 /**
  * The words around the blank, with the spacing of the message. The blank keeps the character after it, and the send

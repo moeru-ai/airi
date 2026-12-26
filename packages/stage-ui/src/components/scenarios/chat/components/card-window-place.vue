@@ -113,7 +113,8 @@ function Head() {
       </div>
     </TransitionVertical>
     <TransitionVertical :duration="edgeDuration">
-      <div v-if="!isOut" ref="box">
+      <!-- The window starts from the view at the press, so the card takes no input while its window opens. -->
+      <div v-if="!isOut" ref="box" :inert="opening">
         <slot />
       </div>
     </TransitionVertical>

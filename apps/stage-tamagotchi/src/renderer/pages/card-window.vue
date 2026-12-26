@@ -7,6 +7,7 @@ import type { CSSProperties } from 'vue'
 import type { CardWindowFit } from '../../shared/eventa'
 
 import { defineInvokeHandler } from '@moeru/eventa'
+import { errorMessageFrom } from '@moeru/std'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
 import { ChatBubblePart, chatOwnerSendKey, replyPartOf, useRecipeCardRegistrations } from '@proj-airi/stage-ui/components/scenarios/chat'
@@ -57,7 +58,7 @@ provide(chatOwnerSendKey, payload => chat.submit({ ...payload, tools: artistryTo
 // The bar holds the buttons of the window only. The card shows its small buttons in the chat.
 provide(cardActionsRowKey, false)
 
-// The view comes from the chat with the card. Each change goes back at once, so the chat has it when the window closes.
+// The view comes from the chat with the card. The main process gets each change at once, so a window that closes loses none.
 const view: CardViewState = shallowReactive(new Map())
 provide(cardViewKey, () => view)
 watch(() => Object.fromEntries(view), next => void reportView(next))
@@ -93,8 +94,15 @@ onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindo
 }))
 onMounted(async () => {
   // The window waits with its stores read and the cards of the recipes loaded, so a card draws at once.
-  await until(() => sessions.isReady).toBe(true)
-  await recipes.ready()
+  try {
+    await sessions.initialize()
+    await recipes.ready()
+  }
+  catch (error) {
+    // The main process waits for this page. A window that closes ends the wait, and the chat says that no window opened.
+    console.warn('[card-window] The stores did not load:', errorMessageFrom(error))
+    return close()
+  }
   await until(settled).toBe(true)
   await reportMounted()
 })

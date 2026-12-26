@@ -30,7 +30,7 @@ function windowsOf(open: () => Promise<void>, startsOut: string[] = []): CardWin
     prepare: () => {},
     open: async (home, _size, view) => {
       await open()
-      views.set(cardPlaceKey(home), view)
+      views.set(cardPlaceKey(home), new Map(view))
       out.add(cardPlaceKey(home))
     },
     close: home => out.delete(cardPlaceKey(home)),

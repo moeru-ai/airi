@@ -116,8 +116,8 @@ onErrorCaptured((error) => {
 
 const cardWindows = inject(cardWindowsKey, undefined)
 /**
- * The place stays once a card that can leave drew the part. A recipe that turns off takes the card away from its
- * window too, and the place then closes the gap between the frame and the text of the part.
+ * The place stays once a card that can leave drew the part. A recipe that turns off takes the card away, and its window
+ * closes. The place then closes the gap between the frame and the text of the part.
  */
 const leavable = shallowRef(false)
 watch(() => Boolean(props.inReply && cardWindows && drawn.value?.card.standalone), can => leavable.value ||= can, { immediate: true, flush: 'sync' })

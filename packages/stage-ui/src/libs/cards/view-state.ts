@@ -5,8 +5,8 @@ import { inject, shallowRef, watch } from 'vue'
 export type CardViewValue = string | number | boolean
 
 /**
- * What the owner changed in the view of a card and what no message stores, by name. Examples are the open tab, and
- * words in a field that are not sent yet.
+ * What the owner changed in the view of a card and what no message stores, by the place of the part in its card.
+ * Examples are the open tab, and words in a field that are not sent yet.
  */
 export type CardViewState = Map<string, CardViewValue>
 
@@ -22,12 +22,12 @@ type Widened<T extends CardViewValue> = T extends string ? string : T extends nu
 /**
  * A value of the view of a card. It starts from the view of the host, and writes each change into it.
  *
- * @param name Names the value in its card. It comes from the content of the part, so each drawing of the card finds it.
+ * @param place The place of the part in its card, from `drawCard`. Each part keeps one value.
  * @param initial The value before the owner changes it.
  */
-export function useCardView<T extends CardViewValue>(name: string, initial: T) {
+export function useCardView<T extends CardViewValue>(place: string, initial: T) {
   const view = inject(cardViewKey, undefined)?.()
-  const value = shallowRef((view?.get(name) ?? initial) as Widened<T>) as ShallowRef<Widened<T>>
-  watch(value, next => view?.set(name, next), { flush: 'sync' })
+  const value = shallowRef((view?.get(place) ?? initial) as Widened<T>) as ShallowRef<Widened<T>>
+  watch(value, next => view?.set(place, next), { flush: 'sync' })
   return value
 }

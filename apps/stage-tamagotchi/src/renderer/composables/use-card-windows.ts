@@ -21,15 +21,9 @@ export const useCardWindows = createSharedComposable((): CardWindows => {
   onScopeDispose(useElectronEventaContext().value.on(electronCardWindowsChanged, ({ body: cards }) => {
     if (!cards)
       return
-    for (const { key, view: next } of cards) {
-      // The chat can hold the map of the view already, so its values change in place.
-      const view = views.get(key) ?? new Map()
-      view.clear()
-      Object.entries(next).forEach(([name, value]) => view.set(name, value))
-      views.set(key, view)
-      out.add(key)
-    }
-    out.forEach(key => cards.some(card => card.key === key) || out.delete(key))
+    Object.entries(cards.returned).forEach(([key, view]) => views.set(key, new Map(Object.entries(view))))
+    cards.out.forEach(key => out.add(key))
+    out.forEach(key => cards.out.includes(key) || out.delete(key))
   }))
   const warn = (error: unknown) => console.warn('[card-windows]', errorMessageFrom(error))
   connect().catch(warn)
@@ -38,11 +32,7 @@ export const useCardWindows = createSharedComposable((): CardWindows => {
     out,
     views,
     prepare: () => void prepare().catch(warn),
-    open: (home, { width, height }, view) => {
-      const key = cardPlaceKey(home)
-      views.set(key, view)
-      return open({ key, home, size: { width, height }, view: Object.fromEntries(view) })
-    },
+    open: (home, { width, height }, view) => open({ key: cardPlaceKey(home), home, size: { width, height }, view: Object.fromEntries(view) }),
     close: home => void close({ key: cardPlaceKey(home) }).catch(warn),
   }
 })

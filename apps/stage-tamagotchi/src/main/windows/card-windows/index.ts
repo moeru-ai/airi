@@ -1,7 +1,7 @@
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
 import type { Size, WebContents } from 'electron'
 
-import type { CardViewSnapshot, CardWindowFit } from '../../../shared/eventa'
+import type { CardViewSnapshot, CardWindowFit, CardWindowsState } from '../../../shared/eventa'
 import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 
@@ -68,13 +68,25 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
   /** The cards whose window is on its way. A chat that draws the card again offers the button before the window shows. */
   const opening = new Map<string, Promise<void>>()
   /** Sends the list to the windows with a chat, by the id of their contents. */
-  const chats = new Map<number, (cards: { key: string, view: CardViewSnapshot }[]) => void>()
+  const chats = new Map<number, (cards: CardWindowsState) => void>()
+  /** The views of the cards that came back since the last list. They wait here while no chat is open. */
+  const returned = new Map<string, CardViewSnapshot>()
   /** The loaded window that waits for the next card. */
   let spare: Promise<CardWindow> | undefined
 
   function publish() {
-    const cards = [...windows].map(([key, { card }]) => ({ key, view: card!.view }))
+    if (chats.size === 0)
+      return
+    const cards = { out: [...windows.keys()], returned: Object.fromEntries(returned) }
     chats.forEach(send => send(cards))
+    returned.clear()
+  }
+
+  /** The chat draws the card again, from the last view that its window reported. */
+  function giveBack(key: string, { card }: CardWindow) {
+    windows.delete(key)
+    returned.set(key, card!.view)
+    publish()
   }
 
   function connect(contents: WebContents) {
@@ -134,10 +146,8 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
     }
     defineInvokeHandler(context, electronCardWindowFit, change => fit(cardWindow, change))
     defineInvokeHandler(context, electronCardWindowViewChanged, (view) => {
-      if (!cardWindow.card)
-        return
-      cardWindow.card.view = view
-      publish()
+      if (cardWindow.card)
+        cardWindow.card.view = view
     })
 
     try {
@@ -176,7 +186,9 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
     const frame = { width: 2 * CARD_WINDOW_FRAME.side * zoom, height: (CARD_WINDOW_FRAME.top + CARD_WINDOW_FRAME.side) * zoom }
     const from = pull?.from ?? window.getBounds()
     const { workArea } = screen.getDisplayMatching(from)
-    const largest = Math.min((workArea.width - frame.width) / full.width, (workArea.height - frame.height) / full.height)
+    // The bar keeps room for its button and for a hand that moves the window, also over a card that is far too high.
+    const smallest = 2 * CARD_WINDOW_FRAME.button / card.width
+    const largest = Math.max(Math.min((workArea.width - frame.width) / full.width, (workArea.height - frame.height) / full.height), smallest)
 
     const pulls = (edge: 'n' | 's' | 'e' | 'w') => pull?.direction.includes(edge) ?? false
     if (pull) {
@@ -186,7 +198,6 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
         y: (Number(pulls('s')) - Number(pulls('n'))) * full.height,
       }
       const scale = (from.width - frame.width) / full.width + (pull.deltaX * line.x + pull.deltaY * line.y) / (line.x ** 2 + line.y ** 2)
-      const smallest = 2 * CARD_WINDOW_FRAME.button / card.width
       card.scale = Math.min(Math.max(scale, smallest), largest)
     }
 
@@ -245,10 +256,8 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
         throw new Error('No card draws the part')
 
       onWindowClosed(window, () => {
-        if (windows.get(key) === cardWindow) {
-          windows.delete(key)
-          publish()
-        }
+        if (windows.get(key) === cardWindow)
+          giveBack(key, cardWindow)
       })
       windows.set(key, cardWindow)
       setShown(true)
@@ -268,8 +277,7 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
     if (!cardWindow)
       return
     // The chat draws the card again while the window folds.
-    windows.delete(key)
-    publish()
+    giveBack(key, cardWindow)
     cardWindow.setShown(false)
   }
 
