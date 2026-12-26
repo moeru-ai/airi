@@ -248,7 +248,7 @@ export class DiscordAdapter {
         // Channels, including threads and DMs, own independent persistent conversations.
         const binding = `discord:channel:${message.channelId}`
 
-        this.airiClient.send({
+        const sent = this.airiClient.send({
           type: 'input:text',
           data: {
             text: content,
@@ -262,6 +262,11 @@ export class DiscordAdapter {
             discord: normalizedDiscord,
           },
         })
+        // Log routing data only. The event data holds the private text of the user.
+        if (!sent) {
+          log.withFields({ eventType: 'input:text', binding })
+            .warn('Dropped a Discord message because the AIRI client is not connected.')
+        }
       }
     })
 
