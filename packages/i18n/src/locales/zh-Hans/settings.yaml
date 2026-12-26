@@ -97,7 +97,7 @@ dialogs:
           title: 让角色听见你
           body: 语音聊天和唤醒词需要它。
           allow: 允许使用麦克风
-          device: 输入设备：{device}
+          device: '输入设备：{device}'
           testing: 说点什么，比如「你好」。
           quiet: 还没有声音？检查是否静音，或换一个输入设备。
           heard: 听到你了。
@@ -146,10 +146,10 @@ dialogs:
           title: 都设置好了
           almost: 就差一点了
           body: 之后可以随时在设置里修改。
-          skipped: 已跳过。{consequence}
+          skipped: '已跳过。{consequence}'
           blocked: '需要先设置{requirement}。{consequence}'
           setUp: 去设置
-          setUpOne: 设置{permission}
+          setUpOne: '设置{permission}'
     voiceprint:
       title: 让角色记住你的声音
       body: 在安静的地方说大约 {seconds} 秒。AIRI 只在这台设备上保存声纹，不保存录音。
@@ -163,7 +163,7 @@ dialogs:
       languages: 声纹对登记时的语言最准。如果你还说其他语言，可以再登记一个声纹。
       delete: '删除声纹 {index}'
       label: '声纹 {index} 的标签'
-      more: 稍后可在 {path} 登记更多声纹。
+      more: '稍后可在 {path} 登记更多声纹。'
       on: 你的声纹已保存在这台设备上。
       off: AIRI 无法识别你的声音。
       speakerRecognition: AIRI 会检查输入的声音像不像你。其他人仍然可以和 AIRI 说话。
@@ -211,7 +211,7 @@ analytics:
     privacyLink: 隐私政策
     onboardingHint: 您可以稍后在「设置」>「系统」>「通用」中关闭使用数据及崩溃分析。
     settingsHint: 您可以随时关闭使用数据及崩溃分析。
-    privacyEnd: 。
+    privacyEnd: '。'
   toggle:
     title: 允许收集使用数据及崩溃分析
     description: 关闭任何非必要使用数据及崩溃分析的采集与上传
@@ -318,6 +318,15 @@ live2d:
         magic:
           description: 使用内置 MAGIC 数据集生成动作。
       magic:
+        idle-profile:
+          title: 空闲动作数据集
+          description: 选择 AIRI 不说话时 MAGIC 使用的动作数据集。
+        speaking-profile:
+          title: 说话动作数据集
+          description: 选择 AIRI 回复时 MAGIC 使用的动作数据集。
+        follow-speech:
+          title: 跟随语音
+          description: AIRI 的语音开始播放时，过渡到说话动作数据集。语音停止后，过渡回空闲动作数据集。
         profile:
           options:
             idle-calm:
@@ -332,15 +341,6 @@ live2d:
         force-view-target:
           title: 强制视线朝前
           description: MAGIC 转动头部时，让眼睛持续看向正前方。
-        idle-profile:
-          title: 空闲动作数据集
-          description: 选择 AIRI 不说话时 MAGIC 使用的动作数据集。
-        speaking-profile:
-          title: 说话动作数据集
-          description: 选择 AIRI 回复时 MAGIC 使用的动作数据集。
-        follow-speech:
-          title: 跟随语音
-          description: AIRI 的语音开始播放时，过渡到说话动作数据集。语音停止后，过渡回空闲动作数据集。
     focus:
       title: 启用鼠标跟踪
       description: 鼠标移动时注视光标；光标停止后恢复空闲眼部动作。
@@ -407,18 +407,18 @@ live2d:
   clear-model-cache: 清除模型缓存
   expressions:
     title: 表情
+    description: 临时启用某个表情，或选择 AIRI 能不能使用它。
     override-toggle: 表情系统
     sdk-preset-preserved-notice: >
       禁用时仍保留 SDK 表情管理器和眨眼功能。
     no-expression: 此模型没有可用表情。
     reset: 重置所有表情
-    description: 临时启用某个表情，或选择 AIRI 能不能使用它。
     parameter-count: '{count} 个参数'
     actions:
-      activate: 启用 {name}
-      deactivate: 停用 {name}
-      show-to-airi: 允许 AIRI 使用 {name}
-      hide-from-airi: 不让 AIRI 使用 {name}
+      activate: '启用 {name}'
+      deactivate: '停用 {name}'
+      show-to-airi: '允许 AIRI 使用 {name}'
+      hide-from-airi: '不让 AIRI 使用 {name}'
 microphone: 麦克风
 models: 模型
 pages:
@@ -665,7 +665,8 @@ pages:
         scenario: 你最近醒来，忘记了过去生活中的一切。
         systemprompt: 你将收到消息，请像真实人类一样回复。
         posthistoryinstructions: 记得模仿人类的行为。
-      modules_info: 配置此角色的模块。聊天、视觉和语音留空会继承全局设置。没有模型时，舞台上不显示角色。
+      modules_info: >-
+        配置此角色的模块。聊天、视觉和语音留空会继承全局设置。没有模型时，舞台上不显示角色。
       sections:
         chat: 聊天
         vision: 视觉
@@ -674,6 +675,7 @@ pages:
       use_default: 使用默认
       use_default_not_configured: 使用默认（未配置）
       inherit_global_settings: 继承全局设置
+      no_model: 无模型
       fields_info:
         subtitle: >-
           填写角色的背景、所处情境，以及角色与你互动时的回应方式。
@@ -706,7 +708,6 @@ pages:
         invalid_artistry_json: '错误：绘图提供商选项包含无效 JSON。'
       none: 无
       none_disabled: 无（禁用）
-      no_model: 无模型
     modules: 模块
     name_asc: 名称 (A-Z)
     name_desc: 名称 (Z-A)
@@ -831,6 +832,16 @@ pages:
         summary: '聊天 {chats} 个 · 记忆 {memories} 条 · 角色 {characters} 个'
         delete: 删除
         deleted: 已删除这次导入。
+    actions:
+      export: 导出
+      import: 导入
+      export_area: 导出{dataArea}
+      import_area: 导入{dataArea}
+    sensitive:
+      title: 要包含敏感信息吗？
+      description: 这个文件包含 API 密钥或模块凭据。拿到文件的人可以使用这些服务。
+      confirm: 导出，并包含敏感信息
+      cancel: 取消
     sections:
       chats:
         title: 聊天会话
@@ -842,8 +853,8 @@ pages:
       models:
         title: 模型
         description: 导出或导入已添加的 Live2D、VRM、Spine、Tachie 和 MMD 模型文件。
-        delete: 删除所有模型
         empty: 还没有导入的模型。
+        delete: 删除所有模型
       model-downloads:
         title: 已下载的语音模型
         description: 导出或导入保存在此设备上的 Sherpaw 模型文件。
@@ -882,6 +893,12 @@ pages:
       exported: 聊天会话已导出。
       imported: 聊天会话已导入。
       import_error: 无法导入聊天会话。请检查文件格式。
+      exported_area: 已导出{dataArea}。
+      imported_area: 已导入{dataArea}。
+      transfer_import_error: 导入失败。请检查文件格式或设置。
+      transfer_export_error: 无法导出这些数据。请重试。
+      action_error: 操作失败。请重试。
+      processing: 正在处理
       chats_deleted: 聊天会话已删除。
       models_deleted: 模型已删除。
       model_download_cancelled: 已取消模型下载。
@@ -891,22 +908,6 @@ pages:
       all_deleted: 已删除所有本地数据。
       desktop_window_centered: 桌面窗口已移至屏幕中央。
       desktop_reset: 桌面数据重置。
-      exported_area: 已导出{dataArea}。
-      imported_area: 已导入{dataArea}。
-      transfer_import_error: 导入失败。请检查文件格式或设置。
-      transfer_export_error: 无法导出这些数据。请重试。
-      action_error: 操作失败。请重试。
-      processing: 正在处理
-    actions:
-      export: 导出
-      import: 导入
-      export_area: 导出{dataArea}
-      import_area: 导入{dataArea}
-    sensitive:
-      title: 要包含敏感信息吗？
-      description: 这个文件包含 API 密钥或模块凭据。拿到文件的人可以使用这些服务。
-      confirm: 导出，并包含敏感信息
-      cancel: 取消
   models:
     library:
       loading: 正在加载模型…
@@ -1130,8 +1131,8 @@ pages:
               options:
                 default: 模型默认
                 default-with-level: 模型默认（{level}）
-                disabled: 关闭
-                enabled: 开启
+                disabled: '关闭'
+                enabled: '开启'
                 minimal: 最少
                 low: 低
                 medium: 中
@@ -1228,7 +1229,7 @@ pages:
           enrolled: '{date} 登记，使用了 {seconds} 秒语音。'
           outdated: 声纹模型已更新。请重新登记，才能使用这个声纹。
         instructions: 请一个人待在麦克风旁边。点击「开始录音」，然后用平时的声音说话。
-        sample-prompt: 不知道说什么？可以读这段：
+        sample-prompt: '不知道说什么？可以读这段：'
         sample: 今天我想看看天气，读一下消息，再安排好接下来要做的事情。我一般在晚上和 AIRI 聊天，那时候房间很安静，我也有空。请记住我的声音，这样你就能知道是我在说话。
         progress: '已录到 {seconds} 秒语音。登记至少需要 {min} 秒。'
         start: 开始录音
@@ -1351,7 +1352,7 @@ pages:
                 description: 使用 AI 模型，更准确地检测语音
               loading: 加载中...
               ready: 已激活
-              probability: 概率：{value}
+              probability: '概率：{value}'
             activity:
               title: 语音活动
               subtitle: 最近 2 秒
@@ -1398,12 +1399,11 @@ pages:
           description: 开启后，此配方的卡片引起的操作按聊天的审批档位执行。关闭时，这些操作按「逐条确认」处理。批准角色对代码的修改后，开关自动关闭。
           lanes:
             terminal: 命令
-            computer_use: Computer Use
           keep: '{name}沿用聊天审批'
           code_changed: 代码刚换成新版本，开关的改动没有保存，请重新设置。
         new_version_note: 这是待批准的新版本。批准后将替换当前配方。
         approve_unsaved: 先保存或放弃修改，再批准。
-        approve_stale: 「{name}」刚刚更新了，请重新批准。
+        approve_stale: '「{name}」刚刚更新了，请重新批准。'
         approve_name_taken: 已存在同名配方「{name}」，请改名后重试。
         save_failed: 保存失败，请重试。
         edit_conflict: 其他窗口或聊天刚改过这些字段，保存会覆盖它们。
@@ -1421,7 +1421,7 @@ pages:
             title: 重复定时器授权
             description: 开启后，这个配方的卡片设置重复定时器时不再询问。
             label: 总是允许「{name}」的重复定时器
-            stale: 「{name}」刚刚更新了，请重新设置。
+            stale: '「{name}」刚刚更新了，请重新设置。'
         missing: 这个配方已经不在了。
         permissions:
           title: 权限
@@ -1466,8 +1466,8 @@ pages:
           target_recipe: 配方
           keywords: 在消息开头输入 / 和暗号即可开启此配方。
           note: 判断时，角色根据能看到的消息选定一个答案，再执行对应的操作。
-          'yes': 是
-          'no': 否
+          'yes': '是'
+          'no': '否'
         entry:
           title: 配方
           description: 角色的配方、它们画的卡片、启动它们的契机，和等你批准的提议。
@@ -1557,6 +1557,18 @@ pages:
       token-description: 您的 Discord 机器人令牌
       token-placeholder: 输入您的 Discord 机器人令牌
       configured: Discord已正确配置！
+    messaging-photon:
+      description: 用 iMessage 聊天
+      enable: 启用 iMessage 集成
+      enable-description: 允许 AIRI 回复 iMessage 消息
+      enable-missing-values: 请先填写 Photon 项目 ID 和 Photon API 密钥
+      powered-by: 'iMessage 集成使用 Photon API。请在 Photon 测试版中创建项目和 API 密钥：{link}'
+      project-id: Photon 项目 ID
+      project-id-description: Photon 控制台中你的项目 ID
+      api-key: Photon API 密钥
+      api-key-description: 项目的 API 密钥，需要 project:read 和 project:write 权限
+      api-key-placeholder: 输入你的 Photon 项目 API 密钥
+      configured: iMessage 已配置。
     speech:
       description: 语音合成
       sections:
@@ -1612,7 +1624,7 @@ pages:
               description: 启用后可以输入原始 SSML 而不是纯文本
               label: 选用自定义 SSML
             title: 声线配置
-            current-voice: 当前声线：
+            current-voice: '当前声线：'
             ssml:
               label: 启用 SSML
               description: 启用 Speech Synthesis Markup Language，更精细地控制语音输出
@@ -1937,7 +1949,6 @@ pages:
         description: 勾选「记住」后开启的档位，再次切换时不显示说明。
         lanes:
           terminal: 命令
-          computer_use: Computer Use
         modes:
           auto: 自动
           full: 完全
@@ -2060,18 +2071,6 @@ pages:
         opened: 已经在文件管理器里打开 {path} 啦
         json-applied: JSON 已经解析完成了，点「保存并重启」就写到磁盘上啦。
         restarted: 重启好啦！启动了 {started} 个，失败 {failed} 个，跳过 {skipped} 个
-    messaging-photon:
-      description: 用 iMessage 聊天
-      enable: 启用 iMessage 集成
-      enable-description: 允许 AIRI 回复 iMessage 消息
-      enable-missing-values: 请先填写 Photon 项目 ID 和 Photon API 密钥
-      powered-by: iMessage 集成使用 Photon API。请在 Photon 测试版中创建项目和 API 密钥：{link}
-      project-id: Photon 项目 ID
-      project-id-description: Photon 控制台中你的项目 ID
-      api-key: Photon API 密钥
-      api-key-description: 项目的 API 密钥，需要 project:read 和 project:write 权限
-      api-key-placeholder: 输入你的 Photon 项目 API 密钥
-      configured: iMessage 已配置。
   flux:
     pageTitle: 订阅
     balance: 余额 {balance} Flux
@@ -2113,7 +2112,6 @@ pages:
       retry: 重试
       signIn: 登录账户以查看使用记录
       empty: 还没有用量记录
-      fluxAmount: '{amount} Flux'
       viewLabel: 用量视图
       chartLabel: 最近 365 天的 Flux 用量
       keyboardHint: 使用方向键查看用量。Home 和 End 选择首个和最后一个时段，Escape 隐藏详情。
@@ -2155,7 +2153,6 @@ pages:
       claimError: 签到失败，请重试。
       previousMonth: 上个月
       nextMonth: 下个月
-      dayDetail: '{day} · +{amount} Flux'
       dayDetailWithStreak: '{day} · +{amount} Flux · 连续第 {streak} 天'
       chatReminderLabel: 聊天提示
   billing:
@@ -2177,8 +2174,7 @@ pages:
     retry: 重试
     loadMore: 加载更多
   capacitor:
-    name: Capacitor
-    left: Capacitor 还剩 {percent}
+    left: 'Capacitor 还剩 {percent}'
     offer:
       none: 还没有 Capacitor
       day: 订阅一个 Capacitor，它每天自动充满 Flux
@@ -2448,7 +2444,7 @@ pages:
               与 OpenAI SDK 不一致，目前无法在浏览器中使用此提供程序。
             part5: >-
               如果确实需要使用此提供商，请配置专用代理后端，例如无服务器函数（Serverless Function）
-            part6: ，或使用其他可绕过 CORS 限制的服务。
+            part6: '，或使用其他可绕过 CORS 限制的服务。'
         models:
           haiku:
             description: 速度最快、价格最低的 Claude 模型
@@ -2677,6 +2673,12 @@ pages:
         title: Kokoro TTS (本地)
       fireworks:
         description: Fireworks.ai
+      google-gemini-audio-speech:
+        fields:
+          field:
+            model:
+              description: 选择用于语音生成的 Gemini TTS 模型
+              placeholder: 选择 Gemini 模型...
       microsoft-speech:
         fields:
           field:
@@ -2687,6 +2689,18 @@ pages:
       index-tts-vllm:
         callout_indextts2_unavailable_title: 暂不支持
         callout_indextts2_unavailable: 目前尚未支持 IndexTTS2，请使用 IndexTTS。
+      azure-ai-foundry:
+        fields:
+          field:
+            resource-name:
+              label: 资源名称
+              description: https://<prefix>.services.ai.azure.com 中使用的前缀
+            model-id:
+              label: 模型 ID
+              description: Azure AI Foundry 上的模型 ID
+            api-version:
+              label: API 版本
+              description: 模型快照的 API 版本
       minimax-speech:
         errors:
           provider-initialization-failed: 初始化 MiniMax 语音提供程序失败。
@@ -2729,12 +2743,12 @@ pages:
         description: OpenAi.com
       openai-compatible:
         description: OpenAI 兼容 API
-        title: OpenAI 兼容 API
         fields:
           field:
             stream-pcm:
               description: 收到音频数据就开始播放。服务器必须返回 pcm 格式的音频，采样率 24 kHz、16 位单声道。
               label: 流式播放 PCM 音频
+        title: OpenAI 兼容 API
       n1n:
         description: n1n.ai - 高性能的 AI API 提供商
       openrouter:
@@ -2787,15 +2801,15 @@ pages:
           stop: 停止测试
           transcribing: 正在转写...
           result: 转写结果
-          live-text: 当前转写（流式）：
-          final-text: 最终转写：
+          live-text: '当前转写（流式）：'
+          final-text: '最终转写：'
           empty: 暂无转写。点击“开始语音转文字测试”，然后对着麦克风说话。
           info:
             provider: 服务来源
             mode: 模式
             streaming: 流式（实时）
-            on: 是
-            off: 否
+            on: Yes
+            off: No
             language: 语言
             continuous: 连续识别
             interim-results: 中间结果
@@ -2836,18 +2850,6 @@ pages:
           title: 实验平台
       aihubmix:
         description: aihubmix.com (九折优惠)
-      azure-ai-foundry:
-        fields:
-          field:
-            resource-name:
-              label: 资源名称
-              description: https://<prefix>.services.ai.azure.com 中使用的前缀
-            model-id:
-              label: 模型 ID
-              description: Azure AI Foundry 上的模型 ID
-            api-version:
-              label: API 版本
-              description: 模型快照的 API 版本
       official-provider-speech-streaming:
         fields:
           field:
@@ -2871,12 +2873,6 @@ pages:
           partial: 部分结果
           empty: 等待音频...
           awaiting-final: 等待最终结果...
-      google-gemini-audio-speech:
-        fields:
-          field:
-            model:
-              description: 选择用于语音生成的 Gemini TTS 模型
-              placeholder: 选择 Gemini 模型...
     title: 服务来源
   connection:
     description: 配置 WebSocket 服务器连接
@@ -3078,7 +3074,7 @@ pages:
                   no-kits: 未声明 Kit。
                   imported: '已导入扩展 {extensionId}。'
                 session:
-                  waiting-for-kits: 等待 Kit：{kitIds}
+                  waiting-for-kits: '等待 Kit：{kitIds}'
               use-magic-keys:
                 title: useMagicKeys 工具
                 description: 测试快捷键
@@ -3427,12 +3423,12 @@ tachie:
     cancel: 取消
     confirm: 确认导入
     confirm-anyway: 仍然导入
-    emotions: 情绪：
-    canvas: 画布：
+    emotions: '情绪：'
+    canvas: '画布：'
     unknown: 不可用
-    detected: 检测到：
+    detected: '检测到：'
     none: 无
-    ignored: 已忽略：{names}
+    ignored: '已忽略：{names}'
 websocket-secure-enabled:
   title: 作为安全 WebSocket (WSS) 提供服务
   description: >-

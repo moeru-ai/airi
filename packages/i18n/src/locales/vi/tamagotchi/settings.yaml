@@ -238,8 +238,6 @@ devtools:
         signal: Tín hiệu đầu vào
         mouth-open: Độ mở miệng
         input-volume-threshold: Ngưỡng âm lượng đầu vào
-        random-close-delay: Độ trễ đóng ngẫu nhiên
-        random-close-probability: Xác suất đóng ngẫu nhiên
         actions:
           start: Bắt đầu đầu vào
           stop: Dừng đầu vào

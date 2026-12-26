@@ -87,15 +87,14 @@ docs:
     hide: 收起输入框
   computer-tools:
     label: 桌面工具
-    desktop-off: 截图和控制桌面需要开启「{name}」。
-    desktop-not-running: 「{name}」没有在运行，暂时无法截图或控制桌面。
+    desktop-off: '截图和控制桌面需要开启「{name}」。'
+    desktop-not-running: '「{name}」没有在运行，暂时无法截图或控制桌面。'
     desktop-no-control: 这个系统可以截图，但不能控制桌面。
     desktop-hidden: 截图和控制桌面的工具没有开放给聊天。
     open-mcp-settings: MCP 集成设置…
     approval-active: 当前会话已开启完全或自动授权
     approval-section: 审批
     approval-command: 命令
-    approval-computer-use: Computer Use
     approval-mode-ask: 逐条确认
     approval-mode-auto: 自动
     approval-mode-full: 完全
@@ -103,7 +102,7 @@ docs:
     approval-command-auto-description: '{workspace} 中的命令经 AIRI 审查后自动运行。{minutes} 分钟后恢复逐条确认。'
     approval-command-full-description: 此对话中的命令无需确认，直接运行。
     approval-computer-use-ask-description: 每次桌面操作需在回复中确认后执行。
-    approval-computer-use-auto-description: 「{app}」中的操作经 AIRI 审查后自动执行。{minutes} 分钟后恢复逐条确认。
+    approval-computer-use-auto-description: '「{app}」中的操作经 AIRI 审查后自动执行。{minutes} 分钟后恢复逐条确认。'
     approval-computer-use-full-description: 此对话中的桌面操作无需确认，直接执行。
     approval-command-auto-confirm: 为此对话开启命令自动审批？
     approval-command-full-confirm: 为此对话开启命令完全授权？
@@ -156,11 +155,9 @@ docs:
     model: 模型
     provider: 提供方
     window: 上下文窗口
-    window-value: '{count} tokens'
     window-full: '{percent}% 已用'
     window-over: '已用窗口的 {percent}%（超出）'
-    window-usage: 上下文窗口的 {percent}%，来自提供方回报的输入 token
-    tokens: tokens
+    window-usage: '上下文窗口的 {percent}%，来自提供方回报的输入 token'
     reported-usage: 最近一次请求的回报用量
     input: 输入
     output: 输出
@@ -186,8 +183,7 @@ docs:
       tool-call: 工具调用
       tool-result: 工具结果
       tool-schema: 工具 schema
-    used-tokens: 已用 {count} 个 token
-
+    used-tokens: '已用 {count} 个 token'
   danmaku-feed:
     title: 消息停留时间
     hide-read: 自动隐藏已读消息
@@ -265,7 +261,7 @@ about:
       ready: 已准备好安装
       manual-install-required: 新版本 v{version} 需要重新安装。请下载后手动安装。
       downloading: 正在下载更新......
-      download-remaining: 剩余 {duration} · {speed}
+      download-remaining: '剩余 {duration} · {speed}'
       error-prefix: 错误
       latest: 已是最新版（v{version}）
       downloaded:
@@ -286,7 +282,7 @@ about:
       restart-silent: 重新启动以静默更新
       restart-install: 重启并安装更新
       confirm-restart: 确认重新启动
-      whats-new: 更新内容
+      whats-new: '更新内容'
       view-changes: 查看代码变更
     dialog:
       version-available: v{version} 现已可用
