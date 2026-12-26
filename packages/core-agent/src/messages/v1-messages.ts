@@ -10,10 +10,10 @@ import type {
 } from '@xsai/text'
 
 import type { ProjectionEntry } from './turns'
-import type { Conversation, InputSegment, MessageSegment } from './types'
+import type { Conversation, GenerationRound, InputSegment, MessageSegment } from './types'
 
 import { renderSegmentText } from './render-context'
-import { projectInput, projectRound, projectStopReason } from './turns'
+import { isSettled, projectInput, projectRound, projectStopReason } from './turns'
 
 function toAudioDataUrl(data: string, format: 'wav' | 'mp3'): string {
   if (data.startsWith('data:'))
@@ -215,9 +215,46 @@ function renderV1Entry(
   return result
 }
 
+/** Copies the native messages of a round without the calls that have no result. */
+function omitUnresolvedCalls(messages: Message[], round: GenerationRound): Message[] {
+  const unresolved = new Set(round.toolInvocations.filter(call => !isSettled(call)).map(call => call.callId))
+  if (unresolved.size === 0)
+    return messages
+
+  return messages.flatMap((message): Message[] => {
+    if (message.role !== 'assistant' || typeof message.content === 'string')
+      return [message]
+
+    const content: AssistantMessageContent[] = []
+    // The Responses API rejects a reasoning item without the output item that follows it.
+    // Reasoning waits here until a kept part follows it. If only omitted calls follow it, it is omitted too.
+    let reasoning: AssistantMessageContent[] = []
+    let omittedCall = false
+    for (const part of message.content) {
+      if (part.type === 'tool-call' && unresolved.has(part.callId)) {
+        omittedCall = true
+        continue
+      }
+      // Without its call, a message with empty text has no content, and some providers reject it.
+      if (part.type === 'text' && !part.text)
+        continue
+      if (part.type === 'reasoning') {
+        reasoning = omittedCall ? [part] : [...reasoning, part]
+      }
+      else {
+        content.push(...reasoning, part)
+        reasoning = []
+      }
+      omittedCall = false
+    }
+    return content.length > 0 ? [{ ...message, content }] : []
+  })
+}
+
 /**
  * Projects an AIRI {@link Conversation} into xsAI v1 {@link Message} input.
  * Replays v2 native continuations only when both protocol and scope match.
+ * Both paths omit the tool calls that have no result.
  */
 export function conversationToV1Messages(
   conversation: Conversation,
@@ -237,9 +274,10 @@ export function conversationToV1Messages(
       if (options.scope && continuation?.version === 2 && continuation.protocol === options.protocol && continuation.scope === options.scope) {
         if (!Array.isArray(continuation.data))
           throw new Error(`${options.protocol} continuation must contain a message array`)
+        const native = omitUnresolvedCalls(continuation.data, round)
         return supportsContentArray
-          ? continuation.data
-          : continuation.data.map(flattenV1Message)
+          ? native
+          : native.map(flattenV1Message)
       }
       return projectRound(round).flatMap(entry => renderV1Entry(entry, options.protocol, supportsContentArray))
     })

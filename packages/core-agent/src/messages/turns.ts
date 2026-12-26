@@ -1,4 +1,4 @@
-import type { AssistantTurn, ContextSegment, GenerationRound, InputSegment, ModelDecisionRecord, SegmentRefusal, SegmentText, SegmentToolCall, SegmentToolResult, Turn } from './types'
+import type { AssistantTurn, ContextSegment, GenerationRound, InputSegment, ModelDecisionRecord, SegmentRefusal, SegmentText, SegmentToolCall, SegmentToolResult, ToolInvocation, Turn } from './types'
 
 /** Adapter-local content records used while decoding and encoding protocol messages. Not stored in Conversation. */
 export type ProjectionEntry = { id: string, source?: string, metadata?: Record<string, unknown> } & (
@@ -82,7 +82,15 @@ export function readTurns(entries: ProjectionEntry[]): Turn[] {
   return turns
 }
 
-/** Expands one round for a protocol adapter without duplicating stored calls or results. */
+/** A provider rejects a request with a call that has no result, so an adapter sends only settled calls. */
+export function isSettled(invocation: ToolInvocation): invocation is ToolInvocation & { execution: { output: InputSegment[] } } {
+  return invocation.execution.status === 'succeeded' || invocation.execution.status === 'failed'
+}
+
+/**
+ * Expands one round for a protocol adapter without duplicating stored calls or results.
+ * Omits the calls that have no result. The stored round keeps them.
+ */
 export function projectRound(round: GenerationRound): ProjectionEntry[] {
   if (round.projectionIssues.length)
     throw new Error(`Round ${round.id} cannot be projected: ${round.projectionIssues.join('; ')}`)
@@ -100,13 +108,15 @@ export function projectRound(round: GenerationRound): ProjectionEntry[] {
     const invocation = round.toolInvocations.find(call => call.id === part.invocationId)
     if (!invocation)
       throw new Error(`Missing tool invocation ${part.invocationId}`)
+    if (!isSettled(invocation))
+      continue
     const decision = round.modelDecisions?.find(item => item.id === invocation.id)
     segments.push({ type: 'tool-call', callId: decision?.callId ?? invocation.callId, name: decision?.name ?? invocation.name, arguments: decision?.arguments ?? invocation.arguments })
   }
   if (segments.length)
     entries.push({ id: round.id, role: 'assistant', segments })
   for (const invocation of round.toolInvocations) {
-    if (invocation.execution.status === 'succeeded' || invocation.execution.status === 'failed')
+    if (isSettled(invocation))
       entries.push({ id: invocation.id, role: 'tool', segments: [{ type: 'tool-result', callId: invocation.callId, content: invocation.execution.output }] })
   }
   return entries
