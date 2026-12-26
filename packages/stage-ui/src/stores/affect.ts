@@ -2,12 +2,11 @@ import type { EmotionPayload } from '../constants/emotions'
 import type { CharacterAffect, MoodVector, RelationshipLevel } from '../types/affect'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 
-import { affectRepo } from '../database/repos/affect.repo'
-import { appendMilestone, applyEmotion, createAffect, decayMood, initialMood, relationshipLevelOf } from '../libs/affect'
+import { affectRepo, onAffectChanged } from '../database/repos/affect.repo'
+import { appendMilestone, applyEmotions, createAffect, decayMood, initialMood, relationshipLevelOf } from '../libs/affect'
 
 /**
  * Emotional state that each character card keeps across reloads.
@@ -17,7 +16,6 @@ import { appendMilestone, applyEmotion, createAffect, decayMood, initialMood, re
  */
 export const useAffectStore = defineStore('affect', () => {
   const states = ref<Record<string, CharacterAffect>>({})
-  const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:affect' })
   let pendingLoad: Promise<void> = Promise.resolve()
 
   /** Reads the records again, after the reads that started before. */
@@ -32,12 +30,6 @@ export const useAffectStore = defineStore('affect', () => {
   /** Resolves after the first read and every read that started before the call. */
   function ready() {
     return pendingLoad.catch(() => {})
-  }
-
-  /** Reads the records again after a change, and tells the other windows. */
-  async function publish(personas: string[]) {
-    await load()
-    post(personas)
   }
 
   /** The stored state of a character card, or undefined before its first interaction. */
@@ -60,13 +52,14 @@ export const useAffectStore = defineStore('affect', () => {
     return state ? relationshipLevelOf(state) : 'stranger'
   }
 
-  /** Records one emotion observation of a character card at `now`. */
-  async function observe(persona: string, emotion: EmotionPayload, now = Date.now()) {
-    if (!persona)
+  /** Records the emotion observations of one reply of a character card at `now`. */
+  async function observe(persona: string, emotion: EmotionPayload | EmotionPayload[], now = Date.now()) {
+    const emotions = Array.isArray(emotion) ? emotion : [emotion]
+    if (!persona || emotions.length === 0)
       return undefined
     const next = await affectRepo.update(persona, current =>
-      applyEmotion(current ?? createAffect(persona, now), emotion, now))
-    await publish([persona])
+      applyEmotions(current ?? createAffect(persona, now), emotions, now))
+    await load()
     return next
   }
 
@@ -76,14 +69,14 @@ export const useAffectStore = defineStore('affect', () => {
       return undefined
     const next = await affectRepo.update(persona, current =>
       appendMilestone(current ?? createAffect(persona, now), text, now))
-    await publish([persona])
+    await load()
     return next
   }
 
   function reload() {
     void load().catch(error => console.warn('[affect] Failed to read the records:', errorMessageFrom(error)))
   }
-  watch(changed, reload)
+  onScopeDispose(onAffectChanged(reload))
   reload()
 
   return {

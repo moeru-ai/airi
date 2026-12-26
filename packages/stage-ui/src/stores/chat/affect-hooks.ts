@@ -6,13 +6,13 @@ import { errorMessageFrom } from '@moeru/std'
 import { extractActEmotions } from '../../libs/act-emotion'
 
 interface AffectHookOptions {
-  observe: (persona: string, emotion: EmotionPayload, now?: number) => unknown
+  observe: (persona: string, emotions: EmotionPayload[], now?: number) => unknown
   personaOf: (sessionId: string) => string
   now?: () => number
 }
 
 /**
- * Feeds each ACT emotion of a finished assistant reply into the affect store.
+ * Feeds the ACT emotions of a finished assistant reply into the affect store as one interaction.
  *
  * The hook is registered on the chat agent hooks registry. A failed write is logged and never fails the chat turn.
  * Returns the unsubscribe function of the hook.
@@ -23,13 +23,14 @@ export function registerAffectHooks(hooks: Pick<ChatHookRegistry, 'onAssistantMe
     const persona = options.personaOf(context.sessionId)
     if (!persona)
       return
-    for (const emotion of extractActEmotions(messageText)) {
-      try {
-        await options.observe(persona, emotion, now())
-      }
-      catch (error) {
-        console.warn('[affect] Failed to record an emotion:', errorMessageFrom(error))
-      }
+    const emotions = extractActEmotions(messageText)
+    if (emotions.length === 0)
+      return
+    try {
+      await options.observe(persona, emotions, now())
+    }
+    catch (error) {
+      console.warn('[affect] Failed to record an emotion:', errorMessageFrom(error))
     }
   })
 }

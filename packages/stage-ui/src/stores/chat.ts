@@ -81,7 +81,7 @@ import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/backgroun
 import { cardNoticeSource, useCardRuntimeStore } from './chat/card-runtime'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
-import { createAffectContext } from './chat/context-providers/affect'
+import { withAffectContext } from './chat/context-providers/affect'
 import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
@@ -1640,8 +1640,12 @@ export const useChatStore = defineStore('chat', () => {
     },
     context: {
       ingest: envelope => chatContext.ingestContextMessage(envelope),
-      snapshot: () => {
-        const snapshot = { ...chatContext.getContextsSnapshot() }
+      snapshot: (sessionId) => {
+        // Affect data belongs to the character of this request, not to the persistent context registry.
+        const snapshot = withAffectContext(
+          chatContext.getContextsSnapshot(),
+          affect.stateOf(personaOf(sessionId ?? activeSessionId.value)),
+        )
         // Account data belongs to this request, not the persistent context registry.
         // A signed-out request therefore cannot inherit the previous account snapshot.
         const account = createUserAccountContext(authStore)
@@ -1671,7 +1675,6 @@ export const useChatStore = defineStore('chat', () => {
     runtimeContextProviders: [
       () => createRuntimePromptContext(runtimePrompt.value),
       createMinecraftContext,
-      () => createAffectContext(affect.stateOf(personaOf(activeSessionId.value))),
     ],
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
     toolContents: {

@@ -13,6 +13,11 @@ type MarkerToken
     | { type: 'special', value: string }
     | { type: 'flush', flush: MarkerFlush }
 
+/** Replaces escaped marker delimiters with the standard delimiters. */
+export function normalizeLlmMarkerEscapes(text: string) {
+  return text.replaceAll(ESCAPED_TAG_OPEN, TAG_OPEN).replaceAll(ESCAPED_TAG_CLOSE, TAG_CLOSE)
+}
+
 interface MarkerParserOptions {
   minLiteralEmitLength?: number
 }
@@ -83,9 +88,7 @@ function createLlmMarkerParser(options?: MarkerParserOptions) {
   return {
     async consume(textPart: string, onLiteral: (value: string) => Promise<void> | void, onSpecial: (value: string) => Promise<void> | void) {
       buffer += textPart
-      buffer = buffer
-        .replaceAll(ESCAPED_TAG_OPEN, TAG_OPEN)
-        .replaceAll(ESCAPED_TAG_CLOSE, TAG_CLOSE)
+      buffer = normalizeLlmMarkerEscapes(buffer)
 
       while (buffer.length > 0) {
         if (!inTag) {

@@ -1,5 +1,7 @@
 import type { Emotion, EmotionPayload } from '../constants/emotions'
 
+import { normalizeLlmMarkerEscapes } from '@proj-airi/core-agent'
+
 import { EMOTION_VALUES } from '../constants/emotions'
 
 const ACT_EMOTION_PATTERN = /<\|\s*ACT\s+(\{[\s\S]*?\})\s*\|>/gi
@@ -21,7 +23,7 @@ function normalizeIntensity(value: unknown): number {
  */
 export function extractActEmotions(content: string): EmotionPayload[] {
   const emotions: EmotionPayload[] = []
-  for (const match of content.matchAll(ACT_EMOTION_PATTERN)) {
+  for (const match of normalizeLlmMarkerEscapes(content).matchAll(ACT_EMOTION_PATTERN)) {
     try {
       const payload = JSON.parse(match[1]) as { emotion?: unknown }
       const emotion = payload?.emotion

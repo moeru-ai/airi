@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Emotion } from '../../../constants/emotions'
 import { applyEmotion, createAffect } from '../../../libs/affect'
-import { createAffectContext } from './affect'
+import { AFFECT_CONTEXT_ID, createAffectContext, withAffectContext } from './affect'
 
 const DAY_ONE = new Date(2026, 0, 10, 12, 0, 0).getTime()
 
@@ -33,6 +33,21 @@ describe('createAffectContext', () => {
     expect(context?.text).toContain('happy')
     expect(context?.text).toContain('Relationship level: stranger.')
     expect(context?.text).toContain('Consecutive days with interaction: 1.')
+  })
+
+  it('replaces the affect bucket of a request snapshot and removes it without observations', () => {
+    const state = applyEmotion(
+      createAffect('airi', DAY_ONE),
+      { name: Emotion.Happy, intensity: 1 },
+      DAY_ONE,
+    )
+    const stale = createAffectContext(state, DAY_ONE)
+    const snapshot = stale ? { [AFFECT_CONTEXT_ID]: [stale] } : {}
+
+    expect(withAffectContext(snapshot, undefined, DAY_ONE)).toEqual({})
+    const next = withAffectContext(snapshot, state, DAY_ONE)
+    expect(Object.keys(next)).toEqual([AFFECT_CONTEXT_ID])
+    expect(next[AFFECT_CONTEXT_ID]?.[0]?.text).toContain('Current mood: happy')
   })
 
   it('shows the decayed mood after time away', () => {

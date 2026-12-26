@@ -161,26 +161,33 @@ export function relationshipLevelOf(input: Pick<CharacterAffect, 'interactionCou
 }
 
 /**
- * Applies one emotion observation at `now`.
+ * Applies the emotion observations of one reply at `now`.
  *
- * The old mood decays for the time since the last interaction first. The observation then blends into it with
- * `AFFECT_OBSERVATION_WEIGHT`, so new evidence outweighs older evidence. The result records one interaction, updates
- * the streak and the running sentiment, and adds a milestone when the relationship level rises.
+ * The old mood decays for the time since the last interaction first. Each observation then blends into the mood with
+ * `AFFECT_OBSERVATION_WEIGHT`, so new evidence outweighs older evidence. The whole reply counts as one interaction:
+ * the streak and sentiment advance once, and the reply adds a milestone when the relationship level rises.
  */
-export function applyEmotion(state: CharacterAffect, emotion: EmotionPayload, now: number): CharacterAffect {
+export function applyEmotions(state: CharacterAffect, emotions: EmotionPayload[], now: number): CharacterAffect {
+  if (emotions.length === 0)
+    return state
+
   const elapsed = state.lastInteractionAt > 0 ? Math.max(0, now - state.lastInteractionAt) : 0
-  const decayed = decayMood(state.mood, elapsed)
-  const target = moodForEmotion(emotion)
-  const mood = normalizeMood(Object.fromEntries(
-    EMOTION_VALUES.map(name => [
-      name,
-      decayed[name] * (1 - AFFECT_OBSERVATION_WEIGHT) + target[name] * AFFECT_OBSERVATION_WEIGHT,
-    ]),
-  ) as MoodVector)
+  let mood = decayMood(state.mood, elapsed)
+  let sentimentTotal = 0
+  for (const emotion of emotions) {
+    const target = moodForEmotion(emotion)
+    mood = normalizeMood(Object.fromEntries(
+      EMOTION_VALUES.map(name => [
+        name,
+        mood[name] * (1 - AFFECT_OBSERVATION_WEIGHT) + target[name] * AFFECT_OBSERVATION_WEIGHT,
+      ]),
+    ) as MoodVector)
+    sentimentTotal += sentimentOfEmotion(emotion)
+  }
 
   const interactionCount = state.interactionCount + 1
   const sentiment = clamp(
-    (state.sentiment * state.interactionCount + sentimentOfEmotion(emotion)) / interactionCount,
+    (state.sentiment * state.interactionCount + sentimentTotal / emotions.length) / interactionCount,
     -1,
     1,
   )
@@ -199,6 +206,11 @@ export function applyEmotion(state: CharacterAffect, emotion: EmotionPayload, no
     return before
 
   return appendMilestone(before, `Relationship level reached: ${levelAfter}.`, now, false)
+}
+
+/** Applies one emotion observation at `now`. */
+export function applyEmotion(state: CharacterAffect, emotion: EmotionPayload, now: number): CharacterAffect {
+  return applyEmotions(state, [emotion], now)
 }
 
 /** Adds a milestone, removes the oldest ones above `AFFECT_MAX_MILESTONES`, and returns the new state. */

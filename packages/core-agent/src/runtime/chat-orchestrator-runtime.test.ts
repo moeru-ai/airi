@@ -30,6 +30,7 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
     ],
   }
   const contextSnapshot: Record<string, ContextMessage[]> = {}
+  const snapshotSessionIds: string[] = []
   const foregroundPatches: StreamingAssistantMessage[] = []
   const foregroundResets: StreamingAssistantMessage[] = []
   const lifecycleRecords: unknown[] = []
@@ -84,7 +85,10 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
     },
     context: {
       ingest: vi.fn(),
-      snapshot: () => structuredClone(contextSnapshot),
+      snapshot: (sessionId) => {
+        snapshotSessionIds.push(sessionId ?? '')
+        return structuredClone(contextSnapshot)
+      },
     },
     foregroundStream: {
       patch: message => foregroundPatches.push(message),
@@ -161,6 +165,7 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
     promptProjections,
     runtime,
     sessionMessages,
+    snapshotSessionIds,
     stateChanges,
     stream,
     systemPromptSupplement: {
@@ -1547,6 +1552,14 @@ describe('createChatOrchestratorRuntime', () => {
     release?.()
     await Promise.all([first, second])
     expect(harness.stream.mock.calls[1][3]?.providerId).toBe('original')
+  })
+
+  it('passes the target session to the context snapshot for a send', async () => {
+    const harness = createHarness()
+
+    await harness.runtime.ingest('notice', { model: 'gpt-test', chatProvider: provider }, 'session-2')
+
+    expect(harness.snapshotSessionIds).toEqual(['session-2', 'session-2'])
   })
 
   it('rejects cancelled queued sends before they start', async () => {

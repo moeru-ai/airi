@@ -7,6 +7,7 @@ import {
   AFFECT_MOOD_HALF_LIFE_DAYS,
   AFFECT_OBSERVATION_WEIGHT,
   applyEmotion,
+  applyEmotions,
   createAffect,
   decayMood,
   initialMood,
@@ -103,6 +104,18 @@ describe('affect relationship level', () => {
     expect(lonely).toBe('stranger')
     expect(friendly).toBe('friendly')
     expect(bonded).toBe('bonded')
+  })
+
+  it('counts multiple observations from one reply as one interaction', () => {
+    const state = applyEmotions(createAffect('airi', DAY_ONE), [
+      { name: Emotion.Happy, intensity: 1 },
+      { name: Emotion.Angry, intensity: 1 },
+    ], DAY_ONE)
+
+    expect(state.interactionCount).toBe(1)
+    expect(state.streak.current).toBe(1)
+    expect(state.sentiment).toBeCloseTo(0)
+    expect(sumMood(state.mood)).toBeCloseTo(1)
   })
 
   it('adds a milestone when an observation raises the relationship level', () => {
