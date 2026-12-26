@@ -45,6 +45,7 @@ import { createWindowContext } from '../../libs/electron/window-context'
 import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
 import { protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, transparentWindowConfig } from '../shared'
 import { centerWindowOnDisplay, computeCenteredWindowBounds } from '../shared/display'
+import { resolveSavedMainWindowBounds, setupMainWindowBoundsPersistence } from './bounds-persistence'
 import { hideOnClose } from './hide-on-close'
 import { setupMainWindowElectronInvokes } from './rpc/index.electron'
 
@@ -116,13 +117,14 @@ export async function setupMainWindow(params: {
   setupConfig()
 
   const mainWindowConfig = getConfig().windows?.find(w => w.title === 'AIRI' && w.tag === 'main')
+  const savedBounds = resolveSavedMainWindowBounds(mainWindowConfig)
 
   const window = new BrowserWindow({
     title: 'AIRI',
-    width: mainWindowConfig?.width ?? 450.0,
-    height: mainWindowConfig?.height ?? 600.0,
-    x: mainWindowConfig?.x,
-    y: mainWindowConfig?.y,
+    width: savedBounds?.width ?? mainWindowConfig?.width ?? 450.0,
+    height: savedBounds?.height ?? mainWindowConfig?.height ?? 600.0,
+    x: savedBounds?.x ?? mainWindowConfig?.x,
+    y: savedBounds?.y ?? mainWindowConfig?.y,
     show: false,
     icon,
     webPreferences: {
@@ -204,8 +206,17 @@ export async function setupMainWindow(params: {
     updateConfig(config)
   }
 
-  window.on('resize', () => handleNewBounds(window.getBounds()))
-  window.on('move', () => handleNewBounds(window.getBounds()))
+  setupMainWindowBoundsPersistence({
+    window,
+    savedBounds,
+    getDisplays: () => screen.getAllDisplays(),
+    canPersist: () => !boundsBeforeFullscreen,
+    onReadyToShow: () => {
+      if (!argv.includes('--start-hidden'))
+        showWindow(window)
+    },
+    onPersist: handleNewBounds,
+  })
 
   // Thanks to [@HeartArmy](https://github.com/HeartArmy) for the tip implementation.
   //
@@ -234,10 +245,6 @@ export async function setupMainWindow(params: {
   }
   applyPin()
 
-  window.on('ready-to-show', () => {
-    if (!argv.includes('--start-hidden'))
-      showWindow(window!)
-  })
   protectPrivilegedWindowNavigation(window)
 
   await setupMainWindowElectronInvokes({
