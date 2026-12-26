@@ -62,14 +62,23 @@ watch(
 // A bound selection is the caller's state, so it travels in both directions:
 // a page reload restores the preview, and a user pick reaches the page. An
 // unbound playground keeps the selection to itself.
+//
+// A value that came from the prop is not emitted back. In a follower window the
+// prop can be an older snapshot, and the page would save it over a newer pick.
+let voiceFromProp: string | undefined
+
 watch(selectedVoice, (value) => {
-  if (props.voice !== undefined)
+  const isEcho = value === voiceFromProp
+  voiceFromProp = undefined
+  if (props.voice !== undefined && !isEcho)
     emit('update:voice', value)
 })
 
 watch(() => props.voice, (value) => {
-  if (value !== undefined && value !== selectedVoice.value)
+  if (value !== undefined && value !== selectedVoice.value) {
+    voiceFromProp = value
     selectedVoice.value = value
+  }
 })
 
 // A catalog can hold the same display name for many languages, so the option

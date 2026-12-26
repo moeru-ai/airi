@@ -623,6 +623,18 @@ export const useSpeechStore = defineStore('speech', () => {
     return { provider: activeSpeechProvider.value, model: activeSpeechModel.value }
   }
 
+  /**
+   * Sets the voice in the leader only while `provider` is still the active source.
+   * A provider settings page uses it to follow its own voice picker: a follower's
+   * view of the active source can be older than the leader's.
+   */
+  async function selectProviderVoice(provider: string, voiceId: string) {
+    if (disposed || activeSpeechProvider.value !== provider)
+      return false
+    activeSpeechVoiceId.value = voiceId
+    return true
+  }
+
   // Provider and model form the catalog identity, including changes made by cards.
   // Watch both here so loading does not depend on an open settings page. Credential policy
   // belongs to the provider boundary, so this module stays auth-agnostic.
@@ -988,6 +1000,7 @@ export const useSpeechStore = defineStore('speech', () => {
     loadVoiceCatalog,
     invalidateVoiceCatalogs,
     selectProviderModel,
+    selectProviderVoice,
     selectSource,
     ensureActiveSpeechVoice,
     getVoicesForProvider,
@@ -1001,7 +1014,7 @@ export const useSpeechStore = defineStore('speech', () => {
   }
 }, {
   synced: {
-    actions: ['loadVoiceCatalog', 'invalidateVoiceCatalogs', 'selectProviderModel', 'selectSource', 'ensureActiveSpeechVoice', 'resetSettings'],
+    actions: ['loadVoiceCatalog', 'invalidateVoiceCatalogs', 'selectProviderModel', 'selectProviderVoice', 'selectSource', 'ensureActiveSpeechVoice', 'resetSettings'],
     state: true,
   },
 })

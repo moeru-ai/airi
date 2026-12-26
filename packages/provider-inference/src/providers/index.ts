@@ -22,6 +22,7 @@ import { providerGoogleGeminiAudioSpeech } from './cloud/google-gemini-audio-spe
 import { providerGoogleGeminiTranscription } from './cloud/google-gemini-transcription'
 import { providerGoogleGenerativeAI } from './cloud/google-generative-ai'
 import { providerGroq } from './cloud/groq'
+import { providerLokutorSpeech, providerLokutorTranscription } from './cloud/lokutor'
 import { providerMimo } from './cloud/mimo'
 import { providerMimoAudioSpeech, providerMimoAudioTranscription } from './cloud/mimo-audio'
 import { providerMinimax, providerMinimaxGlobal } from './cloud/minimax'
@@ -113,6 +114,8 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerGoogleGeminiTranscription,
   providerGoogleGenerativeAI,
   providerGroq,
+  providerLokutorSpeech,
+  providerLokutorTranscription,
   providerMinimax,
   providerMinimaxGlobal,
   providerMinimaxSpeech,
