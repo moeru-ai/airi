@@ -1,5 +1,5 @@
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
-import type { Size, WebContents } from 'electron'
+import type { WebContents } from 'electron'
 
 import type { CardWindowFit } from '../../../shared/eventa'
 import type { I18n } from '../../libs/i18n'
@@ -49,7 +49,8 @@ interface CardWindow {
 
 interface OpenRequest {
   home: CardHome
-  size: Size
+  /** The width of the card in the chat. */
+  width: number
 }
 
 /**
@@ -227,24 +228,27 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
 
   function open(request: OpenRequest, chat: WebContents) {
     const key = cardPlaceKey(request.home)
+    // A second chat can ask before it hears that the card has a window.
+    if (windows.has(key))
+      return Promise.resolve()
     const running = opening.get(key) ?? openWindow(key, request, chat).finally(() => opening.delete(key))
     opening.set(key, running)
     return running
   }
 
-  async function openWindow(key: string, { home, size }: OpenRequest, chat: WebContents) {
+  async function openWindow(key: string, { home, width }: OpenRequest, chat: WebContents) {
     // Another card that opens meanwhile gets a window of its own.
     const next = prepare()
     spare = undefined
     const cardWindow = await next
     const { window, draw, setShown } = cardWindow
     cardWindow.chat = BrowserWindow.fromWebContents(chat) ?? undefined
-    cardWindow.card = { width: size.width, scale: 1 }
+    cardWindow.card = { width, scale: 1 }
     try {
-      fit(cardWindow, { height: size.height })
-      window.center()
-      if (!await draw({ home, width: size.width }))
+      // The page fits the hidden window to the card, so no resize runs while the card unfolds.
+      if (!await draw({ home, width }))
         throw new Error('No card draws the part')
+      window.center()
 
       onWindowClosed(window, () => {
         if (windows.get(key) === cardWindow)

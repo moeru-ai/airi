@@ -15,10 +15,10 @@ export interface CardWindows {
   /** Loads a window ahead. A chat calls it when it shows a card that can leave, so the window opens fast. */
   prepare: () => void
   /**
-   * Opens a window for the card, in the size that the card has in the chat, in CSS pixels. Resolves once the card is in
-   * `out`. Rejects when no card draws the part.
+   * Opens a window for the card. `width` is the width of the card in the chat, in CSS pixels. Resolves once the card is
+   * in `out`. Rejects when no card draws the part.
    */
-  open: (home: CardHome, size: { width: number, height: number }) => Promise<void>
+  open: (home: CardHome, width: number) => Promise<void>
   close: (home: CardHome) => void
 }
 

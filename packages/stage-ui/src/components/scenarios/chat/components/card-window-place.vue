@@ -71,7 +71,7 @@ async function press() {
   failed.value = false
   opening.value = true
   try {
-    await props.windows.open(home.value, card.value.getBoundingClientRect())
+    await props.windows.open(home.value, card.value.getBoundingClientRect().width)
   }
   catch (error) {
     console.warn('[cards] No window opened for the card:', errorMessageFrom(error))

@@ -1,6 +1,6 @@
 import type { ResizeDirection } from '@proj-airi/electron-eventa'
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
-import type { Rectangle, Size } from 'electron'
+import type { Rectangle } from 'electron'
 
 import { defineEventa, defineInvokeEventa } from '@moeru/eventa'
 
@@ -31,10 +31,11 @@ export const electronCardWindowsConnect = defineInvokeEventa<void>('eventa:invok
 /** Loads a card window without showing it, so the next card opens without the load of a page. */
 export const electronCardWindowsPrepare = defineInvokeEventa<void>('eventa:invoke:electron:card-windows:prepare')
 /**
- * Opens a window for a card. `size` is the size of the card in the chat, in CSS pixels. While a window for the card
- * opens, a second request waits for the first one. Resolves once the window shows. Rejects when no card draws the part.
+ * Opens a window for a card. `width` is the width of the card in the chat, in CSS pixels. A card has one window, so a
+ * second request gets the window that opens or shows already. Resolves once the window shows. Rejects when no card draws
+ * the part.
  */
-export const electronCardWindowsOpen = defineInvokeEventa<void, { home: CardHome, size: Size }>('eventa:invoke:electron:card-windows:open')
+export const electronCardWindowsOpen = defineInvokeEventa<void, { home: CardHome, width: number }>('eventa:invoke:electron:card-windows:open')
 /** Closes the window of a card. The card leaves the list at once, and the window closes after its card folded. */
 export const electronCardWindowsClose = defineInvokeEventa<void, CardHome>('eventa:invoke:electron:card-windows:close')
 /** The cards that have a window now, by `cardPlaceKey`. */
@@ -44,7 +45,8 @@ export const electronCardWindowsChanged = defineEventa<string[]>('eventa:event:e
 export const electronCardWindowMounted = defineInvokeEventa<void>('eventa:invoke:electron:card-window:mounted')
 /**
  * Draws a card in a window that is still hidden. `width` is the width of the card in the chat. The card keeps its layout
- * at this width, at any scale. Resolves with whether a card draws the part.
+ * at this width, at any scale. The page then fits the window to the height that the card has there. Resolves with
+ * whether a card draws the part.
  */
 export const electronCardWindowDraw = defineInvokeEventa<boolean, { home: CardHome, width: number }>('eventa:invoke:electron:card-window:draw')
 /**

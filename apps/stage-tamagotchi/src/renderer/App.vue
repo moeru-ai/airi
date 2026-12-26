@@ -191,9 +191,8 @@ function createFullStageRuntime() {
   useSpeechStore()
   useSettingsStageModel()
   useVisionStore()
-  // The main window lives as long as the app, so it keeps the views of the cards while no chat is open.
   if (windowContext.leadership === 'leader-only')
-    useCardViewsStore()
+    useCardViewsStore().keep()
 
   let stopAuthenticatedSetup: (() => void) | undefined
   let stopLoggedOutSetup: (() => void) | undefined

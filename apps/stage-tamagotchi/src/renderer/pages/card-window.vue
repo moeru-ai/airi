@@ -50,7 +50,8 @@ const putBack = useElectronEventaInvoke(electronCardWindowsClose)
 const prepareNext = useElectronEventaInvoke(electronCardWindowsPrepare)
 
 const home = shallowRef<CardHome>()
-const shown = shallowRef(false)
+/** The card is unfolded. It is undefined while the window waits hidden, where the card has its layout already. */
+const shown = shallowRef<boolean>()
 /** The side of the chat. The card unfolds out of the bottom corner on this side, and folds back into it. */
 const side = shallowRef<'left' | 'right'>('right')
 
@@ -87,19 +88,6 @@ const scale = computed(() => {
 /** Centers a card that is narrower than the bar over it. */
 const inset = computed(() => (windowWidth.value - 2 * CARD_WINDOW_FRAME.side - cardWidth.value * scale.value) / 2)
 
-onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindowDraw, async (card) => {
-  await until(() => sessions.isReady).toBe(true)
-  if (!await sessions.loadSession(card.home.sessionId))
-    return false
-  // The main window loads the conversation, and its messages reach this window after the answer.
-  await until(() => sessions.getSessionMessagesIfLoaded(card.home.sessionId) !== undefined).toBe(true)
-  await recipes.ready()
-  await until(settled).toBe(true)
-  cardWidth.value = card.width
-  home.value = card.home
-  await nextTick()
-  return Boolean(bubble.value?.drawn)
-}))
 onMounted(async () => {
   // The window waits with its stores read and the cards of the recipes loaded, so a card draws at once.
   try {
@@ -123,6 +111,9 @@ onScopeDispose(getElectronEventaContext().on(electronCardWindowShown, ({ body })
     return
   side.value = body.side
   shown.value = body.shown
+  // The system draws no frame of a window that others cover, so a fold never ends there.
+  if (!body.shown && document.hidden)
+    closeWindow()
 }))
 
 function closeWindow() {
@@ -136,13 +127,32 @@ const held = shallowRef<{ x: number, y: number, pull: NonNullable<CardWindowFit[
 
 const report = () => fit({ height: height.value, pull: held.value?.pull })
 
-useResizeObserver(useTemplateRef<HTMLElement>('live'), ([entry]) => {
-  // A card that waits for its window, or that has folded, has no layout.
-  if (!shown.value)
+const live = useTemplateRef<HTMLElement>('live')
+useResizeObserver(live, ([entry]) => {
+  // A card that has folded has no layout.
+  if (shown.value === false)
     return
   height.value = entry.contentRect.height
   void report()
 })
+
+onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindowDraw, async (card) => {
+  await until(() => sessions.isReady).toBe(true)
+  if (!await sessions.loadSession(card.home.sessionId))
+    return false
+  // The main window loads the conversation, and its messages reach this window after the answer.
+  await until(() => sessions.getSessionMessagesIfLoaded(card.home.sessionId) !== undefined).toBe(true)
+  await recipes.ready()
+  await until(settled).toBe(true)
+  cardWidth.value = card.width
+  home.value = card.home
+  await nextTick()
+  if (!live.value || !bubble.value?.drawn)
+    return false
+  height.value = live.value.offsetHeight
+  await report()
+  return true
+}))
 
 function hold(event: PointerEvent, direction: ResizeDirection) {
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
@@ -207,7 +217,7 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
 
 <template>
   <Transition :name="side === 'left' ? 'card-fold-left' : 'card-fold-right'" @after-enter="prepareNext()" @after-leave="closeWindow()">
-    <div v-show="shown" :class="['absolute inset-0']">
+    <div v-show="shown" :class="['absolute inset-0', shown === undefined ? 'invisible !block' : '']">
       <!-- The surface of the floating chat. The font, the text color, and the shadow color are those of a reply bubble. -->
       <div
         v-if="part"

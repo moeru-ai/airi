@@ -27,7 +27,7 @@ export const useCardWindows = createSharedComposable((): CardWindows => {
   return {
     out,
     prepare: () => void prepare().catch(warn),
-    open: (home, { width, height }) => open({ home, size: { width, height } }),
+    open: (home, width) => open({ home, width }),
     close: home => void close(home).catch(warn),
   }
 })
