@@ -147,6 +147,8 @@ function mountClientStorage(target: Storage, resolveProfileId: () => string): St
   // that the profile binds, so it lives in the profile with the chats it describes.
   target.mount('account-sync', createClientDbDriver({ table: profileTable('sync_meta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'account-sync:' }, 'sync_meta'))
   target.mount('memory', createClientDbDriver({ table: profileTable('memories'), memoryScope: profileScope, keyField: 'id' }, 'memories'))
+  // Character affect records share the key-value table of the profile, beside the memory records.
+  target.mount('affect', createClientDbDriver({ table: profileTable('syncMeta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'affect:' }, 'sync_meta'))
   target.mount('recipes', createClientDbDriver({ table: profileTable('recipes'), memoryScope: profileScope, keyField: 'id' }, 'recipes'))
   target.mount('recipe-storage', createClientDbDriver({ table: profileTable('recipe_state'), memoryScope: profileScope, keyField: 'key' }, 'recipe_state'))
   target.mount('stickers', createClientDbDriver({ table: profileTable('assets_index'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'stickers:' }, 'assets_index'))
