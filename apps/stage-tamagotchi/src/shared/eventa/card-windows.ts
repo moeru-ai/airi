@@ -55,7 +55,5 @@ export const electronCardWindowDraw = defineInvokeEventa<boolean, { home: CardHo
  * chat that the card belongs to. The card unfolds out of the bottom corner on this side, and folds back into it.
  */
 export const electronCardWindowShown = defineEventa<{ shown: boolean, side: 'left' | 'right' }>('eventa:event:electron:card-window:shown')
-/** Makes the window that sends it as large as its card. */
 export const electronCardWindowFit = defineInvokeEventa<void, CardWindowFit>('eventa:invoke:electron:card-window:fit')
-/** Reports the view of the card after each change in the window that sends it. */
 export const electronCardWindowViewChanged = defineInvokeEventa<void, CardViewSnapshot>('eventa:invoke:electron:card-window:view-changed')
