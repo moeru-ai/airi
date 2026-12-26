@@ -38,3 +38,8 @@ To run the BFF locally during development, start Vite with `VITE_AUTH_MODE=bff`:
 VITE_AUTH_MODE=bff pnpm -F @proj-airi/stage-web dev
 ```
 
+## Local launcher
+
+The [local launcher](../../server/dev/launcher/README.md) starts the backend and local text and speech providers.
+Its development iframe configures the active character and checks text generation and decoded audio.
+Production builds ignore the launcher profile hook.
