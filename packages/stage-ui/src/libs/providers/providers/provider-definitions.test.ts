@@ -2,7 +2,7 @@ import type { ProviderTranslator } from '@proj-airi/provider-inference'
 
 import type { StageProviderId } from './registry'
 
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { providerAliyunNlsTranscription } from './aliyun-nls'
@@ -16,6 +16,11 @@ import { getDefinedProvider } from './registry'
 
 import './index'
 
+vi.mock('@proj-airi/stage-shared/webgpu', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/stage-shared/webgpu')>(),
+  isWebGPUSupported: async () => true,
+}))
+
 const translate = ((key: string) => key) as ProviderTranslator
 
 function getRequiredProvider(id: string) {
@@ -27,6 +32,10 @@ function getRequiredProvider(id: string) {
 }
 
 describe('migrated provider definitions', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   // ROOT CAUSE:
   //
   // The provider followed the shared browser capability helper, so it showed up
@@ -39,6 +48,31 @@ describe('migrated provider definitions', () => {
   // https://github.com/moeru-ai/airi/issues/2297
   it('hides the browser local transcription provider until its settings page exists (Issue #2297)', async () => {
     expect(await providerBrowserLocalAudioTranscription.isAvailableBy?.()).toBe(false)
+  })
+
+  // https://github.com/moeru-ai/airi/issues/1342
+  //
+  // ROOT CAUSE:
+  //
+  // The availability checks tested only the runtime, not the settings page.
+  // The desktop app and browsers with WebGPU listed providers that users
+  // cannot configure, because their settings pages are placeholders.
+  //
+  // We fixed this by returning false until each settings page exists.
+  it.each([
+    providerAppLocalAudioSpeech,
+    providerAppLocalAudioTranscription,
+  ])('hides $id in the desktop app until its settings page exists (Issue #1342)', async (provider) => {
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
+
+    expect(await provider.isAvailableBy?.()).toBe(false)
+  })
+
+  // https://github.com/moeru-ai/airi/issues/1342
+  it('hides browser-local-audio-speech in a browser with WebGPU until its settings page exists (Issue #1342)', async () => {
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'browser')
+
+    expect(await providerBrowserLocalAudioSpeech.isAvailableBy?.()).toBe(false)
   })
 
   it('exposes a closed provider id union to stage-ui consumers', () => {
