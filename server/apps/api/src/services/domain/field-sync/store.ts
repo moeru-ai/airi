@@ -229,7 +229,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
 
   /**
    * Sends a committed write to the devices of the account. A lost event loses no data: the devices read the feed.
-   * A document with a secret field goes without content, and each device reads it from the feed of its account.
+   * For secret fields and protected memories, send only the cursor. The feed checks client support before returning memory content.
    */
   function emitPush(ownerId: string, recorded: RecordedChanges | undefined, document: SyncDocument, hasSecret: boolean) {
     if (!options.sync || !recorded || recorded.cursor === recorded.fromCursor)
@@ -465,10 +465,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
   }
 
   /**
-   * Applies each pushed field whose base revision is current, inside the transaction of the caller.
-   *
-   * @returns The stored document after the write, the keys that another device changed first, the change record of
-   * the write, and whether the document holds a secret field.
+   * The caller's transaction holds the account lock across the erasure check and the memory write.
+   * If a device writes an erased ID to any document, the store rejects the whole push.
    */
   async function writeFields(tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], legacyClient = false) {
     const { limits } = options
@@ -596,10 +594,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     /**
      * Applies each pushed field whose base revision is current.
      *
-     * A push to a deleted document restores the document when the store
-     * accepts a field. An edit has priority over a deletion from another device.
-     *
-     * @returns The stored document after the write, and the keys that another device changed first.
+     * An accepted edit can restore a document after ordinary removal.
+     * Permanent erasure blocks writes to the erased memory and its merged IDs.
      */
     async push(ownerId: string, documentId: string, pushed: PushedField[], legacyClient = false) {
       validatePush(pushed, documentId)
