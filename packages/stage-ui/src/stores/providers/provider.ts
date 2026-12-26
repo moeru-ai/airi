@@ -29,6 +29,7 @@ import { getSchemaDefault } from '../../libs/zod'
 import { useAuthStore } from '../auth'
 import { useProviderConfigStore } from './config'
 import { normalizeProviderConfigDefaults } from './config-defaults'
+import { resolveVoiceCatalogOwner } from './voice-catalog-owner'
 
 export type { ModelInfo, VoiceInfo } from '../../libs/providers/types'
 
@@ -141,11 +142,13 @@ export const useProviderStore = defineStore('provider', () => {
   ) as Record<string, ProviderDefinition>
   // Scalar identity keeps same-session object replacements and token renewal
   // from invalidating completed catalogs. Consumers do not interpret this key.
-  const catalogOwner = computed(() => JSON.stringify([
-    authStore.isAuthenticated,
-    authStore.session?.id,
-    authStore.user?.id,
-  ]))
+  const catalogOwner = computed(() => resolveVoiceCatalogOwner({
+    isAuthenticated: authStore.isAuthenticated,
+    userId: authStore.user?.id,
+    sessionId: authStore.session?.id,
+    sessionVersion: authStore.sessionVersion,
+    accessToken: authStore.token,
+  }))
   const voiceCatalogOwners = computed<Record<string, string>>(() => Object.fromEntries(
     definedProviders
       .filter(definition => definition.configuredBy === 'authentication')
@@ -207,12 +210,9 @@ export const useProviderStore = defineStore('provider', () => {
       controller.abort()
     authenticatedVoiceControllers.clear()
   }
-  // Compare scalar values, not newly deserialized session or user objects.
-  watch([() => authStore.isAuthenticated, () => authStore.session?.id, () => authStore.user?.id, () => authStore.token], invalidateVoiceSession, { flush: 'sync' })
+  watch([catalogOwner, () => authStore.token], invalidateVoiceSession, { flush: 'sync' })
   // Token renewal retains request ownership; logout and account changes do not.
-  watch([() => authStore.isAuthenticated, () => authStore.session?.id, () => authStore.user?.id], () => {
-    voiceOwnerEpoch++
-  }, { flush: 'sync' })
+  watch(catalogOwner, () => voiceOwnerEpoch++, { flush: 'sync' })
   onScopeDispose(() => {
     voiceOwnerEpoch++
     invalidateVoiceSession()
