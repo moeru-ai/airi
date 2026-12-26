@@ -13,6 +13,31 @@ const config = { apiKey: 'test-key', baseURL: route.baseURL }
 afterEach(() => vi.unstubAllGlobals())
 
 describe('providers-data catalogs', () => {
+  it('uses only the selected route and reads loose model fields consistently', async () => {
+    const fetchModels = vi.fn<typeof fetch>(async () => Response.json({ data: [
+      { id: 'gpt-4.1', name: null, display_name: 'Custom', context_length: 42, deprecated: 'unknown', architecture: { input_modalities: ['audio'] } },
+    ] }))
+    vi.stubGlobal('fetch', fetchModels)
+    const baseURL = 'https://example.com/gateway/v1'
+    const direct = await listModelCatalog({ ...config, baseURL, headers: { 'X-Route': 'direct' } }, route)
+    const catalog = models({ baseURL, apiKey: 'catalog-key' })
+    const viaCatalog = await listModelCatalog({ ...config, baseURL, catalog, headers: { 'X-Route': 'direct' } }, route)
+
+    expect(viaCatalog).toEqual(direct)
+    expect(direct.models).toMatchObject([{
+      id: 'gpt-4.1',
+      name: 'Custom',
+      contextLength: 42,
+      inputModalities: ['audio'],
+      deprecated: undefined,
+    }])
+    expect(direct.models[0].metadata).toBeUndefined()
+    const requests = fetchModels.mock.calls.map(([input]) => input as Request)
+    expect(requests.map(request => request.url)).toEqual([`${baseURL}/models`, `${baseURL}/models`])
+    expect(requests.map(request => request.headers.get('authorization'))).toEqual(['Bearer test-key', 'Bearer catalog-key'])
+    expect(requests.map(request => request.headers.get('X-Route'))).toEqual(['direct', null])
+  })
+
   it('retains declared audio input without guessing capabilities for other models', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>(async () => Response.json({ data: [
       { id: 'audio', architecture: { input_modalities: ['text', 'audio'] } },

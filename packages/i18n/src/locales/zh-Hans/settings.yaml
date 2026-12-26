@@ -2946,6 +2946,9 @@ pages:
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
+        volcengine_coding_plan_model_discovery:
+          title: 火山引擎 Coding Plan 模型发现
+          description: 从你配置的火山引擎 Coding Plan 接口获取可用模型。
         conversation_compact:
           title: 对话压缩
           description: 默认关闭。对话变长时，AIRI 会把较早的回复和图片压缩成摘要。

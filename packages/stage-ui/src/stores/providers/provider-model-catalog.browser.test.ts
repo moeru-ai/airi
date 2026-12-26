@@ -11,6 +11,7 @@ import { createApp } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '../../libs/providers/providers/official'
+import { useFeatureFlagsStore } from '../feature-flags'
 import { useProviderConfigStore } from './config'
 import { useProviderStore } from './provider'
 
@@ -84,6 +85,45 @@ describe('provider model catalog synchronization', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     localStorage.clear()
+  })
+
+  // ROOT CAUSE:
+  //
+  // The picker used the live catalog whenever the provider offered one.
+  // Coding Plan now uses the built-in list until Cloud grants discovery access.
+  it.each([false, true])('gates Coding Plan model discovery with Cloud rollout enabled=%s', async (enabled) => {
+    const providerId = 'volcengine-coding-plan'
+    const catalogUrl = 'https://example.com/api/coding/v3/models'
+    const modelRequests: string[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.origin)
+      if (url.pathname.endsWith('/v1/feature-flags')) {
+        return Response.json({
+          flags: enabled ? [{ key: 'volcengine-coding-plan-model-discovery', mode: 'cloud-controlled', source: 'global' }] : [],
+        })
+      }
+      if (url.href === catalogUrl) {
+        modelRequests.push(url.href)
+        return Response.json({ data: [{ id: 'example-model' }] })
+      }
+      throw new TypeError('Test backend is offline')
+    }))
+
+    const { pinia, providerConfigStore, providerStore, runtime } = createSyncedContext(`coding-plan-catalog:${crypto.randomUUID()}`, 'leader-only')
+    await expect.poll(() => runtime.isLeader()).toBe(true)
+    await useFeatureFlagsStore(pinia).refresh()
+    await providerStore.initializeProvider(providerId)
+    await providerConfigStore.updateProviderConfig(providerId, {
+      apiKey: 'test',
+      baseUrl: 'https://example.com/api/coding/v3',
+    }, 'configured')
+
+    const { models } = await providerStore.fetchModelsForProvider(providerId)
+    const modelIds = models.map(model => model.id)
+
+    expect(modelIds).toContain('volcengine-coding-plan/ark-code-latest')
+    expect(modelRequests).toEqual(enabled ? [catalogUrl] : [])
+    expect(modelIds.includes('volcengine-coding-plan/example-model')).toBe(enabled)
   })
 
   // https://github.com/moeru-ai/airi/pull/2477#discussion_r4000309837

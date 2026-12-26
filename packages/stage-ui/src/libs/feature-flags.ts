@@ -162,10 +162,18 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
-/** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
+/** Keep the built-in model list until Cloud grants access to live model discovery. */
+export const VOLCENGINE_CODING_PLAN_MODEL_DISCOVERY_FLAG: FeatureFlag = {
+  key: 'volcengine-coding-plan-model-discovery',
+  titleKey: 'settings.pages.system.experimental.features.volcengine_coding_plan_model_discovery.title',
+  descriptionKey: 'settings.pages.system.experimental.features.volcengine_coding_plan_model_discovery.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
 
-/** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
+/** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, VOLCENGINE_CODING_PLAN_MODEL_DISCOVERY_FLAG]
+
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {
   const options = feature?.variants?.options
   if (!options?.length)

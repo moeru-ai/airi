@@ -3147,6 +3147,9 @@ pages:
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
+        volcengine_coding_plan_model_discovery:
+          title: Volcengine Coding Plan model discovery
+          description: Fetch available models from your Volcengine Coding Plan endpoint.
         conversation_compact:
           title: Conversation compaction
           description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.
