@@ -15,6 +15,8 @@ describe('characterMemoryService', () => {
 
   beforeEach(async () => {
     db = await mockDB(schema)
+    // A cloned PGlite database starts on its first query. Finish startup inside the setup hook.
+    await db.execute(sql`select 1`)
   })
 
   it('stores the memories of a card and the general memories as separate documents', async () => {
@@ -45,6 +47,48 @@ describe('characterMemoryService', () => {
 
     await expect(service.push('owner', 'card', [{ key, baseRevision: 0, value }])).rejects.toMatchObject({ statusCode: 400 })
     expect(await db.select().from(schema.characterMemories)).toEqual([])
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3954#discussion_r5059267440
+  // ROOT CAUSE:
+  // A fast API clock put the old active revision ahead of the pause after removal.
+  // The account lock now orders timestamps for each memory across documents.
+  it('keeps a pause across a separate removal when the next API instance has a slower clock', async () => {
+    const first = createCharacterMemoryService(db)
+    const second = createCharacterMemoryService(db)
+    const source = { key: '/b', baseRevision: 0, value: memory }
+    const target = { key: '/a', baseRevision: 0, value: { ...memory, mergedIds: ['b'] } }
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(1_800_000_060_000)
+      await first.push('owner', 'card', [source])
+      vi.setSystemTime(1_800_000_000_000)
+      await second.push('owner', 'card', [{ ...source, baseRevision: 1, value: { ...memory, disabled: true } }])
+      await second.push('owner', 'card', [{ key: '/b', baseRevision: 2, removed: true }])
+
+      await expect(first.push('owner', 'next', [target])).rejects.toMatchObject({ statusCode: 409 })
+      const paused = { ...target, value: { ...target.value, disabled: true } }
+      expect((await first.push('owner', 'next', [paused])).conflicts).toEqual([])
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('allows a merge after a manual resume on a different card with a slower clock', async () => {
+    const service = createCharacterMemoryService(db)
+    const paused = { key: '/b', baseRevision: 0, value: { ...memory, disabled: true } }
+    await service.push('owner', 'first', [paused])
+    await service.push('owner', 'first', [{ key: '/b', baseRevision: 1, removed: true }])
+    // The previous instance wrote a timestamp ahead of the database clock.
+    await db.execute(sql`update character_memories_fields set updated_at = updated_at + interval '1 hour'`)
+    await service.push('owner', 'next', [paused])
+    await service.push('owner', 'next', [{ key: '/b', baseRevision: 1, value: memory }])
+    await service.push('owner', 'next', [{ key: '/b', baseRevision: 2, removed: true }])
+    const target = { key: '/a', baseRevision: 0, value: { ...memory, mergedIds: ['b'] } }
+    const result = await service.push('owner', 'last', [target])
+    expect(result.document.fields).toEqual([{ key: '/a', revision: 1, value: target.value }])
   })
 
   it('accepts the removal of a memory', async () => {

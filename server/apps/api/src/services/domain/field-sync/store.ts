@@ -204,6 +204,19 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     return and(eq(fields.ownerId, ownerId), eq(fields.documentId, documentId))
   }
 
+  /**
+   * Revisions belong to a document, but the pause check follows a memory across cards.
+   * Under the account lock, advance past every retained timestamp for these keys, even if an API clock ran ahead.
+   * One millisecond is the smallest step that survives a Date round trip.
+   */
+  async function nextMemoryWriteTime(tx: Transaction, ownerId: string, pushed: PushedField[]) {
+    const keys = pushed.map(field => field.key)
+    const [row] = await tx.select({
+      next: sql`greatest(clock_timestamp() at time zone 'UTC', max(${fields.updatedAt}) + interval '1 millisecond')`.mapWith(fields.updatedAt),
+    }).from(fields).where(and(eq(fields.ownerId, ownerId), sql`${fields.key} = any(${sql.param(keys)}::text[])`))
+    return row.next
+  }
+
   /** The current row of every key of a document, including a key that is currently removed. */
   function currentFieldsOfDocument(tx: Transaction, ownerId: string, documentId: string) {
     return tx.selectDistinctOn([fields.key])
@@ -488,7 +501,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     const current = new Map(stored.filter(row => row.value !== null).map(row => [row.key, { key: row.key, revision: row.revision, value: openValue(ownerId, documentId, row) }]))
     const secretKeys = new Set(stored.filter(row => row.value !== null && row.secret).map(row => row.key))
     const revision = document.revision + 1
-    const now = new Date()
+    const now = options.erasures ? await nextMemoryWriteTime(tx, ownerId, pushed) : new Date()
     const conflicts: string[] = []
     const toInsert = new Map<string, typeof fields.$inferInsert>()
 
