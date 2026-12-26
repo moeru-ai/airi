@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type { BubblePart, BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { CardWindows } from '../../../../libs/bubble-cards/card-windows'
-import type { CardViewState } from '../../../../libs/cards/view-state'
 
 import { errorMessageFrom } from '@moeru/std'
 import { Tooltip, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { useElementSize, useMutationObserver, usePreferredReducedMotion } from '@vueuse/core'
-import { computed, provide, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardPlaceKey } from '../../../../libs/bubble-cards/card-ledger'
@@ -14,6 +13,7 @@ import { cardActionsRowKey } from '../../../../libs/bubble-cards/card-windows'
 import { drawCardFrame } from '../../../../libs/cards/catalog'
 import { cardViewKey } from '../../../../libs/cards/view-state'
 import { useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
+import { useCardViewsStore } from '../../../../stores/chat/card-views'
 import { cardActionClasses } from './card-actions'
 
 /**
@@ -34,6 +34,7 @@ defineSlots<{ default: () => unknown }>()
 
 const { t } = useI18n()
 const runtime = useCardRuntimeStore()
+const cardViews = useCardViewsStore()
 
 const home = computed(() => {
   const { sessionId, messageId, partId } = props.place
@@ -43,13 +44,8 @@ const key = computed(() => home.value && cardPlaceKey(home.value))
 const isOut = computed(() => key.value !== undefined && props.windows.out.has(key.value))
 props.windows.prepare()
 
-/** The view of a card that had no window yet. It lives as long as this place. */
-const firstView: CardViewState = shallowReactive(new Map())
-/** The view of a card that came back. It outlives this chat, so each change here also goes to `keepView`. */
-const keptView = computed(() => key.value === undefined ? undefined : props.windows.views.get(key.value))
-watch(() => keptView.value && Object.fromEntries(keptView.value), () => keptView.value && props.windows.keepView(home.value!, keptView.value))
-const view = () => keptView.value ?? firstView
-provide(cardViewKey, view)
+const view = computed(() => home.value && cardViews.viewOf(home.value))
+provide(cardViewKey, () => view.value)
 
 // A card can be narrower than its bubble. The row and the head that stays end where the card ends.
 const box = useTemplateRef<HTMLElement>('box')
@@ -75,7 +71,7 @@ async function press() {
   failed.value = false
   opening.value = true
   try {
-    await props.windows.open(home.value, card.value.getBoundingClientRect(), view())
+    await props.windows.open(home.value, card.value.getBoundingClientRect())
   }
   catch (error) {
     console.warn('[cards] No window opened for the card:', errorMessageFrom(error))
@@ -116,8 +112,7 @@ function Head() {
       </div>
     </TransitionVertical>
     <TransitionVertical :duration="edgeDuration">
-      <!-- The window starts from the view at the press, so the card takes no input while its window opens. -->
-      <div v-if="!isOut" ref="box" :inert="opening">
+      <div v-if="!isOut" ref="box">
         <slot />
       </div>
     </TransitionVertical>

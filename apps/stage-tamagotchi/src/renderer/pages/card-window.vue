@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { ResizeDirection } from '@proj-airi/electron-eventa'
 import type { CardHome } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
-import type { CardViewState } from '@proj-airi/stage-ui/libs/cards/view-state'
 import type { CSSProperties } from 'vue'
 
 import type { CardWindowFit } from '../../shared/eventa'
@@ -13,19 +12,19 @@ import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/el
 import { isElectronWindow } from '@proj-airi/stage-shared'
 import { ChatBubblePart, chatOwnerSendKey, replyPartOf, useRecipeCardRegistrations } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
-import { cardPlaceKey } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
 import { cardActionsRowKey } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
 import { cardViewKey } from '@proj-airi/stage-ui/libs/cards/view-state'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
+import { useCardViewsStore } from '@proj-airi/stage-ui/stores/chat/card-views'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { dockItemClasses, Tooltip } from '@proj-airi/ui'
 import { until, useAsyncState, useEventListener, useResizeObserver, useWindowSize } from '@vueuse/core'
-import { computed, nextTick, onMounted, onScopeDispose, provide, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { CARD_WINDOW_FRAME } from '../../shared/card-window-frame'
-import { electronAppIsWayland, electronCardWindowDraw, electronCardWindowFit, electronCardWindowMounted, electronCardWindowsClose, electronCardWindowShown, electronCardWindowsPrepare, electronCardWindowViewChanged } from '../../shared/eventa'
+import { electronAppIsWayland, electronCardWindowDraw, electronCardWindowFit, electronCardWindowMounted, electronCardWindowsClose, electronCardWindowShown, electronCardWindowsPrepare } from '../../shared/eventa'
 import { useWindowControls } from '../composables/use-window-controls'
 import { artistryToolReferences } from '../stores/tools'
 import { handleArrowKey } from '../utils/window-arrow-keys'
@@ -42,13 +41,13 @@ const { t } = useI18n()
 const sessions = useChatSessionStore()
 const recipes = useRecipesStore()
 const chat = useChatStore()
+const cardViews = useCardViewsStore()
 const { settled } = useRecipeCardRegistrations()
 const { close } = useWindowControls()
 const reportMounted = useElectronEventaInvoke(electronCardWindowMounted)
 const fit = useElectronEventaInvoke(electronCardWindowFit)
 const putBack = useElectronEventaInvoke(electronCardWindowsClose)
 const prepareNext = useElectronEventaInvoke(electronCardWindowsPrepare)
-const reportView = useElectronEventaInvoke(electronCardWindowViewChanged)
 
 const home = shallowRef<CardHome>()
 const shown = shallowRef(false)
@@ -60,10 +59,8 @@ provide(chatOwnerSendKey, payload => chat.submit({ ...payload, tools: artistryTo
 // The bar holds the buttons of the window only. The card shows its small buttons in the chat.
 provide(cardActionsRowKey, false)
 
-// The view comes from the chat with the card. The main process gets each change at once, so a window that closes loses none.
-const view: CardViewState = shallowReactive(new Map())
-provide(cardViewKey, () => view)
-watch(() => Object.fromEntries(view), next => void reportView(next))
+const view = computed(() => home.value && cardViews.viewOf(home.value))
+provide(cardViewKey, () => view.value)
 
 const part = computed(() => {
   if (!home.value)
@@ -99,7 +96,6 @@ onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindo
   await recipes.ready()
   await until(settled).toBe(true)
   cardWidth.value = card.width
-  Object.entries(card.view).forEach(([name, value]) => view.set(name, value))
   home.value = card.home
   await nextTick()
   return Boolean(bubble.value?.drawn)
@@ -120,7 +116,7 @@ onMounted(async () => {
 })
 
 // Without a card, for example after the reply was deleted or the recipe turned off, the window has nothing to show.
-watch(() => home.value !== undefined && settled.value && !bubble.value?.drawn, empty => empty && void putBack({ key: cardPlaceKey(home.value!) }), { flush: 'post' })
+watch(() => home.value !== undefined && settled.value && !bubble.value?.drawn, empty => empty && void putBack(home.value!), { flush: 'post' })
 
 onScopeDispose(getElectronEventaContext().on(electronCardWindowShown, ({ body }) => {
   if (!body)
@@ -139,7 +135,6 @@ function closeWindow() {
 const held = shallowRef<{ x: number, y: number, pull: NonNullable<CardWindowFit['pull']> }>()
 
 const report = () => fit({ height: height.value, pull: held.value?.pull })
-const boundsNow = () => ({ x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight })
 
 useResizeObserver(useTemplateRef<HTMLElement>('live'), ([entry]) => {
   // A card that waits for its window, or that has folded, has no layout.
@@ -151,12 +146,12 @@ useResizeObserver(useTemplateRef<HTMLElement>('live'), ([entry]) => {
 
 function hold(event: PointerEvent, direction: ResizeDirection) {
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  held.value = { x: event.screenX, y: event.screenY, pull: { direction, from: boundsNow(), deltaX: 0, deltaY: 0 } }
+  const from = { x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight }
+  held.value = { x: event.screenX, y: event.screenY, pull: { direction, from, deltaX: 0, deltaY: 0 } }
 }
 
-/** An arrow key is a whole pull of one step. */
 function pullByKey(direction: ResizeDirection, delta: WindowDelta) {
-  void fit({ height: height.value, pull: { direction, from: boundsNow(), ...delta } })
+  void fit({ height: height.value, pull: { direction, ...delta } })
 }
 
 /** Screen positions stay valid while the window grows under the pointer. */
@@ -239,7 +234,7 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
                 dockItemClasses('blurry'),
               ]"
               :style="{ width: `${CARD_WINDOW_FRAME.button}px`, height: `${CARD_WINDOW_FRAME.button}px` }"
-              @click="home && putBack({ key: cardPlaceKey(home) })"
+              @click="home && putBack(home)"
             >
               <span :class="['i-mingcute:back-2-line size-4']" aria-hidden="true" />
             </button>

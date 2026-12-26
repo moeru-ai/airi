@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { CardWindows } from '../../../../libs/bubble-cards/card-windows'
-import type { CardViewState } from '../../../../libs/cards/view-state'
 
 import { computed, provide, shallowReactive } from 'vue'
 
@@ -23,18 +22,14 @@ const waiting = placeOf('waiting')
 /** Card windows in memory. The card leaves the chat once `open` resolves. */
 function windowsOf(open: () => Promise<void>, startsOut: string[] = []): CardWindows {
   const out = shallowReactive(new Set(startsOut))
-  const views = shallowReactive(new Map<string, CardViewState>())
   return {
     out,
-    views,
     prepare: () => {},
-    open: async (home, _size, view) => {
+    open: async (home) => {
       await open()
-      views.set(cardPlaceKey(home), shallowReactive(new Map(view)))
       out.add(cardPlaceKey(home))
     },
     close: home => out.delete(cardPlaceKey(home)),
-    keepView: () => {},
   }
 }
 

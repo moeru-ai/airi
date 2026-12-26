@@ -55,10 +55,14 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
       position.value = element.scrollLeft / element.clientWidth
   }, { passive: true })
 
+  /** The page that a strip in a hidden place goes to once it has a width. */
+  let waiting: number | undefined
+
   /** Shows a page at once, without a scroll to it. */
   function jump(page: number) {
     const element = track.value
-    if (element)
+    waiting = element?.clientWidth ? undefined : page
+    if (element?.clientWidth)
       element.scrollLeft = clamp(page) * element.clientWidth
   }
 
@@ -68,12 +72,9 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
     jump(toValue(start))
     measureHeights()
   })
-  // A strip that mounts in a hidden place has no width yet, so it goes to the start page once it has one.
-  const { stop } = useResizeObserver(track, () => {
-    if (!track.value?.clientWidth)
-      return
-    jump(toValue(start))
-    stop()
+  useResizeObserver(track, () => {
+    if (waiting !== undefined)
+      jump(waiting)
   })
 
   function show(page: number) {
