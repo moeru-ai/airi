@@ -52,7 +52,7 @@ describe('characterMemoryService', () => {
   // https://github.com/moeru-ai/airi/pull/3954#discussion_r5059267440
   // ROOT CAUSE:
   // A fast API clock put the old active revision ahead of the pause after removal.
-  // The account lock now orders timestamps for each memory across documents.
+  // The account lock now orders pause changes independently of replica clocks.
   it('keeps a pause across a separate removal when the next API instance has a slower clock', async () => {
     const first = createCharacterMemoryService(db)
     const second = createCharacterMemoryService(db)
@@ -99,6 +99,33 @@ describe('characterMemoryService', () => {
 
     expect(result.conflicts).toEqual([])
     expect(result.document.fields).toEqual([])
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3954#discussion_r5059348064
+  // ROOT CAUSE:
+  // History compaction discarded the last pause before a separate merge arrived.
+  // The store now checks a durable marker under the same lock as the merge.
+  it('keeps a removed source paused after unrelated edits compact its last value', async () => {
+    const service = createCharacterMemoryService(db)
+    const source = { key: '/b', baseRevision: 0, value: { ...memory, disabled: true } }
+    await service.push('owner', 'card', [source])
+    await service.push('owner', 'card', [{ key: '/b', baseRevision: 1, removed: true }])
+    for (let revision = 0; revision < 21; revision++) {
+      await service.push('owner', 'card', [{
+        key: '/other',
+        baseRevision: revision === 0 ? 0 : revision + 2,
+        value: { ...memory, updatedAt: revision },
+      }])
+    }
+    expect(await service.snapshot('owner', 'card', 1)).toBeNull()
+    const merged = { key: '/a', baseRevision: 0, value: { ...memory, mergedIds: ['b'] } }
+    await expect(service.push('owner', 'next', [merged])).rejects.toMatchObject({ statusCode: 409 })
+    expect((await service.push('other', 'next', [merged])).conflicts).toEqual([])
+    const paused = { ...merged, value: { ...merged.value, disabled: true } }
+    expect((await service.push('owner', 'next', [paused])).conflicts).toEqual([])
+    await service.erasures!.erase('owner', { ids: ['b'] })
+    expect(await service.erasures!.list('owner')).toEqual(['a', 'b'])
+    expect(await db.select().from(schema.characterMemoryPauses)).toEqual([])
   })
 
   it('keeps the memories before a deletion for a restore', async () => {
@@ -321,8 +348,9 @@ describe('characterMemoryService', () => {
 
   it('removes the memory content of a deleted account', async () => {
     const service = createCharacterMemoryService(db)
-    const value = { ...memory, mergedIds: ['a'] }
+    const value = { ...memory, mergedIds: ['a'], disabled: true }
     await service.push('owner', 'card', [{ key: '/m', baseRevision: 0, value }])
+    expect(await db.select().from(schema.characterMemoryPauses)).toEqual([{ ownerId: 'owner', key: '/m' }])
     await service.erasures!.erase('owner', { ids: ['offline'] })
 
     await service.deleteAllForUser('owner')
@@ -330,6 +358,7 @@ describe('characterMemoryService', () => {
     expect(await db.select().from(schema.characterMemoryFields)).toEqual([])
     expect(await db.select().from(schema.characterMemoryMerges)).toEqual([])
     expect(await db.select().from(schema.characterMemoryErasures)).toEqual([])
+    expect(await db.select().from(schema.characterMemoryPauses)).toEqual([])
     expect((await service.list('owner')).documents[0]?.deletedAt).not.toBeNull()
   })
 })

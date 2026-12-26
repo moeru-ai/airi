@@ -14,6 +14,18 @@ export const characterMemoryErasures = pgTable(
   ],
 )
 
+/** A pause survives history cleanup and a separate removal batch before a merge. */
+export const characterMemoryPauses = pgTable(
+  'character_memory_pauses',
+  {
+    ownerId: text('owner_id').notNull(),
+    key: text('key').notNull(),
+  },
+  table => [
+    primaryKey({ name: 'character_memory_pauses_pk', columns: [table.ownerId, table.key] }),
+  ],
+)
+
 /** All keys of one merged fact share a group even after the original field revisions expire. */
 export const characterMemoryMerges = pgTable(
   'character_memory_merges',

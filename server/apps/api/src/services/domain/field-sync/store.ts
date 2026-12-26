@@ -3,7 +3,7 @@ import type { DocumentSyncCategory, SyncChangesEvent, SyncDocument } from '@proj
 import type { Database } from '../../../libs/db'
 import type { RecordedChanges } from '../account-changes'
 import type { PushedField } from './request'
-import type { FieldSyncErasedKeys, FieldSyncMergedKeys, FieldSyncTables } from './tables'
+import type { FieldSyncMemoryKeys, FieldSyncMergedKeys, FieldSyncTables } from './tables'
 
 import { Buffer } from 'node:buffer'
 import { isDeepStrictEqual } from 'node:util'
@@ -61,7 +61,8 @@ export interface FieldSyncSecrets {
 export interface FieldSyncStoreOptions {
   /** Only features with a stable field key across all documents of the owner can opt into permanent erasure. */
   erasures?: {
-    table: FieldSyncErasedKeys
+    table: FieldSyncMemoryKeys
+    pauses: FieldSyncMemoryKeys
     merges: FieldSyncMergedKeys
     mergedKeys: (value: unknown) => string[] | undefined
     recordMerges: (tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], accepted: ReadonlySet<string>) => Promise<void>
@@ -204,19 +205,6 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     return and(eq(fields.ownerId, ownerId), eq(fields.documentId, documentId))
   }
 
-  /**
-   * Revisions belong to a document, but the pause check follows a memory across cards.
-   * Under the account lock, advance past every retained timestamp for these keys, even if an API clock ran ahead.
-   * One millisecond is the smallest step that survives a Date round trip.
-   */
-  async function nextMemoryWriteTime(tx: Transaction, ownerId: string, pushed: PushedField[]) {
-    const keys = pushed.map(field => field.key)
-    const [row] = await tx.select({
-      next: sql`greatest(clock_timestamp() at time zone 'UTC', max(${fields.updatedAt}) + interval '1 millisecond')`.mapWith(fields.updatedAt),
-    }).from(fields).where(and(eq(fields.ownerId, ownerId), sql`${fields.key} = any(${sql.param(keys)}::text[])`))
-    return row.next
-  }
-
   /** The current row of every key of a document, including a key that is currently removed. */
   function currentFieldsOfDocument(tx: Transaction, ownerId: string, documentId: string) {
     return tx.selectDistinctOn([fields.key])
@@ -305,7 +293,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     throw createConflictError('Update the client to sync memory changes', { code: 'MEMORY_PROTOCOL_REQUIRED' })
   }
 
-  function createErasureStore({ table, merges, parseKeys, idOf }: NonNullable<FieldSyncStoreOptions['erasures']>) {
+  function createErasureStore({ table, pauses, merges, parseKeys, idOf }: NonNullable<FieldSyncStoreOptions['erasures']>) {
     return {
       async checkLegacyRead(ownerId: string) {
         if (await requiresLifecycle(db, ownerId))
@@ -330,6 +318,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
           // A chain of merges can exceed one request. Bound the number of parameters in each statement.
           for (let start = 0; start < keys.length; start += 5000) {
             const batch = keys.slice(start, start + 5000)
+            await tx.delete(pauses).where(and(eq(pauses.ownerId, ownerId), inArray(pauses.key, batch)))
             const markers = await tx.insert(table).values(batch.map(key => ({ ownerId, key }))).onConflictDoNothing().returning({ key: table.key })
             if (!markers.length)
               continue
@@ -501,7 +490,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     const current = new Map(stored.filter(row => row.value !== null).map(row => [row.key, { key: row.key, revision: row.revision, value: openValue(ownerId, documentId, row) }]))
     const secretKeys = new Set(stored.filter(row => row.value !== null && row.secret).map(row => row.key))
     const revision = document.revision + 1
-    const now = options.erasures ? await nextMemoryWriteTime(tx, ownerId, pushed) : new Date()
+    const now = new Date()
     const conflicts: string[] = []
     const toInsert = new Map<string, typeof fields.$inferInsert>()
 
@@ -755,10 +744,11 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     async deleteAllForUser(ownerId: string) {
       await db.transaction(async (tx) => {
         if (options.erasures) {
-          const { table, merges } = options.erasures
+          const { table, pauses, merges } = options.erasures
           await lockAccount(tx, ownerId)
           await tx.delete(table).where(eq(table.ownerId, ownerId))
           await tx.delete(merges).where(eq(merges.ownerId, ownerId))
+          await tx.delete(pauses).where(eq(pauses.ownerId, ownerId))
         }
         const now = new Date()
         await tx.delete(fields).where(eq(fields.ownerId, ownerId))
