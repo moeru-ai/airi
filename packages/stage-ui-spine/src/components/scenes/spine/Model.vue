@@ -3,6 +3,7 @@ import type { AnimationState, AssetManager, GLTexture, Skeleton, SpineCanvas, Sp
 
 import type { SpineAnimationManager } from '../../../composables/spine'
 import type { Emotion } from '../../../constants/emotions'
+import type { SpineModelBounds } from '../../../utils/spine-transform'
 import type { SpineModelVariant } from '../../../utils/spine-zip-loader'
 
 import { coverRect } from '@proj-airi/stage-shared'
@@ -14,6 +15,7 @@ import { useSpineAnimationManager } from '../../../composables/spine'
 import { EMOTION_SpineAnimationName_value, SPINE_IDLE_TRACK, SpineAnimationName } from '../../../constants/emotions'
 import { useSpine } from '../../../stores/spine'
 import { loadSpineRuntime, updateSpineWorldTransform } from '../../../utils/spine-runtime'
+import { resolveSpineViewportSize, SpineViewportTransformSync } from '../../../utils/spine-transform'
 import { detectSpineVersionFromBinary, detectSpineVersionFromJson } from '../../../utils/spine-version'
 import { loadSpineZip } from '../../../utils/spine-zip-loader'
 
@@ -123,7 +125,8 @@ let loadedVariants: SpineModelVariant[] = []
 // Intrinsic model bounds at scale 1 with the root at the origin, captured on
 // load and used to auto-fit the skeleton to the canvas. Undefined until a model
 // is loaded, or when the setup pose has no renderable bounds.
-let modelIntrinsicBounds: { x: number, y: number, width: number, height: number } | undefined
+let modelIntrinsicBounds: SpineModelBounds | undefined
+const transformSync = new SpineViewportTransformSync()
 
 // Last time the skeleton was drawn, used to honour `maxFps`. The skeleton
 // still advances every frame in `update`; only the GPU draw is throttled.
@@ -161,6 +164,7 @@ function disposeSpine() {
   skeleton = undefined
   animationState = undefined
   modelIntrinsicBounds = undefined
+  transformSync.reset()
   spineStore.isModelLoaded = false
 }
 
@@ -348,6 +352,8 @@ async function loadModel() {
           }
           const renderer = sc.renderer
           renderer.resize(spine.ResizeMode.Expand)
+          // Re-sync after SceneRenderer.resize updates the backing buffer and camera viewport for DPR changes.
+          applyTransformFromStore(renderer.camera)
           sc.gl.clearColor(0, 0, 0, 0)
           sc.gl.clear(sc.gl.COLOR_BUFFER_BIT)
           renderer.begin()
@@ -484,43 +490,29 @@ function patchAssetManagerForZipAssets(
   }
 }
 
-function applyTransformFromStore() {
-  if (!skeleton || !canvas.value)
+function applyTransformFromStore(camera?: { viewportWidth: number, viewportHeight: number }) {
+  if (!skeleton)
     return
 
   // The SpineCanvas camera sits at world origin (0,0), so screen centre maps
   // to world (0,0) and the visible region is [-w/2, w/2] x [-h/2, h/2] (y up).
-  const w = canvas.value.width
-  const h = canvas.value.height
+  const viewport = resolveSpineViewportSize(camera, canvas.value)
+  if (!viewport)
+    return
 
-  // Base scale auto-fits the model's intrinsic bounds into the canvas so tall
-  // or oversized rigs are fully visible by default. The user's `scale` setting
-  // multiplies on top, so 1 means "fit". Without bounds we fall back to raw
-  // user scale and a centred root.
-  let baseScale = 1
-  if (modelIntrinsicBounds) {
-    const margin = 0.9
-    const fitScale = Math.min(w / modelIntrinsicBounds.width, h / modelIntrinsicBounds.height) * margin
-    if (Number.isFinite(fitScale) && fitScale > 0)
-      baseScale = fitScale
-  }
-  const finalScale = baseScale * scale.value
-  skeleton.scaleX = finalScale
-  skeleton.scaleY = finalScale
-
-  if (modelIntrinsicBounds) {
-    // Centre the bounding box at world origin, then apply the user's pixel
-    // offsets. Bounds scale linearly with skeleton scale because the root sits
-    // at the origin without rotation.
-    const centreX = modelIntrinsicBounds.x + modelIntrinsicBounds.width / 2
-    const centreY = modelIntrinsicBounds.y + modelIntrinsicBounds.height / 2
-    skeleton.x = -finalScale * centreX + position.value.x
-    skeleton.y = -finalScale * centreY + position.value.y
-  }
-  else {
-    skeleton.x = position.value.x
-    skeleton.y = position.value.y
-  }
+  transformSync.sync(
+    skeleton,
+    {
+      viewport,
+      bounds: modelIntrinsicBounds,
+      scale: scale.value,
+      position: position.value,
+    },
+    () => {
+      if (spineRuntime && skeleton)
+        updateSpineWorldTransform(spineRuntime, skeleton)
+    },
+  )
 }
 
 function applyCurrentAnimation() {
