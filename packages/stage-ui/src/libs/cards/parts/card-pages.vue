@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { VNodeChild } from 'vue'
 
-import { useTemplateRef } from 'vue'
+import { useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useScrollStrip } from '../../../composables/use-scroll-strip'
+import { useCardView } from '../view-state'
 import { DrawnNode } from './drawn-node'
 
 /**
@@ -20,7 +21,9 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const track = useTemplateRef<HTMLElement>('track')
-const { position, index: current, height, show } = useScrollStrip(track, () => props.pages.length)
+const shown = useCardView(`pages:${props.pages.length}`, 0)
+const { position, index: current, height, show } = useScrollStrip(track, () => props.pages.length, shown.value)
+watch(current, page => shown.value = page)
 
 /** A dot is 6px, and 16px for the page in view. Between two pages, both dots share the 10px by the scroll. */
 function dotWidth(index: number) {

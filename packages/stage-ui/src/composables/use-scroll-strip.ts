@@ -63,6 +63,14 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
       element.scrollLeft = clamp(toValue(start)) * element.clientWidth
     measureHeights()
   })
+  // A strip that mounts in a hidden place has no width yet, so it goes to the start page once it has one.
+  const { stop } = useResizeObserver(track, () => {
+    const element = track.value
+    if (!element?.clientWidth)
+      return
+    element.scrollLeft = clamp(toValue(start)) * element.clientWidth
+    stop()
+  })
 
   function show(page: number) {
     const element = track.value

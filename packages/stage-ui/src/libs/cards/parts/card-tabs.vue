@@ -2,9 +2,10 @@
 import type { VNodeChild } from 'vue'
 
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, useTemplateRef } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 
 import { useScrollStrip } from '../../../composables/use-scroll-strip'
+import { useCardView } from '../view-state'
 import { DrawnNode } from './drawn-node'
 import { useStripIndicator } from './use-strip-indicator'
 
@@ -24,7 +25,9 @@ const props = defineProps<{
 const marker = useTemplateRef<HTMLElement>('marker')
 const list = computed(() => marker.value?.parentElement)
 const track = useTemplateRef<HTMLElement>('track')
-const { position, index, height, show } = useScrollStrip(track, () => props.tabs.length)
+const shown = useCardView(`tabs:${props.tabs.map(tab => tab.label).join('|')}`, 0)
+const { position, index, height, show } = useScrollStrip(track, () => props.tabs.length, shown.value)
+watch(index, tab => shown.value = tab)
 const pill = useStripIndicator(list, position)
 
 // The selected tab is the view that the row shows. Picking a tab only scrolls the row.

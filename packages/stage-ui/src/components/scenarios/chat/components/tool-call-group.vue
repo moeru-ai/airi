@@ -23,6 +23,7 @@ import { useLlmToolsStore } from '../../../../stores/ai/chat-llm/tools'
 import { canRerunToolCall } from '../../../../stores/tool-call-rerun'
 import { readToolCardCall, useToolCardsStore } from '../../../../stores/tool-cards'
 import { toolIconOf } from '../../../../tools/icons'
+import { cardActionClasses } from './card-actions'
 import { readComputerUseReceipt } from './computer-use-receipt'
 import { summarizeToolCallGroup, toolDisplayName } from './tool-call-group'
 import { resolveToolCallBlockState } from './tool-call-results'
@@ -244,15 +245,6 @@ watch([calls, open, openCalls], () => {
   }
 }, { immediate: true })
 
-// The rerun action and the raw data switch. An unfolded row puts the switch under the rerun action, so both are one shape.
-const iconButtonClass = [
-  'size-6 shrink-0 inline-flex items-center justify-center rounded-lg',
-  'outline-none transition-colors duration-200',
-  'text-neutral-500 hover:bg-neutral-200/70 hover:text-primary-600',
-  'dark:text-neutral-400 dark:hover:bg-neutral-800/80 dark:hover:text-primary-300',
-  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-]
-
 const barButtonClass = [
   'shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-px text-[11px]',
   'outline-none transition-colors duration-200',
@@ -346,7 +338,7 @@ function rerun(item: ToolCallGroupItem) {
               type="button"
               :aria-label="t('stage.chat.tool-calls.rerun')"
               :title="t('stage.chat.tool-calls.rerun')"
-              :class="iconButtonClass"
+              :class="cardActionClasses"
               @click="rerun(call)"
             >
               <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
@@ -371,7 +363,7 @@ function rerun(item: ToolCallGroupItem) {
                   type="button"
                   :aria-label="rawCalls.has(call.key) ? t('stage.chat.tool-calls.widget') : t('stage.chat.tool-calls.raw')"
                   :title="rawCalls.has(call.key) ? t('stage.chat.tool-calls.widget') : t('stage.chat.tool-calls.raw')"
-                  :class="iconButtonClass"
+                  :class="cardActionClasses"
                   @click="toggleRaw(call.key)"
                 >
                   <!-- The switch shows the view that it opens: the raw data, or the widget again. -->

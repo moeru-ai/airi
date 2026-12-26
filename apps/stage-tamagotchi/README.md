@@ -151,6 +151,17 @@ The chat carries its unsent draft this way, and settings carry the page that sho
 The view of the character in the separate window is a second render. It only renders the model, so the main window stays the one host of voice.
 It does not follow speech or expressions.
 
+## Card windows
+
+A card of a reply can open in a window of its own. **Move to desktop** under the card opens the window. **Move to chat** closes it.
+
+The window shows the whole card at one scale. A pull on an edge or a corner changes the scale. The card keeps the layout that it has in the chat, and the window follows the height of the card.
+On native Wayland, an app cannot place its windows. There, only the right edge, the bottom edge, and the corner between them change the scale.
+
+- `src/main/windows/card-windows` creates the windows, computes their bounds, and tells the chats which cards have one. One hidden window stays loaded for the next card.
+- `src/renderer/pages/card-window.vue` draws the card that the main process names, and reports its height and the pull of the hand.
+- `src/renderer/composables/use-card-windows.ts` connects a chat to the windows. `InteractiveArea.vue` provides it to the replies.
+
 ## Dependencies
 
 The main process bundles every package in `devDependencies`. The renderer bundles all packages.

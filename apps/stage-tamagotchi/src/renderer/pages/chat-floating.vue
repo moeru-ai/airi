@@ -1009,11 +1009,11 @@ const gripListeners = {
 .chat-floating-fold-right-leave-active,
 .chat-floating-fold-left-enter-active,
 .chat-floating-fold-left-leave-active {
-  --fold: 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fold: var(--window-fold);
 
   transition:
     transform var(--fold),
-    opacity 380ms ease;
+    opacity var(--window-fold-duration) ease;
 }
 
 .chat-floating-fold-right-enter-active,
@@ -1030,7 +1030,7 @@ const gripListeners = {
 .chat-floating-fold-right-leave-to,
 .chat-floating-fold-left-enter-from,
 .chat-floating-fold-left-leave-to {
-  transform: scale(0.94);
+  transform: scale(var(--window-fold-scale));
   opacity: 0;
 }
 

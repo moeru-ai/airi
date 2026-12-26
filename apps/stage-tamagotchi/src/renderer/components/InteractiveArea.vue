@@ -15,6 +15,7 @@ import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatApprovalCard, ChatArchivedSessionCallout, ChatCommandMenu, ChatComposerImages, ChatComposerItemRow, ChatComposerNotices, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
+import { cardWindowsKey } from '@proj-airi/stage-ui/libs/bubble-cards/card-windows'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
@@ -37,6 +38,7 @@ import HostApprovalCards from './host-approval-cards.vue'
 
 import { electronAuthStartLogin, electronChatSessionShown, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
+import { useCardWindows } from '../composables/use-card-windows'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
 import { useHostApprovalChannel } from '../composables/use-host-approval-channel'
@@ -222,6 +224,7 @@ function sendToChat(payload: ChatSubmitPayload) {
   return chatStore.submit({ ...payload, tools: artistryToolReferences })
 }
 provide(chatOwnerSendKey, sendToChat)
+provide(cardWindowsKey, useCardWindows())
 
 // A message that the owner sends shows in the history at once, and its text flies from the composer into its bubble.
 const sendFlight = new ChatSendFlight(() => viewportLayout.value?.flightLayer, () => reducedMotion.value === 'reduce')

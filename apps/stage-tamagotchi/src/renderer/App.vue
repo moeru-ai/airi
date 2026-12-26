@@ -134,6 +134,8 @@ const isSpotlightWindow = initialRoutePath === '/spotlight'
 const isFloatingChatWindow = initialRoutePath === '/chat-floating'
 // The app menu window covers the work area, so its edges are the edges of the screen.
 const isControlsMenuWindow = initialRoutePath === '/controls-menu'
+// The page of a card window has edges of its own. They scale the card, so the window keeps the shape of the card.
+const isCardWindow = initialRoutePath === '/card-window'
 // The fullscreen mode places the main window itself, so its edges offer no resize.
 const { active: mainWindowFullscreen } = storeToRefs(useFullscreenStore())
 // A window that hosts the fullscreen mode can load on a settings route, after a reload for example. So the windows
@@ -465,7 +467,7 @@ onUnmounted(() => {
   <ToasterRoot @close="id => toast.dismiss(id)">
     <Toaster />
   </ToasterRoot>
-  <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !isControlsMenuWindow && !mainWindowFullscreen" />
+  <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !isControlsMenuWindow && !isCardWindow && !mainWindowFullscreen" />
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>

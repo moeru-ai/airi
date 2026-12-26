@@ -144,6 +144,8 @@ export interface BubbleCard<TData> {
   pendingKey?: string
   /** Puts the parts of the kind at the end of the reply, for example the questions that close it. */
   last?: true
+  /** The card works on its own, so the owner can move it out of the chat into a window. See `card-windows.ts`. */
+  standalone?: true
 }
 
 /** The component that draws a part, with its props. */
@@ -162,6 +164,7 @@ export interface BubbleCardEntry {
   owner: BubbleCardOwner
   pendingKey?: string
   last?: true
+  standalone?: true
   /** The view of a part, or `undefined` when the card cannot draw it, and the part falls to the next card. */
   draw: (part: BubblePart) => BubbleCardView | undefined
 }
@@ -186,6 +189,7 @@ export function defineBubbleCard<TData>(card: BubbleCard<TData>): BubbleCardEntr
     owner: card.owner ?? officialOwner,
     pendingKey: card.pendingKey,
     last: card.last,
+    standalone: card.standalone,
     draw: (part) => {
       const parsed = safeParse(card.schema, part.data)
       return parsed.success ? { component: card.component, props: { data: parsed.output, state: part.state } } : undefined
