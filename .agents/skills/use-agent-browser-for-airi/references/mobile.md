@@ -6,7 +6,7 @@ Run stage-pocket's web surface on a dedicated HTTPS port:
 
 ```bash
 pnpm -F @proj-airi/stage-pocket dev:web --host 127.0.0.1 --port 5174
-agent-browser --session airi-pocket-web --ignore-https-errors open https://127.0.0.1:5174/settings/models
+agent-browser --session airi-pocket-web --ignore-https-errors open https://127.0.0.1:5174/favicon.ico
 ```
 
 Set a desktop-width viewport while operating the settings page if controls are present in the DOM but visually outside the compact layout:
@@ -15,7 +15,7 @@ Set a desktop-width viewport while operating the settings page if controls are p
 agent-browser set viewport 768 1024
 ```
 
-Follow the shared import contract. After `Pick`, switch to the intended phone viewport before opening the stage and capturing evidence:
+Set the onboarding keys and follow the shared import contract in `SKILL.md`. After `Pick`, switch to the intended phone viewport before opening the stage and capturing evidence:
 
 ```bash
 agent-browser set viewport 390 844
