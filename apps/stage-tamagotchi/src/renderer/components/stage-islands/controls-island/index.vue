@@ -7,6 +7,7 @@ import { useElectronEventaContext, useElectronEventaInvoke, useElectronMouseInEl
 import { IS_DEV, isElectronWindow } from '@proj-airi/stage-shared'
 import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
+import { useHearingIssue } from '@proj-airi/stage-ui/composables/use-hearing-issue'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { Badge, Dock, DockButton, dockEdgeItemClasses, dockItemClasses, Tooltip } from '@proj-airi/ui'
@@ -161,6 +162,7 @@ watch(menuOpen, open => setOverlay('menu', open))
 
 /** True while the microphone button waits for the permission prompt. The button is disabled, so a second press cannot start another request. */
 const microphonePending = ref(false)
+const hearingIssue = useHearingIssue()
 const microphoneLabel = computed(() => listening.value
   ? t('tamagotchi.stage.controls-island.disable-microphone')
   : t('tamagotchi.stage.controls-island.enable-microphone'))
@@ -345,7 +347,10 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
       <!-- While AIRI listens, only the icon takes the theme color, as every toggle of a dock. -->
       <DockButton
         data-testid="controls-island-microphone"
-        :label="microphoneLabel"
+        :label="hearingIssue ?? microphoneLabel"
+        :aria-label="microphoneLabel"
+        :aria-description="hearingIssue"
+        :class="['relative']"
         :pressed="listening"
         :aria-busy="microphonePending"
         :disabled="microphonePending"
@@ -355,6 +360,14 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
           <IndicatorMicVolume v-if="listening" color-class="" :class="iconClass" />
           <span v-else :class="['i-mingcute:mic-off-line', iconClass]" />
         </Transition>
+        <span
+          v-if="hearingIssue"
+          aria-hidden="true"
+          :class="[
+            'pointer-events-none absolute right-0.5 top-0.5 size-3.5',
+            'i-mingcute:warning-fill text-amber-500 dark:text-amber-400',
+          ]"
+        />
       </DockButton>
 
       <ControlsIslandChatButton :icon-class="iconClass" />
