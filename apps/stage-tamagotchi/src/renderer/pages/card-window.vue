@@ -116,6 +116,14 @@ onScopeDispose(getElectronEventaContext().on(electronCardWindowShown, ({ body })
     closeWindow()
 }))
 
+/**
+ * The card has its layout while it waits. This read applies the `display: none` that ends the wait, so the unfold starts
+ * from the folded panel. Without it, the browser animates from the whole card.
+ */
+function startFolded(panel: Element) {
+  void (panel as HTMLElement).offsetHeight
+}
+
 function closeWindow() {
   // A card that folds before it unfolded has not asked for the next window yet.
   void prepareNext()
@@ -216,7 +224,7 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
 </script>
 
 <template>
-  <Transition :name="side === 'left' ? 'card-fold-left' : 'card-fold-right'" @after-enter="prepareNext()" @after-leave="closeWindow()">
+  <Transition :name="side === 'left' ? 'card-fold-left' : 'card-fold-right'" @before-enter="startFolded" @after-enter="prepareNext()" @after-leave="closeWindow()">
     <div v-show="shown" :class="['absolute inset-0', shown === undefined ? 'invisible !block' : '']">
       <!-- The surface of the floating chat. The font, the text color, and the shadow color are those of a reply bubble. -->
       <div
