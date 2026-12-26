@@ -3,11 +3,11 @@ import type { Transaction } from './account-changes'
 import type { PushedField } from './field-sync'
 
 import { createBadRequestError, createConflictError } from '@proj-airi/backend-shared/http'
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
-import { characterMemories, characterMemoryErasures, characterMemoryFields, characterMemoryMerges } from '../../schemas/character-memories'
+import { characterMemories, characterMemoryErasures, characterMemoryFields, characterMemoryMerges, characterMemoryPauses } from '../../schemas/character-memories'
 import { createFieldSyncStore } from './field-sync'
 
 /** The document of the memories that belong to no character card. Card ids are nanoids, which never contain `~`. */
@@ -121,6 +121,17 @@ async function recordMerges(tx: Transaction, ownerId: string, documentId: string
   // A move starts at revision zero. Only an edit of the current version can resume a paused memory.
   if (mergedTargets.size || moved.size)
     await checkMergeSources(tx, ownerId, documentId, sources, removals, paused, mergedTargets, moved)
+  // Only accepted values change pause state. A removal alone leaves the marker for the next upload batch.
+  const cleared = [...claims.keys()].filter(key => !paused.has(key))
+  if (cleared.length) {
+    await tx.delete(characterMemoryPauses).where(and(
+      eq(characterMemoryPauses.ownerId, ownerId),
+      sql`${characterMemoryPauses.key} = any(${sql.param(cleared)}::text[])`,
+    ))
+  }
+  if (paused.size)
+    await tx.insert(characterMemoryPauses).values([...paused].map(key => ({ ownerId, key }))).onConflictDoNothing()
+
   const changed = [...claims].filter(([key, target]) => previous.get(key) !== target && mergedTargets.has(target))
   for (let start = 0; start < changed.length; start += 5000) {
     await tx.insert(characterMemoryMerges)
@@ -150,16 +161,16 @@ async function checkMergeSources(tx: Transaction, ownerId: string, documentId: s
   if (!targets.size)
     return
 
-  // A separate removal batch can hide a recent pause. Check the last retained value before accepting an active merge.
-  const latest = await tx.selectDistinctOn([characterMemoryFields.key], { key: characterMemoryFields.key, value: characterMemoryFields.value })
-    .from(characterMemoryFields)
-    .where(and(match, isNotNull(characterMemoryFields.value)))
-    .orderBy(characterMemoryFields.key, desc(characterMemoryFields.updatedAt), desc(characterMemoryFields.revision))
-  for (const row of latest) {
-    if (!sources.has(row.key) && !targets.has(row.key))
-      continue
-    if (!paused.has(sources.get(row.key) ?? row.key) && v.parse(memorySchema, row.value).disabled)
-      mergeConflict(row.key)
+  // The account lock orders these markers across replicas. Snapshot retention and process clocks cannot reorder them.
+  const priorPauses = await tx.select({ key: characterMemoryPauses.key })
+    .from(characterMemoryPauses)
+    .where(and(
+      eq(characterMemoryPauses.ownerId, ownerId),
+      sql`${characterMemoryPauses.key} = any(${sql.param([...sources.keys(), ...targets])}::text[])`,
+    ))
+  for (const { key } of priorPauses) {
+    if (!paused.has(sources.get(key) ?? key))
+      mergeConflict(key)
   }
 }
 
@@ -183,6 +194,7 @@ export function createCharacterMemoryService(db: Database) {
     validate: assertMemoryFields,
     erasures: {
       table: characterMemoryErasures,
+      pauses: characterMemoryPauses,
       merges: characterMemoryMerges,
       recordMerges,
       mergedKeys: value => v.parse(memorySchema, value).mergedIds?.map(id => `/${id}`),

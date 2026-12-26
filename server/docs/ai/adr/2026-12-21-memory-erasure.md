@@ -13,6 +13,10 @@ Ordinary field removal still permits restoration from a snapshot. Permanent eras
 - The group key is the surviving ID. A write to a member or a write that omits a known member fails with 409.
 - A device removes each source before the merge or in the same push. A conflict on either side prevents a partial merge.
 - A paused source or target keeps a new merge paused. A later edit of the complete group can resume it.
+- The account lock orders pause changes across API instances. A pause marker stores only the owner and the field key.
+- Removing a field before a merge leaves its marker intact. A paused merge transfers the marker to the surviving ID.
+- An accepted active edit clears the marker. Erasing the group or deleting the account also clears it.
+- Snapshot cleanup cannot remove these markers. A device can still restore a card without merging its memories.
 - `POST /api/v1/character-memories/erasures` takes `{ ids: string[] }` with 1 to 1,000 distinct memory IDs. The client confirms the selection before sending it.
 - The client includes all known members of each selected fact. The API also includes members that another device merged before the request obtained the lock.
 - In one transaction, the API locks the account, removes the groups, records their IDs, removes all matching revisions and updates the feed.
@@ -40,12 +44,13 @@ The row advances the cursor even for an ID that no device has uploaded. A retry 
 
 ### Deployment and rollback
 
-Apply migrations 0045 and 0046 before enabling protocol 3. Migration 0046 adds one empty table and an index.
+Apply migrations 0045 and 0046 before enabling protocol 3. Migration 0046 adds the merge groups, their index and the pause markers.
 Earlier servers reject fields with `mergedIds`, so no stored groups need conversion.
 Each member has one group per owner. Deleting the account removes the groups and markers.
-Drain older API instances before accepting merges. Older servers cannot enforce group erasure.
-If you roll back the API after a merge, stop memory sync and exclude memories from the feed.
-Keep both tables until a protocol 3 server resumes service. A rollback cannot restore erased content.
+Deploy the API and shared feed schema before the Stage client. The client reads the erasure list before it reconciles memory edits.
+Drain older API instances before enabling pauses, merges or erasures. Older servers cannot enforce these rules.
+If you roll back the API after any of these operations, stop memory sync and exclude memories from the feed.
+Keep all three tables until a protocol 3 server resumes service. A rollback cannot restore erased content.
 
 ## Scope
 
@@ -64,6 +69,7 @@ graph TD
   Store --> Fields[(Current and past field rows)]
   Store --> Erasures[(Erased memory keys)]
   Store --> Groups[(Merged memory keys)]
+  Store --> Pauses[(Paused memory keys)]
   Store --> Feed[Account change feed]
 ```
 

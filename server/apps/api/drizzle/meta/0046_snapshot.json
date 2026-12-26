@@ -1338,6 +1338,39 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.character_memory_pauses": {
+      "name": "character_memory_pauses",
+      "schema": "",
+      "columns": {
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "character_memory_pauses_pk": {
+          "name": "character_memory_pauses_pk",
+          "columns": [
+            "owner_id",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.character_capabilities": {
       "name": "character_capabilities",
       "schema": "",

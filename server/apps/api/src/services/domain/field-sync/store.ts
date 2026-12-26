@@ -3,7 +3,7 @@ import type { DocumentSyncCategory, SyncChangesEvent, SyncDocument } from '@proj
 import type { Database } from '../../../libs/db'
 import type { RecordedChanges } from '../account-changes'
 import type { PushedField } from './request'
-import type { FieldSyncErasedKeys, FieldSyncMergedKeys, FieldSyncTables } from './tables'
+import type { FieldSyncMemoryKeys, FieldSyncMergedKeys, FieldSyncTables } from './tables'
 
 import { Buffer } from 'node:buffer'
 import { isDeepStrictEqual } from 'node:util'
@@ -61,7 +61,8 @@ export interface FieldSyncSecrets {
 export interface FieldSyncStoreOptions {
   /** Only features with a stable field key across all documents of the owner can opt into permanent erasure. */
   erasures?: {
-    table: FieldSyncErasedKeys
+    table: FieldSyncMemoryKeys
+    pauses: FieldSyncMemoryKeys
     merges: FieldSyncMergedKeys
     mergedKeys: (value: unknown) => string[] | undefined
     recordMerges: (tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], accepted: ReadonlySet<string>) => Promise<void>
@@ -229,7 +230,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
 
   /**
    * Sends a committed write to the devices of the account. A lost event loses no data: the devices read the feed.
-   * A document with a secret field goes without content, and each device reads it from the feed of its account.
+   * For secret fields and protected memories, send only the cursor. The feed checks client support before returning memory content.
    */
   function emitPush(ownerId: string, recorded: RecordedChanges | undefined, document: SyncDocument, hasSecret: boolean) {
     if (!options.sync || !recorded || recorded.cursor === recorded.fromCursor)
@@ -292,7 +293,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     throw createConflictError('Update the client to sync memory changes', { code: 'MEMORY_PROTOCOL_REQUIRED' })
   }
 
-  function createErasureStore({ table, merges, parseKeys, idOf }: NonNullable<FieldSyncStoreOptions['erasures']>) {
+  function createErasureStore({ table, pauses, merges, parseKeys, idOf }: NonNullable<FieldSyncStoreOptions['erasures']>) {
     return {
       async checkLegacyRead(ownerId: string) {
         if (await requiresLifecycle(db, ownerId))
@@ -317,6 +318,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
           // A chain of merges can exceed one request. Bound the number of parameters in each statement.
           for (let start = 0; start < keys.length; start += 5000) {
             const batch = keys.slice(start, start + 5000)
+            await tx.delete(pauses).where(and(eq(pauses.ownerId, ownerId), inArray(pauses.key, batch)))
             const markers = await tx.insert(table).values(batch.map(key => ({ ownerId, key }))).onConflictDoNothing().returning({ key: table.key })
             if (!markers.length)
               continue
@@ -465,10 +467,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
   }
 
   /**
-   * Applies each pushed field whose base revision is current, inside the transaction of the caller.
-   *
-   * @returns The stored document after the write, the keys that another device changed first, the change record of
-   * the write, and whether the document holds a secret field.
+   * The caller's transaction holds the account lock across the erasure check and the memory write.
+   * If a device writes an erased ID to any document, the store rejects the whole push.
    */
   async function writeFields(tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], legacyClient = false) {
     const { limits } = options
@@ -596,10 +596,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     /**
      * Applies each pushed field whose base revision is current.
      *
-     * A push to a deleted document restores the document when the store
-     * accepts a field. An edit has priority over a deletion from another device.
-     *
-     * @returns The stored document after the write, and the keys that another device changed first.
+     * An accepted edit can restore a document after ordinary removal.
+     * Permanent erasure blocks writes to the erased memory and its merged IDs.
      */
     async push(ownerId: string, documentId: string, pushed: PushedField[], legacyClient = false) {
       validatePush(pushed, documentId)
@@ -746,10 +744,11 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     async deleteAllForUser(ownerId: string) {
       await db.transaction(async (tx) => {
         if (options.erasures) {
-          const { table, merges } = options.erasures
+          const { table, pauses, merges } = options.erasures
           await lockAccount(tx, ownerId)
           await tx.delete(table).where(eq(table.ownerId, ownerId))
           await tx.delete(merges).where(eq(merges.ownerId, ownerId))
+          await tx.delete(pauses).where(eq(pauses.ownerId, ownerId))
         }
         const now = new Date()
         await tx.delete(fields).where(eq(fields.ownerId, ownerId))
