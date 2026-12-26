@@ -59,11 +59,19 @@
     "package.json"
   ],
   "scripts": {
+    "test:run": "vitest run --config vitest.config.ts",
     "dev": "pnpm run build",
     "build": "tsdown",
+    "glossary:build": "tsx glossary/build-tbx.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "unplugin-yaml": "^4.0.0"
+    "unplugin-yaml": "catalog:",
+    "valibot": "catalog:",
+    "xast-util-to-xml": "catalog:",
+    "xastscript": "catalog:",
+    "yaml": "catalog:"
   }
 }

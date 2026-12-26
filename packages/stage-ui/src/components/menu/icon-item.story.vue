@@ -6,7 +6,6 @@ import IconItem from './icon-item.vue'
   <Story
     title="Menu Icon Item"
     group="menu"
-    :layout="{ type: 'grid', width: 500 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

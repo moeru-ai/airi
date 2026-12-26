@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorMessageFrom } from '@moeru/std'
 import { FieldCheckbox, FieldInput } from '@proj-airi/ui'
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -33,7 +34,7 @@ const voice = computed({
 })
 
 // Playground state
-const testText = ref(props.defaultText || 'Hello! This is a test of the voice synthesis.')
+const testText = ref(props.defaultText || t('settings.pages.modules.speech.sections.section.playground.default-text'))
 const isGenerating = ref(false)
 const audioUrl = ref('')
 const errorMessage = ref('')
@@ -71,7 +72,7 @@ async function handleGenerateTestSpeech() {
   }
   catch (error) {
     console.error('Error generating speech:', error)
-    errorMessage.value = error instanceof Error ? error.message : 'An unknown error occurred'
+    errorMessage.value = errorMessageFrom(error) ?? 'An unknown error occurred'
   }
   finally {
     isGenerating.value = false
@@ -114,8 +115,16 @@ defineExpose({
 </script>
 
 <template>
-  <div w-full rounded-xl>
-    <h2 class="mb-4 text-lg text-neutral-500 md:text-2xl dark:text-neutral-400" w-full>
+  <div class="w-full rounded-xl">
+    <h2
+      :class="[
+        'mb-4',
+        'w-full',
+        'text-lg text-neutral-500',
+        'md:text-2xl',
+        'dark:text-neutral-400',
+      ]"
+    >
       <div class="inline-flex items-center gap-4">
         <TestDummyMarker />
         <div>
@@ -123,11 +132,11 @@ defineExpose({
         </div>
       </div>
     </h2>
-    <div flex="~ col gap-4">
+    <div class="flex flex-col gap-4">
       <FieldInput
         v-model="voice"
-        label="Voice"
-        description="Enter the voice ID for your OpenAI-compatible API"
+        :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
+        :description="t('settings.pages.modules.speech.sections.section.playground.voice-id-description')"
         placeholder="alloy"
       />
       <FieldCheckbox
@@ -140,33 +149,49 @@ defineExpose({
         <textarea
           v-model="testText"
           :placeholder="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.input.placeholder')"
-          border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-          transition="all duration-250 ease-in-out"
-          bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-          h-24 w-full rounded-lg px-3 py-2 text-sm outline-none
+          :class="[
+            'h-24 w-full',
+            'border-2 border-neutral-100 rounded-lg border-solid outline-none',
+            'bg-neutral-100',
+            'px-3 py-2',
+            'text-sm',
+            'transition-all duration-250 ease-in-out',
+            'dark:border-neutral-800 dark:bg-neutral-800',
+            'focus:border-neutral-200 focus:bg-neutral-50',
+            'dark:focus:border-neutral-700 dark:focus:bg-neutral-900',
+          ]"
         />
       </template>
       <template v-else>
         <textarea
           v-model="ssmlText"
           :placeholder="t('settings.pages.modules.speech.sections.section.voice-settings.input-ssml.placeholder')"
-          border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-          transition="all duration-250 ease-in-out"
-          bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-          h-48 w-full rounded-lg px-3 py-2 text-sm font-mono outline-none
+          :class="[
+            'h-48 w-full',
+            'border-2 border-neutral-100 rounded-lg border-solid outline-none',
+            'bg-neutral-100',
+            'px-3 py-2',
+            'text-sm font-mono',
+            'transition-all duration-250 ease-in-out',
+            'dark:border-neutral-800 dark:bg-neutral-800',
+            'focus:border-neutral-200 focus:bg-neutral-50',
+            'dark:focus:border-neutral-700 dark:focus:bg-neutral-900',
+          ]"
         />
       </template>
 
       <!-- Playground actions -->
       <button
-        border="neutral-800 dark:neutral-200 solid 2" transition="border duration-250 ease-in-out"
-        rounded-lg px-3 text="neutral-100 dark:neutral-900" py-1.5 text-sm
         :disabled="isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !apiKeyConfigured"
-        :class="{ 'opacity-50 cursor-not-allowed': isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !apiKeyConfigured }"
-        bg="neutral-700 dark:neutral-300" @click="handleGenerateTestSpeech"
+        :class="[
+          'rounded-lg px-3 py-1.5 text-sm transition-colors duration-250 ease-in-out',
+          'bg-neutral-700 text-neutral-100 dark:bg-neutral-300 dark:text-neutral-900',
+          { 'opacity-50 cursor-not-allowed': isGenerating || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !apiKeyConfigured },
+        ]"
+        @click="handleGenerateTestSpeech"
       >
-        <div flex="~ row" items-center gap-2>
-          <div i-solar:play-circle-bold-duotone />
+        <div :class="['flex flex-row items-center gap-2']">
+          <div :class="['i-solar:play-circle-bold-duotone']" />
           <span>{{ isGenerating ? t('settings.pages.providers.provider.elevenlabs.playground.buttons.button.test-voice.generating') : t('settings.pages.providers.provider.elevenlabs.playground.buttons.button.test-voice.label') }}</span>
         </div>
       </button>
@@ -178,11 +203,6 @@ defineExpose({
         {{ errorMessage }}
       </div>
       <audio v-if="audioUrl" ref="audioPlayer" :src="audioUrl" controls class="mt-2 w-full" />
-      <SpeechStreamingPlayground
-        :text="testText"
-        :voice="voice"
-        :generate-speech="generateSpeech"
-      />
     </div>
     <!-- Slot for additional provider-specific UI in the playground -->
     <slot />

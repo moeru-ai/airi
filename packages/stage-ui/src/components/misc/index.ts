@@ -1,4 +1,6 @@
-export { default as Alert } from './alert.vue'
-export { default as ErrorContainer } from './error-container.vue'
+export { default as CharacterRail } from './character-rail.vue'
+export { default as ProfileSwitcherPopover } from './profile-switcher-popover.vue'
+export type { Props as ProfileSwitcherPopoverProps } from './profile-switcher-popover.vue'
 export * from './steppers'
+export { default as TitleSearchField } from './title-search-field.vue'
 export { default as WIP } from './wip.vue'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useCharacterStore } from '@proj-airi/stage-ui/stores/characters'
-import { Button } from '@proj-airi/ui'
+import { GhostButton } from '@proj-airi/ui'
 import { computed, onMounted } from 'vue'
 
 const characterStore = useCharacterStore()
@@ -139,7 +139,14 @@ const characters = computed(() => Array.from(characterStore.characters.values())
 
           <div :class="['relative z-7 overflow-hidden h-30%']">
             <div class="relative z-1 h-full">
-              <div class="relative h-full flex flex-col justify-between gap-2 px-3 pb-3 pt-2">
+              <div
+                :class="[
+                  'relative',
+                  'h-full',
+                  'flex flex-col justify-between gap-2',
+                  'px-3 pb-3 pt-2',
+                ]"
+              >
                 <div :class="['flex items-center justify-between gap-3']">
                   <div :class="['flex items-center gap-2']">
                     <img
@@ -157,8 +164,12 @@ const characters = computed(() => Array.from(characterStore.characters.values())
                       'px-2 py-1 flex flex-row items-center gap-1',
                     ]"
                   >
-                    <div class="flex flex items-center gap-1">
-                      <div i-tabler:coins />
+                    <div
+                      :class="[
+                        'flex flex items-center gap-1',
+                      ]"
+                    >
+                      <div class="i-tabler:coins" />
                       <div :class="['text-xs']">
                         {{ formatCount(character.priceCredit) }}
                       </div>
@@ -170,7 +181,7 @@ const characters = computed(() => Array.from(characterStore.characters.values())
                 </div>
                 <div :class="['grid grid-cols-3 items-center']">
                   <div :class="['flex items-center justify-start']">
-                    <Button variant="ghost" size="sm" aria-label="Bookmark" @click="characterStore.bookmark(character.id)">
+                    <GhostButton size="sm" aria-label="Bookmark" @click="characterStore.bookmark(character.id)">
                       <div
                         :class="[
                           character.bookmarked ? 'i-solar-star-bold' : 'i-solar-star-linear',
@@ -186,10 +197,10 @@ const characters = computed(() => Array.from(characterStore.characters.values())
                       >
                         {{ formatCount(character.bookmarks) }}
                       </span>
-                    </Button>
+                    </GhostButton>
                   </div>
                   <div :class="['flex items-center justify-center']">
-                    <Button variant="ghost" size="sm" aria-label="Like" @click="characterStore.like(character.id)">
+                    <GhostButton size="sm" aria-label="Like" @click="characterStore.like(character.id)">
                       <div
                         :class="[
                           character.liked ? 'i-solar-heart-bold' : 'i-solar-heart-outline',
@@ -205,7 +216,7 @@ const characters = computed(() => Array.from(characterStore.characters.values())
                       >
                         {{ formatCount(character.likes) }}
                       </span>
-                    </Button>
+                    </GhostButton>
                   </div>
                   <div :class="['flex items-center justify-end']">
                     <div

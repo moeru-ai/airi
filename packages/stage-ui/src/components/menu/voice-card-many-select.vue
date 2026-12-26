@@ -1,8 +1,26 @@
 <script setup lang="ts">
+import { Alert } from '@proj-airi/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
-import Alert from '../misc/alert.vue'
 import VoiceCard from './voice-card.vue'
+
+const props = withDefaults(defineProps<Props>(), {
+  columns: 2,
+  searchable: true,
+  searchPlaceholder: 'Search voices...',
+  searchNoResultsTitle: 'No voices found',
+  searchNoResultsDescription: 'Try a different search term',
+  searchResultsText: '{count} of {total} voices',
+  unsupportedVoiceWarningTitle: 'No voices',
+  unsupportedVoiceWarningContent: 'Try a different model or provider. We are working on supporting all the voice for this model as quickly as possible. If you need it urgently, please let us know on GitHub.',
+  customInputPlaceholder: 'Enter custom voice name',
+  expandButtonText: 'Show more',
+  collapseButtonText: 'Show less',
+  playButtonText: 'Play sample',
+  pauseButtonText: 'Pause',
+  showVisualizer: true,
+  listClass: '',
+})
 
 interface VoiceLanguage {
   name: string
@@ -29,6 +47,12 @@ interface Voice {
 
 interface Props {
   voices: Voice[]
+  /**
+   * The settings search marker of each voice. A settings page passes it,
+   * so a search result for a voice scrolls to that voice. Without it, the voices have no marker.
+   */
+  searchKeyOf?: (voice: Voice) => string
+  columns?: number
   searchable?: boolean
   searchPlaceholder?: string
   searchNoResultsTitle?: string
@@ -44,23 +68,6 @@ interface Props {
   showVisualizer?: boolean
   listClass?: string
 }
-
-const props = withDefaults(defineProps<Props>(), {
-  searchable: true,
-  searchPlaceholder: 'Search voices...',
-  searchNoResultsTitle: 'No voices found',
-  searchNoResultsDescription: 'Try a different search term',
-  searchResultsText: '{count} of {total} voices',
-  unsupportedVoiceWarningTitle: 'No voices',
-  unsupportedVoiceWarningContent: 'Try a different model or provider. We are working on supporting all the voice for this model as quickly as possible. If you need it urgently, please let us know on GitHub.',
-  customInputPlaceholder: 'Enter custom voice name',
-  expandButtonText: 'Show more',
-  collapseButtonText: 'Show less',
-  playButtonText: 'Play sample',
-  pauseButtonText: 'Pause',
-  showVisualizer: true,
-  listClass: '',
-})
 
 const isListExpanded = ref(false)
 const currentlyPlayingId = ref<string>()
@@ -111,6 +118,10 @@ const filteredVoices = computed(() => {
   })
 })
 
+const showExpandCollapseBtn = computed(() => {
+  return filteredVoices.value.length > props.columns
+})
+
 // Get preview URL from either field
 function getPreviewUrl(voice: Voice): string | undefined {
   return voice.previewURL || voice.preview_audio_url
@@ -127,7 +138,14 @@ function getAudioElement(voice: Voice): HTMLAudioElement | null {
   }
 
   const audio = new Audio(previewUrl)
-  audio.crossOrigin = 'anonymous' // This is crucial for CORS
+  // NOTICE: crossOrigin='anonymous' is only needed so Web Audio's
+  // createMediaElementSource can read samples for the visualizer. Setting it
+  // forces the browser to enforce CORS on the media fetch — if the preview
+  // host (e.g. Azure CDN) doesn't return Access-Control-Allow-Origin, the
+  // load is rejected with NotSupportedError. Skip it when the visualizer is
+  // off so plain playback works regardless of origin headers.
+  if (props.showVisualizer)
+    audio.crossOrigin = 'anonymous'
   audio.preload = 'auto' // Preload the audio
 
   audio.addEventListener('ended', () => {
@@ -304,17 +322,35 @@ const customVoiceName = ref('')
 <template>
   <div class="voice-preview-player">
     <!-- Search bar -->
-    <div v-if="searchable" class="relative" inline-flex="~" w-full items-center>
-      <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-        <div i-solar:magnifer-line-duotone class="text-neutral-500 dark:text-neutral-400" />
+    <div
+      v-if="searchable" :class="[
+        'relative',
+        'w-full',
+        'inline-flex items-center',
+      ]"
+    >
+      <div
+        :class="[
+          'pointer-events-none',
+          'absolute inset-y-0 left-0',
+          'flex items-center',
+          'pl-3',
+        ]"
+      >
+        <div class="i-solar:magnifer-line-duotone text-neutral-500 dark:text-neutral-400" />
       </div>
       <input
         v-model="searchQuery"
         type="search"
-        class="w-full rounded-xl p-2.5 pl-10 text-sm outline-none"
-        border="focus:primary-100 dark:focus:primary-400/50 2 solid neutral-200 dark:neutral-800"
-        transition="all duration-200 ease-in-out"
-        bg="white dark:neutral-900"
+        :class="[
+          'w-full',
+          'rounded-xl border-2 border-solid border-neutral-100',
+          'bg-white p-2.5 pl-10 text-sm outline-none',
+          'transition-all duration-200 ease-in-out',
+          'focus:border-primary-300 dark:border-neutral-900',
+          'dark:bg-neutral-900',
+          'dark:focus:border-primary-400/50',
+        ]"
         :placeholder="searchPlaceholder"
       >
     </div>
@@ -327,13 +363,8 @@ const customVoiceName = ref('')
       </div>
 
       <!-- No search results -->
-      <Alert v-if="searchQuery && filteredVoices.length === 0" type="warning">
-        <template #title>
-          {{ searchNoResultsTitle }}
-        </template>
-        <template #content>
-          {{ searchNoResultsDescription.replace('{query}', searchQuery) }}
-        </template>
+      <Alert v-if="searchQuery && filteredVoices.length === 0" tone="warning" :title="searchNoResultsTitle">
+        {{ searchNoResultsDescription.replace('{query}', searchQuery) }}
       </Alert>
 
       <!-- Voices grid -->
@@ -341,9 +372,12 @@ const customVoiceName = ref('')
         <!-- Responsive grid container -->
         <div
           :class="[
+            'transition-all',
+            'duration-200 ease-in-out',
+            'grid gap-4 mb-2',
             isListExpanded
-              ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
-              : 'grid auto-cols-[min(300px,calc((100vw-5rem)/2))] grid-flow-col gap-4 overflow-x-auto scrollbar-none pb-2',
+              ? 'grid-cols-1 md:grid-cols-[repeat(var(--cols),minmax(0,1fr))] snap-y snap-proximity'
+              : 'grid-flow-col auto-cols-[calc((100%-(var(--cols)-1)*1rem)/var(--cols))] overflow-x-auto scrollbar-none snap-x snap-proximity',
             ...(props.listClass
               ? (typeof props.listClass === 'string'
                 ? [props.listClass]
@@ -354,17 +388,11 @@ const customVoiceName = ref('')
                 : []
             ),
           ]"
-          transition="all duration-200 ease-in-out"
-          :style="isListExpanded ? '' : 'scroll-snap-type: x mandatory;'"
+          :style="{ '--cols': props.columns }"
         >
           <!-- Not support voices warning -->
-          <Alert v-if="!searchQuery && filteredVoices.length === 0" type="warning">
-            <template #title>
-              {{ unsupportedVoiceWarningTitle }}
-            </template>
-            <template #content>
-              {{ unsupportedVoiceWarningContent }}
-            </template>
+          <Alert v-if="!searchQuery && filteredVoices.length === 0" tone="warning" :title="unsupportedVoiceWarningTitle">
+            {{ unsupportedVoiceWarningContent }}
           </Alert>
 
           <!-- Voice card with preview button -->
@@ -373,7 +401,9 @@ const customVoiceName = ref('')
             :key="voice.id"
             v-model:voice-id="voiceId"
             v-model:custom-voice-name="customVoiceName"
+            :data-settings-search="props.searchKeyOf?.(voice)"
             name="voice"
+            class="snap-start"
             :voice="voice"
             :currently-playing-id="currentlyPlayingId"
             :custom-input-placeholder="customInputPlaceholder"
@@ -385,25 +415,33 @@ const customVoiceName = ref('')
 
         <!-- Expand/collapse handle -->
         <div
-          bg="neutral-100 dark:[rgba(0,0,0,0.3)]"
-          rounded-xl
+          v-if="showExpandCollapseBtn"
           :class="[
+            'rounded-xl',
+            'bg-neutral-100 dark:bg-[rgba(0,0,0,0.3)]',
             isListExpanded ? 'w-full' : 'mt-4 w-full rounded-lg',
           ]"
         >
           <button
-            w-full
-            flex items-center justify-center gap-2 rounded-lg py-2 transition="all duration-200 ease-in-out"
             :class="[
+              'w-full',
+              'flex items-center justify-center gap-2',
+              'rounded-lg',
+              'py-2',
+              'transition-all duration-200 ease-in-out',
               isListExpanded ? 'bg-primary-500 hover:bg-primary-600 text-white' : 'bg-white dark:bg-neutral-900 hover:bg-neutral-100 dark:hover:bg-neutral-800',
             ]"
+
             @click="isListExpanded = !isListExpanded"
           >
             <span>{{ isListExpanded ? collapseButtonText : expandButtonText }}</span>
             <div
-              :class="isListExpanded ? 'rotate-180' : ''"
-              i-solar:alt-arrow-down-linear transition="transform duration-200 ease-in-out"
-              class="text-lg"
+
+              :class="[
+                'i-solar:alt-arrow-down-linear text-lg',
+                'transition-transform duration-200 ease-in-out',
+                isListExpanded ? 'rotate-180' : '',
+              ]"
             />
           </button>
         </div>

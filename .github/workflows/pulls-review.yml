@@ -1,0 +1,37 @@
+name: pulls.review
+
+# Analyzes each ready pull request once and posts the grouped summary as a PR comment.
+# pulls.review loads that comment for every reviewer, so reviewers need no model key.
+# Docs: https://github.com/antfu/pulls.review#analyze-pull-requests-from-ci-experimental
+
+on:
+  # The action reads the diff through the API and never checks out PR code.
+  # So `pull_request_target` is safe here, and fork PRs get a comment too.
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: pulls-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    env:
+      HAS_API_KEY: ${{ secrets.PULLS_REVIEW_API_KEY != '' }}
+    steps:
+      # Skip without failing until a maintainer adds the `PULLS_REVIEW_API_KEY` secret.
+      - if: env.HAS_API_KEY == 'true'
+        # Pin the action and the CLI. The job passes a repository secret to third-party code.
+        uses: antfu/pulls.review@870e6dba37a9e2623a9703e65048511afb373973 # main 2026-12-06
+        with:
+          api-key: ${{ secrets.PULLS_REVIEW_API_KEY }}
+          provider: ${{ vars.PULLS_REVIEW_PROVIDER }}
+          model: ${{ vars.PULLS_REVIEW_MODEL }}
+          base-url: ${{ vars.PULLS_REVIEW_BASE_URL }}
+          locale: ${{ vars.PULLS_REVIEW_LOCALE || 'en' }}
+          version: 0.3.5

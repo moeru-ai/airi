@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-import type { UnMicrosoftOptions } from 'unspeech'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import {
   SpeechPlayground,
   SpeechProviderSettings,
 } from '@proj-airi/stage-ui/components'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
-import { useProvidersStore } from '@proj-airi/stage-ui/stores/providers'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { FieldInput, FieldRange } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -26,8 +26,9 @@ const defaultVoiceSettings = {
 }
 
 const speechStore = useSpeechStore()
-const providersStore = useProvidersStore()
-const { providers } = storeToRefs(providersStore)
+const providersStore = useProviderStore()
+const providerStore = useProviderConfigStore()
+const { configs: providers } = storeToRefs(providerStore)
 
 const pitch = ref(0)
 const speed = ref(1.0)
@@ -72,13 +73,13 @@ watch([apiKeyConfigured, region], async () => {
 
 // Generate speech with Microsoft-specific parameters
 async function handleGenerateSpeech(input: string, voiceId: string, useSSML: boolean) {
-  const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string, UnMicrosoftOptions>
+  const provider = await providersStore.getProviderInstance(providerId) as SpeechProvider
   if (!provider) {
     throw new Error('Failed to initialize speech provider')
   }
 
   // Get provider configuration
-  const providerConfig = providersStore.getProviderConfig(providerId)
+  const providerConfig = providerStore.getProviderConfig(providerId)
 
   // Get model from configuration or use default
   const model = providerConfig.model as string | undefined || defaultModel
@@ -140,7 +141,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, useSSML: boo
 
     <!-- Voice settings specific to ElevenLabs -->
     <template #voice-settings>
-      <div flex="~ col gap-4">
+      <div class="flex flex-col gap-4">
         <!-- Pitch control - common to most providers -->
         <FieldRange
           v-model="pitch"
@@ -176,7 +177,6 @@ async function handleGenerateSpeech(input: string, voiceId: string, useSSML: boo
         :available-voices="availableVoices"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        default-text="Hello! This is a test of the Microsoft Speech synthesis."
       />
     </template>
   </SpeechProviderSettings>

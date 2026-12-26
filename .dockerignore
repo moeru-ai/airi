@@ -1,4 +1,11 @@
 **/node_modules
 **/dist
 **/.temp
-target
+**/.env
+**/.env.*
+!**/.env.example
+airi-docs
+.git
+.worktrees
+**/.turbo
+.vishot

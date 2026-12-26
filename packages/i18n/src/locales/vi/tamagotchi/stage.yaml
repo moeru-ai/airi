@@ -3,6 +3,11 @@ operations:
   load-models-status:
     loading: Đang tải
     ready: Sẵn sàng
+'resource-island':
+  loading: Đang chuẩn bị tài nguyên...
+  ready: Tài nguyên sẵn sàng
+  preparing: Đang chuẩn bị tệp mô hình
+  failed: Tải mô hình thất bại
 docs:
   theme:
     navbar:
@@ -12,13 +17,56 @@ docs:
   'fade-on-hover':
     enable: Ẩn khi rê chuột
     disable: Luôn hiển thị
-  'open-settings': Open settings
-  'open-chat': Open Chat
-  'refresh': Refresh
-  'open-hearing-controls': Open hearing Controls
-  'drag-to-move-window': Drag to move window
-  'switch-to-light-mode': Switch to light mode
-  'switch-to-dark-mode': Switch to dark mode
+  'open-settings': Mở cài đặt
+  'open-chat': Mở trò chuyện
+  'hide-chat': Ẩn trò chuyện
+  'refresh': Làm mới
+  'center-main-window': Di chuyển vào giữa màn hình
+  'open-hearing-controls': Kiểm soát thính giác mở
+  'enable-microphone': Bật micrô
+  'disable-microphone': Tắt micrô
+  'drag-to-move-window': Kéo để di chuyển cửa sổ
+  'mute': Tắt tiếng
+  'unmute': Bật tiếng
+  'switch-to-light-mode': Chuyển sang chế độ sáng
+  'switch-to-dark-mode': Chuyển sang chế độ tối
+  'switch-to-system-mode': Theo giao diện hệ thống
+  'pin-on-top': Ghim lên trên
+  'unpin-from-top': Gỡ ghim khỏi đầu trang
+  'switch-profile': Chuyển Hồ Sơ
+  'close': Đóng
+  'expand': Mở rộng
+  'collapse': Sụp đổ
+  'login': Đăng nhập
+  'logging-in': Đang đăng nhập...
+  'account': Tài khoản
+  'logout': Đăng xuất
+'chat-window':
+  style:
+    title: Kiểu cửa sổ trò chuyện
+    legacy: Cửa sổ cổ điển
+  move: Kéo để di chuyển trò chuyện
+  fold: Ẩn trò chuyện
+  composer:
+    show: Hiện ô nhập tin nhắn
+    hide: Ẩn ô nhập tin nhắn
+  danmaku-feed:
+    title: Thời gian hiển thị tin nhắn
+    hide-read: Ẩn tin nhắn đã đọc
+    hide-read-description: Tin nhắn biến mất sau khi đọc. Phản hồi có giọng nói biến mất khi nói xong.
+    reading-speed: Tốc độ đọc
+    reading-speed-value: '{count} ký tự/giây'
+    minimum-time: Thời gian tối thiểu
+    minimum-time-value: '{count} giây'
+widgets:
+  close: Đóng tiện ích
+  empty:
+    title: Không có tiện ích hoạt động
+    description: Các widget sẽ xuất hiện tại đây khi một công cụ hoặc plugin tạo ra chúng.
+  loading: Đang tải tiện ích…
+  waiting: Đang đợi dữ liệu tiện ích cho "{id}"…
+inlay:
+  dismiss: Đóng
 notice:
   'fade-on-hover':
     title: Mờ dần khi rê chuột
@@ -27,10 +75,51 @@ notice:
     toggle: Tắt đi bằng cách rê chuột qua {controls} rồi bấm lại {icon}.
     controls-label: Đảo Điều Khiển
     icon-label: biểu tượng mắt gạch
-    value: '0'
     targets: Nhân vật và giao diện
     confirm: Đã hiểu
     dont-show-again: Đừng hiển thị lại
     preparing: Đang chuẩn bị…
     read-more: Xem thêm
     preview-title: Đây là gì?
+about:
+  subtitle: Phiên bản desktop
+  current-version: Phiên Bản Hiện Tại
+  common:
+    cancel: Hủy
+  links:
+    title: Các Liên Kết
+    home: Trang chủ
+    documentation: Tài liệu
+  update:
+    lane:
+      label: Luồng cập nhật
+      description: Chọn kênh phát hành để theo dõi
+      placeholder: Chọn luồng cập nhật
+    channels:
+      auto: Tự động
+      stable: Ổn định
+      nightly: Hàng ngày
+    status:
+      downloading: Đang tải bản cập nhật...
+      error-prefix: Lỗi
+      latest: Bản mới nhất (v{version}).
+      downloaded:
+        windows: Bản cập nhật sẵn sàng để tải trong im lặng (v{version}).
+        restart: Bản cập nhật sẵn sàng để tải khi khởi động lại (v{version}).
+    actions:
+      download: Tải Bản Cập Nhật
+      download-short: Tải
+      confirm-download: Xác Nhận Tải
+      check-for-updates: Kiểm tra bản cập nhật
+      checking: Đang kiểm tra...
+      latest-version: Phiên bản mới nhất
+      disabled-dev: Các bản cập nhật bị vô hiệu trong Dev
+      managed-by-store: Bản cập nhật do cửa hàng ứng dụng quản lý
+      retry-check: Thử lại bước kiểm tra
+      restart-silent: Khởi động lại để cập nhật trong im lặng
+      restart-install: Khởi động lại để tải bản cập nhật
+      confirm-restart: Xác Nhận Khởi Động Lại
+    dialog:
+      title: Có Bản Cập Nhật Mới
+      description: Hiện đang có phiên bản mới (v{version}).
+      no-release-notes-markdown: _Không có ghi chú phát hành nào được cung cấp._

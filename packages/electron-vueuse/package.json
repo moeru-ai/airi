@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/electron-vueuse",
   "type": "module",
-  "version": "0.8.5-beta.3",
+  "version": "0.17.1",
   "private": true,
   "description": "VueUse-like composables and helpers for Electron apps",
   "author": {
@@ -29,20 +29,22 @@
   "scripts": {
     "dev": "pnpm run build",
     "build": "tsdown",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:run": "vitest run --config vitest.config.ts"
   },
   "peerDependencies": {
-    "electron": ">=39 <41",
+    "electron": ">=43.8.4 <44",
     "vue": ">=3"
   },
   "dependencies": {
-    "@moeru/eventa": "^1.0.0-beta.1",
+    "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
     "@vueuse/core": "catalog:",
     "es-toolkit": "catalog:",
     "std-env": "catalog:"
   },
   "devDependencies": {
-    "@proj-airi/electron-eventa": "workspace:^"
+    "@proj-airi/electron-eventa": "workspace:^",
+    "vue": "catalog:"
   }
 }

@@ -1,58 +1,40 @@
 import messages from '@proj-airi/i18n/locales'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { resolveSupportedLocale } from '@proj-airi/i18n'
+import { defineDeviceSetting, defineProfileSetting, getProfileSettingValue, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { onMounted } from 'vue'
 
-const languageRemap: Record<string, string> = {
-  'zh-CN': 'zh-Hans',
-  'zh-TW': 'zh-Hans', // TODO: remove this when zh-Hant is supported
-  'zh-HK': 'zh-Hans', // TODO: remove this when zh-Hant is supported
-  'zh-Hant': 'zh-Hans', // TODO: remove this when zh-Hant is supported
-  'en-US': 'en',
-  'en-GB': 'en',
-  'en-AU': 'en',
-  'en': 'en',
-  'es-ES': 'es',
-  'es-MX': 'es',
-  'es-AR': 'es',
-  'es': 'es',
-  'ru': 'ru',
-  'ru-RU': 'ru',
-  'fr': 'fr',
-  'fr-FR': 'fr',
-  'ja': 'ja',
-  'ja-JP': 'ja',
-}
+// The settings that this module reads and writes.
+defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
+defineDeviceSetting('render', 'disable-transitions')
+defineDeviceSetting('render', 'use-page-specific-transitions')
+defineDeviceSetting('render', 'streamer-mode')
+defineDeviceSetting('websocket', 'secure-enabled')
 
 export const useSettingsGeneral = defineStore('settings-general', () => {
-  const language = useLocalStorageManualReset<string>('settings/language', '')
+  const language = useProfileSetting<string>('app.language', '')
+  const streamerMode = useDeviceSetting<boolean>('render.streamer-mode', false)
 
-  const disableTransitions = useLocalStorageManualReset<boolean>('settings/disable-transitions', true)
-  const usePageSpecificTransitions = useLocalStorageManualReset<boolean>('settings/use-page-specific-transitions', true)
+  const disableTransitions = useDeviceSetting<boolean>('render.disable-transitions', true)
+  const usePageSpecificTransitions = useDeviceSetting<boolean>('render.use-page-specific-transitions', true)
 
-  const websocketSecureEnabled = useLocalStorageManualReset<boolean>('settings/websocket/secure-enabled', false)
+  const websocketSecureEnabled = useDeviceSetting<boolean>('websocket.secure-enabled', false)
 
   function getLanguage() {
-    let language = localStorage.getItem('settings/language')
+    let language = getProfileSettingValue<string>('app.language')
 
     if (!language) {
       // Fallback to browser language
       language = navigator.language || 'en'
     }
 
-    const languages = Object.keys(messages!)
-    if (languageRemap[language || 'en'] != null) {
-      language = languageRemap[language || 'en']
-    }
-    if (language && languages.includes(language))
-      return language
-
-    return 'en'
+    return resolveSupportedLocale(language, Object.keys(messages!))
   }
 
   function resetState() {
     language.reset()
+    streamerMode.reset()
     disableTransitions.reset()
     usePageSpecificTransitions.reset()
     websocketSecureEnabled.reset()
@@ -62,6 +44,7 @@ export const useSettingsGeneral = defineStore('settings-general', () => {
 
   return {
     language,
+    streamerMode,
     disableTransitions,
     usePageSpecificTransitions,
     websocketSecureEnabled,

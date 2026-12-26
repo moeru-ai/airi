@@ -1,15 +1,19 @@
-import type { IntentHandle } from '@proj-airi/pipelines-audio'
+import type { SpeechClient } from '../../services/speech/speech-client'
 
 import { nanoid } from 'nanoid'
 import { defineStore, storeToRefs } from 'pinia'
-import { computed, reactive, ref } from 'vue'
+import { computed, markRaw, reactive, ref } from 'vue'
 
 import { useLlmmarkerParser } from '../../composables/llm-marker-parser'
+import { SpeechClient as Speech } from '../../services/speech/speech-client'
+import { useChatSessionStore } from '../chat/session-store'
 import { useAiriCardStore } from '../modules'
-import { useSpeechRuntimeStore } from '../speech-runtime'
 
+export * from './avatar-touch'
 export * from './notebook'
 export * from './orchestrator'
+export * from './runtime-config'
+export * from './window-character'
 
 export interface CharacterSparkNotifyReaction {
   id: string
@@ -21,7 +25,7 @@ export interface CharacterSparkNotifyReaction {
 
 interface StreamingReactionState {
   reaction: CharacterSparkNotifyReaction
-  intent: IntentHandle
+  speech: SpeechClient
   parser: ReturnType<ParserFactory>
 }
 
@@ -33,42 +37,53 @@ export function setCharacterLlmMarkerParserFactoryForTest(factory: ParserFactory
   parserFactory = factory ?? useLlmmarkerParser
 }
 
+/**
+ * Returns the text of a reaction without its markers, as speech reads it.
+ * The marker parser also drops escaped markers and a marker that the model left unfinished.
+ */
+async function spokenTextOf(fullText: string) {
+  let text = ''
+  const parser = useLlmmarkerParser({
+    onLiteral: (literal) => {
+      text += literal
+    },
+  })
+  await parser.consume(fullText)
+  await parser.end()
+  return text.trim()
+}
+
 export const useCharacterStore = defineStore('character', () => {
-  const { activeCard, systemPrompt } = storeToRefs(useAiriCardStore())
+  const { activeCard, activeCardId, systemPrompt } = storeToRefs(useAiriCardStore())
 
   const name = computed(() => activeCard.value?.name ?? '')
-  const ownerId = computed(() => activeCard.value?.name ?? 'default')
 
   const reactions = ref<CharacterSparkNotifyReaction[]>([])
   const streamingReactions = ref<Map<string, StreamingReactionState>>(new Map())
-  const speechRuntimeStore = useSpeechRuntimeStore()
+  const sessions = useChatSessionStore()
 
-  async function emitTextOutput(text: string) {
-    const intent = speechRuntimeStore.openIntent({
-      ownerId: ownerId.value,
-      priority: 'normal',
-      behavior: 'queue',
-    })
+  async function emitTextOutput(text: string, options?: { sessionId?: string }) {
+    const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud')
 
     const parser = parserFactory({
       onLiteral: async (literal) => {
         if (literal)
-          intent.writeLiteral(literal)
+          await speech.write(literal)
       },
       onSpecial: async (special) => {
         if (special)
-          intent.writeSpecial(special)
+          await speech.special(special)
       },
     })
 
     await parser.consume(text)
     await parser.end()
 
-    intent.writeFlush()
-    intent.end()
+    await speech.end()
+    void speech.finish().catch(error => console.error('Speech output failed', error))
   }
 
-  function onSparkNotifyReactionStreamEvent(sparkEventId: string, chunk: string, options?: { metadata?: Record<string, unknown> }) {
+  function onSparkNotifyReactionStreamEvent(sparkEventId: string, chunk: string, options?: { metadata?: Record<string, unknown>, sessionId?: string }) {
     if (!streamingReactions.value.has(sparkEventId)) {
       const newReaction = reactive({
         id: nanoid(),
@@ -78,25 +93,23 @@ export const useCharacterStore = defineStore('character', () => {
         metadata: options?.metadata,
       }) satisfies CharacterSparkNotifyReaction
 
-      const intent = speechRuntimeStore.openIntent({
-        intentId: `spark:${sparkEventId}`,
-        ownerId: ownerId.value,
-        priority: 'high',
-        behavior: 'interrupt',
-      })
+      const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: `spark:${sparkEventId}` }, 'notification')
 
       const parser = parserFactory({
         onLiteral: async (literal) => {
           if (literal)
-            intent.writeLiteral(literal)
+            await speech.write(literal)
         },
         onSpecial: async (special) => {
           if (special)
-            intent.writeSpecial(special)
+            await speech.special(special)
         },
       })
 
-      streamingReactions.value.set(sparkEventId, { reaction: newReaction, intent, parser })
+      // The speech client and parser are transport objects, not UI state. A deep
+      // reactive wrapper proxies them, and the speech bus cannot structured-clone
+      // a proxied `turn`, so `end`/`finish` throws DataCloneError and stays silent.
+      streamingReactions.value.set(sparkEventId, { reaction: newReaction, speech: markRaw(speech), parser: markRaw(parser) })
     }
 
     const state = streamingReactions.value.get(sparkEventId)!
@@ -111,12 +124,14 @@ export const useCharacterStore = defineStore('character', () => {
 
     state.reaction.message = fullText
     recordSparkNotifyReaction(sparkEventId, fullText, { metadata: options?.metadata })
+    void storeSparkNotifyReactionInChat(sparkEventId, fullText)
+      .catch(error => console.error('Failed to store a spark notify reaction in chat', error))
 
-    void state.parser.end().then(() => {
-      state.intent.writeFlush()
-      state.intent.end()
+    void state.parser.end().then(async () => {
+      await state.speech.end()
       streamingReactions.value.delete(sparkEventId)
-    })
+      await state.speech.finish()
+    }).catch(error => console.error('Notification speech failed', error))
   }
 
   function recordSparkNotifyReaction(sparkEventId: string, message: string, options?: { metadata?: Record<string, unknown> }) {
@@ -133,6 +148,36 @@ export const useCharacterStore = defineStore('character', () => {
     if (reactions.value.length > MAX_REACTIONS) {
       reactions.value.splice(0, reactions.value.length - MAX_REACTIONS)
     }
+  }
+
+  /**
+   * Stores a spoken spark notify reaction in the current chat session of the active character.
+   * The chat then shows the reaction, and later turns send it to the model.
+   * The reaction is stored as a proactive message, so it stays local and never syncs to the cloud.
+   */
+  async function storeSparkNotifyReactionInChat(sparkEventId: string, fullText: string) {
+    const characterId = activeCardId.value
+    if (!characterId)
+      return
+    const text = await spokenTextOf(fullText)
+    if (!text)
+      return
+
+    // Notifications can run in a window other than the chat window.
+    // The selected session of this window can be old, so use the current session of the character.
+    const sessionId = await sessions.ensureCharacterSession(characterId)
+
+    const now = Date.now()
+    await sessions.storeMessage(sessionId, {
+      id: nanoid(),
+      role: 'assistant',
+      content: text,
+      slices: [{ type: 'text', text }],
+      tool_results: [],
+      proactive: { turnId: `spark:${sparkEventId}`, source: 'spark:notify' },
+      createdAt: now,
+      completedAt: now,
+    })
   }
 
   function clearReactions() {

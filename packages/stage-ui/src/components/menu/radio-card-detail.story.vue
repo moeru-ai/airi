@@ -10,7 +10,6 @@ const modelValue = ref('test')
   <Story
     title="Radio Card (detail)"
     group="menu"
-    :layout="{ type: 'grid', width: 500 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

@@ -1,0 +1,27 @@
+name: AgentScan
+
+on:
+  # This event lets the workflow close PRs from forks. Do not check out PR code.
+  pull_request_target:
+    types: [ opened, reopened ]
+
+permissions: {}
+
+jobs:
+  agentscan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: AgentScan
+        uses: MatteoGabriele/agentscan-action@7ad606f1e21df2119da8be99b763f282a670a1c5 # v2.8.0
+        with:
+          trusted-author-associations: owner,member,collaborator
+          mode: full
+          auto-close: true
+          auto-close-classifications: automation
+          label-community-flagged: agent-scan/community-flagged
+          label-mixed: agent-scan/mixed-signals
+          label-automation: agent-scan/automation-likely

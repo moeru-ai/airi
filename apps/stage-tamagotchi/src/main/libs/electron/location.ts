@@ -1,9 +1,8 @@
 import type { BrowserWindow, LoadFileOptions, LoadURLOptions } from 'electron'
 
-import { join } from 'node:path'
-import { env } from 'node:process'
+import { resolve } from 'node:path'
 
-import { is } from '@electron-toolkit/utils'
+import { activeBundle } from '@ergosphere-it/electron/main'
 
 let electronMainDirname: string = ''
 
@@ -15,22 +14,29 @@ export function getElectronMainDirname() {
   return electronMainDirname
 }
 
-export function baseUrl(parentOfIndexHtml: string, filename?: string) {
-  if (is.dev && env.ELECTRON_RENDERER_URL) {
-    if (!filename) {
-      return { url: env.ELECTRON_RENDERER_URL }
-    }
+/**
+ * Gets the directory that holds the packaged renderer `index.html`.
+ *
+ * Windows call this when they load a page, not when their manager is set up.
+ * Thus each new window loads from the current renderer root.
+ * In development, {@link baseUrl} ignores this path and uses `ELECTRON_RENDERER_URL`.
+ */
+export function getRendererRoot() {
+  return resolve(electronMainDirname, '..', 'renderer')
+}
 
-    const url = new URL(env.ELECTRON_RENDERER_URL)
-    const paths = url.pathname.split('/')
-    paths.pop()
-    paths.push(filename)
-    url.pathname = paths.join('/')
-    return { url: url.toString() }
-  }
-  else {
-    return { file: join(parentOfIndexHtml, filename ?? 'index.html') }
-  }
+/**
+ * Gets the path of a preload script in the build output of the running main bundle.
+ *
+ * @param entry Preload entry name in the preload output directory.
+ * @default 'index'
+ */
+export function getPreloadPath(entry = 'index') {
+  return activeBundle.preloadOf(entry)
+}
+
+export function baseUrl(_parentOfIndexHtml: string, filename?: string) {
+  return { url: activeBundle.pageUrl(filename ? { page: filename } : undefined) }
 }
 
 export async function load(window: BrowserWindow, url: string | { url: string, options?: LoadURLOptions } | { file: string, options?: LoadFileOptions }) {
@@ -92,9 +98,19 @@ export async function load(window: BrowserWindow, url: string | { url: string, o
 }
 
 /**
- * A helper function to construct URL with hash route, which is commonly used in our app since we are using hash-based routing in renderer.
+ * Adds a hash route and optional query to an Electron renderer location.
+ *
+ * @example
+ * withHashRoute({ url: 'http://localhost:5173' }, '/about', {
+ *   query: { 'synced-leader': 'false' },
+ * })
+ * // => { url: 'http://localhost:5173/?synced-leader=false#/about' }
  */
-export function withHashRoute(baseUrl: string | { url: string } | { file: string }, hashRoute: string) {
+export function withHashRoute(
+  baseUrl: string | { url: string } | { file: string },
+  hashRoute: string,
+  options: Pick<LoadFileOptions, 'query'> = {},
+) {
   if (typeof baseUrl === 'object' && 'url' in baseUrl) {
     // trim `/` suffix
     const baseURLinURL = new URL(baseUrl.url)
@@ -103,12 +119,15 @@ export function withHashRoute(baseUrl: string | { url: string } | { file: string
     const trimmedPathname = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
     baseURLinURL.pathname = trimmedPathname
 
+    for (const [key, value] of Object.entries(options.query ?? {}))
+      baseURLinURL.searchParams.set(key, value)
+
     baseURLinURL.hash = hashRoute
 
     return { url: baseURLinURL.toString() } satisfies { url: string, options?: LoadURLOptions }
   }
   if (typeof baseUrl === 'object' && 'file' in baseUrl) {
-    return { file: `${baseUrl.file}`, options: { hash: hashRoute } } satisfies { file: string, options?: LoadFileOptions }
+    return { file: `${baseUrl.file}`, options: { hash: hashRoute, ...options } } satisfies { file: string, options?: LoadFileOptions }
   }
 
   // trim `/` suffix
@@ -117,6 +136,9 @@ export function withHashRoute(baseUrl: string | { url: string } | { file: string
   const pathname = baseURLinURL.pathname
   const trimmedPathname = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
   baseURLinURL.pathname = trimmedPathname
+
+  for (const [key, value] of Object.entries(options.query ?? {}))
+    baseURLinURL.searchParams.set(key, value)
 
   baseURLinURL.hash = hashRoute
 

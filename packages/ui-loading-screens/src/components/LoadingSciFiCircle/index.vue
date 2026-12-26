@@ -3,11 +3,13 @@ import type { Ref } from 'vue'
 
 import { Rive } from '@rive-app/canvas-lite'
 import { breakpointsTailwind, useBreakpoints, useDark } from '@vueuse/core'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import CircleFadeInAnimation from './assets/circle_blink_in_-_loading_(@proj-airi).riv'
 import CRT from './CRT.vue'
 import CRTLine from './CRTLine.vue'
+
+import { errorMessageFromValue } from '../../utils/error-message'
 
 interface WriteLineOptions {
   renderSpeed?: number
@@ -241,9 +243,9 @@ const bootMessages = computed<BootMessage[]>(() => [
   },
 ])
 
-const riveCanvas = ref<HTMLCanvasElement>()
+const riveCanvas = useTemplateRef<HTMLCanvasElement>('riveCanvas')
 const rive = ref<Rive>()
-const crtRef = ref<InstanceType<typeof CRT>>()
+const crtRef = useTemplateRef<InstanceType<typeof CRT>>('crtRef')
 
 const isDark = useDark()
 
@@ -269,8 +271,9 @@ function handleUpdateDone(value: boolean) {
 
 // Method to update typing speed for a specific message
 function setMessageTypingSpeed(index: number, speed: number) {
-  if (index >= 0 && index < bootMessages.value.length && speed > 0) {
-    bootMessages[index].typingSpeed = speed
+  const message = bootMessages.value[index]
+  if (message && speed > 0) {
+    message.typingSpeed = speed
   }
 }
 
@@ -303,11 +306,11 @@ async function typeCharacters(entry: Ref<ConsoleEntry>, text: string, speed: num
   entry.value.content = text // Ensure final state is complete
 }
 
-async function writeLine<T extends any[]>(
+async function writeLine<T extends unknown[]>(
   format: string,
   ...args: [...T, WriteLineOptions?]
 ): Promise<void> {
-  const options = args.length > 0 && typeof args[args.length - 1] === 'object'
+  const options = args.length > 0 && typeof args.at(-1) === 'object'
     ? args.pop() as WriteLineOptions
     : {}
 
@@ -360,7 +363,7 @@ async function writeLine<T extends any[]>(
       }
       catch (error) {
         currentEntry.status = 'error'
-        currentEntry.error = error instanceof Error ? error.message : String(error)
+        currentEntry.error = errorMessageFromValue(error)
         currentEntry.content = `${fullLine} [ ERROR ]`
       }
     }
@@ -374,12 +377,16 @@ async function writeLine<T extends any[]>(
 }
 
 onMounted(async () => {
-  riveCanvas.value.width = Math.max(window.innerWidth, 500) * 2
-  riveCanvas.value.height = Math.max(window.innerWidth, 500) * 2
+  const canvas = riveCanvas.value
+  if (!canvas)
+    return
+
+  canvas.width = Math.max(window.innerWidth, 500) * 2
+  canvas.height = Math.max(window.innerWidth, 500) * 2
 
   rive.value = new Rive({
     src: CircleFadeInAnimation,
-    canvas: riveCanvas.value,
+    canvas,
     autoplay: true,
     artboard: isDark.value ? 'Bold' : 'Bold (Light)',
   })
@@ -396,10 +403,14 @@ onMounted(async () => {
 })
 
 watch(isDark, () => {
+  const canvas = riveCanvas.value
+  if (!canvas)
+    return
+
   rive.value?.cleanup()
   rive.value = new Rive({
     src: CircleFadeInAnimation,
-    canvas: riveCanvas.value,
+    canvas,
     autoplay: true,
     artboard: isDark.value ? 'Bold' : 'Bold (Light)',
   })
@@ -419,10 +430,32 @@ defineExpose({
 
 <template>
   <Transition name="fade-out">
-    <div v-if="!done" w="[100dvw]" h="[100dvh]" absolute inset-0 z-99 flex items-center justify-center font-retro-mono>
-      <div flex flex-col max-w="800px" w="full" p="4">
-        <div w="[min(200px,50dvw)]" h="[min(200px,50dvw)]" mx-auto flex justify-center overflow-hidden filter="blur-0.5px">
-          <canvas ref="riveCanvas" object-contain />
+    <div
+      v-if="!done"
+      :class="[
+        'absolute inset-0 z-99',
+        'h-[100dvh] w-[100dvw]',
+        'flex items-center justify-center',
+        'font-retro-mono',
+      ]"
+    >
+      <div
+        :class="[
+          'max-w-800px w-full',
+          'flex flex-col',
+          'p-4',
+        ]"
+      >
+        <div
+          :class="[
+            'mx-auto',
+            'h-[min(200px,50dvw)] w-[min(200px,50dvw)]',
+            'flex justify-center',
+            'overflow-hidden',
+            'filter-blur-0.5px',
+          ]"
+        >
+          <canvas ref="riveCanvas" class="object-contain" />
         </div>
         <CRT ref="crtRef" :barrel-distortion="barrelDistortion" class="text-base <lg:text-base <md:text-sm">
           <CRTLine v-for="entry in consoleEntries" :key="entry.id" :data-text="entry.content" :class="entry.class">

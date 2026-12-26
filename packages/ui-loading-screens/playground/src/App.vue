@@ -1,9 +1,9 @@
-<script setup>
+<script setup lang="ts">
 import { RouterView } from 'vue-router'
 </script>
 
 <template>
-  <div class="app-container" h-full p-4>
+  <div class="app-container h-full p-4">
     <RouterView v-slot="{ Component, route: r }">
       <component :is="Component" :key="r.path" />
     </RouterView>

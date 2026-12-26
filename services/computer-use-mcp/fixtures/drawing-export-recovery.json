@@ -1,0 +1,138 @@
+{
+  "fixture": "isolated-svg",
+  "frames": [
+    {
+      "stage": "waiting",
+      "steps": [
+        {
+          "stepId": "a",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        },
+        {
+          "stepId": "b",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        },
+        {
+          "stepId": "c",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "unknown",
+          "freshness": "unchanged"
+        }
+      ],
+      "metrics": {
+        "writeAttempts": 3,
+        "published": 3,
+        "reads": 2,
+        "readSuccesses": 2
+      }
+    },
+    {
+      "stage": "checked",
+      "steps": [
+        {
+          "stepId": "a",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        },
+        {
+          "stepId": "b",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        },
+        {
+          "stepId": "c",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        }
+      ],
+      "metrics": {
+        "writeAttempts": 3,
+        "published": 3,
+        "reads": 3,
+        "readSuccesses": 3
+      }
+    },
+    {
+      "stage": "edited",
+      "steps": [
+        {
+          "stepId": "a",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        },
+        {
+          "stepId": "b",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "verified",
+          "freshness": "unchanged"
+        },
+        {
+          "stepId": "c",
+          "authorization": "granted",
+          "dispatch": "delivered",
+          "result": "unknown",
+          "freshness": "changed"
+        }
+      ],
+      "metrics": {
+        "writeAttempts": 3,
+        "published": 3,
+        "reads": 3,
+        "readSuccesses": 3
+      }
+    },
+    {
+      "stage": "ended",
+      "steps": [
+        {
+          "stepId": "a",
+          "authorization": "unknown",
+          "dispatch": "unknown",
+          "result": "unknown",
+          "freshness": "unknown"
+        },
+        {
+          "stepId": "b",
+          "authorization": "unknown",
+          "dispatch": "unknown",
+          "result": "unknown",
+          "freshness": "unknown"
+        },
+        {
+          "stepId": "c",
+          "authorization": "unknown",
+          "dispatch": "unknown",
+          "result": "unknown",
+          "freshness": "unknown"
+        }
+      ],
+      "metrics": {
+        "writeAttempts": 3,
+        "published": 3,
+        "reads": 3,
+        "readSuccesses": 3
+      }
+    }
+  ],
+  "sha256AtReadback": {
+    "a": "787ca1bba13e867eaf1e60b47e041b90b1e6674fa414be4b982c111cacbc367b",
+    "b": "457a8eadbd06ad3d30b14372791324e5f2594c56cd51610f39f43556afcce704",
+    "c": "46081f2cbf2d3325c5512565123a7075f9084a801bf16f9257f237c2923c237d"
+  }
+}

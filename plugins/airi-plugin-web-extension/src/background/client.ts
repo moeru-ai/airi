@@ -7,6 +7,8 @@ import { nanoid } from 'nanoid'
 
 import packageJSON from '../../package.json'
 
+import { errorMessageFromValue } from '../utils/error-message'
+
 const PLUGIN_NAME = 'proj-airi:plugin-web-extension'
 
 export interface ClientState {
@@ -28,12 +30,11 @@ export function createClientState(): ClientState {
 
 function createIdentity() {
   return {
-    kind: 'plugin',
-    plugin: {
+    id: nanoid(),
+    extension: {
       id: PLUGIN_NAME,
       version: typeof packageJSON.version === 'string' ? packageJSON.version : undefined,
     },
-    id: nanoid(),
     labels: {
       runtime: 'web-extension',
     },
@@ -72,7 +73,7 @@ export async function ensureClient(state: ClientState, settings: ExtensionSettin
     autoReconnect: true,
     onError: (error) => {
       state.connected = false
-      state.lastError = error instanceof Error ? error.message : String(error)
+      state.lastError = errorMessageFromValue(error)
     },
     onClose: () => {
       state.connected = false
@@ -88,7 +89,7 @@ export async function ensureClient(state: ClientState, settings: ExtensionSettin
   }
   catch (error) {
     state.connected = false
-    state.lastError = error instanceof Error ? error.message : String(error)
+    state.lastError = errorMessageFromValue(error)
   }
 }
 
@@ -130,7 +131,7 @@ function sendSparkNotify(state: ClientState, data: { headline: string, note?: st
       headline: data.headline,
       note: data.note,
       payload: data.payload,
-      destinations: ['character'],
+      destinations: ['proj-airi:stage-*'],
     },
   })
 }
@@ -156,12 +157,7 @@ export function handlePageContext(state: ClientState, settings: ExtensionSetting
   })
 }
 
-export function handleVideoContext(
-  state: ClientState,
-  settings: ExtensionSettings,
-  payload: VideoContextPayload,
-  options?: { notify?: boolean },
-) {
+export function handleVideoContext(state: ClientState, settings: ExtensionSettings, payload: VideoContextPayload) {
   state.lastVideo = payload
 
   if (!settings.enabled || !settings.sendVideoContext)
@@ -170,24 +166,6 @@ export function handleVideoContext(
   const headline = payload.title
     ? `User is watching: ${payload.title}`
     : 'User is watching a video'
-
-  if (settings.sendSparkNotify && options?.notify !== false && payload.title) {
-    sendSparkNotify(state, {
-      headline,
-      note: payload.channel ? `Channel: ${payload.channel}` : undefined,
-      payload: {
-        site: payload.site,
-        url: payload.url,
-        title: payload.title,
-        channel: payload.channel,
-        videoId: payload.videoId,
-        durationSec: payload.durationSec,
-        currentTimeSec: payload.currentTimeSec,
-        isPlaying: payload.isPlaying,
-        isLive: payload.isLive,
-      },
-    })
-  }
 
   sendContextUpdate(state, {
     strategy: ContextUpdateStrategy.ReplaceSelf,
@@ -213,6 +191,31 @@ export function handleVideoContext(
       playbackRate: payload.playbackRate,
       isLive: payload.isLive,
       playerSize: payload.playerSize,
+    },
+  })
+}
+
+/**
+ * Asks the character to react to a video.
+ * It sends only the notification. The latest video context stays with {@link handleVideoContext}.
+ */
+export function notifyVideo(state: ClientState, settings: ExtensionSettings, payload: VideoContextPayload) {
+  if (!settings.enabled || !settings.sendVideoContext || !settings.sendSparkNotify || !payload.title)
+    return
+
+  sendSparkNotify(state, {
+    headline: `User is watching: ${payload.title}`,
+    note: payload.channel ? `Channel: ${payload.channel}` : undefined,
+    payload: {
+      site: payload.site,
+      url: payload.url,
+      title: payload.title,
+      channel: payload.channel,
+      videoId: payload.videoId,
+      durationSec: payload.durationSec,
+      currentTimeSec: payload.currentTimeSec,
+      isPlaying: payload.isPlaying,
+      isLive: payload.isLive,
     },
   })
 }

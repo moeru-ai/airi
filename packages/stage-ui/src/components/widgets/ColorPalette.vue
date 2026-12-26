@@ -16,20 +16,33 @@ const settings = useSettings()
 </script>
 
 <template>
-  <div v-if="colors.length" flex gap-2>
+  <div v-if="colors.length" class="flex gap-2">
     <TooltipProvider v-for="{ hex, name } in colors" :key="hex || 'default'">
       <TooltipRoot>
         <TooltipTrigger
-          transition="all ease-in-out duration-250"
-          size-8 cursor-pointer rounded-full bg-primary-500
+          :class="[
+            'size-8',
+            'cursor-pointer',
+            'rounded-full',
+            'bg-primary-500',
+            'transition-all duration-250 ease-in-out',
+            settings.isColorSelectedForPrimary(hex) ? 'scale-120 md:scale-150 mx-1' : 'hover:scale-110',
+          ]"
           :style="hex ? { background: hex } : { '--chromatic-hue': DEFAULT_THEME_COLORS_HUE }"
-          :class="settings.isColorSelectedForPrimary(hex) ? 'scale-120 md:scale-150 mx-1' : 'hover:scale-110'"
           @click="settings.applyPrimaryColorFrom(hex)"
         />
         <TooltipPortal>
-          <TooltipContent bg="white dark:neutral-800" rounded-lg px-3 py-1.5 text-sm shadow-md>
+          <TooltipContent
+            :class="[
+              'rounded-lg',
+              'bg-white shadow-md',
+              'px-3 py-1.5',
+              'text-sm',
+              'dark:bg-neutral-800',
+            ]"
+          >
             {{ name }}
-            <TooltipArrow fill-white dark:fill-neutral-800 />
+            <TooltipArrow class="fill-white dark:fill-neutral-800" />
           </TooltipContent>
         </TooltipPortal>
       </TooltipRoot>

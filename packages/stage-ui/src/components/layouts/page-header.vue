@@ -8,9 +8,13 @@ const props = withDefaults(defineProps<{
   subtitle?: string
   showBackButton?: boolean
   disableBackButton?: boolean
+  fallbackRoute?: string
+  /** Drops the page background so the header floats over a page that fills the screen. */
+  transparent?: boolean
 }>(), {
   showBackButton: true,
   disableBackButton: false,
+  fallbackRoute: '/settings',
 })
 
 const router = useRouter()
@@ -26,6 +30,20 @@ const { apply } = useMotion(pageHeaderRef, {
   enter: { opacity: 1, x: 0, transition: { duration: 250 } },
   leave: { opacity: 0, x: -5, transition: { duration: 25 } },
 })
+
+function handleBack() {
+  // If there's history to go back to, use router.back().
+  // The check for `window` handles non-browser environments (e.g., SSR).
+  if (typeof window !== 'undefined' && window.history.length > 1) {
+    router.back()
+  }
+  else {
+    // Otherwise, navigate to the fallback route. This covers cases where:
+    // - The page was opened directly (no history).
+    // - The code is running in a non-browser environment.
+    router.push(props.fallbackRoute)
+  }
+}
 
 onMounted(async () => {
   await apply('initial')
@@ -59,22 +77,35 @@ watch([() => props.title, () => props.subtitle, route], async () => {
       right: 'env(safe-area-inset-right, 0px)',
       left: 'env(safe-area-inset-left, 0px)',
     }"
-    sticky inset-x-0 top-0 z-99 w-full pb-6 pt-10
-    flex="~ row items-center gap-2"
-    bg="$bg-color"
+    :class="[
+      'sticky inset-x-0 top-0 z-99',
+      'w-full',
+      'flex flex-row items-center gap-2',
+      'pb-6 pt-10',
+      transparent ? 'bg-transparent' : 'bg-$bg-color',
+    ]"
   >
-    <button @click="router.back()">
+    <button @click="handleBack">
       <div
         v-if="!finalizedDisableBackButton"
-        i-solar:alt-arrow-left-line-duotone text-2xl
-        :class="{ 'pointer-events-none op-0': !showBackButton }"
+        :class="[
+          'i-solar:alt-arrow-left-line-duotone',
+          'text-2xl',
+          { 'pointer-events-none op-0': !showBackButton },
+        ]"
       />
     </button>
-    <h1 relative>
-      <div v-if="subtitle" absolute left-0 top-0 translate-y="[-80%]">
-        <span text="neutral-300 dark:neutral-500" text-nowrap>{{ subtitle }}</span>
+    <h1 class="relative">
+      <div
+        v-if="subtitle"
+        :class="[
+          'absolute left-0 top-0',
+          'translate-y-[-80%]',
+        ]"
+      >
+        <span class="text-nowrap text-neutral-300 dark:text-neutral-500">{{ subtitle }}</span>
       </div>
-      <div text-nowrap text-3xl font-normal>
+      <div class="text-nowrap text-3xl font-normal">
         {{ title }}
       </div>
     </h1>

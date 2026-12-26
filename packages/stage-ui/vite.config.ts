@@ -5,10 +5,10 @@ import { env } from 'node:process'
 
 import Vue from '@vitejs/plugin-vue'
 import Unocss from 'unocss/vite'
+import Basemove, { createS3Provider } from 'unplugin-basemove/vite'
 import Yaml from 'unplugin-yaml/vite'
 import Inspect from 'vite-plugin-inspect'
 
-import { createS3Provider, WarpDrivePlugin } from '@proj-airi/vite-plugin-warpdrive'
 import { defineConfig } from 'vite'
 
 // For Histoire
@@ -25,19 +25,20 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    holdUntilCrawlEnd: true,
     include: [
-      // <MarkdownRenderer /> will be problematic in Histoire without these
+      '@moeru/eventa > picomatch',
+      '@proj-airi/core-agent > @proj-airi/speech-transformer-chem > mhchemparser',
+      '@proj-airi/pipelines-audio > fft.js',
+      '@proj-airi/provider-inference > @google/genai',
       '@shikijs/rehype',
+      'dexie',
+      'jszip',
       'rehype-stringify',
       'remark-math',
       'remark-parse',
-      'unified',
-      // Histoire dependencies (Copied from Histoire's vite.ts)
-      'flexsearch',
       'shiki',
-      // Shiki dependencies
-      'vscode-oniguruma',
-      'vscode-textmate',
+      'unified',
     ],
   },
   plugins: [
@@ -45,10 +46,13 @@ export default defineConfig({
     // Vite version, wait until Histoire updates to support Vite 7
     Yaml() as Plugin,
     Vue(),
-    Unocss(),
-    // TODO: Type wrong for `unplugin-yaml` in Histoire required
-    // Vite version, wait until Histoire updates to support Vite 7
-    Inspect() as Plugin,
+    ...Unocss() as Plugin[],
+    // NOTICE:
+    // Histoire resolves browser entries before Vite creates a client environment.
+    // vite-plugin-inspect wraps createResolver and reads that environment too early.
+    // See histoire/dist/node/context.js and Inspect's configResolved hook.
+    // Enable Inspect by default when it supports resolution before server startup.
+    env.VITE_INSPECT === 'true' && Inspect(),
 
     // For the following example assets:
     //
@@ -61,7 +65,7 @@ export default defineConfig({
     ...((!env.S3_ENDPOINT || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY)
       ? []
       : [
-          WarpDrivePlugin({
+          Basemove({
             prefix: env.STAGE_UI_WARP_DRIVE_PREFIX || 'proj-airi/stage-ui/main/',
             include: [/\.wasm$/i, /\.ttf$/i, /\.vrm$/i, /\.zip$/i], // in existing assets, wasm, ttf, vrm files are the largest ones
             manifest: true,

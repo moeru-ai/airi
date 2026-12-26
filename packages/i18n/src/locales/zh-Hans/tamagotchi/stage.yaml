@@ -3,34 +3,452 @@ operations:
   load-models-status:
     loading: 加载中
     ready: 已就绪
+'resource-island':
+  loading: 正在准备资源…
+  ready: 资源已就绪
+  preparing: 正在准备模型文件
+  failed: 模型下载失败
 docs:
   theme:
     navbar:
       appearance:
         title: 外观
+'fullscreen-island':
+  settings: 设置
+  chat: 聊天
+  switch-to-dark-mode: 切换到暗色模式
+  switch-to-system-mode: 跟随系统主题
+  switch-to-light-mode: 切换到亮色模式
+  exit: 退出全屏
+'fullscreen-surface':
+  resize: 拖动调整面板宽度
 'controls-island':
   'fade-on-hover':
     enable: 悬停时隐藏
     disable: 总是显示
+    title: 悬停时隐藏
   'open-settings': 打开设置
   'open-chat': 打开聊天
+  'hide-chat': 收起聊天
   'refresh': 刷新
+  'center-main-window': 移至屏幕中央
   'open-hearing-controls': 打开听力控制
+  'enable-microphone': 打开麦克风
+  'disable-microphone': 关闭麦克风
   'drag-to-move-window': 拖动以移动窗口
+  'mute': 静音
+  'unmute': 取消静音
   'switch-to-light-mode': 切换到亮色模式
   'switch-to-dark-mode': 切换到暗色模式
+  'switch-to-system-mode': 跟随系统主题
+  'pin-on-top': 置顶窗口
+  'unpin-from-top': 取消置顶
+  'switch-profile': 切换角色
+  'close': 关闭
+  'expand': 展开
+  'collapse': 折叠
+  'login': 登录
+  'logging-in': 登录中...
+  'account': 账号
+  'logout': 退出登录
+  'more': 更多
+  'character': 角色
+  'manage-characters': 管理角色…
+  'character-voice': 角色声音
+  'microphone-settings': 麦克风设置…
+  'keep-on-top': 置顶窗口
+  'settings': 设置…
+  'quit': 退出 AIRI
+  'sign-in': 登录…
+'chat-window':
+  style:
+    title: 聊天窗口样式
+    legacy: 经典窗口
+    floating: 悬浮
+    fullscreen: 全屏，在角色旁
+    attached: 吸附在角色旁
+  move: 拖动以移动聊天
+  resize-corner:
+    ne: 从右上角调整大小
+    nw: 从左上角调整大小
+    se: 从右下角调整大小
+    sw: 从左下角调整大小
+  danmaku: 弹幕机
+  pin: 保持置顶
+  pin-chat: 置顶聊天窗
+  pin-chat-and-character: 置顶聊天窗和角色
+  fold: 收起聊天
+  conversations: 对话
+  sessions-sidebar:
+    show: 展开对话列表
+    hide: 收起对话列表
+  composer:
+    show: 展开输入框
+    hide: 收起输入框
+  computer-tools:
+    label: 桌面工具
+    desktop-off: 截图和控制桌面需要开启「{name}」。
+    desktop-not-running: 「{name}」没有在运行，暂时无法截图或控制桌面。
+    desktop-no-control: 这个系统可以截图，但不能控制桌面。
+    desktop-hidden: 截图和控制桌面的工具没有开放给聊天。
+    open-mcp-settings: MCP 集成设置…
+    approval-active: 当前会话已开启完全或自动授权
+    approval-section: 审批
+    approval-command: 命令
+    approval-computer-use: Computer Use
+    approval-mode-ask: 逐条确认
+    approval-mode-auto: 自动
+    approval-mode-full: 完全
+    approval-command-ask-description: 每条命令需在回复中确认后运行。
+    approval-command-auto-description: '{workspace} 中的命令经 AIRI 审查后自动运行。{minutes} 分钟后恢复逐条确认。'
+    approval-command-full-description: 此对话中的命令无需确认，直接运行。
+    approval-computer-use-ask-description: 每次桌面操作需在回复中确认后执行。
+    approval-computer-use-auto-description: 「{app}」中的操作经 AIRI 审查后自动执行。{minutes} 分钟后恢复逐条确认。
+    approval-computer-use-full-description: 此对话中的桌面操作无需确认，直接执行。
+    approval-command-auto-confirm: 为此对话开启命令自动审批？
+    approval-command-full-confirm: 为此对话开启命令完全授权？
+    approval-computer-use-auto-confirm: 为此对话开启 Computer Use 自动审批？
+    approval-computer-use-full-confirm: 为此对话开启 Computer Use 完全授权？
+    approval-command-auto-fact: AIRI 审查后，自动运行 {workspace} 中的命令。
+    approval-command-auto-refused-fact: 工作区外的命令、提权和密钥访问一律拒绝。
+    approval-computer-use-auto-fact: AIRI 审查后，自动执行「{app}」中的操作。
+    approval-computer-use-auto-refused-fact: 其他应用、密码管理器、钱包、剪贴板和密钥访问一律拒绝。
+    approval-auto-review-fact: 审查由设置中的意识模型完成。该模型会收到首条和近期消息，以及近期工具名称和参数摘要。已知凭据和敏感路径会先脱敏。
+    approval-auto-session-fact: 30 分钟后恢复逐条确认。
+    approval-command-full-fact: 命令以当前用户的系统权限运行。
+    approval-computer-use-full-fact: AIRI 可直接操作桌面、应用、键盘和鼠标。
+    approval-full-session-fact: 不限时长。切换回逐条确认即可撤销。
+    approval-remember: 记住此选择，下次直接切换
+    approval-auto-allow: 开启自动审批
+    approval-full-allow: 开启完全授权
+    approval-card-command-title: 运行此命令？
+    approval-card-command-allow: 允许
+    approval-card-command-reject: 拒绝
+    approval-card-cwd-argument: 命令参数
+    approval-card-cwd-runner-state: 终端当前目录
+    approval-card-field-directory-source: 目录来源
+    approval-card-field-executor: 执行者
+    approval-card-field-expires: 过期时间
+    approval-card-field-arguments: 参数
+    approval-card-field-turn: 轮次
+    approval-card-field-call: 调用
+    approval-card-field-request: 请求
+    approval-card-field-action: 动作
+    computer-use-confirm: 执行此桌面操作？
+    computer-use-allow: 允许
+    approval-error: 无法更改审批。
+    approval-session-unavailable: 请先选择或开始一个对话，再更改审批设置。
+    approval-command-auto-unavailable: 当前没有可用的终端工作区。请启动 AIRI 终端并选择工作区后重试。
+    approval-computer-use-auto-foreground-unavailable: 当前没有可用的前台应用。请打开允许使用的应用后重试。
+    approval-computer-use-auto-foreground-denied: 当前应用或窗口不能使用 Computer Use Auto。请切换到允许的应用后重试。
+    approval-consent-stale: 此说明已失效，请重新选择档位。
+    cancel: 取消
+  context-inspector:
+    open: 显示上下文
+    close: 隐藏上下文
+    title: 上下文用量
+    empty: 发送消息后显示上下文用量。
+    bytes: 序列化大小
+    bytes-note: 彩条显示发给模型的数据量。
+    text: 文本
+    images: 图像
+    framing: JSON 结构
+    model: 模型
+    provider: 提供方
+    window: 上下文窗口
+    window-value: '{count} tokens'
+    window-full: '{percent}% 已用'
+    window-over: '已用窗口的 {percent}%（超出）'
+    window-usage: 上下文窗口的 {percent}%，来自提供方回报的输入 token
+    tokens: tokens
+    reported-usage: 最近一次请求的回报用量
+    input: 输入
+    output: 输出
+    total: 合计
+    usage-unavailable: 提供方没有返回这次的 token 用量。
+    reading-unknown: 暂无
+    reading-delta: '回报减已计量：{count} tokens'
+    reading:
+      measured: 已计量
+      reported: 已回报
+      estimated: 估算
+    source:
+      provider-counted: 提供方计数
+      local-tokenizer: 本地分词
+      estimated: 估算
+      unavailable: 不可用
+    budget: 压缩阈值
+    expand: 展开内容
+    collapse: 收起内容
+    kind:
+      system-context: 系统与上下文
+      conversation: 对话消息
+      tool-call: 工具调用
+      tool-result: 工具结果
+      tool-schema: 工具 schema
+    used-tokens: 已用 {count} 个 token
+
+  danmaku-feed:
+    title: 消息停留时间
+    hide-read: 自动隐藏已读消息
+    hide-read-description: 读完后自动消失，有语音时随语音结束消失。
+    options-hint: 悬停或右键查看选项
+    reading-speed: 阅读速度
+    reading-speed-value: '{count} 字/秒'
+    minimum-time: 最短停留时间
+    minimum-time-value: '{count} 秒'
+widgets:
+  close: 关闭小部件
+  empty:
+    title: 未激活小部件
+    description: 工具或插件生成的小部件将会出现在这里。
+  loading: 正在加载小部件…
+  waiting: 正在等待小部件 "{id}" 的数据…
+inlay:
+  dismiss: 关闭
+window:
+  minimize: 最小化
+  maximize: 最大化
+  restore: 还原
+  close: 关闭
+  titles:
+    about: 关于 AIRI
+    editor: AIRI 编辑器
 notice:
   'fade-on-hover':
     title: 悬停淡出
-    intro: 当光标靠近时自动让角色变淡，减少干扰又保持可见。
+    intro: 当光标靠近时自动让角色透明度变淡，减少干扰又保持可见。
     opacity: 开启后，当光标靠近时， {targets} 的不透明度会降到 {value}。
     toggle: 可以通过将光标移动到 {controls} 区域，再次点击 {icon} 来关闭此功能。
     controls-label: 控制岛
     icon-label: 隐藏图标
-    value: '0'
     targets: 角色和界面
     confirm: 知道了
     dont-show-again: 不再提示
     preparing: 准备中…
     read-more: 阅读更多
     preview-title: 这是什么？
+    tutorial: 教程
+about:
+  subtitle: 桌面版本
+  current-version: 当前版本
+  build-origin: "{time}构建，基于 {branch}{'@'}{commit}"
+  common:
+    cancel: 取消
+    close: 关闭
+  links:
+    title: 网址
+    home: 首页
+    documentation: 文档
+  update:
+    settings:
+      title: 更新设置
+    auto-download:
+      label: 自动下载更新
+      description: 关闭后，只有点击「下载」时才会下载更新。
+    lane:
+      label: 更新频道
+      description: 选择更新频道
+      placeholder: 选择更新频道
+    channels:
+      auto: 自动
+      stable: 稳定版
+      alpha: Alpha 测试版
+      beta: Beta 测试版
+      canary: 尝鲜版
+      nightly: 每日更新版
+      dev: 开发版
+    status:
+      title: 应用更新
+      up-to-date: 已是最新版
+      available: 有可用的更新
+      ready: 已准备好安装
+      manual-install-required: 新版本 v{version} 需要重新安装。请下载后手动安装。
+      downloading: 正在下载更新......
+      download-remaining: 剩余 {duration} · {speed}
+      error-prefix: 错误
+      latest: 已是最新版（v{version}）
+      downloaded:
+        windows: 已准备好静默更新版本至 v{version}
+        restart: 已准备好重启后安装版本 v{version}
+    actions:
+      open-download-page: 打开下载页面
+      download: 下载更新
+      download-short: 下载
+      stop-download: 停止下载
+      confirm-download: 确认下载
+      check-for-updates: 检查更新
+      checking: 正在检查...
+      latest-version: 最新版本
+      disabled-dev: 开发环境中已禁用更新
+      managed-by-store: 更新由应用商店或包管理器管理
+      retry-check: 重新检查
+      restart-silent: 重新启动以静默更新
+      restart-install: 重启并安装更新
+      confirm-restart: 确认重新启动
+      whats-new: 更新内容
+      view-changes: 查看代码变更
+    dialog:
+      version-available: v{version} 现已可用
+      released-on: 发布于 {date}
+      title: 有可用的更新
+      description: 有新的 v{version} 版本可用
+      no-release-notes-markdown: _无发布日志_
+      view-on-github: 在 GitHub 上查看
+    notices:
+      admin-required:
+        title: 需要管理员权限
+        description: AIRI 安装在受保护的 Windows 文件夹中，安装更新时 Windows 可能会弹出用户账户控制（UAC）窗口请求管理员权限。
+        path: '安装位置：{path}'
+      downgrade-available:
+        title: 此更新是旧版本
+        description: 所选更新频道提供的版本比当前版本更旧。安装此更新会将 AIRI 降级到旧版本。
+      downgrade-downloaded:
+        title: 已下载旧版本
+        description: 从所选更新频道下载的安装包是旧版本。重启 AIRI 后将安装该旧版本。
+computer-use-tool-call:
+  help: 帮助
+  status:
+    completed: 已完成
+    failed: 失败
+  display: 显示器
+  built-in: 内建
+  primary: 主显示器
+  logical-size: 逻辑尺寸
+  pixel-size: 像素尺寸
+  backend: 截图后端
+  fallback: 回退原因
+  file: 文件
+  window: 窗口
+  region: 区域
+  main: 主窗口
+  hidden: 不可见
+  displays: '{count} 个显示器'
+  windows: '{count} 个窗口'
+  found: '找到 “{query}”'
+  matches: '{count} 处'
+  not-found: '没有找到 “{query}”'
+  clicked-text: '点了 “{query}”'
+  options: 选项
+  typed: 逐字输入
+  pasted: 粘贴
+  pressed: 按下
+  interval: '间隔 {ms} 毫秒'
+  hold: '按住 {ms} 毫秒'
+  steps: '按顺序执行 {count} 步'
+  focused: '聚焦到 “{query}”'
+  app: 应用
+  process: 进程
+  control: 控件
+  title: 标题
+  value: 当前内容
+  ax-path: 辅助功能路径
+  moved: 移到
+  clicked: 点击
+  dragged: 拖拽
+  requested: 请求位置
+  on-screen: 屏幕位置
+  start: 起点
+  end: 终点
+  final: 实际终点
+  duration: '{ms} 毫秒'
+  normalized: 归一化坐标
+  relative:
+    screen: 相对屏幕
+    window: 相对窗口
+    display: 相对显示器
+  buttons:
+    left: 左键
+    right: 右键
+    middle: 中键
+  clicks:
+    single: 单击
+    double: 双击
+  delivery:
+    path: 送达方式
+    verified: 已验证效果
+    not-verified: 效果未验证
+    disturbance: 打扰
+    mouse: 鼠标
+    focus: 焦点
+    clipboard: 剪贴板
+    attempt: '第 {index} 次尝试'
+    attempt-succeeded: 成功
+    attempt-failed: 失败
+  paths:
+    foreground_system_events: 前台系统事件
+    window_targeted_keyboard: 发往窗口的键盘事件
+    ax_focus: 辅助功能聚焦
+  disturbances:
+    none: 未打扰
+    temporary: 暂时
+    foreground: 切到前台
+    unknown: 未知
+  activated: '切到 {app}'
+  in-front: 已在前台
+  front-is: '前台是 {app}'
+  front-unknown: 没能确认前台应用
+  permissions:
+    title: 系统权限
+    names:
+      screen_recording: 屏幕录制
+      accessibility: 辅助功能
+      automation_to_system_events: 自动化（System Events）
+    states:
+      granted: 已授权
+      missing: 未授权
+      denied: 已拒绝
+      unknown: 未知
+  media:
+    commands:
+      play: 播放
+      pause: 暂停
+      toggle: 播放或暂停
+      next: 下一首
+      previous: 上一首
+    verified: 已验证
+    not-verified: 未验证
+    playing: 正在播放
+    paused: 已暂停
+    nothing: 没有在播放
+    liked: 已喜欢
+    rate: '{rate} 倍速'
+computer-use-read-image-tool-call:
+  description: 视觉模型的描述
+  failed: 视觉模型没能读出这张图
+image-journal-tool-call:
+  made: 生成的图片
+  mode: 去向
+  entry: 图库条目
+  message: 给模型的结果
+  modes:
+    inline: 在聊天中
+    widget: 在画布上
+    bg: 作为背景
+    bg_widget: 作为背景和画布
+tool-call-screenshot:
+  view-full: 查看大图
+weather-tool-call:
+  feels-like: 体感
+  humidity: 湿度
+  wind: 风速
+  precipitation: 降水概率
+  high: 最高
+  low: 最低
+  conditions:
+    clear-day: 晴
+    clear-night: 晴
+    partly-cloudy-day: 多云
+    partly-cloudy-night: 多云
+    overcast: 阴
+    fog: 雾
+    drizzle: 毛毛雨
+    sleet: 雨夹雪
+    rain: 雨
+    extreme-rain: 大雨
+    snow: 雪
+    extreme-snow: 大雪
+    thunderstorm: 雷暴
+loading: 加载中...
+caption:
+  drag: 拖动以移动

@@ -1,10 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_POSTHOG_PROJECT_KEY_WEB?: string
-  readonly VITE_POSTHOG_PROJECT_KEY_DESKTOP?: string
-  readonly VITE_POSTHOG_PROJECT_KEY_POCKET?: string
-  readonly VITE_POSTHOG_PROJECT_KEY_DOCS?: string
+  readonly VITE_DISTRIBUTION?: 'direct' | 'steam'
+  readonly VITE_SERVER_URL?: string
 }
 
 interface ImportMeta {

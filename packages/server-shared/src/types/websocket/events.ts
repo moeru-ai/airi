@@ -1,13 +1,24 @@
-import type { ModuleIdentity, ProtocolEvents, RouteConfig, WebSocketEventSource } from '@proj-airi/plugin-protocol/types'
+import type { MetadataEventSource, ProtocolEvents, RouteConfig, WebSocketEventSource } from '@proj-airi/plugin-protocol/types'
 
 export * from '@proj-airi/plugin-protocol/types'
 
 export interface WebSocketEventBaseMetadata {
-  source?: ModuleIdentity
+  source?: MetadataEventSource
   event?: {
     id?: string
     parentId?: string
   }
+}
+
+/**
+ * The connection that sent a forwarded event. The server sets it on every event that it forwards and replaces any value
+ * that a client sent. Unlike `metadata.source`, a client cannot claim it.
+ */
+export interface WebSocketEventSender {
+  /** The server's ID of the sending connection. Route an answer to it with the destination `peer:<peerId>`. */
+  peerId: string
+  /** Names of the modules that the connection announced. Empty when it announced none. */
+  modules: string[]
 }
 
 export interface WebSocketBaseEvent<T, D, S extends string = string> {
@@ -18,11 +29,13 @@ export interface WebSocketBaseEvent<T, D, S extends string = string> {
    */
   source?: WebSocketEventSource | S
   metadata: {
-    source: ModuleIdentity
+    source: MetadataEventSource
     event: {
       id: string
       parentId?: string
     }
+    /** Set by the server on forwarded events. See {@link WebSocketEventSender}. */
+    sender?: WebSocketEventSender
   }
   route?: RouteConfig
 }

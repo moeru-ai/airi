@@ -1,7 +1,7 @@
 import type { TraceEvent } from '@proj-airi/stage-shared'
 
 import { defaultPerfTracer } from '@proj-airi/stage-shared'
-import { useBroadcastChannel } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { defineStore } from 'pinia'
 import { watch } from 'vue'
 
@@ -32,10 +32,11 @@ type PerfTracerMessage = PerfTracerMessageEnable | PerfTracerMessageDisable | Pe
 const PERF_TRACER_CHANNEL = 'airi-perf-tracer'
 const RELAY_META_KEY = '__perfTracerRelayedFrom'
 const BRIDGE_TOKEN = 'perf-bridge'
+const FORWARDED_TRACERS = new Set(['chat', 'markdown'])
 
 export const usePerfTracerBridgeStore = defineStore('perfTracerBridge', () => {
   const instanceId = Math.random().toString(36).slice(2, 10)
-  const { post, data } = useBroadcastChannel<PerfTracerMessage, PerfTracerMessage>({ name: PERF_TRACER_CHANNEL })
+  const { post, data } = useCrossWindowChannel<PerfTracerMessage>(PERF_TRACER_CHANNEL)
 
   let release: (() => void) | undefined
   let unsubscribe: (() => void) | undefined
@@ -56,7 +57,7 @@ export const usePerfTracerBridgeStore = defineStore('perfTracerBridge', () => {
     if (unsubscribe)
       return
     unsubscribe = defaultPerfTracer.subscribeSafe((event) => {
-      if (event.tracerId !== 'markdown' && event.tracerId !== 'chat')
+      if (!FORWARDED_TRACERS.has(event.tracerId))
         return
       if (event.meta?.[RELAY_META_KEY])
         return

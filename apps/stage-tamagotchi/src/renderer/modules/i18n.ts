@@ -1,42 +1,33 @@
 import messages from '@proj-airi/i18n/locales'
 
+import { createFallbackOptions, resolveSupportedLocale } from '@proj-airi/i18n'
+import { defineProfileSetting, getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { createI18n } from 'vue-i18n'
 
-const languageRemap: Record<string, string> = {
-  'zh-CN': 'zh-Hans',
-  'zh-TW': 'zh-Hans', // TODO: remove this when zh-Hant is supported
-  'zh-HK': 'zh-Hans', // TODO: remove this when zh-Hant is supported
-  'zh-Hant': 'zh-Hans', // TODO: remove this when zh-Hant is supported
-  'en-US': 'en',
-  'en-GB': 'en',
-  'en-AU': 'en',
-  'en': 'en',
-  'es-ES': 'es',
-  'es-MX': 'es',
-  'es-AR': 'es',
-  'es': 'es',
-  'vi': 'vi',
-  'vi-VN': 'vi',
-  'ru': 'ru',
-  'ru-RU': 'ru',
-}
+// The settings that this module reads and writes.
+defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
 
 function getLocale() {
-  let language = localStorage.getItem('settings/language')
-  const languages = Object.keys(messages!)
+  let language = getProfileSettingValue<string>('app.language')
 
-  if (languageRemap[language || 'en'] != null) {
-    language = languageRemap[language || 'en']
+  if (!language) {
+    // Fallback to browser language
+    language = navigator.language || 'en'
   }
-  if (language && languages.includes(language))
-    return language
 
-  return 'en'
+  return resolveSupportedLocale(language, Object.keys(messages!))
 }
+
+const locale = getLocale()
+
+// Chromium picks the fallback font for CJK text from the document language.
+// It must follow the UI locale, so the OS language does not choose the font.
+// `useLanguage` updates it when the language changes.
+document.documentElement.lang = locale
 
 export const i18n = createI18n({
   legacy: false,
-  locale: getLocale(),
-  fallbackLocale: 'en',
+  locale,
   messages,
+  ...createFallbackOptions(console.error),
 })

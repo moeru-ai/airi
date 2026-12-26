@@ -1,28 +1,27 @@
-import './openai'
-import './openai-compatible'
-import './n1n'
-import './openrouter-ai'
-import './groq'
-import './anthropic'
-import './google-generative-ai'
-import './deepseek'
-import './302-ai'
-import './cerebras-ai'
-import './together-ai'
-import './xai'
-import './novita-ai'
-import './fireworks-ai'
-import './featherless-ai'
-import './comet-api'
-import './perplexity-ai'
-import './minimax'
-import './mistral-ai'
-import './moonshot-ai'
-import './modelscope'
-import './ollama'
-import './cloudflare-workers-ai'
+import { portableProviderDefinitions } from '@proj-airi/provider-inference'
+
+import { registerProviders } from './registry'
+
+import './aliyun-nls'
+import './apple-speech'
+import './apple-vision'
+import './sherpaw'
+import './local-audio'
+import './kokoro-local'
+import './nvidia'
+import './official'
+import './prompt-api'
+
+registerProviders(portableProviderDefinitions)
+
+export {
+  OFFICIAL_TRANSCRIPTION_PROVIDER_ID,
+} from './official'
 
 export {
   getDefinedProvider,
+  isProviderId,
   listProviders,
 } from './registry'
+
+export type { StageProviderId } from './registry'

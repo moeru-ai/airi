@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { InputFile } from '@proj-airi/ui'
+import { InputFileCard } from '@proj-airi/ui'
 import { Vibrant } from 'node-vibrant/browser'
 import { ref, watch } from 'vue'
 
@@ -31,33 +31,43 @@ watch(files, (files) => {
 </script>
 
 <template>
-  <div flex flex-col gap-4>
+  <div class="flex flex-col gap-4">
     <div
-
-      border="2 solid neutral-200 dark:neutral-800"
-      bg="neutral-50 dark:neutral-900"
-      w-full flex gap-2 rounded-lg p-4
+      :class="[
+        'w-full',
+        'flex gap-2',
+        'border-2 border-neutral-200 rounded-lg border-solid',
+        'bg-neutral-50',
+        'p-4',
+        'dark:border-neutral-800 dark:bg-neutral-900',
+      ]"
     >
-      <div v-for="(color, index) in colors" :key="index" :style="{ backgroundColor: color }" size-20 rounded-full />
+      <div v-for="(color, index) in colors" :key="index" :style="{ backgroundColor: color }" class="size-20 rounded-full" />
     </div>
     <div
-
-      border="2 solid neutral-200 dark:neutral-800"
-      bg="neutral-50 dark:neutral-900"
-      w-full flex gap-2 rounded-lg p-4
+      :class="[
+        'w-full',
+        'flex gap-2',
+        'border-2 border-neutral-200 rounded-lg border-solid',
+        'bg-neutral-50',
+        'p-4',
+        'dark:border-neutral-800 dark:bg-neutral-900',
+      ]"
     >
       {{ colorsDebug }}
     </div>
-    <div flex gap-2>
-      <InputFile v-model="files" h-60 w-full />
+    <div class="flex gap-2">
+      <InputFileCard v-model="files" class="h-60 w-full" />
     </div>
     <div
-      h-60
-      border="2 solid neutral-200 dark:neutral-800"
-      bg="neutral-50 dark:neutral-900"
-      rounded-lg
+      :class="[
+        'h-60',
+        'border-2 border-neutral-200 rounded-lg border-solid',
+        'bg-neutral-50',
+        'dark:border-neutral-800 dark:bg-neutral-900',
+      ]"
     >
-      <img v-if="image" :src="image.src" h-full w-full object-contain>
+      <img v-if="image" :src="image.src" class="h-full w-full object-contain">
     </div>
   </div>
 </template>
@@ -65,6 +75,6 @@ watch(files, (files) => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Vibrant
+  titleKey: settings.pages.system.sections.section.developer.sections.section.vibrant.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

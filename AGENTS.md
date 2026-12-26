@@ -1,153 +1,240 @@
 # Project AIRI Agent Guide
 
-Concise but detailed reference for contributors working across the `moeru-ai/airi` monorepo. Improve code when you touch it; avoid one-off patterns.
+This file gives the core rules for all work in the `moeru-ai/airi` monorepo. Skills and nested `AGENTS.md` files give the rules for specific tasks. Before you start a task, find it in [Task Routing](#task-routing) and read the listed file.
 
-## Tech Stack (by surface)
+## Project Map
 
-- **Desktop (stage-tamagotchi)**: Electron, Vue, Vite, TypeScript, Pinia, VueUse, Eventa (IPC/RPC), UnoCSS, Vitest, ESLint.
-- **Web (stage-web)**: Vue 3 + Vue Router, Vite, TypeScript, Pinia, VueUse, UnoCSS, Vitest, ESLint. Backend: WIP.
-- **Mobile (stage-pocket)**: Vue 3 + Vue Router, Vite, TypeScript, Pinia, VueUse, UnoCSS, Vitest, ESLint, Kotlin, Swift, Capacitor.
-- **UI/Shared Packages**:
-  - `packages/stage-ui`: Core business components, composables, stores shared by stage-web & stage-tamagotchi (heart of stage work).
-  - `packages/stage-ui-three`: Three.js bindings + Vue components.
-  - `packages/stage-ui-pixi`: Planned Pixi bindings.
-  - `packages/stage-shared`: Shared logic across stage-ui, stage-ui-three, stage-web, stage-tamagotchi.
-  - `packages/ui`: Standardized primitives (inputs, textarea, buttons, layout) built on reka-ui; minimal business logic.
-  - `packages/i18n`: Central translations.
-  - Server channel: `packages/server-runtime`, `packages/server-sdk`, `packages/server-shared` (power `services/` and `plugins/`).
-  - Legacy: `crates/` (old Tauri desktop; current desktop is Electron).
+All apps use Vue 3, Vite, TypeScript, Pinia, VueUse, UnoCSS, Vitest, and ESLint.
 
-## Structure & Responsibilities
+| Path | Content |
+| --- | --- |
+| `apps/stage-web` | The web app. It uses Vue Router. |
+| `apps/stage-tamagotchi` | The Electron desktop app. |
+| `apps/stage-pocket` | The mobile app. It uses Vue Router, Capacitor, Kotlin, and Swift. |
+| `packages/stage-ui` | Business components, composables, and stores that stage-web and stage-tamagotchi share. |
+| `packages/stage-ui-three` | Three.js bindings and Vue components. |
+| `packages/stage-shared` | Logic that the stage packages and the stage apps share. |
+| `packages/stage-pages` | Shared page bases. |
+| `packages/stage-layouts` | Shared layouts, including the stage-web settings layout. |
+| `packages/ui` | Primitives built on reka-ui, such as inputs, buttons, and layout. They have minimal business logic. |
+| `packages/i18n` | All translations. |
+| `packages/server-runtime`, `packages/server-sdk`, `packages/server-shared` | The server channel that `services/` and `plugins/` use. |
+| `server/apps/api` | The hosted Hono resource API and its business domains. |
+| `server/apps/auth` | The standalone Better Auth and OIDC service. |
+| `server/packages` | Backend-only schema and Node infrastructure packages. |
+| `server/dev/caddy` | Local Auth and API edge routing. |
+| `server/docker-compose.yaml` | The complete local backend stack. |
 
-- **Apps**
-  - `apps/stage-web`: Web app; composables/stores in `src/composables`, `src/stores`; pages in `src/pages`; devtools in `src/pages/devtools`; router config via `vite.config.ts`.
-  - `apps/stage-tamagotchi`: Electron app; renderer pages in `src/renderer/pages`; devtools in `src/renderer/pages/devtools`; settings layout at `src/renderer/layouts/settings.vue`; router config via `electron.vite.config.ts`.
-  - Settings/devtools routes rely on `<route lang="yaml"> meta: layout: settings </route>`; ensure routes/icons are registered accordingly (`apps/stage-tamagotchi/src/renderer/layouts/settings.vue`, `apps/stage-web/src/layouts/settings.vue`).
-  - Shared page bases: `packages/stage-pages`.
-  - Stage pages: `apps/stage-web/src/pages`, `apps/stage-tamagotchi/src/renderer/pages` (plus devtools folders).
-- **Stage UI internals** (`packages/stage-ui/src`)
-  - Providers: `stores/providers.ts` and `stores/providers/` (standardized provider definitions).
-  - Modules: `stores/modules/` (AIRI orchestration building blocks).
-  - Composables: `composables/` (business-oriented Vue helpers).
-  - Components: `components/`; scenarios in `components/scenarios/` for page/use-case-specific pieces.
-  - Stories: `packages/stage-ui/stories`, `packages/stage-ui/histoire.config.ts` (e.g. `components/misc/Button.story.vue`).
-- **IPC/Eventa**: Always use `@moeru/eventa` for type-safe, framework/runtime-agnostic IPC/RPC. Define contracts centrally (e.g., `apps/stage-tamagotchi/src/shared`) and follow usage patterns in `apps/stage-tamagotchi/src/main/services/electron` for main/renderer integration.
-- **Dependency Injection**: Use `injeca` for services/electron modules/plugins/frontend; see `apps/stage-tamagotchi/src/main/index.ts` for composition patterns.
-- **Build/CI/Lint**: `.github/workflows` for pipelines; `eslint.config.js` for lint rules.
-- **Bundling libs**: Use `tsdown` for new modules (see `packages/vite-plugin-warpdrive`).
-- **Styles**: UnoCSS config at `uno.config.ts`; check `apps/stage-web/src/styles` for existing animations; prefer UnoCSS over Tailwind.
+Key files and directories:
 
-## Key Path Index (what lives where)
+- Pages are in `apps/stage-web/src/pages` and `apps/stage-tamagotchi/src/renderer/pages`. Devtools pages are in the `devtools` folder of each.
+- The router configuration is in `apps/stage-web/vite.config.ts` and `apps/stage-tamagotchi/electron.vite.config.ts`.
+- The settings layouts are `packages/stage-layouts/src/layouts/settings.vue` (stage-web) and `apps/stage-tamagotchi/src/renderer/layouts/settings.vue`.
+- A settings or devtools page needs `<route lang="yaml"> meta: layout: settings </route>`. Register its route and icon in the settings layout.
+- In `packages/stage-ui/src`, provider definitions are in `stores/providers/` and orchestration modules are in `stores/modules/`.
+- Business composables are in `packages/stage-ui/src/composables/`. Business components are in `packages/stage-ui/src/components/`.
+- Put a component for one page or one use case in `packages/stage-ui/src/components/scenarios/`.
+- Stories are in `packages/stage-ui/stories`, with `packages/stage-ui/histoire.config.ts`. An example is `packages/stage-ui/src/components/misc/Button.story.vue`.
+- Eventa contracts are in `apps/stage-tamagotchi/src/shared`. Main and renderer usage examples are in `apps/stage-tamagotchi/src/main/services/electron`.
+- The dependency injection example is `apps/stage-tamagotchi/src/main/index.ts`.
+- Style configuration is in `uno.config.ts`. Existing animations are in `apps/stage-web/src/styles`.
+- CI pipelines are in `.github/workflows`. Lint rules are in `eslint.config.ts`.
 
-- `packages/stage-ui`: Core stage business components/composables/stores.
-  - `src/stores/providers.ts` and `src/stores/providers/`: provider definitions (standardized).
-  - `src/stores/modules/`: AIRI orchestration modules.
-  - `src/composables/`: reusable Vue composables (business-oriented).
-  - `src/components/`: business components; `src/components/scenarios/` for page/use-case-specific pieces.
-  - Stories: `packages/stage-ui/stories`, `packages/stage-ui/histoire.config.ts` (e.g. `components/misc/Button.story.vue`).
-- `packages/stage-ui-three`: Three.js bindings + Vue components.
-- `packages/stage-ui-pixi`: Planned Pixi bindings.
-- `packages/stage-shared`: Shared logic across stage-ui, stage-ui-three, stage-web, stage-tamagotchi.
-- `packages/ui`: Standardized primitives (inputs/textarea/buttons/layout) built on reka-ui.
-- `packages/i18n`: All translations.
-- Server channel: `packages/server-runtime`, `packages/server-sdk`, `packages/server-shared` (power `services/` and `plugins/`).
-- Legacy desktop: `crates/` (old Tauri; Electron is current).
-- Pages: `packages/stage-pages` (shared bases); `apps/stage-web/src/pages` and `apps/stage-tamagotchi/src/renderer/pages` for app-specific pages; devtools live in each app’s `.../pages/devtools`.
-- Router configs: `apps/stage-web/vite.config.ts`, `apps/stage-tamagotchi/electron.vite.config.ts`.
-- Devtools/layouts: `apps/stage-tamagotchi/src/renderer/layouts/settings.vue`, `apps/stage-web/src/layouts/settings.vue`.
-- IPC/Eventa contracts/examples: `apps/stage-tamagotchi/src/shared`, `apps/stage-tamagotchi/src/main/services/electron`.
-- DI examples: `apps/stage-tamagotchi/src/main/index.ts` (injeca).
-- Styles: `uno.config.ts` (UnoCSS), `apps/stage-web/src/styles` (animations/reference).
-- Build pipeline refs: `.github/workflows`; lint rules in `eslint.config.js`.
-- Tailwind/UnoCSS: prefer UnoCSS; if standardizing styles, add shortcuts/rules/plugins in `uno.config.ts`.
-- Bundling pattern: `packages/vite-plugin-warpdrive` (tsdown example).
+## Commands
 
-## Commands (pnpm with filters)
+Use pnpm workspace filters to limit a command to one workspace. Replace `<package name>` with the `name` field in `package.json`, for example `@proj-airi/stage-tamagotchi`.
 
-> Use pnpm workspace filters to scope tasks. Examples below are generic; replace the filter with the target workspace name (e.g. `@proj-airi/stage-tamagotchi`, `@proj-airi/stage-web`, `@proj-airi/stage-ui`, etc.).
+- Typecheck one workspace: `pnpm -F <package name> typecheck`. For stage-tamagotchi, this command runs `tsc` and `vue-tsc`.
+- Test one file: `pnpm -F <package name> exec vitest run <path>`. Give `<path>` relative to the workspace.
+- Test one workspace: `pnpm -F <package name> exec vitest run`.
+- Test all workspaces: `pnpm test:run`. Turbo runs the `test:run` script of each workspace, with its browser projects.
+- Test the root scripts in `.github/scripts`: `pnpm test:root`. The root `vitest.config.ts` has only these tests.
+- Test the changes of a branch: run the `test:run` script of each changed workspace and of each workspace that depends on it.
+  Use the merge base with `origin/main` as the base.
 
-- **Typecheck**
-  - `pnpm -F <package.json name> typecheck`
-  - Example: `pnpm -F @proj-airi/stage-tamagotchi typecheck` (runs `tsc` + `vue-tsc`).
-- **Unit tests (Vitest)**
-  - Targeted: `pnpm exec vitest run <path/to/file>`
-    e.g. `pnpm exec vitest run apps/stage-tamagotchi/src/renderer/stores/tools/builtin/widgets.test.ts`
-  - Workspace: `pnpm -F <package.json name> exec vitest run`
-    e.g. `pnpm -F @proj-airi/stage-tamagotchi exec vitest run`
-  - Root `pnpm test:run`: runs all tests across registered projects. If no tests are found, check `vitest.config.ts` include patterns.
-  - Root `vitest.config.ts` includes `apps/stage-tamagotchi` and other projects; each app/package can have its own `vitest.config`.
-- **Lint**
-  - `pnpm lint` and `pnpm lint:fix`
-  - Formatting is handled via ESLint; `pnpm lint:fix` applies formatting.
-- **Build**
-  - `pnpm -F <package.json name> build`
-  - Example: `pnpm -F @proj-airi/stage-tamagotchi build` (typecheck + electron-vite build).
+  ```sh
+  base=$(git merge-base origin/main HEAD)
+  TURBO_SCM_BASE="$base" pnpm exec turbo run test:run --affected
+  ```
 
-## Development Practices
+  If the branch changes `.github/scripts`, also run `pnpm test:root`.
 
-- Favor clear module boundaries; shared logic goes in `packages/`.
-- Keep runtime entrypoints lean; move heavy logic into services/modules.
-- Prefer functional patterns + DI (`injeca`) for testability.
-- Use Valibot for schema validation; keep schemas close to their consumers.
-- Use Eventa (`@moeru/eventa`) for structured IPC/RPC contracts where needed.
-- Do not add backward-compatibility guards. If extended support is required, write refactor docs and spin up another Codex or Claude Code instance via shell command to complete the implementation with clear instructions and the expected post-refactor shape.
-- If the refactor scope is small, do a progressive refactor step by step.
-- When modifying code, always check for opportunities to do small, minimal progressive refactors alongside the change.
+- Lint: `pnpm lint`. ESLint also does the formatting. To fix lint and format errors, run `pnpm lint:fix`.
+- Build one workspace: `pnpm -F <package name> build`. For stage-tamagotchi, this command runs the typecheck and `electron-vite build`.
 
-## Styling & Components
+## Scope and Checks
 
-- Prefer Vue v-bind class arrays for readability when working with UnoCSS & tailwindcss: do `:class="['px-2 py-1','flex items-center','bg-white/50 dark:bg-black/50']"`, don't do `class="px-2 py-1 flex items-center bg-white/50 dark:bg-black/50"`, don't do `px="2" py="1" flex="~ items-center" bg="white/50 dark:black/50"`; avoid long inline `class=""`. Refactor legacy when you touch it.
-- Use/extend UnoCSS shortcuts/rules in `uno.config.ts`; add new shortcuts/rules/plugins there when standardizing styles. Prefer UnoCSS over Tailwind.
-- Check `apps/stage-web/src/styles` for existing animations; reuse or extend before adding new ones. If you need config references, see `apps/stage-web/tsconfig.json` and `uno.config.ts`.
-- Build primitives on `@proj-airi/ui` (reka-ui) instead of raw DOM; see `packages/ui/src/components/Form` for patterns.
-- Use Iconify icon sets; avoid bespoke SVGs.
-- Animations: keep intuitive, lively, and readable.
-- `useDark` (VueUse): set `disableTransition: false` or use existing composables in `packages/ui`.
+- Keep each change inside the scope of the task.
+- In each function, component, or test that you change, correct the code that does not obey a current rule. Do not change other code only to improve it.
+- Do not add one-off patterns. Before you write a new utility or function, search for an existing internal implementation.
+- If new logic can become a shared utility, propose the shared approach to the user.
+- If a refactor is small, do it step by step.
+- After a task, run the typecheck and the related tests for each workspace that you changed.
+- Before you create a PR or push to one, run the tests of the branch changes. CI runs every project, including the browser projects.
+- If a change alters UI structure, layout, or interaction, review the related browser and end-to-end tests. Verify UI with stories, Vishot captures, and `agent-browser`, as `enforce-rules-for-ui-tests` describes.
+- If a task adds, changes, reviews, or debugs UI motion, read and obey [`enforce-rules-for-ui-motion`](.agents/skills/enforce-rules-for-ui-motion/SKILL.md) first. It also gives the keyframes of a motion PR.
+- If intended behavior changes, update the affected assertions. Keep valid regression checks. Do not delete an assertion only to make a test pass.
+- After the final UI change, run the related tests on the final commit.
+- Before you report a CI success, make sure that CI tested the current PR head.
+- If you change a shared package or an exported type, also run the root `pnpm typecheck`.
+- Run `pnpm lint` before you finish.
+- Report only the checks that you ran. Give each command and its result.
+- At the end, summarize the changes, the commands that you ran, and the follow-up work.
 
-## Testing Practices
+## Private Data
 
-- Vitest per project; keep runs targeted for speed.
-- Mock IPC/services with `vi.fn`/`vi.mock`; do not rely on real Electron runtime.
-- For external providers/services, add both mock-based tests and integration-style tests (with env guards) when feasible. You can mock imports with Vitest.
-- Grow component/e2e coverage progressively (Vitest browser env where possible). Use `expect` and assert mock calls/params.
+- Do not put private data in the repository or on GitHub. This rule applies to code, tests, fixtures, docs, comments, commit messages, PR and issue text, and review replies.
+- Private data is data about a real person, device, or network. For example: names, email addresses, usernames, host names, domains, IP addresses, local paths, device names, tokens, and recorded content.
+- If a value looks private, treat it as private. For example, a domain or a path from the user's machine is private.
+- Do not copy values from the user's configuration, logs, traces, or command output into a commit.
+- In examples and tests, use reserved values: `example.com`, `user@example.com`, `192.0.2.0/24`, `198.51.100.0/24`, and `/home/user`.
+- Before you commit or push, search the diff and the commit message for private data.
+- If private data is already on GitHub, stop and tell the user. Do not rewrite pushed history without approval.
 
-## TypeScript / IPC / Tools
+## Code Rules
 
-- Keep JSON Schemas provider-compliant (explicit `type: object`, required fields; avoid unbounded records).
-- Favor functional patterns + DI (`injeca`); avoid new class hierarchies unless extending browser APIs (classes are harder to mock/test).
-- Centralize Eventa contracts; use `@moeru/eventa` for all events.
-- When a user asks to use a specific tool or dependency, first check Context7 docs with the search tool, then inspect actual usage of the dependency in this repo.
-- If multiple names are returned from Context7 without a clear distinction, ask the user to choose or confirm the desired one.
-- If docs conflict with typecheck results, inspect the dependency source under `node_modules` to diagnose root cause and fix types/bugs.
+- Put shared logic in `packages/`. Keep module boundaries clear.
+- Use kebab-case for all file names.
+- Do not use `any`. Prefer type generics. Use `as unknown as <Type>` only when you cannot fix the type safely.
+- Omit TypeScript and JavaScript source extensions in relative imports, dynamic imports, and re-exports. Write `./module`, not `./module.ts` or `./module.js`. Keep an extension only when the runtime or asset format requires it.
+- Do not edit `tsconfig.json` to hide an import or type error. Find and fix the cause.
+- Treat a circular import as a design problem. First reconsider ownership and module boundaries. If you cannot resolve the cycle confidently, ask the user.
+- Use `@moeru/eventa` for all IPC, RPC, and cross-process events. Define the contracts in one central place, such as `apps/stage-tamagotchi/src/shared`.
+- Use dependency injection only at external boundaries: databases, model runtimes, queues, caches, filesystems, networks, clocks, environments, and feature gates. Use `injeca` for it.
+- Do not add dependency objects for internal functions that only call sibling helpers or forward parameters.
+- The plugin framework (`packages/plugin-sdk`) also uses `injeca` as its lifecycle runtime. Plugin sessions are child containers, and Kit Providers are injeca units. This use is not dependency injection for internal helpers.
+- Prefer classes for runtime or browser APIs. Also prefer classes for substantial business modules that own state, lifecycle, or a stable domain boundary.
+- Prefer functions for pure transformations and local helpers.
+- Use Valibot for schema validation. Keep each schema near its consumers.
+- Keep file bytes in object storage, not in a database column or a synced document. Obey [File storage](server/AGENTS.md#file-storage).
+- Mark every workaround with a `// NOTICE:` comment in this format:
 
-## i18n
+  ```ts
+  // NOTICE:
+  // Why this workaround is needed.
+  // Root cause summary.
+  // Source/context (file, issue, URL, or node_modules reference).
+  // Removal condition (when it can be safely deleted).
+  ```
 
-- Add/modify translations in `packages/i18n`; avoid scattering i18n across apps/packages.
+### Backward Compatibility
 
-## CSS/UNO
+- Do not add backward-compatibility guards.
+- If old callers or old data need extended support, write a refactor document with the target shape. Then start another Codex or Claude Code session from the shell to do the refactor.
+- If a compatibility fallback must stay for a limited time, mark it with `// NOTICE:` and give its removal condition.
+- If a compatibility fallback is permanent, document it as supported policy. Do not call it legacy.
+- A nested `AGENTS.md` can override this rule for a public contract. It must name the root rule that it overrides.
 
-- Use/extend UnoCSS shortcuts in `uno.config.ts`.
-- Prefer grouped class arrays for readability; refactor legacy inline strings when possible.
+### Rollout Feature Flags
 
-## Naming & Comments
+- If a new user-facing feature needs staged rollout or live account verification, gate it behind a Cloud feature flag.
+  - This rule applies to new stage surfaces, billing or account flows, external integrations, and Cloud-backed modules.
+- Do not add a feature flag for bug fixes, copy or style updates, or internal refactors with unchanged behavior.
+- Register each flag in `packages/stage-ui/src/libs/feature-flags.ts` with `availability: 'cloud'` and `defaultEnabled: false`.
+- Read the flag through `useFeatureFlagsStore().isEnabled(key)`.
+- Gate the component with the flag so disabled clients do not poll Cloud endpoints.
+- Keep Cloud authorization checks on the server. A client flag controls exposure, not access security.
+- After global rollout runs cleanly for one to two weeks, remove temporary rollout flags in a cleanup PR.
+- Keep only long-lived opt-in experiments in Settings.
 
-- File names: kebab-case.
-- Avoid classes unless extending runtime/browser APIs; FP + DI is easier to test/mock.
-- Add clear, concise comments for utils, math, OS-interaction, algorithm, shared, and architectural functions that explain what the function does.
-- When using a workaround, add a `// NOTICE:` comment explaining why, the root cause, and any source context. If validated via `node_modules` inspection or external sources (e.g., GitHub), include relevant line references and links in code-formatted text.
-- When moving/refactoring/fixing/updating code, keep existing comments intact and move them with the code. If a comment is truly unnecessary, replace it with a comment stating it previously described X and why it was removed.
-- Avoid stubby/hacky scaffolding; prefer small refactors that leave code cleaner.
-- Use markers:
-  - `// TODO:` follow-ups
-  - `// REVIEW:` concerns/needs another eye
-  - `// NOTICE:` magic numbers, hacks, important context, external references/links
+### Product Analytics
 
-## PR / Workflow Tips
+- Do not add new analytics events without user confirmation.
+- Follow the three-tier model in [`enforce-rules-for-analytics`](.agents/skills/enforce-rules-for-analytics/SKILL.md): client interactions, server funnel anchors, and read-only reporting.
+- After you finish a user-facing feature, propose minimal events with their tier and ask the user which ones to add.
+- Route approved client events through `useAnalytics()` and approved server funnel anchors through `productEventService`.
+- Send stable low-cardinality IDs and enums only. Never send user text, URLs, or private data.
 
-- Rebase pulls; branch naming `username/feat/short-name`; clear commit messages (gitmoji optional).
-- Summarize changes, how tested (commands), and follow-ups.
-- Improve legacy you touch; avoid one-off patterns.
-- Keep changes scoped; use workspace filters (`pnpm -F <workspace> <script>`).
-- Maintain structured `README.md` documentation for each `packages/` and `apps/` entry, covering what it does, how to use it, when to use it, and when not to use it.
-- Always run `pnpm typecheck` and `pnpm lint:fix` after finishing a task.
-- Use Conventional Commits for commit messages (e.g., `feat: add runner reconnect backoff`).
+### Errors, Dates, and Units
+
+These rules name the standard implementation for common helpers. The [`enforce-rules-for-typescript`](.agents/skills/enforce-rules-for-typescript/SKILL.md) skill gives the details.
+
+- Use `errorMessageFrom(error)` from `@moeru/std` to get an error message. Add `?? 'fallback'` when you need a default. For other error handling, prefer the `@moeru/std` patterns.
+- Use `date-fns` for date and time code: parsing, formatting, arithmetic, comparison, relative time, and durations.
+- Use `@date-fns/utc` for UTC values and `@date-fns/tz` for named time zones. Add them through the pnpm catalog.
+- If `date-fns` cannot do a task, ask the user before you research or add another date library.
+- In each function that you change, replace hand-written date code with `date-fns`. Refactor the rest progressively.
+- Render-loop clocks and `performance.now()` durations are not date code. The `enforce-rules-for-render-loops` skill covers them.
+- You can write a local helper for unit conversion or unit formatting, for example bytes, durations, or percentages.
+- Before you write such a helper, search for an existing one. When the same helper exists two or more times, move it to `packages/stage-shared` or to the `utils` directory of the owning package.
+
+### Dependencies
+
+- Prefer `es-toolkit` for general utilities. Ask the user before you add another general utility library, such as a package from `unjs` or `tinylib`.
+- Some features use `node:*` built-in modules, DOM operations, Vue composables, React hooks, Vite plugins, or GitHub Actions workflows. For these features, research existing libraries first.
+- Before you choose a library, ask the user to choose. Help the user compare the options.
+- If the user works spec-driven, list the candidate libraries in a Markdown comparison table.
+- If the user asks you to use a specific tool or dependency, read its documentation in Context7 first. Then examine how this repository uses it.
+- If Context7 returns several names without a clear difference, ask the user to choose one.
+- If the documentation conflicts with the typecheck result, examine the dependency source in `node_modules` to find the cause.
+
+## Documentation
+
+- Put project-wide and client ADRs in `docs/ai/adr/`. Put hosted backend ADRs in `server/docs/ai/adr/`, and obey the ADR rules in `server/AGENTS.md`.
+- Put a documentation change in the same commit or PR as the code that it describes. This rule applies to ADRs, `README.md` files, and component references.
+- Put agent configuration changes in their own commit. Agent configuration includes `AGENTS.md`, `CLAUDE.md`, skills, and `.github/copilot-instructions.md`.
+- If the agent configuration describes the code of a PR, put its commit in that PR. Do not open a second PR for it.
+- Keep a structured `README.md` in each `packages/` and `apps/` entry. It tells what the entry does, how to use it, when to use it, and when not to use it.
+- Put all translations in `packages/i18n`. By default, edit only the English source locale and your own locale.
+- Do not edit other locales unless the user asks. Crowdin manages them, and the next Crowdin sync can replace local edits.
+- Do not use English text as a placeholder in other locales. Add only the locales you implement.
+- When you add a nested `AGENTS.md`, add a `CLAUDE.md` next to it that contains only `@AGENTS.md`. The root `CLAUDE.md` stops Claude Code from reading a nested `AGENTS.md` without this file.
+
+## Writing
+
+- For text, obey the [`simple-english`](.agents/skills/simple-english/SKILL.md) skill. Text includes documentation, code comments, commit messages, and PR and issue text.
+- For text and for strings that users see, also obey the [`enforce-rules-for-ai-tone`](.agents/skills/enforce-rules-for-ai-tone/SKILL.md) skill. It covers AI boilerplate in English and Chinese.
+- Do not apply these skills to code, identifiers, commands, or quoted errors.
+- This repository breaks these rules most often:
+  - Do not write "should", "may", "might", "could", or "would". Write "must" or "can", or state the fact.
+  - Do not use semicolons. Write two sentences.
+  - Write "for example" and "that is". Do not write "e.g.", "i.e.", or "etc.".
+  - Write an instruction in 20 words or fewer. Write a description in 25 words or fewer.
+  - Put a condition before its command.
+
+## Git and Pull Requests
+
+- Use Conventional Commits, for example `feat(<package name>): add runner reconnect backoff`. Do not use gitmoji.
+- Name branches `username/feat/short-name`.
+- Rebase when you pull.
+- Do not write `Co-authored-by` for an agent or a model. Add an `Assisted-by: <harness>:<model>` trailer to the commit body. Keep `Co-authored-by` for real people.
+- In a PR or an issue that an agent writes, give the request of the user, the scenario, and the harness and model. The `create-pr` skill gives the format.
+- To create, open, publish, or prepare a pull request, use the [`create-pr`](.agents/skills/create-pr/SKILL.md) skill. It also covers request context, agent attribution, visual evidence, and review follow-up.
+
+## Task Routing
+
+Skills are in `.agents/skills/<name>/SKILL.md`. Read the listed file before you start the task.
+
+| Task | Read |
+| --- | --- |
+| Design, change, or review UI appearance and interaction | [AIRI Design Guide](DESIGN.md) |
+| Write, refactor, or review TypeScript or Vue code, including date, time, and unit helpers | [`enforce-rules-for-typescript`](.agents/skills/enforce-rules-for-typescript/SKILL.md) |
+| Plan, add, or review product analytics events | [`enforce-rules-for-analytics`](.agents/skills/enforce-rules-for-analytics/SKILL.md) |
+| Write or debug tests, reproduce a bug, add mocks, or fix test import boundaries | [`enforce-rules-for-vitest`](.agents/skills/enforce-rules-for-vitest/SKILL.md) |
+| Add, change, or plan tests or verification for a Vue page, component, or UI flow | [`enforce-rules-for-ui-tests`](.agents/skills/enforce-rules-for-ui-tests/SKILL.md) |
+| Change UnoCSS, Vue styles, UI components, animations, icons, or color mode | [`enforce-rules-for-unocss`](.agents/skills/enforce-rules-for-unocss/SKILL.md) |
+| Set or change a font, an icon, or a corner radius. Also add a delete confirmation or a search field to a list or panel. | [`enforce-rules-for-visual-design`](.agents/skills/enforce-rules-for-visual-design/SKILL.md) |
+| Build or review a page, panel, list, or form. Also add a border, a loading, empty, or error state, or a new component. | [`enforce-rules-for-ui-components`](.agents/skills/enforce-rules-for-ui-components/SKILL.md) |
+| Add `synced` to a Pinia store, or change a synced store | [`enforce-rules-for-pinia-synced`](.agents/skills/enforce-rules-for-pinia-synced/SKILL.md) |
+| Write or change a string that users see, or a glossary term | [`packages/i18n/AGENTS.md`](packages/i18n/AGENTS.md) and [`enforce-rules-for-ai-tone`](.agents/skills/enforce-rules-for-ai-tone/SKILL.md) |
+| Review pending Crowdin translations, or find why approved translations did not reach the repository | [`enforce-rules-for-i18n`](.agents/skills/enforce-rules-for-i18n/SKILL.md) |
+| Work under `server/` | [`server/AGENTS.md`](server/AGENTS.md). For `server/apps/api`, also read [`server/apps/api/AGENTS.md`](server/apps/api/AGENTS.md). |
+| Write documentation, code comments, commit messages, or PR and issue text | [`simple-english`](.agents/skills/simple-english/SKILL.md) and [`enforce-rules-for-ai-tone`](.agents/skills/enforce-rules-for-ai-tone/SKILL.md) |
+| Analyze why a chat, speech, or audio turn was slow or failed, using saved IO traces | [`analyze-io-traces`](.agents/skills/analyze-io-traces/SKILL.md) |
+| Continue the Agent loop, Compact, or context continuity | [Core Agent README](packages/core-agent/README.md) |
+| Change tool exposure, tool projection, or provider integration | [Stage UI README](packages/stage-ui/README.md) |
+| Change Desktop Host approval, request identity, or the Electron lifecycle | [Stage Tamagotchi README](apps/stage-tamagotchi/README.md) |
+| Change Computer Use execution, service approval, or verification limits | [computer-use-mcp README](services/computer-use-mcp/README.md) |
+| Read a formal architecture decision | `docs/ai/adr/` |
+| Create or prepare a pull request or an issue, or write commit messages for one | [`create-pr`](.agents/skills/create-pr/SKILL.md) |
+| Cut a release with `bumpp`, a release tag, or a GitHub release. Also, write release notes. | [`release-note-writer`](.agents/skills/release-note-writer/SKILL.md). Draft the notes before you create the GitHub release. |
+| Upload a local file through a file input or a file chooser in a web or Electron app | [`use-agent-browser-with-input-file`](.agents/skills/use-agent-browser-with-input-file/SKILL.md) and [`agent-browser`](.agents/skills/agent-browser/SKILL.md). For Electron, also read [`agent-browser-electron`](.agents/skills/agent-browser-electron/SKILL.md). |
+| Add, change, review, or debug UI motion: a transition, an animation, a gesture, a drag, or a resize. Also make the keyframes of a motion PR. | [`enforce-rules-for-ui-motion`](.agents/skills/enforce-rules-for-ui-motion/SKILL.md) |
+| Write or review motion, reactions, animations, or springs that a Pixi, TresJS, or Three render loop samples | [`enforce-rules-for-render-loops`](.agents/skills/enforce-rules-for-render-loops/SKILL.md) |
+| Design or tune a visual that reacts to a microphone or a playback, or fix one that flickers, lags, or feels stiff | [`design-audio-visualizations`](.agents/skills/design-audio-visualizations/SKILL.md) |
+| Test Live2D, VRM, or MMD import and rendering in stage-web, stage-tamagotchi, or stage-pocket | [`use-agent-browser-for-airi`](.agents/skills/use-agent-browser-for-airi/SKILL.md) |
+
+These directories also have their own `AGENTS.md`. Read it before you work in the directory:
+
+- `packages/model-driver-mediapipe/`
+- `services/computer-use-mcp/`

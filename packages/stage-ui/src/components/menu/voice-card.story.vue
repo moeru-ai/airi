@@ -138,7 +138,6 @@ onBeforeUnmount(() => {
   <Story
     title="Voice Card"
     group="menu"
-    :layout="{ type: 'grid', width: '100%' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -148,23 +147,21 @@ onBeforeUnmount(() => {
       id="default"
       title="Default Voice Card"
     >
-      <div class="w-full">
-        <VoiceCard
-          v-model:voice-id="selectedVoiceId"
-          v-model:custom-voice-name="customInputValue"
-          :voice="voice"
-          name="voice-card"
-          :currently-playing-id="currentlyPlayingId"
-          :audio-stream="mediaStream"
-          @toggle-playback="togglePlayback"
-        />
+      <VoiceCard
+        v-model:voice-id="selectedVoiceId"
+        v-model:custom-voice-name="customInputValue"
+        :voice="voice"
+        name="voice-card"
+        :currently-playing-id="currentlyPlayingId"
+        :audio-stream="mediaStream"
+        @toggle-playback="togglePlayback"
+      />
 
-        <div class="mt-4 text-sm text-neutral-500">
-          <p>This demo shows a voice card with audio playback and visualization.</p>
-          <p class="mt-1">
-            The visualization is synthetic and doesn't represent the actual audio spectrum due to CORS restrictions.
-          </p>
-        </div>
+      <div class="mt-4 text-sm text-neutral-500">
+        <p>This demo shows a voice card with audio playback and visualization.</p>
+        <p class="mt-1">
+          The visualization is synthetic and doesn't represent the actual audio spectrum due to CORS restrictions.
+        </p>
       </div>
     </Variant>
   </Story>

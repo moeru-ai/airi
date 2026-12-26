@@ -16,32 +16,48 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    env:
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
 
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/setup@v3
         with:
-          run_install: false
+          runtime: node@^26.12.1
+          cache: false
+          install: false
 
-      - name: Install Node.js 24.x
+      - name: Configure npm registry
         uses: actions/setup-node@v6
         with:
-          node-version: 24.x
           # registry-url required. Learn more at
           # https://docs.github.com/en/actions/publishing-packages/publishing-nodejs-packages
           registry-url: 'https://registry.npmjs.org'
-          cache: pnpm
 
       # npm 11.5.1 or later is required so update to latest to use OIDC trusted publisher
       # https://github.com/eslint/config-inspector/pull/174/files
       # https://github.com/e18e/ecosystem-issues/issues/201
       - run: npm install -g npm@latest
 
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:packages
+      - name: Build the public packages and their workspace dependencies
+        shell: bash
+        run: |
+          pnpm -r list --depth -1 --json | jq -er '.[] | select(.private != true) | .name' > "$RUNNER_TEMP/packages"
+          filters=()
+          while read -r package; do
+            filters+=(--filter "$package...")
+          done < "$RUNNER_TEMP/packages"
+          pnpm install --frozen-lockfile --ignore-scripts --filter @proj-airi/root "${filters[@]}"
+          pnpm -r "${filters[@]}" run build
 
       - run: pnpm publish -r --access public --no-git-checks --dry-run
 
-      - run: pnpm publish -r --access public --no-git-checks
+      - name: Publish up to three independent packages at a time
+        shell: bash
+        run: |
+          filters=()
+          while read -r package; do
+            filters+=(--filter "$package")
+          done < "$RUNNER_TEMP/packages"
+          # The outer command respects workspace dependency order. The inner one skips versions that already exist.
+          pnpm -r --workspace-concurrency=3 "${filters[@]}" exec pnpm --filter . publish -r --access public --no-git-checks

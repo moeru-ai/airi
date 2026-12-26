@@ -2,19 +2,42 @@ name: Release Tamagotchi
 
 permissions:
   contents: write
+  actions: read
 
 env:
+  PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
   BUNDLE_NAME: ''
   DEB_BUNDLE_NAME: ''
   RPM_BUNDLE_NAME: ''
   FLATPAK_BUNDLE_NAME: ''
   PRODUCT_NAME: 'AIRI'
+  SHERPAW_BUNDLE_MODELS: 'true'
   VERSION: ''
 
+# AIRI has four update channels. `.github/scripts/plan-tamagotchi-updates.ts` has the rules:
+# - dev: each push to main publishes its bundle as an over-the-air update. It builds installers only when the native
+#   version changed, and the release store hosts them.
+# - nightly: the scheduled run publishes its bundle and builds installers. The release store hosts them.
+# - canary: a GitHub pre-release publishes its bundle, and names its installers on canary and dev. This is every tag:
+#   `v0.13.0-rc.1`, `v0.13.0-beta.2`, and `v0.13.0` before it is stable.
+# - stable: when the pre-release becomes a release, the run moves the bundle and the installer of canary to stable.
+#   It builds nothing.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - apps/stage-tamagotchi/**
+      - packages/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/release-tamagotchi.yml
+  # A pre-release reports `published`: `prereleased` does not fire for a pre-release that was a draft first. A direct
+  # release also reports `published`, with `release.prerelease` false, and the plan skips it.
   release:
     types:
-      - prereleased
+      - published
+      - released
   workflow_dispatch:
     inputs:
       build_only:
@@ -42,349 +65,883 @@ on:
   schedule:
     - cron: '0 0 * * *'
 
+# Only the newest push matters on `dev`, so a push cancels the run of an older push. Other runs never cancel.
+# A cancelled publish is safe: the CLI uploads the files of a bundle before it moves the channel file to it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'dev' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
-  build:
-    name: Build
-    continue-on-error: ${{ matrix.skip }} # WORKAROUND: Skipping subsequent steps without failing the whole workflow
+  # Decides the update channel of this run, and the release IDs and the version that every build of the run shares, so
+  # the installers ship the bundle that the channel serves. `.github/scripts/plan-tamagotchi-updates.ts` has the rules.
+  updates:
+    name: Plan Updates
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      version: ${{ steps.plan.outputs.version }}
+      bundle-release-id: ${{ steps.plan.outputs.bundle-release-id }}
+      installer-release-id: ${{ steps.plan.outputs.installer-release-id }}
+      build-installers: ${{ steps.plan.outputs.build-installers }}
+      installer-channels: ${{ steps.plan.outputs.installer-channels }}
+      installer-files-url: ${{ steps.plan.outputs.installer-files-url }}
+      installer-download-page: ${{ steps.plan.outputs.installer-download-page }}
+      promote-from: ${{ steps.plan.outputs.promote-from }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # pnpm/setup reads the pnpm version from packageManager of the root package.json.
+          sparse-checkout: |
+            /package.json
+            .github/scripts
+            apps/stage-tamagotchi/package.json
+            apps/stage-tamagotchi/ergo.config.ts
+          sparse-checkout-cone-mode: false
+
+      # The script uses only Node.js built-ins, so it needs no install.
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.12.1
+          install: false
+
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+          ARTIFACTS_ONLY: ${{ inputs.artifacts_only }}
+        run: node .github/scripts/plan-tamagotchi-updates.ts
+
+  bundle:
+    needs: updates
+    if: needs.updates.outputs.build-installers == 'true'
+    uses: ./.github/workflows/build-desktop-bundle.yml
+    with:
+      distribution: direct
+      bundle-id: ${{ needs.updates.outputs.bundle-release-id }}
+      installer-id: ${{ needs.updates.outputs.installer-release-id }}
+      version: ${{ needs.updates.outputs.version }}
+    secrets:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+
+  # Each group gets its own runner. electron-builder writes package-type into the app it packages.
+  linux-packages:
+    name: Package Linux ${{ matrix.arch }} (${{ matrix.group }})
+    needs: [ updates, bundle ]
+    if: inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env: &installer-env
+      ERGOSPHERE_IT_RELEASE_ID: ${{ needs.updates.outputs.bundle-release-id }}
+      ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ needs.updates.outputs.installer-release-id }}
+      ERGOSPHERE_IT_VERSION: ${{ needs.updates.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        group: [primary, pacman, flatpak]
+        include: &linux-targets
+          - arch: x64
+            os: ubuntu-latest
+            artifact: linux-x64
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            os: ubuntu-24.04-arm
+            artifact: linux-arm64
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - name: Free disk space for the Flatpak SDK
+        if: matrix.group == 'flatpak'
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9 # v1.3.2
+
+      - uses: actions/checkout@v6
+      - &setup-native
+        uses: ./.github/actions/setup-desktop-package
+        with:
+          distribution: direct
+          arch: ${{ matrix.arch }}
+
+      - name: Build AppImage, deb and rpm
+        if: matrix.group == 'primary'
+        working-directory: apps/stage-tamagotchi
+        run: pnpm exec electron-builder build --linux AppImage deb rpm --${{ matrix.arch }} --publish=never
+
+      - name: Build pacman
+        if: matrix.group == 'pacman'
+        working-directory: apps/stage-tamagotchi
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libarchive-tools
+          pnpm exec electron-builder build --linux pacman --${{ matrix.arch }} --publish=never
+
+      - name: Build Flatpak
+        if: matrix.group == 'flatpak'
+        working-directory: apps/stage-tamagotchi
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder elfutils
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          pnpm exec electron-builder build --linux dir --${{ matrix.arch }} --publish=never
+          name=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-output-filename flatpak)
+          flatpak-builder --user --install-deps-from=flathub --state-dir="$RUNNER_TEMP/state" "$RUNNER_TEMP/flatpak" ai.moeru.airi.flatpak.yml
+          flatpak build-export "$RUNNER_TEMP/repo" "$RUNNER_TEMP/flatpak"
+          flatpak build-bundle "$RUNNER_TEMP/repo" "dist/$name" ai.moeru.airi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.arch }}-${{ matrix.group }}
+          path: |
+            apps/stage-tamagotchi/dist/*.AppImage
+            apps/stage-tamagotchi/dist/*.deb
+            apps/stage-tamagotchi/dist/*.rpm
+            apps/stage-tamagotchi/dist/*.pacman
+            apps/stage-tamagotchi/dist/*.flatpak
+            apps/stage-tamagotchi/dist/latest*.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  # macOS and Windows start with the Linux matrix. Only the Linux collectors wait for all package groups.
+  windows:
+    name: Build ${{ matrix.artifact }}
+    needs: [ updates, bundle ]
+    if: inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
+    env: *installer-env
+    timeout-minutes: 120
     strategy:
       matrix:
         include:
-
-          - os: macos-15-intel
-            artifact: darwin-x64
-            target: x86_64-apple-darwin
-            arch: x64
-            builder-args: --macos --x64
-            skip: ${{ inputs.platform != '' && inputs.platform != 'all' && inputs.platform != 'macos' }}
-
-          - os: macos-26
-            artifact: darwin-arm64
-            target: aarch64-apple-darwin
-            builder-args: --macos --arm64
-            arch: arm64
-            skip: ${{ inputs.platform != '' && inputs.platform != 'all' && inputs.platform != 'macos' }}
-
-          - os: ubuntu-latest
-            artifact: linux-x64
-            target: x86_64-unknown-linux-gnu
-            builder-args: --linux --x64
-            arch: x64
-            skip: ${{ inputs.platform != '' && inputs.platform != 'all' && inputs.platform != 'linux' }}
-
-          - os: ubuntu-24.04-arm
-            artifact: linux-arm64
-            target: aarch64-unknown-linux-gnu
-            builder-args: --linux --arm64
-            arch: arm64
-            skip: ${{ inputs.platform != '' && inputs.platform != 'all' && inputs.platform != 'linux' }}
-
-          - os: windows-latest
+          - arch: x64
             artifact: windows-x64-setup
             target: x86_64-pc-windows-msvc
-            builder-args: --windows --x64
-            arch: x64
-            skip: ${{ inputs.platform != '' && inputs.platform != 'all' && inputs.platform != 'windows' }}
-
-    runs-on: ${{ matrix.os }}
     steps:
-      - name: Skip the build (fail fast)
-        run: |
-          echo "Skipping build for ${{ matrix.os }}..."
-          echo "This will fail the job, but don't panic—this is expected when not building for all."
-          echo "This will be improved in the future."
-          exit ${{ matrix.skip && '1' || '0' }}
-
-      # Why?
-      #
-      # failed to build archive at `/home/runner/work/airi/airi/target/x86_64-unknown-linux-gnu/release/deps/libapp_lib.rlib`:
-      # No space left on device (os error 28)
-      - name: Free Disk Space
-        if: matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm'
-        uses: jlumbroso/free-disk-space@main
-
       - uses: actions/checkout@v6
 
-      - name: macOS Select Xcode 26.2
-        if: matrix.os == 'macos-15-intel' || matrix.os == 'macos-26'
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app
-          xcodebuild -version
+      - *setup-native
 
-      - name: macOS Show Toolchain
-        if: matrix.os == 'macos-15-intel' || matrix.os == 'macos-26'
-        run: |
-          xcodebuild -version
-          actool --version
+      - name: Build the Windows installer
+        run: pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build --windows --${{ matrix.arch }} --publish=never
 
-      - uses: pnpm/action-setup@v4
-        with:
-          run_install: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: lts/*
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-
-      # ---------
-      # Build
-      # ---------
-
-      - run: pnpm run build:packages
-
-      - name: Build (Windows Only) # Windows
-        if: matrix.os == 'windows-latest'
-        run: pnpm run -F @proj-airi/stage-tamagotchi build && pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=${{ (inputs.build_only || inputs.artifacts_only) && 'never' || 'onTagOrDraft' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build (macOS Only) # macOS
-        if: matrix.os == 'macos-15-intel' || matrix.os == 'macos-26'
-        run: |
-          echo "$CSC_CONTENT" | base64 --decode > apps/stage-tamagotchi/apple-developer-code-signing.p12
-          export CSC_LINK="./apple-developer-code-signing.p12"
-          pnpm run -F @proj-airi/stage-tamagotchi build && pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=${{ (inputs.build_only || inputs.artifacts_only) && 'never' || 'onTagOrDraft' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_CONTENT: ${{ secrets.CSC_CONTENT }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_DEVELOPER_TEAM_ID: ${{ secrets.APPLE_DEVELOPER_TEAM_ID }}
-          APPLE_DEVELOPER_APPLE_ID: ${{ secrets.APPLE_DEVELOPER_APPLE_ID }}
-          APPLE_DEVELOPER_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_DEVELOPER_APPLE_APP_SPECIFIC_PASSWORD }}
-
-      - name: Build (Linux Only) # Linux
-        if: matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm'
-        run: pnpm run -F @proj-airi/stage-tamagotchi build && pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build ${{ matrix.builder-args }} --publish=${{ (inputs.build_only || inputs.artifacts_only) && 'never' || 'onTagOrDraft' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup Flatpak (Linux Only)
-        if: ${{ matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm' }}
-        run: |
-          sudo apt update
-          sudo apt install -y flatpak flatpak-builder elfutils
-          flatpak --version
-          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-
-      - name: Build Flatpak (Linux Only) # Flatpak
-        if: ${{ matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm' }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          mkdir -p dist
-          # Auto-install required SDK/Platform/BaseApp from Flathub in user scope
-          flatpak-builder --user --install-deps-from=flathub ./flatpak ai.moeru.airi.flatpak.yml --force-clean
-          flatpak build-export ./flatpak-repo ./flatpak
-          export FLATPAK_OUTPUT_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-output-filename flatpak)
-          flatpak build-bundle ./flatpak-repo dist/${FLATPAK_OUTPUT_NAME} ai.moeru.airi
-
-      # ---------
-      # Nightly (schedule) builds only
-      # ---------
-
-      - name: Get Artifacts Envs (Nightly + Windows Only)
-        if: ${{ github.event_name == 'schedule' && matrix.os == 'windows-latest' }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name)" >> $env:GITHUB_ENV
-          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version)" >> $env:GITHUB_ENV
-
-      - name: Get Artifacts Envs (Nightly + Non-Windows)
-        if: ${{ github.event_name == 'schedule' && matrix.os != 'windows-latest' }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version)" >> $GITHUB_ENV
-
-      - name: Get Artifacts Envs (Nightly + macOS Only)
-        if: ${{ github.event_name == 'schedule' && (matrix.os == 'macos-26' || matrix.os == 'macos-15-intel') }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name)" >> $GITHUB_ENV
-
-      - name: Rename Artifacts (Nightly)
+      - name: Read artifact metadata (Nightly)
         if: ${{ github.event_name == 'schedule' }}
-        run:
-          pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }}
-
-      - name: Get Linux Artifact Names (Nightly + Linux Only)
-        if: ${{ github.event_name == 'schedule' && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
         working-directory: ./apps/stage-tamagotchi
         run: |
-          echo "DEB_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename deb)" >> $GITHUB_ENV
-          echo "RPM_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename rpm)" >> $GITHUB_ENV
-          echo "FLATPAK_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename flatpak)" >> $GITHUB_ENV
+          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name)" >> "$env:GITHUB_ENV"
+          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version)" >> "$env:GITHUB_ENV"
 
-      - name: Upload Artifacts (Nightly + Non-Linux)
-        if: ${{ github.event_name == 'schedule' && (matrix.os != 'ubuntu-latest' && matrix.os != 'ubuntu-24.04-arm') }}
+      - &rename-nightly
+        name: Rename Artifacts (Nightly)
+        if: ${{ github.event_name == 'schedule' }}
+        run: pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }}
+
+      - &upload-nightly
+        name: Upload Artifacts (Nightly)
+        if: ${{ github.event_name == 'schedule' }}
+        id: unsigned-artifacts-nightly
         uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
           name: ${{ env.BUNDLE_NAME }}
           path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
 
-      - name: Upload Artifacts (Nightly + Linux deb)
-        if: ${{ github.event_name == 'schedule' && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
+      - name: Sign Windows Artifacts with SignPath (Nightly)
+        id: signpath-nightly-windows
+        continue-on-error: true
+        uses: signpath/github-action-submit-signing-request@v2
+        if: ${{ github.event_name == 'schedule' && github.repository == 'moeru-ai/airi' }}
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: 'airi'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: ci-github-actions-artifacts-windows
+          github-artifact-id: '${{ steps.unsigned-artifacts-nightly.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 900 # 15 minutes
+          download-signed-artifact-timeout-in-seconds: 900 # 15 minutes
+          output-artifact-directory: apps/stage-tamagotchi/bundle/signed/windows/
+
+      - name: Warn When Windows Signing Fails (Nightly)
+        if: ${{ github.event_name == 'schedule' && steps.signpath-nightly-windows.outcome != 'success' }}
+        run: |
+          echo "::warning::SignPath Windows signing failed for nightly build. Continuing with unsigned artifact at apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}."
+
+      - name: Upload Signed Artifacts (Nightly)
+        if: ${{ github.event_name == 'schedule' && steps.signpath-nightly-windows.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.DEB_BUNDLE_NAME }}
-          path: apps/stage-tamagotchi/bundle/${{ env.DEB_BUNDLE_NAME }}
+          compression-level: 0
+          name: ${{ env.BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/signed/windows/${{ env.BUNDLE_NAME }}
+          overwrite: true
 
-      - name: Upload Artifacts (Nightly + Linux rpm)
-        if: ${{ github.event_name == 'schedule' && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
+      - name: Upload Unsigned Windows Artifacts Fallback (Nightly)
+        if: ${{ github.event_name == 'schedule' && steps.signpath-nightly-windows.outcome != 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.RPM_BUNDLE_NAME }}
-          path: apps/stage-tamagotchi/bundle/${{ env.RPM_BUNDLE_NAME }}
+          compression-level: 0
+          name: ${{ env.BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+          overwrite: true
 
-      - name: Upload Flatpak Artifact (Nightly + Linux Only)
-        if: ${{ github.event_name == 'schedule' && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
+      # NOTICE: Electron Builder generates latest-x64.yml during the build step, before this workflow
+      # submits the Windows installer to SignPath. SignPath re-signs the .exe and changes its bytes,
+      # which changes the updater hashes too. Regenerating latest-x64.yml from the signed installer keeps
+      # the published Windows update metadata aligned with the final released artifact.
+      - name: Regenerate Windows latest-x64.yml (Nightly)
+        if: ${{ github.event_name == 'schedule' && steps.signpath-nightly-windows.outcome == 'success' }}
+        run: |
+          pnpm -F @proj-airi/stage-tamagotchi run regenerate-windows-latest --input apps/stage-tamagotchi/bundle/signed/windows/${{ env.BUNDLE_NAME }} --output apps/stage-tamagotchi/bundle/latest-x64.yml --version ${{ env.ERGOSPHERE_IT_VERSION }}
+
+      - name: Regenerate Windows latest-x64.yml From Unsigned Artifact (Nightly Fallback)
+        if: ${{ github.event_name == 'schedule' && steps.signpath-nightly-windows.outcome != 'success' }}
+        run: |
+          pnpm -F @proj-airi/stage-tamagotchi run regenerate-windows-latest --input apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }} --output apps/stage-tamagotchi/bundle/latest-x64.yml --version ${{ env.ERGOSPHERE_IT_VERSION }}
+
+      # The release store hosts the installers of a nightly run, and of a push that changed the native version. The
+      # publish-bundle job uploads them with `ergosphere-it register installer --upload-files`.
+      - &collect-installers
+        name: Collect the installers for the release store
+        if: ${{ needs.updates.outputs.installer-channels != '' && needs.updates.outputs.installer-files-url == '' }}
+        run: pnpm -F @proj-airi/stage-tamagotchi run collect-installer-files --dir bundle/signed/windows --dir bundle --dir dist --out installer-files
+
+      - &upload-installers
+        name: Upload the installers for the release store
+        if: ${{ needs.updates.outputs.installer-channels != '' && needs.updates.outputs.installer-files-url == '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.FLATPAK_BUNDLE_NAME }}
-          path: apps/stage-tamagotchi/bundle/${{ env.FLATPAK_BUNDLE_NAME }}
+          compression-level: 0
+          name: installer-files-${{ matrix.artifact }}
+          path: apps/stage-tamagotchi/installer-files
+          retention-days: 3
 
-      # ---------
-      # Workflow Dispatch only
-      # ---------
-
-      - name: Get Artifacts Envs (Manual + Windows Only)
-        if: ${{ github.event_name == 'workflow_dispatch' && matrix.os == 'windows-latest' }}
+      - name: Read artifact metadata (Manual)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         working-directory: ./apps/stage-tamagotchi
         run: |
-          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> $env:GITHUB_ENV
-          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> $env:GITHUB_ENV
+          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> "$env:GITHUB_ENV"
+          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> "$env:GITHUB_ENV"
 
-      - name: Get Artifacts Envs (Manual + Non-Windows)
-        if: ${{ github.event_name == 'workflow_dispatch' && matrix.os != 'windows-latest' }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" > $GITHUB_ENV
-
-      - name: Get Artifacts Envs (Manual + macOS Only)
-        if: ${{ github.event_name == 'workflow_dispatch' && (matrix.os == 'macos-26' || matrix.os == 'macos-15-intel') }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" > $GITHUB_ENV
-
-      - name: Rename Artifacts (Manual)
+      - &rename-manual
+        name: Rename Artifacts (Manual)
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }} --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }}
 
-      - name: Get Linux Artifact Names (Manual + Non-Release + Linux Only)
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
-        working-directory: ./apps/stage-tamagotchi
-        run: |
-          echo "DEB_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename deb --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> $GITHUB_ENV
-          echo "RPM_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename rpm --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> $GITHUB_ENV
-          echo "FLATPAK_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename flatpak --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> $GITHUB_ENV
-
-      - name: Upload Artifacts (Manual + Non-Release + Non-Linux)
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && (matrix.os != 'ubuntu-latest' && matrix.os != 'ubuntu-24.04-arm') }}
+      - &upload-manual
+        name: Upload Artifacts (Manual + Non-Release)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only }}
+        id: unsigned-artifacts-workflow-dispatch
         uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
           name: ${{ env.BUNDLE_NAME }}
           path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
 
-      - name: Upload Artifacts (Manual + Non-Release + Linux deb)
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
+      - name: Sign Windows Artifacts with SignPath (Manual)
+        id: signpath-manual-windows
+        continue-on-error: true
+        uses: signpath/github-action-submit-signing-request@v2
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && github.repository == 'moeru-ai/airi' }}
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: 'airi'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: ci-github-actions-artifacts-windows
+          github-artifact-id: '${{ steps.unsigned-artifacts-workflow-dispatch.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 900 # 15 minutes
+          download-signed-artifact-timeout-in-seconds: 900 # 15 minutes
+          output-artifact-directory: apps/stage-tamagotchi/bundle/signed/windows/
+
+      - name: Warn When Windows Signing Fails (Manual)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && steps.signpath-manual-windows.outcome != 'success' }}
+        run: |
+          echo "::warning::SignPath Windows signing failed for workflow_dispatch artifact build. Continuing with unsigned artifact at apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}."
+
+      - name: Move Signed Artifacts (Manual + Release)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && steps.signpath-manual-windows.outcome == 'success' }}
+        run: |
+          Move-Item -Force apps/stage-tamagotchi/bundle/signed/windows/${{ env.BUNDLE_NAME }} apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+
+      - name: Upload Signed Artifacts (Manual)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only }}
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.DEB_BUNDLE_NAME }}
-          path: apps/stage-tamagotchi/bundle/${{ env.DEB_BUNDLE_NAME }}
+          compression-level: 0
+          name: ${{ env.BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+          overwrite: true
 
-      - name: Upload Artifacts (Manual + Non-Release + Linux rpm)
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.RPM_BUNDLE_NAME }}
-          path: apps/stage-tamagotchi/bundle/${{ env.RPM_BUNDLE_NAME }}
+      # NOTICE: Electron Builder already wrote latest-x64.yml before SignPath signed the installer.
+      # After the signed .exe replaces the unsigned one, we must rebuild latest-x64.yml so its hashes
+      # describe the final Windows artifact that users will actually download.
+      - name: Regenerate Windows latest-x64.yml (Manual)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only }}
+        run: |
+          pnpm -F @proj-airi/stage-tamagotchi run regenerate-windows-latest --input apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }} --output apps/stage-tamagotchi/bundle/latest-x64.yml --version ${{ env.VERSION }}
 
-      - name: Upload Flatpak Artifact (Manual + Non-Release + Linux)
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only && (matrix.os == 'ubuntu-latest' || matrix.os == 'ubuntu-24.04-arm') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.FLATPAK_BUNDLE_NAME }}
-          path: apps/stage-tamagotchi/bundle/${{ env.FLATPAK_BUNDLE_NAME }}
-
-      - name: Upload To GitHub Releases (Manual + Overwrite Release)
+      - &publish-manual
+        name: Upload To GitHub Releases (Manual + Release + Overwrite Release)
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && !inputs.artifacts_only }}
         uses: softprops/action-gh-release@v2
         with:
-          files: apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}_*
-          append_body: true
-          tag_name: ${{ inputs.tag }}
-
-        # ---------
-        # Version push
-        # ---------
-
-      - name: Rename Artifacts (Automatic)
-        if: ${{ github.event_name == 'release' }}
-        run: |
-          pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }} --release --auto-tag
-
-      - name: Upload macOS update info (Automatic + macOS Only)
-        if: ${{ github.event_name == 'release' && (matrix.os == 'macos-26' || matrix.os == 'macos-15-intel') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: latest-mac-yml-${{ matrix.arch }}
-          path: apps/stage-tamagotchi/bundle/latest-mac.yml
-          if-no-files-found: error
-
-      - name: Upload To GitHub Releases (Automatic)
-        if: ${{ github.event_name == 'release' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          # Possible auto updater files:
-          # Windows: latest.yml
-          # macOS: latest-mac.yml (arm64), latest-mac.yml (x64)
-          # Linux: latest-linux-arm64.yml (arm64), latest-linux.yml (x64)
           files: |
             apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.exe
             apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.zip
             apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.dmg
             apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.deb
             apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.rpm
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.pacman
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.AppImage
             apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.flatpak
-            apps/stage-tamagotchi/bundle/latest.yml
             apps/stage-tamagotchi/bundle/latest-*.yml
+            apps/stage-tamagotchi/dist/*.blockmap
+          append_body: true
+          tag_name: ${{ inputs.tag }}
+
+      - &rename-release
+        name: Rename Artifacts (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        run: |
+          pnpm run -F @proj-airi/stage-tamagotchi rename-artifacts ${{ matrix.target }} --release --auto-tag
+
+      - name: Read artifact metadata (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> "$env:GITHUB_ENV"
+          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> "$env:GITHUB_ENV"
+
+      - name: Upload Artifacts (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        id: unsigned-artifacts-release
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: ${{ env.BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+
+      - name: Sign Windows Artifacts with SignPath (Nightly)
+        id: signpath-release-windows
+        continue-on-error: true
+        uses: signpath/github-action-submit-signing-request@v2
+        if: ${{ github.event_name == 'release' && github.repository == 'moeru-ai/airi' }}
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ secrets.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: 'airi'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: ci-github-actions-artifacts-windows
+          github-artifact-id: '${{ steps.unsigned-artifacts-release.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 900 # 15 minutes
+          download-signed-artifact-timeout-in-seconds: 900 # 15 minutes
+          output-artifact-directory: apps/stage-tamagotchi/bundle/signed/windows/
+
+      - name: Warn When Windows Signing Fails (Release)
+        if: ${{ github.event_name == 'release' && steps.signpath-release-windows.outcome != 'success' }}
+        run: |
+          echo "::warning::SignPath Windows signing failed for release build. Continuing with unsigned artifact at apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}."
+
+      - name: Move Signed Artifacts (Automatic)
+        if: ${{ github.event_name == 'release' && steps.signpath-release-windows.outcome == 'success' }}
+        run: |
+          Move-Item -Force apps/stage-tamagotchi/bundle/signed/windows/${{ env.BUNDLE_NAME }} apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+
+      # NOTICE: The root cause here is the build/signing order: latest-x64.yml is produced by Electron
+      # Builder before SignPath re-signs the installer. That post-build signing step mutates the .exe,
+      # so the updater metadata becomes stale. Recomputing latest-x64.yml after the signed file is moved
+      # into its final bundle path makes the release upload self-consistent again.
+      - name: Regenerate Windows latest manifest (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        run: |
+          pnpm -F @proj-airi/stage-tamagotchi run regenerate-windows-latest --input apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }} --output apps/stage-tamagotchi/bundle/latest-x64.yml --version ${{ env.VERSION }}
+
+      - name: Upload Distribution Artifact (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: distribution-win
+          path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+
+      - &publish-release
+        name: Upload To GitHub Releases (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          # Possible auto updater files:
+          # Windows: latest-x64.yml
+          # macOS: latest-arm64-mac.yml, latest-x64-mac.yml
+          # Linux: latest-arm64-linux.yml (arm64), latest-x64-linux.yml (x64)
+          files: |
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.exe
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.zip
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.dmg
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.deb
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.rpm
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.pacman
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.AppImage
+            apps/stage-tamagotchi/bundle/${{ env.PRODUCT_NAME }}-*.flatpak
+            apps/stage-tamagotchi/bundle/latest-*.yml
+            apps/stage-tamagotchi/dist/*.blockmap
           append_body: true
 
-  merge-mac-latest:
-    name: Merge macOS latest-mac.yml
-    if: ${{ github.event_name == 'release' }} # Skipping will only exist when triggered by workflow_dispatch. No need to handle here
-    needs: build
-    runs-on: ubuntu-latest
+  macos:
+    name: Build ${{ matrix.artifact }}
+    needs: [ updates, bundle ]
+    if: inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'macos'
+    runs-on: macos-26
+    env: *installer-env
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            artifact: darwin-x64
+            target: x86_64-apple-darwin
+          - arch: arm64
+            artifact: darwin-arm64
+            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v6
 
-      - uses: pnpm/action-setup@v4
-        with:
-          run_install: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: lts/*
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-
-      - name: Download latest-mac.yml (x64)
-        uses: actions/download-artifact@v8
-        with:
-          name: latest-mac-yml-x64
-          path: artifacts/x64
-
-      - name: Download latest-mac.yml (arm64)
-        uses: actions/download-artifact@v8
-        with:
-          name: latest-mac-yml-arm64
-          path: artifacts/arm64
-
-      - name: Merge latest-mac.yml
+      - name: macOS Select Xcode 26.2
         run: |
-          pnpm -F @proj-airi/stage-tamagotchi exec tsx scripts/merge-latest-mac.ts \
-            --dir artifacts \
-            --output apps/stage-tamagotchi/bundle/latest-mac.yml
+          sudo xcode-select -s /Applications/Xcode_26.2.app
+          xcodebuild -version
 
-      - name: Upload merged latest-mac.yml
-        uses: softprops/action-gh-release@v2
+      - name: macOS Show Toolchain
+        run: |
+          xcodebuild -version
+          actool --version
+
+      - *setup-native
+
+      - name: Build the macOS installers
+        run: |
+          echo "$CSC_CONTENT" | base64 --decode > apps/stage-tamagotchi/apple-developer-code-signing.p12
+          export CSC_LINK="./apple-developer-code-signing.p12"
+          pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build --macos --${{ matrix.arch }} --publish=never
+        env:
+          CSC_CONTENT: ${{ secrets.CSC_CONTENT }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_DEVELOPER_APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_DEVELOPER_APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_DEVELOPER_TEAM_ID }}
+
+      - name: Verify the macOS package
+        working-directory: apps/stage-tamagotchi
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          app=(dist/mac*/*.app)
+          arch=${TARGET_ARCH/x64/x86_64}
+          lipo -verify_arch "$arch" "${app[0]}/Contents/MacOS/airi"
+          lipo -verify_arch "$arch" "${app[0]}/Contents/Resources/app.asar.unpacked/node_modules/@proj-airi/electron-native-backdrop/dist/darwin-$TARGET_ARCH/backdrop.node"
+          codesign --verify --deep --strict "${app[0]}"
+          xcrun stapler validate "${app[0]}"
+
+      - &nightly-version
+        name: Read artifact metadata (Nightly)
+        if: ${{ github.event_name == 'schedule' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version)" >> "$GITHUB_ENV"
+
+      - name: Read artifact metadata (Nightly)
+        if: ${{ github.event_name == 'schedule' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name)" >> "$GITHUB_ENV"
+
+      - *rename-nightly
+
+      - *upload-nightly
+
+      - *collect-installers
+
+      - *upload-installers
+
+      - &manual-version
+        name: Read artifact metadata (Manual)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          echo "VERSION=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-version --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> "$GITHUB_ENV"
+
+      - name: Read artifact metadata (Manual)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})" >> "$GITHUB_ENV"
+
+      - *rename-manual
+
+      - *upload-manual
+
+      - *publish-manual
+
+      - *rename-release
+
+      - &release-filename
+        name: Read artifact metadata (Automatic)
+        if: ${{ github.event_name == 'release' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          echo "BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-bundle-name --release --auto-tag)" >> "$GITHUB_ENV"
+
+      - name: Upload Distribution Artifact (Automatic + macOS arm64 Only)
+        if: ${{ github.event_name == 'release' && matrix.artifact == 'darwin-arm64' }}
+        uses: actions/upload-artifact@v7
         with:
-          files: apps/stage-tamagotchi/bundle/latest-mac.yml
-          tag_name: ${{ github.event.release.tag_name }}
+          compression-level: 0
+          name: distribution-osx
+          path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+
+      - *publish-release
+
+  linux:
+    name: Collect ${{ matrix.artifact }}
+    needs: [ updates, linux-packages ]
+    runs-on: ubuntu-latest
+    env: *installer-env
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *linux-targets
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up pnpm for the Linux installer feeds
+        uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.12.1
+          install: false
+
+      - name: Install the Linux metadata tools
+        run: |
+          echo 'PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false' >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile --ignore-scripts --filter @proj-airi/root --filter @proj-airi/stage-tamagotchi
+
+      - name: Download the Linux packages for this architecture
+        uses: actions/download-artifact@v5
+        with:
+          pattern: packages-${{ matrix.arch }}-*
+          path: ${{ runner.temp }}/packages
+
+      - name: Collect all five formats and merge the updater feeds
+        working-directory: apps/stage-tamagotchi
+        run: |
+          packages="$RUNNER_TEMP/packages/packages-${{ matrix.arch }}"
+          mkdir -p dist
+          mv "${packages}-primary"/*.AppImage "${packages}-primary"/*.deb "${packages}-primary"/*.rpm dist/
+          mv "${packages}-pacman"/*.pacman "${packages}-flatpak"/*.flatpak dist/
+          node ../../.github/scripts/merge-linux-feeds.ts "${packages}-primary"/latest*.yml "${packages}-pacman"/latest*.yml
+
+      - *nightly-version
+
+      - *rename-nightly
+
+      - name: Get Linux Artifact Names (Nightly)
+        if: ${{ github.event_name == 'schedule' }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          {
+            echo "DEB_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename deb)"
+            echo "RPM_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename rpm)"
+            echo "PACMAN_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename pacman)"
+            echo "APPIMAGE_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename AppImage)"
+            echo "FLATPAK_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename flatpak)"
+          } >> "$GITHUB_ENV"
+
+      - *collect-installers
+
+      - *upload-installers
+
+      - *manual-version
+
+      - *rename-manual
+
+      - name: Get Linux Artifact Names (Manual + Non-Release)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only }}
+        working-directory: ./apps/stage-tamagotchi
+        run: |
+          {
+            echo "DEB_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename deb --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})"
+            echo "RPM_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename rpm --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})"
+            echo "PACMAN_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename pacman --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})"
+            echo "APPIMAGE_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename AppImage --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})"
+            echo "FLATPAK_BUNDLE_NAME=$(pnpm exec tsx scripts/artifacts-metadata.ts ${{ matrix.target }} --get-filename flatpak --release ${{ !inputs.build_only && !inputs.artifacts_only }} --tag ${{ inputs.tag }} --auto-tag ${{ !inputs.build_only }})"
+          } >> "$GITHUB_ENV"
+
+      - name: Upload Artifacts (Linux deb)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only)
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: ${{ env.DEB_BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.DEB_BUNDLE_NAME }}
+
+      - name: Upload Artifacts (Linux rpm)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only)
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: ${{ env.RPM_BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.RPM_BUNDLE_NAME }}
+
+      - name: Upload Artifacts (Linux pacman)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only)
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: ${{ env.PACMAN_BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.PACMAN_BUNDLE_NAME }}
+
+      - name: Upload Artifacts (Linux AppImage)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only)
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: ${{ env.APPIMAGE_BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.APPIMAGE_BUNDLE_NAME }}
+
+      - name: Upload Flatpak Artifact
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.artifacts_only)
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: ${{ env.FLATPAK_BUNDLE_NAME }}
+          path: apps/stage-tamagotchi/bundle/${{ env.FLATPAK_BUNDLE_NAME }}
+
+      - *publish-manual
+
+      - *rename-release
+
+      - *release-filename
+
+      - name: Upload the Linux distribution artifact
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: distribution-${{ matrix.artifact }}
+          path: apps/stage-tamagotchi/bundle/${{ env.BUNDLE_NAME }}
+
+      - *publish-release
+
+  # Publishes the bundle (main, preload, and renderer) to the channel of the run, as an over-the-air update with
+  # ergosphere-it. Installs on the channel download it, and switch to it on the next start. A release publishes it only
+  # after the installers of every platform built. Then it names the installers of the release on canary and dev. A
+  # change of the native version reaches installs only with a new installer. An install that has no installer to take
+  # tells the user to install the new version by hand.
+  #
+  # Repository settings, in the `Release` environment:
+  # - secret ERGOSPHERE_IT_SIGNING_KEY: the PKCS#8 PEM of the update key. ergo.config.ts has its public key.
+  # - secrets AIRI_UPDATES_R2_ACCESS_KEY_ID and AIRI_UPDATES_R2_SECRET_ACCESS_KEY: an R2 API token that can write the bucket.
+  # - variable AIRI_UPDATES_R2_BUCKET: the bucket behind https://release-updates.airi.build.
+  # - secret AIRI_UPDATES_R2_ENDPOINT: https://<account id>.r2.cloudflarestorage.com. A secret, as it names the account.
+  publish-bundle:
+    name: Publish Bundle
+    needs: [ updates, bundle, windows, macos, linux ]
+    # NOTICE: Forks have no secrets, and pull requests never run this workflow: it signs what it builds.
+    # A standalone OTA push skips the installers. A failed ancestor blocks publication for every platform.
+    if: >-
+      ${{ !cancelled() && !failure() && github.repository == 'moeru-ai/airi' &&
+      needs.updates.result == 'success' && needs.updates.outputs.channel != '' }}
+    runs-on: ubuntu-latest
+    # The secrets live in the `Release` environment. Only the publish step reads them. `pnpm install` runs the scripts
+    # of every dependency, and the build runs every plugin, so they must not see the signing key.
+    environment: Release
+    env:
+      # The same build as the installers of this run, so the channel serves the bundle that they ship.
+      # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      ERGOSPHERE_IT_RELEASE_ID: ${{ needs.updates.outputs.bundle-release-id }}
+      ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ needs.updates.outputs.installer-release-id }}
+      ERGOSPHERE_IT_VERSION: ${{ needs.updates.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.12.1
+          cache: true
+          save-cache: false
+          install: false
+
+      - name: Build a standalone OTA update
+        if: needs.updates.outputs.build-installers == 'false'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -F @proj-airi/stage-tamagotchi run build
+
+      - name: Install the release CLI
+        if: needs.updates.outputs.build-installers == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter @proj-airi/root --filter @proj-airi/stage-tamagotchi
+
+      - name: Restore the bundle from the installers
+        if: needs.updates.outputs.build-installers == 'true'
+        uses: actions/download-artifact@v5
+        with:
+          name: desktop-direct
+          path: apps/stage-tamagotchi/out
+
+      - name: Publish the bundle
+        working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
+        env:
+          CHANNEL: ${{ needs.updates.outputs.channel }}
+          ERGOSPHERE_IT_SIGNING_KEY: ${{ secrets.ERGOSPHERE_IT_SIGNING_KEY }}
+          ERGOSPHERE_IT_STORE: s3://${{ vars.AIRI_UPDATES_R2_BUCKET }}
+          ERGOSPHERE_IT_S3_ENDPOINT: ${{ secrets.AIRI_UPDATES_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AIRI_UPDATES_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AIRI_UPDATES_R2_SECRET_ACCESS_KEY }}
+        run: |
+          echo "Publishing $ERGOSPHERE_IT_VERSION to $CHANNEL"
+          pnpm exec ergosphere-it publish bundle --channel "$CHANNEL" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The build jobs uploaded the installers and their electron-builder feeds to the GitHub Release. The Windows feed
+      # there describes the installer after SignPath signed it.
+      - name: Download the installer feeds of the release
+        if: ${{ needs.updates.outputs.installer-channels != '' && needs.updates.outputs.installer-files-url != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'latest*.yml' --dir installer-feeds
+
+      # A run without a GitHub Release: the build jobs collected the feeds and the installer files.
+      - name: Download the installers for the release store
+        if: ${{ needs.updates.outputs.installer-channels != '' && needs.updates.outputs.installer-files-url == '' }}
+        uses: actions/download-artifact@v5
+        with:
+          pattern: installer-files-*
+          merge-multiple: true
+          path: installer-feeds
+
+      - name: Register the installers
+        if: ${{ needs.updates.outputs.installer-channels != '' }}
+        working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
+        env:
+          INSTALLER_CHANNELS: ${{ needs.updates.outputs.installer-channels }}
+          FILES_URL: ${{ needs.updates.outputs.installer-files-url }}
+          DOWNLOAD_PAGE: ${{ needs.updates.outputs.installer-download-page }}
+          ERGOSPHERE_IT_SIGNING_KEY: ${{ secrets.ERGOSPHERE_IT_SIGNING_KEY }}
+          ERGOSPHERE_IT_STORE: s3://${{ vars.AIRI_UPDATES_R2_BUCKET }}
+          ERGOSPHERE_IT_S3_ENDPOINT: ${{ secrets.AIRI_UPDATES_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AIRI_UPDATES_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AIRI_UPDATES_R2_SECRET_ACCESS_KEY }}
+        run: |
+          for channel in $INSTALLER_CHANNELS; do
+            echo "Registering the installers of $ERGOSPHERE_IT_VERSION on $channel"
+            if [ -n "$FILES_URL" ]; then
+              files=(--files-url "$FILES_URL")
+            else
+              files=(--upload-files)
+            fi
+            pnpm exec ergosphere-it register installer --channel "$channel" --dist ../../installer-feeds \
+              "${files[@]}" --download-page "$DOWNLOAD_PAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+  # Moves the bundle and the installer that canary serves to stable, when a pre-release becomes a release. The plan job
+  # stops the run when canary does not serve the version of the tag.
+  promote-to-stable:
+    name: Promote Canary to Stable
+    needs: updates
+    if: ${{ github.repository == 'moeru-ai/airi' && needs.updates.outputs.promote-from != '' }}
+    runs-on: ubuntu-latest
+    # The secrets live in the `Release` environment. Only the promote step reads them.
+    environment: Release
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@^26.12.1
+          cache: true
+          save-cache: false
+          install: false
+
+      # The CLI reads publicKeys of ergo.config.ts to verify the channel file that it moves.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @proj-airi/root --filter @proj-airi/stage-tamagotchi
+
+      - name: Promote
+        working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
+        env:
+          FROM: ${{ needs.updates.outputs.promote-from }}
+          VERSION: ${{ needs.updates.outputs.version }}
+          ERGOSPHERE_IT_SIGNING_KEY: ${{ secrets.ERGOSPHERE_IT_SIGNING_KEY }}
+          ERGOSPHERE_IT_STORE: s3://${{ vars.AIRI_UPDATES_R2_BUCKET }}
+          ERGOSPHERE_IT_S3_ENDPOINT: ${{ secrets.AIRI_UPDATES_R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AIRI_UPDATES_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AIRI_UPDATES_R2_SECRET_ACCESS_KEY }}
+        run: |
+          echo "Moving $VERSION from $FROM to stable"
+          pnpm exec ergosphere-it promote --from "$FROM" --to stable | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish-gitcode-release:
+    name: Request GitCode sync
+    needs: [ windows, macos, linux ]
+    if: ${{ always() && github.repository == 'moeru-ai/airi' && ((github.event_name == 'release' && (github.event.action == 'published' || github.event.action == 'released')) || (github.event_name == 'workflow_dispatch' && !inputs.build_only && !inputs.artifacts_only && inputs.tag != '')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request GitCode sync
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=mirror-release -f "client_payload[tag]=$TAG"
+
+  publish-distribution:
+    name: Publish Distribution
+    needs: [ windows, macos, linux ]
+    if: ${{ github.event_name == 'release' && github.event.action == 'published' && github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - artifact_name: distribution-osx
+            platform: osx
+          - artifact_name: distribution-win
+            platform: win
+          - artifact_name: distribution-linux-x64
+            platform: linux
+          - artifact_name: distribution-linux-arm64
+            platform: linux
+    steps:
+      - name: Resolve release version
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Download distribution artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.artifact_name }}
+
+      - name: Resolve artifact path
+        run: |
+          echo "ARTIFACT_PATH=$(find dist/${{ matrix.artifact_name }} -maxdepth 1 -mindepth 1 | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Setup butler
+        uses: remarkablegames/setup-butler@v2
+
+      # https://itch.io/docs/butler/pushing.html
+      - name: Publish distribution artifact to itch.io
+        run: butler push "${{ env.ARTIFACT_PATH }}" nekomeowww/airi:${{ matrix.platform }} --userversion "${{ env.VERSION }}"
+        env:
+          BUTLER_API_KEY: ${{ secrets.GAME_PUBLISHING_ITCHIO }}

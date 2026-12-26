@@ -1,8 +1,9 @@
 import type { BaseIssue, BaseSchema, InferIssue, InferOutput } from 'valibot'
 
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, rename, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
 import { safeDestr } from 'destr'
 import { app } from 'electron'
@@ -35,6 +36,10 @@ function createConfigPath(namespace: string, filename: string) {
   return join(app.getPath('userData'), `${namespace}-${filename}`)
 }
 
+async function ensureConfigDirectory(path: string) {
+  await mkdir(dirname(path), { recursive: true })
+}
+
 type PersistedSchema = BaseSchema<unknown, unknown, BaseIssue<unknown>>
 
 function parseWithSchema<TSchema extends PersistedSchema>(
@@ -49,25 +54,64 @@ function parseWithSchema<TSchema extends PersistedSchema>(
   return { issues: result.issues }
 }
 
+export interface Config<TSchema extends PersistedSchema> {
+  setup: () => ConfigDiagnostics<InferOutput<TSchema>>
+  get: () => InferOutput<TSchema> | undefined
+  update: (newData: InferOutput<TSchema>) => void
+  getDiagnostics: () => ConfigDiagnostics<InferOutput<TSchema>> | undefined
+}
+
+/**
+ * Creates one persisted config over a JSON file under the user data directory.
+ *
+ * Each instance binds to the root it resolves on first use, and keeps that binding
+ * for its life. A later `app.getPath('userData')` does not move where it reads or
+ * writes. Two instances that name the same file share one value while they resolve
+ * the same root.
+ *
+ * `schema` validates the file, and every value this config returns has the type it
+ * infers.
+ */
 export function createConfig<TSchema extends PersistedSchema>(
   namespace: string,
   filename: string,
   schema: TSchema,
   options?: CreateConfigOptions<InferOutput<TSchema>>,
-) {
-  const key = `${namespace}:${filename}`
+): Config<TSchema> {
   const autoHeal = options?.autoHeal ?? Boolean(options?.default)
 
-  const configPath = () => createConfigPath(namespace, filename)
+  // The path resolves once, on first use. A save runs later than the call that
+  // scheduled it, and `app.getPath('userData')` can answer with another root by
+  // then. A write that followed the new root left this config's value in the file
+  // of a config that never read it.
+  let resolvedPath: string | undefined
+  const configPath = () => (resolvedPath ??= createConfigPath(namespace, filename))
+
+  // The state maps carry the path with the name, so one root never reads the
+  // value of another. Two configs for the same file still share one entry.
+  const key = () => `${namespace}:${filename}:${configPath()}`
 
   const recordDiagnostics = (diagnostics: ConfigDiagnostics<InferOutput<TSchema>>) => {
-    diagnosticsMap.set(key, diagnostics)
+    diagnosticsMap.set(key(), diagnostics)
     return diagnostics
   }
 
   const save = throttle(async () => {
     try {
-      await writeFile(configPath(), JSON.stringify(persistenceMap.get(key)))
+      const path = configPath()
+      await ensureConfigDirectory(path)
+      // The value is read here, after the wait. A save that overlaps this one
+      // then writes the value of the newer update, not an older value it read
+      // before the wait.
+      const value = persistenceMap.get(key())
+      // A root this config never read from holds no value. An empty document
+      // makes the next read of that root heal it.
+      if (value === undefined)
+        return
+
+      const tmpPath = `${path}.${randomUUID()}.tmp`
+      await writeFile(tmpPath, JSON.stringify(value))
+      await rename(tmpPath, path)
     }
     catch (error) {
       console.error('Failed to save config', error)
@@ -76,7 +120,12 @@ export function createConfig<TSchema extends PersistedSchema>(
 
   const writeHealingConfig = async (value: InferOutput<TSchema>) => {
     try {
-      await writeFile(configPath(), JSON.stringify(value))
+      const path = configPath()
+      await ensureConfigDirectory(path)
+      if (existsSync(path)) {
+        await copyFile(path, `${path}.bak`).catch(err => console.warn('Failed to create backup for config:', path, err))
+      }
+      await writeFile(path, JSON.stringify(value))
       return true
     }
     catch (error) {
@@ -93,7 +142,7 @@ export function createConfig<TSchema extends PersistedSchema>(
         path,
         value: options?.default,
       })
-      persistenceMap.set(key, options?.default)
+      persistenceMap.set(key(), options?.default)
       return diagnostics
     }
 
@@ -106,7 +155,7 @@ export function createConfig<TSchema extends PersistedSchema>(
           path,
           value: parsed.value,
         })
-        persistenceMap.set(key, parsed.value)
+        persistenceMap.set(key(), parsed.value)
         return diagnostics
       }
 
@@ -119,12 +168,12 @@ export function createConfig<TSchema extends PersistedSchema>(
         value: fallback,
       })
       options?.onValidationFailure?.(diagnostics)
-      persistenceMap.set(key, fallback)
+      persistenceMap.set(key(), fallback)
 
       if (autoHeal && fallback !== undefined) {
         void writeHealingConfig(fallback).then((healed) => {
           if (healed) {
-            diagnosticsMap.set(key, { ...diagnostics, healed })
+            diagnosticsMap.set(key(), { ...diagnostics, healed })
           }
         })
       }
@@ -139,19 +188,19 @@ export function createConfig<TSchema extends PersistedSchema>(
         value: fallback,
       })
       options?.onReadError?.(diagnostics)
-      persistenceMap.set(key, fallback)
+      persistenceMap.set(key(), fallback)
       return diagnostics
     }
   }
 
   const update = (newData: InferOutput<TSchema>) => {
-    persistenceMap.set(key, newData)
+    persistenceMap.set(key(), newData)
     save()
   }
 
-  const get = () => persistenceMap.get(key) as InferOutput<TSchema> | undefined
+  const get = () => persistenceMap.get(key()) as InferOutput<TSchema> | undefined
 
-  const getDiagnostics = () => diagnosticsMap.get(key) as ConfigDiagnostics<InferOutput<TSchema>> | undefined
+  const getDiagnostics = () => diagnosticsMap.get(key()) as ConfigDiagnostics<InferOutput<TSchema>> | undefined
 
   return {
     setup,

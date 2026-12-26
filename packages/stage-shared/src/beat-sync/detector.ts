@@ -1,5 +1,5 @@
-import type { EventContext } from '@moeru/eventa'
 import type { Analyser, AnalyserBeatEvent, AnalyserWorkletParameters } from '@nekopaw/tempora'
+import type { SerializableDesktopCapturerSource } from '@proj-airi/electron-screen-capture'
 
 import type { BeatSyncDetectorEventMap, BeatSyncDetectorState } from './types'
 
@@ -9,7 +9,7 @@ import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { startAnalyser as startTemporaAnalyser } from '@nekopaw/tempora'
 import { setupElectronScreenCapture } from '@proj-airi/electron-screen-capture/renderer'
 
-import { isStageTamagotchi, isStageWeb, StageEnvironment } from '../environment'
+import { isStageCapacitor, isStageTamagotchi, isStageWeb, StageEnvironment } from '../environment'
 import { isElectronWindow } from '../window'
 import {
   beatSyncBeatSignaledInvokeEventa,
@@ -23,14 +23,19 @@ import {
 
 export const inputAnalyserFFTSize = 1024
 
+// TypeScript can match an event to its args only through an args map, not through the listener map.
+type BeatSyncDetectorEventArgs = { [K in keyof BeatSyncDetectorEventMap]: Parameters<BeatSyncDetectorEventMap[K]> }
+
 export interface BeatSyncDetector {
   start: (createSource: (context: AudioContext) => Promise<AudioNode>) => Promise<void>
   updateParameters: (params: Partial<AnalyserWorkletParameters>) => void
   startScreenCapture: () => Promise<void>
   stop: () => void
-  on: <E extends keyof BeatSyncDetectorEventMap>(event: E, listener: BeatSyncDetectorEventMap[E]) => () => void
-  off: <E extends keyof BeatSyncDetectorEventMap>(event: E, listener: BeatSyncDetectorEventMap[E]) => void
+  on: <E extends keyof BeatSyncDetectorEventArgs>(event: E, listener: (...args: BeatSyncDetectorEventArgs[E]) => void) => () => void
+  off: <E extends keyof BeatSyncDetectorEventArgs>(event: E, listener: (...args: BeatSyncDetectorEventArgs[E]) => void) => void
   getInputByteFrequencyData: () => Uint8Array<ArrayBuffer>
+  /** Sends a beat to the `beat` listeners, as a detected beat does. */
+  signalBeat: (event: AnalyserBeatEvent) => void
   readonly state: BeatSyncDetectorState
   readonly context: AudioContext | undefined
   readonly analyser: Analyser | undefined
@@ -55,12 +60,12 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
   let inputAnalyserNode: AnalyserNode | undefined
   let inputAnalyserBuffer: Uint8Array<ArrayBuffer> | undefined
 
-  const listeners: { [K in keyof BeatSyncDetectorEventMap]: Array<(...args: any) => void> } = {
+  const listeners: { [K in keyof BeatSyncDetectorEventArgs]: Array<(...args: BeatSyncDetectorEventArgs[K]) => void> } = {
     stateChange: [],
     beat: [],
   }
 
-  const emit = <E extends keyof BeatSyncDetectorEventMap>(event: E, ...args: Parameters<BeatSyncDetectorEventMap[E]>) => {
+  const emit = <E extends keyof BeatSyncDetectorEventArgs>(event: E, ...args: BeatSyncDetectorEventArgs[E]) => {
     listeners[event].forEach(listener => listener(...args))
   }
 
@@ -165,7 +170,7 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
         const { selectWithSource } = setupElectronScreenCapture(createContext(window.electron.ipcRenderer).context)
 
         const stream = await selectWithSource(
-          (sources) => {
+          (sources: SerializableDesktopCapturerSource[]) => {
             if (sources.length === 0)
               throw new Error('No screen source available')
             return sources[0].id
@@ -179,14 +184,14 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
 
         const videoTracks = stream.getVideoTracks()
 
-        videoTracks.forEach((track) => {
+        videoTracks.forEach((track: MediaStreamTrack) => {
           track.stop()
           stream.removeTrack(track)
         })
 
         const node = ctx.createMediaStreamSource(stream)
         stopSource = () => {
-          stream.getTracks().forEach(track => track.stop())
+          stream.getTracks().forEach((track: MediaStreamTrack) => track.stop())
         }
 
         return node
@@ -196,7 +201,7 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
     }
   })
 
-  const off = <E extends keyof BeatSyncDetectorEventMap>(event: E, listener: BeatSyncDetectorEventMap[E]) => {
+  const off = <E extends keyof BeatSyncDetectorEventArgs>(event: E, listener: (...args: BeatSyncDetectorEventArgs[E]) => void) => {
     const listenerFns = listeners[event]
     if (!listenerFns) {
       throw new Error(`Unknown event: ${event}`)
@@ -207,7 +212,7 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
       listenerFns.splice(index, 1)
   }
 
-  const on = <E extends keyof BeatSyncDetectorEventMap>(event: E, listener: BeatSyncDetectorEventMap[E]) => {
+  const on = <E extends keyof BeatSyncDetectorEventArgs>(event: E, listener: (...args: BeatSyncDetectorEventArgs[E]) => void) => {
     const listenerFns = listeners[event]
     if (!listenerFns) {
       throw new Error(`Unknown event: ${event}`)
@@ -216,9 +221,13 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
     return () => off(event, listener)
   }
 
-  const getInputByteFrequencyData = () => {
-    inputAnalyserNode?.getByteFrequencyData(inputAnalyserBuffer!)
-    return inputAnalyserBuffer!
+  /** Returns the input spectrum. Before `start` and after `stop` there is no input, so the result is empty. */
+  const getInputByteFrequencyData = (): Uint8Array<ArrayBuffer> => {
+    if (!inputAnalyserNode || !inputAnalyserBuffer)
+      return new Uint8Array(0)
+
+    inputAnalyserNode.getByteFrequencyData(inputAnalyserBuffer)
+    return inputAnalyserBuffer
   }
 
   return {
@@ -229,6 +238,7 @@ export function createBeatSyncDetector(options: CreateBeatSyncDetectorOptions): 
     on,
     off,
     getInputByteFrequencyData,
+    signalBeat: event => emit('beat', event),
 
     get state() { return state },
     get context() { return context },
@@ -248,12 +258,36 @@ function getDetector() {
   return detector
 }
 
-let context: EventContext<any, any> | undefined
+let context: ReturnType<typeof createContext> | undefined
+
+function installCapacitorHandlers(context: ReturnType<typeof createContext>) {
+  defineInvokeHandler(context, beatSyncToggleInvokeEventa, async (enabled) => {
+    if (enabled)
+      throw new Error('Beat Sync is not available in Stage Pocket')
+  })
+  defineInvokeHandler(context, beatSyncGetStateInvokeEventa, async () => ({ isActive: false }))
+  defineInvokeHandler(context, beatSyncUpdateParametersInvokeEventa, async () => {})
+  defineInvokeHandler(context, beatSyncGetInputByteFrequencyDataInvokeEventa, async () => {
+    return new Uint8Array(inputAnalyserFFTSize / 2)
+  })
+}
+
 function getContext() {
-  if (!context)
+  if (!context) {
     context = createContext()
 
+    // Capacitor cannot capture system audio. Register every request handler so
+    // callers receive deterministic inactive results instead of pending forever.
+    if (isStageCapacitor())
+      installCapacitorHandlers(context)
+  }
+
   return context
+}
+
+/** Returns whether the current Stage runtime can capture audio for Beat Sync. */
+export function isBeatSyncSupported() {
+  return isStageWeb() || isStageTamagotchi()
 }
 
 export function toggleBeatSync(enabled: boolean) {
@@ -266,7 +300,7 @@ export function toggleBeatSync(enabled: boolean) {
     }
   }
 
-  if (isStageTamagotchi()) {
+  if (isStageTamagotchi() || isStageCapacitor()) {
     const toggleFn = defineInvoke(getContext(), beatSyncToggleInvokeEventa)
     return toggleFn(enabled)
   }
@@ -279,7 +313,7 @@ export async function getBeatSyncState() {
     return getDetector().state
   }
 
-  if (isStageTamagotchi()) {
+  if (isStageTamagotchi() || isStageCapacitor()) {
     return defineInvoke(getContext(), beatSyncGetStateInvokeEventa)()
   }
 
@@ -291,7 +325,7 @@ export function updateBeatSyncParameters(params: Partial<AnalyserWorkletParamete
     return getDetector().updateParameters(params)
   }
 
-  if (isStageTamagotchi()) {
+  if (isStageTamagotchi() || isStageCapacitor()) {
     return defineInvoke(getContext(), beatSyncUpdateParametersInvokeEventa)(params)
   }
 
@@ -303,11 +337,32 @@ export function listenBeatSyncStateChange(listener: (state: BeatSyncDetectorStat
     return getDetector().on('stateChange', listener)
   }
 
-  if (isStageTamagotchi()) {
+  if (isStageTamagotchi() || isStageCapacitor()) {
     return defineInvokeHandler(getContext(), beatSyncStateChangedInvokeEventa, listener)
   }
 
   throw new Error('Unknown environment for listenBeatSyncStateChange()')
+}
+
+/**
+ * Sends a beat to every Beat Sync listener, as a detected beat does.
+ *
+ * Use when:
+ * - A devtools page tests how the character reacts to beats without audio
+ */
+export function signalBeatSyncBeat(event: AnalyserBeatEvent) {
+  if (isStageWeb()) {
+    getDetector().signalBeat(event)
+    return
+  }
+
+  if (isStageTamagotchi() || isStageCapacitor()) {
+    // Every window that listens answers the invoke. Like the detector window, do not wait for the answers.
+    void defineInvoke(getContext(), beatSyncBeatSignaledInvokeEventa)(event)
+    return
+  }
+
+  throw new Error('Unknown environment for signalBeatSyncBeat()')
 }
 
 export function listenBeatSyncBeatSignal(listener: (e: AnalyserBeatEvent) => void) {
@@ -315,7 +370,7 @@ export function listenBeatSyncBeatSignal(listener: (e: AnalyserBeatEvent) => voi
     return getDetector().on('beat', listener)
   }
 
-  if (isStageTamagotchi()) {
+  if (isStageTamagotchi() || isStageCapacitor()) {
     return defineInvokeHandler(getContext(), beatSyncBeatSignaledInvokeEventa, listener)
   }
 
@@ -327,7 +382,7 @@ export async function getBeatSyncInputByteFrequencyData() {
     return getDetector().getInputByteFrequencyData()
   }
 
-  if (isStageTamagotchi()) {
+  if (isStageTamagotchi() || isStageCapacitor()) {
     return defineInvoke(getContext(), beatSyncGetInputByteFrequencyDataInvokeEventa)()
   }
 

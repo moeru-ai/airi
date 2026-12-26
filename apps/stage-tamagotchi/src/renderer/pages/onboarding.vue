@@ -1,30 +1,75 @@
 <script setup lang="ts">
-import { OnboardingScreen } from '@proj-airi/stage-ui/components'
+import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { OnboardingScreen, OnboardingStepAnalyticsNotice } from '@proj-airi/stage-ui/components'
+import { isAnalyticsAvailableInBuild } from '@proj-airi/stage-ui/libs/product-signals'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
+import { useTheme } from '@proj-airi/ui'
+import { storeToRefs } from 'pinia'
+import { computed } from 'vue'
 
-// const window = useTauriWindow()
+import WindowTitleBar from '../components/Window/TitleBar.vue'
+
+import { electronAuthStartLogin, electronOnboardingClose } from '../../shared/eventa'
+import { useOnboardingAuthentication } from '../composables/use-onboarding-authentication'
+import { useAuthStatusStore } from '../stores/auth-status'
+
+const authStore = useAuthStore()
+const { needsLogin, isAuthenticated } = storeToRefs(authStore)
 const onboardingStore = useOnboardingStore()
+const { closeRequestId, needsOnboarding } = storeToRefs(onboardingStore)
+const { isDark } = useTheme()
+const startLogin = useElectronEventaInvoke(electronAuthStartLogin)
+const closeWindow = useElectronEventaInvoke(electronOnboardingClose)
+const authStatus = useAuthStatusStore()
+const { closeOnboardingWindow } = useOnboardingAuthentication({
+  consumeLoginRequest: () => authStore.consumeLoginRequest(),
+  closeRequestId,
+  closeWindow,
+  hasPendingSteps: needsOnboarding,
+  isAuthenticated,
+  isConfirming: computed(() => authStatus.status?.state === 'confirming'),
+  needsLogin,
+  onCloseError: error => console.error('[Onboarding] Failed to close the onboarding window.', error),
+  startLogin,
+})
 
-function handleSkipped() {
-  // window.closeWindow()
-}
+const bgClass = computed(() => isDark.value ? 'bg-[#0f0f0f]' : 'bg-white')
+const extraSteps = computed(() => {
+  return isAnalyticsAvailableInBuild()
+    ? [{ id: 'analytics-notice', component: OnboardingStepAnalyticsNotice }]
+    : []
+})
 
-function handleConfigured() {
-  onboardingStore.markSetupCompleted()
-  // window.closeWindow()
+// The flow records its steps before it emits `configured`.
+async function handleConfigured() {
+  await closeOnboardingWindow()
 }
 </script>
 
 <template>
-  <div h-full w-full flex flex-col overflow-x-hidden overflow-y-hidden overscroll-none>
-    <div bg="white dark:#181818" w="100dvw" min-h="12" w-full flex-shrink-0 select-none data-tauri-drag-region />
-    <div w-full flex-1 overflow-y-scroll px-3>
-      <div h-full py-3>
-        <OnboardingScreen @skipped="handleSkipped" @configured="handleConfigured" />
-      </div>
+  <!-- Same flex/min-h-0 chain as OnboardingDialog so model step grid scrolls inside the viewport (not the whole page). -->
+  <div
+    class="onboarding-root h-full min-h-0 w-full flex flex-col overflow-hidden overscroll-none"
+    :class="bgClass"
+  >
+    <WindowTitleBar transparent />
+    <div class="min-h-11 w-full flex-shrink-0" :class="bgClass" />
+    <div class="mx-8 mb-8 mt-2 min-h-0 flex flex-1 flex-col">
+      <OnboardingScreen :extra-steps="extraSteps" @configured="handleConfigured" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.onboarding-root {
+  scrollbar-width: none;
+}
+
+.onboarding-root::-webkit-scrollbar {
+  display: none;
+}
+</style>
 
 <route lang="yaml">
 meta:

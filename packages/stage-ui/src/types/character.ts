@@ -11,6 +11,9 @@ export const AvatarModelConfigSchema = object({
   live2d: optional(object({
     urls: array(string()),
   })),
+  spine: optional(object({
+    urls: array(string()),
+  })),
 })
 
 export const CharacterCapabilityConfigSchema = object({
@@ -18,6 +21,7 @@ export const CharacterCapabilityConfigSchema = object({
   apiBaseUrl: string(),
   llm: optional(object({
     temperature: number(),
+    topP: optional(number()),
     model: string(),
   })),
   tts: optional(object({
@@ -44,6 +48,7 @@ const CharacterCapabilityTypeSchema = union([
 const AvatarModelTypeSchema = union([
   literal('vrm'),
   literal('live2d'),
+  literal('spine'),
 ])
 
 const PromptTypeSchema = union([
@@ -167,6 +172,10 @@ export const UpdateCharacterSchema = object({
   version: optional(string()),
   coverUrl: optional(string()),
   characterId: optional(string()),
+  capabilities: optional(array(object({
+    type: CharacterCapabilityTypeSchema,
+    config: CharacterCapabilityConfigSchema,
+  }))),
 })
 
 // --- Type Exports ---

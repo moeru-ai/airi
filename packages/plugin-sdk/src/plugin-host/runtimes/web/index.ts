@@ -4,9 +4,20 @@ import type { PluginTransport } from '../../transports'
 
 import { createContext } from '@moeru/eventa'
 
-export * from '../../core'
-export * from '../../transports'
+export * from '../../api'
 
+/**
+ * Creates the Eventa context used by web-side extension host sessions.
+ *
+ * Use when:
+ * - Bootstrapping a web runtime extension session
+ *
+ * Expects:
+ * - `transport` describes a transport supported by the web runtime
+ *
+ * Returns:
+ * - A web-compatible Eventa context, or throws if the transport is not implemented
+ */
 export function createPluginContext(transport: PluginTransport): EventContext<any, any> {
   switch (transport.kind) {
     case 'in-memory':

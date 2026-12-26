@@ -37,13 +37,15 @@ function toggleExpansion() {
 <template>
   <label
     :key="id"
-    class="form_radio-card-detail relative flex cursor-pointer items-start rounded-xl p-3 pr-[20px]"
-    transition="all duration-200 ease-in-out"
-    border="2 solid"
     :class="[
+      'form_radio-card-detail relative flex',
+      'cursor-pointer items-start rounded-xl',
+      'p-3 pr-[20px]',
+      'border-2 border-solid transition-all duration-200 ease-in-out',
+      // The tinted fill and the radio dot show the selection, so a selected card hides its border.
       modelValue === value
-        ? 'bg-primary-50 dark:bg-primary-900/20 border-primary-100 dark:border-primary-900 hover:border-primary-500/30 dark:hover:border-primary-400/30'
-        : 'bg-white dark:bg-neutral-900/20 border-neutral-100 dark:border-neutral-900 hover:border-primary-500/30 dark:hover:border-primary-400/30',
+        ? 'bg-primary-50 dark:bg-primary-900/20 border-transparent'
+        : 'bg-white dark:bg-neutral-900/20 border-neutral-100 dark:border-neutral-900',
       modelValue === value
         ? 'form_radio-card-detail-active'
         : '',
@@ -58,18 +60,30 @@ function toggleExpansion() {
       :value="value"
       class="absolute opacity-0"
     >
-    <div class="relative mr-3 mt-0.5 flex-shrink-0">
+    <div
+      :class="[
+        'relative',
+        'mr-3 mt-0.5',
+        'flex-shrink-0',
+      ]"
+    >
       <div
-        class="size-5 border-2 rounded-full transition-colors duration-200"
         :class="[
+          'size-5',
+          'border-2 rounded-full',
+          'transition-colors duration-200',
           modelValue === value
             ? 'border-primary-500 dark:border-primary-400'
             : 'border-neutral-300 dark:border-neutral-600',
         ]"
       >
         <div
-          class="absolute left-1/2 top-1/2 size-3 rounded-full transition-opacity duration-200 -translate-x-1/2 -translate-y-1/2"
           :class="[
+            'absolute left-1/2 top-1/2',
+            'size-3',
+            'rounded-full',
+            'transition-opacity duration-200',
+            '-translate-x-1/2 -translate-y-1/2',
             modelValue === value
               ? 'opacity-100 bg-primary-500 dark:bg-primary-400'
               : 'opacity-0',
@@ -77,11 +91,17 @@ function toggleExpansion() {
         />
       </div>
     </div>
-    <div class="w-full flex flex-col gap-2">
+    <div
+      :class="[
+        'w-full',
+        'flex flex-col gap-2',
+      ]"
+    >
       <div class="flex items-center">
         <span
-          class="line-clamp-1 font-normal"
           :class="[
+            'line-clamp-1',
+            'font-normal',
             modelValue === value
               ? 'text-neutral-700 dark:text-neutral-300'
               : 'text-neutral-700 dark:text-neutral-400',
@@ -97,14 +117,14 @@ function toggleExpansion() {
         <TransitionVertical>
           <div
             v-if="!isExpanded || !showExpandCollapse"
-            class="line-clamp-2 cursor-pointer text-xs"
             :class="[
+              'line-clamp-2',
+              'text-xs',
               modelValue === value
                 ? 'text-neutral-600 dark:text-neutral-400'
                 : 'text-neutral-500 dark:text-neutral-500',
             ]"
             :title="description"
-            @click.prevent="toggleExpansion"
           >
             {{ description }}
           </div>
@@ -112,13 +132,12 @@ function toggleExpansion() {
           <!-- Expanded description -->
           <div
             v-else
-            class="cursor-pointer text-xs"
             :class="[
+              'text-xs',
               modelValue === value
                 ? 'text-neutral-600 dark:text-neutral-400'
                 : 'text-neutral-500 dark:text-neutral-500',
             ]"
-            @click.prevent="toggleExpansion"
           >
             {{ description }}
           </div>
@@ -127,15 +146,23 @@ function toggleExpansion() {
         <!-- Expand/collapse button for long descriptions -->
         <button
           v-if="showExpandCollapse && description.length > expandCollapseThreshold"
-          class="mt-0.5 inline-flex items-center text-xs text-primary-500 dark:text-primary-600"
+          :class="[
+            'mt-0.5',
+            'inline-flex items-center',
+            'text-xs text-primary-500',
+            'dark:text-primary-600',
+          ]"
           @click.prevent="toggleExpansion"
         >
           <span>{{ isExpanded ? 'Show less' : 'Show more' }}</span>
           <div
-            :class="{ 'rotate-180': isExpanded }"
-            class="transition-transform duration-200"
+            :class="[
+              'transition-transform',
+              'duration-200',
+              { 'rotate-180': isExpanded },
+            ]"
           >
-            <div i-solar:alt-arrow-down-linear ml-0.5 text-xs />
+            <div class="i-solar:alt-arrow-down-linear ml-0.5 text-xs" />
           </div>
         </button>
       </div>
@@ -145,7 +172,14 @@ function toggleExpansion() {
         <Input
           v-model="modelValue"
           type="text"
-          class="w-full border border-neutral-300 rounded bg-white px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          :class="[
+            'w-full',
+            'border border-neutral-300 rounded',
+            'bg-white',
+            'px-2 py-1',
+            'text-sm',
+            'dark:border-neutral-700 dark:bg-neutral-900',
+          ]"
           :placeholder="customInputPlaceholder"
         />
       </div>

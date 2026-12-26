@@ -142,13 +142,13 @@ const { data, schema } = useDataPane({
 </script>
 
 <template>
-  <Story title="Data Pane" group="data-pane" :layout="{ type: 'grid', width: 500 }">
+  <Story title="Data Pane" group="data-pane" :layout="{ type: 'grid', width: 500, height: 88 }">
     <template #controls>
       <ThemeColorsHueControl />
     </template>
 
     <Variant id="default-min" title="Default">
-      <div grid grid-cols-5 gap-2>
+      <div class="grid grid-cols-5 gap-2">
         <template v-for="(fieldSchema, fieldName) in schema" :key="fieldName">
           <template v-if="fieldSchema.type === 'number'">
             <PropertyNumber

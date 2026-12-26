@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-import type { UnElevenLabsOptions } from 'unspeech'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
-import {
-  Alert,
-  SpeechPlayground,
-  SpeechProviderSettings,
-} from '@proj-airi/stage-ui/components'
+import { SpeechPlayground, SpeechProviderSettings } from '@proj-airi/stage-ui/components'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
-import { useProvidersStore } from '@proj-airi/stage-ui/stores/providers'
-import { FieldRange } from '@proj-airi/ui'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { Alert, FieldRange } from '@proj-airi/ui'
+import { cloneDeep } from 'es-toolkit'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -17,7 +14,8 @@ const providerId = 'player2-speech'
 const defaultModel = 'v1'
 const speedRatio = ref<number>(1.0)
 const speechStore = useSpeechStore()
-const providersStore = useProvidersStore()
+const providersStore = useProviderStore()
+const providerStore = useProviderConfigStore()
 const { t } = useI18n()
 // Get available voices for Player2
 const availableVoices = computed(() => {
@@ -25,12 +23,12 @@ const availableVoices = computed(() => {
 })
 // Generate speech with Player2-specific parameters
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
-  const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string, UnElevenLabsOptions>
+  const provider = await providersStore.getProviderInstance(providerId) as SpeechProvider
   if (!provider) {
     throw new Error('Failed to initialize speech provider')
   }
   // Get provider configuration
-  const providerConfig = providersStore.getProviderConfig(providerId)
+  const providerConfig = providerStore.getProviderConfig(providerId)
   // Get model from configuration or use default
   const model = providerConfig.model as string | undefined || defaultModel
   // Player2 doesn't need SSML conversion, but if SSML is provided, use it directly
@@ -46,9 +44,10 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
 }
 const hasPlayer2 = ref(true)
 onMounted(async () => {
-  const providerConfig = providersStore.getProviderConfig(providerId)
-  const providerMetadata = providersStore.getProviderMetadata(providerId)
-  if (await providerMetadata.validators.validateProviderConfig(providerConfig)) {
+  const providerConfig = providerStore.getProviderConfig(providerId)
+  // Clone nested reactive values before the synchronized action sends its arguments.
+  const configSnapshot = cloneDeep(providerConfig)
+  if ((await providersStore.validateProviderConfig(providerId, configSnapshot)).valid) {
     await speechStore.loadVoicesForProvider(providerId)
   }
   else {
@@ -70,7 +69,7 @@ onMounted(async () => {
   }
 })
 watch(speedRatio, async () => {
-  const providerConfig = providersStore.getProviderConfig(providerId)
+  const providerConfig = providerStore.getProviderConfig(providerId)
   providerConfig.speed = speedRatio.value
 })
 </script>
@@ -97,31 +96,24 @@ watch(speedRatio, async () => {
         :available-voices="availableVoices"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="true"
-        default-text="Hello! This is a test of the Player 2 voice synthesis."
       />
     </template>
   </SpeechProviderSettings>
-  <Alert v-if="!hasPlayer2" type="error">
-    <template #title>
-      {{ t('settings.dialogs.onboarding.validationFailed') }}
-    </template>
-    <template #content>
-      <div class="whitespace-pre-wrap break-all">
-        <div>
-          Please download and run the Player2 App:
-          <a href="https://player2.game" target="_blank" rel="noopener noreferrer">
-            https://player2.game
-          </a>
-
-          <div>
-            After downloading, if you still are having trouble, please reach out to us on Discord:
-            <a href="https://player2.game/discord" target="_blank" rel="noopener noreferrer">
-              https://player2.game/discord
-            </a>.
-          </div>
-        </div>
-      </div>
-    </template>
+  <Alert v-if="!hasPlayer2" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
+    <p>
+      <i18n-t keypath="settings.pages.providers.provider.player2.app-missing.download" scope="global">
+        <template #link>
+          <a href="https://player2.game" target="_blank" rel="noopener noreferrer">https://player2.game</a>
+        </template>
+      </i18n-t>
+    </p>
+    <p>
+      <i18n-t keypath="settings.pages.providers.provider.player2.app-missing.support" scope="global">
+        <template #link>
+          <a href="https://player2.game/discord" target="_blank" rel="noopener noreferrer">https://player2.game/discord</a>
+        </template>
+      </i18n-t>
+    </p>
   </Alert>
 </template>
 

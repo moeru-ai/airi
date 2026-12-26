@@ -1,23 +1,27 @@
 <script setup lang="ts">
 import type { ProviderValidationStep } from '../../../../libs/providers/validators/run'
 
-import { Button } from '@proj-airi/ui'
-import { useMediaQuery, useResizeObserver, useScreenSafeArea } from '@vueuse/core'
+import { Alert, Button } from '@proj-airi/ui'
+import { useResizeObserver, useScreenSafeArea } from '@vueuse/core'
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { DrawerContent, DrawerHandle, DrawerOverlay, DrawerPortal, DrawerRoot } from 'vaul-vue'
 import { computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 
-const props = withDefaults(defineProps<{
+import { useBreakpoints } from '../../../../composables/use-breakpoints'
+
+const props = defineProps<{
   steps: ProviderValidationStep[]
   stepId?: string
+  /** @default the title of this dialog */
   title?: string
-}>(), {
-  title: 'Validation details',
-})
+}>()
+
+const { t } = useI18n()
 
 const showDialog = defineModel({ type: Boolean, default: false, required: false })
 
-const isDesktop = useMediaQuery('(min-width: 768px)')
+const { isDesktop } = useBreakpoints()
 const screenSafeArea = useScreenSafeArea()
 
 useResizeObserver(document.documentElement, () => screenSafeArea.update())
@@ -38,31 +42,24 @@ const selectedSteps = computed(() => {
       <DialogContent :class="['fixed', 'left-1/2', 'top-1/2', 'z-[9999]', 'max-h-full', 'max-w-2xl', 'w-[92dvw]', 'transform', 'overflow-y-scroll', 'rounded-2xl', 'bg-white', 'p-6', 'shadow-xl', 'outline-none', 'backdrop-blur-md', 'scrollbar-none', '-translate-x-1/2', '-translate-y-1/2', 'data-[state=closed]:animate-contentHide', 'data-[state=open]:animate-contentShow', 'dark:bg-neutral-900']">
         <div :class="['flex', 'items-center', 'justify-between', 'gap-2', 'mb-4']">
           <DialogTitle :class="['text-lg', 'font-semibold', 'text-neutral-900', 'dark:text-neutral-100']">
-            {{ props.title }}
+            {{ props.title ?? t('settings.dialogs.validation-details.title') }}
           </DialogTitle>
-          <Button size="sm" variant="secondary" @click="() => showDialog = false">
-            Close
+          <Button size="sm" @click="() => showDialog = false">
+            {{ t('settings.dialogs.validation-details.close') }}
           </Button>
         </div>
         <div :class="['flex', 'flex-col', 'gap-3']">
           <div v-if="selectedSteps.length === 0" :class="['text-sm', 'text-neutral-500', 'dark:text-neutral-400']">
-            No failed checks.
+            {{ t('settings.dialogs.validation-details.empty') }}
           </div>
-          <div
+          <Alert
             v-for="step in selectedSteps"
             :key="step.id"
-            :class="['rounded-lg', 'bg-red-50', 'p-3', 'dark:border-red-800/40', 'dark:bg-red-900/20']"
+            tone="danger"
+            :title="step.label"
           >
-            <div :class="['flex', 'items-center', 'gap-2']">
-              <div :class="['i-solar:close-circle-line-duotone', 'text-lg', 'text-red-600', 'dark:text-red-500']" />
-              <div :class="['text-sm', 'font-medium', 'text-neutral-900', 'dark:text-neutral-100']">
-                {{ step.label }}
-              </div>
-            </div>
-            <div :class="['mt-1', 'text-xs', 'text-neutral-600', 'dark:text-neutral-300']">
-              {{ step.reason || 'Validation failed.' }}
-            </div>
-          </div>
+            {{ step.reason || t('settings.dialogs.onboarding.validationFailed') }}
+          </Alert>
         </div>
       </DialogContent>
     </DialogPortal>
@@ -77,31 +74,24 @@ const selectedSteps = computed(() => {
         <DrawerHandle />
         <div :class="['flex', 'items-center', 'justify-between', 'gap-2', 'mb-4']">
           <div :class="['text-lg', 'font-semibold', 'text-neutral-900', 'dark:text-neutral-100']">
-            {{ props.title }}
+            {{ props.title ?? t('settings.dialogs.validation-details.title') }}
           </div>
-          <Button size="sm" variant="secondary" @click="() => showDialog = false">
-            Close
+          <Button size="sm" @click="() => showDialog = false">
+            {{ t('settings.dialogs.validation-details.close') }}
           </Button>
         </div>
         <div :class="['flex', 'flex-col', 'gap-3', 'overflow-y-auto']">
           <div v-if="selectedSteps.length === 0" :class="['text-sm', 'text-neutral-500', 'dark:text-neutral-400']">
-            No failed checks.
+            {{ t('settings.dialogs.validation-details.empty') }}
           </div>
-          <div
+          <Alert
             v-for="step in selectedSteps"
             :key="step.id"
-            :class="['rounded-lg', 'bg-red-50', 'p-3', 'dark:border-red-800/40', 'dark:bg-red-900/20']"
+            tone="danger"
+            :title="step.label"
           >
-            <div :class="['flex', 'items-center', 'gap-2']">
-              <div :class="['i-solar:close-circle-line-duotone', 'text-lg', 'text-red-600', 'dark:text-red-500']" />
-              <div :class="['text-sm', 'font-medium', 'text-neutral-900', 'dark:text-neutral-100']">
-                {{ step.label }}
-              </div>
-            </div>
-            <div :class="['mt-1', 'text-xs', 'text-neutral-600', 'dark:text-neutral-300']">
-              {{ step.reason || 'Validation failed.' }}
-            </div>
-          </div>
+            {{ step.reason || t('settings.dialogs.onboarding.validationFailed') }}
+          </Alert>
         </div>
       </DrawerContent>
     </DrawerPortal>

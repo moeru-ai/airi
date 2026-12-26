@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url'
 
 import { generate } from 'vscode-ext-gen'
 
-import { packageJSONForVSCode } from './shared'
+import { readPackageJSONForVSCode } from './shared'
 
 async function run() {
-  const { restore, json } = await packageJSONForVSCode('airi-vscode')
+  // Keep package.json untouched during prepare so concurrent workspace tasks never read a truncated manifest.
+  const { json } = await readPackageJSONForVSCode('airi-vscode')
   const generated = await generate(json, { extensionScope: 'airi-vscode' })
   const url = fileURLToPath(new URL('.', import.meta.url))
   const dir = dirname(url)
@@ -20,7 +21,6 @@ async function run() {
 
   await mkdir(join(dir, 'src', 'generated'), { recursive: true })
   await writeFile(join(dir, 'src', 'generated', 'meta.ts'), generated.dts, 'utf-8')
-  await restore()
 }
 
 run()

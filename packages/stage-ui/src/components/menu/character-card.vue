@@ -96,83 +96,155 @@ const cssVars = computed(() => {
 
 <template>
   <div
-    class="character-card [&_.card-cover_img]:hover:translate-y-2 [&_.card-cover_img]:hover:scale-102"
+    :class="[
+      'character-card [&_.card-cover_img]:hover:translate-y-2 [&_.card-cover_img]:hover:scale-102',
+      'w-fit',
+      'cursor-pointer',
+      'rounded-xl',
+      'shadow-sm',
+    ]"
     :style="cssVars"
-    w-fit cursor-pointer rounded-xl shadow-sm
   >
-    <div flex="~ items-center justify-center" w-fit bg="inherit">
+    <div
+      :class="[
+        'w-fit',
+        'flex items-center justify-center',
+        'bg-inherit',
+      ]"
+    >
       <div class="card-container">
-        <div h-full flex>
-          <div flex="1 ~ col" class="main-container" h-full rounded-l-xl>
-            <div flex="1 ~ col" relative>
+        <div class="h-full flex">
+          <div
+            :class="[
+              'main-container',
+              'h-full',
+              'flex flex-1 flex-col',
+              'rounded-l-xl',
+            ]"
+          >
+            <div
+              :class="[
+                'relative',
+                'flex flex-1 flex-col',
+              ]"
+            >
               <!-- Background section -->
               <div
-                class="background-section-container"
-                flex="~ col 1"
-                relative
-                z-1
-                overflow-hidden
-                rounded-l-xl
+                :class="[
+                  'background-section-container',
+                  'relative z-1',
+                  'flex flex-1 flex-col',
+                  'overflow-hidden',
+                  'rounded-l-xl',
+                ]"
               >
                 <span
-                  class="background-label mt-2"
-                  leading="[1]"
-                  font-quicksand absolute inline-block font-semibold
+                  :class="[
+                    'background-label',
+                    'font-quicksand font-semibold leading-[1]',
+                    'absolute',
+                    'mt-2',
+                    'inline-block',
+                  ]"
                   :style="{ writingMode: 'vertical-rl' }"
                 >
                   {{ backgroundLabel }}
                 </span>
               </div>
               <!-- Title section -->
-              <div font-jura relative z-3 pb-4 pl-4 pt-2>
-                <div relative z-4 class="subtitle-text">
+              <div
+                :class="[
+                  'font-jura',
+                  'relative z-3',
+                  'pb-4 pl-4 pt-2',
+                ]"
+              >
+                <div class="subtitle-text relative z-4">
                   <!-- Subtitle section -->
                   <!-- <div text-base font-semibold>
                     <span text-base>{{ subtitle }}</span>
                   </div> -->
                   <!-- Title section -->
                   <div
-                    class="title-text"
+                    :class="[
+                      'title-text',
+                      'font-jura text-xl font-bold leading-[0.75] font-italic text-stroke-1',
+                      'pt-2',
+                    ]"
                     :style="{ paintOrder: 'stroke fill' }"
-                    leading="[0.75]"
-                    font-jura pt-2 text-xl font-bold font-italic text-stroke-1
                   >
                     <span>{{ title }}</span>
                   </div>
                 </div>
                 <div
-                  class="title-gradient"
-                  absolute
-                  bottom-0
-                  left-0
-                  right-0
-                  h-full
+                  :class="[
+                    'title-gradient',
+                    'absolute bottom-0 left-0 right-0',
+                    'h-full',
+                  ]"
                 />
               </div>
               <!-- Cover section -->
-              <div absolute bottom-0 left-0 right-0 top--20 z-2 overflow-hidden class="card-cover">
+              <div
+                :class="[
+                  'card-cover',
+                  'absolute bottom-0 left-0 right-0 top--20 z-2',
+                  'overflow-hidden',
+                ]"
+              >
                 <slot name="cover">
-                  <img v-if="image" :src="image" h="300" object-cover mix-blend-screen transition-all duration-500 ease-in-out>
-                  <div v-else h="300" w-full object-cover mix-blend-screen transition-all duration-500 ease-in-out />
+                  <img
+                    v-if="image" :src="image"
+                    :class="[
+                      'h-300',
+                      'object-cover',
+                      'mix-blend-screen',
+                      'transition-all duration-500 ease-in-out',
+                    ]"
+                  >
+                  <div
+                    v-else
+                    :class="[
+                      'h-300 w-full',
+                      'object-cover',
+                      'mix-blend-screen',
+                      'transition-all duration-500 ease-in-out',
+                    ]"
+                  />
                 </slot>
               </div>
             </div>
             <!-- Divider section -->
-            <div mx-5 h-0.5 rounded-full class="divider" />
+            <div
+              :class="[
+                'divider',
+                'mx-5',
+                'h-0.5',
+                'rounded-full',
+              ]"
+            />
             <!-- Info section -->
-            <div class="description" max-h="[4.5rem]" font-quicksand mx-5 mb-4 mt-2 h-full>
-              <div h-full text-sm>
+            <div
+              :class="[
+                'description',
+                'font-quicksand',
+                'mx-5 mb-4 mt-2',
+                'h-full max-h-[4.5rem]',
+              ]"
+            >
+              <div class="h-full text-sm">
                 {{ description }}
               </div>
             </div>
           </div>
           <!-- Holding section -->
           <div
-            relative
-            z-2
-            h-full
-            class="bar-container"
-            rounded-r-xl
+            :class="[
+              'bar-container',
+              'relative z-2',
+              'h-full',
+              'rounded-r-xl',
+            ]"
           >
             <div class="barcode-container">
               <div class="barcode">

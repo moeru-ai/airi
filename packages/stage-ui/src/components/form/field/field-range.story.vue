@@ -16,7 +16,7 @@ function formatPercentage(value: number): string {
   <Story
     title="Field Range"
     group="form"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid', width: 320, height: 104 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -26,69 +26,64 @@ function formatPercentage(value: number): string {
       id="default-min"
       title="Default (min)"
     >
-      <div>
-        <FieldRange
-          v-model="minValue"
-          label="Minimum Value"
-          description="Slider at minimum value"
-        />
-      </div>
+      <FieldRange
+        v-model="minValue"
+        :class="['p-2']"
+        label="Minimum Value"
+        description="Slider at minimum value"
+      />
     </Variant>
 
     <Variant
       id="default-mid"
       title="Default (mid)"
     >
-      <div>
-        <FieldRange
-          v-model="midValue"
-          label="Medium Value"
-          description="Slider at medium value"
-        />
-      </div>
+      <FieldRange
+        v-model="midValue"
+        :class="['p-2']"
+        label="Medium Value"
+        description="Slider at medium value"
+      />
     </Variant>
 
     <Variant
       id="default-max"
       title="Default (max)"
     >
-      <div>
-        <FieldRange
-          v-model="maxValue"
-          label="Maximum Value"
-          description="Slider at maximum value"
-        />
-      </div>
+      <FieldRange
+        v-model="maxValue"
+        :class="['p-2']"
+        label="Maximum Value"
+        description="Slider at maximum value"
+      />
     </Variant>
 
     <Variant
       id="custom-range"
       title="Custom Range"
     >
-      <div>
-        <FieldRange
-          v-model="customValue"
-          label="Custom Range"
-          description="Slider with custom min, max, and step values"
-          :min="0"
-          :max="100"
-          :step="5"
-        />
-      </div>
+      <FieldRange
+        v-model="customValue"
+        :class="['p-2']"
+        label="Custom Range"
+        description="Slider with custom min, max, and step values"
+        :min="0"
+        :max="100"
+        :step="5"
+      />
     </Variant>
 
     <Variant
       id="formatted-value"
       title="Formatted Value"
     >
-      <div>
-        <FieldRange
-          v-model="midValue"
-          label="Formatted Value"
-          description="Slider with custom value formatting"
-          :format-value="formatPercentage"
-        />
-      </div>
+      <FieldRange
+        v-model="midValue"
+        :class="['p-2']"
+        label="Formatted Value"
+        description="Slider with custom value formatting"
+        :format-value="formatPercentage"
+      />
     </Variant>
   </Story>
 </template>

@@ -1,6 +1,13 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { useTheme } from '@proj-airi/ui'
 import { converter } from 'culori'
 import { defineStore } from 'pinia'
+import { watch } from 'vue'
+
+// The settings that this module reads and writes.
+defineProfileSetting('theme', 'color-scheme', { syncGroup: 'preferences', mirror: 'vueuse-color-scheme' })
+defineProfileSetting('theme', 'hue', { syncGroup: 'preferences', mirror: 'settings/theme/colors/hue' })
+defineProfileSetting('theme', 'hue-dynamic', { syncGroup: 'preferences' })
 
 export const DEFAULT_THEME_COLORS_HUE = 220.44
 
@@ -8,8 +15,21 @@ const convert = converter('oklch')
 const getHueFrom = (color?: string) => color ? convert(color)?.h : DEFAULT_THEME_COLORS_HUE
 
 export const useSettingsTheme = defineStore('settings-theme', () => {
-  const themeColorsHue = useLocalStorageManualReset<number>('settings/theme/colors/hue', DEFAULT_THEME_COLORS_HUE)
-  const themeColorsHueDynamic = useLocalStorageManualReset<boolean>('settings/theme/colors/hue-dynamic', false)
+  const themeColorsHue = useProfileSetting<number>('theme.hue', DEFAULT_THEME_COLORS_HUE)
+  const themeColorsHueDynamic = useProfileSetting<boolean>('theme.hue-dynamic', false)
+  const themeColorScheme = useProfileSetting<'auto' | 'light' | 'dark'>('theme.color-scheme', 'auto')
+
+  const { themeMode } = useTheme()
+  if (themeMode.value !== themeColorScheme.value)
+    themeMode.value = themeColorScheme.value
+  watch(themeColorScheme, (next) => {
+    if (themeMode.value !== next)
+      themeMode.value = next
+  })
+  watch(themeMode, (next) => {
+    if (themeColorScheme.value !== next)
+      themeColorScheme.value = next
+  })
 
   function setThemeColorsHue(hue = DEFAULT_THEME_COLORS_HUE) {
     themeColorsHue.value = hue
@@ -43,11 +63,13 @@ export const useSettingsTheme = defineStore('settings-theme', () => {
   function resetState() {
     themeColorsHue.reset()
     themeColorsHueDynamic.reset()
+    themeColorScheme.reset()
   }
 
   return {
     themeColorsHue,
     themeColorsHueDynamic,
+    themeColorScheme,
     setThemeColorsHue,
     applyPrimaryColorFrom,
     isColorSelectedForPrimary,

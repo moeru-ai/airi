@@ -1,32 +1,58 @@
 import type { RehypeShikiOptions } from '@shikijs/rehype'
+import type { Root } from 'mdast'
 import type { BundledLanguage } from 'shiki'
 import type { Processor } from 'unified'
 
 import rehypeShiki from '@shikijs/rehype'
 import rehypeKatex from 'rehype-katex'
 import RehypeStringify from 'rehype-stringify'
-import remarkMath from 'remark-math'
+import remarkCjkFriendly from 'remark-cjk-friendly'
 import RemarkParse from 'remark-parse'
 import RemarkRehype from 'remark-rehype'
 
 import { defaultPerfTracer } from '@proj-airi/stage-shared'
 import { unified } from 'unified'
+import { SKIP, visit } from 'unist-util-visit'
+
+import { chatMathPreset, isChatMathFenceLanguage } from './chat-math'
 
 // Define a specific, compatible type for our processor to ensure type safety.
 type MarkdownProcessor = Processor<any, any, any, any, string>
 
 const processorCache = new Map<string, Promise<MarkdownProcessor>>()
-const langRegex = /```(.{2,})\s/g
+// The rich path parses once for language discovery so info strings and fences
+// inside blockquotes or nested lists follow Remark rules instead of a regex.
+const languageParser = unified()
+  .use(RemarkParse)
+  .use(remarkCjkFriendly)
+  .use(chatMathPreset)
 
 function extractLangs(markdown: string): BundledLanguage[] {
-  const matches = markdown.matchAll(langRegex)
+  const tree = languageParser.parse(markdown)
   const langs = new Set<BundledLanguage>()
   langs.add('python')
-  for (const match of matches) {
-    if (match[1])
-      langs.add(match[1] as BundledLanguage)
-  }
+  visit(tree, 'code', (node) => {
+    if (node.lang && !isChatMathFenceLanguage(node.lang))
+      langs.add(node.lang as BundledLanguage)
+  })
   return [...langs]
+}
+
+/**
+ * Starts a new line at each line break inside a paragraph, as the writer typed it. CommonMark joins such lines, which
+ * takes the lines of a chat message together.
+ */
+function keepLineBreaks() {
+  return (tree: Root) => visit(tree, 'text', (node, index, parent) => {
+    if (!parent || index === undefined || !node.value.includes('\n'))
+      return
+    const lines = node.value.split('\n')
+    const children = lines.flatMap((value, line) => line === 0
+      ? [{ type: 'text' as const, value }]
+      : [{ type: 'break' as const }, { type: 'text' as const, value }])
+    parent.children.splice(index, 1, ...children)
+    return [SKIP, index + children.length]
+  })
 }
 
 function measuredKatex(options?: Parameters<typeof rehypeKatex>[0]) {
@@ -61,7 +87,9 @@ async function createProcessor(langs: BundledLanguage[]): Promise<MarkdownProces
 
   return unified()
     .use(RemarkParse)
-    .use(remarkMath)
+    .use(remarkCjkFriendly)
+    .use(chatMathPreset)
+    .use(keepLineBreaks)
     .use(RemarkRehype)
     .use(measuredKatex, { output: 'mathml' })
     .use(rehypeShiki, options)
@@ -83,14 +111,16 @@ function getProcessor(langs: BundledLanguage[]): Promise<MarkdownProcessor> {
 export function useMarkdown() {
   const fallbackProcessor = unified()
     .use(RemarkParse)
-    .use(remarkMath)
+    .use(remarkCjkFriendly)
+    .use(chatMathPreset)
+    .use(keepLineBreaks)
     .use(RemarkRehype)
     .use(measuredKatex, { output: 'mathml' })
     .use(RehypeStringify)
 
   return {
     process: async (markdown: string): Promise<string> => {
-      const hasCodeFence = /`{3,}/.test(markdown)
+      const hasCodeFence = /`{3,}|~{3,}/.test(markdown)
       const meta = { length: markdown.length, hasCodeFence }
 
       return defaultPerfTracer.withMeasure('markdown', 'process', async () => {

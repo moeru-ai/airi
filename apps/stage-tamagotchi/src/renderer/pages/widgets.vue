@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import type { WidgetSnapshot } from '../../shared/eventa'
+import type { WidgetsIframeRequestPayload, WidgetsIframeRequestResultPayload, WidgetSnapshot, WidgetWindowSize } from '../../shared/eventa'
 
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
-import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAnalytics } from '@proj-airi/stage-ui/composables'
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-import { widgetsClearEvent, widgetsFetch, widgetsRemove, widgetsRemoveEvent, widgetsRenderEvent, widgetsUpdateEvent } from '../../shared/eventa'
+import { widgetsClearEvent, widgetsFetch, widgetsIframeRequestEvent, widgetsIframeRequestResultEvent, widgetsRemoveEvent, widgetsRenderEvent, widgetsUpdate, widgetsUpdateEvent } from '../../shared/eventa'
+
+const { t } = useI18n()
 
 type SizePreset = 's' | 'm' | 'l' | { cols?: number, rows?: number }
 
@@ -13,8 +17,9 @@ interface WidgetItem {
   id: string
   componentName: string
   componentProps: Record<string, any>
+  alwaysOnTop: boolean
   size: SizePreset
-  ttlMs: number
+  windowSize?: WidgetWindowSize
 }
 
 const route = useRoute()
@@ -32,40 +37,20 @@ const widget = ref<WidgetItem | null>(null)
 const loading = ref(false)
 
 const context = useElectronEventaContext()
-const removeWidgetInvoke = useElectronEventaInvoke(widgetsRemove)
 const fetchWidget = useElectronEventaInvoke(widgetsFetch)
-
-let ttlTimer: ReturnType<typeof setTimeout> | undefined
-
-function clearTtl() {
-  if (ttlTimer) {
-    clearTimeout(ttlTimer)
-    ttlTimer = undefined
-  }
-}
-
-async function requestRemoval(id: string) {
-  clearTtl()
-  try {
-    await removeWidgetInvoke({ id })
-  }
-  catch (error) {
-    console.warn('Failed to remove widget', error)
-  }
-}
+const updateWidgetInvoke = useElectronEventaInvoke(widgetsUpdate)
+const pinUpdating = shallowRef(false)
+const pendingIframeRequests = shallowRef<WidgetsIframeRequestPayload[]>([])
+const eventDisposers: Array<() => void> = []
 
 function applySnapshot(snapshot: WidgetSnapshot) {
-  clearTtl()
   widget.value = {
     id: snapshot.id,
     componentName: snapshot.componentName,
     componentProps: snapshot.componentProps ?? {},
+    alwaysOnTop: snapshot.alwaysOnTop ?? false,
     size: snapshot.size ?? 'm',
-    ttlMs: snapshot.ttlMs ?? 0,
-  }
-
-  if (snapshot.ttlMs && snapshot.ttlMs > 0) {
-    ttlTimer = setTimeout(() => requestRemoval(snapshot.id), snapshot.ttlMs)
+    windowSize: snapshot.windowSize,
   }
 }
 
@@ -89,28 +74,44 @@ async function requestSnapshot(id: string) {
   }
 }
 
+const { trackWidgetOpened } = useAnalytics()
+
 watch(widgetId, (id) => {
-  clearTtl()
   widget.value = null
+  pendingIframeRequests.value = []
   loading.value = false
   if (!id)
     return
+  trackWidgetOpened({ widget_id: id })
   requestSnapshot(id)
 }, { immediate: true })
 
 onMounted(() => {
   try {
-    context.value.on(widgetsRenderEvent, (evt) => {
+    eventDisposers.push(context.value.on(widgetsIframeRequestEvent, (evt) => {
       const body = evt?.body
       if (!body || body.id !== widgetId.value)
         return
-      applySnapshot(body)
-    })
+      pendingIframeRequests.value = [
+        ...pendingIframeRequests.value,
+        body,
+      ]
+    }))
   }
   catch {}
 
   try {
-    context.value.on(widgetsUpdateEvent, (evt) => {
+    eventDisposers.push(context.value.on(widgetsRenderEvent, (evt) => {
+      const body = evt?.body
+      if (!body || body.id !== widgetId.value)
+        return
+      applySnapshot(body)
+    }))
+  }
+  catch {}
+
+  try {
+    eventDisposers.push(context.value.on(widgetsUpdateEvent, (evt) => {
       const body = evt?.body
       if (!body || body.id !== widgetId.value)
         return
@@ -123,47 +124,54 @@ onMounted(() => {
       widget.value = {
         ...widget.value,
         componentProps: body.componentProps ?? widget.value.componentProps,
+        alwaysOnTop: body.alwaysOnTop ?? widget.value.alwaysOnTop,
+        size: body.size ?? widget.value.size,
+        windowSize: body.windowSize as WidgetWindowSize | undefined ?? widget.value.windowSize,
       }
-    })
+    }))
   }
   catch {}
 
   try {
-    context.value.on(widgetsRemoveEvent, (evt) => {
+    eventDisposers.push(context.value.on(widgetsRemoveEvent, (evt) => {
       const body = evt?.body
       if (!body || body.id !== widgetId.value)
         return
-      clearTtl()
       widget.value = null
+      pendingIframeRequests.value = []
       loading.value = false
-    })
+    }))
   }
   catch {}
 
   try {
-    context.value.on(widgetsClearEvent, () => {
-      clearTtl()
+    eventDisposers.push(context.value.on(widgetsClearEvent, () => {
       widget.value = null
+      pendingIframeRequests.value = []
       loading.value = false
-    })
+    }))
   }
   catch {}
 })
 
 onBeforeUnmount(() => {
-  clearTtl()
+  for (const dispose of eventDisposers.splice(0)) {
+    dispose()
+  }
 })
 
 const Registry: Record<string, ReturnType<typeof defineAsyncComponent>> = {
-  map: defineAsyncComponent(async () => (await import('../widgets/map')).Map),
-  weather: defineAsyncComponent(async () => (await import('../widgets/weather')).Weather),
+  'extension-ui': defineAsyncComponent(async () => (await import('../widgets/extension-ui')).ExtensionUi),
+  'map': defineAsyncComponent(async () => (await import('../widgets/map')).Map),
+  'weather': defineAsyncComponent(async () => (await import('../widgets/weather')).Weather),
+  'artistry': defineAsyncComponent(async () => (await import('../widgets/artistry')).Artistry),
 }
 
 const GenericWidget = defineComponent({
   name: 'GenericWidget',
   props: { title: { type: String, required: true }, modelValue: { type: Object, default: () => ({}) } },
   setup(props) {
-    return () => h('div', { class: 'h-full w-full flex flex-col gap-2 rounded-xl border border-neutral-200/30 bg-[rgba(28,28,28,0.72)] p-3 text-neutral-100 shadow-[0_8px_20px_rgba(0,0,0,0.35)] backdrop-blur-md dark:border-neutral-700/30' }, [
+    return () => h('div', { class: 'h-full w-full flex flex-col gap-2 rounded-xl bg-[rgba(28,28,28,0.72)] p-3 text-neutral-100 shadow-[0_8px_20px_rgba(0,0,0,0.35)] backdrop-blur-md' }, [
       h('div', { class: 'flex items-center justify-between' }, [
         h('div', { class: 'text-sm font-medium opacity-90' }, props.title),
       ]),
@@ -190,38 +198,113 @@ function resolveWidgetComponent(name: string) {
 }
 
 function handleClose() {
-  clearTtl()
   window.close()
+}
+
+async function toggleAlwaysOnTop() {
+  if (!widget.value || pinUpdating.value)
+    return
+
+  const previous = widget.value.alwaysOnTop
+  const next = !previous
+  widget.value = {
+    ...widget.value,
+    alwaysOnTop: next,
+  }
+  pinUpdating.value = true
+
+  try {
+    await updateWidgetInvoke({ id: widget.value.id, alwaysOnTop: next })
+  }
+  catch (error) {
+    widget.value = widget.value
+      ? {
+          ...widget.value,
+          alwaysOnTop: previous,
+        }
+      : widget.value
+    console.warn('Failed to update widget pin state', error)
+  }
+  finally {
+    pinUpdating.value = false
+  }
+}
+
+function handleIframeRequestResult(result: WidgetsIframeRequestResultPayload) {
+  pendingIframeRequests.value = pendingIframeRequests.value.filter(request => request.requestId !== result.requestId)
+  context.value.emit(widgetsIframeRequestResultEvent, result)
 }
 </script>
 
 <template>
-  <div class="h-full w-full">
-    <div v-if="!widgetId" class="h-full flex items-center justify-center">
-      <div class="border border-neutral-200/20 rounded-xl bg-neutral-900/40 px-4 py-3 text-sm text-neutral-200/80 backdrop-blur">
-        Missing widget id. Launch the window via a component call to populate this view.
-      </div>
-    </div>
-    <div v-else-if="widget" class="relative h-full">
+  <div :class="['relative h-full w-full']">
+    <div :class="['absolute right-2 top-2 z-10 flex items-center gap-1']">
       <button
-        class="absolute right-2 top-2 z-10 size-7 rounded-full bg-black/40 text-xs text-white transition hover:bg-black/60"
-        title="Close widget"
+        v-if="widget"
+        :class="[
+          'size-8 flex items-center justify-center rounded-full text-white transition',
+          widget.alwaysOnTop ? 'bg-primary-500/70 hover:bg-primary-500/85' : 'bg-black/40 hover:bg-black/60',
+          pinUpdating ? 'cursor-wait opacity-70' : '',
+        ]"
+        :title="widget.alwaysOnTop ? t('tamagotchi.stage.controls-island.unpin-from-top') : t('tamagotchi.stage.controls-island.pin-on-top')"
+        :aria-label="widget.alwaysOnTop ? t('tamagotchi.stage.controls-island.unpin-from-top') : t('tamagotchi.stage.controls-island.pin-on-top')"
+        :disabled="pinUpdating"
+        @click="toggleAlwaysOnTop"
+      >
+        <div
+          :class="[
+            'size-4',
+            widget.alwaysOnTop ? 'i-solar:pin-bold' : 'i-solar:pin-linear opacity-80',
+          ]"
+        />
+      </button>
+      <button
+        :class="[
+          'size-8 flex items-center justify-center rounded-full text-white transition',
+          'bg-black/40 hover:bg-black/60',
+        ]"
+        :title="t('tamagotchi.stage.widgets.close')"
+        :aria-label="t('tamagotchi.stage.widgets.close')"
         @click="handleClose"
       >
-        ✕
+        <span aria-hidden="true" :class="['text-2xl leading-none']">×</span>
       </button>
+    </div>
+    <div v-if="!widgetId" :class="['h-full flex items-center justify-center p-6']">
+      <div
+        :class="[
+          'max-w-xs flex flex-col items-center gap-3 text-center',
+          'rounded-xl bg-neutral-900/40 px-5 py-4 backdrop-blur',
+          'text-neutral-200/80',
+        ]"
+      >
+        <div :class="['i-solar:widget-4-line-duotone size-8 text-neutral-300/80']" />
+        <div :class="['flex flex-col gap-1']">
+          <div :class="['text-sm font-medium text-neutral-100']">
+            {{ t('tamagotchi.stage.widgets.empty.title') }}
+          </div>
+          <p :class="['m-0 text-xs leading-5']">
+            {{ t('tamagotchi.stage.widgets.empty.description') }}
+          </p>
+        </div>
+      </div>
+    </div>
+    <div v-else-if="widget" :class="['relative h-full']">
       <component
         :is="resolveWidgetComponent(widget.componentName)"
+        :id="widget.id"
         :key="widget.id"
         :title="widget.componentName"
         :model-value="widget.componentProps"
         :size="widget.size"
+        :pending-iframe-requests="pendingIframeRequests"
         v-bind="widget.componentProps"
+        @iframe-request-result="handleIframeRequestResult"
       />
     </div>
-    <div v-else class="h-full flex items-center justify-center">
-      <div class="border border-neutral-200/20 rounded-xl bg-neutral-900/40 px-4 py-3 text-sm text-neutral-200/80 backdrop-blur">
-        {{ loading ? 'Loading widget...' : `Waiting for widget data for "${widgetId}"` }}
+    <div v-else :class="['h-full flex items-center justify-center']">
+      <div :class="['rounded-xl bg-neutral-900/40 px-4 py-3 text-sm text-neutral-200/80 backdrop-blur']">
+        {{ loading ? t('tamagotchi.stage.widgets.loading') : t('tamagotchi.stage.widgets.waiting', { id: widgetId }) }}
       </div>
     </div>
   </div>

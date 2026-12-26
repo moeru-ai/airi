@@ -2,25 +2,33 @@
 import type {
   PluginHostSessionSummary,
   PluginManifestSummary,
-} from '@proj-airi/stage-ui/stores/devtools/plugin-host-debug'
+} from '@proj-airi/stage-shared/plugin-host'
 
+import { errorMessageFrom } from '@moeru/std'
 import { Section } from '@proj-airi/stage-ui/components'
 import { usePluginHostInspectorStore } from '@proj-airi/stage-ui/stores/devtools/plugin-host-debug'
-import { Button, Callout, Input } from '@proj-airi/ui'
-import { computed, onMounted, ref } from 'vue'
+import { Alert, Button, GhostButton, Input } from '@proj-airi/ui'
+import { computed, onMounted, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
+import ExtensionImportReview from '../../components/extension-import/extension-import-review.vue'
+
+import { useExtensionImport } from '../../components/extension-import/use-extension-import'
+
 const store = usePluginHostInspectorStore()
-const filter = ref('')
-const selectedPluginName = ref('')
+const { t } = useI18n()
+const filter = shallowRef('')
+const selectedExtensionId = shallowRef('')
+const { plan: importPlan, prepare: prepareImport, commit: commitImport, cancel: cancelImport } = useExtensionImport()
 
 const discoveredPlugins = computed(() => {
   const query = filter.value.trim().toLowerCase()
-  const plugins = store.discoveredPlugins.slice().sort((left, right) => left.name.localeCompare(right.name))
+  const plugins = store.discoveredPlugins.slice().sort((left, right) => left.extensionId.localeCompare(right.extensionId))
   if (!query)
     return plugins
   return plugins.filter(plugin =>
-    plugin.name.toLowerCase().includes(query)
+    plugin.extensionId.toLowerCase().includes(query)
     || plugin.path.toLowerCase().includes(query),
   )
 })
@@ -33,10 +41,10 @@ const loadedPlugins = computed(() => {
   return discoveredPlugins.value.filter(plugin => plugin.loaded)
 })
 
-const sessionByPluginName = computed(() => {
+const sessionByExtensionId = computed(() => {
   const map = new Map<string, PluginHostSessionSummary>()
   for (const session of store.sessions) {
-    map.set(session.manifestName, session)
+    map.set(session.extensionId, session)
   }
   return map
 })
@@ -83,7 +91,7 @@ function phaseChipTheme(phase: string) {
     return 'emerald'
   if (phase === 'failed')
     return 'amber'
-  if (phase === 'loading' || phase === 'authenticating' || phase === 'preparing')
+  if (phase === 'pending' || phase === 'loading' || phase === 'authenticating' || phase === 'preparing')
     return 'amber'
   return 'neutral'
 }
@@ -93,7 +101,7 @@ async function refresh() {
     await store.refreshAll()
   }
   catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Failed to refresh plugin host debug state.')
+    toast.error(errorMessageFrom(error) ?? 'Failed to refresh plugin host debug state.')
   }
 }
 
@@ -102,53 +110,83 @@ async function loadEnabled() {
     await store.loadEnabled()
   }
   catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Failed to load enabled plugins.')
+    toast.error(errorMessageFrom(error) ?? 'Failed to load enabled plugins.')
+  }
+}
+
+async function setAutoReload(plugin: PluginManifestSummary, enabled: boolean) {
+  try {
+    await store.setAutoReload({
+      extensionId: plugin.extensionId,
+      enabled,
+    })
+  }
+  catch (error) {
+    toast.error(errorMessageFrom(error) ?? `Failed to update auto-reload state for ${plugin.extensionId}.`)
   }
 }
 
 async function setEnabled(plugin: PluginManifestSummary, enabled: boolean) {
   try {
     await store.setEnabled({
-      name: plugin.name,
+      extensionId: plugin.extensionId,
       enabled,
       path: plugin.path,
     })
   }
   catch (error) {
-    toast.error(error instanceof Error ? error.message : `Failed to update enabled state for ${plugin.name}.`)
+    toast.error(errorMessageFrom(error) ?? `Failed to update enabled state for ${plugin.extensionId}.`)
   }
 }
 
 async function loadPlugin(plugin: PluginManifestSummary) {
   try {
-    await store.load({ name: plugin.name })
+    await store.load({ extensionId: plugin.extensionId })
   }
   catch (error) {
-    toast.error(error instanceof Error ? error.message : `Failed to load plugin ${plugin.name}.`)
+    toast.error(errorMessageFrom(error) ?? `Failed to load plugin ${plugin.extensionId}.`)
   }
 }
 
 async function unloadPlugin(plugin: PluginManifestSummary) {
   try {
-    await store.unload({ name: plugin.name })
+    await store.unload({ extensionId: plugin.extensionId })
   }
   catch (error) {
-    toast.error(error instanceof Error ? error.message : `Failed to unload plugin ${plugin.name}.`)
+    toast.error(errorMessageFrom(error) ?? `Failed to unload plugin ${plugin.extensionId}.`)
+  }
+}
+
+async function enableAndLoadPlugin(plugin: PluginManifestSummary) {
+  try {
+    await store.enableAndLoad({ extensionId: plugin.extensionId, path: plugin.path })
+  }
+  catch (error) {
+    toast.error(errorMessageFrom(error) ?? t('settings.pages.system.sections.section.developer.sections.section.plugin-host.errors.enable-and-load', { extensionId: plugin.extensionId }))
+  }
+}
+
+async function disableAndUnloadPlugin(plugin: PluginManifestSummary) {
+  try {
+    await store.disableAndUnload({ extensionId: plugin.extensionId, path: plugin.path })
+  }
+  catch (error) {
+    toast.error(errorMessageFrom(error) ?? t('settings.pages.system.sections.section.developer.sections.section.plugin-host.errors.disable-and-unload', { extensionId: plugin.extensionId }))
   }
 }
 
 async function loadSelectedPlugin() {
-  const name = selectedPluginName.value.trim()
-  if (!name) {
-    toast.error('Enter a plugin name to load.')
+  const extensionId = selectedExtensionId.value.trim()
+  if (!extensionId) {
+    toast.error('Enter an extension id to load.')
     return
   }
 
   try {
-    await store.load({ name })
+    await store.load({ extensionId })
   }
   catch (error) {
-    toast.error(error instanceof Error ? error.message : `Failed to load plugin ${name}.`)
+    toast.error(errorMessageFrom(error) ?? `Failed to load plugin ${extensionId}.`)
   }
 }
 
@@ -159,21 +197,23 @@ onMounted(async () => {
 
 <template>
   <div :class="['h-full', 'flex', 'flex-col', 'gap-4', 'overflow-y-auto', 'p-4']">
-    <Callout
+    <Alert
       v-if="!store.isAvailable"
-      theme="orange"
-      label="Plugin host debug is unavailable in this runtime."
-      description="Open this page from Stage Tamagotchi renderer to use Electron plugin host controls."
-    />
+      tone="warning"
+      title="Plugin host debug is unavailable in this runtime."
+    >
+      Open this page from Stage Tamagotchi renderer to use Electron plugin host controls.
+    </Alert>
 
-    <Callout
+    <Alert
       v-if="store.error"
-      theme="orange"
-      label="Last Error"
-      :description="store.error"
-    />
+      tone="danger"
+      title="Last Error"
+    >
+      {{ store.error }}
+    </Alert>
 
-    <div :class="['grid', 'gap-2', 'sm:grid-cols-2', 'xl:grid-cols-4']">
+    <div :class="['grid', 'gap-2', 'sm:grid-cols-2', 'xl:grid-cols-6']">
       <div :class="['rounded-xl', 'bg-neutral-100', 'p-3', 'dark:bg-neutral-900/70']">
         <div :class="['text-xs', 'uppercase', 'opacity-70']">
           Discovered
@@ -206,6 +246,14 @@ onMounted(async () => {
           {{ readyCapabilitiesCount }} / {{ store.capabilities.length }}
         </div>
       </div>
+      <div :class="['rounded-xl', 'bg-neutral-100', 'p-3', 'dark:bg-neutral-900/70']">
+        <div :class="['text-xs', 'uppercase', 'opacity-70']">
+          Kits
+        </div>
+        <div :class="['text-2xl', 'font-semibold']">
+          {{ store.kits.length }}
+        </div>
+      </div>
     </div>
 
     <div :class="['flex', 'flex-wrap', 'items-center', 'gap-2']">
@@ -228,19 +276,34 @@ onMounted(async () => {
         :loading="store.loading"
         @click="loadEnabled"
       />
+      <Button
+        :label="t('settings.pages.system.sections.section.developer.sections.section.plugin-host.actions.import-folder')"
+        icon="i-solar:folder-with-files-bold-duotone"
+        size="sm"
+        :loading="store.loading"
+        @click="prepareImport"
+      />
     </div>
+
+    <ExtensionImportReview
+      v-if="importPlan"
+      :plan="importPlan"
+      :loading="store.loading"
+      @confirm="commitImport"
+      @cancel="cancelImport"
+    />
 
     <div :class="['flex', 'flex-wrap', 'items-center', 'gap-2']">
       <Input
-        v-model="selectedPluginName"
-        placeholder="Load discovered plugin by exact name..."
+        v-model="selectedExtensionId"
+        placeholder="Load discovered extension by exact id..."
         class="max-w-[520px] min-w-[320px]"
       />
       <Button
         label="Load Plugin"
         icon="i-solar:download-minimalistic-bold-duotone"
         size="sm"
-        :disabled="!selectedPluginName.trim()"
+        :disabled="!selectedExtensionId.trim()"
         :loading="store.loading"
         @click="loadSelectedPlugin"
       />
@@ -267,10 +330,13 @@ onMounted(async () => {
           <div :class="['flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2']">
             <div :class="['flex', 'flex-wrap', 'items-center', 'gap-2']">
               <div :class="['font-semibold']">
-                {{ plugin.name }}
+                {{ plugin.extensionId }}
               </div>
               <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(plugin.enabled ? 'emerald' : 'neutral')]">
                 {{ plugin.enabled ? 'enabled' : 'disabled' }}
+              </span>
+              <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(plugin.autoReload ? 'amber' : 'neutral')]">
+                {{ plugin.autoReload ? 'auto reload on' : 'auto reload off' }}
               </span>
               <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(plugin.loaded ? 'emerald' : 'neutral')]">
                 {{ plugin.loaded ? 'loaded' : 'not loaded' }}
@@ -282,7 +348,31 @@ onMounted(async () => {
             <div :class="['flex', 'flex-wrap', 'items-center', 'gap-2']">
               <Button
                 size="sm"
-                variant="secondary"
+                :label="t('settings.pages.system.sections.section.developer.sections.section.plugin-host.actions.enable-and-load')"
+                icon="i-solar:play-bold-duotone"
+                :disabled="store.loading || (plugin.enabled && plugin.loaded)"
+                :loading="store.loading"
+                @click="enableAndLoadPlugin(plugin)"
+              />
+              <GhostButton
+                size="sm"
+                :label="t('settings.pages.system.sections.section.developer.sections.section.plugin-host.actions.disable-and-unload')"
+                icon="i-solar:stop-bold-duotone"
+                :disabled="store.loading || (!plugin.enabled && !plugin.loaded)"
+                :loading="store.loading"
+                @click="disableAndUnloadPlugin(plugin)"
+              />
+              <Button
+                size="sm"
+
+                :label="plugin.autoReload ? 'Auto Reload Off' : 'Auto Reload On'"
+                :icon="plugin.autoReload ? 'i-solar:refresh-circle-bold' : 'i-solar:refresh-bold-duotone'"
+                :loading="store.loading"
+                @click="setAutoReload(plugin, !plugin.autoReload)"
+              />
+              <Button
+                size="sm"
+
                 :label="plugin.enabled ? 'Disable' : 'Enable'"
                 :icon="plugin.enabled ? 'i-solar:lock-keyhole-minimalistic-unlocked-bold-duotone' : 'i-solar:lock-keyhole-bold-duotone'"
                 :loading="store.loading"
@@ -290,16 +380,16 @@ onMounted(async () => {
               />
               <Button
                 size="sm"
-                variant="secondary"
+
                 label="Load"
                 icon="i-solar:play-bold-duotone"
                 :disabled="plugin.loaded"
                 :loading="store.loading"
                 @click="loadPlugin(plugin)"
               />
-              <Button
+              <GhostButton
                 size="sm"
-                variant="ghost"
+
                 label="Unload"
                 icon="i-solar:stop-bold-duotone"
                 :disabled="!plugin.loaded"
@@ -316,14 +406,20 @@ onMounted(async () => {
             entrypoints: {{ JSON.stringify(plugin.entrypoints) }}
           </div>
           <div
-            v-if="sessionByPluginName.get(plugin.name)"
+            v-if="sessionByExtensionId.get(plugin.extensionId)"
             :class="['mt-2', 'flex', 'items-center', 'gap-2', 'text-sm']"
           >
             <span>phase:</span>
-            <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(phaseChipTheme(sessionByPluginName.get(plugin.name)!.phase))]">
-              {{ sessionByPluginName.get(plugin.name)!.phase }}
+            <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(phaseChipTheme(sessionByExtensionId.get(plugin.extensionId)!.phase))]">
+              {{ sessionByExtensionId.get(plugin.extensionId)!.phase }}
             </span>
-            <span :class="['opacity-70', 'font-mono']">{{ sessionByPluginName.get(plugin.name)!.moduleId }}</span>
+            <span :class="['opacity-70', 'font-mono']">{{ sessionByExtensionId.get(plugin.extensionId)!.moduleId }}</span>
+            <span
+              v-if="sessionByExtensionId.get(plugin.extensionId)!.missingKitIds.length > 0"
+              :class="['opacity-70']"
+            >
+              {{ t('settings.pages.system.sections.section.developer.sections.section.plugin-host.session.waiting-for-kits', { kitIds: sessionByExtensionId.get(plugin.extensionId)!.missingKitIds.join(', ') }) }}
+            </span>
           </div>
         </div>
       </div>
@@ -343,7 +439,7 @@ onMounted(async () => {
           :key="`enabled-${plugin.path}`"
           :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses('emerald')]"
         >
-          {{ plugin.name }}
+          {{ plugin.extensionId }}
         </span>
       </div>
     </Section>
@@ -363,11 +459,42 @@ onMounted(async () => {
           :class="['rounded-lg', 'bg-neutral-100', 'p-2', 'dark:bg-neutral-900/70']"
         >
           <div :class="['flex', 'items-center', 'justify-between', 'gap-2']">
-            <span :class="['font-semibold']">{{ plugin.name }}</span>
-            <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(phaseChipTheme(sessionByPluginName.get(plugin.name)?.phase ?? 'unknown'))]">
-              {{ sessionByPluginName.get(plugin.name)?.phase ?? 'unknown' }}
+            <span :class="['font-semibold']">{{ plugin.extensionId }}</span>
+            <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses(phaseChipTheme(sessionByExtensionId.get(plugin.extensionId)?.phase ?? 'unknown'))]">
+              {{ sessionByExtensionId.get(plugin.extensionId)?.phase ?? 'unknown' }}
             </span>
           </div>
+        </div>
+      </div>
+    </Section>
+
+    <Section
+      title="Kits"
+      icon="i-solar:box-bold-duotone"
+      inner-class="gap-2"
+    >
+      <div
+        v-if="store.kits.length === 0"
+        :class="['text-sm', 'opacity-70']"
+      >
+        No kits registered.
+      </div>
+      <div v-else :class="['grid', 'gap-2']">
+        <div
+          v-for="kit in store.kits"
+          :key="kit.kitId"
+          :class="['rounded-lg', 'border', 'border-neutral-300', 'bg-white/60', 'p-3', 'dark:border-neutral-800', 'dark:bg-neutral-950/60']"
+        >
+          <div :class="['flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2']">
+            <span :class="['font-mono', 'text-xs', 'sm:text-sm']">{{ kit.kitId }}</span>
+            <span :class="['rounded-full', 'border', 'px-2', 'py-0.5', 'text-xs', ...chipClasses('neutral')]">
+              v{{ kit.version }}
+            </span>
+          </div>
+          <div :class="['mt-2', 'text-xs', 'opacity-70']">
+            runtimes: {{ kit.runtimes.join(', ') || '-' }}
+          </div>
+          <pre :class="['mt-2', 'overflow-auto', 'rounded-lg', 'bg-neutral-100', 'p-2', 'text-xs', 'dark:bg-neutral-900/70']">{{ JSON.stringify(kit.capabilities, null, 2) }}</pre>
         </div>
       </div>
     </Section>
@@ -408,6 +535,6 @@ onMounted(async () => {
 <route lang="yaml">
 meta:
   layout: settings
-  title: Plugin Host Debug
+  titleKey: tamagotchi.settings.devtools.pages.plugin-host.title
   subtitleKey: tamagotchi.settings.devtools.title
 </route>

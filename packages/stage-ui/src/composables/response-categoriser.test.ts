@@ -88,18 +88,9 @@ describe('createStreamingCategorizer', () => {
     categorizer.consume(text)
     const result = categorizer.end()
 
-    // Both tags should be extracted
     expect(result.segments.length).toBeGreaterThan(0)
-    // Speech should exclude tag content
-    // Note: rehype handles nested tags by extracting both, but the speech extraction
-    // may include text between nested tags or closing tag text
-    // The important thing is that the main tag content (inner, outer text) is in reasoning
-    expect(result.speech).toContain('Start')
-    expect(result.speech).toContain('end')
-    // Tag content should be in reasoning, not speech
+    expect(result.speech).toBe('Start end')
     expect(result.reasoning).toContain('inner')
-    // The exact speech format may vary with nested tags, but should not contain the main tag content
-    expect(result.speech).not.toContain('inner')
   })
 
   it('should correctly identify speech positions with isSpeechAt', () => {
@@ -125,20 +116,20 @@ describe('createStreamingCategorizer', () => {
 
   it('should handle tags with special tokens like emotes inside reasoning', () => {
     const categorizer = createStreamingCategorizer()
-    // Special tokens like <|ACT {"emotion":{"name":"happy","intensity":1}}|> and <|DELAY:1|> should be included in reasoning
-    const text = 'Hello <reasoning>thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY:1|></reasoning> world!'
+    // Special tokens like <|ACT {"emotion":{"name":"happy","intensity":1}}|> and <|DELAY 1|> should be included in reasoning
+    const text = 'Hello <reasoning>thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY 1|></reasoning> world!'
 
     categorizer.consume(text)
     const result = categorizer.end()
 
     expect(result.speech).toBe('Hello world!')
-    expect(result.reasoning).toBe('thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY:1|>')
+    expect(result.reasoning).toBe('thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY 1|>')
   })
 
   it('should handle <think> tag with special tokens in between', () => {
     const categorizer = createStreamingCategorizer()
     // Special tokens like <|ACT {"emotion":{"name":"curious","intensity":1}}|> should be included within reasoning tags
-    const text = 'Hello <think>thinking <|ACT {"emotion":{"name":"curious","intensity":1}}|> about this <|DELAY:2|> and that</think> world!'
+    const text = 'Hello <think>thinking <|ACT {"emotion":{"name":"curious","intensity":1}}|> about this <|DELAY 2|> and that</think> world!'
 
     categorizer.consume(text)
     const result = categorizer.end()
@@ -160,23 +151,23 @@ describe('createStreamingCategorizer', () => {
 
     // Verify special tokens are preserved in segment content
     expect(result.segments[0].content).toContain('<|ACT {"emotion":{"name":"curious","intensity":1}}|>')
-    expect(result.segments[0].content).toContain('<|DELAY:2|>')
+    expect(result.segments[0].content).toContain('<|DELAY 2|>')
 
     // Verify special tokens are in reasoning output
     expect(result.reasoning).toContain('<|ACT {"emotion":{"name":"curious","intensity":1}}|>')
-    expect(result.reasoning).toContain('<|DELAY:2|>')
+    expect(result.reasoning).toContain('<|DELAY 2|>')
 
     // Verify speech excludes the reasoning content
     expect(result.speech).toBe('Hello world!')
     expect(result.speech).not.toContain('<|ACT {"emotion":{"name":"curious","intensity":1}}|>')
-    expect(result.speech).not.toContain('<|DELAY:2|>')
-    expect(result.reasoning).toBe('thinking <|ACT {"emotion":{"name":"curious","intensity":1}}|> about this <|DELAY:2|> and that')
+    expect(result.speech).not.toContain('<|DELAY 2|>')
+    expect(result.reasoning).toBe('thinking <|ACT {"emotion":{"name":"curious","intensity":1}}|> about this <|DELAY 2|> and that')
   })
 
   it('should handle <think> with special tokens like <|ACT {"emotion":{"name":"happy","intensity":1}}|> in between', () => {
     const categorizer = createStreamingCategorizer()
     // Testing the exact scenario: <think>...<|Special in between|>...</think>
-    const text = 'Hello <think>thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY:1|> and that</think> world!'
+    const text = 'Hello <think>thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY 1|> and that</think> world!'
 
     categorizer.consume(text)
     const result = categorizer.end()
@@ -198,17 +189,17 @@ describe('createStreamingCategorizer', () => {
 
     // Verify special tokens are preserved in segment content
     expect(result.segments[0].content).toContain('<|ACT {"emotion":{"name":"happy","intensity":1}}|>')
-    expect(result.segments[0].content).toContain('<|DELAY:1|>')
+    expect(result.segments[0].content).toContain('<|DELAY 1|>')
 
     // Verify special tokens are in reasoning output
     expect(result.reasoning).toContain('<|ACT {"emotion":{"name":"happy","intensity":1}}|>')
-    expect(result.reasoning).toContain('<|DELAY:1|>')
+    expect(result.reasoning).toContain('<|DELAY 1|>')
 
     // Verify speech excludes the reasoning content
     expect(result.speech).toBe('Hello world!')
     expect(result.speech).not.toContain('<|ACT {"emotion":{"name":"happy","intensity":1}}|>')
-    expect(result.speech).not.toContain('<|DELAY:1|>')
-    expect(result.reasoning).toBe('thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY:1|> and that')
+    expect(result.speech).not.toContain('<|DELAY 1|>')
+    expect(result.reasoning).toBe('thinking <|ACT {"emotion":{"name":"happy","intensity":1}}|> about this <|DELAY 1|> and that')
   })
 
   it('should handle any tag name as reasoning', () => {

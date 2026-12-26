@@ -9,7 +9,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
   <Story
     title="Test Dummy Marker"
     group="gadgets"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid', width: 320, height: 160 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -19,7 +19,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
       id="flat"
       title="Flat Version"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <TestDummyMarkerFlat :size="40" />
       </div>
     </Variant>
@@ -28,7 +28,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
       id="3d-basic"
       title="3D Basic"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <Volumed :perspective="800">
           <TestDummyMarkerFlat :size="40" />
         </Volumed>
@@ -39,7 +39,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
       id="3d-tilted"
       title="3D Tilted"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <Volumed
           :perspective="800"
           transform="rotateX(45deg)"
@@ -53,7 +53,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
       id="with-momentum"
       title="With Cursor Momentum"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorMomentum
           v-slot="{ currentValue }"
           :base-speed="0.1"
@@ -79,7 +79,7 @@ import TestDummyMarker from './test-dummy-marker.vue'
       id="original"
       title="Original Implementation"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <TestDummyMarker />
       </div>
     </Variant>

@@ -9,6 +9,5 @@ const factorioStore = useFactorioStore()
 <template>
   <GamingModuleSettings
     :store="factorioStore"
-    i18n-key-prefix="settings.pages.modules.gaming-factorio"
   />
 </template>

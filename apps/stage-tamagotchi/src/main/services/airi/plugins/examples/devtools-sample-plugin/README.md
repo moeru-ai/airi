@@ -1,30 +1,28 @@
-# Devtools Sample Plugin
+# Devtools Sample Extension
 
-This sample plugin is for validating plugin host behavior in the **Plugin Host Inspector** page.
+This sample extension is for validating extension host behavior in the **Extension Host Inspector** page.
 
 ## Files
 
-- `devtools-sample-plugin.json`: plugin manifest (`ManifestV1`)
-- `devtools-sample-plugin.mjs`: plugin implementation
+- `extension.airi.json`: extension manifest (`ExtensionManifestV2`)
+- `devtools-sample-plugin.mjs`: self-contained bundled Extension output
+
+The manifest declares the extension entrypoint used by the host inspector sample.
 
 ## How to use
 
 1. Open `/devtools/plugin-host` in Stage Tamagotchi.
-2. Note the `registry.root` path from the page.
-3. Copy both files into that `registry.root` directory.
-4. In Plugin Host Inspector:
-   - click `Refresh`
-   - find `devtools-sample-plugin`
-   - click `Enable`
-   - click `Load` (or `Load Enabled`)
+2. Click `Import Folder` and select this sample directory.
+3. Review the package facts and click `Import Extension`.
+4. Find `devtools-sample-plugin` and click `Enable and Load`.
 5. Confirm:
-   - plugin appears as `loaded`
+   - the import starts in the disabled and unloaded state
+   - extension appears as `loaded`
    - session phase becomes `ready`
    - capability list is visible
 
-## What this plugin does
+## What this extension does
 
-- `init`: logs startup in renderer/main console.
-- `setupModules`: calls `apis.providers.listProviders()` and logs provider names.
+- `setup`: logs startup in renderer/main console.
 
 It does not mutate app state; it is safe for lifecycle verification.

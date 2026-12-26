@@ -7,6 +7,7 @@ export interface PriorityResolver {
 export interface TextToken {
   type: 'literal' | 'special' | 'flush'
   value?: string
+  turnId?: string
   streamId: string
   intentId: string
   sequence: number
@@ -14,6 +15,7 @@ export interface TextToken {
 }
 
 export interface TextSegment {
+  turnId?: string
   streamId: string
   intentId: string
   segmentId: string
@@ -24,19 +26,25 @@ export interface TextSegment {
 }
 
 export interface TtsRequest {
+  turnId?: string
   streamId: string
   intentId: string
   segmentId: string
+  sequence: number
   text: string
   special: string | null
+  /** Chunker boundary that produced this text. Tracing uses it to explain synthesis latency. */
+  reason: TextSegment['reason']
   priority: number
   createdAt: number
 }
 
 export interface TtsResult<TAudio> {
+  turnId?: string
   streamId: string
   intentId: string
   segmentId: string
+  sequence: number
   text: string
   special: string | null
   audio: TAudio
@@ -45,9 +53,11 @@ export interface TtsResult<TAudio> {
 
 export interface PlaybackItem<TAudio> {
   id: string
+  turnId?: string
   streamId: string
   intentId: string
   segmentId: string
+  sequence: number
   ownerId?: string
   priority: number
   text: string
@@ -75,11 +85,13 @@ export interface PlaybackInterruptEvent<TAudio> {
 export interface PlaybackRejectEvent<TAudio> {
   item: PlaybackItem<TAudio>
   reason: string
+  rejectedAt?: number
 }
 
 export type IntentBehavior = 'queue' | 'interrupt' | 'replace'
 
 export interface IntentOptions {
+  turnId?: string
   intentId?: string
   streamId?: string
   priority?: PriorityLevel | number
@@ -88,6 +100,7 @@ export interface IntentOptions {
 }
 
 export interface IntentHandle {
+  turnId?: string
   intentId: string
   streamId: string
   priority: number
@@ -111,7 +124,10 @@ export interface SpeechPipelineEvents<TAudio> {
   onPlaybackReject: (event: PlaybackRejectEvent<TAudio>) => void
   onIntentStart: (intentId: string) => void
   onIntentEnd: (intentId: string) => void
-  onIntentCancel: (intentId: string, reason?: string) => void
+  onIntentCancel: (event: { intentId: string, reason?: string }) => void
+  onTurnStart: (turnId: string) => void
+  onTurnEnd: (turnId: string) => void
+  onTurnCancel: (event: { turnId: string, reason?: string }) => void
 }
 
 export interface LoggerLike {

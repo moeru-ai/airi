@@ -1,15 +1,26 @@
 {
   "name": "@proj-airi/model-driver-lipsync",
   "type": "module",
-  "version": "0.8.5-beta.3",
+  "version": "0.17.1",
   "private": true,
   "exports": {
     ".": "./src/index.ts",
     "./live2d": "./src/live2d/index.ts",
-    "./shared/wlipsync": "./src/shared/wlipsync/index.ts",
-    "./shared/wlipsync/profile.json": "./src/shared/wlipsync/profile.json"
+    "./runtime": "./src/runtime/index.ts",
+    "./shared": "./src/shared/index.ts",
+    "./system-audio": "./src/system-audio.ts"
+  },
+  "scripts": {
+    "test:run": "vitest run --config vitest.config.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "wlipsync": "^1.3.0"
+    "pyoko-web": "catalog:"
+  },
+  "devDependencies": {
+    "@vitest/browser-playwright": "catalog:vitest",
+    "vite": "catalog:",
+    "vitest": "catalog:vitest"
   }
 }

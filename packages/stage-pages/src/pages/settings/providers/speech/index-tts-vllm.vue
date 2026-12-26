@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import {
   SpeechPlayground,
   SpeechProviderSettings,
 } from '@proj-airi/stage-ui/components'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
-import { useProvidersStore } from '@proj-airi/stage-ui/stores/providers'
-import { Callout } from '@proj-airi/ui'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { Alert } from '@proj-airi/ui'
 import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -17,8 +18,9 @@ const providerId = 'index-tts-vllm'
 const defaultModel = 'IndexTTS-1.5'
 
 const speechStore = useSpeechStore()
-const providersStore = useProvidersStore()
-// const { providers } = storeToRefs(providersStore)
+const providersStore = useProviderStore()
+const providerStore = useProviderConfigStore()
+// const { configs: providers } = storeToRefs(providerStore)
 
 // Check if API key is configured
 // const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
@@ -44,7 +46,7 @@ async function handleGenerateSpeech(input: string, voiceId: string) {
   }
 
   // Get provider configuration
-  const providerConfig = providersStore.getProviderConfig(providerId)
+  const providerConfig = providerStore.getProviderConfig(providerId)
 
   // Get model from configuration or use default
   const model = providerConfig.model as string | undefined || defaultModel
@@ -64,12 +66,12 @@ async function handleGenerateSpeech(input: string, voiceId: string) {
 </script>
 
 <template>
-  <Callout
-    theme="violet"
-    :label="t('settings.pages.providers.provider.index-tts-vllm.callout_indextts2_unavailable_title')"
+  <Alert
+    tone="warning"
+    :title="t('settings.pages.providers.provider.index-tts-vllm.callout_indextts2_unavailable_title')"
   >
     {{ t('settings.pages.providers.provider.index-tts-vllm.callout_indextts2_unavailable') }}
-  </Callout>
+  </Alert>
 
   <SpeechProviderSettings :provider-id="providerId" :default-model="defaultModel">
     <!-- Replace the default playground with our standalone component -->
@@ -77,7 +79,6 @@ async function handleGenerateSpeech(input: string, voiceId: string) {
       <SpeechPlayground
         :available-voices="availableVoices" :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured" :use-ssml="false"
-        default-text="Hello! This is a test of the Index TTS Speech synthesis?."
       />
     </template>
   </SpeechProviderSettings>

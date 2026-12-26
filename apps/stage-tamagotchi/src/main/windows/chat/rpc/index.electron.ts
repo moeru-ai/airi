@@ -1,29 +1,36 @@
+import type { createContext } from '@moeru/eventa/adapters/electron/main'
 import type { BrowserWindow } from 'electron'
 
+import type { I18n } from '../../../libs/i18n'
+import type { ServerChannel } from '../../../services/airi/channel-server'
+import type { McpManager } from '../../../services/airi/mcp-servers'
+import type { SettingsWindowManager } from '../../settings'
 import type { WidgetsWindowManager } from '../../widgets'
 
 import { defineInvokeHandler } from '@moeru/eventa'
-import { createContext } from '@moeru/eventa/adapters/electron/main'
-import { ipcMain } from 'electron'
 
-import { electronOpenMainDevtools } from '../../../../shared/eventa'
+import { electronOpenMainDevtools, electronOpenSettings } from '../../../../shared/eventa'
+import { createMcpServersService } from '../../../services/airi/mcp-servers'
 import { createWidgetsService } from '../../../services/airi/widgets'
-import { createScreenService, createWindowService } from '../../../services/electron'
+import { setupBaseWindowElectronInvokes } from '../../shared/window'
 
-export function setupChatWindowElectronInvokes(params: {
+/** Registers the services that every chat renderer uses, in both chat modes. */
+export async function setupChatWindowElectronInvokes(params: {
+  context: ReturnType<typeof createContext>['context']
   window: BrowserWindow
   widgetsManager: WidgetsWindowManager
+  serverChannel: ServerChannel
+  mcpManager: McpManager
+  i18n: I18n
+  openSettingsWindow: SettingsWindowManager['openWindow']
 }) {
-  // TODO: once we refactored eventa to support window-namespaced contexts,
-  // we can remove the setMaxListeners call below since eventa will be able to dispatch and
-  // manage events within eventa's context system.
-  ipcMain.setMaxListeners(0)
+  const { context } = params
 
-  const { context } = createContext(ipcMain, params.window)
+  await setupBaseWindowElectronInvokes({ context, window: params.window, i18n: params.i18n, serverChannel: params.serverChannel })
 
-  createScreenService({ context, window: params.window })
-  createWindowService({ context, window: params.window })
   createWidgetsService({ context, widgetsManager: params.widgetsManager, window: params.window })
+  createMcpServersService({ context, manager: params.mcpManager })
 
   defineInvokeHandler(context, electronOpenMainDevtools, () => params.window.webContents.openDevTools({ mode: 'detach' }))
+  defineInvokeHandler(context, electronOpenSettings, payload => params.openSettingsWindow(payload?.route))
 }

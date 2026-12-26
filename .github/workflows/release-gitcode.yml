@@ -1,0 +1,54 @@
+name: Mirror release to GitCode
+
+on:
+  repository_dispatch:
+    types: [mirror-release]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Each run reads all current assets. One pending run covers later uploads for the same tag.
+concurrency:
+  group: gitcode-release-${{ inputs.tag || github.event.client_payload.tag }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.repository == 'moeru-ai/airi'
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the release before the mirror writes a tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.event.client_payload.tag }}
+        run: |
+          git check-ref-format "refs/tags/$TAG"
+          gh release view --repo "$GITHUB_REPOSITORY" --json tagName -- "$TAG" | jq -e --arg tag "$TAG" '.tagName == $tag'
+
+      - name: Validate release mirror tools
+        run: |
+          gh --version
+          jq --version
+          curl --version
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Publish release assets to GitCode
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_OWNER: ${{ secrets.GITCODE_OWNER }}
+          GITCODE_REPO: ${{ secrets.GITCODE_REPO }}
+          GITCODE_RELEASE_TAG: ${{ inputs.tag || github.event.client_payload.tag }}
+        run: bash .github/scripts/publish-gitcode-release.sh

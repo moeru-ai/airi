@@ -6,7 +6,7 @@ import CursorMomentum from './cursor-momentum.vue'
   <Story
     title="Cursor Momentum"
     group="physics"
-    :layout="{ type: 'grid', width: '100%' }"
+    :layout="{ type: 'grid', width: 320, height: 160 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -16,7 +16,7 @@ import CursorMomentum from './cursor-momentum.vue'
       id="rotating-box"
       title="Rotating Box"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorMomentum
           v-slot="{ currentValue }"
           :base-speed="0.1"
@@ -37,7 +37,7 @@ import CursorMomentum from './cursor-momentum.vue'
       id="floating-ball"
       title="Floating Ball"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorMomentum
           v-slot="{ momentum }"
           :base-speed="0.5"
@@ -58,7 +58,7 @@ import CursorMomentum from './cursor-momentum.vue'
       id="pulsing-circle"
       title="Pulsing Circle"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorMomentum
           v-slot="{ momentum }"
           :base-speed="1"
@@ -79,7 +79,7 @@ import CursorMomentum from './cursor-momentum.vue'
       id="test-dummy"
       title="Test Dummy Marker"
     >
-      <div class="h-40 flex items-center justify-center">
+      <div class="h-screen flex items-center justify-center">
         <CursorMomentum
           v-slot="{ currentValue }"
           :base-speed="0.1"

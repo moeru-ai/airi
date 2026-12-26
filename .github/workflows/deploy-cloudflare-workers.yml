@@ -5,39 +5,57 @@ on:
     branches:
       - 'main'
 
+  workflow_dispatch:
+
+  # Sent by moeru-ai/airi-docs after its main branch changes.
+  repository_dispatch:
+    types:
+      - airi-docs-updated
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  build-docs:
+    name: Build - docs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: moeru-ai/airi-docs
+          path: airi-docs
+          # The page changelogs are generated from the full Git history.
+          fetch-depth: 0
+      - uses: pnpm/setup@v2
+        with:
+          runtime: node@^26.12.1
+          install: false
+      - run: ./scripts/build-airi-docs.sh ./airi-docs-dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_OPTIONS: --max-old-space-size=4096
+      - uses: actions/upload-artifact@v5
+        with:
+          name: airi-docs-dist
+          path: ./airi-docs-dist
+          retention-days: 1
+
   deploy:
-    name: Deploy - ${{ matrix.app_name }}
+    name: Deploy - stage-web
+    needs: build-docs
     runs-on: ubuntu-latest
     permissions:
       contents: read
       deployments: write
 
-    strategy:
-      matrix:
-        include:
-          - app_name: stage-web
-            environment_name: Production
-            environment_url: https://airi.moeru.ai/docs/
-            cloudflare_pages_id: moeru-ai-airi
-            dist_directory: ./apps/stage-web/dist
-            command: |
-              pnpm -F @proj-airi/stage-web run build
-
-              pnpm -F @proj-airi/docs run build:base
-              mv ./docs/.vitepress/dist ./apps/stage-web/dist/docs
-              cp ./apps/stage-web/dist/docs/sitemap.xml ./apps/stage-web/dist/sitemap.xml
-
-              pnpm -F @proj-airi/stage-ui run story:build
-              mv ./packages/stage-ui/.histoire/dist ./apps/stage-web/dist/ui
-
     environment:
-      name: ${{ matrix.environment_name }}
-      url: ${{ matrix.environment_url }}
+      name: Production
+      url: https://airi.moeru.ai/docs/
 
     steps:
       - uses: actions/checkout@v6
@@ -49,11 +67,11 @@ jobs:
           key: ${{ runner.os }}-turbo-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-turbo-
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v6
+      - uses: pnpm/setup@v2
         with:
-          node-version: lts/*
-          cache: pnpm
+          runtime: node@^26.12.1
+          cache: true
+          install: false
       # NOTICE:
       #
       # Here installing wrangler to global is required, or otherwise:
@@ -70,23 +88,29 @@ jobs:
       - run: pnpm i -g wrangler@4
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:packages
-      - run: ${{ matrix.command }}
+      - name: Build stage-web
+        run: |
+          pnpm -F @proj-airi/stage-web run build
+
+          pnpm -F @proj-airi/stage-ui run story:build
+          mv ./packages/stage-ui/.histoire/dist ./apps/stage-web/dist/ui
         env:
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_REGION: ${{ secrets.S3_REGION }}
+          VITE_AUTH_MODE: 'bff'
+          # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          VITE_SERVER_URL: 'https://api.airi.build'
           WARP_DRIVE_PUBLIC_BASE: ${{ secrets.WARP_DRIVE_PUBLIC_BASE }}
-      - run: |
-          CI=true pnpm install -g @posthog/cli
-          pnpm exec posthog-cli sourcemap inject --directory ${{ matrix.dist_directory }}
-          pnpm exec posthog-cli sourcemap upload --directory ${{ matrix.dist_directory }}
-        env:
-          POSTHOG_CLI_ENV_ID: ${{ secrets.POSTHOG_ENV_ID }}
-          POSTHOG_CLI_TOKEN: ${{ secrets.POSTHOG_TOKEN }}
-        continue-on-error: true
+      - uses: actions/download-artifact@v5
+        with:
+          name: airi-docs-dist
+          path: ./apps/stage-web/dist/docs
+      - run: cp ./apps/stage-web/dist/docs/sitemap.xml ./apps/stage-web/dist/sitemap.xml
 
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

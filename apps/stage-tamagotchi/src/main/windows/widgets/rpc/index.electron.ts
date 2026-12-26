@@ -1,22 +1,41 @@
 import type { BrowserWindow } from 'electron'
 
+import type { I18n } from '../../../libs/i18n'
+import type { ServerChannel } from '../../../services/airi/channel-server'
 import type { WidgetsWindowManager } from '../../widgets'
 
-import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { ipcMain } from 'electron'
 
+import { createWindowContext } from '../../../libs/electron/window-context'
 import { createWidgetsService } from '../../../services/airi/widgets'
-import { createScreenService, createWindowService } from '../../../services/electron'
+import { setupBaseWindowElectronInvokes } from '../../shared/window'
 
-export async function setupWidgetsWindowInvokes(params: { widgetWindow: BrowserWindow, widgetsManager: WidgetsWindowManager }) {
+/**
+ * Registers Eventa invokes for one widget window and returns their cleanup operation.
+ *
+ * Call stack:
+ *
+ * setupWidgetsWindowInvokes (./index.electron)
+ *   -> {@link setupBaseWindowElectronInvokes}
+ *   -> {@link createWidgetsService}
+ *   -> `dispose`
+ */
+export async function setupWidgetsWindowInvokes(params: {
+  widgetWindow: BrowserWindow
+  widgetsManager: WidgetsWindowManager
+  i18n: I18n
+  serverChannel: ServerChannel
+}) {
   // TODO: once we refactored eventa to support window-namespaced contexts,
   // we can remove the setMaxListeners call below since eventa will be able to dispatch and
   // manage events within eventa's context system.
   ipcMain.setMaxListeners(0)
 
-  const { context } = createContext(ipcMain, params.widgetWindow)
+  const { context, dispose } = createWindowContext(params.widgetWindow)
 
-  createScreenService({ context, window: params.widgetWindow })
-  createWindowService({ context, window: params.widgetWindow })
+  setupBaseWindowElectronInvokes({ context, window: params.widgetWindow, i18n: params.i18n, serverChannel: params.serverChannel })
+
   createWidgetsService({ context, widgetsManager: params.widgetsManager, window: params.widgetWindow })
+
+  return dispose
 }

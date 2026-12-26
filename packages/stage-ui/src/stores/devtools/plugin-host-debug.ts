@@ -1,50 +1,26 @@
+import type {
+  ExtensionDirectoryImportPrepareResult,
+  PluginCapabilityState,
+  PluginHostDebugSnapshot,
+  PluginHostKitSummary,
+  PluginHostSessionSummary,
+  PluginRegistrySnapshot,
+} from '@proj-airi/stage-shared/plugin-host'
+
+import { errorMessageFrom } from '@moeru/std'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-export interface PluginManifestSummary {
-  name: string
-  entrypoints: Record<string, string | undefined>
-  path: string
-  enabled: boolean
-  loaded: boolean
-  isNew: boolean
-}
-
-export interface PluginRegistrySnapshot {
-  root: string
-  plugins: PluginManifestSummary[]
-}
-
-// TODO: Replace with re-export of CapabilityDescriptor from
-// @proj-airi/plugin-sdk once stage-ui can depend on the SDK.
-export interface PluginCapabilityState {
-  key: string
-  state: 'announced' | 'ready' | 'degraded' | 'withdrawn'
-  metadata?: Record<string, unknown>
-  updatedAt: number
-}
-
-export interface PluginHostSessionSummary {
-  id: string
-  manifestName: string
-  phase: string
-  runtime: 'electron' | 'node' | 'web'
-  moduleId: string
-}
-
-export interface PluginHostDebugSnapshot {
-  registry: PluginRegistrySnapshot
-  sessions: PluginHostSessionSummary[]
-  capabilities: PluginCapabilityState[]
-  refreshedAt: number
-}
-
 interface PluginHostDebugBridge {
+  prepareDirectoryImport: () => Promise<ExtensionDirectoryImportPrepareResult>
+  commitDirectoryImport: (payload: { planId: string }) => Promise<PluginRegistrySnapshot>
+  cancelDirectoryImport: (payload: { planId: string }) => Promise<void>
   list: () => Promise<PluginRegistrySnapshot>
-  setEnabled: (payload: { name: string, enabled: boolean, path?: string }) => Promise<PluginRegistrySnapshot>
+  setEnabled: (payload: { extensionId: string, enabled: boolean, path?: string }) => Promise<PluginRegistrySnapshot>
+  setAutoReload: (payload: { extensionId: string, enabled: boolean }) => Promise<PluginRegistrySnapshot>
   loadEnabled: () => Promise<PluginRegistrySnapshot>
-  load: (payload: { name: string }) => Promise<PluginRegistrySnapshot>
-  unload: (payload: { name: string }) => Promise<PluginRegistrySnapshot>
+  load: (payload: { extensionId: string }) => Promise<PluginRegistrySnapshot>
+  unload: (payload: { extensionId: string }) => Promise<PluginRegistrySnapshot>
   inspect: () => Promise<PluginHostDebugSnapshot>
 }
 
@@ -60,6 +36,7 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
   const bridge = ref<PluginHostDebugBridge>()
   const registry = ref<PluginRegistrySnapshot>()
   const sessions = ref<PluginHostSessionSummary[]>([])
+  const kits = ref<PluginHostKitSummary[]>([])
   const capabilities = ref<PluginCapabilityState[]>([])
   const refreshedAt = ref<number>()
   const error = ref<string>()
@@ -87,6 +64,7 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
   function assignInspection(snapshot: PluginHostDebugSnapshot) {
     assignRegistry(snapshot.registry)
     sessions.value = snapshot.sessions
+    kits.value = snapshot.kits
     capabilities.value = snapshot.capabilities
     refreshedAt.value = snapshot.refreshedAt
   }
@@ -115,7 +93,7 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
       return await run(bridge.value)
     }
     catch (cause) {
-      error.value = cause instanceof Error ? cause.message : 'Plugin host debug request failed.'
+      error.value = errorMessageFrom(cause) ?? 'Plugin host debug request failed.'
       throw cause
     }
     finally {
@@ -129,6 +107,20 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
     return nextRegistry
   }
 
+  async function prepareDirectoryImport() {
+    return await withBridge(activeBridge => activeBridge.prepareDirectoryImport())
+  }
+
+  async function commitDirectoryImport(payload: { planId: string }) {
+    const nextRegistry = await withBridge(activeBridge => activeBridge.commitDirectoryImport(payload))
+    assignRegistry(nextRegistry)
+    return nextRegistry
+  }
+
+  async function cancelDirectoryImport(payload: { planId: string }) {
+    await withBridge(activeBridge => activeBridge.cancelDirectoryImport(payload))
+  }
+
   async function refreshInspection() {
     const snapshot = await withBridge(activeBridge => activeBridge.inspect())
     assignInspection(snapshot)
@@ -139,8 +131,15 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
     return refreshInspection()
   }
 
-  async function setEnabled(payload: { name: string, enabled: boolean, path?: string }) {
+  async function setEnabled(payload: { extensionId: string, enabled: boolean, path?: string }) {
     const nextRegistry = await withBridge(activeBridge => activeBridge.setEnabled(payload))
+    assignRegistry(nextRegistry)
+    await refreshInspection()
+    return nextRegistry
+  }
+
+  async function setAutoReload(payload: { extensionId: string, enabled: boolean }) {
+    const nextRegistry = await withBridge(activeBridge => activeBridge.setAutoReload(payload))
     assignRegistry(nextRegistry)
     await refreshInspection()
     return nextRegistry
@@ -153,23 +152,46 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
     return nextRegistry
   }
 
-  async function load(payload: { name: string }) {
+  async function load(payload: { extensionId: string }) {
     const nextRegistry = await withBridge(activeBridge => activeBridge.load(payload))
     assignRegistry(nextRegistry)
     await refreshInspection()
     return nextRegistry
   }
 
-  async function unload(payload: { name: string }) {
+  async function unload(payload: { extensionId: string }) {
     const nextRegistry = await withBridge(activeBridge => activeBridge.unload(payload))
     assignRegistry(nextRegistry)
     await refreshInspection()
     return nextRegistry
   }
 
+  /** Keeps enablement visible if loading fails, so the user can retry loading. */
+  async function enableAndLoad(payload: { extensionId: string, path?: string }) {
+    return withBridge(async (activeBridge) => {
+      assignRegistry(await activeBridge.setEnabled({ ...payload, enabled: true }))
+      const nextRegistry = await activeBridge.load({ extensionId: payload.extensionId })
+      assignRegistry(nextRegistry)
+      assignInspection(await activeBridge.inspect())
+      return nextRegistry
+    })
+  }
+
+  /** Keeps the plugin disabled for future startup even if stopping its current session fails. */
+  async function disableAndUnload(payload: { extensionId: string, path?: string }) {
+    return withBridge(async (activeBridge) => {
+      assignRegistry(await activeBridge.setEnabled({ ...payload, enabled: false }))
+      const nextRegistry = await activeBridge.unload({ extensionId: payload.extensionId })
+      assignRegistry(nextRegistry)
+      assignInspection(await activeBridge.inspect())
+      return nextRegistry
+    })
+  }
+
   return {
     registry,
     sessions,
+    kits,
     capabilities,
     refreshedAt,
     loading,
@@ -181,12 +203,18 @@ export const usePluginHostInspectorStore = defineStore('devtools:plugin-host-deb
 
     setBridge,
     clearError,
+    prepareDirectoryImport,
+    commitDirectoryImport,
+    cancelDirectoryImport,
     refreshRegistry,
     refreshInspection,
     refreshAll,
     setEnabled,
+    setAutoReload,
     loadEnabled,
     load,
     unload,
+    enableAndLoad,
+    disableAndUnload,
   }
 })

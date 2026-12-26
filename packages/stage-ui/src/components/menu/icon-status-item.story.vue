@@ -6,7 +6,6 @@ import IconStatusItem from './icon-status-item.vue'
   <Story
     title="Menu Icon Item (with Status)"
     group="menu"
-    :layout="{ type: 'grid', width: 500 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

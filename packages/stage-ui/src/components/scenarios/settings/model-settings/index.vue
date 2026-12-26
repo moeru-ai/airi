@@ -1,126 +1,67 @@
 <script setup lang="ts">
-import type { DisplayModel } from '../../../../stores/display-models'
+import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
-import { Live2DScene, useLive2d } from '@proj-airi/stage-ui-live2d'
-import { ThreeScene, useModelStore } from '@proj-airi/stage-ui-three'
-import { Button, Callout } from '@proj-airi/ui'
-import { useMouse } from '@vueuse/core'
-import { storeToRefs } from 'pinia'
-import { ref, watch } from 'vue'
+import { createLive2D } from '@proj-airi/stage-ui-live2d'
+import { onUnmounted, ref } from 'vue'
 
-import Live2D from './live2d.vue'
-import VRM from './vrm.vue'
+import ModelSettingsPanel from './panel.vue'
+import ModelSettingsPreviewStage from './preview-stage.vue'
 
-import { DisplayModelFormat } from '../../../../stores/display-models'
-import { useSettings } from '../../../../stores/settings'
-import { ModelSelectorDialog } from '../../dialogs/model-selector'
+import { createEmptyModelSettingsRuntimeSnapshot } from './runtime'
 
-const props = defineProps<{
+withDefaults(defineProps<{
   palette: string[]
   settingsClass?: string | string[]
-
+  allowExtractColors?: boolean
   live2dSceneClass?: string | string[]
   vrmSceneClass?: string | string[]
-}>()
+  spineSceneClass?: string | string[]
+  tachieSceneClass?: string | string[]
+  mmdSceneClass?: string | string[]
+}>(), {
+  allowExtractColors: true,
+})
 
 defineEmits<{
   (e: 'extractColorsFromModel'): void
 }>()
 
-const selectedModel = ref<DisplayModel | undefined>()
+const previewStageRef = ref<{ capturePreviewFrame: () => Promise<Blob | undefined> }>()
+const runtimeSnapshot = ref<ModelSettingsRuntimeSnapshot>(createEmptyModelSettingsRuntimeSnapshot())
+const live2d = createLive2D()
 
-const positionCursor = useMouse()
-const settingsStore = useSettings()
-const { scale: live2dScale } = storeToRefs(useLive2d())
-const {
-  live2dDisableFocus,
-  stageModelSelectedUrl,
-  stageModelSelected,
-  stageModelRenderer,
-  themeColorsHue,
-  themeColorsHueDynamic,
-  live2dIdleAnimationEnabled,
-  live2dAutoBlinkEnabled,
-  live2dForceAutoBlinkEnabled,
-  live2dShadowEnabled,
-  live2dMaxFps,
-} = storeToRefs(settingsStore)
+onUnmounted(() => live2d.dispose())
 
-watch(selectedModel, async () => {
-  stageModelSelected.value = selectedModel.value?.id ?? ''
-  await settingsStore.updateStageModel()
+async function capturePreviewFrame() {
+  return previewStageRef.value?.capturePreviewFrame()
+}
 
-  if (selectedModel.value) {
-    switch (selectedModel.value.format) {
-      case DisplayModelFormat.Live2dZip:
-        useLive2d().shouldUpdateView()
-        break
-      case DisplayModelFormat.VRM:
-        useModelStore().shouldUpdateView()
-        break
-    }
-  }
-}, { deep: true })
+function handleRuntimeSnapshotChanged(nextSnapshot: ModelSettingsRuntimeSnapshot) {
+  runtimeSnapshot.value = nextSnapshot
+}
+
+defineExpose({
+  capturePreviewFrame,
+})
 </script>
 
 <template>
-  <div
-    flex="~ col gap-2" z-10 overflow-y-scroll p-2 :class="[
-      ...(props.settingsClass
-        ? (typeof props.settingsClass === 'string' ? [props.settingsClass] : props.settingsClass)
-        : []),
-    ]"
-  >
-    <Callout label="We support both 2D and 3D models">
-      <p>
-        Click <strong>Select Model</strong> to import different formats of
-        models into catalog, currently, <code>.zip</code> (Live2D) and <code>.vrm</code> (VRM) are supported.
-      </p>
-      <p>
-        Neuro-sama uses 2D model driven by Live2D Inc. developed framework.
-        While Grok Ani (first female character announced in Grok Companion)
-        uses 3D model that is driven by VRM / MMD open formats.
-      </p>
-    </Callout>
-    <ModelSelectorDialog v-model="selectedModel">
-      <Button variant="secondary">
-        Select Model
-      </Button>
-    </ModelSelectorDialog>
-    <Live2D
-      v-if="stageModelRenderer === 'live2d'"
-      :palette="palette"
-      @extract-colors-from-model="$emit('extractColorsFromModel')"
-    />
-    <VRM
-      v-if="stageModelRenderer === 'vrm'"
-      :palette="palette"
-      @extract-colors-from-model="$emit('extractColorsFromModel')"
-    />
-  </div>
-  <!-- Live2D component for 2D stage view -->
-  <template v-if="stageModelRenderer === 'live2d'">
-    <div :class="[...(props.live2dSceneClass ? (typeof props.live2dSceneClass === 'string' ? [props.live2dSceneClass] : props.live2dSceneClass) : [])]">
-      <Live2DScene
-        :focus-at="{ x: positionCursor.x.value, y: positionCursor.y.value }"
-        :model-src="stageModelSelectedUrl"
-        :model-id="stageModelSelected"
-        :disable-focus-at="live2dDisableFocus"
-        :scale="live2dScale"
-        :theme-colors-hue="themeColorsHue"
-        :theme-colors-hue-dynamic="themeColorsHueDynamic"
-        :live2d-idle-animation-enabled="live2dIdleAnimationEnabled"
-        :live2d-auto-blink-enabled="live2dAutoBlinkEnabled"
-        :live2d-force-auto-blink-enabled="live2dForceAutoBlinkEnabled"
-        :live2d-shadow-enabled="live2dShadowEnabled"
-        :live2d-max-fps="live2dMaxFps"
-      />
-    </div>
-  </template>
-  <!-- VRM component for 3D stage view -->
-  <template v-if="stageModelRenderer === 'vrm'">
-    <div :class="[...(props.vrmSceneClass ? (typeof props.vrmSceneClass === 'string' ? [props.vrmSceneClass] : props.vrmSceneClass) : [])]">
-      <ThreeScene :model-src="stageModelSelectedUrl" />
-    </div>
-  </template>
+  <ModelSettingsPanel
+    :allow-extract-colors="allowExtractColors"
+    :palette="palette"
+    :runtime-snapshot="runtimeSnapshot"
+    :live2d-context="live2d"
+    :settings-class="settingsClass"
+    @extract-colors-from-model="$emit('extractColorsFromModel')"
+  />
+  <ModelSettingsPreviewStage
+    ref="previewStageRef"
+    :live2d-context="live2d"
+    :live2d-scene-class="live2dSceneClass"
+    :vrm-scene-class="vrmSceneClass"
+    :spine-scene-class="spineSceneClass"
+    :tachie-scene-class="tachieSceneClass"
+    :mmd-scene-class="mmdSceneClass"
+    @runtime-snapshot-changed="handleRuntimeSnapshotChanged"
+  />
 </template>

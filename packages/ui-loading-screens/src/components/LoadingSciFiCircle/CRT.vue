@@ -40,7 +40,9 @@ defineExpose({
     xmlns:xlink="http://www.w3.org/1999/xlink"
     width="100%" height="100%"
     viewBox="0 0 128 128"
-    z-index="-1" absolute left-0 top-0
+    :class="[
+      'absolute left-0 top-0 -z-1',
+    ]"
   >
     <defs>
       <filter id="svgFilterBarrelDistortion" filterUnits="objectBoundingBox" x="-20%" y="-20%" width="120%" height="140%">
@@ -52,8 +54,15 @@ defineExpose({
 
   <div
     v-bind="$attrs"
-    h="[50dvh]" class="terminal-screen after:(pointer-events-none absolute inset-0 rounded-2xl content-[''])"
-    rounded-8xl relative w-full p-4 font-retro-mono
+    :class="[
+      'terminal-screen',
+      'relative',
+      'h-[50dvh] w-full',
+      'p-4',
+      `after:(pointer-events-none absolute inset-0 rounded-2xl content-[''])`,
+      'rounded-8xl',
+      'font-retro-mono',
+    ]"
     :style="{
       '--glitch-blink-speed': props.blinkSpeed,
       '--glitch-flash-freq': props.flashFrequency,
@@ -63,7 +72,15 @@ defineExpose({
       ...props.barrelDistortion ? { filter: 'url(#svgFilterBarrelDistortion)' } : null,
     }"
   >
-    <div ref="scrollContainerRef" h="full" flex flex-col overflow-y-auto outline-none>
+    <div
+      ref="scrollContainerRef"
+      :class="[
+        'h-full',
+        'flex flex-col',
+        'overflow-y-auto',
+        'outline-none',
+      ]"
+    >
       <slot />
     </div>
   </div>

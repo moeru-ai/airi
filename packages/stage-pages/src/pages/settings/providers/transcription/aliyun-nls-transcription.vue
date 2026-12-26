@@ -1,23 +1,21 @@
 <script setup lang="ts">
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
+import type { ServerEvent, ServerEvents } from '@proj-airi/stage-ui/libs/providers/providers/aliyun-nls'
 import type { HearingTranscriptionResult } from '@proj-airi/stage-ui/stores/modules/hearing'
-import type { ServerEvent, ServerEvents } from '@proj-airi/stage-ui/stores/providers/aliyun'
 import type { RemovableRef } from '@vueuse/core'
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import vadWorkletUrl from '@proj-airi/stage-ui/workers/vad/process.worklet?worker&url'
 
-import {
-  Alert,
-  ProviderBasicSettings,
-  ProviderSettingsContainer,
-  ProviderSettingsLayout,
-} from '@proj-airi/stage-ui/components'
+import { toPCM16FromFloat32 } from '@proj-airi/audio/encoding'
+import { errorMessageFromValue } from '@proj-airi/stage-shared'
+import { ProviderBasicSettings, ProviderSettingsContainer, ProviderSettingsLayout } from '@proj-airi/stage-ui/components'
 import { useProviderValidation } from '@proj-airi/stage-ui/composables/use-provider-validation'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
-import { useProvidersStore } from '@proj-airi/stage-ui/stores/providers'
-import { Button, FieldInput, FieldSelect } from '@proj-airi/ui'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { Alert, Button, FieldCombobox, FieldInput } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 
 const providerId = 'aliyun-nls-transcription'
 const defaultModel = 'aliyun-nls-v1'
@@ -33,10 +31,13 @@ const regionOptions = [
 ]
 
 const hearingStore = useHearingStore()
-const providersStore = useProvidersStore()
-const { providers } = storeToRefs(providersStore) as { providers: RemovableRef<Record<string, any>> }
+const providersStore = useProviderStore()
+const providerStore = useProviderConfigStore()
+const { configs: providers } = storeToRefs(providerStore) as { configs: RemovableRef<Record<string, any>> }
 
-providersStore.initializeProvider(providerId)
+onMounted(async () => {
+  await providersStore.initializeProvider(providerId)
+})
 
 const credentials = reactive({
   get accessKeyId() {
@@ -98,7 +99,7 @@ const audioContext = shallowRef<AudioContext>()
 const workletNode = shallowRef<AudioWorkletNode>()
 const mediaStream = shallowRef<MediaStream>()
 const mediaStreamSource = shallowRef<MediaStreamAudioSourceNode>()
-const audioStreamController = shallowRef<ReadableStreamDefaultController<ArrayBuffer>>()
+const audioStreamController = shallowRef<ReadableStreamDefaultController<Uint8Array>>()
 const transcriptionAbortController = shallowRef<AbortController>()
 const activeTranscription = shallowRef<HearingTranscriptionResult | null>(null)
 const transcriptionTextPromise = shallowRef<Promise<string> | null>(null)
@@ -118,15 +119,6 @@ const {
   forceValid,
 } = useProviderValidation(providerId)
 
-function float32ToInt16(buffer: Float32Array) {
-  const output = new Int16Array(buffer.length)
-  for (let i = 0; i < buffer.length; i++) {
-    const value = Math.max(-1, Math.min(1, buffer[i]))
-    output[i] = value < 0 ? value * 0x8000 : value * 0x7FFF
-  }
-  return output
-}
-
 async function initializeAudioGraph(stream: MediaStream) {
   const context = new AudioContext({
     sampleRate: SAMPLE_RATE,
@@ -141,8 +133,8 @@ async function initializeAudioGraph(stream: MediaStream) {
     if (!buffer || !controller)
       return
 
-    const pcm16 = float32ToInt16(buffer)
-    controller.enqueue(pcm16.buffer.slice(0))
+    const pcm16 = toPCM16FromFloat32(buffer)
+    controller.enqueue(new Uint8Array(pcm16.buffer))
   }
 
   const source = context.createMediaStreamSource(stream)
@@ -210,7 +202,7 @@ async function startStreaming() {
   const abortController = new AbortController()
   transcriptionAbortController.value = abortController
 
-  const audioStream = new ReadableStream<ArrayBuffer>({
+  const audioStream = new ReadableStream<Uint8Array>({
     start(controller) {
       audioStreamController.value = controller
     },
@@ -220,7 +212,7 @@ async function startStreaming() {
   })
 
   try {
-    const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, any>>(providerId)
+    const provider = await providersStore.getProviderInstance<TranscriptionProvider>(providerId)
     if (!provider)
       throw new Error('Failed to initialize Aliyun NLS provider.')
 
@@ -240,7 +232,7 @@ async function startStreaming() {
           },
           onSessionTerminated: async (error?: unknown) => {
             if (error)
-              errorMessage.value = error instanceof Error ? error.message : String(error)
+              errorMessage.value = errorMessageFromValue(error)
             isStreaming.value = false
             transcriptionAbortController.value = undefined
           },
@@ -259,7 +251,7 @@ async function startStreaming() {
     activeTranscription.value = result
     transcriptionTextPromise.value = result.text
       .catch((error) => {
-        errorMessage.value = error instanceof Error ? error.message : String(error)
+        errorMessage.value = errorMessageFromValue(error)
         throw error
       })
 
@@ -283,7 +275,7 @@ async function startStreaming() {
     isStreaming.value = true
   }
   catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : String(error)
+    errorMessage.value = errorMessageFromValue(error)
     await stopStreaming()
   }
 }
@@ -385,68 +377,55 @@ onBeforeUnmount(async () => {
           <FieldInput
             v-model="credentials.appKey"
             label="App Key"
-            placeholder="请输入 AppKey"
+            :placeholder="t('settings.pages.providers.provider.aliyun-nls-transcription.fields.field.app-key.placeholder')"
           />
 
-          <FieldSelect
+          <FieldCombobox
             v-model="credentials.region"
-            label="Region"
+            :label="t('settings.pages.providers.provider.aliyun-nls-transcription.fields.field.region.label')"
             :options="regionOptions"
             layout="vertical"
           />
         </ProviderBasicSettings>
 
-        <Alert v-if="!isValid && isValidating === 0 && validationMessage" type="error">
-          <template #title>
-            <div class="w-full flex items-center justify-between">
-              <span>{{ t('settings.dialogs.onboarding.validationFailed') }}</span>
-              <button
-                type="button"
-                class="ml-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-600 font-medium transition-colors dark:bg-red-800/30 hover:bg-red-200 dark:text-red-300 dark:hover:bg-red-700/40"
-                @click="forceValid"
-              >
-                {{ t('settings.pages.providers.common.continueAnyway') }}
-              </button>
-            </div>
-          </template>
-          <template #content>
-            <div class="whitespace-pre-wrap break-all">
-              {{ validationMessage }}
-            </div>
+        <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
+          <div :class="['whitespace-pre-wrap break-all']">
+            {{ validationMessage }}
+          </div>
+          <template #actions>
+            <Button size="sm" color="red" @click="forceValid">
+              {{ t('settings.pages.providers.common.continueAnyway') }}
+            </Button>
           </template>
         </Alert>
 
-        <Alert v-if="isValid && isValidating === 0" type="success">
-          <template #title>
-            {{ t('settings.dialogs.onboarding.validationSuccess') }}
-          </template>
-        </Alert>
+        <Alert v-if="isValid && isValidating === 0" tone="success" :title="t('settings.dialogs.onboarding.validationSuccess')" />
       </ProviderSettingsContainer>
 
       <div class="w-full flex flex-1 flex-col gap-6">
         <div class="border border-neutral-200/80 rounded-xl bg-neutral-50/60 p-4 dark:border-neutral-700 dark:bg-neutral-900/40">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="space-x-3">
-              <Button :disabled="!canStart" variant="primary" @click="startStreaming">
-                {{ isRecording ? 'Streaming...' : 'Start Realtime Transcription' }}
+              <Button :disabled="!canStart" @click="startStreaming">
+                {{ isRecording ? t('settings.pages.providers.provider.aliyun-nls-transcription.playground.streaming') : t('settings.pages.providers.provider.aliyun-nls-transcription.playground.start') }}
               </Button>
-              <Button :disabled="!canStop" variant="secondary" @click="stopStreaming">
-                Stop
+              <Button :disabled="!canStop" @click="stopStreaming">
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.stop') }}
               </Button>
               <Button
                 v-if="isStreaming"
                 :disabled="!canAbort"
                 @click="abortStreaming"
               >
-                Abort Session
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.abort') }}
               </Button>
             </div>
             <div class="text-sm text-neutral-500 dark:text-neutral-400">
               <span v-if="isRecording" class="rounded bg-red-500/10 px-2 py-0.5 text-xs text-red-500">
-                Recording
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.recording') }}
               </span>
               <span v-else-if="isStreaming" class="rounded bg-blue-500/10 px-2 py-0.5 text-xs text-blue-500">
-                Connected
+                {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.connected') }}
               </span>
             </div>
           </div>
@@ -458,18 +437,18 @@ onBeforeUnmount(async () => {
 
         <div class="border border-neutral-200/80 rounded-xl bg-neutral-50/60 p-4 dark:border-neutral-700 dark:bg-neutral-900/40">
           <h2 class="text-lg font-semibold">
-            Transcripts
+            {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.transcripts') }}
           </h2>
           <div v-if="currentPartial" class="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
             <div class="text-xs text-neutral-400 tracking-wide uppercase dark:text-neutral-500">
-              Partial
+              {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.partial') }}
             </div>
             <div class="mt-1 font-medium">
               {{ currentPartial }}
             </div>
           </div>
           <div v-if="!transcripts.length && !currentPartial" class="mt-3 text-sm text-neutral-400 dark:text-neutral-600">
-            Waiting for audio...
+            {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.empty') }}
           </div>
           <ul class="mt-4 text-sm space-y-3">
             <li
@@ -488,7 +467,7 @@ onBeforeUnmount(async () => {
                   {{ sentence.text }}
                 </div>
                 <div v-if="!sentence.final" class="text-xs text-neutral-400">
-                  Awaiting final result...
+                  {{ t('settings.pages.providers.provider.aliyun-nls-transcription.playground.awaiting-final') }}
                 </div>
               </div>
             </li>

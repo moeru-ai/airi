@@ -8,7 +8,6 @@ const props = withDefaults(defineProps<{
 })
 
 const AMPLIFICATION = 5
-const BYTE_RANGE = 255
 
 function getReductionFactor(index: number, totalBars: number) {
   const minFactor = 0.1 // More reduction for bass frequencies
@@ -35,7 +34,7 @@ function toLogScale(normalized: number) {
 function getBarHeight(frequency: number, index: number) {
   const reductionFactor = getReductionFactor(index, props.frequencies.length)
   const { minHeight, maxHeight } = getHeightBounds(props.frequencies.length)
-  const normalizedFrequency = Math.min(1, Math.max(0, frequency / BYTE_RANGE)) * reductionFactor
+  const normalizedFrequency = Math.min(1, Math.max(0, frequency)) * reductionFactor
   const normalized = props.scale === 'linear'
     ? Math.min(1, normalizedFrequency * AMPLIFICATION)
     : toLogScale(normalizedFrequency)
@@ -46,10 +45,27 @@ function getBarHeight(frequency: number, index: number) {
 </script>
 
 <template>
-  <div h-full flex items-center gap-1>
-    <div v-for="(frequency, index) in frequencies" :key="index" h-full flex flex-1 items-end>
+  <div
+    :class="[
+      'h-full',
+      'flex items-center gap-1',
+    ]"
+  >
+    <div
+      v-for="(frequency, index) in frequencies" :key="index"
+      :class="[
+        'h-full',
+        'flex flex-1 items-end',
+      ]"
+    >
       <div
-        transition="all 100 ease-in-out" mx-auto my-0 w-full rounded-full :class="barsClass"
+        :class="[
+          'mx-auto my-0',
+          'w-full',
+          'rounded-full',
+          'transition-100 transition-all ease-in-out',
+          barsClass,
+        ]"
         :style="{ height: `${getBarHeight(frequency, index)}%` }"
       />
     </div>

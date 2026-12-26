@@ -1,17 +1,18 @@
+import type { GenerationProvider } from '@proj-airi/provider-inference'
 import type { TraceEvent } from '@proj-airi/stage-shared'
-import type { ChatProvider } from '@xsai-ext/providers/utils'
 
-import type { StreamEvent } from './llm'
+import type { StreamEvent } from './ai/chat-llm/llm'
 
 import { defaultPerfTracer, exportCsv as exportCsvFile } from '@proj-airi/stage-shared'
+import { chat } from '@xsai/text-chat'
 import { defineStore, storeToRefs } from 'pinia'
 import { ref } from 'vue'
 
-import { useChatOrchestratorStore } from './chat'
-import { useLLM } from './llm'
+import { useLLM } from './ai/chat-llm/llm'
+import { useChatStore } from './chat'
 import { useConsciousnessStore } from './modules/consciousness'
 import { usePerfTracerBridgeStore } from './perf-tracer-bridge'
-import { useProvidersStore } from './providers'
+import { useProviderStore } from './providers/provider'
 
 interface DeterministicTimer {
   now: () => number
@@ -166,7 +167,7 @@ export const useMarkdownStressStore = defineStore('markdownStress', () => {
   const canRunOnline = ref(true)
   const mockModelId = 'markdown-stress-mock'
 
-  const providersStore = useProvidersStore()
+  const providersStore = useProviderStore()
   const consciousnessStore = useConsciousnessStore()
   const { activeProvider, activeModel } = storeToRefs(consciousnessStore)
   const perfTracerBridge = usePerfTracerBridgeStore()
@@ -247,7 +248,7 @@ export const useMarkdownStressStore = defineStore('markdownStress', () => {
   function buildForFlood() {
     const line = 'for for for for for'
     // 800 lines * 5 words = 4000 tokens
-    return Array.from({ length: 800 }, () => line).join('\n')
+    return Array.from({ length: 800 }).fill(line).join('\n')
   }
 
   function generateScenario(): DevtoolsChatScenario {
@@ -292,10 +293,10 @@ export const useMarkdownStressStore = defineStore('markdownStress', () => {
   }
 
   async function runOnlineScenario() {
-    const chatStore = useChatOrchestratorStore()
+    const chatStore = useChatStore()
     const targetScenario = ensureScenario()
 
-    const provider = await providersStore.getProviderInstance(activeProvider.value) as ChatProvider | undefined
+    const provider = await providersStore.getChatProviderInstance(activeProvider.value)
     if (!provider || !activeModel.value) {
       console.warn('[markdown-stress] No active provider/model for online mode')
       canRunOnline.value = false
@@ -323,20 +324,17 @@ export const useMarkdownStressStore = defineStore('markdownStress', () => {
   }
 
   async function runMockScenario() {
-    const chatStore = useChatOrchestratorStore()
+    const chatStore = useChatStore()
     const llm = useLLM()
     const targetScenario = ensureScenario()
     const modelToUse = mockModelId
-    const mockProvider: ChatProvider = {
-      chat(model: string) {
-        return {
-          baseURL: 'mock://markdown-stress/',
-          apiKey: '',
-          headers: {},
-          model,
-        } as any
-      },
-    } as ChatProvider
+    const mockProvider: GenerationProvider = {
+      generation: model => ({
+        protocol: 'chat-completions',
+        model: chat({ baseURL: 'mock://markdown-stress/', apiKey: '', model }),
+        config: { baseURL: 'mock://markdown-stress/', apiKey: '', model },
+      }),
+    }
 
     const originalStream = llm.stream
     llm.stream = async (_model, _provider, _messages, options) => {

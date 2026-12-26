@@ -2,16 +2,36 @@ import type { ReaderLike } from 'clustr'
 
 import type { TextSegment, TextToken } from '../types'
 
+import { createPushStream } from '@proj-airi/stream-kit'
 import { readGraphemeClusters } from 'clustr'
-
-import { createPushStream } from '../stream'
 
 export const TTS_FLUSH_INSTRUCTION = '\u200B'
 export const TTS_SPECIAL_TOKEN = '\u2063'
 
-const keptPunctuations = new Set('?？!！')
+const regexpAnySingleDigit = /\d/
+/** A character that continues a token after a `.`, as in an address or a file path. */
+const regexpTokenContinuation = /[\p{L}\p{N}_~/\\%@-]/u
+const regexpCjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
+/**
+ * A chunk without a letter, a digit, or an emoji, as a lone closing quote `”`, has no sound and is not a TTS request.
+ * Emoji stay, because some providers read them.
+ */
+const regexpSound = /[\p{L}\p{N}\p{Extended_Pictographic}]/u
 const hardPunctuations = new Set('.。?？!！…⋯～~\n\t\r')
 const softPunctuations = new Set(',，、–—:：;；《》「」')
+const regexpKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u
+
+/**
+ * Whether a length limit can end a chunk at `punctuation`.
+ *
+ * Chinese `、` separates the items of a list, as in 网络、地址解析, and a voice does not pause at it. Japanese `、` is a
+ * comma, so text with kana can end there. A chunk of twice the word limit can end at `、` too, so a long list does not
+ * make one long TTS request.
+ */
+function canEndAtLimit(punctuation: string | undefined, text: string, words: number, maximumWords: number): boolean {
+  return punctuation !== '、' || regexpKana.test(text) || words > 2 * maximumWords
+}
 
 export interface TtsInputChunk {
   text: string
@@ -20,9 +40,26 @@ export interface TtsInputChunk {
 }
 
 export interface TtsInputChunkOptions {
+  /**
+   * How many opening chunks may end at soft punctuation instead of waiting for a sentence end.
+   *
+   * This lowers the time to the first audio. A boost chunk still has to reach `minimumWords`:
+   * every TTS request carries a fixed cost that does not shrink with the text, so a two-word
+   * fragment delays the audio it was meant to bring forward.
+   *
+   * @default 2
+   */
   boost?: number
+  /**
+   * Word count a chunk must reach before a boost or a length limit may end it.
+   *
+   * @default 4
+   */
   minimumWords?: number
+  /** @default 12 */
   maximumWords?: number
+  stripNarrative?: boolean
+  keepNarrativeText?: boolean
 }
 
 export interface TtsChunkItem {
@@ -65,42 +102,57 @@ export async function* chunkTtsInput(
   while (!current.done) {
     let value = current.value
 
-    if (value.length > 1) {
-      previousValue = value
-      current = await iterator.next()
-      continue
-    }
+    // CRLF is one grapheme cluster. Use LF so Windows line endings match
+    // the hard punctuation set and end the chunk.
+    if (value === '\r\n')
+      value = '\n'
 
     const flush = value === TTS_FLUSH_INSTRUCTION
     const special = value === TTS_SPECIAL_TOKEN
     const hard = hardPunctuations.has(value)
     const soft = softPunctuations.has(value)
-    const kept = keptPunctuations.has(value)
-    let next: IteratorResult<string, any> | undefined
-    let afterNext: IteratorResult<string, any> | undefined
+    let next: IteratorResult<string, void> | undefined
+    let afterNext: IteratorResult<string, void> | undefined
 
     if (flush || special || hard || soft) {
       switch (value) {
         case '.':
         case ',': {
-          if (previousValue !== undefined && /\d/.test(previousValue)) {
-            next = await iterator.next()
-            if (!next.done && next.value && /\d/.test(next.value)) {
-              buffer += value
-              current = next
+          next = await iterator.next()
+          const following = next.done ? undefined : next.value
+          // `3.14` and `1,000` are numbers. A `.` before a letter, as in `example.com`, `index.ts`, or `U.S`, is inside
+          // a token, so it does not end a sentence either. A `.` before a space, punctuation, CJK text, or the end does.
+          const inNumber = previousValue !== undefined && regexpAnySingleDigit.test(previousValue) && following !== undefined && regexpAnySingleDigit.test(following)
+          const inToken = value === '.' && following !== undefined && regexpTokenContinuation.test(following) && !regexpCjk.test(following)
+          if (inNumber || inToken) {
+            buffer += value
+            current = next
+            next = undefined
+            continue
+          }
+          if (buffer.length === 0) {
+            if (value === '.' && following === '.' && next !== undefined) {
+              let afterDots = next
+              while (!afterDots.done && afterDots.value === '.')
+                afterDots = await iterator.next()
+
+              previousValue = value
+              current = afterDots
               next = undefined
               continue
             }
+
+            previousValue = value
+            current = next
+            next = undefined
+            continue
           }
-          else if (value === '.') {
-            next = await iterator.next()
-            if (!next.done && next.value && next.value === '.') {
-              afterNext = await iterator.next()
-              if (!afterNext.done && afterNext.value && afterNext.value === '.') {
-                value = '…'
-                next = undefined
-                afterNext = undefined
-              }
+          if (value === '.' && following === '.') {
+            afterNext = await iterator.next()
+            if (!afterNext.done && afterNext.value && afterNext.value === '.') {
+              value = '…'
+              next = undefined
+              afterNext = undefined
             }
           }
         }
@@ -124,14 +176,19 @@ export async function* chunkTtsInput(
 
       const words = [...segmenter.segment(buffer)].filter(w => w.isWordLike)
 
-      if (chunkWordsCount > minimumWords && chunkWordsCount + words.length > maximumWords) {
-        const text = kept ? chunk.trim() + value : chunk.trim()
-        yield {
-          text,
-          words: chunkWordsCount,
-          reason: 'limit',
+      if (chunkWordsCount > minimumWords && chunkWordsCount + words.length > maximumWords
+        && canEndAtLimit(chunk.at(-1), chunk, chunkWordsCount + words.length, maximumWords)) {
+        // The punctuation ends the buffer, not the chunk before it, so it stays with the buffer. Adding a `？` here too
+        // read it twice, as 方向、？ and then 移动？.
+        const text = chunk.trim()
+        if (regexpSound.test(text)) {
+          yield {
+            text,
+            words: chunkWordsCount,
+            reason: 'limit',
+          }
+          yieldCount++
         }
-        yieldCount++
         chunk = ''
         chunkWordsCount = 0
       }
@@ -151,14 +208,18 @@ export async function* chunkTtsInput(
         chunk = ''
         chunkWordsCount = 0
       }
-      else if (flush || hard || chunkWordsCount > maximumWords || yieldCount < boost) {
+      // A boost chunk ends early at soft punctuation only once it is long enough to be worth its
+      // own TTS request. A shorter opening clause stays in the chunk and joins the next one.
+      else if (flush || hard || (chunkWordsCount > maximumWords && canEndAtLimit(value, chunk, chunkWordsCount, maximumWords)) || (yieldCount < boost && chunkWordsCount >= minimumWords)) {
         const text = chunk.trim()
-        yield {
-          text,
-          words: chunkWordsCount,
-          reason: flush ? 'flush' : hard ? 'hard' : chunkWordsCount > maximumWords ? 'limit' : 'boost',
+        if (regexpSound.test(text)) {
+          yield {
+            text,
+            words: chunkWordsCount,
+            reason: flush ? 'flush' : hard ? 'hard' : chunkWordsCount > maximumWords ? 'limit' : 'boost',
+          }
+          yieldCount++
         }
-        yieldCount++
         chunk = ''
         chunkWordsCount = 0
       }
@@ -187,10 +248,7 @@ export async function* chunkTtsInput(
     current = next
   }
 
-  // TODO: remove later
-  // eslint-disable-next-line no-console
-  console.debug('while loop ends, chunk/buffer:', chunk, buffer)
-  if (chunk.length > 0 || buffer.length > 0) {
+  if (regexpSound.test(chunk + buffer)) {
     const text = (chunk + buffer).trim()
     yield {
       text,
@@ -206,23 +264,26 @@ export async function chunkEmitter(
   options: TtsInputChunkOptions | undefined,
   handler: (ttsSegment: TtsChunkItem) => Promise<void> | void,
 ) {
-  const sanitizeChunk = (text: string) =>
-    text
+  function sanitizeChunk(text: string) {
+    return text
       .replaceAll(TTS_SPECIAL_TOKEN, '')
       .replaceAll(TTS_FLUSH_INSTRUCTION, '')
       .trim()
+  }
 
   try {
     for await (const chunk of chunkTtsInput(reader, options)) {
-      // TODO: remove later
+      const cleanedText = sanitizeChunk(chunk.text)
+      if (!cleanedText && chunk.reason !== 'special') {
+        continue
+      }
 
       if (chunk.reason === 'special') {
         const specialToken = pendingSpecials.shift()
-        // console.debug("special yield:", specialToken)
-        await handler({ chunk: sanitizeChunk(chunk.text), special: specialToken ?? null, reason: chunk.reason })
+        await handler({ chunk: cleanedText, special: specialToken ?? null, reason: chunk.reason })
       }
       else {
-        await handler({ chunk: sanitizeChunk(chunk.text), special: null, reason: chunk.reason })
+        await handler({ chunk: cleanedText, special: null, reason: chunk.reason })
       }
     }
   }
@@ -231,9 +292,158 @@ export async function chunkEmitter(
   }
 }
 
+const BRACKET_MAP: Record<string, string> = {
+  '[': ']',
+  '(': ')',
+  '（': '）',
+  '【': '】',
+  '<': '>',
+}
+
+const OPENERS = Object.keys(BRACKET_MAP)
+const CLOSERS = Object.values(BRACKET_MAP)
+const isUnicodeLetter = (char: string) => /\p{L}/u.test(char)
+
+const NARRATIVE_KEYWORDS = [
+  'laugh',
+  'sigh',
+  'action',
+  'note',
+  'breath',
+  'giggle',
+  'whisper',
+  'cry',
+  'smile',
+  'thought',
+]
+
+export function isProbablyAngleTag(index: number, text: string): boolean {
+  if (text[index] !== '<')
+    return false
+
+  if (text[index + 1] === '/')
+    return true
+
+  const remainder = text.slice(index + 1).toLowerCase()
+  const nextChar = remainder[0]
+  const prevChar = index > 0 ? text[index - 1] : ''
+
+  // 1. 闭合标签 </... 永远判定为标签
+  if (nextChar === '/')
+    return true
+
+  // Lookahead: if followed by num, space or equals, not a label
+  if (nextChar && /[0-9\s=]/.test(nextChar))
+    return false
+
+  if (prevChar && (isUnicodeLetter(prevChar) || /\d/.test(prevChar))) {
+    // fix: check whether remainder is piefix with any keywords, or contains the whole keyword
+    const isLikelyNarrative = NARRATIVE_KEYWORDS.some(kw =>
+      (remainder.length > 1 && kw.startsWith(remainder)) || remainder.startsWith(kw),
+    )
+    return isLikelyNarrative
+  }
+
+  // Lookbehind: if before is non-empty/non-bracket character, then determine as code or any instead of a label
+  if (prevChar && /[^\s([{（【<\])}>）】.,!?;:，。！？；：'"\-_]/.test(prevChar))
+    return false
+
+  return true
+}
+
+export function processNarrative(text: string, options?: TtsInputChunkOptions): string {
+  if (!options?.stripNarrative)
+    return text
+
+  const rangesToRemove: [number, number][] = []
+  const charsToRemove = new Set<number>()
+
+  const stack: { char: string, index: number }[] = []
+  let starOpenIndex = -1
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+
+    if (char === '*') {
+      if (starOpenIndex !== -1) {
+        if (options?.keepNarrativeText) {
+          charsToRemove.add(starOpenIndex)
+          charsToRemove.add(i)
+        }
+        else {
+          rangesToRemove.push([starOpenIndex, i])
+        }
+        starOpenIndex = -1
+      }
+      else {
+        if (!/\s/.test(text[i + 1] || '')) {
+          starOpenIndex = i
+        }
+      }
+      continue
+    }
+
+    if (OPENERS.includes(char)) {
+      if (char === '<' && !isProbablyAngleTag(i, text))
+        continue
+      stack.push({ char, index: i })
+      continue
+    }
+
+    if (CLOSERS.includes(char)) {
+      const last = stack[stack.length - 1]
+      if (last && BRACKET_MAP[last.char] === char) {
+        stack.pop()
+        if (options?.keepNarrativeText) {
+          charsToRemove.add(last.index)
+          charsToRemove.add(i)
+        }
+        else {
+          rangesToRemove.push([last.index, i])
+        }
+      }
+    }
+  }
+
+  let result = ''
+
+  if (options?.keepNarrativeText) {
+    for (let i = 0; i < text.length; i++) {
+      if (!charsToRemove.has(i))
+        result += text[i]
+    }
+
+    return result
+  }
+
+  rangesToRemove.sort((a, b) => a[0] - b[0])
+  let rangeIndex = 0
+
+  for (let i = 0; i < text.length; i++) {
+    while (
+      rangeIndex < rangesToRemove.length
+      && i > rangesToRemove[rangeIndex]![1]
+    ) {
+      rangeIndex += 1
+    }
+
+    const activeRange = rangesToRemove[rangeIndex]
+    if (activeRange && i >= activeRange[0] && i <= activeRange[1])
+      continue
+
+    result += text[i]
+  }
+
+  return result
+}
+
+// ------------------------------------------------------------------
+// Data flow processor
+// ------------------------------------------------------------------
+
 export function createTtsSegmentStream(
   tokens: ReadableStream<TextToken>,
-  meta: { streamId: string, intentId: string },
+  meta: { streamId: string, intentId: string, turnId?: string },
   options?: TtsInputChunkOptions,
 ) {
   const { stream, write, close, error } = createPushStream<TextSegment>()
@@ -244,6 +454,7 @@ export function createTtsSegmentStream(
 
   void (async () => {
     const reader = tokens.getReader()
+    let pendingText = ''
     try {
       while (true) {
         const { value, done } = await reader.read()
@@ -253,16 +464,68 @@ export function createTtsSegmentStream(
           continue
 
         if (value.type === 'literal') {
-          if (value.value)
-            writeBytes(encoder.encode(value.value))
+          if (value.value) {
+            if (!options?.stripNarrative) {
+              writeBytes(encoder.encode(value.value))
+              continue
+            }
+
+            pendingText += value.value
+            const stack: string[] = []
+
+            for (let i = 0; i < pendingText.length; i++) {
+              const char = pendingText[i]
+              if (OPENERS.includes(char)) {
+                if (char === '<' && !isProbablyAngleTag(i, pendingText)) {
+                  continue
+                }
+                stack.push(char)
+              }
+              else if (CLOSERS.includes(char)) {
+                const lastOpen = stack[stack.length - 1]
+                if (lastOpen && BRACKET_MAP[lastOpen] === char) {
+                  stack.pop()
+                }
+              }
+            }
+
+            const bracketsUnclosed = stack.length > 0
+            const starMatch = pendingText.match(/\*([^*]*)$/)
+            const starsUnclosed = (pendingText.match(/\*/g) || []).length % 2 !== 0
+              && starMatch !== null && !starMatch[1].startsWith(' ')
+            const hasUnclosed = bracketsUnclosed || starsUnclosed
+            const hasNarrativeUnclosed = stack.some(char => ['[', '【', '<', '（'].includes(char))
+            const fallbackLimit = (options?.stripNarrative && hasNarrativeUnclosed) ? 800 : 200
+
+            if (!hasUnclosed || pendingText.length > fallbackLimit) {
+              const textToEmit = processNarrative(pendingText, options)
+              writeBytes(encoder.encode(textToEmit))
+              pendingText = ''
+            }
+          }
         }
-        else if (value.type === 'special') {
-          pendingSpecials.push(value.value ?? '')
-          writeBytes(encoder.encode(TTS_SPECIAL_TOKEN))
+        else if (value.type === 'special' || value.type === 'flush') {
+          if (pendingText) {
+            const textToEmit = processNarrative(pendingText, options)
+            writeBytes(encoder.encode(textToEmit))
+            pendingText = ''
+          }
+
+          if (value.type === 'special') {
+            pendingSpecials.push(value.value ?? '')
+            writeBytes(encoder.encode(TTS_SPECIAL_TOKEN))
+          }
+          else if (value.type === 'flush') {
+            writeBytes(encoder.encode(TTS_FLUSH_INSTRUCTION))
+          }
         }
-        else if (value.type === 'flush') {
-          writeBytes(encoder.encode(TTS_FLUSH_INSTRUCTION))
+      }
+      if (pendingText) {
+        let finalPunt = pendingText
+        if (options?.stripNarrative) {
+          finalPunt = processNarrative(finalPunt, options)
         }
+        writeBytes(encoder.encode(finalPunt))
       }
       closeBytes()
     }
@@ -275,10 +538,11 @@ export function createTtsSegmentStream(
   })()
 
   void (async () => {
+    const reader = byteStream.getReader()
     try {
-      const reader = byteStream.getReader()
       await chunkEmitter(reader, pendingSpecials, options, async (chunk) => {
         write({
+          turnId: meta.turnId,
           streamId: meta.streamId,
           intentId: meta.intentId,
           segmentId: `${meta.streamId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
@@ -292,6 +556,9 @@ export function createTtsSegmentStream(
     }
     catch (err) {
       error(err)
+    }
+    finally {
+      reader.releaseLock()
     }
   })()
 

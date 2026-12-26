@@ -1,26 +1,29 @@
 <script setup lang="ts">
-import type { AssistantMessage, SystemMessage, ToolMessage, Message as UpstreamMessage, UserMessage } from '@xsai/shared-chat'
+import type { AssistantMessage, SystemMessage, Message as UpstreamMessage, UserMessage } from '@xsai/text'
 import type { Element, Root } from 'xast'
 
 import { Input, Textarea } from '@proj-airi/ui'
 import { useLocalStorage } from '@vueuse/core'
-import { streamText } from '@xsai/stream-text'
+import { streamText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 import { ref, toRaw } from 'vue'
 
+import { parseComponentProps } from '../plugins/plugin-component-calling'
 import { registerWidgets } from '../plugins/plugin-component-calling-weather'
 // import { mockStreamText } from '../utils/xsai-testing'
 
 interface ComponentCall {
   component: {
     name: string
-    props: Record<string, any>
+    props: Record<string, unknown>
     propsLoading: boolean
   }
   index: number
   type: 'component'
 }
 
-interface AssistantCCMessage extends AssistantMessage {
+interface AssistantCCMessage extends Omit<AssistantMessage, 'content'> {
+  content: string
   component_calls?: ComponentCall[]
 }
 
@@ -33,7 +36,7 @@ interface ErrorMessage {
   content: string
 }
 
-type Message = SystemMessage | ToolMessage | UserHidableMessage | AssistantCCMessage | ErrorMessage
+type Message = SystemMessage | UserHidableMessage | AssistantCCMessage | ErrorMessage
 
 const baseUrl = useLocalStorage('settings/llm/baseUrl', 'https://openrouter.ai/api/v1/')
 const apiKey = useLocalStorage('settings/llm/apiKey', '')
@@ -60,7 +63,7 @@ const capabilities = [
     ${c.name}
   </component_name>
   <component_props>
-    ${JSON.stringify(await c.schema)}
+    ${JSON.stringify(await c.jsonSchema)}
   </component_props>`))).join('\n')}
 </component>` },
 ]
@@ -105,6 +108,29 @@ function createParser(events?: ParserEvents): XMLParser {
   const componentCalls: ComponentCall[] = []
   let currentComponentIndex = -1
 
+  function loadComponentProps(value: string): void {
+    const componentCall = componentCalls[currentComponentIndex]
+    if (!componentCall) {
+      return
+    }
+
+    try {
+      const componentDefinition = widgets.components.find(({ name }) => name === componentCall.component.name)
+      if (!componentDefinition) {
+        throw new Error(`Unknown component: ${componentCall.component.name}`)
+      }
+
+      componentCall.component.props = parseComponentProps(componentDefinition.schema, value)
+    }
+    catch (error) {
+      console.error('Failed to parse or validate component props:', error)
+    }
+    finally {
+      componentCall.component.propsLoading = false
+      events?.onComponentPropsLoaded?.(componentCall, currentComponentIndex)
+    }
+  }
+
   // Buffer for tracking sequential characters for code block detection
   let sequentialBackticks = 0
 
@@ -148,28 +174,12 @@ function createParser(events?: ParserEvents): XMLParser {
           currentNode.children.push({
             type: 'text',
             value: readBuffer,
-          } as any)
+          })
         }
 
         // If we're collecting component props, try to parse as JSON
         if (parserSeekTag === 'props' && inCodeBlock) {
-          try {
-            const props = JSON.parse(readBuffer.trim())
-
-            // Update the component with the loaded props
-            if (currentComponentIndex >= 0 && currentComponentIndex < componentCalls.length) {
-              componentCalls[currentComponentIndex].component.props = props
-              componentCalls[currentComponentIndex].component.propsLoading = false
-
-              // Emit event for props loaded
-              if (events?.onComponentPropsLoaded) {
-                events.onComponentPropsLoaded(componentCalls[currentComponentIndex], currentComponentIndex)
-              }
-            }
-          }
-          catch (e) {
-            console.error('Failed to parse component props:', e)
-          }
+          loadComponentProps(readBuffer)
         }
         else if (parserSeekTag === 'name') {
           const componentName = readBuffer.trim()
@@ -288,23 +298,11 @@ function createParser(events?: ParserEvents): XMLParser {
       currentNode.children.push({
         type: 'text',
         value: readBuffer,
-      } as any)
+      })
 
       // Try to parse any remaining props
-      if (parserSeekTag === 'props' && inCodeBlock && currentComponentIndex >= 0) {
-        try {
-          const props = JSON.parse(readBuffer.trim())
-          componentCalls[currentComponentIndex].component.props = props
-          componentCalls[currentComponentIndex].component.propsLoading = false
-
-          // Emit event for props loaded
-          if (events?.onComponentPropsLoaded) {
-            events.onComponentPropsLoaded(componentCalls[currentComponentIndex], currentComponentIndex)
-          }
-        }
-        catch (e) {
-          console.error('Failed to parse component props:', e)
-        }
+      if (parserSeekTag === 'props' && inCodeBlock) {
+        loadComponentProps(readBuffer)
       }
     }
 
@@ -355,39 +353,41 @@ async function handleChatSendMessage() {
   try {
     waiting.value = true
 
-    const response = await streamText({
+    const response = streamText(chat({
       baseURL: baseUrl.value,
       apiKey: apiKey.value,
       model: model.value,
-      messages: messages.value.slice(0, messages.value.length - 1).map(msg => toRaw(msg)) as UpstreamMessage[],
+    }), {
+      input: messages.value.slice(0, messages.value.length - 1).filter(msg => msg.role !== 'error').map(msg => toRaw(msg)) as UpstreamMessage[],
     })
     // const response = mockStreamText()
 
     waiting.value = false
 
-    for await (const chunk of response.fullStream) {
-      if (chunk.type === 'text-delta') {
-        streamingMessage.value.content += chunk.text
+    for await (const event of response) {
+      if (event.type !== 'text.delta')
+        continue
+      const text = event.delta
+      streamingMessage.value.content += text
 
-        try {
-          if (chunk.text.length > 1) {
-            for (const char of chunk.text) {
-              parser.consume(char)
-            }
-          }
-          else {
-            parser.consume(chunk.text)
+      try {
+        if (text.length > 1) {
+          for (const char of text) {
+            parser.consume(char)
           }
         }
-        catch {
+        else {
+          parser.consume(text)
         }
+      }
+      catch {
       }
     }
   }
   catch (err) {
     const errorMessage: ErrorMessage = {
       role: 'error',
-      content: err.message,
+      content: typeof err === 'object' && err !== null && 'message' in err ? String((err as { message: unknown }).message) : String(err),
     }
 
     messages.value.push(errorMessage)
@@ -399,27 +399,37 @@ async function handleChatSendMessage() {
 </script>
 
 <template>
-  <div h-full flex flex-col gap-2>
-    <div flex="~ col" h-full gap-2>
-      <div flex flex-col gap-2>
+  <div
+    :class="[
+      'h-full',
+      'flex flex-col gap-2',
+    ]"
+  >
+    <div
+      :class="[
+        'h-full',
+        'flex flex-col gap-2',
+      ]"
+    >
+      <div class="flex flex-col gap-2">
         <div>
-          <span text-neutral-500 dark:text-neutral-400>LLM</span>
+          <span class="text-neutral-500 dark:text-neutral-400">LLM</span>
         </div>
-        <div grid grid-cols-2 gap-2>
-          <label flex items-center gap-2>
-            <span text-nowrap>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex items-center gap-2">
+            <span class="text-nowrap">
               Base URL
             </span>
             <Input v-model="baseUrl" />
           </label>
-          <label flex items-center gap-2>
-            <span text-nowrap>
+          <label class="flex items-center gap-2">
+            <span class="text-nowrap">
               API Key
             </span>
             <Input v-model="apiKey" type="password" />
           </label>
-          <label flex items-center gap-2>
-            <span text-nowrap>
+          <label class="flex items-center gap-2">
+            <span class="text-nowrap">
               Model
             </span>
             <Input v-model="model" />
@@ -432,14 +442,42 @@ async function handleChatSendMessage() {
           <component :is="componentDef.component" v-bind="componentDef.exampleProps" :props-loading="false" />
         </template>
       </div>
-      <div bg="neutral-50/20 dark:neutral-950/20" flex flex-1 flex-col gap-2 rounded-xl p-4 backdrop-blur-lg>
+      <div
+        :class="[
+          'flex flex-1 flex-col gap-2',
+          'rounded-xl',
+          'bg-neutral-50/20 backdrop-blur-lg',
+          'p-4',
+          'dark:bg-neutral-950/20',
+        ]"
+      >
         <div v-for="(message, index) of messages" :key="index">
-          <div v-if="message.role === 'error'" bg="red-100 dark:red-900" w-fit break-words rounded-lg px-3 py-1>
+          <div
+            v-if="message.role === 'error'"
+            :class="[
+              'w-fit',
+              'break-words',
+              'rounded-lg',
+              'bg-red-100',
+              'px-3 py-1',
+              'dark:bg-red-900',
+            ]"
+          >
             <span>
               {{ message.content }}
             </span>
           </div>
-          <div v-if="message.role === 'user' && !message.hidden" bg="primary-100 dark:primary-900" w-fit break-words rounded-lg px-3 py-1>
+          <div
+            v-if="message.role === 'user' && !message.hidden"
+            :class="[
+              'w-fit',
+              'break-words',
+              'rounded-lg',
+              'bg-primary-100',
+              'px-3 py-1',
+              'dark:bg-primary-900',
+            ]"
+          >
             <span>
               {{ message.content }}
             </span>
@@ -454,9 +492,18 @@ async function handleChatSendMessage() {
             </template>
           </template>
           <template v-else-if="message.role === 'assistant' && !message.component_calls">
-            <div bg="neutral-100 dark:neutral-800" w-fit break-words rounded-lg px-3 py-1>
+            <div
+              :class="[
+                'w-fit',
+                'break-words',
+                'rounded-lg',
+                'bg-neutral-100',
+                'px-3 py-1',
+                'dark:bg-neutral-800',
+              ]"
+            >
               <div v-if="index === messages.length - 1 && waiting">
-                <div i-svg-spinners:3-dots-scale />
+                <div class="i-svg-spinners:3-dots-scale" />
               </div>
               <div v-else-if="message.content">
                 <span>
@@ -467,11 +514,20 @@ async function handleChatSendMessage() {
           </template>
         </div>
       </div>
-      <div w-full>
+      <div class="w-full">
         <div>
           <Textarea v-model="sendingMessage" @submit="handleChatSendMessage" />
         </div>
-        <button bg="primary-200 dark:primary-900" w-full rounded-lg px-4 py-2 outline-none @click="handleChatSendMessage">
+        <button
+          :class="[
+            'w-full',
+            'rounded-lg outline-none',
+            'bg-primary-200',
+            'px-4 py-2',
+            'dark:bg-primary-900',
+          ]"
+          @click="handleChatSendMessage"
+        >
           Send
         </button>
       </div>

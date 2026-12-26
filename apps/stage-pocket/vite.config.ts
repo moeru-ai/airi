@@ -1,23 +1,48 @@
+/// <reference types="./vite.config-env.d.ts" />
+
+import type { PluginOption } from 'vite'
+
+import process from 'node:process'
+
+import { execSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 
 import VueI18n from '@intlify/unplugin-vue-i18n/vite'
+import messages from '@proj-airi/i18n/locales'
+import templateCompilerOptions from '@tresjs/core/template-compiler-options'
 import Vue from '@vitejs/plugin-vue'
 import Unocss from 'unocss/vite'
 import Info from 'unplugin-info/vite'
-import VueRouter from 'unplugin-vue-router/vite'
 import Yaml from 'unplugin-yaml/vite'
 import mkcert from 'vite-plugin-mkcert'
 import VueDevTools from 'vite-plugin-vue-devtools'
 import Layouts from 'vite-plugin-vue-layouts'
 import VueMacros from 'vue-macros/vite'
+import VueRouter from 'vue-router/vite'
 
+import { tryCatch } from '@moeru/std'
+import { localeRemap, serializeStartupFallbackLocales } from '@proj-airi/i18n'
+import { paraformerBilingualZhEn, xAsrBilingualZhEnInt8, zipformerMultilingual } from '@proj-airi/provider-inference/sherpaw-transcription/models'
+import { createSettingsSearch } from '@proj-airi/stage-pages/vite/settings-search'
+import { sentrySourceMaps } from '@proj-airi/stage-shared/analytics/sentry-vite'
+import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
+import { kwsModel } from '@proj-airi/stage-ui/libs/voice/kws-model-info'
 import { Download } from '@proj-airi/unplugin-fetch/vite'
 import { DownloadLive2DSDK } from '@proj-airi/unplugin-live2d-sdk/vite'
-import { templateCompilerOptions } from '@tresjs/core'
+import { Sherpaw } from '@proj-airi/vite-plugin-sherpaw'
 import { defineConfig } from 'vite'
+
+// import { isEnvTruthy } from '@proj-airi/stage-shared'
+function isEnvTruthy(value: string | undefined | null): boolean {
+  if (value == null)
+    return false
+
+  return /^(?:1|true|t|yes|y|on)$/i.test(value.trim())
+}
 
 const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'assets'))
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
+const settingsSearch = createSettingsSearch()
 
 export default defineConfig({
   optimizeDeps: {
@@ -48,6 +73,7 @@ export default defineConfig({
     ],
   },
   resolve: {
+    dedupe: ['vue-router'],
     alias: {
       '@proj-airi/server-sdk': resolve(join(import.meta.dirname, '..', '..', 'packages', 'server-sdk', 'src')),
       '@proj-airi/i18n': resolve(join(import.meta.dirname, '..', '..', 'packages', 'i18n', 'src')),
@@ -60,6 +86,13 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5273,
+    fs: {
+      // To mute errors like:
+      //   The request id ".../node_modules/@fontsource/sniglet/files/sniglet-latin-400-normal.woff" is outside of Vite serving allow list.
+      //
+      // See: https://vite.dev/config/server-options#server-fs-strict
+      strict: false,
+    },
     warmup: {
       clientFiles: [
         `${resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src'))}/*.vue`,
@@ -81,11 +114,32 @@ export default defineConfig({
   },
 
   plugins: [
-    mkcert(),
+    {
+      name: 'airi-startup-locales',
+      transformIndexHtml: html => html.replace('__AIRI_STARTUP_LOCALES__', serializeStartupFallbackLocales(messages, localeRemap)),
+    },
+    ...isEnvTruthy(process.env.VITE_SKIP_MKCERT ?? '')
+      ? []
+      : [mkcert((() => {
+          // Workaround: plugin's bundled downloader has a feaxios bug, prefer system mkcert
+          const command = process.platform === 'win32' ? 'where' : 'which'
+
+          const { data } = tryCatch(() => ({ mkcertPath: execSync(`${command} mkcert`, { stdio: 'pipe' }).toString().trim().split(/\r?\n/)[0] }))
+          return data
+        })())],
 
     Info(),
+    // Transcription and voiceprint models stay remote. Pocket bundles the small wake word model, so detection works without a download.
+    Sherpaw({
+      models: [paraformerBilingualZhEn, zipformerMultilingual, xAsrBilingualZhEnInt8, kwsModel, speakerModel],
+      developmentModels: [kwsModel],
+      bundledModels: [kwsModel],
+      cacheDir: sharedCacheDir,
+    }),
 
     Yaml(),
+
+    settingsSearch.plugin,
 
     VueMacros({
       plugins: {
@@ -98,16 +152,23 @@ export default defineConfig({
       betterDefine: false,
     }),
 
-    // https://github.com/posva/unplugin-vue-router
     VueRouter({
       extensions: ['.vue', '.md'],
       dts: resolve(import.meta.dirname, 'src/typed-router.d.ts'),
       importMode: 'async',
       routesFolder: [
         resolve(import.meta.dirname, 'src', 'pages'),
-        resolve(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src', 'pages'),
+        {
+          src: resolve(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src', 'pages'),
+          exclude: base => [
+            ...base,
+            '**/settings/connection/index.vue',
+            '**/settings/modules/beat-sync.vue',
+          ],
+        },
       ],
       exclude: ['**/components/**'],
+      extendRoute: settingsSearch.extendRoute,
     }),
 
     // https://github.com/JohnCampionJr/vite-plugin-vue-layouts
@@ -138,10 +199,24 @@ export default defineConfig({
     Download('https://dist.ayaka.moe/vrm-models/VRoid-Hub/AvatarSample-A/AvatarSample_A.vrm', 'AvatarSample_A.vrm', 'vrm/models/AvatarSample-A', { parentDir: stageUIAssetsRoot, cacheDir: sharedCacheDir }),
     Download('https://dist.ayaka.moe/vrm-models/VRoid-Hub/AvatarSample-B/AvatarSample_B.vrm', 'AvatarSample_B.vrm', 'vrm/models/AvatarSample-B', { parentDir: stageUIAssetsRoot, cacheDir: sharedCacheDir }),
 
+    ...isEnvTruthy(process.env.VITE_CAP_SYNC_IOS_AFTER_BUILD ?? '')
+      ? [{
+          name: 'proj-airi:capacitor-sync',
+          closeBundle: {
+            sequential: true,
+            handler() {
+              if (this.meta.watchMode) {
+                execSync('cap sync ios', { stdio: 'inherit' })
+              }
+            },
+          },
+        } as PluginOption]
+      : [],
+
     {
       name: 'proj-airi:defines',
       config(ctx) {
-        const define: Record<string, any> = {
+        const define: Record<string, string> = {
           'import.meta.env.RUNTIME_ENVIRONMENT': '\'capacitor\'',
         }
         if (ctx.mode === 'development') {
@@ -154,5 +229,6 @@ export default defineConfig({
         return { define }
       },
     },
+    sentrySourceMaps({ project: 'mobile', authToken: process.env.SENTRY_AUTH_TOKEN }),
   ],
 })

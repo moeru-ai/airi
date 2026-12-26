@@ -1,48 +1,91 @@
 <script setup lang="ts">
-import type { ccv3 } from '@proj-airi/ccc'
+import type { TrashItem } from '@proj-airi/stage-ui/types/trash'
 
-import { Alert } from '@proj-airi/stage-ui/components'
+import { SettingsSearchField } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
+import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { TRASH_RETENTION_DAYS, trashDaysLeft } from '@proj-airi/stage-ui/libs/trash-retention'
+import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
+import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
+import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { InputFile } from '@proj-airi/ui'
-import { Select } from '@proj-airi/ui/components/form'
+import { useTrashStore } from '@proj-airi/stage-ui/stores/trash'
+import { Alert, Button } from '@proj-airi/ui'
+import { ComboboxSelect } from '@proj-airi/ui/components/form'
 import { storeToRefs } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
-import CardCreate from './components/CardCreate.vue'
-import CardCreationDialog from './components/CardCreationDialog.vue'
-import CardDetailDialog from './components/CardDetailDialog.vue'
-import CardListItem from './components/CardListItem.vue'
-import DeleteCardDialog from './components/DeleteCardDialog.vue'
+import CardListItem from './components/card-list-item.vue'
+import WakeWordConflictAlert from './components/wake-word-conflict-alert.vue'
 
-const { t } = useI18n()
+import { formatRelativeTime } from './composables/relative-time'
+
+const { t, locale } = useI18n()
 const cardStore = useAiriCardStore()
-const { addCard, removeCard } = cardStore
-const { cards, activeCardId } = storeToRefs(cardStore)
+const displayModelsStore = useDisplayModelsStore()
+const { addCard } = cardStore
+const { cards, activeCardId, cardSyncStates } = storeToRefs(cardStore)
 
-// Currently selected card ID (different from active card ID)
-const selectedCardId = ref<string>('')
-// Currently editing card ID
-const editingCardId = ref<string>('')
-// Dialog state
-const isCardDialogOpen = ref(false)
-const isCardCreationDialogOpen = ref(false)
+const route = useRoute()
+const router = useRouter()
+// The import from another AI app can create a character, so this page offers it while its rollout flag is on.
+const featureFlags = useFeatureFlagsStore()
+const migrationEnabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 
-// Search query
-const searchQuery = ref('')
+const searchQuery = shallowRef('')
+const sortOption = shallowRef<'nameAsc' | 'nameDesc' | 'recent'>('nameAsc')
+const inputFiles = shallowRef<File[]>([])
+const uploadInput = useTemplateRef<HTMLInputElement>('uploadInput')
 
-// Sort option
-const sortOption = ref('nameAsc')
+function handleUploadChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  inputFiles.value = Array.from(input.files ?? [])
+  input.value = ''
+}
 
-const inputFiles = ref<File[]>([])
+const dragDepth = shallowRef(0)
+const isDraggingFile = computed(() => dragDepth.value > 0)
 
-// Card list data structure
+function isFileDrag(event: DragEvent) {
+  return event.dataTransfer?.types.includes('Files') ?? false
+}
+
+function handleDragEnter(event: DragEvent) {
+  if (!isFileDrag(event))
+    return
+  event.preventDefault()
+  dragDepth.value += 1
+}
+
+function handleDragOver(event: DragEvent) {
+  if (isFileDrag(event))
+    event.preventDefault()
+}
+
+function handleDragLeave(event: DragEvent) {
+  if (!isFileDrag(event))
+    return
+  dragDepth.value = Math.max(0, dragDepth.value - 1)
+}
+
+function handleDrop(event: DragEvent) {
+  if (!isFileDrag(event))
+    return
+  event.preventDefault()
+  dragDepth.value = 0
+  inputFiles.value = Array.from(event.dataTransfer?.files ?? [])
+}
+
 interface CardItem {
   id: string
   name: string
   description?: string
-  deprecated?: boolean
-  customizable?: boolean
+  version: string
+  displayModelId?: string
 }
 
 watch(inputFiles, async (newFiles) => {
@@ -51,280 +94,297 @@ watch(inputFiles, async (newFiles) => {
     return
 
   try {
-    const content = await file.text()
-    const cardJSON = JSON.parse(content) as ccv3.CharacterCardV3
-
-    // Add card and select it
-    selectedCardId.value = addCard(cardJSON)
-    isCardDialogOpen.value = true
+    await addCard(await importAiriCardPackage({ file, displayModelsStore }), 'import')
+    toast(t('settings.pages.card.imported'))
   }
   catch (error) {
-    console.error('Error processing card file:', error)
+    console.error('Error processing card package:', error)
+    toast(error instanceof AiriCardPackageError && error.code === 'missing-file'
+      ? t('settings.pages.card.import_missing_file')
+      : t('settings.pages.card.import_invalid_file'))
+  }
+  finally {
+    inputFiles.value = []
   }
 })
 
-// Transform cards Map to array for display
 const cardsArray = computed<CardItem[]>(() =>
   Array.from(cards.value.entries()).map(([id, card]) => ({
     id,
     name: card.name,
     description: card.description,
+    version: card.version,
+    displayModelId: getAiriCardEditorModuleSettings(card).displayModelId || undefined,
   })),
 )
 
-// Filtered cards based on search query
 const filteredCards = computed<CardItem[]>(() => {
-  if (!searchQuery.value)
+  const query = searchQuery.value.trim().toLocaleLowerCase(locale.value)
+  if (!query)
     return cardsArray.value
 
-  const query = searchQuery.value.toLowerCase()
   return cardsArray.value.filter(item =>
-    item.name.toLowerCase().includes(query)
-    || (item.description && item.description.toLowerCase().includes(query)),
+    item.name.toLocaleLowerCase(locale.value).includes(query)
+    || item.description?.toLocaleLowerCase(locale.value).includes(query),
   )
 })
 
-// Sorted filtered cards based on sort option
 const sortedFilteredCards = computed<CardItem[]>(() => {
-  // Create a new array to avoid mutating the source
   const sorted = [...filteredCards.value]
 
   if (sortOption.value === 'nameAsc')
     return sorted.sort((a, b) => a.name.localeCompare(b.name))
-  else if (sortOption.value === 'nameDesc')
+
+  if (sortOption.value === 'nameDesc')
     return sorted.sort((a, b) => b.name.localeCompare(a.name))
-  else if (sortOption.value === 'recent')
-    return sorted.sort((a, b) => b.id.localeCompare(a.id))
-  else
-    return sorted
+
+  // The persisted Map retains insertion order. Random IDs cannot represent creation time.
+  return sorted.reverse()
 })
 
-// Delete confirmation
-const showDeleteConfirm = ref(false)
-const cardToDelete = ref<string | null>(null)
-
-function handleDeleteConfirm() {
-  if (cardToDelete.value) {
-    removeCard(cardToDelete.value)
-    cardToDelete.value = null
-    showDeleteConfirm.value = false
-  }
+function handleCardCreation() {
+  void router.push('/settings/airi-card/new')
 }
 
-// Card deletion confirmation
-function confirmDelete(id: string) {
-  cardToDelete.value = id
-  showDeleteConfirm.value = true
-}
-
-function handleSelectCard(cardId: string) {
-  // Verify card exists before opening dialog
-  if (!cards.value.has(cardId)) {
-    console.error(`Card with id ${cardId} not found`)
+watch(activeCardId, (cardId, previousCardId) => {
+  if (!previousCardId || cardId === previousCardId)
     return
-  }
-  selectedCardId.value = cardId
-  isCardDialogOpen.value = true
-}
 
-function handleEditCard(cardId: string) {
-  // Verify card exists before opening edit dialog
-  if (!cards.value.has(cardId)) {
-    console.error(`Card with id ${cardId} not found`)
-    return
-  }
-  editingCardId.value = cardId
-  isCardCreationDialogOpen.value = true
-}
-
-function handleCardCreationDialog() {
-  editingCardId.value = '' // Clear editing state for new card creation
-  isCardCreationDialogOpen.value = true
-}
-
-// Card activation
-function activateCard(id: string) {
-  activeCardId.value = id
-}
-
-// Clear editing state when creation/edit dialog closes
-watch(isCardCreationDialogOpen, (isOpen) => {
-  if (!isOpen) {
-    editingCardId.value = ''
-  }
+  const activeCard = cards.value.get(cardId)
+  if (activeCard)
+    toast(t('settings.pages.card.activation_notice', { name: activeCard.name }))
 })
 
-// Card version number
-function getVersionNumber(id: string) {
-  const card = cards.value.get(id)
-  return card?.version || '1.0.0'
+watch(() => [route.query.cardId, route.query.tab], ([cardId, tab]) => {
+  if (typeof cardId !== 'string' || !cards.value.has(cardId))
+    return
+
+  const section = typeof tab === 'string' ? tab : ''
+  const edit = ['identity', 'behavior', 'modules', 'artistry', 'settings'].includes(section)
+  void router.replace({
+    path: `/settings/airi-card/${encodeURIComponent(cardId)}${edit ? '/edit' : ''}`,
+    query: edit ? { section } : { tab: section },
+  })
+}, { immediate: true })
+
+const trashStore = useTrashStore()
+const deletedCharacters = computed(() => trashStore.items.filter((item): item is TrashItem<'character'> => item.kind === 'character'))
+// A character deleted on its detail page goes to the recycle bin while this page is closed, so read it again on open.
+onMounted(() => {
+  void trashStore.load().catch(error => console.error('Error loading recently deleted characters:', error))
+})
+
+function formatDeletedRelative(deletedAt: number) {
+  return formatRelativeTime(deletedAt, locale.value)
 }
 
-// Card module short name
-function getModuleShortName(id: string, module: 'consciousness' | 'voice') {
-  const card = cards.value.get(id)
-  if (!card || !card.extensions?.airi?.modules)
-    return 'default'
+const showDeletedPanel = shallowRef(false)
+const isLoadingDeleted = shallowRef(false)
+const deletedLoadFailed = shallowRef(false)
+const restoringDeletedId = shallowRef<string | null>(null)
 
-  const airiExt = card.extensions.airi.modules
-
-  if (module === 'consciousness') {
-    return airiExt.consciousness?.model ? airiExt.consciousness.model.split('-').pop() || 'default' : 'default'
+async function loadDeletedCards() {
+  isLoadingDeleted.value = true
+  deletedLoadFailed.value = false
+  try {
+    await trashStore.purgeExpired()
+    await trashStore.load()
   }
-  else if (module === 'voice') {
-    return airiExt.speech?.voice_id || 'default'
+  catch (error) {
+    console.error('Error loading recently deleted characters:', error)
+    deletedLoadFailed.value = true
   }
+  finally {
+    isLoadingDeleted.value = false
+  }
+}
 
-  return 'default'
+async function toggleDeletedPanel() {
+  showDeletedPanel.value = !showDeletedPanel.value
+  if (showDeletedPanel.value)
+    await loadDeletedCards()
+}
+
+async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
+  restoringDeletedId.value = item.itemId
+  try {
+    const restored = await trashStore.restore(item)
+    toast(restored ? t('settings.pages.card.sync.deleted.restore_success', { name: item.name }) : t('settings.pages.card.sync.deleted.restore_failed', { name: item.name }))
+  }
+  catch (error) {
+    console.error('Error restoring a deleted character:', error)
+    toast(t('settings.pages.card.sync.deleted.restore_failed', { name: item.name }))
+  }
+  finally {
+    restoringDeletedId.value = null
+  }
 }
 </script>
 
 <template>
-  <div rounded-xl p-4 flex="~ col gap-4">
-    <!-- Toolbar with search and filters -->
-    <div flex="~ row" flex-wrap items-center justify-between gap-4>
-      <!-- Search bar -->
-      <div class="relative min-w-[200px] flex-1" inline-flex="~" w-full items-center>
-        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-          <div i-solar:magnifer-line-duotone class="text-neutral-500 dark:text-neutral-400" />
-        </div>
-        <input
-          v-model="searchQuery"
-          type="search"
-          class="w-full rounded-xl p-2.5 pl-10 text-sm outline-none"
-          border="focus:primary-100 dark:focus:primary-400/50 2 solid neutral-200 dark:neutral-800"
-          transition="all duration-200 ease-in-out"
-          bg="white dark:neutral-900"
-          :placeholder="t('settings.pages.card.search')"
-        >
-      </div>
+  <div :class="['flex flex-col gap-6']">
+    <WakeWordConflictAlert />
 
-      <!-- Sort options -->
-      <div class="relative flex flex-row justify-start gap-2 lg:flex-col">
-        <div class="top-[-32px] whitespace-nowrap text-sm text-neutral-500 leading-10 lg:absolute dark:text-neutral-400">
-          {{ t('settings.pages.card.sort_by') }}:
-        </div>
-        <Select
+    <div :class="['flex flex-wrap items-center gap-3']">
+      <SettingsSearchField
+        v-model="searchQuery"
+        :placeholder="t('settings.pages.card.search')"
+        size="md"
+        :class="['w-full flex-1 sm:max-w-xs']"
+      />
+      <div :class="['w-full shrink-0 sm:w-40']">
+        <ComboboxSelect
           v-model="sortOption"
           :options="[
             { value: 'nameAsc', label: t('settings.pages.card.name_asc') },
             { value: 'nameDesc', label: t('settings.pages.card.name_desc') },
             { value: 'recent', label: t('settings.pages.card.recent') },
           ]"
-          placeholder="Select sort option"
-          class="min-w-[150px]"
+          :placeholder="t('settings.pages.card.sort_by')"
+          :aria-label="t('settings.pages.card.sort_by')"
+          :class="['w-full']"
         />
       </div>
+      <div :class="['ms-auto flex flex-wrap justify-end gap-2 max-sm:w-full']">
+        <Button
+          icon="i-solar:upload-square-line-duotone"
+          :label="t('settings.pages.card.upload')"
+          @click="uploadInput?.click()"
+        />
+        <Button
+          v-if="migrationEnabled"
+          icon="i-solar:import-line-duotone"
+          :label="t('settings.pages.data.sections.chats.migrate')"
+          @click="router.push('/settings/data/migrate')"
+        />
+        <Button
+          variant="primary"
+          color="primary"
+          icon="i-solar:add-square-line-duotone"
+          :label="t('settings.pages.card.create_card')"
+          @click="handleCardCreation"
+        />
+      </div>
+      <input
+        ref="uploadInput"
+        type="file"
+        accept=".zip"
+        :class="['hidden']"
+        @change="handleUploadChange"
+      >
     </div>
 
-    <!-- Masonry card layout -->
     <div
-      class="mt-4"
-      :class="{ 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4 grid-auto-rows-[minmax(min-content,max-content)] grid-auto-flow-dense sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))] sm:gap-5 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(250px,1fr))]': cards.size > 0 }"
+      :class="['relative']"
+      @dragenter="handleDragEnter"
+      @dragover="handleDragOver"
+      @dragleave="handleDragLeave"
+      @drop="handleDrop"
     >
-      <!-- Upload card -->
-      <InputFile v-model="inputFiles" accept="*.json">
-        <template #default="{ isDragging }">
-          <template v-if="!isDragging">
-            <div flex flex-col items-center>
-              <div i-solar:upload-square-line-duotone mb-4 text-5xl text="neutral-400 dark:neutral-500" />
-              <p font-medium text="neutral-600 dark:neutral-300">
-                {{ t('settings.pages.card.upload') }}
-              </p>
-              <p text="neutral-500 dark:neutral-400" mt-2 text-sm>
-                {{ t('settings.pages.card.upload_desc') }}
-              </p>
-            </div>
-          </template>
-          <template v-else>
-            <div flex flex-col items-center>
-              <div i-solar:upload-minimalistic-bold class="mb-2 text-5xl text-primary-500 dark:text-primary-400" />
-              <p font-medium text="primary-600 dark:primary-300">
-                {{ t('settings.pages.card.drop_here') }}
-              </p>
-            </div>
-          </template>
-        </template>
-      </InputFile>
-
-      <!-- Create card -->
-      <CardCreate @click="handleCardCreationDialog" />
-
-      <!-- Card Items -->
-      <template v-if="cards.size > 0">
+      <div :class="['grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5']">
         <CardListItem
           v-for="item in sortedFilteredCards"
           :id="item.id"
           :key="item.id"
           :name="item.name"
-          :description="item.description"
           :is-active="item.id === activeCardId"
-          :is-selected="item.id === selectedCardId && isCardDialogOpen"
-          :version="getVersionNumber(item.id)"
-          :consciousness-model="getModuleShortName(item.id, 'consciousness')"
-          :voice-model="getModuleShortName(item.id, 'voice')"
-          @select="handleSelectCard(item.id)"
-          @activate="activateCard(item.id)"
-          @delete="confirmDelete(item.id)"
-          @edit="handleEditCard(item.id)"
+          :version="item.version"
+          :model-id="item.displayModelId"
+          :sync-state="cardSyncStates[item.id]"
         />
-      </template>
 
-      <!-- No cards message -->
-      <div
-        v-if="cards.size === 0"
-        class="col-span-full rounded-xl p-8 text-center"
-        border="~ neutral-200/50 dark:neutral-700/30"
-        bg="neutral-50/50 dark:neutral-900/50"
-      >
-        <div i-solar:card-search-broken mx-auto mb-3 text-6xl text-neutral-400 />
-        <p>{{ t('settings.pages.card.no_cards') }}</p>
+        <NoCharacterState
+          v-if="cards.size === 0"
+          :show-manage="false"
+          :class="['col-span-full rounded-xl', 'bg-neutral-50 dark:bg-neutral-900']"
+        />
+
+        <Alert v-if="searchQuery && sortedFilteredCards.length === 0" tone="warning" :title="t('settings.pages.card.no_results')" :class="['col-span-full']">
+          {{ t('settings.pages.card.try_different_search') }}
+        </Alert>
       </div>
 
-      <!-- No search results -->
-      <Alert v-if="searchQuery && sortedFilteredCards.length === 0" type="warning">
-        <template #title>
-          {{ t('settings.pages.card.no_results') }}
-        </template>
-        <template #content>
-          {{ t('settings.pages.card.try_different_search') }}
-        </template>
-      </Alert>
+      <div
+        v-if="isDraggingFile"
+        :class="[
+          'pointer-events-none absolute inset-0 z-10',
+          'flex flex-col items-center justify-center gap-2 rounded-xl',
+          'border-2 border-dashed border-primary-400 dark:border-primary-500',
+          'bg-primary-500/10 dark:bg-primary-400/10',
+        ]"
+      >
+        <div :class="['i-solar:upload-minimalistic-bold text-4xl text-primary-500 dark:text-primary-400']" />
+        <p :class="['text-sm font-medium text-primary-600 dark:text-primary-300']">
+          {{ t('settings.pages.card.drop_here') }}
+        </p>
+      </div>
     </div>
-  </div>
 
-  <!-- Delete confirmation dialog -->
-  <DeleteCardDialog
-    v-model="showDeleteConfirm"
-    :card-name="cardToDelete ? cardStore.getCard(cardToDelete)?.name : ''"
-    @confirm="handleDeleteConfirm"
-    @cancel="cardToDelete = null"
-  />
+    <section v-if="deletedCharacters.length > 0" :class="['flex flex-col gap-2']">
+      <button
+        type="button"
+        :class="[
+          'flex items-center gap-1 self-start text-sm',
+          'text-neutral-500 dark:text-neutral-400',
+          'hover:text-neutral-700 dark:hover:text-neutral-200',
+        ]"
+        :aria-expanded="showDeletedPanel"
+        @click="toggleDeletedPanel"
+      >
+        <span class="i-solar:trash-bin-minimalistic-linear" />
+        {{ t('settings.pages.card.sync.deleted.title') }}
+        <span :class="['text-xs']">{{ deletedCharacters.length }}</span>
+        <span :class="showDeletedPanel ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear'" />
+      </button>
 
-  <!-- Card detail dialog -->
-  <CardDetailDialog
-    v-model="isCardDialogOpen"
-    :card-id="selectedCardId"
-  />
-
-  <!-- Card creation/edit dialog -->
-  <CardCreationDialog
-    v-model="isCardCreationDialogOpen"
-    :card-id="editingCardId"
-  />
-
-  <!-- Background decoration -->
-  <div
-    v-motion
-    text="neutral-200/50 dark:neutral-600/20" pointer-events-none
-    fixed top="[calc(100dvh-15rem)]" bottom-0 right--5 z--1
-    :initial="{ scale: 0.9, opacity: 0, x: 20 }"
-    :enter="{ scale: 1, opacity: 1, x: 0 }"
-    :duration="500"
-    size-60
-    flex items-center justify-center
-  >
-    <div text="60" i-solar:emoji-funny-square-bold-duotone />
+      <div
+        v-if="showDeletedPanel"
+        :class="[
+          'flex flex-col gap-2 rounded-lg p-3',
+          'bg-neutral-50 dark:bg-neutral-900',
+          'border border-neutral-200/50 dark:border-neutral-700/30',
+        ]"
+      >
+        <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t('settings.pages.card.sync.deleted.description', { days: TRASH_RETENTION_DAYS }) }}
+        </p>
+        <div v-if="isLoadingDeleted" :class="['py-4 text-center text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t('settings.pages.card.sync.deleted.loading') }}
+        </div>
+        <div v-else-if="deletedLoadFailed" :class="['py-4 text-center text-sm', 'text-red-500 dark:text-red-400']">
+          {{ t('settings.pages.card.sync.deleted.load_failed') }}
+        </div>
+        <div v-else-if="deletedCharacters.length === 0" :class="['py-4 text-center text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t('settings.pages.card.sync.deleted.empty') }}
+        </div>
+        <div
+          v-for="item in deletedCharacters"
+          :key="item.itemId"
+          :class="[
+            'flex flex-row items-center justify-between gap-3 rounded-lg p-3',
+            'bg-white dark:bg-neutral-800',
+            'border border-neutral-200/50 dark:border-neutral-700/30',
+          ]"
+        >
+          <div :class="['flex min-w-0 flex-col gap-0.5']">
+            <span :class="['truncate text-sm font-medium']">{{ item.name || item.itemId }}</span>
+            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']" :title="new Date(item.deletedAt).toLocaleString(locale)">
+              {{ t('settings.pages.card.sync.deleted.deleted_when', { when: formatDeletedRelative(item.deletedAt) }) }}
+              ·
+              {{ t('settings.pages.card.sync.deleted.days_left', { days: trashDaysLeft(item) }) }}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            :class="['shrink-0']"
+            icon="i-solar:restart-line-duotone"
+            :label="t('settings.pages.card.sync.deleted.restore')"
+            :disabled="restoringDeletedId === item.itemId"
+            @click="handleRestoreDeletedCard(item)"
+          />
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 

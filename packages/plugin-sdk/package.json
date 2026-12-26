@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/plugin-sdk",
   "type": "module",
-  "version": "0.8.5-beta.3",
+  "version": "0.17.1",
   "private": true,
   "description": "Plugin SDK for Project AIRI",
   "author": {
@@ -34,6 +34,7 @@
     "package.json"
   ],
   "scripts": {
+    "test:run": "vitest run --config vitest.config.ts",
     "build": "tsdown",
     "dev": "pnpm run build",
     "test": "vitest",
@@ -41,9 +42,15 @@
   },
   "dependencies": {
     "@moeru/eventa": "catalog:",
-    "@proj-airi/plugin-protocol": "workspace:*",
-    "@proj-airi/server-shared": "workspace:*",
-    "valibot": "^1.2.0",
-    "xstate": "^5.28.0"
+    "@moeru/std": "catalog:",
+    "@proj-airi/extension-protocol": "workspace:*",
+    "injeca": "catalog:",
+    "nanoid": "catalog:",
+    "semver": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/semver": "catalog:",
+    "es-toolkit": "catalog:"
   }
 }

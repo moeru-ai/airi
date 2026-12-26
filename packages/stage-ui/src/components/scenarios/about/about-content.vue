@@ -2,6 +2,7 @@
 import type { AboutBuildInfo, AboutLink } from './types'
 
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(defineProps<{
   title?: string
@@ -13,12 +14,14 @@ const props = withDefaults(defineProps<{
   title: 'Project',
   highlight: 'AIRI',
   subtitle: '',
-  links: () => ([
-    { label: 'Home', href: 'https://airi.moeru.ai/docs/', icon: 'i-solar:home-smile-outline' },
-    { label: 'Documentations', href: 'https://airi.moeru.ai/docs/en/docs/overview/', icon: 'i-solar:document-add-outline' },
-    { label: 'GitHub', href: 'https://github.com/moeru-ai/airi', icon: 'i-simple-icons:github' },
-  ]),
 })
+
+const { t } = useI18n()
+const shownLinks = computed<AboutLink[]>(() => props.links ?? [
+  { label: t('stage.about.home'), href: 'https://airi.moeru.ai/docs/', icon: 'i-solar:home-smile-outline' },
+  { label: t('stage.about.documentation'), href: 'https://airi.moeru.ai/docs/en/docs/overview/', icon: 'i-solar:document-add-outline' },
+  { label: 'GitHub', href: 'https://github.com/moeru-ai/airi', icon: 'i-simple-icons:github' },
+])
 
 const hasBuildInfo = computed(() => {
   const info = props.buildInfo
@@ -39,16 +42,20 @@ const hasBuildInfo = computed(() => {
       <div v-if="subtitle" class="mt-2 text-base text-neutral-500 dark:text-neutral-400">
         {{ subtitle }}
       </div>
+      <!-- Details of the running app, for example its version, under the title. -->
+      <slot name="after-subtitle" />
     </div>
+
+    <slot name="before-build-info" />
 
     <div v-if="hasBuildInfo" :class="['flex-1']">
       <div :class="['text-neutral-500 dark:text-neutral-400']">
-        Application build information
+        {{ t('stage.about.build') }}
       </div>
       <div :class="['mt-4', 'grid grid-cols-[120px_1fr]', 'gap-2', 'text-sm']">
         <template v-if="buildInfo?.version">
           <div :class="['text-neutral-500 dark:text-neutral-400']">
-            Version
+            {{ t('stage.about.version') }}
           </div>
           <div :class="['font-mono']">
             {{ buildInfo.version }}
@@ -56,7 +63,7 @@ const hasBuildInfo = computed(() => {
         </template>
         <template v-if="buildInfo?.branch">
           <div :class="['text-neutral-500 dark:text-neutral-400']">
-            Branch
+            {{ t('stage.about.branch') }}
           </div>
           <div :class="['font-mono']">
             {{ buildInfo.branch }}
@@ -64,7 +71,7 @@ const hasBuildInfo = computed(() => {
         </template>
         <template v-if="buildInfo?.commit">
           <div :class="['text-neutral-500 dark:text-neutral-400']">
-            Commit
+            {{ t('stage.about.commit') }}
           </div>
           <div :class="['font-mono']">
             {{ buildInfo.commit }}
@@ -72,7 +79,7 @@ const hasBuildInfo = computed(() => {
         </template>
         <template v-if="buildInfo?.builtOn">
           <div :class="['text-neutral-500 dark:text-neutral-400']">
-            Built on
+            {{ t('stage.about.built-on') }}
           </div>
           <div :class="['font-mono']">
             {{ buildInfo.builtOn }}
@@ -81,13 +88,15 @@ const hasBuildInfo = computed(() => {
       </div>
     </div>
 
+    <slot name="after-build-info" />
+
     <div :class="['my-10']">
       <div :class="['text-neutral-500 dark:text-neutral-400']">
-        About
+        {{ t('stage.about.links') }}
       </div>
       <div :class="['mt-4 flex flex-col gap-2']">
         <a
-          v-for="link in links"
+          v-for="link in shownLinks"
           :key="link.href"
           :class="[
             'block',

@@ -1,43 +1,17 @@
+import Info from 'unplugin-info/vite'
+
 import { HstVue } from '@histoire/plugin-vue'
 import { defineConfig } from 'histoire'
 
 export default defineConfig({
+  test: {
+    storyCollectTimeout: 120_000,
+    collectTimeout: 600_000,
+    maxWorkers: 3,
+  },
   routerMode: 'hash',
-  theme: {
-    title: 'AIRI UI',
-    logo: {
-      dark: './public/logo.svg',
-      light: './public/logo.svg',
-    },
-    colors: {
-      primary: {
-        50: '#fafafa',
-        100: '#f4f4f5',
-        200: '#e4e4e7',
-        300: '#d4d4d8',
-        400: '#a1a1aa',
-        500: '#71717a',
-        600: '#52525b',
-        700: '#121212',
-        800: '#0a0a0a',
-        900: '#020202',
-      },
-      gray: {
-        50: '#fafafa',
-        100: '#f4f4f5',
-        200: '#e4e4e7',
-        300: '#d4d4d8',
-        400: '#a1a1aa',
-        500: '#71717a',
-        600: '#52525b',
-        700: '#121212',
-        750: '#0e0e0e',
-        800: '#0a0a0a',
-        850: '#060606',
-        900: '#020202',
-        950: '#000000',
-      },
-    },
+  ui: {
+    framePadding: 16,
   },
   backgroundPresets: [
     {
@@ -69,9 +43,46 @@ export default defineConfig({
   plugins: [
     HstVue(),
   ],
+  // NOTICE:
+  // Histoire force-overrides `vite.build.rollupOptions.output.manualChunks` to lump every
+  // `node_modules` module into a single `vendor-*.js`. On this project that produces a
+  // 28+ MiB chunk that breaks Cloudflare Workers' 25 MiB per-asset limit.
+  //
+  // Source: node_modules/histoire/dist/node/build.js:122-132 (manualChunks() => 'vendor').
+  // Escape hatch: histoire whitelists `build.excludeFromVendorsChunk` against every id
+  // before assigning 'vendor', so matched modules fall back to Rollup's default graph
+  // chunking. We exclude all `node_modules` so chunks are sized by import graph instead
+  // of one mega vendor — no per-dep maintenance needed.
+  build: {
+    excludeFromVendorsChunk: [/\/node_modules\//],
+  },
   vite: {
     base: '/ui/',
+    plugins: [
+      Info(),
+      {
+        name: 'airi:histoire-workbench',
+        // NOTICE:
+        // Load the preview defaults before Histoire reads the canvas preferences.
+        // Histoire runs setupFile in the sandbox and loads workbench plugins after startup.
+        // See @histoire/app/dist/bundle-main.js and histoire-app/src/app/stores/canvas.ts.
+        // Remove this hook when Histoire exposes workbench styles and a default content fit setting.
+        transform(code, id) {
+          if (/\/@histoire\/app\/dist\/bundle-main\.js(?:\?|$)/.test(id))
+            return `import '/stories/workbench'\n${code}`
+        },
+      },
+    ],
+    build: {
+      target: 'esnext',
+    },
   },
+  // UI packages next to stage-ui keep their stories next to their components. This Histoire shows them too.
+  storyMatch: [
+    '**/*.story.vue',
+    '../ui-panes/src/**/*.story.vue',
+    '../ui-trace/src/**/*.story.vue',
+  ],
   setupFile: {
     browser: 'stories/setup.ts',
     server: 'stories/setup.server.ts',
@@ -85,6 +96,18 @@ export default defineConfig({
   tree: {
     groups: [
       {
+        id: 'scenes',
+        title: 'Scenes',
+      },
+      {
+        id: 'scenarios',
+        title: 'Scenarios',
+      },
+      {
+        id: 'flux',
+        title: 'Flux',
+      },
+      {
         id: 'design-system',
         title: 'Design System',
       },
@@ -97,16 +120,20 @@ export default defineConfig({
         title: 'Form',
       },
       {
+        id: 'dialogs',
+        title: 'Dialogs',
+      },
+      {
+        id: 'menu',
+        title: 'Menu',
+      },
+      {
         id: 'misc',
         title: 'Misc',
       },
       {
         id: 'data-pane',
         title: 'Data Pane',
-      },
-      {
-        id: 'menu',
-        title: 'Menu',
       },
       {
         id: 'widgets',
@@ -131,6 +158,10 @@ export default defineConfig({
       {
         id: 'providers',
         title: 'Providers',
+      },
+      {
+        id: 'devtools',
+        title: 'Devtools',
       },
     ],
   },

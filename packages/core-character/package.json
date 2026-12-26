@@ -1,9 +1,9 @@
 {
   "name": "@proj-airi/core-character",
   "type": "module",
-  "version": "0.8.5-beta.3",
+  "version": "0.17.1",
   "private": true,
-  "description": "Core character pipeline orchestration for AIRI (segmentation, emotion, delay, optional TTS)",
+  "description": "Core character contracts and runtime orchestration for AIRI",
   "author": {
     "name": "Moeru AI Project AIRI Team",
     "email": "airi@moeru.ai",
@@ -35,7 +35,7 @@
   "dependencies": {
     "@moeru/std": "catalog:",
     "@proj-airi/stream-kit": "workspace:^",
-    "clustr": "^1.0.2"
+    "clustr": "catalog:"
   },
   "devDependencies": {}
 }

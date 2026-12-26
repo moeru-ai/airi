@@ -1,92 +1,202 @@
 <script setup lang="ts">
-import type { DuckDBWasmDrizzleDatabase } from '@proj-airi/drizzle-duckdb-wasm'
-import type { Live2DLipSync, Live2DLipSyncOptions } from '@proj-airi/model-driver-lipsync'
-import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-import type { UnElevenLabsOptions } from 'unspeech'
+import type { CaptionChannelEvent, PresenceBubbleState } from '@proj-airi/stage-shared'
+import type { VrmInteractionTarget } from '@proj-airi/stage-ui-three'
 
 import type { EmotionPayload } from '../../constants/emotions'
 
-import { drizzle } from '@proj-airi/drizzle-duckdb-wasm'
-import { getImportUrlBundles } from '@proj-airi/drizzle-duckdb-wasm/bundles/import-url-browser'
-import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
-import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
-import { createPlaybackManager, createSpeechPipeline } from '@proj-airi/pipelines-audio'
-import { Live2DScene, useLive2d } from '@proj-airi/stage-ui-live2d'
-import { ThreeScene, useModelStore } from '@proj-airi/stage-ui-three'
+import { defineInvokeHandler } from '@moeru/eventa'
+import { errorMessageFrom, sleep } from '@moeru/std'
+import { BrowserPlayback } from '@proj-airi/audio/browser'
+import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
+import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
+import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
+import { MMDScene } from '@proj-airi/stage-ui-mmd'
+import { SpineScene } from '@proj-airi/stage-ui-spine'
+import { TachieScene } from '@proj-airi/stage-ui-tachie'
+import { ThreeScene } from '@proj-airi/stage-ui-three'
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
 import { createQueue } from '@proj-airi/stream-kit'
-import { useBroadcastChannel } from '@vueuse/core'
+import { Callout } from '@proj-airi/ui'
+import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 // import { createTransformers } from '@xsai-transformers/embed'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
-import { generateSpeech } from '@xsai/generate-speech'
+import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
-import { useDelayMessageQueue, useEmotionsMessageQueue } from '../../composables/queues'
-import { llmInferenceEndToken } from '../../constants'
-import { EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '../../constants/emotions'
+import NoCharacterState from '../scenarios/characters/no-character-state.vue'
+import StageAvatarModelDownload from './stage-avatar-model-download.vue'
+import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
+import StageRenderError from './stage-render-error.vue'
+
+// import { useDuckDb } from '../../composables/use-duck-db'
+import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '../../constants/emotions'
+import { useLive2DStageMotionMagic } from '../../features/motions/live2d/use-live2d-stage-motion-magic'
+import { createAvatarTouchAggregator } from '../../libs/avatar-touch/notify'
+import { syncedRoles, usePiniaSynced } from '../../libs/pinia/synced-context'
+import { getSpeechBusContext, speechOutputGetPlaybackState, speechOutputPlaybackStateChangedEvent } from '../../services/speech/bus'
+import { useLlmStreamingControlStore } from '../../stores/ai/chat-llm/streaming-control'
 import { useAudioContext, useSpeakingStore } from '../../stores/audio'
-import { useChatOrchestratorStore } from '../../stores/chat'
-import { useAiriCardStore } from '../../stores/modules'
+import { useBackgroundStore } from '../../stores/background'
+import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
+import { useChatStore } from '../../stores/chat'
+import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
+import { useChatSessionStore } from '../../stores/chat/session-store'
+import { useDisplayModelsStore } from '../../stores/display-models'
+import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
+import { useAiriCardStore } from '../../stores/modules/airi-card'
 import { useSpeechStore } from '../../stores/modules/speech'
-import { useProvidersStore } from '../../stores/providers'
+import { useSettingsPresenceBubble } from '../../stores/presence-bubble'
 import { useSettings } from '../../stores/settings'
-import { useSpeechRuntimeStore } from '../../stores/speech-runtime'
+import { useSettingsStageModel } from '../../stores/settings/stage-model'
+import { useSpeechOutputControlStore } from '../../stores/speech-output-control'
+import { useVoiceStore } from '../../stores/voice'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
+  cursorPosition?: { x: number, y: number }
+  enableOrbitControls?: boolean
   paused?: boolean
-  focusAt: { x: number, y: number }
-  xOffset?: number | string
-  yOffset?: number | string
-  scale?: number
-}>(), { paused: false, scale: 1 })
+  /**
+   * Shows how to create a character when the device has none. A host whose chat panel already shows it passes
+   * `false`, so the empty state does not appear twice.
+   */
+  noCharacterState?: boolean
+}>(), {
+  enableOrbitControls: true,
+  paused: false,
+  noCharacterState: true,
+})
 
+const emit = defineEmits<{
+  error: [error: Error]
+  /** The stage dropped a render error and starts a new load. */
+  reset: []
+  /** The active card has no model. The app opens the model settings. */
+  selectAvatarModel: []
+  /** The device has no character. The app opens the character settings, where the user creates or imports one. */
+  manageCharacters: []
+}>()
 const componentState = defineModel<'pending' | 'loading' | 'mounted'>('state', { default: 'pending' })
 
-const db = ref<DuckDBWasmDrizzleDatabase>()
+// NOTICE: disabled together with the DuckDB start on mount below.
+// const { getDb } = useDuckDb()
 // const transformersProvider = createTransformers({ embedWorkerURL })
 
 const vrmViewerRef = ref<InstanceType<typeof ThreeScene>>()
 const live2dSceneRef = ref<InstanceType<typeof Live2DScene>>()
+const spineSceneRef = ref<InstanceType<typeof SpineScene>>()
+const tachieSceneRef = ref<InstanceType<typeof TachieScene>>()
+const mmdSceneRef = ref<InstanceType<typeof MMDScene>>()
 
 const settingsStore = useSettings()
 const {
   stageModelRenderer,
   stageViewControlsEnabled,
-  live2dDisableFocus,
   stageModelSelectedUrl,
   stageModelSelected,
   themeColorsHue,
   themeColorsHueDynamic,
-  live2dIdleAnimationEnabled,
-  live2dAutoBlinkEnabled,
-  live2dForceAutoBlinkEnabled,
+
+} = storeToRefs(settingsStore)
+const {
+  live2dMotionDriver,
   live2dShadowEnabled,
   live2dMaxFps,
+  live2dRenderScale,
+} = storeToRefs(useSettingsLive2d())
+useLive2DStageMotionMagic({
+  active: () => stageModelRenderer.value === 'live2d' && live2dMotionDriver.value === 'magic' && !props.paused,
+})
+const {
+  spinePremultipliedAlpha,
+  spineDefaultMixDuration,
+  spineIdleAnimationEnabled,
+  spineMaxFps,
+  spineRenderScale,
 } = storeToRefs(settingsStore)
-const { mouthOpenSize } = storeToRefs(useSpeakingStore())
+const { mouthOpenSize, nowSpeaking } = storeToRefs(useSpeakingStore())
+/** `voicing` of `SpeechOutputPlaybackState` in the speech bus. The voice output below keeps it. */
+const speechVoicing = shallowRef(false)
+const disposePlaybackStateHandler = defineInvokeHandler(
+  getSpeechBusContext(),
+  speechOutputGetPlaybackState,
+  () => ({ speaking: nowSpeaking.value, voicing: speechVoicing.value }),
+)
+// Emitted at once too, so a window that kept the state of a reloaded stage
+// learns that the new stage voices nothing.
+watch([nowSpeaking, speechVoicing], ([speaking, voicing]) => {
+  getSpeechBusContext().emit(speechOutputPlaybackStateChangedEvent, { speaking, voicing })
+}, { immediate: true })
 const { audioContext } = useAudioContext()
-const currentAudioSource = ref<AudioBufferSourceNode>()
+const speechOutputControlStore = useSpeechOutputControlStore()
+const { speechMuted, speechVolume } = storeToRefs(speechOutputControlStore)
+const lastVrmInteractionAt = new Map<VrmInteractionTarget, number>()
+const VRM_INTERACTION_COOLDOWN_MS = 450
 
-const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatOrchestratorStore()
+function getVrmInteractionExpression(target: VrmInteractionTarget) {
+  if (target === 'head')
+    return 'happy'
+  if (target === 'leftFoot' || target === 'rightFoot')
+    return 'relaxed'
+  return 'surprised'
+}
+
+function onVRMInteract(target: VrmInteractionTarget) {
+  const now = Date.now()
+  const lastTriggeredAt = lastVrmInteractionAt.get(target) ?? 0
+  if (now - lastTriggeredAt < VRM_INTERACTION_COOLDOWN_MS)
+    return
+  lastVrmInteractionAt.set(target, now)
+  vrmViewerRef.value?.setExpression(getVrmInteractionExpression(target), 1)
+}
+
+const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatStore()
+// This context registers the hooks that speak a reply, so chat actions must run here.
+const releaseSpeechPlayerRole = usePiniaSynced().addRole(syncedRoles.speechPlayer)
+const cardRuntime = useCardRuntimeStore()
+// A proposal of the character lives as long as its card. One that a restart left without its call goes. The chat runs
+// the sweep where its turns run, because another context sees none of the calls that hold the cards.
+void useChatStore().dropOrphanProposals()
 const chatHookCleanups: Array<() => void> = []
 // WORKAROUND: clear previous handlers on unmount to avoid duplicate calls when this component remounts.
 //             We keep per-hook disposers instead of wiping the global chat hooks to play nicely with
 //             cross-window broadcast wiring.
 
-const providersStore = useProvidersStore()
-const live2dStore = useLive2d()
-const vrmStore = useModelStore()
-
+const live2dStore = useLive2dParams()
 const showStage = ref(true)
+const stageRenderError = shallowRef<Error>()
 const viewUpdateCleanups: Array<() => void> = []
 
+function handleStageRenderError(error: Error) {
+  stageRenderError.value = error
+  emit('error', error)
+}
+
+function reportStageRenderError(error: unknown) {
+  console.error(error)
+  handleStageRenderError(new Error(errorMessageFrom(error) ?? 'Failed to render stage'))
+}
+
+// Any reset clears the error the parent mirrors, so the loading surface can return
+// while the new load runs. Every path that drops `stageRenderError` reports it here.
+function clearStageRenderError() {
+  stageRenderError.value = undefined
+  emit('reset')
+}
+
+async function retryStageRenderer() {
+  clearStageRenderError()
+  showStage.value = false
+  await nextTick()
+  showStage.value = true
+}
+
+watch([stageModelRenderer, stageModelSelected, stageModelSelectedUrl], () => {
+  clearStageRenderError()
+})
+
 // Caption + Presentation broadcast channels
-type CaptionChannelEvent
-  = | { type: 'caption-speaker', text: string }
-    | { type: 'caption-assistant', text: string }
 const { post: postCaption } = useBroadcastChannel<CaptionChannelEvent, CaptionChannelEvent>({ name: 'airi-caption-overlay' })
 const assistantCaption = ref('')
 
@@ -103,28 +213,71 @@ viewUpdateCleanups.push(live2dStore.onShouldUpdateView(async () => {
   }, 100)
 }))
 
-viewUpdateCleanups.push(vrmStore.onShouldUpdateView(async () => {
-  showStage.value = false
-  await settingsStore.updateStageModel()
-  setTimeout(() => {
-    showStage.value = true
-  }, 100)
-}))
+let playingCount = 0
 
-const audioAnalyser = ref<AnalyserNode>()
-const nowSpeaking = ref(false)
-const lipSyncStarted = ref(false)
-const lipSyncLoopId = ref<number>()
-const live2dLipSync = ref<Live2DLipSync>()
-const live2dLipSyncOptions: Live2DLipSyncOptions = { mouthUpdateIntervalMs: 50, mouthLerpWindowMs: 50 }
+function resetAssistantSpeechSurface(source: string) {
+  if (playingCount === 0)
+    resetSpeakingState()
+  assistantCaption.value = ''
 
-const { activeCard } = storeToRefs(useAiriCardStore())
+  try {
+    postCaption({ type: 'caption-assistant', text: '' })
+  }
+  catch (error) {
+    console.warn(`[Stage] Failed to post caption reset for ${source} (channel may be closed)`, { error })
+  }
+
+  try {
+    postPresent({ type: 'assistant-reset' })
+  }
+  catch (error) {
+    console.warn(`[Stage] Failed to post present reset for ${source} (channel may be closed)`, { error })
+  }
+}
+
+const { activeCardId: selectedCharacterId, activeCard, selectedAvatarModel, ready: cardsReady } = storeToRefs(useAiriCardStore())
+const { stageModelUnavailable } = storeToRefs(useSettingsStageModel())
+const { syncStatuses: displayModelSyncStatuses, downloadProgress: displayModelDownloadProgress } = storeToRefs(useDisplayModelsStore())
+/** The model of the card comes from the account, and its file downloads now. */
+const stageModelDownloading = computed(() => !!stageModelSelected.value && displayModelSyncStatuses.value[stageModelSelected.value] === 'downloading')
+// Before the card store is ready, no card owns the Stage yet, so an empty Stage is not a missing model.
+// `missing`: the card has no model. `unavailable`: this device cannot load the model of the card.
+/** The model of the active card downloads from the account. It shows before the renderer knows the model. */
+const showStageModelDownload = computed(() => cardsReady.value && !!activeCard.value && !!selectedAvatarModel.value && stageModelDownloading.value)
+const avatarModelPrompt = computed<'missing' | 'unavailable' | undefined>(() => {
+  if (showStageModelDownload.value)
+    return undefined
+  if (!cardsReady.value || stageModelRenderer.value !== 'disabled' || stageRenderError.value)
+    return undefined
+  // A device without characters shows how to create one, not a missing model.
+  if (!activeCard.value)
+    return undefined
+  if (!selectedAvatarModel.value)
+    return 'missing'
+  return stageModelUnavailable.value ? 'unavailable' : undefined
+})
+const { sending: chatSending } = storeToRefs(useChatStore())
+const { presenceOverride } = storeToRefs(useSettingsPresenceBubble())
+
+// `sending` is raised before the request leaves and cleared once the send
+// settles, which is the span the character has nothing to say yet.
+//
+// Unread stays at zero: nothing reports whether the chat window is showing, so
+// there is no read cursor to count against.
+const chatPresence = computed<PresenceBubbleState>(() => chatSending.value ? presenceBubbleThinking : presenceBubbleIdle)
+const presenceBubble = computed<PresenceBubbleState>(() => presenceOverride.value ?? chatPresence.value)
 const speechStore = useSpeechStore()
-const { ssmlEnabled, activeSpeechProvider, activeSpeechModel, activeSpeechVoice, pitch } = storeToRefs(speechStore)
-const activeCardId = computed(() => activeCard.value?.name ?? 'default')
-const speechRuntimeStore = useSpeechRuntimeStore()
+const chatSession = useChatSessionStore()
+const backgroundStore = useBackgroundStore()
+const { activeBackgroundUrl } = storeToRefs(backgroundStore)
 
-const { currentMotion } = storeToRefs(useLive2d())
+const { currentMotion } = storeToRefs(useLive2dParams())
+const live2d = createLive2D({
+  controlPolicy: () => selectedAvatarModel.value?.type === 'live2d'
+    ? selectedAvatarModel.value.config.controls
+    : undefined,
+})
+useSharedLive2DExpressionPreview(live2d, selectedCharacterId, () => selectedAvatarModel.value?.id)
 
 const emotionsQueue = createQueue<EmotionPayload>({
   handlers: [
@@ -140,357 +293,307 @@ const emotionsQueue = createQueue<EmotionPayload>({
       else if (stageModelRenderer.value === 'live2d') {
         currentMotion.value = { group: EMOTION_EmotionMotionName_value[ctx.data.name] }
       }
+      else if (stageModelRenderer.value === 'spine') {
+        spineSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
+      }
+      else if (stageModelRenderer.value === 'tachie') {
+        tachieSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
+      }
+      else if (stageModelRenderer.value === 'mmd') {
+        mmdSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
+      }
     },
   ],
 })
 
-const emotionMessageContentQueue = useEmotionsMessageQueue(emotionsQueue)
-emotionMessageContentQueue.onHandlerEvent('emotion', (emotion) => {
-  // eslint-disable-next-line no-console
-  console.debug('emotion detected', emotion)
-})
+const streamingControl = useLlmStreamingControlStore()
 
-const delaysQueue = useDelayMessageQueue()
-delaysQueue.onHandlerEvent('delay', (delay) => {
-  // eslint-disable-next-line no-console
-  console.debug('delay detected', delay)
-})
-
-// Play special token: delay or emotion
-function playSpecialToken(special: string) {
-  delaysQueue.enqueue(special)
-  emotionMessageContentQueue.enqueue(special)
+function toStageEmotionPayload(payload: { name: string, intensity: number }): EmotionPayload | undefined {
+  switch (payload.name) {
+    case 'happy':
+      return { name: Emotion.Happy, intensity: payload.intensity }
+    case 'sad':
+      return { name: Emotion.Sad, intensity: payload.intensity }
+    case 'angry':
+      return { name: Emotion.Angry, intensity: payload.intensity }
+    case 'think':
+      return { name: Emotion.Think, intensity: payload.intensity }
+    case 'surprised':
+      return { name: Emotion.Surprise, intensity: payload.intensity }
+    case 'awkward':
+      return { name: Emotion.Awkward, intensity: payload.intensity }
+    case 'question':
+      return { name: Emotion.Question, intensity: payload.intensity }
+    case 'curious':
+      return { name: Emotion.Curious, intensity: payload.intensity }
+    case 'neutral':
+      return { name: Emotion.Neutral, intensity: payload.intensity }
+    default:
+      return undefined
+  }
 }
-const lipSyncNode = ref<AudioNode>()
 
-async function playFunction(item: Parameters<Parameters<typeof createPlaybackManager<AudioBuffer>>[0]['play']>[0], signal: AbortSignal): Promise<void> {
-  if (!audioContext || !item.audio)
+chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
+  if (signal.type === 'act') {
+    const act = normalizeActPayload(signal.payload)
+    let explicitLive2DMotion = false
+
+    if (stageModelRenderer.value === 'live2d') {
+      if (act.motion) {
+        if (await live2d.motions.execute(act.motion))
+          explicitLive2DMotion = true
+      }
+
+      if (act.expression === null) {
+        await live2d.expressions.resetExecution()
+      }
+      else if (act.expression) {
+        await live2d.expressions.execute(act.expression)
+      }
+    }
+
+    if (act.emotion && !explicitLive2DMotion) {
+      const emotion = toStageEmotionPayload(act.emotion)
+      if (!emotion)
+        return
+
+      // eslint-disable-next-line no-console
+      console.debug('emotion detected', emotion)
+      emotionsQueue.enqueue(emotion)
+    }
     return
-
-  // Ensure audio context is resumed (browsers suspend it by default until user interaction)
-  if (audioContext.state === 'suspended') {
-    try {
-      await audioContext.resume()
-    }
-    catch {
-      return
-    }
   }
 
-  const source = audioContext.createBufferSource()
-  currentAudioSource.value = source
-  source.buffer = item.audio
+  if (signal.type === 'delay') {
+    // eslint-disable-next-line no-console
+    console.debug('delay detected', signal.seconds)
+    await sleep(signal.seconds * 1000)
+  }
+}))
 
-  source.connect(audioContext.destination)
-  if (audioAnalyser.value)
-    source.connect(audioAnalyser.value)
-  if (lipSyncNode.value)
-    source.connect(lipSyncNode.value)
+// Play special token: plugin CALL, delay, or emotion.
+/** Tells an ACT token, which moves the character, from the other special tokens of a reply. */
+const actToken = tokenAct()
 
-  return new Promise<void>((resolve) => {
-    let settled = false
-    const resolveOnce = () => {
-      if (settled)
-        return
-      settled = true
-      resolve()
-    }
+/**
+ * Plays a special token of a reply or a card of the session `sessionId`. An emotion moves only the character that this
+ * stage shows, so it plays only when that character is a member of the session. A chat of another character still
+ * speaks here, and its other tokens still play.
+ */
+function playSpecialOfSession(special: string, sessionId: string, turnId?: string) {
+  const stageCharacter = selectedCharacterId.value
+  if (actToken.match(special) && (!stageCharacter || !chatSession.characterMembersOf(sessionId).includes(stageCharacter)))
+    return
+  void playSpecialToken(special, turnId ? { turnId } : undefined)
+}
 
-    const stopPlayback = () => {
-      try {
-        source.stop()
-        source.disconnect()
-      }
-      catch {}
-      if (currentAudioSource.value === source)
-        currentAudioSource.value = undefined
-      resolveOnce()
-    }
-
-    if (signal.aborted) {
-      stopPlayback()
-      return
-    }
-
-    signal.addEventListener('abort', stopPlayback, { once: true })
-    source.onended = () => {
-      signal.removeEventListener('abort', stopPlayback)
-      stopPlayback()
-    }
-
-    try {
-      source.start(0)
-    }
-    catch {
-      stopPlayback()
-    }
+async function playSpecialToken(
+  special: string,
+  options?: {
+    turnId?: string
+    intentId?: string
+    streamId?: string
+  },
+) {
+  await streamingControl.dispatchWith(special, {
+    turnId: options?.turnId,
+    intentId: options?.intentId,
+    streamId: options?.streamId,
   })
 }
 
-const playbackManager = createPlaybackManager<AudioBuffer>({
-  play: playFunction,
-  maxVoices: 1,
-  maxVoicesPerOwner: 1,
-  overflowPolicy: 'queue',
-  ownerOverflowPolicy: 'steal-oldest',
-})
-
-const speechPipeline = createSpeechPipeline<AudioBuffer>({
-  tts: async (request, signal) => {
-    if (signal.aborted)
-      return null
-
-    if (!activeSpeechProvider.value)
-      return null
-
-    const provider = await providersStore.getProviderInstance(activeSpeechProvider.value) as SpeechProviderWithExtraOptions<string, UnElevenLabsOptions>
-    if (!provider) {
-      console.error('Failed to initialize speech provider')
-      return null
-    }
-
-    if (!request.text && !request.special)
-      return null
-
-    const providerConfig = providersStore.getProviderConfig(activeSpeechProvider.value)
-
-    // For OpenAI Compatible providers, always use provider config for model and voice
-    // since these are manually configured in provider settings
-    let model = activeSpeechModel.value
-    let voice = activeSpeechVoice.value
-
-    if (activeSpeechProvider.value === 'openai-compatible-audio-speech') {
-      // Always prefer provider config for OpenAI Compatible (user configured it there)
-      if (providerConfig?.model) {
-        model = providerConfig.model as string
-      }
-      else {
-        // Fallback to default if not in provider config
-        model = 'tts-1'
-        console.warn('[Speech Pipeline] OpenAI Compatible: No model in provider config, using default', { providerConfig })
-      }
-
-      if (providerConfig?.voice) {
-        voice = {
-          id: providerConfig.voice as string,
-          name: providerConfig.voice as string,
-          description: providerConfig.voice as string,
-          previewURL: '',
-          languages: [{ code: 'en', title: 'English' }],
-          provider: activeSpeechProvider.value,
-          gender: 'neutral',
-        }
-      }
-      else {
-        // Fallback to default if not in provider config
-        voice = {
-          id: 'alloy',
-          name: 'alloy',
-          description: 'alloy',
-          previewURL: '',
-          languages: [{ code: 'en', title: 'English' }],
-          provider: activeSpeechProvider.value,
-          gender: 'neutral',
-        }
-        console.warn('[Speech Pipeline] OpenAI Compatible: No voice in provider config, using default', { providerConfig })
-      }
-    }
-
-    if (!model || !voice)
-      return null
-
-    const input = ssmlEnabled.value
-      ? speechStore.generateSSML(request.text, voice, { ...providerConfig, pitch: pitch.value })
-      : request.text
-
-    try {
-      const res = await generateSpeech({
-        ...provider.speech(model, providerConfig),
-        input,
-        voice: voice.id,
-      })
-
-      if (signal.aborted || !res || res.byteLength === 0)
-        return null
-
-      const audioBuffer = await audioContext.decodeAudioData(res)
-      return audioBuffer
-    }
-    catch {
-      return null
-    }
+const voice = useVoiceStore()
+const avatarTouch = useAvatarTouchStore()
+// A burst of touches on the avatar becomes one notification for the character.
+// The avatar already plays its own reaction, so a skipped notification still shows the touch.
+const avatarTouchAggregator = createAvatarTouchAggregator({
+  onSummary: (summary) => {
+    // A reply in progress keeps the floor. A notification reply would play over it.
+    if (voice.activeTurns.length > 0)
+      return
+    void avatarTouch.notifyTouch(summary).catch(error => console.error('Avatar touch notification failed', error))
   },
-  playback: playbackManager,
 })
+// Speech analysis connects before the user volume, so lowering it does not change mouth motion.
+const speechDestination = audioContext.createGain()
+speechDestination.connect(audioContext.destination)
+/** Connects a renderer node, for example the VRM or MMD lip sync worklet, to the played speech. */
+const connectSpeech = voice.connectSpeechNode
+// setTargetAtTime smooths slider drags into the gain, so volume changes do not click.
+watch(speechVolume, (volume) => {
+  speechDestination.gain.setTargetAtTime(volume, audioContext.currentTime, 0.05)
+}, { immediate: true })
+const playback = new Playback(
+  new BrowserPlayback(audioContext, { destination: speechDestination }),
+  { serialized: true },
+)
 
-void speechRuntimeStore.registerHost(speechPipeline)
-
-speechPipeline.on('onSpecial', (segment) => {
-  if (segment.special)
-    playSpecialToken(segment.special)
-})
-
-playbackManager.onEnd(({ item }) => {
-  if (item.special)
-    playSpecialToken(item.special)
-
+function resetSpeakingState() {
   nowSpeaking.value = false
   mouthOpenSize.value = 0
+}
+
+// A response leaves the active turns after its playback drains, or at once
+// when it is canceled or interrupted.
+watch(() => voice.activeTurns, (turns) => {
+  if (turns.length === 0)
+    speechVoicing.value = false
 })
 
-playbackManager.onStart(({ item }) => {
-  nowSpeaking.value = true
-  // NOTICE: postCaption and postPresent may throw errors if the BroadcastChannel is closed
-  // (e.g., when navigating away from the page). We wrap these in try-catch to prevent
-  // breaking playback when the channel is unavailable.
-  assistantCaption.value += ` ${item.text}`
+const cards = useAiriCardStore()
+/** The speech provider and model of the character of the chat that this window shows. */
+const shownChatSpeech = computed(() => {
+  const [characterId] = chatSession.characterMembersOf(chatSession.activeSessionId)
+  if (!cards.ready || !characterId || !cards.getCard(characterId))
+    return undefined
+
+  return cards.getModules(characterId).speech
+})
+// The speech store loads the voice catalog of its own selection only. A reply reads the language of
+// its voice from the catalog of the character's provider, so load that catalog when it is another provider.
+watch([() => shownChatSpeech.value?.provider, () => shownChatSpeech.value?.model], async ([provider, model]) => {
+  if (provider)
+    await speechStore.loadVoicesForCharacter(provider, model || undefined)
+}, { immediate: true })
+
+const disconnectVoiceOutput = voice.connectOutput((turn) => {
+  const output = {
+    playback,
+    onSpecial: (special: string) => playSpecialOfSession(special, turn.sessionId, turn.turnId),
+    onPlaybackStart: ({ text }: { text: string }) => {
+      playingCount += 1
+      nowSpeaking.value = true
+      speechVoicing.value = true
+      assistantCaption.value += ` ${text}`
+      try {
+        postCaption({ type: 'caption-assistant', text })
+        postPresent({ type: 'assistant-append', text })
+      }
+      catch (error) {
+        console.error('Speech presentation channel failed', error)
+      }
+    },
+    onPlaybackEnd: () => {
+      playingCount -= 1
+      if (playingCount === 0)
+        resetSpeakingState()
+    },
+  }
+  if (speechMuted.value)
+    return { ...output, synthesize: async () => null }
   try {
-    postCaption({ type: 'caption-assistant', text: assistantCaption.value })
+    const [characterId] = chatSession.characterMembersOf(turn.sessionId)
+    if (!characterId)
+      throw new Error('The response session has no character')
+    return speechStore.createOutput(turn, cards.getModules(characterId).speech, output, audioContext)
   }
-  catch {
-    // BroadcastChannel may be closed - don't break playback
+  catch (error) {
+    // Text replies remain available when optional speech output is not configured.
+    console.error('Speech output is unavailable', error)
+    return { ...output, synthesize: async () => null }
   }
-  try {
-    postPresent({ type: 'assistant-append', text: item.text })
-  }
-  catch {
-    // BroadcastChannel may be closed - don't break playback
+}, playback)
+
+watch(speechMuted, (muted) => {
+  if (muted) {
+    for (const turn of voice.activeTurns)
+      voice.getSpeech(turn)?.cancel('Speech muted')
   }
 })
 
-function startLipSyncLoop() {
-  if (lipSyncLoopId.value)
+// Only a reply that speaks drives speech and expression. Background work and scene replies never speak here.
+function holdsVoice(context: { speaks?: boolean }) {
+  return context.speaks ?? false
+}
+
+chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
+  if (!holdsVoice(context))
     return
+  voice.startResponse(context, { notice: context.message.role === 'user' && Boolean(context.message.notice) })
+  if (context.sessionId === chatSession.activeSessionId)
+    resetAssistantSpeechSurface('new-message')
+}))
 
-  const tick = () => {
-    if (!nowSpeaking.value || !live2dLipSync.value) {
-      mouthOpenSize.value = 0
-    }
-    else {
-      mouthOpenSize.value = live2dLipSync.value.getMouthOpen()
-    }
-    lipSyncLoopId.value = requestAnimationFrame(tick)
-  }
+chatHookCleanups.push(onBeforeSend(async (_message, context) => {
+  if (holdsVoice(context))
+    currentMotion.value = { group: EmotionThinkMotionName }
+}))
 
-  lipSyncLoopId.value = requestAnimationFrame(tick)
-}
+chatHookCleanups.push(onTokenLiteral(async (literal, context) => {
+  if (holdsVoice(context) && !speechMuted.value)
+    await voice.getSpeech(context)?.write(literal)
+}))
 
-async function setupLipSync() {
-  if (lipSyncStarted.value)
+chatHookCleanups.push(onTokenSpecial(async (special, context) => {
+  if (!holdsVoice(context))
     return
-
-  try {
-    const lipSync = await createLive2DLipSync(audioContext, wlipsyncProfile as Profile, live2dLipSyncOptions)
-    live2dLipSync.value = lipSync
-    lipSyncNode.value = lipSync.node
-    await audioContext.resume()
-    startLipSyncLoop()
-    lipSyncStarted.value = true
-  }
-  catch (error) {
-    lipSyncStarted.value = false
-    console.error('Failed to setup Live2D lip sync', error)
-  }
-}
-
-function setupAnalyser() {
-  if (!audioAnalyser.value) {
-    audioAnalyser.value = audioContext.createAnalyser()
-  }
-}
-
-let currentChatIntent: ReturnType<typeof speechRuntimeStore.openIntent> | null = null
-
-chatHookCleanups.push(onBeforeMessageComposed(async () => {
-  playbackManager.stopAll('new-message')
-
-  setupAnalyser()
-  await setupLipSync()
-  // Reset assistant caption for a new message
-  assistantCaption.value = ''
-  try {
-    postCaption({ type: 'caption-assistant', text: '' })
-  }
-  catch (error) {
-    // BroadcastChannel may be closed if user navigated away - don't break flow
-    console.warn('[Stage] Failed to post caption reset (channel may be closed)', { error })
-  }
-  try {
-    postPresent({ type: 'assistant-reset' })
-  }
-  catch (error) {
-    // BroadcastChannel may be closed if user navigated away - don't break flow
-    console.warn('[Stage] Failed to post present reset (channel may be closed)', { error })
-  }
-
-  if (currentChatIntent) {
-    currentChatIntent.cancel('new-message')
-    currentChatIntent = null
-  }
-
-  currentChatIntent = speechRuntimeStore.openIntent({
-    ownerId: activeCardId.value,
-    priority: 'normal',
-    behavior: 'queue',
-  })
+  if (speechMuted.value)
+    await playSpecialToken(special, { turnId: context.turnId })
+  else
+    voice.getSpeech(context)?.special(special)
 }))
 
-chatHookCleanups.push(onBeforeSend(async () => {
-  currentMotion.value = { group: EmotionThinkMotionName }
+chatHookCleanups.push(onStreamEnd(async (context) => {
+  void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
 }))
 
-chatHookCleanups.push(onTokenLiteral(async (literal) => {
-  currentChatIntent?.writeLiteral(literal)
+chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
+  if (!holdsVoice(context))
+    return
+  void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
 }))
 
-chatHookCleanups.push(onTokenSpecial(async (special) => {
-  // console.debug('Stage received special token:', special)
-  currentChatIntent?.writeSpecial(special)
+// A card plays an emotion and a line on the character as a reply does. The line plays as a notice: it waits for the
+// reply that the character says now, and does not stop it. No chat turn holds the line, so its interruption only stops
+// the playback.
+chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
+  const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
+  if (!line || speechMuted.value) {
+    if (token)
+      playSpecialOfSession(token, sessionId)
+    return
+  }
+  void (async () => {
+    const turn = { sessionId, turnId: nanoid() }
+    voice.startResponse(turn, { notice: true, recorded: false })
+    try {
+      const speech = voice.getSpeech(turn)
+      if (token)
+        speech?.special(token)
+      await speech?.write(line)
+    }
+    finally {
+      await voice.finishResponse(turn)
+    }
+  })().catch(error => console.error('[card] The line of a card did not play:', errorMessageFrom(error)))
 }))
 
-chatHookCleanups.push(onStreamEnd(async () => {
-  delaysQueue.enqueue(llmInferenceEndToken)
-  currentChatIntent?.writeFlush()
-}))
-
-chatHookCleanups.push(onAssistantResponseEnd(async (_message) => {
-  currentChatIntent?.end()
-  currentChatIntent = null
-  // const res = await embed({
-  //   ...transformersProvider.embed('Xenova/nomic-embed-text-v1'),
-  //   input: message,
-  // })
-
-  // await db.value?.execute(`INSERT INTO memory_test (vec) VALUES (${JSON.stringify(res.embedding)});`)
-}))
-
-onUnmounted(() => {
-  lipSyncStarted.value = false
-})
-
-// Resume audio context on first user interaction (browser requirement)
-let audioContextResumed = false
+// The browser can require a gesture to resume audio, including after suspension.
 function resumeAudioContextOnInteraction() {
-  if (audioContextResumed || !audioContext)
+  if (audioContext.state === 'running' || audioContext.state === 'closed')
     return
-  audioContextResumed = true
   audioContext.resume().catch(() => {
     // Ignore errors - audio context will be resumed when needed
   })
 }
 
-// Add event listeners for user interaction
-if (typeof window !== 'undefined') {
-  const events = ['click', 'touchstart', 'keydown']
-  events.forEach((event) => {
-    window.addEventListener(event, resumeAudioContextOnInteraction, { once: true, passive: true })
-  })
-}
+// The listeners close over this setup scope, so a listener that outlives the
+// stage keeps the whole unmounted stage alive, including its WebGL canvas.
+// `useEventListener` removes them on unmount if no interaction came first.
+useEventListener(['click', 'touchstart', 'keydown'], resumeAudioContextOnInteraction, { passive: true })
 
-onMounted(async () => {
-  db.value = drizzle({ connection: { bundles: getImportUrlBundles() } })
-  await db.value.execute(`CREATE TABLE memory_test (vec FLOAT[768]);`)
-})
+// NOTICE:
+// DuckDB stays off until a separate layer owns it. Nothing reads it yet,
+// and its WebAssembly worker kept 320-390 MB of memory in iOS Safari.
+// Restore when a feature uses DuckDB.
+// onMounted(async () => {
+//   await getDb()
+// })
+
+watch(stageModelRenderer, (renderer) => {
+  if (renderer === 'godot')
+    componentState.value = 'mounted'
+}, { immediate: true })
 
 function canvasElement() {
   if (stageModelRenderer.value === 'live2d')
@@ -498,6 +601,15 @@ function canvasElement() {
 
   else if (stageModelRenderer.value === 'vrm')
     return vrmViewerRef.value?.canvasElement()
+
+  else if (stageModelRenderer.value === 'spine')
+    return spineSceneRef.value?.canvasElement()
+
+  else if (stageModelRenderer.value === 'tachie')
+    return tachieSceneRef.value?.canvasElement()
+
+  else if (stageModelRenderer.value === 'mmd')
+    return mmdSceneRef.value?.canvasElement()
 }
 
 function readRenderTargetRegionAtClientPoint(clientX: number, clientY: number, radius: number) {
@@ -507,59 +619,213 @@ function readRenderTargetRegionAtClientPoint(clientX: number, clientY: number, r
   return vrmViewerRef.value?.readRenderTargetRegionAtClientPoint?.(clientX, clientY, radius) ?? null
 }
 
-onUnmounted(() => {
-  if (lipSyncLoopId.value) {
-    cancelAnimationFrame(lipSyncLoopId.value)
-    lipSyncLoopId.value = undefined
-  }
+async function captureCharacterFrame() {
+  if (stageModelRenderer.value === 'live2d')
+    return live2dSceneRef.value?.captureFrame()
+  if (stageModelRenderer.value === 'vrm')
+    return vrmViewerRef.value?.captureFrame()
+  if (stageModelRenderer.value === 'spine')
+    return spineSceneRef.value?.captureFrame()
+  if (stageModelRenderer.value === 'tachie')
+    return tachieSceneRef.value?.captureFrame()
+  if (stageModelRenderer.value === 'mmd')
+    return mmdSceneRef.value?.captureFrame()
+}
 
+onUnmounted(() => {
+  avatarTouchAggregator.dispose()
+  live2d.dispose()
+  disposePlaybackStateHandler()
   chatHookCleanups.forEach(dispose => dispose?.())
   viewUpdateCleanups.forEach(dispose => dispose?.())
+  disconnectVoiceOutput()
+  resetSpeakingState()
+  releaseSpeechPlayerRole()
+  speechDestination.disconnect()
 })
 
 defineExpose({
   canvasElement,
+  /**
+   * The frame already carries the scene: every renderer paints it into the canvas it
+   * draws to, so what comes back is the whole picture.
+   */
+  captureFrame: captureCharacterFrame,
   readRenderTargetRegionAtClientPoint,
+  setExpression: async (expression: string, intensity = 1) => {
+    if (stageModelRenderer.value === 'vrm') {
+      await vrmViewerRef.value?.setExpression(expression, intensity)
+    }
+  },
 })
 </script>
 
 <template>
-  <div relative>
-    <div h-full w-full>
+  <div class="relative h-full w-full">
+    <div class="relative h-full w-full">
       <Live2DScene
         v-if="stageModelRenderer === 'live2d' && showStage"
         ref="live2dSceneRef"
         v-model:state="componentState"
-        min-w="50% <lg:full" min-h="100 sm:100"
-        h-full w-full flex-1
+        :context="live2d"
+        :presence="presenceBubble"
+        :class="[
+          'h-full min-w-50% w-full',
+          'flex-1',
+          '<lg:min-w-full',
+        ]"
         :model-src="stageModelSelectedUrl"
         :model-id="stageModelSelected"
-        :focus-at="focusAt"
-        :mouth-open-size="mouthOpenSize"
+        :background-url="activeBackgroundUrl"
+        :cursor-position="cursorPosition"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        :speech-active="nowSpeaking"
         :paused="paused"
-        :x-offset="xOffset"
-        :y-offset="yOffset"
-        :scale="scale"
-        :disable-focus-at="live2dDisableFocus"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"
-        :live2d-idle-animation-enabled="live2dIdleAnimationEnabled"
-        :live2d-auto-blink-enabled="live2dAutoBlinkEnabled"
-        :live2d-force-auto-blink-enabled="live2dForceAutoBlinkEnabled"
         :live2d-shadow-enabled="live2dShadowEnabled"
         :live2d-max-fps="live2dMaxFps"
+        :live2d-render-scale="live2dRenderScale"
+        @error="handleStageRenderError"
+        @touch="avatarTouchAggregator.record"
       />
       <ThreeScene
         v-if="stageModelRenderer === 'vrm' && showStage"
         ref="vrmViewerRef"
         v-model:state="componentState"
+        :presence="presenceBubble"
+        :background-url="activeBackgroundUrl"
+        :class="[
+          'h-full min-w-50% w-full',
+          'flex-1',
+          '<lg:min-w-full',
+        ]"
+        :model-id="stageModelSelected"
         :model-src="stageModelSelectedUrl"
+        :cursor-position="cursorPosition"
         :idle-animation="animations.idleLoop.toString()"
-        min-w="50% <lg:full" min-h="100 sm:100" h-full w-full flex-1
         :paused="paused"
         :show-axes="stageViewControlsEnabled"
-        :current-audio-source="currentAudioSource"
-        @error="console.error"
+        :enable-orbit-controls="props.enableOrbitControls"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        :speech-active="nowSpeaking"
+        @error="reportStageRenderError"
+        @vrm-interact="onVRMInteract"
+      />
+      <SpineScene
+        v-if="stageModelRenderer === 'spine' && showStage"
+        ref="spineSceneRef"
+        v-model:state="componentState"
+        :background-url="activeBackgroundUrl"
+        :class="[
+          'h-full min-w-50% w-full',
+          'flex-1',
+          '<lg:min-w-full',
+        ]"
+        :model-src="stageModelSelectedUrl"
+        :model-id="stageModelSelected"
+        :paused="paused"
+        :premultiplied-alpha="spinePremultipliedAlpha"
+        :default-mix-duration="spineDefaultMixDuration"
+        :idle-animation-enabled="spineIdleAnimationEnabled"
+        :max-fps="spineMaxFps"
+        :render-scale="spineRenderScale"
+        @error="reportStageRenderError"
+      />
+      <TachieScene
+        v-if="stageModelRenderer === 'tachie' && showStage"
+        ref="tachieSceneRef"
+        v-model:state="componentState"
+        :background-url="activeBackgroundUrl"
+        :class="[
+          'h-full min-w-50% w-full',
+          'flex-1',
+          '<lg:min-w-full',
+        ]"
+        :model-src="stageModelSelectedUrl"
+        :model-id="stageModelSelected"
+        :paused="paused"
+        :theme-colors-hue="themeColorsHue"
+        :theme-colors-hue-dynamic="themeColorsHueDynamic"
+        @error="reportStageRenderError"
+      />
+      <MMDScene
+        v-if="stageModelRenderer === 'mmd' && showStage"
+        ref="mmdSceneRef"
+        v-model:state="componentState"
+        :background-url="activeBackgroundUrl"
+        :class="[
+          'h-full min-w-50% w-full',
+          'flex-1',
+          '<lg:min-w-full',
+        ]"
+        :model-src="stageModelSelectedUrl"
+        :model-id="stageModelSelected"
+        :paused="paused"
+        :cursor-position="cursorPosition"
+        :enable-orbit-controls="props.enableOrbitControls"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        :speech-active="nowSpeaking"
+        @error="reportStageRenderError"
+      />
+      <div
+        v-if="stageModelRenderer === 'godot'"
+        :class="[
+          'h-full w-full',
+          'flex items-center justify-center',
+          'px-4 py-6',
+        ]"
+      >
+        <div
+          :class="[
+            'w-96 max-w-full',
+            'min-h-32',
+            'flex items-center justify-center',
+          ]"
+        >
+          <Callout :label="$t('stage.godot.title')">
+            <p>{{ $t('stage.godot.running') }}</p>
+          </Callout>
+        </div>
+      </div>
+
+      <div
+        v-if="props.noCharacterState && cardsReady && !activeCard && !stageRenderError"
+        :class="['absolute inset-0 flex items-center justify-center p-4']"
+      >
+        <NoCharacterState
+          :class="['rounded-2xl', 'bg-white/90 dark:bg-neutral-900/90']"
+          @manage="emit('manageCharacters')"
+        />
+      </div>
+      <!-- A temporary part: it fades in over the Stage and fades out as the model loads under it. -->
+      <Transition
+        enter-active-class="transition-[opacity,transform] duration-250 ease-out motion-reduce:transition-none"
+        enter-from-class="opacity-0 scale-96"
+        leave-active-class="transition-opacity duration-250 ease-linear motion-reduce:transition-none"
+        leave-to-class="opacity-0"
+      >
+        <StageAvatarModelDownload
+          v-if="showStageModelDownload"
+          :name="activeCard?.name ?? ''"
+          :progress="displayModelDownloadProgress[stageModelSelected]"
+        />
+      </Transition>
+      <StageAvatarModelMissing
+        v-if="avatarModelPrompt"
+        :reason="avatarModelPrompt"
+        :name="activeCard?.name ?? ''"
+        @select="emit('selectAvatarModel')"
+      />
+      <StageRenderError
+        v-if="stageRenderError"
+        :error="stageRenderError"
+        :renderer="stageModelRenderer === 'live2d' ? 'Live2D' : stageModelRenderer ?? 'Model'"
+        :model-id="stageModelSelected"
+        @retry="retryStageRenderer"
       />
     </div>
   </div>

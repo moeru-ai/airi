@@ -31,7 +31,12 @@ watch([inputKey, inputValue], () => {
   <div class="max-w-full">
     <label class="flex flex-col gap-2">
       <div>
-        <div class="flex items-center gap-1 text-sm font-medium">
+        <div
+          :class="[
+            'flex items-center gap-1',
+            'text-sm font-medium',
+          ]"
+        >
           <slot name="label">
             {{ props.label }}
           </slot>
@@ -47,7 +52,10 @@ watch([inputKey, inputValue], () => {
         <div
           v-for="(keyValue, index) in keyValues"
           :key="index"
-          class="w-full flex items-center gap-2"
+          :class="[
+            'w-full',
+            'flex items-center gap-2',
+          ]"
         >
           <InputKeyValue
             v-model:property-key="keyValue.key"
@@ -57,7 +65,7 @@ watch([inputKey, inputValue], () => {
             class="w-full"
           />
           <button @click="emit('remove', index)">
-            <div i-solar:minus-circle-line-duotone size="6" />
+            <div class="i-solar:minus-circle-line-duotone size-6" />
           </button>
         </div>
       </div>

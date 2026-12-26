@@ -3,41 +3,48 @@ import SettingsGeneralFields from '@proj-airi/stage-pages/components/settings-ge
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { FieldCheckbox } from '@proj-airi/ui'
-import { storeToRefs } from 'pinia'
-import { watch } from 'vue'
+import { onMounted, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
-import { electronApplyServerChannelConfig } from '../../../../shared/eventa'
-import { useServerChannelSettingsStore } from '../../../stores/settings/server-channel'
+import { electron, electronAppIconGet, electronAppIconSet } from '../../../../shared/eventa'
 
-const serverChannelSettingsStore = useServerChannelSettingsStore()
-const { websocketTlsConfig } = storeToRefs(serverChannelSettingsStore)
 const { t } = useI18n()
+const getHidden = useElectronEventaInvoke(electronAppIconGet)
+const setHidden = useElectronEventaInvoke(electronAppIconSet)
+const isLinux = useElectronEventaInvoke(electron.app.isLinux)
+// The value stays undefined on Linux, and the field does not show there.
+const hideAppIcon = shallowRef<boolean>()
 
-const applyServerChannelConfig = useElectronEventaInvoke(electronApplyServerChannelConfig)
-
-function setWebSocketTlsEnabled(value: boolean) {
-  websocketTlsConfig.value = value ? {} : null
-}
-
-watch(() => websocketTlsConfig.value != null, async (newValue) => {
-  await applyServerChannelConfig({ websocketTlsConfig: newValue ? {} : null })
+onMounted(async () => {
+  try {
+    if (!await isLinux())
+      hideAppIcon.value = await getHidden()
+  }
+  catch {
+    toast.error(t('tamagotchi.settings.pages.system.general.hide-app-icon.load-error'))
+  }
 })
+
+async function updateHidden(hidden: boolean) {
+  try {
+    hideAppIcon.value = await setHidden(hidden)
+  }
+  catch {
+    toast.error(t('tamagotchi.settings.pages.system.general.hide-app-icon.save-error'))
+  }
+}
 </script>
 
 <template>
   <SettingsGeneralFields>
     <template #additional-fields>
       <FieldCheckbox
-        v-motion
-        :model-value="websocketTlsConfig != null"
-        :initial="{ opacity: 0, y: 10 }"
-        :enter="{ opacity: 1, y: 0 }"
-        :duration="250 + (5 * 10)"
-        :delay="5 * 50"
-        :label="t('settings.websocket-secure-enabled.title')"
-        :description="t('settings.websocket-secure-enabled.description')"
-        @update:model-value="setWebSocketTlsEnabled"
+        v-if="hideAppIcon !== undefined"
+        :model-value="hideAppIcon"
+        :label="t('tamagotchi.settings.pages.system.general.hide-app-icon.title')"
+        :description="t('tamagotchi.settings.pages.system.general.hide-app-icon.description')"
+        @update:model-value="updateHidden"
       />
     </template>
   </SettingsGeneralFields>

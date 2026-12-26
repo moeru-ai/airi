@@ -1,31 +1,36 @@
 <script setup lang="ts">
 import { PaneArea } from '@proj-airi/stage-ui/components'
-import { listProviders } from '@proj-airi/stage-ui/libs'
-import { useProviderCatalogStore } from '@proj-airi/stage-ui/stores/provider-catalog'
+import { getDefinedProvider, listProviders } from '@proj-airi/stage-ui/libs'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { Button, Input } from '@proj-airi/ui'
 import { breakpointsTailwind, refDebounced, useBreakpoints } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
 import { DropdownMenuContent, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { Pane, Splitpanes } from 'splitpanes'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRouter } from 'vue-router'
 
 const { t } = useI18n()
 const router = useRouter()
-const providerCatalogStore = useProviderCatalogStore()
-
-onMounted(() => {
-  providerCatalogStore.fetchList()
-})
+const providerStore = useProviderConfigStore()
+const { availableProvidersMetadata } = storeToRefs(useProviderStore())
 
 const availableProviderSearchQuery = ref('')
 const availableProviderSearchQueryDebounced = refDebounced(availableProviderSearchQuery, 250)
 
 const availableProviders = computed(() => {
-  return listProviders().map(provider => ({
-    ...provider,
-    nameLocalized: provider.nameLocalize({ t }),
-  }))
+  // The add menu offers only providers available on this surface. The store
+  // awaits each definition's isAvailableBy, so the available set starts empty
+  // and fills in; filtering here keeps the raw registry order for the rest.
+  const availableIds = new Set(availableProvidersMetadata.value.map(metadata => metadata.id))
+  return listProviders()
+    .filter(provider => availableIds.has(provider.id))
+    .map(provider => ({
+      ...provider,
+      nameLocalized: provider.nameLocalize({ t }),
+    }))
 })
 
 const availableProvidersFiltered = computed(() => {
@@ -45,7 +50,7 @@ const paneDatasourceListSize = computed(() => isSmallerThan2XL.value ? 30 : 20)
 const paneDatasourceEditSize = computed(() => isSmallerThan2XL.value ? 80 : 70)
 
 function handleAdd(providerId: string) {
-  providerCatalogStore.addProvider(providerId)
+  void providerStore.addProvider(providerId)
 }
 
 function handleClick(providerId: string) {
@@ -54,8 +59,20 @@ function handleClick(providerId: string) {
 </script>
 
 <template>
-  <div h-full w-full flex flex-col gap-2>
-    <h2 text="neutral-900 dark:neutral-100" mb-1 flex justify-between>
+  <div
+    :class="[
+      'h-full w-full',
+      'flex flex-col gap-2',
+    ]"
+  >
+    <h2
+      :class="[
+        'mb-1',
+        'flex justify-between',
+        'text-neutral-900',
+        'dark:text-neutral-100',
+      ]"
+    >
       Provider Catalog
     </h2>
     <Splitpanes class="flex gap-0.8 bg-transparent">
@@ -66,15 +83,26 @@ function handleClick(providerId: string) {
             'bg-neutral-50/90 dark:bg-neutral-900/90',
           ]"
         >
-          <div relative h-full w-full flex flex-col gap-2>
-            <div relative flex flex-1 flex-col gap-2>
+          <div
+            :class="[
+              'relative',
+              'h-full w-full',
+              'flex flex-col gap-2',
+            ]"
+          >
+            <div
+              :class="[
+                'relative',
+                'flex flex-1 flex-col gap-2',
+              ]"
+            >
               <div :class="['flex flex-row items-center gap-2']">
                 <Input placeholder="Search configured..." variant="primary-dimmed" />
 
                 <DropdownMenuRoot>
                   <DropdownMenuTrigger as-child aria-label="Customize options">
                     <Button size="sm">
-                      <div i-ph:plus-light />
+                      <div class="i-ph:plus-light" />
                     </Button>
                   </DropdownMenuTrigger>
 
@@ -91,12 +119,25 @@ function handleClick(providerId: string) {
                       align="start"
                     >
                       <Input v-model="availableProviderSearchQuery" placeholder="Search supported providers..." class="mb-2" variant="primary-dimmed" />
-                      <div class="max-h-50dvh flex flex-col gap-1 overflow-y-auto">
+                      <div
+                        :class="[
+                          'max-h-50dvh',
+                          'flex flex-col gap-1',
+                          'overflow-y-auto',
+                        ]"
+                      >
                         <div v-for="(provider) in availableProvidersFiltered" :key="provider.id" @click="() => handleAdd(provider.id)">
                           <div
-                            bg="hover:neutral-200/80 dark:hover:neutral-700/80"
-                            transition="all duration-100 ease-out"
-                            flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm
+                            :class="[
+                              'flex items-center gap-2',
+                              'cursor-pointer select-none',
+                              'rounded-md',
+                              'px-2 py-1',
+                              'text-sm',
+                              'transition-all duration-100 ease-out',
+                              'hover:bg-neutral-200/80',
+                              'dark:hover:bg-neutral-700/80',
+                            ]"
                           >
                             <div class="relative w-4">
                               <div :class="[provider.iconColor || provider.icon, 'absolute left-50% top-50% -translate-x-1/2 -translate-y-1/2']" />
@@ -110,28 +151,53 @@ function handleClick(providerId: string) {
                 </DropdownMenuRoot>
               </div>
 
-              <div v-if="Object.keys(providerCatalogStore.configs).length === 0" class="text-neutral-500 <lg:px-4" flex flex-1 flex-col items-center justify-center gap-2>
-                <div i-ph:rectangle-dashed-light text-4xl />
-                <div flex items-center justify-center gap-2>
+              <div
+                v-if="Object.keys(providerStore.listedProviders).length === 0"
+                :class="[
+                  'flex flex-1 flex-col items-center justify-center gap-2',
+                  'text-neutral-500',
+                  '<lg:px-4',
+                ]"
+              >
+                <div class="i-ph:rectangle-dashed-light text-4xl" />
+                <div
+                  :class="[
+                    'flex items-center justify-center gap-2',
+                  ]"
+                >
                   <span>No providers</span>
                 </div>
               </div>
 
-              <div v-auto-animate gap="0.5" h-fit max-h="[calc(100dvh-12.5rem)]" flex flex-col overflow-y-scroll>
+              <div
+                v-auto-animate
+                :class="[
+                  'h-fit max-h-[calc(100dvh-12.5rem)]',
+                  'flex flex-col gap-0.5',
+                  'overflow-y-scroll',
+                ]"
+              >
                 <div
-                  v-for="(providerEntry, index) in Object.entries(providerCatalogStore.configs)"
+                  v-for="(providerEntry, index) in Object.entries(providerStore.listedProviders)"
                   :key="index"
                   @click="() => handleClick(providerEntry[0])"
                 >
                   <div
-                    bg="hover:neutral-200/80 dark:hover:neutral-700/80"
-                    transition="all duration-100 ease-out"
-                    flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm
+                    :class="[
+                      'flex items-center gap-2',
+                      'cursor-pointer select-none',
+                      'rounded-md',
+                      'px-2 py-1',
+                      'text-sm',
+                      'transition-all duration-100 ease-out',
+                      'hover:bg-neutral-200/80',
+                      'dark:hover:bg-neutral-700/80',
+                    ]"
                   >
                     <div class="relative w-4">
-                      <div :class="[providerCatalogStore.getDefinedProvider(providerEntry[1].definitionId)?.iconColor || providerCatalogStore.getDefinedProvider(providerEntry[1].definitionId)?.icon, 'absolute left-50% top-50% -translate-x-1/2 -translate-y-1/2']" />
+                      <div :class="[getDefinedProvider(providerEntry[1].definitionId)?.iconColor || getDefinedProvider(providerEntry[1].definitionId)?.icon, 'absolute left-50% top-50% -translate-x-1/2 -translate-y-1/2']" />
                     </div>
-                    <div>{{ providerEntry[1].name }}</div>
+                    <div>{{ getDefinedProvider(providerEntry[1].definitionId)?.name || providerEntry[1].definitionId }}</div>
                   </div>
                 </div>
               </div>
@@ -140,7 +206,7 @@ function handleClick(providerId: string) {
         </PaneArea>
       </Pane>
       <Pane :min-size="20" :size="paneDatasourceEditSize">
-        <PaneArea flex flex-col gap-2>
+        <PaneArea class="flex flex-col gap-2">
           <RouterView />
         </PaneArea>
       </Pane>

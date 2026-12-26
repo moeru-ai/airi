@@ -1,34 +1,42 @@
 <script setup lang="ts">
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { EmotionPayload } from '@proj-airi/stage-ui/constants/emotions'
-import type { ChatProvider, SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import { createPlaybackManager, createSpeechPipeline } from '@proj-airi/pipelines-audio'
 import { ThreeScene } from '@proj-airi/stage-ui-three'
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
-import { useDelayMessageQueue, useEmotionsMessageQueue } from '@proj-airi/stage-ui/composables/queues'
-import { llmInferenceEndToken } from '@proj-airi/stage-ui/constants'
+import { useEmotionsMessageQueue } from '@proj-airi/stage-ui/composables/queues'
 import { EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '@proj-airi/stage-ui/constants/emotions'
+import { bindSpeakingStateToPlaybackManager } from '@proj-airi/stage-ui/libs/speech/playback-speaking-state'
 import { useAudioContext, useSpeakingStore } from '@proj-airi/stage-ui/stores/audio'
-import { useChatOrchestratorStore } from '@proj-airi/stage-ui/stores/chat'
+import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatMaintenanceStore } from '@proj-airi/stage-ui/stores/chat/maintenance'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
-import { useProvidersStore } from '@proj-airi/stage-ui/stores/providers'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { createQueue } from '@proj-airi/stream-kit'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const sceneRef = ref<InstanceType<typeof ThreeScene>>()
-const currentAudioSource = ref<AudioBufferSourceNode>()
-
 const { audioContext } = useAudioContext()
+// Every played source goes through this mix, so the lip sync node and the analyser hear the whole speech.
+const speechMix = audioContext.createGain()
+speechMix.connect(audioContext.destination)
+function connectSpeech(node: AudioNode) {
+  speechMix.connect(node)
+  return () => speechMix.disconnect(node)
+}
 const audioAnalyser = ref<AnalyserNode>()
 function setupAnalyser() {
-  if (!audioAnalyser.value)
+  if (!audioAnalyser.value) {
     audioAnalyser.value = audioContext.createAnalyser()
+    connectSpeech(audioAnalyser.value)
+  }
 }
 
 const settingsStore = useSettings()
@@ -43,13 +51,14 @@ onMounted(async () => {
   setupAnalyser()
 })
 
-const providersStore = useProvidersStore()
+const providersStore = useProviderStore()
+
+const providerStore = useProviderConfigStore()
 const speechStore = useSpeechStore()
 const { activeSpeechProvider, activeSpeechVoice, activeSpeechModel, ssmlEnabled, pitch } = storeToRefs(speechStore)
 const consciousnessStore = useConsciousnessStore()
 const { activeProvider: activeChatProvider, activeModel: activeChatModel } = storeToRefs(consciousnessStore)
 
-const delaysQueue = useDelayMessageQueue()
 const currentMotion = ref<{ group: string }>({ group: EmotionThinkMotionName })
 const emotionsQueue = createQueue<EmotionPayload>({
   handlers: [
@@ -77,7 +86,7 @@ const { mouthOpenSize } = storeToRefs(useSpeakingStore())
 const nowSpeaking = ref(false)
 const logLines = ref<string[]>([])
 const chatInput = ref('')
-const chatOrchestrator = useChatOrchestratorStore()
+const chatOrchestrator = useChatStore()
 const chatSession = useChatSessionStore()
 const chatMaintenance = useChatMaintenanceStore()
 const chatMessages = computed(() => {
@@ -87,7 +96,7 @@ const chatMessages = computed(() => {
       const text = typeof msg.content === 'string'
         ? msg.content
         : Array.isArray(msg.content)
-          ? msg.content.map((part: any) => typeof part === 'string' ? part : part.text ?? '').join('')
+          ? msg.content.map(part => typeof part === 'string' ? part : 'text' in part ? part.text : '').join('')
           : JSON.stringify(msg.content ?? '')
       return { role: msg.role as 'user' | 'assistant', text }
     })
@@ -102,10 +111,7 @@ const playbackManager = createPlaybackManager<AudioBuffer>({
     return new Promise((resolve) => {
       const source = audioContext.createBufferSource()
       source.buffer = item.audio
-      source.connect(audioContext.destination)
-      if (audioAnalyser.value)
-        source.connect(audioAnalyser.value)
-      currentAudioSource.value = source
+      source.connect(speechMix)
 
       const stopPlayback = () => {
         try {
@@ -113,8 +119,6 @@ const playbackManager = createPlaybackManager<AudioBuffer>({
           source.disconnect()
         }
         catch {}
-        if (currentAudioSource.value === source)
-          currentAudioSource.value = undefined
         resolve()
       }
 
@@ -147,7 +151,7 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
       return null
     }
 
-    const provider = await providersStore.getProviderInstance(activeSpeechProvider.value) as SpeechProviderWithExtraOptions<string, any>
+    const provider = await providersStore.getProviderInstance(activeSpeechProvider.value) as SpeechProvider<Record<string, unknown>>
     if (!provider) {
       console.error('Failed to initialize speech provider')
       return null
@@ -156,22 +160,22 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
     if (!request.text && !request.special)
       return null
 
-    const providerConfig = providersStore.getProviderConfig(activeSpeechProvider.value)
+    const providerConfig = providerStore.getProviderConfig(activeSpeechProvider.value)
     const input = ssmlEnabled.value
       ? speechStore.generateSSML(request.text, activeSpeechVoice.value, { ...providerConfig, pitch: pitch.value })
       : request.text
 
-    const res = await generateSpeech({
-      ...provider.speech(activeSpeechModel.value, providerConfig),
+    const res = await generateSpeech(provider.speech(activeSpeechModel.value, providerConfig), {
       input,
       voice: activeSpeechVoice.value.id,
+      signal,
     })
 
     if (signal.aborted)
       return null
 
     log(`    - 排队：${request.text}${request.special ? ` [special: ${request.special}]` : ''}`)
-    return audioContext.decodeAudioData(res)
+    return audioContext.decodeAudioData(await res.arrayBuffer())
   },
   playback: playbackManager,
 })
@@ -181,15 +185,16 @@ speechPipeline.on('onSpecial', (segment) => {
     emotionMessageQueue.enqueue(segment.special)
 })
 
-playbackManager.onStart(({ item }) => {
-  nowSpeaking.value = true
-  log(`播放开始：${item.text}`)
+bindSpeakingStateToPlaybackManager(playbackManager, {
+  setSpeaking: (speaking) => {
+    nowSpeaking.value = speaking
+    if (!speaking)
+      mouthOpenSize.value = 0
+  },
+  onStart: ({ item }) => log(`播放开始：${item.text}`),
 })
 
 playbackManager.onEnd(({ item }) => {
-  nowSpeaking.value = false
-  mouthOpenSize.value = 0
-
   if (item.special)
     log(`播放结束，special: ${item.special}`)
 })
@@ -199,7 +204,7 @@ async function sendChat() {
   if (!content)
     return
 
-  const provider = await providersStore.getProviderInstance(activeChatProvider.value)
+  const provider = await providersStore.getChatProviderInstance(activeChatProvider.value)
   if (!provider || !activeChatModel.value) {
     log('未配置聊天模型或 provider')
     return
@@ -208,7 +213,7 @@ async function sendChat() {
   try {
     await chatOrchestrator.ingest(content, {
       model: activeChatModel.value,
-      chatProvider: provider as ChatProvider,
+      chatProvider: provider,
     })
     chatInput.value = ''
   }
@@ -250,7 +255,6 @@ chatHookCleanups.push(onTokenSpecial(async (special) => {
 }))
 
 chatHookCleanups.push(onStreamEnd(async () => {
-  delaysQueue.enqueue(llmInferenceEndToken)
   currentIntent?.writeFlush()
 }))
 
@@ -266,32 +270,58 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div p-4 space-y-4>
-    <div text-lg font-600>
+  <div class="p-4 space-y-4">
+    <div class="text-lg font-600">
       Performance Layer Playground（复刻 Stage，去掉 Live2D）
     </div>
-    <div grid gap-4 lg:grid-cols-2>
-      <div border="1 solid neutral-300/40 dark:neutral-700/40" h-100 min-h-80 overflow-hidden rounded-2xl>
+    <div class="grid gap-4 lg:grid-cols-2">
+      <div
+        :class="[
+          'h-100 min-h-80',
+          'overflow-hidden',
+          'border-1 border-neutral-300/40 rounded-2xl border-solid',
+          'dark:border-neutral-700/40',
+        ]"
+      >
         <ThreeScene
           v-if="stageModelRenderer === 'vrm'"
           ref="sceneRef"
+          :model-id="stageModelSelected"
           :model-src="stageModelSelectedUrl"
           :idle-animation="animations.idleLoop.toString()"
-          :current-audio-source="currentAudioSource"
+          :audio-context="audioContext"
+          :connect-speech="connectSpeech"
+          :speech-active="nowSpeaking"
           :show-axes="stageViewControlsEnabled"
           :paused="false"
           @error="console.error"
         />
-        <div v-else p-4 text-sm text-red-500>
+        <div v-else class="p-4 text-sm text-red-500">
           请选择 VRM 模型（当前模型类型不支持）。
         </div>
       </div>
 
-      <div class="border border-neutral-300/50 rounded-xl p-3 text-xs leading-relaxed space-y-3 dark:border-neutral-700/60">
-        <div font-600>
+      <div
+        :class="[
+          'border border-neutral-300/50 rounded-xl',
+          'p-3',
+          'text-xs leading-relaxed',
+          'space-y-3',
+          'dark:border-neutral-700/60',
+        ]"
+      >
+        <div class="font-600">
           聊天 / 播放
         </div>
-        <div class="h-60 overflow-auto border border-neutral-200/60 rounded-lg p-2 dark:border-neutral-700/60">
+        <div
+          :class="[
+            'h-60',
+            'overflow-auto',
+            'border border-neutral-200/60 rounded-lg',
+            'p-2',
+            'dark:border-neutral-700/60',
+          ]"
+        >
           <div v-for="(msg, idx) in chatMessages" :key="idx" class="mb-2">
             <div class="text-[11px] text-neutral-500">
               {{ msg.role === 'user' ? 'User' : 'AIRI' }}
@@ -307,26 +337,49 @@ onUnmounted(() => {
         <div class="flex items-center gap-2">
           <input
             v-model="chatInput"
-            class="flex-1 border border-neutral-300/60 rounded-lg bg-white px-3 py-2 text-sm dark:bg-neutral-900/60"
+            :class="[
+              'flex-1',
+              'border border-neutral-300/60 rounded-lg',
+              'bg-white',
+              'px-3 py-2',
+              'text-sm',
+              'dark:bg-neutral-900/60',
+            ]"
             placeholder="输入消息，点击发送"
             @keyup.enter="sendChat"
           >
           <button
-            class="rounded-lg bg-primary-500 px-3 py-2 text-white disabled:bg-neutral-400"
+            :class="[
+              'rounded-lg',
+              'bg-primary-500',
+              'px-3 py-2',
+              'text-white',
+              'disabled:bg-neutral-400',
+            ]"
             :disabled="!chatInput.trim()"
             @click="sendChat"
           >
             发送
           </button>
           <button
-            class="border border-neutral-300/60 rounded-lg px-3 py-2 text-sm"
+            :class="[
+              'border border-neutral-300/60 rounded-lg',
+              'px-3 py-2',
+              'text-sm',
+            ]"
             @click="resetChat"
           >
             重置对话
           </button>
         </div>
-        <div class="border border-neutral-200/60 rounded-lg p-2 dark:border-neutral-700/60">
-          <div mb-1 font-600>
+        <div
+          :class="[
+            'border border-neutral-200/60 rounded-lg',
+            'p-2',
+            'dark:border-neutral-700/60',
+          ]"
+        >
+          <div class="mb-1 font-600">
             播放队列 / 日志
           </div>
           <ul class="max-h-60 overflow-auto space-y-1">

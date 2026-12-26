@@ -1,17 +1,31 @@
 import type { BackgroundOption } from '@proj-airi/stage-ui/components'
+import type { AccountFilesChange } from '@proj-airi/stage-ui/stores/account-files'
 import type { Ref, ShallowRef } from 'vue'
 
-import localforage from 'localforage'
-
-import { useLocalStorage, useObjectUrl } from '@vueuse/core'
+import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { listRawItems, storage } from '@proj-airi/stage-ui/database/storage'
+import { ACCOUNT_FILES_CHANNEL, useAccountFilesStore } from '@proj-airi/stage-ui/stores/account-files'
+import { BACKDROP_ID_PREFIX } from '@proj-airi/stage-ui/stores/account-files/backdrops'
+import { useObjectUrl } from '@vueuse/core'
 import { defineStore } from 'pinia'
+import { prefixStorage } from 'unstorage'
 import { computed, markRaw, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
-import { DefaultBackgroundPreview } from '../components/Backgrounds/default'
+import { DefaultBackgroundPreview, TransparentBackgroundPreview } from '../components/Backgrounds/default'
+
+// The settings that this module reads and writes.
+defineProfileSetting('theme', 'background.gallery-active', { syncGroup: 'preferences' })
+defineProfileSetting('theme', 'background.gallery-options', { syncGroup: 'preferences' })
+defineProfileSetting('theme', 'background.sampled-color', { syncGroup: 'preferences' })
+
+const backgroundFiles = prefixStorage(storage, 'device')
 
 export enum BackgroundKind {
   Wave = 'wave',
   Image = 'image',
+  Transparent = 'transparent',
 }
 
 export interface BackgroundItem extends BackgroundOption {
@@ -21,35 +35,47 @@ export interface BackgroundItem extends BackgroundOption {
 
 type PersistedBackgroundItem = Omit<BackgroundItem, 'file'> & {
   file?: Blob
+  /** The account that the image came from, or that took it. Another account never takes or removes it. */
+  accountOwnerId?: string
 }
 
 type BackgroundPreferenceRecord = Record<string, Pick<BackgroundOption, 'id' | 'blur'>>
 
 export const useBackgroundStore = defineStore('background', () => {
-  // TODO: STORAGE_PREFIX used with multiple less maintainable `localforage` and `key.startsWith(...)` call that creates complexity.
-  const STORAGE_PREFIX = 'background-'
-  const presets: BackgroundItem[] = [
+  const { t } = useI18n()
+  // TODO: STORAGE_PREFIX used with multiple less maintainable `key.startsWith(...)` calls that create complexity.
+  const STORAGE_PREFIX = BACKDROP_ID_PREFIX
+  const accountFiles = useAccountFilesStore()
+  /** Preset labels follow the active language while their persisted IDs stay unchanged. */
+  const presets = computed<BackgroundItem[]>(() => [
     {
       id: 'colorful-wave',
-      label: 'Colorful Wave',
-      description: 'Animated wave on cross grid',
+      label: t('stage.background-picker.presets.colorful-wave.label'),
+      description: t('stage.background-picker.presets.colorful-wave.description'),
       kind: BackgroundKind.Wave,
       component: markRaw(DefaultBackgroundPreview),
     },
-  ]
+    {
+      id: 'transparent',
+      label: t('stage.background-picker.presets.transparent.label'),
+      description: t('stage.background-picker.presets.transparent.description'),
+      kind: BackgroundKind.Transparent,
+      component: markRaw(TransparentBackgroundPreview),
+    },
+  ])
 
   const loading = ref(false)
-  const galleryOptions = useLocalStorage<BackgroundPreferenceRecord>('settings/theme/background/gallery-options', {})
-  const galleryId = useLocalStorage<string>('settings/theme/background/gallery-active', presets[0]?.id)
+  const galleryOptions = useProfileSetting<BackgroundPreferenceRecord>('theme.background.gallery-options', {})
+  const galleryId = useProfileSetting<string>('theme.background.gallery-active', presets.value[0]?.id)
   const storedOptions = ref<BackgroundItem[]>([])
 
-  const sampledColor = useLocalStorage<string>('settings/theme/background/sampled-color', '')
+  const sampledColor = useProfileSetting<string>('theme.background.sampled-color', '')
   const selectedId = computed({
     get: () => galleryId.value,
     set: value => galleryId.value = value,
   })
   const options = computed(() => {
-    const merged = [...presets, ...storedOptions.value].map((option) => {
+    const merged = [...presets.value, ...storedOptions.value].map((option) => {
       const stored = galleryOptions.value[option.id]
       if (!stored || stored.blur === undefined || option.blur === stored.blur)
         return option
@@ -115,7 +141,7 @@ export const useBackgroundStore = defineStore('background', () => {
         file: blob,
       }
 
-      await localforage.setItem<PersistedBackgroundItem>(key, payload)
+      await backgroundFiles.setItemRaw<PersistedBackgroundItem>(key, payload)
     }
     catch (error) {
       console.error('Failed to migrate background data URL to Blob', error)
@@ -143,9 +169,11 @@ export const useBackgroundStore = defineStore('background', () => {
   async function applyPickerSelection(payload: { option: BackgroundOption, color?: string }) {
     const kind = payload.option.kind === BackgroundKind.Wave
       ? BackgroundKind.Wave
-      : payload.option.kind === BackgroundKind.Image
-        ? BackgroundKind.Image
-        : BackgroundKind.Image
+      : payload.option.kind === BackgroundKind.Transparent
+        ? BackgroundKind.Transparent
+        : payload.option.kind === BackgroundKind.Image
+          ? BackgroundKind.Image
+          : BackgroundKind.Image
 
     const selection: BackgroundItem = {
       ...payload.option,
@@ -168,10 +196,7 @@ export const useBackgroundStore = defineStore('background', () => {
 
     const stored: BackgroundItem[] = []
     try {
-      await localforage.iterate<PersistedBackgroundItem, void>((val, key) => {
-        if (!key.startsWith(STORAGE_PREFIX))
-          return
-
+      for (const [key, val] of await listRawItems<PersistedBackgroundItem>(backgroundFiles, STORAGE_PREFIX)) {
         const storedBlob = val.file instanceof Blob ? val.file : undefined
         const storedSrc = typeof val.src === 'string' && val.src.length > 0 ? val.src : undefined
 
@@ -186,7 +211,7 @@ export const useBackgroundStore = defineStore('background', () => {
             component: undefined,
             removable: true,
           })
-          return
+          continue
         }
 
         if (storedSrc) {
@@ -206,7 +231,21 @@ export const useBackgroundStore = defineStore('background', () => {
             }, 0)
           }
         }
-      })
+        else {
+          // An image that another device added. It stays in the list, so a synced selection keeps pointing at it,
+          // and its bytes download now. The change message of the download reads the gallery again.
+          stored.push({
+            ...val,
+            id: key,
+            kind: BackgroundKind.Image,
+            src: undefined,
+            file: undefined,
+            component: undefined,
+            removable: true,
+          })
+          void accountFiles.fetchBytes('backdrop', key)
+        }
+      }
     }
     catch (error) {
       console.error('Failed to load backgrounds from IndexedDB', error)
@@ -217,6 +256,13 @@ export const useBackgroundStore = defineStore('background', () => {
   }
 
   void loadFromIndexedDb()
+
+  // The account sync added, renamed, or removed an image, or its bytes arrived.
+  const { data: accountFilesChange } = useCrossWindowChannel<AccountFilesChange>(ACCOUNT_FILES_CHANNEL)
+  watch(accountFilesChange, (change) => {
+    if (change?.kind === 'backdrop')
+      void loadFromIndexedDb()
+  })
 
   async function addOption(option: BackgroundItem): Promise<BackgroundItem> {
     const normalizedId = option.file ? (option.id.startsWith(STORAGE_PREFIX) ? option.id : `${STORAGE_PREFIX}${option.id}`) : option.id
@@ -260,7 +306,7 @@ export const useBackgroundStore = defineStore('background', () => {
         removable: true,
       }
       try {
-        await localforage.setItem<PersistedBackgroundItem>(payload.id, payload)
+        await backgroundFiles.setItemRaw<PersistedBackgroundItem>(payload.id, payload)
       }
       catch (error) {
         console.error('Failed to persist background', error)
@@ -277,10 +323,12 @@ export const useBackgroundStore = defineStore('background', () => {
 
     const option = options.value[optionIndex]
 
-    // Remove from localforage
+    // Remove from IndexedDB
     try {
       if (option.id.startsWith(STORAGE_PREFIX)) {
-        await localforage.removeItem(option.id)
+        // The account deletes its copy on the next sync. A missing image is never taken as a deletion.
+        await accountFiles.recordDeletion('backdrop', option.id)
+        await backgroundFiles.removeItem(option.id)
       }
     }
     catch (error) {

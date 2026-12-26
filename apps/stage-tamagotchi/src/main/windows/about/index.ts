@@ -1,41 +1,52 @@
+import type { I18n } from '../../libs/i18n'
+import type { ServerChannel } from '../../services/airi/channel-server'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 
-import { join, resolve } from 'node:path'
-
-import { BrowserWindow, shell } from 'electron'
+import { BrowserWindow } from 'electron'
 
 import icon from '../../../../resources/icon.png?asset'
 
-import { baseUrl, getElectronMainDirname, load, withHashRoute } from '../../libs/electron/location'
+import { showWindow } from '../../libs/electron/focus'
+import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
 import { createReusableWindow } from '../../libs/electron/window-manager'
+import { customTitleBarWindowConfig, protectPrivilegedWindowNavigation } from '../shared'
 import { setupAboutWindowElectronInvokes } from './rpc/index.electron'
 
-export function setupAboutWindowReusable(params: { autoUpdater: AutoUpdater }) {
+export function setupAboutWindowReusable(params: {
+  autoUpdater: AutoUpdater
+  i18n: I18n
+  serverChannel: ServerChannel
+}) {
   return createReusableWindow(async () => {
     const window = new BrowserWindow({
       title: 'About AIRI',
       width: 670,
-      height: 730,
+      height: 880,
       show: false,
       resizable: true,
       maximizable: false,
       minimizable: false,
       icon,
+      ...customTitleBarWindowConfig(),
       webPreferences: {
-        preload: join(__dirname, '../preload/index.mjs'),
-        sandbox: false,
+        preload: getPreloadPath(),
+        sandbox: true,
       },
     })
 
-    window.on('ready-to-show', () => window.show())
-    window.webContents.setWindowOpenHandler((details) => {
-      shell.openExternal(details.url)
-      return { action: 'deny' }
+    window.on('ready-to-show', () => showWindow(window))
+    protectPrivilegedWindowNavigation(window)
+
+    await setupAboutWindowElectronInvokes({
+      window,
+      autoUpdater: params.autoUpdater,
+      i18n: params.i18n,
+      serverChannel: params.serverChannel,
     })
 
-    await load(window, withHashRoute(baseUrl(resolve(getElectronMainDirname(), '..', 'renderer')), '/about'))
-
-    setupAboutWindowElectronInvokes({ window, autoUpdater: params.autoUpdater })
+    await load(window, withHashRoute(baseUrl(getRendererRoot()), '/about', {
+      query: { 'synced-leader': 'false' },
+    }))
 
     return window
   }).getWindow

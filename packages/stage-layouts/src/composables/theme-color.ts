@@ -3,32 +3,18 @@ import type { Ref } from 'vue'
 import type { BackgroundProvider } from '../components/Backgrounds'
 import type { BackgroundItem } from '../stores/background'
 
-import Color from 'colorjs.io'
-
-import { withRetry } from '@moeru/std'
 import { colorFromElement, patchThemeSamplingHtml2CanvasClone } from '@proj-airi/stage-ui/libs'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useTheme } from '@proj-airi/ui'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import { formatHex, formatHex8, parse, toGamut } from 'culori'
 import { storeToRefs } from 'pinia'
 import { nextTick, watch } from 'vue'
 
 import { BackgroundKind } from '../stores/background'
 
-export function themeColorFromPropertyOf(colorFromClass: string, property: string): () => Promise<string> {
-  return async () => {
-    const fetchUntilWidgetMounted = withRetry(() => {
-      const widgets = document.querySelector(colorFromClass) as HTMLDivElement | undefined
-      if (!widgets)
-        throw new Error('Widgets element not found')
-
-      return widgets
-    }, { retry: 10, retryDelay: 1000 })
-
-    const widgets = await fetchUntilWidgetMounted()
-    return window.getComputedStyle(widgets).getPropertyValue(property)
-  }
-}
+/** Maps a color into sRGB with the CSS Color 4 gamut mapping, so a wide-gamut color keeps its hue. */
+const toSrgb = toGamut('rgb', 'oklch')
 
 export function themeColorFromValue(value: string | { light: string, dark: string }): () => Promise<string> {
   return async () => {
@@ -42,14 +28,21 @@ export function themeColorFromValue(value: string | { light: string, dark: strin
   }
 }
 
-export function useThemeColor(colorFrom: () => string | Promise<string>) {
+export function useThemeColor(colorFrom: () => string | undefined | Promise<string | undefined>) {
   async function updateThemeColor() {
     if (!('document' in globalThis) || globalThis.document == null)
       return
     if (!('window' in globalThis) || globalThis.window == null)
       return
 
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', new Color(await colorFrom()).to('srgb').toString({ format: 'hex' }))
+    const value = await colorFrom()
+    const color = value ? parse(value) : undefined
+    if (!color)
+      return
+
+    // The meta tag takes hex. Keep the alpha channel only for a translucent color.
+    const srgb = toSrgb(color)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', (srgb.alpha ?? 1) < 1 ? formatHex8(srgb) : formatHex(srgb))
   }
 
   return {
@@ -72,11 +65,23 @@ export function useBackgroundThemeColor({
   let samplingToken = 0
 
   const { isDark } = useTheme()
-  const waveThemeColor = themeColorFromPropertyOf('.widgets.top-widgets .colored-area', 'background-color')
+
+  /**
+   * Reads the wave color from this page's own background. Before the background mounts there is no color, and the
+   * `surfaceEl` watcher below runs the update again once it mounts.
+   */
+  function waveThemeColor(): string | undefined {
+    const wave = backgroundSurface.value?.surfaceEl?.querySelector('.colored-area')
+    return wave ? window.getComputedStyle(wave).getPropertyValue('background-color') : undefined
+  }
 
   const { updateThemeColor } = useThemeColor(() => {
     if (selectedOption.value?.kind === BackgroundKind.Wave) {
       return waveThemeColor()
+    }
+
+    if (selectedOption.value?.kind === BackgroundKind.Transparent) {
+      return isDark.value ? 'rgb(18 18 18 / 0)' : 'rgb(255 255 255 / 0)'
     }
 
     return sampledColor.value
@@ -86,11 +91,11 @@ export function useBackgroundThemeColor({
   const { pause, resume } = useIntervalFn(() => {
     if (visibility.value !== 'visible')
       return
-    if (selectedOption.value?.kind === BackgroundKind.Wave && themeColorsHueDynamic)
+    if (selectedOption.value?.kind === BackgroundKind.Wave && themeColorsHueDynamic.value)
       void updateThemeColor()
   }, 250, { immediate: false })
 
-  watch([() => selectedOption.value?.kind, () => themeColorsHueDynamic], ([kind, dynamic]) => {
+  watch([() => selectedOption.value?.kind, () => themeColorsHueDynamic.value], ([kind, dynamic]) => {
     if (kind === BackgroundKind.Wave && dynamic) {
       void updateThemeColor()
       resume()
@@ -116,6 +121,12 @@ export function useBackgroundThemeColor({
     const token = ++samplingToken
     const optionId = selectedOption.value?.id
     if (selectedOption.value?.kind === BackgroundKind.Wave) {
+      await updateThemeColor()
+      return
+    }
+
+    if (selectedOption.value?.kind === BackgroundKind.Transparent) {
+      sampledColor.value = 'transparent'
       await updateThemeColor()
       return
     }
@@ -168,9 +179,10 @@ export function useBackgroundThemeColor({
     }
   }
 
+  // Run after the render, so a newly selected wave background is in the DOM when its color is read.
   watch([selectedOption], () => {
     syncBackgroundTheme()
-  }, { immediate: true })
+  }, { immediate: true, flush: 'post' })
 
   watch(sampledColor, () => {
     syncBackgroundTheme()

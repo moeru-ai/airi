@@ -1,127 +1,83 @@
 import type { VRMCore } from '@pixiv/three-vrm-core'
+import type { LipSyncAnalyzer } from '@proj-airi/model-driver-lipsync/runtime'
+import type { Vowel } from '@proj-airi/model-driver-lipsync/shared'
 import type { Ref } from 'vue'
-import type { Profile } from 'wlipsync'
 
-import { useAsyncState } from '@vueuse/core'
-import { onUnmounted, watch } from 'vue'
-import { createWLipSyncNode } from 'wlipsync'
+import { observeLipSync } from '@proj-airi/model-driver-lipsync/runtime'
+import { VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
+import { shallowRef, watch } from 'vue'
 
-import profile from '../../assets/lip-sync-profile.json' with { type: 'json' }
+const VRM_EXPRESSION_BY_VOWEL: Record<Vowel, string> = {
+  a: 'aa',
+  i: 'ih',
+  u: 'ou',
+  e: 'ee',
+  o: 'oh',
+}
 
-import { useAudioContext } from '../../../../stage-ui/src/stores/audio'
+/** Apply vowel weights to VRM expressions while speech owns the mouth. */
+export function useVRMLipSync(
+  audioContext: Readonly<Ref<AudioContext | undefined>>,
+  connectSpeech: Readonly<Ref<((node: AudioNode) => () => void) | undefined>>,
+  speechActive: Readonly<Ref<boolean | undefined>>,
+) {
+  const isLipSyncActive = shallowRef(false)
+  const blend = new VowelBlend()
+  let analyzer: LipSyncAnalyzer | undefined
+  let ownedExpressions: VRMCore['expressionManager']
 
-export function useVRMLipSync(audioNode: Ref<AudioBufferSourceNode | undefined, AudioBufferSourceNode | undefined>) {
-  const { audioContext } = useAudioContext()
-  const { state: lipSyncNode, isReady } = useAsyncState(createWLipSyncNode(audioContext, profile as Profile), undefined)
-
-  // https://github.com/mrxz/wLipSync/blob/c3bc4b321dc7e1ca333d75f7aa1e9e746cbbb23a/example/index.js#L50-L66
-  const RAW_KEYS = ['A', 'E', 'I', 'O', 'U', 'S'] as const
-  type LipKey = 'A' | 'E' | 'I' | 'O' | 'U'
-  const LIP_KEYS: LipKey[] = ['A', 'E', 'I', 'O', 'U']
-  const BLENDSHAPE_MAP: Record<LipKey, string> = {
-    A: 'aa',
-    E: 'ee',
-    I: 'ih',
-    O: 'oh',
-    U: 'ou',
-  }
-  const RAW_TO_LIP: Record<typeof RAW_KEYS[number], LipKey> = {
-    A: 'A',
-    E: 'E',
-    I: 'I',
-    O: 'O',
-    U: 'U',
-    S: 'I',
-  }
-
-  const smoothState: Record<LipKey, number> = { A: 0, E: 0, I: 0, O: 0, U: 0 }
-  const ATTACK = 50 // the speed moving to the next mouth shape animation
-  const RELEASE = 30 // the speed ending the current mouth shape animation
-  const CAP = 0.7
-  const SILENCE_VOL = 0.04
-  const SILENCE_GAIN = 0.05
-  const IDLE_MS = 160
-  let lastActiveAt = 0
-
-  watch([isReady, audioNode], ([ready, newAudioNode], [, oldAudioNode]) => {
-    if (oldAudioNode && oldAudioNode !== newAudioNode) {
-      try {
-        oldAudioNode.disconnect()
-      }
-      catch {}
-    }
-    if (!ready || !newAudioNode || !lipSyncNode.value)
+  function releaseVisemes() {
+    isLipSyncActive.value = false
+    if (!ownedExpressions)
       return
-    try {
-      newAudioNode.connect(lipSyncNode.value)
-    }
-    catch {}
+
+    for (const vowel of vowels)
+      ownedExpressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], 0)
+    ownedExpressions = undefined
+  }
+
+  watch([audioContext, connectSpeech], ([context, connect], _, onCleanup) => {
+    if (!context || !connect)
+      return
+
+    const stop = observeLipSync(context, connect, (result) => {
+      analyzer = result
+    }, error => console.error('[stage-ui-three] Failed to start VRM lip sync.', error))
+
+    onCleanup(() => {
+      analyzer = undefined
+      releaseVisemes()
+      blend.clear()
+      stop()
+    })
   }, { immediate: true })
-  onUnmounted(() => audioNode.value?.disconnect())
 
-  function update(vrm?: VRMCore, delta = 0.016) {
-    const node = lipSyncNode.value
-    if (!vrm?.expressionManager || !node)
+  watch(speechActive, (active) => {
+    if (!active)
+      analyzer?.reset()
+  }, { flush: 'sync' })
+
+  function update(vrm?: Pick<VRMCore, 'expressionManager'>, deltaSeconds = 0.016) {
+    const expressions = vrm?.expressionManager
+    if (ownedExpressions !== expressions)
+      releaseVisemes()
+    if (!expressions) {
+      blend.clear()
       return
-
-    const vol = node.volume ?? 0
-    const amp = Math.min(vol * 0.9, 1) ** 0.7
-
-    // Remapping wLipSync output AEIOUS to AEIOU
-    const projected: Record<LipKey, number> = { A: 0, E: 0, I: 0, O: 0, U: 0 }
-    for (const raw of RAW_KEYS) {
-      const lip = RAW_TO_LIP[raw]
-      const rawVal = node.weights[raw] ?? 0
-      projected[lip] = Math.max(projected[lip], rawVal * amp)
     }
 
-    // winner + runner
-    // Original code: all AEIOU mouth shape blended together. Because the A mouth shape has the largest deformation, mixing A-E-I-O-U based on their raw weights causes the combined result to be biased heavily toward A in most cases.
-    // Improved code: Only the 2 mouth shapes with the largest weights will be blended.
-    let winner: LipKey = 'I'
-    let runner: LipKey = 'E'
-    let winnerVal = -Infinity
-    let runnerVal = -Infinity
-    for (const key of LIP_KEYS) {
-      const val = projected[key]
-      if (val > winnerVal) {
-        runnerVal = winnerVal
-        runner = winner
-        winnerVal = val
-        winner = key
-      }
-      else if (val > runnerVal) {
-        runnerVal = val
-        runner = key
-      }
+    const active = speechActive.value === true
+    const strength = blend.update(active, active ? analyzer?.read(deltaSeconds) : undefined, deltaSeconds)
+    if (strength === 0) {
+      releaseVisemes()
+      return
     }
 
-    // Detect pause or keep silence
-    const now = performance.now()
-    let silent = amp < SILENCE_VOL || winnerVal < SILENCE_GAIN
-    if (!silent)
-      lastActiveAt = now
-    if (now - lastActiveAt > IDLE_MS)
-      silent = true
-
-    // winner + runner weights
-    const target: Record<LipKey, number> = { A: 0, E: 0, I: 0, O: 0, U: 0 }
-    if (!silent) {
-      target[winner] = Math.min(CAP, winnerVal)
-      target[runner] = Math.min(CAP * 0.5, runnerVal * 0.6)
-    }
-
-    // smoothness and expression generation
-    for (const key of LIP_KEYS) {
-      const from = smoothState[key]
-      const to = target[key]
-      // lerp
-      const rate = 1 - Math.exp(-(to > from ? ATTACK : RELEASE) * delta)
-      smoothState[key] = from + (to - from) * rate
-      const weight = (smoothState[key] <= 0.01 ? 0 : smoothState[key]) * 0.7
-      vrm.expressionManager.setValue(BLENDSHAPE_MAP[key], weight)
-    }
+    ownedExpressions = expressions
+    for (const vowel of vowels)
+      expressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], blend.weights[vowel] * strength)
+    isLipSyncActive.value = true
   }
 
-  return { update }
+  return { isLipSyncActive, update }
 }

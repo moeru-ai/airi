@@ -1,0 +1,34 @@
+/**
+ * Fixed interactive command patterns for terminal surface resolution.
+ *
+ * `auto` mode ONLY recognises these patterns — no additional heuristics.
+ * To extend, add entries here and bump the test assertions.
+ */
+
+// ---------------------------------------------------------------------------
+// Known interactive command patterns
+// ---------------------------------------------------------------------------
+
+/**
+ * Regex patterns matching commands that are known to require an interactive
+ * terminal (TUI, REPL, or interactive init wizards). Checked against the
+ * first token (or first two tokens) of a trimmed command string.
+ */
+export const KNOWN_INTERACTIVE_COMMAND_PATTERNS: RegExp[] = [
+  // Full-screen / TUI
+  /^(vim|nvim|nano|less|more|man|top|htop|watch|tmux|screen)\b/,
+  // REPL — bare interpreter or with -i flag
+  /^node(\s+-i)?$/,
+  /^(python3?|python3?\s+-i)\s*$/,
+  /^(irb|rails\s+console|psql|mysql|sqlite3)\b/,
+  // Interactive init wizards that prompt questions
+  /^(npm|pnpm|yarn)\s+(create|init)\b/,
+]
+
+/**
+ * Check whether `command` matches a known interactive command pattern.
+ */
+export function isKnownInteractiveCommand(command: string): boolean {
+  const trimmed = command.trim()
+  return KNOWN_INTERACTIVE_COMMAND_PATTERNS.some(re => re.test(trimmed))
+}

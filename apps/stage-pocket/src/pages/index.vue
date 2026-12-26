@@ -1,208 +1,154 @@
 <script setup lang="ts">
-import type { ChatProvider } from '@xsai-ext/providers/utils'
-
 import Header from '@proj-airi/stage-layouts/components/Layouts/Header.vue'
 import InteractiveArea from '@proj-airi/stage-layouts/components/Layouts/InteractiveArea.vue'
-import MobileHeader from '@proj-airi/stage-layouts/components/Layouts/MobileHeader.vue'
 import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/MobileInteractiveArea.vue'
-import workletUrl from '@proj-airi/stage-ui/workers/vad/process.worklet?worker&url'
 
 import { BackgroundProvider } from '@proj-airi/stage-layouts/components/Backgrounds'
 import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
-import { WidgetStage } from '@proj-airi/stage-ui/components/scenes'
-import { useAudioRecorder } from '@proj-airi/stage-ui/composables/audio/audio-recorder'
-import { useVAD } from '@proj-airi/stage-ui/stores/ai/models/vad'
-import { useChatOrchestratorStore } from '@proj-airi/stage-ui/stores/chat'
-import { useLive2d } from '@proj-airi/stage-ui/stores/live2d'
-import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
-import { useHearingSpeechInputPipeline } from '@proj-airi/stage-ui/stores/modules/hearing'
-import { useProvidersStore } from '@proj-airi/stage-ui/stores/providers'
-import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
+import { IS_DEV } from '@proj-airi/stage-shared'
+import { CharacterRail } from '@proj-airi/stage-ui/components'
+import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
+import { useVoiceListening } from '@proj-airi/stage-ui/composables/voice-input-mode'
+import { useSettings } from '@proj-airi/stage-ui/stores/settings'
+import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+
+import WebSocketStatusButton from '../components/websocket-status-button.vue'
 
 const paused = ref(false)
+const modelRenderState = ref<'pending' | 'loading' | 'mounted'>('pending')
+const modelRenderError = ref<Error>()
+const startup = useStartupResourcesStore()
+
+watch([modelRenderState, modelRenderError, () => startup.resources.find(resource => resource.id === 'model')?.status], ([state, error, status]) => {
+  if (status !== 'loading')
+    return
+  if (error)
+    startup.fail('model', error)
+  else if (state === 'mounted')
+    startup.complete('model')
+})
+
+function markModelFailed(error: Error) {
+  modelRenderError.value = error
+}
 
 function handleSettingsOpen(open: boolean) {
   paused.value = open
 }
 
 const positionCursor = useMouse()
-const { scale, position, positionInPercentageString } = storeToRefs(useLive2d())
 const breakpoints = useBreakpoints(breakpointsTailwind)
 const isMobile = breakpoints.smaller('md')
+const stageViewport = shallowRef({ height: 0, offsetTop: 0 })
+const stageSurfaceStyle = computed(() => isMobile.value
+  ? {
+      position: 'fixed' as const,
+      inset: '0',
+      height: stageViewport.value.height > 0 ? `${stageViewport.value.height}px` : '100dvh',
+      transform: `translate3d(0, ${stageViewport.value.offsetTop}px, 0)`,
+      willChange: 'transform',
+    }
+  : undefined)
 
 const backgroundStore = useBackgroundStore()
 const { selectedOption, sampledColor } = storeToRefs(backgroundStore)
 const backgroundSurface = useTemplateRef<InstanceType<typeof BackgroundProvider>>('backgroundSurface')
+const { stageModelRenderer } = storeToRefs(useSettings())
 
 const { syncBackgroundTheme } = useBackgroundThemeColor({ backgroundSurface, selectedOption, sampledColor })
 onMounted(() => syncBackgroundTheme())
 
-// Audio + transcription pipeline (mirrors stage-tamagotchi)
-const settingsAudioDeviceStore = useSettingsAudioDevice()
-const { stream, enabled } = storeToRefs(settingsAudioDeviceStore)
-const { startRecord, stopRecord, onStopRecord } = useAudioRecorder(stream)
-const hearingPipeline = useHearingSpeechInputPipeline()
-const { transcribeForRecording, transcribeForMediaStream, stopStreamingTranscription } = hearingPipeline
-const { supportsStreamInput } = storeToRefs(hearingPipeline)
-const providersStore = useProvidersStore()
-const consciousnessStore = useConsciousnessStore()
-const { activeProvider: activeChatProvider, activeModel: activeChatModel } = storeToRefs(consciousnessStore)
-const chatStore = useChatOrchestratorStore()
+// Small screens offer no control for continuous listening, so only a voice call listens there.
+useVoiceListening({ continuous: () => !isMobile.value })
 
-const shouldUseStreamInput = computed(() => supportsStreamInput.value && !!stream.value)
-
-const {
-  init: initVAD,
-  dispose: disposeVAD,
-  start: startVAD,
-  loaded: vadLoaded,
-} = useVAD(workletUrl, {
-  threshold: ref(0.6),
-  onSpeechStart: () => handleSpeechStart(),
-  onSpeechEnd: () => handleSpeechEnd(),
-})
-
-let stopOnStopRecord: (() => void) | undefined
-
-async function startAudioInteraction() {
-  try {
-    await initVAD()
-    if (stream.value)
-      await startVAD(stream.value)
-
-    // Hook once
-    stopOnStopRecord = onStopRecord(async (recording) => {
-      const text = await transcribeForRecording(recording)
-      if (!text || !text.trim())
-        return
-
-      try {
-        const provider = await providersStore.getProviderInstance(activeChatProvider.value)
-        if (!provider || !activeChatModel.value)
-          return
-
-        await chatStore.ingest(text, { model: activeChatModel.value, chatProvider: provider as ChatProvider })
-      }
-      catch (err) {
-        console.error('Failed to send chat from voice:', err)
-      }
-    })
-  }
-  catch (e) {
-    console.error('Audio interaction init failed:', e)
-  }
-}
-
-async function handleSpeechStart() {
-  if (shouldUseStreamInput.value && stream.value) {
-    // Use both callbacks to support incremental updates and final transcript replacement.
-    // ChatArea uses only onSentenceEnd to avoid re-adding deleted text.
-    await transcribeForMediaStream(stream.value, {
-      onSentenceEnd: (delta) => {
-        const finalText = delta
-        if (!finalText || !finalText.trim()) {
-          return
-        }
-
-        void (async () => {
-          try {
-            const provider = await providersStore.getProviderInstance(activeChatProvider.value)
-            if (!provider || !activeChatModel.value)
-              return
-
-            await chatStore.ingest(finalText, { model: activeChatModel.value, chatProvider: provider as ChatProvider })
-          }
-          catch (err) {
-            console.error('Failed to send chat from voice:', err)
-          }
-        })()
-      },
-    })
-    return
-  }
-
-  startRecord()
-}
-
-async function handleSpeechEnd() {
-  if (shouldUseStreamInput.value) {
-    // Keep streaming session alive; idle timer in pipeline will handle teardown.
-    return
-  }
-
-  stopRecord()
-}
-
-function stopAudioInteraction() {
-  try {
-    stopOnStopRecord?.()
-    stopOnStopRecord = undefined
-    // Stop any active streaming transcription sessions to prevent session leakage
-    void stopStreamingTranscription(true)
-    disposeVAD()
-  }
-  catch {}
-}
-
-watch(enabled, async (val) => {
-  if (val) {
-    await startAudioInteraction()
-  }
-  else {
-    stopAudioInteraction()
-  }
-}, { immediate: true })
-
-onUnmounted(() => {
-  stopAudioInteraction()
-})
-
-watch([stream, () => vadLoaded.value], async ([s, loaded]) => {
-  if (enabled.value && loaded && s) {
-    try {
-      await startVAD(s)
-    }
-    catch (e) {
-      console.error('Failed to start VAD with stream:', e)
-    }
-  }
-})
+const router = useRouter()
+/** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */
+const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 </script>
 
 <template>
   <BackgroundProvider
     ref="backgroundSurface"
-    class="widgets top-widgets"
+    :class="['widgets top-widgets']"
     :background="selectedOption"
+    :style="stageSurfaceStyle"
     :top-color="sampledColor"
   >
-    <div relative flex="~ col" z-2 h-100dvh w-100vw of-hidden>
+    <div
+      :class="[
+        'relative z-2 h-full w-100vw overflow-hidden md:h-100dvh',
+        'pt-safe px-safe md:pb-safe',
+        'flex flex-col',
+      ]"
+    >
       <!-- header -->
-      <div class="px-0 py-1 md:px-3 md:py-3" w-full gap-2>
-        <Header class="hidden md:flex" />
-        <MobileHeader class="flex md:hidden" />
+      <div :class="['px-0 py-1 md:px-3 md:py-3', 'w-full gap-2']">
+        <Header :class="['hidden md:flex']" />
       </div>
       <!-- page -->
-      <div relative flex="~ 1 row gap-y-0 gap-x-2 <md:col">
-        <WidgetStage
-          flex-1 min-w="1/2"
-          :paused="paused"
-          :focus-at="{
-            x: positionCursor.x.value,
-            y: positionCursor.y.value,
-          }"
-          :x-offset="`${isMobile ? position.x : position.x - 10}%`"
-          :y-offset="positionInPercentageString.y"
-          :scale="scale"
-        />
-        <InteractiveArea v-if="!isMobile" h="85dvh" absolute right-4 flex flex-1 flex-col max-w="500px" min-w="30%" />
-        <MobileInteractiveArea v-if="isMobile" @settings-open="handleSettingsOpen" />
+      <div :class="['relative min-h-0 flex flex-1 flex-row <md:flex-col']">
+        <div :class="['relative min-h-0 min-w-0 flex-1']">
+          <div
+            v-if="!isMobile || stageModelRenderer !== 'live2d'"
+            :class="[
+              'absolute left-0 z-15 px-3',
+              stageModelRenderer === 'live2d' ? 'top-0 h-full py-[20vh]' : 'top-1/2 -translate-y-1/2',
+            ]"
+          >
+            <ViewControlSlider />
+          </div>
+          <WidgetStage
+            v-model:state="modelRenderState"
+            :class="['h-full w-full']"
+            :enable-orbit-controls="!isMobile"
+            :paused="paused"
+            :focus-at="{
+              x: positionCursor.x.value,
+              y: positionCursor.y.value,
+            }"
+            :no-character-state="false"
+            @error="markModelFailed"
+            @select-avatar-model="router.push('/settings/models')"
+          />
+        </div>
+        <!-- Keep the character rail and chat panel in the flex row so the stage centers the character in the remaining width. -->
+        <div
+          v-if="!isMobile"
+          :class="['z-16 flex shrink-0 items-stretch gap-3 pr-4 pb-[calc(1rem+env(safe-area-inset-bottom))]']"
+        >
+          <CharacterRail
+            variant="island"
+            tooltip-side="left"
+            editable
+            :class="['max-h-[calc(100%-3rem)] self-start']"
+            @select="characterId => interactiveArea?.selectCharacter(characterId)"
+            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
+            @manage="router.push('/settings/airi-card')"
+          />
+          <InteractiveArea
+            ref="interactive-area"
+            resizable
+            :class="['h-full']"
+          />
+        </div>
       </div>
     </div>
+    <Teleport to="body">
+      <MobileInteractiveArea
+        v-if="isMobile"
+        @settings-open="handleSettingsOpen"
+        @stage-viewport-change="stageViewport = $event"
+      >
+        <template v-if="IS_DEV" #status>
+          <WebSocketStatusButton />
+        </template>
+      </MobileInteractiveArea>
+    </Teleport>
   </BackgroundProvider>
 </template>
 

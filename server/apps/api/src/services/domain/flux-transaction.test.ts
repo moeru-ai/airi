@@ -1,0 +1,115 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+
+import { mockDB } from '../../libs/mock-db'
+import { createFluxTransactionService } from './flux-transaction'
+
+import * as schema from '../../schemas'
+
+describe('fluxTransactionService', () => {
+  let db: Awaited<ReturnType<typeof mockDB>>
+  let service: ReturnType<typeof createFluxTransactionService>
+
+  beforeAll(async () => {
+    db = await mockDB(schema)
+    await db.insert(schema.user).values({
+      id: 'user-tx',
+      name: 'Transaction User',
+      email: 'tx@example.com',
+    })
+    service = createFluxTransactionService(db)
+  })
+
+  it('paginates history from newest to oldest', async () => {
+    await db.insert(schema.fluxTransaction).values([
+      { id: 'history-credit', userId: 'user-tx', type: 'credit', amount: 500, balanceBefore: 0, balanceAfter: 500, description: 'Stripe payment', createdAt: new Date('2026-10-20T10:00:00Z') },
+      { id: 'history-debit-1', userId: 'user-tx', type: 'debit', amount: 10, balanceBefore: 500, balanceAfter: 490, description: 'usage_settlement', createdAt: new Date('2026-10-20T11:00:00Z') },
+      { id: 'history-debit-2', userId: 'user-tx', type: 'debit', amount: 5, balanceBefore: 490, balanceAfter: 485, description: 'usage_settlement', createdAt: new Date('2026-10-20T12:00:00Z') },
+    ])
+
+    const firstPage = await service.getHistory('user-tx', 2, 0)
+    const lastPage = await service.getHistory('user-tx', 2, 2)
+    expect(firstPage.records.map(record => record.id)).toEqual(['history-debit-2', 'history-debit-1'])
+    expect(firstPage.hasMore).toBe(true)
+    expect(lastPage.records.map(record => record.id)).toEqual(['history-credit'])
+    expect(lastPage.hasMore).toBe(false)
+  })
+
+  it('groups one turn before pagination', async () => {
+    await db.insert(schema.fluxTransaction).values([
+      { id: 'round-1-a', userId: 'user-history', type: 'debit', amount: 1, balanceBefore: 3, balanceAfter: 2, description: 'tts_request', metadata: { turnId: 'round-1' }, createdAt: new Date('2026-09-18T01:00:00Z') },
+      { id: 'round-1-b', userId: 'user-history', type: 'debit', amount: 1, balanceBefore: 2, balanceAfter: 1, description: 'tts_request', metadata: { turnId: 'round-1' }, createdAt: new Date('2026-09-18T01:00:01Z') },
+      { id: 'round-2', userId: 'user-history', type: 'debit', amount: 1, balanceBefore: 1, balanceAfter: 0, description: 'tts_request', metadata: { turnId: 'round-2' }, createdAt: new Date('2026-09-18T01:00:02Z') },
+    ])
+
+    const firstPage = await service.getHistory('user-history', 1, 0)
+    const secondPage = await service.getHistory('user-history', 1, 1)
+
+    expect(firstPage.records).toEqual([expect.objectContaining({ id: 'round-2', amount: 1 })])
+    expect(firstPage.hasMore).toBe(true)
+    expect(secondPage.records).toEqual([expect.objectContaining({ id: 'round-1-b', amount: 2 })])
+    expect(secondPage.hasMore).toBe(false)
+  })
+
+  describe('getDailyUsage', () => {
+    const now = new Date('2026-10-25T12:00:00Z')
+
+    function usage(userId: string, sourceType: string, sourceId: string, amountMicroFlux: number, createdAt: string) {
+      return { userId, sourceType, sourceId, amountMicroFlux, createdAt: new Date(createdAt) }
+    }
+
+    it('returns 365 zero-filled local days and puts fees on the day of the caller time zone', async () => {
+      await db.insert(schema.fluxUsage).values([
+        usage('user-daily', 'llm', 'llm-1', 2_000_000, '2026-10-24T17:00:00Z'),
+        usage('user-daily', 'llm', 'llm-2', 1_000_000, '2026-10-24T10:00:00Z'),
+        usage('user-daily', 'tts', 'tts-1', 500_000, '2026-10-25T02:00:00Z'),
+      ])
+
+      const shanghai = await service.getDailyUsage('user-daily', 'Asia/Shanghai', now)
+      const utc = await service.getDailyUsage('user-daily', 'UTC', now)
+      const dayOf = (result: typeof shanghai, date: string) => result.days.find(day => day.date === date)
+
+      expect(shanghai.days).toHaveLength(365)
+      expect(shanghai.days[0]!.date).toBe('2025-10-26')
+      expect(shanghai.days.at(-1)!.date).toBe('2026-10-25')
+      expect(dayOf(shanghai, '2026-10-24')).toEqual({ date: '2026-10-24', microFlux: 1_000_000 })
+      expect(dayOf(shanghai, '2026-10-25')).toEqual({ date: '2026-10-25', microFlux: 2_500_000 })
+      expect(dayOf(shanghai, '2026-10-23')).toEqual({ date: '2026-10-23', microFlux: 0 })
+      expect(dayOf(utc, '2026-10-24')).toMatchObject({ microFlux: 3_000_000 })
+      expect(dayOf(utc, '2026-10-25')).toMatchObject({ microFlux: 500_000 })
+    })
+
+    it('ignores other users, other source types, and fees before the window', async () => {
+      await db.insert(schema.fluxUsage).values([
+        usage('user-daily-scope', 'llm', 'in-window', 1_000_000, '2026-10-20T01:00:00Z'),
+        usage('user-daily-scope', 'llm', 'too-old', 9_000_000, '2025-10-01T01:00:00Z'),
+        usage('user-daily-scope', 'image', 'other-type', 9_000_000, '2026-10-20T01:00:00Z'),
+        usage('user-daily-other', 'llm', 'other-user', 9_000_000, '2026-10-20T01:00:00Z'),
+        usage('user-daily-scope', 'llm', 'future', 9_000_000, '2026-10-26T01:00:00Z'),
+      ])
+
+      const { days } = await service.getDailyUsage('user-daily-scope', 'UTC', now)
+
+      expect(days.reduce((total, day) => total + day.microFlux, 0)).toBe(1_000_000)
+    })
+
+    it.each(['Mars/Olympus', '+08:00'])('rejects %s when PostgreSQL has no matching zone', async (timeZone) => {
+      await expect(service.getDailyUsage('user-window', timeZone, now)).rejects.toMatchObject({
+        statusCode: 400,
+        errorCode: 'INVALID_TIME_ZONE',
+      })
+    })
+
+    it('uses the first local day of the window in a daylight-saving zone', async () => {
+      await db.insert(schema.fluxUsage).values([
+        usage('user-window', 'llm', 'outside', 1_000_000, '2025-10-26T03:30:00Z'),
+        usage('user-window', 'llm', 'inside', 2_000_000, '2025-10-26T05:30:00Z'),
+      ])
+
+      const utc = await service.getDailyUsage('user-window', 'UTC', now)
+      const newYork = await service.getDailyUsage('user-window', 'America/New_York', now)
+
+      expect(utc.days[0]).toEqual({ date: '2025-10-26', microFlux: 3_000_000 })
+      expect(newYork.days[0]).toEqual({ date: '2025-10-26', microFlux: 2_000_000 })
+    })
+  })
+})
