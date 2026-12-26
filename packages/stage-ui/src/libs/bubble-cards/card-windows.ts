@@ -22,7 +22,6 @@ export interface CardWindows {
    * of `view`. Resolves once the card is in `out`. Rejects when no card draws the part.
    */
   open: (home: CardHome, size: { width: number, height: number }, view: CardViewState) => Promise<void>
-  /** Closes the window of the card. */
   close: (home: CardHome) => void
 }
 

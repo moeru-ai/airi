@@ -87,6 +87,7 @@ import { retryContentFrom, retrySource } from './chat/retry'
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
+import { isReplySuperseded } from './chat/superseded-reply'
 import { assertTaskMediaInput, projectTaskMedia } from './chat/task-context-media'
 import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
 import { TaskContextError } from './chat/task-errors'
@@ -2378,8 +2379,10 @@ export const useChatStore = defineStore('chat', () => {
    * starts (see {@link isSendErrorHandled}).
    */
   async function submit({ fromReplyId, ...payload }: ChatSubmitPayload) {
-    if (fromReplyId !== undefined && sendingReplies.has(fromReplyId))
-      throw new Error('The reply already sends a message')
+    // A stored message reaches the other windows a moment later. Until then, their cards still offer to send.
+    const messages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
+    if (fromReplyId !== undefined && (sendingReplies.has(fromReplyId) || (messages && isReplySuperseded(messages, fromReplyId))))
+      throw new Error('The reply already sent a message')
     try {
       if (fromReplyId !== undefined)
         sendingReplies.add(fromReplyId)

@@ -8,6 +8,7 @@ import { storeToRefs } from 'pinia'
 import { computed, inject, shallowReactive, toValue } from 'vue'
 
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
+import { isReplySuperseded } from '../../../../stores/chat/superseded-reply'
 
 /**
  * How a chat view sends a message of the owner. The view that shows the chat provides the function that its composer
@@ -54,11 +55,9 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>,
   const replySessionId = computed(() => toValue(sessionId) ?? activeSessionId.value)
   const replyMessages = computed(() => replySessionId.value === activeSessionId.value ? messages.value : sessions.getSessionMessagesIfLoaded(replySessionId.value) ?? noMessages)
 
-  /** Whether the owner wrote after the reply. */
   const superseded = computed(() => {
     const id = toValue(messageId)
-    const index = id ? replyMessages.value.findIndex(message => message.id === id) : -1
-    return index >= 0 && replyMessages.value.slice(index + 1).some(message => message.role === 'user')
+    return id !== undefined && isReplySuperseded(replyMessages.value, id)
   })
   // The chat of the reply can differ from the chat that this window shows, for example for a card in a window of its own.
   const archived = computed(() => sessions.sessionMetas[replySessionId.value]?.archivedAt !== undefined)
