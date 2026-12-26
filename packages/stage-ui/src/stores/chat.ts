@@ -69,16 +69,19 @@ import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../too
 import { createUseRecipeTool } from '../tools/use-recipe'
 import { createWakeWordTool } from '../tools/wake-words'
 import { useAccountSyncStore } from './account-sync'
+import { useAffectStore } from './affect'
 import { useLLM } from './ai/chat-llm/llm'
 import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
 import { useCharacterRuntimeConfig } from './character/runtime-config'
+import { registerAffectHooks } from './chat/affect-hooks'
 import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
 import { cardNoticeSource, useCardRuntimeStore } from './chat/card-runtime'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
+import { createAffectContext } from './chat/context-providers/affect'
 import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
@@ -335,6 +338,7 @@ export const useChatStore = defineStore('chat', () => {
   const runtimeConfig = useCharacterRuntimeConfig()
   const recipes = useRecipesStore()
   const memory = useMemoryStore()
+  const affect = useAffectStore()
   // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
   // the leader shows no tool call. Every window creates the chat store, so the chat store creates the card store too.
   const toolCards = useToolCardsStore()
@@ -1667,6 +1671,7 @@ export const useChatStore = defineStore('chat', () => {
     runtimeContextProviders: [
       () => createRuntimePromptContext(runtimePrompt.value),
       createMinecraftContext,
+      () => createAffectContext(affect.stateOf(personaOf(activeSessionId.value))),
     ],
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
     toolContents: {
@@ -1746,6 +1751,12 @@ export const useChatStore = defineStore('chat', () => {
       if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
         void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
     },
+  })
+
+  // Each ACT emotion of a finished reply updates the affect record of the session's character card.
+  registerAffectHooks(runtime.hooks, {
+    observe: (persona, emotion, now) => affect.observe(persona, emotion, now),
+    personaOf,
   })
 
   // One request owns preparation and generation. Cancellation cannot miss asynchronous startup.
@@ -2326,7 +2337,7 @@ export const useChatStore = defineStore('chat', () => {
     const request = trackForegroundSend(key, payload.sessionId, payload.text, abort, async () => {
       // The task working set uses only its explicit input. Ordinary sends keep recipe and memory context.
       if (!task) {
-        await Promise.all([recipes.ready(), memory.ready()])
+        await Promise.all([recipes.ready(), memory.ready(), affect.ready()])
         abort.signal.throwIfAborted()
         // A send of the host, such as the task of a background recipe, brings its own invocations. Only the text of the
         // owner names recipes with a code word.
