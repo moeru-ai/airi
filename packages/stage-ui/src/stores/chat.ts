@@ -96,6 +96,7 @@ import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
 import { useAutonomousArtistryStore } from './modules/artistry-autonomous'
+import { useComposioStore } from './modules/composio'
 import { useConsciousnessStore } from './modules/consciousness'
 import { useHearingStore } from './modules/hearing'
 import { useStickersStore } from './modules/stickers'
@@ -324,6 +325,11 @@ export const useChatStore = defineStore('chat', () => {
   // the system prompt is composed, which would expose web_search on the first turn
   // without its paired prompt-injection defense.
   useWebSearchStore()
+  // Instantiate the Composio store eagerly for the same reason: when the rollout
+  // flag is enabled and the signed-in account has connected apps, its `configured`
+  // watcher mounts COMPOSIO_TOOLSET_PROMPT before the first turn composes prompts.
+  // When the flag is off or signed out, it performs no network requests.
+  useComposioStore()
   const consciousnessStore = useConsciousnessStore()
   const chatVision = useChatVision()
   const artistryAutonomousStore = useAutonomousArtistryStore()

@@ -1930,6 +1930,63 @@ pages:
       api-key-description: 网络搜索由 Tavily 提供支持，可在 tavily.com 免费获取 API 密钥。
       api-key-placeholder: 输入您的 Tavily API 密钥
       configured: 网络搜索已就绪！
+    composio:
+      title: 外部应用
+      description: 连接 Gmail、日历、Notion、GitHub 等外部应用
+      unavailable: 当前账号尚未开放外部应用功能。
+      server-unavailable: 当前服务器未开启外部应用服务。
+      configured: '已在对话中生效（已连接 {count} 个应用） | 已在对话中生效（已连接 {count} 个应用）'
+      summary-empty: 连接任意外部应用后，角色会在对话中自动使用。
+      summary-sync-note: 连接状态保存在你的 AIRI 账号中，并在多设备间自动同步。
+      signed-out:
+        title: 登录后连接外部应用
+        description: 登录 AIRI 账号即可连接 Gmail、日历、Notion、GitHub 等应用。连接任意应用后，对话中自动生效并在多设备间同步。
+        action: 登录
+      categories:
+        popular: 常用推荐
+        mail: 邮件与日程
+        notes: 笔记与待办
+        dev: 研发协作
+      catalog:
+        gmail:
+          description: 查找未读邮件、总结重点，并在你确认后起草或发送回复。
+          example: 「帮我总结今天上午的重要未读邮件」
+        googlecalendar:
+          description: 查看今日与本周安排、检查空闲时段并创建日程。
+          example: 「今天下午我还有哪些会议？」
+        notion:
+          description: 检索知识库页面，把聊天灵感与待办写入指定文档。
+          example: 「把刚才聊的清单记到 Notion 里」
+        github:
+          description: 查看 Issue、PR 状态与仓库动态，辅助跟进项目进度。
+          example: 「看看我负责的仓库今天有哪些新 PR」
+        slack:
+          description: 汇总频道讨论要点，在你确认后发送消息。
+          example: '「汇总一下 #design 频道今天的结论」'
+        linear:
+          description: 追踪当前周期任务、快速建单并跟进进度。
+          example: 「列出这周还没完成的 P1 任务」
+        todoist:
+          description: 管理日常待办清单，聊天时随口记下提醒。
+          example: 「加一条明早 9 点交报销单的待办」
+      apps:
+        title: 外部应用
+        search-action: 搜索应用
+        search-placeholder: 搜索应用（例如 Gmail、Notion、GitHub）
+        clear-search: 清空搜索
+        filter-all: 全部
+        filter-connected-count: '仅看已连接 ({count})'
+        refresh: 刷新
+        generic-description: 连接 {name}，在对话中让角色帮你查看与处理相关任务。
+        empty-connected: 还没有连接任何应用。切换到「全部」连接一个应用后即可在对话中使用。
+        empty-no-results: 没有匹配的应用。
+        retry: 重试
+        connected: 已连接
+        not-connected: 未连接
+        connect: 连接
+        disconnect: 断开连接
+        confirm-disconnect: 再次点击确认断开
+        open-auth-popup: 请在新打开的浏览器标签页完成授权，返回此页面后列表会自动刷新。
     mcp-server:
       title: MCP 集成
       approval-consents:
@@ -2946,6 +3003,9 @@ pages:
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
+        composio:
+          title: Composio 应用
+          description: 通过已登录的 AIRI 账号连接 Gmail、日历、Notion、GitHub 等外部应用。
         conversation_compact:
           title: 对话压缩
           description: 默认关闭。对话变长时，AIRI 会把较早的回复和图片压缩成摘要。

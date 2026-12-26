@@ -6,6 +6,7 @@ import AssistantItem from './assistant-item.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
 import { capturedReply, liveReply } from '../../../../stores/fixtures/computer-use'
+import { COMPOSIO_REQUEST_CONNECTION_TOOL_NAME } from '../../../../tools/composio'
 import { builtinToolCallWidgets } from './tool-call-widgets'
 
 const items: ToolCallGroupItem[] = [
@@ -49,6 +50,27 @@ const mixed: ChatSlicesToolCallResult[] = [
   evidence[0]!,
   { type: 'tool-call-result', id: 'search', isError: true, result: 'Timeout' },
 ]
+const composioConnectItem: ToolCallGroupItem = {
+  sliceIndex: 0,
+  key: 'composio-connect#0',
+  toolCall: {
+    toolCallId: 'composio-connect',
+    toolCallType: 'function',
+    toolName: COMPOSIO_REQUEST_CONNECTION_TOOL_NAME,
+    args: '{"toolkit":"github","reason":"Connect GitHub to check open pull requests.","follow_up_prompt":"Show open pull requests assigned to me"}',
+  },
+}
+const composioConnectResult: ChatSlicesToolCallResult = {
+  type: 'tool-call-result',
+  id: 'composio-connect',
+  result: JSON.stringify({
+    status: 'connection_requested',
+    toolkit: 'github',
+    name: 'GitHub',
+    reason: 'Connect GitHub to check open pull requests and repository updates for you.',
+    followUpPrompt: 'Show open pull requests assigned to me',
+  }),
+}
 </script>
 
 <template>
@@ -73,6 +95,11 @@ const mixed: ChatSlicesToolCallResult[] = [
         <ChatToolCallGroup :items="[action]" :result-of="() => undefined" :widgets="builtinToolCallWidgets" interrupted />
         <ChatToolCallGroup :items="checks" :result-of="index => evidence[index]" :widgets="builtinToolCallWidgets" />
         <ChatToolCallGroup :items="repeated" :result-of="index => mixed[index]" :widgets="builtinToolCallWidgets" />
+      </div>
+    </Variant>
+    <Variant id="composio-connect" title="External app inline connection card">
+      <div :class="['flex max-w-lg flex-col gap-4 p-4']">
+        <ChatToolCallGroup :items="[composioConnectItem]" :result-of="() => composioConnectResult" :widgets="builtinToolCallWidgets" />
       </div>
     </Variant>
   </Story>

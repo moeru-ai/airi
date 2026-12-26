@@ -6,8 +6,11 @@ import { useI18n } from 'vue-i18n'
 
 import factorioIcon from '../assets/factorio-simple.png'
 
+import { COMPOSIO_FLAG } from '../libs/feature-flags'
+import { useFeatureFlagsStore } from '../stores/feature-flags'
 import { useMcpStore } from '../stores/mcp'
 import { useArtistryStore } from '../stores/modules/artistry'
+import { useComposioStore } from '../stores/modules/composio'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
 import { useDiscordStore } from '../stores/modules/discord'
 import { useFactorioStore } from '../stores/modules/gaming-factorio'
@@ -44,7 +47,9 @@ export function useModulesList() {
   const visionStore = useVisionStore()
   const discordStore = useDiscordStore()
   const photonStore = usePhotonStore()
+  const featureFlagsStore = useFeatureFlagsStore()
   const webSearchStore = useWebSearchStore()
+  const composioStore = useComposioStore()
   const minecraftStore = useMinecraftStore()
   const factorioStore = useFactorioStore()
   const homeAssistantStore = useHomeAssistantStore()
@@ -111,6 +116,17 @@ export function useModulesList() {
       configured: webSearchStore.configured,
       category: 'essential',
     },
+    ...(featureFlagsStore.isEnabled(COMPOSIO_FLAG.key)
+      ? [{
+          id: 'composio',
+          name: t('settings.pages.modules.composio.title'),
+          description: t('settings.pages.modules.composio.description'),
+          icon: 'i-solar:widget-add-bold-duotone',
+          to: '/settings/modules/composio',
+          configured: composioStore.configured,
+          category: 'essential',
+        }]
+      : []),
     {
       id: 'artistry',
       name: t('settings.pages.modules.artistry.title'),
