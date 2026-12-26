@@ -588,6 +588,20 @@ describe('provider config store', () => {
     })
   })
 
+  it('returns a cloneable provider when the same id is ensured twice', () => {
+    // ROOT CAUSE:
+    //
+    // A page and its settings form ensured the same new provider on mount.
+    // The second call returned the reactive proxy of the stored provider.
+    // The synced store clones action results, and a proxy cannot be cloned.
+    const store = installStore()
+    store.ensureProvider(localProvider.id, localProvider.definitionId, localProvider.config)
+
+    const provider = store.ensureProvider(localProvider.id, localProvider.definitionId)
+
+    expect(structuredClone(provider)).toEqual(localProvider)
+  })
+
   it('does not create an incomplete provider while patching configuration', async () => {
     const store = installStore()
 
