@@ -159,7 +159,8 @@ onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindo
     return false
   height.value = live.value.offsetHeight
   await report()
-  return true
+  // The reply can go while the window takes its size.
+  return Boolean(bubble.value?.drawn)
 }))
 
 function hold(event: PointerEvent, direction: ResizeDirection) {

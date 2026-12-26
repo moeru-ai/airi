@@ -2534,10 +2534,15 @@ export const useChatStore = defineStore('chat', () => {
       throw appendSendError(sessionId, error)
     }
     finally {
-      // An accepted retry makes the cut a deletion. A rollback restored the messages, so they are no deletion.
-      await chatSession.settleProvisionalDeletions(sessionId)
-      retryHistoryWrites.delete(sessionId)
-      release.resolve()
+      try {
+        // An accepted retry makes the cut a deletion. A rollback restored the messages, so they are no deletion.
+        await chatSession.settleProvisionalDeletions(sessionId)
+      }
+      finally {
+        // The next sends of the session wait for this release, also when the save above fails.
+        retryHistoryWrites.delete(sessionId)
+        release.resolve()
+      }
     }
 
     try {

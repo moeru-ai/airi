@@ -9,6 +9,7 @@ import { onScopeDispose, shallowReactive, toRaw, watch } from 'vue'
 
 import { cardPlaceKey } from '../../libs/bubble-cards/card-ledger'
 import { useChatSessionStore } from './session-store'
+import { useChatStreamStore } from './stream-store'
 
 interface StoredView {
   home: CardHome
@@ -40,6 +41,7 @@ const cardViewsRead = defineInvokeEventa<StoredView[]>('eventa:card-views:read')
  */
 export const useCardViewsStore = defineStore('chat-card-views', () => {
   const sessions = useChatSessionStore()
+  const stream = useChatStreamStore()
   const views = shallowReactive(new Map<string, StoredView>())
   // Two profiles that read the same backup have the same ids of cards, so each profile has a channel of its own.
   const { context, dispose } = createContext(new BroadcastChannel(`airi:card-views:${getBootProfileId()}`), { closeOnDispose: true })
@@ -66,16 +68,22 @@ export const useCardViewsStore = defineStore('chat-card-views', () => {
     // The window closed before the answer.
   })
 
-  /** The cards whose reply the history holds. A retry can still restore a reply that it cut, so that card counts too. */
-  function storedHomes() {
-    return [...views.values()].map(view => view.home).filter(({ sessionId, messageId }) =>
-      sessions.sessionMetas[sessionId]?.provisionalDeletedMessageIds?.includes(messageId)
-      || toRaw(sessions.sessionMessages[sessionId])?.some(message => message.id === messageId))
+  /** Whether the chat still has the reply of the card. Only the window that runs the chats knows it. */
+  function replyExists({ sessionId, messageId }: CardHome) {
+    const messages = toRaw(sessions.sessionMessages[sessionId])
+    // The history of a session loads when a window shows it. Until then, it says nothing about the reply.
+    if (!messages)
+      return !sessions.isReady || sessions.sessionMetas[sessionId] !== undefined
+    return messages.some(message => message.id === messageId)
+      // A retry can still restore a reply that it cut.
+      || sessions.sessionMetas[sessionId]?.provisionalDeletedMessageIds?.includes(messageId)
+      // The chat stores a reply before its turn ends.
+      || stream.activeTurns.some(turn => turn.message.id === messageId)
   }
 
   /**
    * Makes this window the keeper of the views, until the scope of the caller ends. The keeper gives the views to each
-   * window that opens, and removes the view of a reply that is gone. No other window does either, so an old copy never
+   * window that opens, and removes each view whose reply is gone. No other window does either, so an old copy never
    * comes back.
    *
    * Only the main window calls it. That window lives as long as the app, and it runs every deletion.
@@ -83,10 +91,9 @@ export const useCardViewsStore = defineStore('chat-card-views', () => {
   function keep() {
     onScopeDispose(defineInvokeHandler(context, cardViewsRead, () => [...views.values()].map(({ home, values }) => ({ home, values: new Map(values) }))))
 
-    // The view goes with its reply, so an import of a backup does not bring back words that the owner deleted. A reply
-    // that streams is not in the history yet, so a view goes only after its reply was there.
-    watch(storedHomes, (now, before) => {
-      const gone = before.filter(home => !now.includes(home) && views.has(cardPlaceKey(home)))
+    // The view goes with its reply, so an import of a backup does not bring back words that the owner deleted. A window
+    // that has not heard of the deletion can still send a change, and the view of that change goes too.
+    watch(() => [...views.values()].map(view => view.home).filter(home => !replyExists(home)), (gone) => {
       if (gone.length > 0)
         void context.emit(cardViewsRemoved, gone)
     })
