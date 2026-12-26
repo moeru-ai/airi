@@ -42,7 +42,7 @@ import { useHearingInputChannel } from '../composables/use-hearing-input-channel
 import { useHostApprovalChannel } from '../composables/use-host-approval-channel'
 import { useSessionApproval } from '../composables/use-session-approval'
 import { HostApprovals, hostApprovalsKey, toolCallIdsOf } from '../libs/host-approvals'
-import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
+import { chatToolReferences, routineToolReferences, widgetToolReferences } from '../stores/tools'
 import { IMAGE_JOURNAL_TOOL_NAME } from '../stores/tools/builtin/image-journal'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
 import { matchesMcpToolId } from '../utils/mcp-tool-id'
@@ -219,7 +219,7 @@ const approval = useSessionApproval(activeSessionId)
 
 /** Sends a message of the owner with the tools of the desktop chat. The composer and the actions of a reply use it. */
 function sendToChat(payload: ChatSubmitPayload) {
-  return chatStore.submit({ ...payload, tools: artistryToolReferences })
+  return chatStore.submit({ ...payload, tools: chatToolReferences })
 }
 provide(chatOwnerSendKey, sendToChat)
 
@@ -434,7 +434,7 @@ async function handleRetryMessage(index: number) {
   await chatStore.retry({
     sessionId: chatSession.activeSessionId,
     index,
-    tools: widgetToolReferences,
+    tools: [...widgetToolReferences, ...routineToolReferences],
   })
 }
 
@@ -811,7 +811,7 @@ defineExpose({
               :attachment-element="voiceAttachment"
               :session-id="activeSessionId"
               :reply-to-message-id="replyTarget?.message.id"
-              :tools="artistryToolReferences"
+              :tools="chatToolReferences"
               @recording-change="voiceActive = $event"
               @pending-change="voicePending = $event"
               @sent="composer.markSentElsewhere()"

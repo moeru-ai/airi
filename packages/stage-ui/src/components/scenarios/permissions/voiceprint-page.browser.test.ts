@@ -39,7 +39,7 @@ afterEach(() => {
   vi.mocked(computeVoiceprint).mockClear()
 })
 
-function renderPage(messages: Record<string, typeof en> = { en }) {
+function renderPage(messages: Record<string, Partial<typeof en>> = { en }) {
   const pinia = createPinia()
   pinias.push(pinia)
   const screen = render(VoiceprintPage, {

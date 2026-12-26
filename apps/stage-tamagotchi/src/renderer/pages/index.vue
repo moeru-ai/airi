@@ -53,7 +53,7 @@ import { stageOpaqueAttribute } from '../composables/use-stage-painted-mask'
 import { useControlsIslandStore } from '../stores/controls-island'
 import { useFullscreenStore } from '../stores/fullscreen'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
-import { artistryToolReferences } from '../stores/tools'
+import { chatToolReferences } from '../stores/tools'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
 import { isStageLoading } from '../utils/stage-loading'
 import { shouldSampleStageTransparency } from '../utils/stage-three-transparency'
@@ -672,7 +672,7 @@ useModelSettingsRuntimeOwner({
 })
 
 const voice = useVoiceStore()
-onScopeDispose(voice.connectTools(() => artistryToolReferences))
+onScopeDispose(voice.connectTools(() => chatToolReferences))
 const openInlay = useElectronEventaInvoke(electronOpenInlay)
 useVoiceListening()
 usePushToTalkShortcut()

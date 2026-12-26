@@ -260,6 +260,27 @@ describe('interactive area synchronized state', () => {
     await page.viewport(1280, 720)
   })
 
+  it('offers the routine tools on new chat turns and retries', async () => {
+    const { chat, chatSession, screen } = await renderArea()
+    const submit = vi.spyOn(chat, 'submit').mockResolvedValue({ sessionId: 'session-b', messageId: 'message-1' })
+    const retry = vi.spyOn(chat, 'retry').mockResolvedValue({ sessionId: 'session-b', messages: [] })
+    const routineTools = expect.arrayContaining([{ name: 'routine_query' }, { name: 'routine_propose_change' }])
+
+    await submitDraft(screen, 'AIRI, what is my next activity?')
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(submit.mock.calls[0][0].tools).toEqual(routineTools)
+
+    chatSession.$patch((state) => {
+      state.sessionMessages['session-b'] = [
+        { id: 'question', role: 'user', content: 'What is my next activity?' },
+        { id: 'failure', role: 'error', content: 'Remote sent 400 response' },
+      ]
+    })
+    await screen.getByRole('button', { name: 'stage.chat.actions.retry' }).click()
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(1))
+    expect(retry.mock.calls[0][0].tools).toEqual(routineTools)
+  })
+
   it('keeps the confirmed Computer Use Full grant for the selected conversation across messages', async () => {
     const { chat, chatSession, screen, tools } = await renderArea()
     const send = vi.spyOn(chat, 'submit').mockResolvedValue({ sessionId: 'session-b', messageId: 'message-1' })

@@ -6,6 +6,7 @@ import { TOOL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { defineStore } from 'pinia'
 
 import { imageJournalTools } from './builtin/image-journal'
+import { routineTools } from './builtin/routines'
 import { weatherTools } from './builtin/weather'
 import { widgetsTools } from './builtin/widgets'
 
@@ -17,6 +18,17 @@ export const widgetToolReferences = [
 export const artistryToolReferences = [
   { name: 'image_journal' },
   ...widgetToolReferences,
+] satisfies ChatToolReference[]
+
+export const routineToolReferences = [
+  { name: 'routine_query' },
+  { name: 'routine_propose_change' },
+] satisfies ChatToolReference[]
+
+/** The tools of a new turn in the desktop chat, typed or spoken. */
+export const chatToolReferences = [
+  ...artistryToolReferences,
+  ...routineToolReferences,
 ] satisfies ChatToolReference[]
 
 export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-tools', () => {
@@ -35,6 +47,7 @@ export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-to
       imageJournalTools().then(tools => ({ tools, icon: TOOL_ICONS.imageJournal })),
       widgetsTools().then(tools => ({ tools, icon: TOOL_ICONS.widgets })),
       weatherTools().then(tools => ({ tools, icon: TOOL_ICONS.weather })),
+      routineTools().then(tools => ({ tools, icon: TOOL_ICONS.routines })),
     ])
 
     llmToolsStore.removeToolsByIds(...registeredToolIds())
