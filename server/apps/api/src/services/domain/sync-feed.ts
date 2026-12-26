@@ -13,7 +13,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 
 import { accountSyncCursors } from '../../schemas/account-changes'
 import { chatMembers } from '../../schemas/chats'
-import { readChanges } from './account-changes'
+import { MEMORY_ERASURES_ENTITY_ID, readChanges } from './account-changes'
 import { revokedSyncChat } from './chats'
 
 /** A response stops before this size, so it stays near the 1 MB that a request body can have. */
@@ -34,11 +34,17 @@ export interface ReadFeedOptions {
   limit?: number
   /** Leaves out the other kinds of data. */
   categories?: readonly SyncCategory[]
+  /** A client without memory lifecycle support cannot receive protected memory documents. */
+  legacyMemoryClient?: boolean
 }
 
 /** The keys of `SyncChangeSet` that a source fills. Chats and messages have their own reads. */
-type FeedSourceKey = Exclude<keyof SyncChangeSet, 'chats' | 'messages'>
+type FeedSourceKey = Exclude<keyof SyncChangeSet, 'chats' | 'messages' | 'memoryErasuresChanged'>
 type FeedSourceItem<K extends FeedSourceKey> = NonNullable<SyncChangeSet[K]>[number]
+
+function isErasureList(category: string, entityId: string) {
+  return category === 'character-memory' && entityId === MEMORY_ERASURES_ENTITY_ID
+}
 
 /**
  * A kind of data besides chats whose items the feed returns: a field-sync kind of documents, or the account files.
@@ -48,7 +54,7 @@ export interface FeedSource<K extends FeedSourceKey = FeedSourceKey> {
   category: Exclude<SyncCategory, 'chat' | 'message'>
   changeSetKey: K
   /** The items with these ids, deleted items too. It runs in the transaction of the feed read. */
-  readItems: (tx: Transaction, ownerId: string, ids: string[]) => Promise<FeedSourceItem<K>[]>
+  readItems: (tx: Transaction, ownerId: string, ids: string[], legacyMemoryClient?: boolean) => Promise<FeedSourceItem<K>[]>
   /** Gives each item without a change row one. A kind whose every write records a row leaves it out. */
   backfillChanges?: (tx: Transaction, ownerId: string) => Promise<void>
   /** Runs before the transaction of the feed read, for example to move older data of the account into the kind. */
@@ -60,7 +66,7 @@ export function documentFeedSources(kinds: readonly { category: DocumentSyncCate
   return kinds.map(({ category, store }) => ({
     category,
     changeSetKey: documentChangeSetKeys[category],
-    readItems: (tx, ownerId, ids) => store.readSyncDocuments(tx, ownerId, ids),
+    readItems: (tx, ownerId, ids, legacyMemoryClient) => store.readSyncDocuments(tx, ownerId, ids, legacyMemoryClient),
     backfillChanges: (tx, ownerId) => store.backfillChanges(tx, ownerId),
     prepare: ownerId => store.prepare(ownerId),
   }))
@@ -147,7 +153,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: Required<SyncChangeSet> = { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [] }
+        const changes: SyncChangeSet = { chats: [], messages: [], ...emptyDocumentChanges(), files: [], displayModels: [] }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since
@@ -176,14 +182,21 @@ export function createSyncFeedService(db: Database, chatService: ChatService, so
           const messagesById = new Map(messages.map(message => [message.id, message]))
           const itemsByCategory = new Map<SyncCategory, Map<string, { id: string }>>()
           for (const [category, source] of sourceByCategory) {
-            const ids = batch.filter(row => row.category === category).map(row => row.entityId)
+            const ids = batch.filter(row => row.category === category && !isErasureList(row.category, row.entityId)).map(row => row.entityId)
             if (ids.length === 0)
               continue
-            const items: { id: string }[] = await source.readItems(tx, userId, ids)
+            const items: { id: string }[] = await source.readItems(tx, userId, ids, options.legacyMemoryClient)
             itemsByCategory.set(category, new Map(items.map(item => [item.id, item])))
           }
 
           for (const row of batch) {
+            // Consume this marker only when its row fits on this page.
+            if (isErasureList(row.category, row.entityId)) {
+              if (!options.legacyMemoryClient)
+                changes.memoryErasuresChanged = true
+              lastSeq = row.seq
+              continue
+            }
             const category = row.category as SyncCategory
             const source = sourceByCategory.get(category)
             const item = source

@@ -69,3 +69,24 @@ function _describeTables(name: string) {
 }
 
 export type FieldSyncTables = ReturnType<typeof _describeTables>
+
+/** An optional table for keys that can never be written again in any document of their account. */
+function _describeErasedKeys(name: string) {
+  return pgTable(name, {
+    ownerId: text('owner_id').notNull(),
+    key: text('key').notNull(),
+  }, table => [primaryKey({ columns: [table.ownerId, table.key] })])
+}
+
+export type FieldSyncErasedKeys = ReturnType<typeof _describeErasedKeys>
+
+/** Each member of a merged group has one key per account. */
+function _describeMergedKeys(name: string) {
+  return pgTable(name, {
+    ownerId: text('owner_id').notNull(),
+    key: text('key').notNull(),
+    groupKey: text('group_key').notNull(),
+  }, table => [primaryKey({ columns: [table.ownerId, table.key] })])
+}
+
+export type FieldSyncMergedKeys = ReturnType<typeof _describeMergedKeys>

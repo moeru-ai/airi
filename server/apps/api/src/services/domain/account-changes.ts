@@ -8,6 +8,9 @@ import { accountChanges, accountSyncCursors } from '../../schemas/account-change
 
 export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
 
+/** The erasure list shares the memory category. A document ID cannot be empty. */
+export const MEMORY_ERASURES_ENTITY_ID = ''
+
 /** One changed item of an account. */
 export interface AccountChange {
   category: SyncCategory

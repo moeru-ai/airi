@@ -3,19 +3,19 @@ import type { DocumentSyncCategory, SyncChangesEvent, SyncDocument } from '@proj
 import type { Database } from '../../../libs/db'
 import type { RecordedChanges } from '../account-changes'
 import type { PushedField } from './request'
-import type { FieldSyncTables } from './tables'
+import type { FieldSyncErasedKeys, FieldSyncMergedKeys, FieldSyncTables } from './tables'
 
 import { Buffer } from 'node:buffer'
 import { isDeepStrictEqual } from 'node:util'
 
 import { createBadRequestError, createConflictError, createPayloadTooLargeError } from '@proj-airi/backend-shared/http'
 import { documentChangeSetKeys } from '@proj-airi/server-sdk-shared'
-import { and, desc, eq, getTableName, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, desc, eq, getTableName, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
 import { accountChanges } from '../../../schemas/account-changes'
-import { recordChanges } from '../account-changes'
+import { MEMORY_ERASURES_ENTITY_ID, recordChanges } from '../account-changes'
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -59,6 +59,16 @@ export interface FieldSyncSecrets {
 }
 
 export interface FieldSyncStoreOptions {
+  /** Only features with a stable field key across all documents of the owner can opt into permanent erasure. */
+  erasures?: {
+    table: FieldSyncErasedKeys
+    merges: FieldSyncMergedKeys
+    mergedKeys: (value: unknown) => string[] | undefined
+    recordMerges: (tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], accepted: ReadonlySet<string>) => Promise<void>
+    parseKeys: (body: unknown) => string[]
+    idOf: (key: string) => string
+    requiresLifecycle: (pushed: PushedField[]) => boolean
+  }
   /**
    * Checks the fields of a push before the store writes them. Throw an
    * `ApiError` to reject the push. The store does not read field values, so
@@ -250,6 +260,100 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${getTableName(documents)}:${ownerId}`}, 0))`)
   }
 
+  /** An erasure and a push take the same lock. A later push cannot recreate an erased field under a different card. */
+  async function rejectErasedKeys(tx: Transaction, { table, mergedKeys }: NonNullable<FieldSyncStoreOptions['erasures']>, ownerId: string, pushed: PushedField[]) {
+    const keys = new Set<string>()
+    for (const field of pushed) {
+      if ('removed' in field)
+        continue
+      keys.add(field.key)
+      mergedKeys(field.value)?.forEach(key => keys.add(key))
+    }
+    if (keys.size === 0)
+      return
+    // One array parameter keeps a batch of large merges below the PostgreSQL parameter limit.
+    const [blocked] = await tx.select({ key: table.key }).from(table).where(and(eq(table.ownerId, ownerId), sql`${table.key} = any(${sql.param([...keys])}::text[])`)).limit(1)
+    if (blocked)
+      throw createConflictError('Reload erased keys before retrying this write', { key: blocked.key })
+  }
+
+  /** The empty key reserves the account for lifecycle-aware clients even after a disabled field returns to use. */
+  const lifecycleMarker = ''
+
+  async function requiresLifecycle(reader: Database | Transaction, ownerId: string) {
+    if (!options.erasures)
+      return false
+    const { table } = options.erasures
+    const [marker] = await reader.select({ key: table.key }).from(table).where(eq(table.ownerId, ownerId)).limit(1)
+    return !!marker
+  }
+
+  function requireUpgrade(): never {
+    throw createConflictError('Update the client to sync memory changes', { code: 'MEMORY_PROTOCOL_REQUIRED' })
+  }
+
+  function createErasureStore({ table, merges, parseKeys, idOf }: NonNullable<FieldSyncStoreOptions['erasures']>) {
+    return {
+      async checkLegacyRead(ownerId: string) {
+        if (await requiresLifecycle(db, ownerId))
+          requireUpgrade()
+      },
+
+      async list(ownerId: string) {
+        const rows = await db.select({ key: table.key }).from(table).where(and(eq(table.ownerId, ownerId), ne(table.key, lifecycleMarker))).orderBy(table.key)
+        return rows.map(row => idOf(row.key))
+      },
+
+      /** The marker survives pruning, even if the owner erased the field before its first upload. */
+      async erase(ownerId: string, body: unknown) {
+        const selected = parseKeys(body)
+        const recorded = await db.transaction(async (tx) => {
+          await lockAccount(tx, ownerId)
+          const groups = tx.select({ key: merges.groupKey }).from(merges).where(and(eq(merges.ownerId, ownerId), inArray(merges.key, selected)))
+          const members = await tx.delete(merges).where(and(eq(merges.ownerId, ownerId), inArray(merges.groupKey, groups))).returning({ key: merges.key })
+          const keys = [...new Set([...selected, ...members.map(member => member.key)])]
+          const affected = new Set<string>()
+          let added = false
+          // A chain of merges can exceed one request. Bound the number of parameters in each statement.
+          for (let start = 0; start < keys.length; start += 5000) {
+            const batch = keys.slice(start, start + 5000)
+            const markers = await tx.insert(table).values(batch.map(key => ({ ownerId, key }))).onConflictDoNothing().returning({ key: table.key })
+            if (!markers.length)
+              continue
+            added = true
+
+            // A move can leave history in several documents. Each affected document gets one new revision.
+            const removed = await tx.delete(fields).where(and(eq(fields.ownerId, ownerId), inArray(fields.key, batch))).returning({ documentId: fields.documentId })
+            for (const { documentId } of removed)
+              affected.add(documentId)
+          }
+          if (!added)
+            return
+
+          const now = new Date()
+          const current = affected.size ? await currentFieldsOfOwner(tx, ownerId) : []
+          const live = new Set(current.filter(row => row.value !== null).map(row => row.documentId))
+          for (const documentId of affected) {
+            await tx.update(documents).set({
+              revision: sql`${documents.revision} + 1`,
+              updatedAt: now,
+              deletedAt: live.has(documentId) ? undefined : sql`coalesce(${documents.deletedAt}, ${sql.param(now, documents.deletedAt)})`,
+            }).where(documentFilter(ownerId, documentId))
+          }
+          const category = options.sync?.category
+          if (category)
+            return recordChanges(tx, ownerId, [MEMORY_ERASURES_ENTITY_ID, ...affected].map(entityId => ({ category, entityId })))
+        })
+
+        // A cursor-only notice makes every device reload the affected documents without repeating the erased content.
+        if (recorded) {
+          for (const listener of pushListeners)
+            listener({ userId: ownerId, event: recorded })
+        }
+      },
+    }
+  }
+
   async function measureUsage(tx: Transaction, ownerId: string) {
     const [live] = await tx.select({ count: sql<number>`count(*)::int` }).from(documents).where(and(eq(documents.ownerId, ownerId), isNull(documents.deletedAt)))
     const current = await currentFieldsOfOwner(tx, ownerId)
@@ -366,10 +470,17 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
    * @returns The stored document after the write, the keys that another device changed first, the change record of
    * the write, and whether the document holds a secret field.
    */
-  async function writeFields(tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[]) {
+  async function writeFields(tx: Transaction, ownerId: string, documentId: string, pushed: PushedField[], legacyClient = false) {
     const { limits } = options
-    if (limits)
+    if (limits || options.erasures)
       await lockAccount(tx, ownerId)
+    let restricted = false
+    if (options.erasures) {
+      restricted = options.erasures.requiresLifecycle(pushed) || await requiresLifecycle(tx, ownerId)
+      if (legacyClient && restricted)
+        requireUpgrade()
+      await rejectErasedKeys(tx, options.erasures, ownerId, pushed)
+    }
     const usageBefore = limits && await measureUsage(tx, ownerId)
 
     await tx.insert(documents).values({ ownerId, documentId }).onConflictDoNothing()
@@ -431,7 +542,11 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       return { document: toWireDocument(document, [...current.values()]), conflicts, recorded: undefined, hasSecret: secretKeys.size > 0 }
     }
 
+    if (options.erasures)
+      await options.erasures.recordMerges(tx, ownerId, documentId, pushed, new Set(toInsert.keys()))
     await tx.insert(fields).values([...toInsert.values()])
+    if (options.erasures && options.erasures.requiresLifecycle(pushed.filter(field => toInsert.has(field.key))))
+      await tx.insert(options.erasures.table).values({ ownerId, key: lifecycleMarker }).onConflictDoNothing()
 
     if (limits && usageBefore) {
       const usageAfter = await measureUsage(tx, ownerId)
@@ -450,10 +565,12 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     await pruneHistory(tx, ownerId, documentId, revision)
     const recorded = await recordDocumentChange(tx, ownerId, documentId)
 
-    return { document: toWireDocument(updated, [...current.values()]), conflicts, recorded, hasSecret: secretKeys.size > 0 }
+    return { document: toWireDocument(updated, [...current.values()]), conflicts, recorded, hasSecret: secretKeys.size > 0 || restricted }
   }
 
   return {
+    erasures: options.erasures && createErasureStore(options.erasures),
+
     /** Runs `options.prepare` for the account. The feed calls it before its own transaction. */
     async prepare(ownerId: string) {
       await options.prepare?.(ownerId)
@@ -484,11 +601,11 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      *
      * @returns The stored document after the write, and the keys that another device changed first.
      */
-    async push(ownerId: string, documentId: string, pushed: PushedField[]) {
+    async push(ownerId: string, documentId: string, pushed: PushedField[], legacyClient = false) {
       validatePush(pushed, documentId)
       await options.prepare?.(ownerId)
 
-      const { document, conflicts, recorded, hasSecret } = await db.transaction(tx => writeFields(tx, ownerId, documentId, pushed))
+      const { document, conflicts, recorded, hasSecret } = await db.transaction(tx => writeFields(tx, ownerId, documentId, pushed, legacyClient))
       emitPush(ownerId, recorded, document, hasSecret)
       return { document, conflicts }
     },
@@ -527,11 +644,18 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      * The deletion fails with a conflict when another device changed the
      * document after `revision`. That device's edit has priority.
      */
-    async remove(ownerId: string, documentId: string, revision: number) {
+    async remove(ownerId: string, documentId: string, revision: number, legacyClient = false) {
       await options.prepare?.(ownerId)
       let recorded: RecordedChanges | undefined
       let removed: SyncDocument | undefined
+      let restricted = false
       await db.transaction(async (tx) => {
+        if (options.erasures) {
+          await lockAccount(tx, ownerId)
+          restricted = await requiresLifecycle(tx, ownerId)
+          if (legacyClient && restricted)
+            requireUpgrade()
+        }
         const document = await lockDocument(tx, ownerId, documentId)
         // A retried deletion, or a document that never reached the server, needs no write.
         if (!document || document.deletedAt)
@@ -555,7 +679,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
         removed = toWireDocument(updated, [])
       })
       if (removed)
-        emitPush(ownerId, recorded, removed, false)
+        emitPush(ownerId, recorded, removed, restricted)
     },
 
     /** Calls `listener` after each committed write that the change feed records. */
@@ -568,7 +692,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      * The documents with these ids in the shape of the change feed, deleted documents too.
      * The feed calls it inside its own transaction, so the documents match the change rows that it read.
      */
-    async readSyncDocuments(tx: Transaction, ownerId: string, documentIds: string[]): Promise<SyncDocument[]> {
+    async readSyncDocuments(tx: Transaction, ownerId: string, documentIds: string[], legacyClient = false): Promise<SyncDocument[]> {
       if (documentIds.length === 0)
         return []
       // One statement reads one snapshot. The feed transaction is READ COMMITTED, so two queries can mix the revision
@@ -578,6 +702,9 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
         .leftJoin(fields, and(eq(fields.ownerId, documents.ownerId), eq(fields.documentId, documents.documentId)))
         .where(and(eq(documents.ownerId, ownerId), inArray(documents.documentId, documentIds)))
         .orderBy(documents.documentId, fields.key, desc(fields.revision))
+      // Check after reading rows. A disable that committed before that read must also hide the rows from old devices.
+      if (legacyClient && await requiresLifecycle(tx, ownerId))
+        return []
       return [...Map.groupBy(rows, row => row.document.documentId).values()].map((group) => {
         const document = group[0].document
         const fieldRows = group.flatMap(row => row.field && row.field.value !== null
@@ -618,6 +745,12 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      */
     async deleteAllForUser(ownerId: string) {
       await db.transaction(async (tx) => {
+        if (options.erasures) {
+          const { table, merges } = options.erasures
+          await lockAccount(tx, ownerId)
+          await tx.delete(table).where(eq(table.ownerId, ownerId))
+          await tx.delete(merges).where(eq(merges.ownerId, ownerId))
+        }
         const now = new Date()
         await tx.delete(fields).where(eq(fields.ownerId, ownerId))
         await tx.update(documents)
@@ -649,8 +782,11 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       const rows = await db.select().from(fields).where(and(fieldsFilter(ownerId, documentId), inArray(fields.revision, revisions)))
       const byRevision = Map.groupBy(rows, row => row.revision)
 
-      return revisions.map((revision) => {
-        const changes = byRevision.get(revision) ?? []
+      // Pruning or erasure can remove a whole revision between these two reads.
+      return revisions.flatMap((revision) => {
+        const changes = byRevision.get(revision)
+        if (!changes)
+          return []
         return {
           revision,
           at: changes[0]!.updatedAt.toISOString(),

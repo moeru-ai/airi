@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { safeParse } from 'valibot'
 
 import { authGuard } from '../../middlewares/auth'
+import { supportsMemoryLifecycle } from '../field-sync'
 import { SyncChangesQuerySchema } from './schema'
 
 /** The account change feed, mounted at `/api/v1/sync`. */
@@ -17,6 +18,6 @@ export function createSyncRoutes(syncFeedService: SyncFeedService) {
       const query = safeParse(SyncChangesQuerySchema, c.req.query())
       if (!query.success)
         throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', query.issues)
-      return ok(c, await syncFeedService.readChanges(user.id, query.output))
+      return ok(c, await syncFeedService.readChanges(user.id, { ...query.output, legacyMemoryClient: !supportsMemoryLifecycle(c.req) }))
     })
 }
