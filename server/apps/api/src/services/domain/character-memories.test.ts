@@ -1,7 +1,7 @@
 import type { Database } from '../../libs/db'
 
 import { sql } from 'drizzle-orm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createCharacterMemoryService, GENERAL_MEMORY_DOCUMENT_ID } from './character-memories'
@@ -13,10 +13,16 @@ const memory = { description: 'Favorite drink', body: 'Likes oolong tea.', updat
 describe('characterMemoryService', () => {
   let db: Database
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     db = await mockDB(schema)
-    // A cloned PGlite database starts on its first query. Finish startup inside the setup hook.
-    await db.execute(sql`select 1`)
+  })
+
+  beforeEach(async () => {
+    // Reset the memories and their change feed without starting another PGlite instance.
+    await db.execute(sql`truncate table
+      ${schema.characterMemories}, ${schema.characterMemoryFields},
+      ${schema.characterMemoryMerges}, ${schema.characterMemoryErasures}, ${schema.characterMemoryPauses},
+      ${schema.accountChanges}, ${schema.accountSyncCursors}`)
   })
 
   it('stores the memories of a card and the general memories as separate documents', async () => {
@@ -317,11 +323,15 @@ describe('characterMemoryService', () => {
     const listener = vi.fn()
     service.onSyncPush(listener)
     await db.execute(sql`alter table account_changes add constraint fail_marker check (entity_id <> '')`)
-    await expect(service.erasures!.erase('owner', { ids: ['member'] })).rejects.toThrow()
-    expect(listener).not.toHaveBeenCalled()
-    expect(await service.erasures!.list('owner')).toEqual([])
-    expect((await service.snapshot('owner', 'card', 1))?.fields).toEqual([{ key: '/m', value }])
-    await db.execute(sql`alter table account_changes drop constraint fail_marker`)
+    try {
+      await expect(service.erasures!.erase('owner', { ids: ['member'] })).rejects.toThrow()
+      expect(listener).not.toHaveBeenCalled()
+      expect(await service.erasures!.list('owner')).toEqual([])
+      expect((await service.snapshot('owner', 'card', 1))?.fields).toEqual([{ key: '/m', value }])
+    }
+    finally {
+      await db.execute(sql`alter table account_changes drop constraint fail_marker`)
+    }
     await service.erasures!.erase('owner', { ids: ['member'] })
     expect(await service.erasures!.list('owner')).toEqual(['m', 'member'])
     expect(listener).toHaveBeenCalledWith({ userId: 'owner', event: { fromCursor: 1, cursor: 3 } })
