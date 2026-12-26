@@ -100,10 +100,7 @@ export function useCharacterRuntimeConfig() {
         provider: cardArtistry?.provider ?? '',
         model: cardArtistry?.model ?? '',
       },
-      {
-        provider: artistryStore.globalProvider,
-        model: artistryStore.globalModel,
-      },
+      artistryStore.globalSelection,
     )
 
     const optionsSource = cardArtistry?.options

@@ -11,16 +11,11 @@ import { useCharacterRuntimeConfig } from '@proj-airi/stage-ui/stores/character'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { resolveArtistryConfigFromStore, useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
 import { tool } from '@xsai/text'
+import { intlFormat } from 'date-fns'
+
+import * as v from 'valibot'
 
 import { widgetsAdd } from '../../../../shared/eventa'
-
-interface ImageJournalActionParams {
-  action?: 'create' | 'apply' | 'set_as_background'
-  prompt?: string | null
-  title?: string | null
-  query?: string | null
-  mode?: 'inline' | 'widget' | 'bg' | 'bg_widget' | null
-}
 
 interface ToolExecutionContext {
   attribution?: ToolAttributionContext
@@ -78,6 +73,14 @@ const imageJournalParams = {
       enum: ['inline', 'widget', 'bg', 'bg_widget', null],
       description: 'Display mode: "inline" (in chat), "widget" (overlay), "bg" (environment), or "bg_widget" (both). Defaults to character preference.',
     },
+    width: {
+      type: ['integer', 'null'],
+      description: 'Output width in pixels. Set with height to override saved dimensions, including retries. OpenAI requires positive multiples of 16. Null uses defaults.',
+    },
+    height: {
+      type: ['integer', 'null'],
+      description: 'Output height in pixels. Set with width to override saved dimensions, including retries. OpenAI requires positive multiples of 16. Null uses defaults.',
+    },
   },
   required: [
     'action',
@@ -85,16 +88,27 @@ const imageJournalParams = {
     'title',
     'query',
     'mode',
+    'width',
+    'height',
   ],
   additionalProperties: false,
 } satisfies JsonSchema
 
-async function executeCreateImageJournalEntry(
-  params: { prompt?: string | null, title?: string | null, mode?: 'inline' | 'widget' | 'bg' | 'bg_widget' | null },
-  sessionId?: string,
-) {
+const actionSchema = v.object({
+  action: v.string(),
+  prompt: v.nullish(v.string()),
+  title: v.nullish(v.string()),
+  query: v.nullish(v.string()),
+  mode: v.nullish(v.picklist(['inline', 'widget', 'bg', 'bg_widget'])),
+  width: v.nullish(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  height: v.nullish(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+})
+
+async function executeCreateImageJournalEntry(params: v.InferOutput<typeof actionSchema>, sessionId?: string) {
   if (!params.prompt?.trim())
     throw new Error('prompt is required for image_journal.create')
+  if ((params.width != null) !== (params.height != null))
+    throw new Error('Set both width and height to override the image size, or set both to null to use defaults.')
 
   const backgroundStore = useBackgroundStore()
   const cardStore = useAiriCardStore()
@@ -103,7 +117,14 @@ async function executeCreateImageJournalEntry(
   const targetCardId = resolved?.characterId
   const artistryConfig = resolved?.artistry ?? runtimeConfig.resolveAccountDefaults().artistry
 
-  const title = params.title || `Generation ${new Date().toLocaleString()}`
+  const title = params.title || `Generation ${intlFormat(new Date(), {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  })}`
 
   // Resolve mode: explicit param > character fallback > global default (inline)
   const mode = params.mode || artistryConfig.spawnMode || 'inline'
@@ -115,8 +136,12 @@ async function executeCreateImageJournalEntry(
       prompt: artistryConfig.promptPrefix ? `${artistryConfig.promptPrefix} ${params.prompt}` : params.prompt,
       model: artistryConfig.model,
       provider: artistryConfig.provider,
-      options: JSON.parse(JSON.stringify(artistryConfig.options || {})),
-      globals: JSON.parse(JSON.stringify(artistryConfig.globals || {})),
+      // Explicit tool dimensions replace saved options as a pair. Prompt text alone does not set the API size.
+      options: JSON.parse(JSON.stringify({
+        ...artistryConfig.options,
+        ...(params.width != null && params.height != null ? { width: params.width, height: params.height } : {}),
+      })),
+      globals: JSON.parse(JSON.stringify(artistryConfig.globals)),
     })
 
     if (artistryResult.error || (!artistryResult.base64 && !artistryResult.imageUrl)) {
@@ -159,7 +184,7 @@ async function executeCreateImageJournalEntry(
             status: 'done',
             entryId,
             imageUrl: artistryResult.imageUrl || artistryResult.base64,
-            prompt: params.prompt as string,
+            prompt: params.prompt,
             title,
             _skipIngestion: true,
           },
@@ -230,12 +255,12 @@ async function executeSetAsBackground(params: { query?: string | null }, session
   return `No match for "${params.query}".${available.length > 0 ? ` Try: ${available.join(', ')}` : ''}`
 }
 
-async function executeImageJournalAction(params: ImageJournalActionParams, options?: ToolExecutionContext) {
-  const sessionId = options?.attribution?.sessionId
+async function executeImageJournalAction(input: unknown, options?: ToolExecutionContext) {
+  const params = v.parse(actionSchema, input)
   if (params.action === 'create')
-    return await executeCreateImageJournalEntry(params, sessionId)
+    return await executeCreateImageJournalEntry(params, options?.attribution?.sessionId)
   if (params.action === 'apply' || params.action === 'set_as_background')
-    return await executeSetAsBackground(params, sessionId)
+    return await executeSetAsBackground(params, options?.attribution?.sessionId)
   return 'No action performed.'
 }
 
@@ -245,7 +270,7 @@ const tools: Promise<ExecutableTool>[] = [
   Promise.resolve(tool({
     name: IMAGE_JOURNAL_TOOL_NAME,
     description: 'Manage AI-generated images. Use "create" to generate and display images. An optional "mode" (inline, widget, bg, bg_widget) can override the default character routing preference. Use "apply" to switch to an existing image from the journal.',
-    execute: (params, options) => executeImageJournalAction(params as ImageJournalActionParams, options as ToolExecutionContext | undefined),
+    execute: (params, options) => executeImageJournalAction(params, options as ToolExecutionContext | undefined),
     inputSchema: imageJournalParams as JSONSchema7,
     strict: true,
   })),
