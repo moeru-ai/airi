@@ -28,6 +28,8 @@ On key down, the main process sends the most recently shown or changed visible c
 Hidden, minimized, and closed windows do not count. When no chat shows, Stage uses its local session.
 A session switch during the hold leaves the recording with the original session.
 
+Continuous listening and voice calls follow the same rule. The main process sends each change of that session to the voice host, and the voice host reads it when speech starts.
+
 ## Local model files
 
 Sherpaw downloads remote model files into the app user data directory. The main
