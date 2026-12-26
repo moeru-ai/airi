@@ -1,15 +1,17 @@
 import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ChatSessionMeta } from '../../types/chat-session'
+import type { MemoryErasureCommit } from '../../types/memory'
 
 import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h } from 'vue'
+import { createApp, defineComponent, h, toRaw } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { trashRepo } from '../../database/repos/trash.repo'
 import { deserializeFollowerSnapshot } from '../../libs/pinia/replicated-chat-history'
 import { useAuthStore } from '../auth'
 import { useWindowCharacterStore } from '../character/window-character'
@@ -123,6 +125,65 @@ afterEach(() => {
 })
 
 describe('chat session synchronization', () => {
+  it('previews a task from the saved index without selecting or loading it in Settings', async () => {
+    const { pinia } = createSyncedContext(`chat-memory-read:${crypto.randomUUID()}`, 'leader-only')
+    const store = useChatSessionStore(pinia)
+    const sessionId = 'offline-task'
+    const messages = [{ role: 'user' as const, id: 'text', content: 'Due Monday.' }]
+    const meta = { sessionId, userId: 'profile', characterId: 'default', recipeId: 'user:test', createdAt: 1, updatedAt: 1 }
+    const index = {
+      userId: 'profile',
+      characters: { default: { activeSessionId: sessionId, sessions: { [sessionId]: meta } } },
+    }
+    vi.mocked(chatSessionsRepo.getIndex).mockResolvedValueOnce(index).mockResolvedValueOnce(index)
+    vi.mocked(chatSessionsRepo.getSessionMessages).mockClear().mockResolvedValueOnce(messages)
+
+    expect(await store.listMemoryMessages(scope => !scope.task)).toEqual([])
+    expect(chatSessionsRepo.getSessionMessages).not.toHaveBeenCalled()
+    expect(await store.listMemoryMessages()).toEqual([{ sessionId, persona: 'default', task: true, messages }])
+    expect(store.getSessionMessagesIfLoaded(sessionId)).toBeUndefined()
+    expect(store.activeSessionId).toBe('')
+    expect(store.isReady).toBe(false)
+    expect(chatSyncMocks.clients).toEqual([])
+  })
+
+  it('applies a confirmed memory redaction once on the leader and refuses an outdated follower preview', async () => {
+    const namespace = `chat-redaction:${crypto.randomUUID()}`
+    const primary = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(primary.runtime.isLeader()).toBe(true))
+    const leader = useChatSessionStore(primary.pinia)
+    await leader.initialize()
+    const secondary = createSyncedContext(namespace, 'follower-only')
+    const follower = useChatSessionStore(secondary.pinia)
+    await vi.waitFor(() => expect(secondary.runtime.getLeaderId()).toBe(primary.runtime.participantId))
+    await follower.initialize()
+    const selected = follower.activeSessionId
+    const sessionId = await leader.createSession('default', { setActive: false })
+    const source = { id: 'message', role: 'user' as const, content: 'Due Monday, cost 5000.' }
+    await leader.commitUserMessage(sessionId, source)
+    const after = [{ ...source, content: 'Due Monday.' }]
+    const batch = [{ sessionId, before: [source], after }]
+    const meta = leader.sessionMetas[sessionId]
+    const save = vi.mocked(chatSessionsRepo.redactMessages).mockClear().mockImplementationOnce(async (_, __, ___, prepare) => [{
+      meta: prepare({ meta: { ...meta }, messages: after }),
+      messages: after,
+    }])
+
+    const signal = leader.accountSyncHost.redactionSignal()
+    const commit: MemoryErasureCommit = { ids: ['budget'], versions: [['budget', 1]], pending: [] }
+    expect(await follower.applyMemoryRedactions(batch, commit)).toBe(true)
+    expect(save.mock.calls[0][5]).toEqual(commit)
+    expect(signal.aborted).toBe(true)
+    expect(leader.accountSyncHost.redactionSignal().aborted).toBe(false)
+    await vi.waitFor(() => expect(follower.getSessionMessages(sessionId)).toEqual(after))
+    expect(follower.sessionMetas[sessionId].summary?.firstText).toBe('Due Monday.')
+    expect(follower.activeSessionId).toBe(selected)
+    expect(await follower.applyMemoryRedactions(batch, commit)).toBe(false)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(leader.getSessionGeneration(sessionId)).toBe(1)
+    expect(leader.getSessionMessages(sessionId)).toEqual(after)
+  })
+
   // https://github.com/moeru-ai/airi/pull/3803
   // ROOT CAUSE:
   // The follower receives a new copy of all replies when any session changes.
@@ -418,6 +479,49 @@ describe('chat session synchronization', () => {
 
     expect(Object.keys(store.sessionMetas)).toHaveLength(sessionCount - 1)
     expect(store.index?.characters['background-character']).toBeUndefined()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3895
+  // ROOT CAUSE:
+  // Loading the index let a remote restore finish before session deletion. The leader now rechecks the card and deletion.
+  it('preserves chats when the leader receives a restored character while loading the index', async () => {
+    const namespace = `chat-character-restore:${crypto.randomUUID()}`
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    const leaderStore = useChatSessionStore(leader.pinia)
+    const follower = createSyncedContext(namespace, 'follower-only')
+    const followerStore = useChatSessionStore(follower.pinia)
+    await vi.waitFor(() => expect(follower.runtime.getLeaderId()).toBe(leader.runtime.participantId))
+    const cardStore = useAiriCardStore(leader.pinia)
+    const card = toRaw(cardStore.cards.get('default')!)
+    const auth = useAuthStore(follower.pinia)
+    const id = crypto.randomUUID()
+    const meta: ChatSessionMeta = { sessionId: 'keep', userId: 'profile', characterId: id, createdAt: 1, updatedAt: 1 }
+    await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt: 1, payload: card })
+    try {
+      vi.mocked(chatSessionsRepo.getIndex).mockImplementationOnce(async () => {
+        cardStore.cards.set(id, card)
+        return { userId: 'profile', characters: { [id]: { activeSessionId: 'keep', sessions: { keep: meta } } } }
+      })
+      vi.mocked(chatSessionsRepo.deleteSession).mockClear()
+
+      const deletion = { deletedAt: 1, owner: auth.userId, version: auth.sessionVersion }
+      const result = await followerStore.deleteCharacterSessions(id, deletion)
+
+      expect(result).toBeNull()
+      expect(chatSessionsRepo.deleteSession).not.toHaveBeenCalled()
+      expect(leaderStore.sessionMetas.keep).toEqual(meta)
+
+      cardStore.cards.delete(id)
+      await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt: 2, payload: card })
+      expect(await followerStore.deleteCharacterSessions(id, deletion)).toBeNull()
+      expect(chatSessionsRepo.deleteSession).not.toHaveBeenCalled()
+      expect(await followerStore.deleteCharacterSessions(id, { ...deletion, deletedAt: 2 })).toBe(1)
+      expect(leaderStore.sessionMetas.keep).toBeUndefined()
+    }
+    finally {
+      await trashRepo.remove('character', id)
+    }
   })
 
   // Found in the review of https://github.com/moeru-ai/airi/pull/3723

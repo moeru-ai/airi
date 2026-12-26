@@ -324,6 +324,8 @@ export const SyncChangeSetSchema = v.object({
   messages: v.optional(v.array(SyncMessageSchema), []),
   // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
   ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
+  /** A new erasure can require a memory sync even if the account has no document for that memory. */
+  memoryErasuresChanged: v.optional(v.boolean()),
   files: v.optional(SyncFilesSchema),
   displayModels: v.optional(v.array(SyncDisplayModelSchema)),
 })

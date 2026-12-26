@@ -77,9 +77,10 @@ function isRefusal(error: unknown) {
 
 export interface SynchronizeOptions {
   client: DocumentSyncClient
+  /** A collection with identities across documents can resolve them before the field comparison. */
+  reconcile?: typeof reconcile
   /** The sync state of the account at the start of the run. */
   state: SyncState
-  /** Reads the current local documents. */
   readLocal: () => Record<string, DocumentFields>
   /**
    * Reads the ids of the documents that this device deleted, from their deletion records. The run calls it in the
@@ -125,7 +126,7 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
 
     // No `await` between `readLocal` and the document write in `applyLocal`. A
     // local edit in between would be overwritten by the planned content.
-    const plan = reconcile({ local: options.readLocal(), deleted: options.readDeleted(state), state, remote })
+    const plan = (options.reconcile ?? reconcile)({ local: options.readLocal(), deleted: options.readDeleted(state), state, remote })
     const applying = options.applyLocal({
       upserts: plan.upserts,
       removals: plan.removals,
@@ -148,6 +149,8 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
     let needsAnotherRound = plan.conflictCopies.some(copy => !rejected.includes(copy.documentId))
 
     for (const push of plan.pushes) {
+      if (rejected.includes(push.documentId))
+        continue
       const batches = chunkPushFields(push.fields)
       for (const [index, batchFields] of batches.entries()) {
         if (!isCurrent())
@@ -179,6 +182,8 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
     }
 
     for (const { documentId, revision } of plan.deletions) {
+      if (rejected.includes(documentId))
+        continue
       if (!isCurrent())
         return outcome()
       const deleted = await client.remove(documentId, revision)

@@ -1,10 +1,14 @@
 import type { SyncChangeSet, SyncChangesResponse, SyncMessage } from '@proj-airi/server-sdk-shared/v2'
 
+import type { AccountSyncClient } from './client'
+import type { DocumentMirrorRecord, DocumentMirrorStore } from './document-feed'
 import type { SyncEngineReport, SyncKind } from './engine'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { MEMORY_PROTOCOL_VERSION } from '../memory-sync/protocol'
 import { AccountSyncRequestError } from './client'
+import { CHARACTER_MEMORIES_FEED, createDocumentSyncKind } from './document-feed'
 import { SyncEngine } from './engine'
 
 function messageOf(id: string): SyncMessage {
@@ -15,8 +19,9 @@ function changesOf(...ids: string[]): SyncChangeSet {
   return { chats: [], messages: ids.map(messageOf) }
 }
 
-function setup(pages: Array<SyncChangesResponse | Error>) {
+function setup(pages: Array<SyncChangesResponse | Error>, extraKinds: SyncKind[] = []) {
   let cursor = 0
+  let stored: readonly string[] = ['chats', ...extraKinds.map(kind => kind.key)]
   const applied: string[] = []
   const reports: SyncEngineReport[] = []
   const steps: string[] = []
@@ -36,7 +41,7 @@ function setup(pages: Array<SyncChangesResponse | Error>) {
       steps.push('reset')
     }),
   }
-  const readChanges = vi.fn(async (_since: number) => {
+  const readChanges = vi.fn<AccountSyncClient['readChanges']>(async () => {
     const page = pages.shift()
     if (!page)
       return { cursor, hasMore: false, changes: changesOf() }
@@ -46,13 +51,15 @@ function setup(pages: Array<SyncChangesResponse | Error>) {
   })
   const engine = new SyncEngine({
     client: { readChanges },
-    kinds: [kind],
+    kinds: [kind, ...extraKinds],
     loadCursor: async () => cursor,
     saveCursor: async (_userId, next) => {
       cursor = next
     },
-    loadKinds: async () => ['chats'],
-    saveKinds: async () => {},
+    loadKinds: async () => stored,
+    saveKinds: async (_userId, keys) => {
+      stored = keys
+    },
     report: report => reports.push(report),
     onIncomplete,
     now: () => 1000,
@@ -62,6 +69,66 @@ function setup(pages: Array<SyncChangesResponse | Error>) {
 }
 
 describe('account sync engine', () => {
+  it('excludes memories during a cursor reset and reads them from the start after opt-in', async () => {
+    let enabled = true
+    let record: DocumentMirrorRecord = { ready: true, memoryProtocol: MEMORY_PROTOCOL_VERSION, documents: {} }
+    const update = vi.fn<DocumentMirrorStore['update']>(async (_feed, _owner, change) => {
+      record = change(record)
+    })
+    const onChanged = vi.fn()
+    const memories = createDocumentSyncKind({
+      feed: CHARACTER_MEMORIES_FEED,
+      isEnabled: () => enabled,
+      store: { get: async () => record, update },
+      onChanged,
+    })
+    const { engine, readChanges, context } = setup([
+      { cursor: 5, hasMore: false, changes: changesOf() },
+      new AccountSyncRequestError(409, 'SYNC_RESET_REQUIRED', 'Read from 0'),
+      { cursor: 8, hasMore: false, changes: changesOf() },
+      { cursor: 8, hasMore: false, changes: changesOf() },
+    ], [memories])
+    await engine.run(context)
+    update.mockClear()
+    readChanges.mockClear()
+
+    enabled = false
+    await engine.run(context)
+    expect(readChanges.mock.calls[0][1]).toEqual(['chat', 'message'])
+    expect(readChanges.mock.calls[1][1]).toEqual(['chat', 'message'])
+    expect(update).not.toHaveBeenCalled()
+    expect(onChanged).not.toHaveBeenCalled()
+
+    enabled = true
+    await engine.run(context)
+    expect(readChanges.mock.calls[2].slice(0, 2)).toEqual([0, ['chat', 'message', 'character-memory']])
+
+    enabled = false
+    const event = { fromCursor: 8, cursor: 9, changes: { ...changesOf(), memoryErasuresChanged: true } }
+    expect(await engine.handleEvent(event, context)).toBe(true)
+    expect(onChanged).not.toHaveBeenCalled()
+    enabled = true
+    await engine.run(context)
+    expect(readChanges.mock.calls[3][0]).toBe(0)
+  })
+
+  it('stops a cancelled read without an apply, a cursor advance, or a failure report', async () => {
+    const { engine, readChanges, kind, cursor, reports } = setup([])
+    const controller = new AbortController()
+    readChanges.mockImplementationOnce(async (_since, _categories, signal) => {
+      controller.abort()
+      signal?.throwIfAborted()
+      return { cursor: 1, hasMore: false, changes: changesOf('m1') }
+    })
+    const { signal } = controller
+    await engine.run({ userId: 'owner', signal, isCurrent: () => !signal.aborted })
+    expect(readChanges.mock.calls[0][2]).toBe(signal)
+    expect(cursor()).toBe(0)
+    expect(kind.apply).not.toHaveBeenCalled()
+    expect(kind.push).not.toHaveBeenCalled()
+    expect(reports).toEqual([{ state: 'syncing' }])
+  })
+
   it('reads each page of the feed, saves the cursor after the device stored the page, then sends the local changes', async () => {
     const { engine, readChanges, applied, reports, steps, context, cursor } = setup([
       { cursor: 2, hasMore: true, changes: changesOf('m1', 'm2') },

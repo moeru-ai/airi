@@ -44,6 +44,9 @@ import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
+import { canReadMemoryHistory, resolveMemoryPause, resolveMemoryWriteBatch } from '../libs/memory-correction'
+import { createMemorySearchTool, memoryIndexBudget } from '../libs/memory-index'
+import { maskMemoryMessages, memorySourceQuote } from '../libs/memory-redaction'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -357,10 +360,10 @@ export const useChatStore = defineStore('chat', () => {
    * stay the same there, so its prefix stays cacheable. The steps come with each task message.
    * The first request and every later model step read it, so a card edit reaches the next step.
    */
-  function sessionSystemPrompt(sessionId: string, scoped = false) {
+  function sessionSystemPrompt(sessionId: string, scoped = false, query?: string, maxBytes?: number) {
     const persona = personaOf(sessionId)
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
-      + (!scoped && memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) }) : '')
+      + (!scoped && memory.enabled ? composeMemoryPrompt(memory.indexFor(persona, query, maxBytes), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId), history: isOwnerSession(sessionId) && !isTaskSession(sessionId) }) : '')
       + (!scoped && drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (!scoped && asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
       + (!scoped && isOwnerSession(sessionId) && !isTaskSession(sessionId) ? composeRecipeProposalPrompt() : '')
@@ -425,6 +428,7 @@ export const useChatStore = defineStore('chat', () => {
       }
     },
     messages: sessionId => chatSession.getSessionMessages(sessionId).map(message => toRaw(message)),
+    projectedMessages: messagesForModel,
     readMarker: sessionId => chatSessionsRepo.getTaskScope(sessionId),
     writeMarker: (sessionId, marker) => chatSessionsRepo.saveTaskScope(sessionId, marker),
   })
@@ -433,6 +437,11 @@ export const useChatStore = defineStore('chat', () => {
   function resetTaskCompact(sessionId: string) {
     taskCompacts.get(sessionId)?.compact.reset()
     taskCompacts.delete(sessionId)
+  }
+
+  function messagesForModel(sessionId: string) {
+    const messages = chatSession.getSessionMessages(sessionId).map(message => toRaw(message))
+    return maskMemoryMessages(messages, { sessionId, persona: personaOf(sessionId), task: isTaskSession(sessionId) }, memory.disabledEntries)
   }
 
   const featureFlags = useFeatureFlagsStore()
@@ -483,7 +492,7 @@ export const useChatStore = defineStore('chat', () => {
     if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
       // A character deleted 7 days ago goes for good now, with its chats and memories. The purge needs the sessions loaded.
-      void useTrashStore().purgeExpired()
+      void useTrashStore().purgeExpired().catch(error => console.warn('[chat] Failed to purge expired items:', errorMessageFrom(error)))
     }
   }
 
@@ -903,9 +912,46 @@ export const useChatStore = defineStore('chat', () => {
     const { conversationId: sessionId, turnId } = correlation
     // Each character card keeps its own memories and reads the general ones. A scene's card keeps its own as well.
     const persona = personaOf(sessionId)
+    const canReadHistory = () => memory.enabled && isOwnerSession(sessionId) && !isTaskSession(sessionId)
+      && personaOf(sessionId) === persona && canReadMemoryHistory(chatSession.getSessionMessages(sessionId), turnId, memory.entries.filter(entry => entry.persona === persona))
     const sourceTools = async () => [
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
-      ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
+      ...memory.enabled
+        ? [
+            ...await createMemoryTools({
+              allowHistory: canReadHistory(),
+              canReadHistory,
+              read: id => memory.enabled && personaOf(sessionId) === persona ? memory.read(id, persona) : undefined,
+              writeBatch: async (inputs) => {
+                if (!memory.enabled || personaOf(sessionId) !== persona)
+                  return
+                const evidence = resolveMemoryWriteBatch(inputs, memory.allEntries, chatSession.getSessionMessages(sessionId), persona, turnId)
+                if (!evidence)
+                  return
+                const { source, request } = evidence
+                const task = isTaskSession(sessionId)
+                const plans = inputs.map((input) => {
+                  const quote = memorySourceQuote(extractMessageText(source), input.body)
+                  const requestQuote = request && memorySourceQuote(extractMessageText(request), input.body)
+                  return {
+                    input,
+                    expectedVersion: input.id ? memory.read(input.id, persona)?.updatedAt : undefined,
+                    source: { sessionId, messageId: turnId, ...(quote && { quote }), ...(task && { task }) },
+                    ...(request?.id && { requestSource: { sessionId, messageId: request.id, ...(requestQuote && { quote: requestQuote }), ...(task && { task }) } }),
+                  }
+                })
+                return memory.writeBatch(plans, persona)
+              },
+              forget: async (id) => {
+                if (!memory.enabled || personaOf(sessionId) !== persona)
+                  return false
+                const target = resolveMemoryPause(memory.entries, chatSession.getSessionMessages(sessionId), persona, turnId)
+                return target?.id === id && memory.forget(id, persona, target.updatedAt)
+              },
+            }),
+            await createMemorySearchTool(() => memory.enabled && personaOf(sessionId) === persona ? memory.entries : [], persona),
+          ]
+        : [],
     ]
     /**
      * A part of a card as it draws now, with the storage of its recipe. The tools of the turn keep the recipe of the
@@ -965,12 +1011,25 @@ export const useChatStore = defineStore('chat', () => {
     }
     // Only the owner's private conversations save recipes. The tools of each turn start them (see `recipeScopeFor`).
     const ownerOnly = isOwnerSession(sessionId)
+    const approvedMemory = (id: string) => memory.enabled && isOwnerSession(sessionId) && personaOf(sessionId) === persona
+      ? memory.read(id, persona)
+      : undefined
     return async () => [
       ...await sourceTools(),
       // A change that the run cannot make alone waits on a card for the owner. The card is part of the chat, so the card
       // settings do not turn it off.
       ...(ownerOnly && memory.enabled
-        ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
+        ? await createMemoryApprovalTools({
+            read: approvedMemory,
+            nameOf: owner => cardStore.cards.get(owner)?.name || owner,
+            makeGeneral: async (id) => {
+              const entry = approvedMemory(id)
+              if (!entry)
+                throw new Error('The memory is no longer available.')
+              await memory.makeGeneral(entry)
+            },
+            changeGeneral: changes => memory.changeGeneral(changes),
+          })
         : []),
       // Every proposal waits for the owner's approval.
       ...(ownerOnly
@@ -1019,6 +1078,12 @@ export const useChatStore = defineStore('chat', () => {
     context: Conversation,
     options?: StreamOptions,
   ) {
+    const privacyVersion = memory.privacyVersion
+    function assertMemoryCurrent() {
+      // A continuation reuses the original history, including prior tool receipts.
+      if (privacyVersion !== memory.privacyVersion)
+        throw new DOMException('Memory access changed during this turn', 'AbortError')
+    }
     let llmTextLength = 0
     let llmOutputChunkCount = 0
     const llmOutputChunkLengths: number[] = []
@@ -1162,7 +1227,7 @@ export const useChatStore = defineStore('chat', () => {
             continue
 
           const sourceIndex = audioIndex++
-          const findStored = () => sessionId ? chatSession.getSessionMessages(sessionId).find(message => ownsProjectedTurn(message, turn.id)) : undefined
+          const findStored = () => sessionId ? messagesForModel(sessionId).find(message => ownsProjectedTurn(message, turn.id)) : undefined
           let stored = findStored()
           let text = stored?.audioTranscripts?.[sourceIndex]
 
@@ -1205,7 +1270,7 @@ export const useChatStore = defineStore('chat', () => {
               continue
             }
 
-            if (sessionId && stored?.id)
+            if (sessionId && stored?.id && canCacheMedia(sessionId, stored.id))
               await writeAudioTranscript(sessionId, stored.id, sourceIndex, text)
           }
 
@@ -1274,11 +1339,13 @@ export const useChatStore = defineStore('chat', () => {
         resolveStep: resolveStep
           ? async () => {
             const step = await resolveStep()
+            assertMemoryCurrent()
             return { ...step, headers: requestHeaders(step.providerId) }
           }
           : undefined,
         // Audio projection follows the model of each request. A tool step can switch between audio and text models.
         prepareConversation: async (conversation, target) => {
+          assertMemoryCurrent()
           if (task) {
             if (getProviderMode(target.providerId) === 'official')
               throw new TaskContextError('provider-private', 'Task working sets require a private stateless provider')
@@ -1294,7 +1361,7 @@ export const useChatStore = defineStore('chat', () => {
           if (task && sessionId) {
             mediaProjected = await projectTaskMedia(conversation, {
               sessionId,
-              userMessages: task.selectHistory(chatSession.getSessionMessages(sessionId).map(message => toRaw(message))),
+              userMessages: task.selectHistory(messagesForModel(sessionId)),
               supportsVisionInput: target.supportsVisionInput,
               signal: options?.abortSignal,
             })
@@ -1366,6 +1433,7 @@ export const useChatStore = defineStore('chat', () => {
             if (tokenBudget.contextWindowTokens)
               assertRetainedContextFits(await measureTokens(projected))
             const fitted = await fitServiceRequestSize(projected, target)
+            assertMemoryCurrent()
             options?.readRequest?.(fitted)
             return fitted
           }
@@ -1395,6 +1463,7 @@ export const useChatStore = defineStore('chat', () => {
               task.assertSummaryCurrent()
               signal.throwIfAborted()
             }
+            assertMemoryCurrent()
             const controller = new AbortController()
             let summary = ''
             await llmStore.stream(target.model, { generation: () => request }, { turns: [
@@ -1454,6 +1523,7 @@ export const useChatStore = defineStore('chat', () => {
             const floor = compactMode.value === 'off' ? prepared : compact.retainedFloor(projected)
             assertRetainedContextFits(await measureTokens(floor))
           }
+          assertMemoryCurrent()
           const estimated = estimateTokens(prepared)
           const foreground = includeExact(prepared)
           latestComposition = contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(foreground), {
@@ -1607,16 +1677,23 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function getImageDescription(sessionId: string, turnId: string, imageIndex: number) {
-    return chatSession.getSessionMessages(sessionId)
+    return messagesForModel(sessionId)
       .find(message => ownsProjectedTurn(message, turnId))
       ?.imageDescriptions
       ?.find(description => description.imageIndex === imageIndex)
       ?.description
   }
 
+  // Masking a recording or image can shift every later attachment index in this turn.
+  function canCacheMedia(sessionId: string, messageId: string) {
+    const original = chatSession.getSessionMessages(sessionId).find(message => message.id === messageId)
+    const projected = messagesForModel(sessionId).find(message => message.id === messageId)
+    return original && projected && toRaw(original.content) === projected.content
+  }
+
   async function saveImageDescription(sessionId: string, turnId: string, imageIndex: number, description: string) {
     const message = chatSession.getSessionMessages(sessionId).find(message => message.role === 'user' && ownsProjectedTurn(message, turnId))
-    if (message?.role !== 'user' || !message.id)
+    if (message?.role !== 'user' || !message.id || !canCacheMedia(sessionId, message.id))
       return
 
     const imageDescriptions = [
@@ -1629,7 +1706,8 @@ export const useChatStore = defineStore('chat', () => {
 
   const runtime = createChatOrchestratorRuntime({
     session: {
-      getSessionMessages: sessionId => chatSession.getSessionMessages(sessionId).map(message => toRaw(message)),
+      getProjectionVersion: () => memory.privacyVersion,
+      getSessionMessages: messagesForModel,
       commitUserMessage: (sessionId, message) => chatSession.commitUserMessage(sessionId, message),
       commitAssistantMessage: (sessionId, message) => chatSession.storeMessage(sessionId, message),
       getSessionGeneration: sessionId => chatSession.getSessionGeneration(sessionId),
@@ -1746,6 +1824,17 @@ export const useChatStore = defineStore('chat', () => {
       if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
         void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
     },
+  })
+
+  // A summary can contain a memory that no longer belongs in the conversation.
+  watch(() => memory.privacyVersion, () => {
+    runtime.cancelStaleProjections()
+    for (const compact of conversationCompacts.values())
+      compact.reset()
+    conversationCompacts.clear()
+    compactPriority.reset()
+    for (const id of taskCompacts.keys())
+      resetTaskCompact(id)
   })
 
   // One request owns preparation and generation. Cancellation cannot miss asynchronous startup.
@@ -2214,7 +2303,7 @@ export const useChatStore = defineStore('chat', () => {
         model: selection.model,
         chatProvider: stepProvider,
         providerId: selection.provider,
-        systemPrompt: sessionSystemPrompt(payload.sessionId, scoped),
+        systemPrompt: sessionSystemPrompt(payload.sessionId, scoped, payload.text, memoryIndexBudget(stepModel?.contextLength, stepModel?.metadata?.maxOutput)),
         contextWindowTokens: stepModel?.contextLength,
         modelMaxOutputTokens: stepModel?.metadata?.maxOutput,
         supportsVisionInput: modelDeclaresImageInput(stepModel),
@@ -2473,6 +2562,8 @@ export const useChatStore = defineStore('chat', () => {
       throw new Error('Retry target has no retriable source message')
 
     const sourceMessage = currentMessages[sourceIndex]
+    if (messagesForModel(sessionId)[sourceIndex] !== toRaw(sourceMessage))
+      throw new DOMException('Cannot retry a message with a paused memory', 'AbortError')
     const retryContent = retryContentFrom(sourceMessage)
     if (!retryContent)
       throw new Error('Retry target has no retriable user message')

@@ -1,40 +1,16 @@
 import type { TrashItem } from '../types/trash'
 
 import { errorMessageFrom } from '@moeru/std'
-import { isAfter } from 'date-fns'
-import { defineStore, storeToRefs } from 'pinia'
+import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
 
-import { onTrashChanged, trashRepo, withTrashItemLock } from '../database/repos/trash.repo'
-import { trashExpiresAt } from '../libs/trash-retention'
-import { useAuthStore } from './auth'
-import { useChatSessionStore } from './chat/session-store'
-import { useMemoryStore } from './memory'
-import { useAiriCardStore } from './modules/airi-card'
+import { onTrashChanged, trashRepo } from '../database/repos/trash.repo'
+import { useCharacterTrash } from './character/trash'
 
-/**
- * The recycle bin of this device. A deleted item stays here for `TRASH_RETENTION_DAYS` days, and the owner can
- * restore it. Each kind of item restores and purges through its owning store.
- *
- * Use when:
- * - Settings lists or restores recently deleted items.
- * - The chat leader purges expired items at start.
- *
- * Expects:
- * - The owning store puts an item in the recycle bin when it deletes the item. For a character, that is the card store.
- *
- * Returns:
- * - The items, the ids of deleted characters, and actions that load, restore, and purge items.
- */
+/** Windows read the same recycle bin. The chat leader and Settings can request expiry at the same time. */
 export const useTrashStore = defineStore('trash', () => {
-  const cardStore = useAiriCardStore()
-  const { userId } = storeToRefs(useAuthStore())
-
+  const characters = useCharacterTrash()
   const items = ref<TrashItem[]>([])
-
-  function signedInUserId() {
-    return userId.value && userId.value !== 'local' ? userId.value : undefined
-  }
 
   /** The ids of characters in the recycle bin. Their chats and memories stay stored, and lists hide them. */
   const deletedCharacterIds = computed(() => new Set(items.value.filter(item => item.kind === 'character').map(item => item.itemId)))
@@ -56,9 +32,7 @@ export const useTrashStore = defineStore('trash', () => {
     try {
       switch (item.kind) {
         case 'character':
-          // A purge of the same character that already started finishes first. The restore then finds no record.
-          return await withTrashItemLock('character', item.itemId, async () =>
-            !!await trashRepo.get('character', item.itemId) && await cardStore.restoreCardFromTrash(item.itemId))
+          return await characters.restore(item.itemId)
       }
     }
     finally {
@@ -66,57 +40,11 @@ export const useTrashStore = defineStore('trash', () => {
     }
   }
 
-  /**
-   * Deletes a character for good: its chats of the current account, with their cloud copies, and its memories.
-   * A card that came back in the meantime, for example from another device, keeps its chats and memories.
-   */
-  async function purgeCharacter(characterId: string) {
-    // A restore of the same character waits until the purge ends, so it cannot bring back a card without its data.
-    await withTrashItemLock('character', characterId, async () => {
-      // A restore can have finished while this purge waited for the lock.
-      if (!await trashRepo.get('character', characterId))
-        return
-      if (!cardStore.cards.has(characterId)) {
-        // Only a purge needs the chats and memories. Pages that list the recycle bin must not start the chat sessions.
-        const chatSessions = useChatSessionStore()
-        const memory = useMemoryStore()
-        await chatSessions.deleteCharacterSessions(characterId)
-
-        await memory.ready()
-        const memoryIds = memory.entries.filter(entry => entry.persona === characterId).map(entry => entry.id)
-        await memory.removeEntries(memoryIds)
-      }
-      await trashRepo.remove('character', characterId)
-    })
-  }
-
   let purging: Promise<void> | undefined
 
-  async function purgeExpiredItems(now: Date) {
-    const expired = (await trashRepo.list()).filter(item => !isAfter(trashExpiresAt(item), now))
-    if (!expired.length)
-      return
-    if (signedInUserId())
-      await cardStore.synchronizeCards()
-    for (const item of expired) {
-      switch (item.kind) {
-        case 'character':
-          await purgeCharacter(item.itemId)
-          break
-      }
-    }
-  }
-
-  /**
-   * Deletes the items whose retention ended. Only the chat leader calls it, after the chat sessions load.
-   *
-   * With an account, the card synchronization runs first. A character that another device restored then comes back
-   * before this device deletes its chats.
-   */
   function purgeExpired(now = new Date()) {
-    purging ??= purgeExpiredItems(now)
-      .catch(error => console.warn('[trash] Failed to purge expired items:', errorMessageFrom(error)))
-      .then(async () => {
+    purging ??= characters.purgeExpired(now)
+      .finally(async () => {
         await load()
       })
       .finally(() => {

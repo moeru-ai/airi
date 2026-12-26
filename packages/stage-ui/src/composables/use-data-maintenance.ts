@@ -38,11 +38,16 @@ import { useRecipesStore } from '../stores/recipes'
 import { useSettings, useSettingsAudioDevice } from '../stores/settings'
 import { useTrashStore } from '../stores/trash'
 import { useVoiceprintStore } from '../stores/voiceprint'
-import { moduleSettingsSchema, moduleSettingsSchemas } from './data-maintenance-schemas'
+import { memoryForImport, moduleSettingsSchema, moduleSettingsSchemas } from './data-maintenance-schemas'
 
 interface StoreStateOwner {
   state: () => Record<string, unknown>
-  restore: (state: unknown) => void | Promise<void>
+  restore: (state: unknown) => void | Promise<void | (() => Promise<void>)>
+}
+
+interface SettingsRollback {
+  settings: Blob
+  undoMemory?: () => Promise<void>
 }
 
 type StoreBundleSchema = typeof moduleSettingsSchema
@@ -68,11 +73,29 @@ function isNonEmptyString(value: unknown): boolean {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-function moduleBundleContainsCredentials(bundle: ExportStoreBundle): boolean {
+function moduleBundleContainsSensitiveData(bundle: ExportStoreBundle): boolean {
+  if (Array.isArray(bundle.memory?.entries) && bundle.memory.entries.length > 0)
+    return true
+
   return [
     bundle.webSearch?.apiKey,
     bundle.discord?.token,
   ].some(isNonEmptyString)
+}
+
+// A settings file carries source IDs, but cannot attest to words spoken in another chat.
+// Only the in-memory rollback snapshot keeps the original quotes.
+function portableSettings(bundle: ExportStoreBundle): ExportStoreBundle {
+  const memory = v.parse(moduleSettingsSchemas.memory, bundle.memory)
+  for (const entry of memory.entries) {
+    for (const revision of [entry, ...(entry.history ?? [])]) {
+      if (revision.source)
+        delete revision.source.quote
+      if (revision.requestSource)
+        delete revision.requestSource.quote
+    }
+  }
+  return { ...bundle, memory }
 }
 
 /**
@@ -243,10 +266,9 @@ export function useDataMaintenance() {
       },
     },
     memory: {
-      ...bindStoreFromSchema(memoryStore, moduleSettingsSchemas.memory),
-      restore: (state) => {
-        memoryStore.restoreState(state as v.InferOutput<typeof moduleSettingsSchemas.memory>)
-      },
+      // The repository keeps pending erasures across restore. Their contents must never enter a snapshot.
+      state: () => ({ enabled: memoryStore.enabled, entries: memoryStore.allEntries.filter(entry => !entry.erasurePending) }),
+      restore: state => memoryStore.restoreState(state as v.InferOutput<typeof moduleSettingsSchemas.memory>),
     },
   } satisfies Record<keyof typeof moduleSettingsSchemas, StoreStateOwner>
 
@@ -270,44 +292,50 @@ export function useDataMaintenance() {
     }
   }
 
-  function createStoreImportAdapter(
-    schema: StoreBundleSchema,
-    owners: Record<string, StoreStateOwner>,
-    afterApply?: () => void | Promise<void>,
-  ): DataImportAdapter<ValidatedStoreBundle, unknown, Blob> {
-    const exporter = createStoreExportAdapter(schema, owners)
-    const validate = async (value: unknown) => v.parse(schema, value).data
-    const apply = async (value: ValidatedStoreBundle) => {
-      await restoreStoreBundle(value, owners)
-      await afterApply?.()
+  function createModuleSettingsExportAdapter() {
+    const adapter = createStoreExportAdapter(moduleSettingsSchema, moduleSettingsOwners, moduleBundleContainsSensitiveData)
+    return { ...adapter, read: async () => portableSettings(await adapter.read()) }
+  }
+
+  function createModuleSettingsImportAdapter(): DataImportAdapter<ValidatedStoreBundle, unknown, SettingsRollback> {
+    const { memory, ...otherOwners } = moduleSettingsOwners
+    const exporter = createStoreExportAdapter(moduleSettingsSchema, moduleSettingsOwners)
+    // Each validated bundle belongs to one import, even when two imports share this adapter.
+    const snapshots = new WeakMap<ValidatedStoreBundle, SettingsRollback>()
+    const applySettings = async (bundle: ValidatedStoreBundle) => {
+      await restoreStoreBundle(bundle, otherOwners)
+      discordStore.saveSettings()
+      factorioStore.saveSettings()
     }
 
     return {
       decode: decodeJsonFile,
-      validate,
-      apply,
+      validate: async value => portableSettings(v.parse(moduleSettingsSchema, value).data),
+      async apply(bundle) {
+        const snapshot = snapshots.get(bundle)
+        snapshots.delete(bundle)
+        await memoryStore.ready()
+        const entries = memoryForImport(bundle.memory, memoryStore.allEntries)
+        await applySettings(bundle)
+        const undo = await memory.restore(entries)
+        if (snapshot)
+          snapshot.undoMemory = undo
+      },
       rollback: {
-        capture: async (_value, onProgress) => {
-          return await exporter.encode(await exporter.read(), onProgress)
+        capture: async (bundle, onProgress) => {
+          const snapshot = { settings: await exporter.encode(await exporter.read(), onProgress) }
+          snapshots.set(bundle, snapshot)
+          return snapshot
         },
         restore: async (snapshot) => {
-          const file = new File([snapshot], 'settings-rollback.json', { type: 'application/json' })
-          const previous = await validate(await decodeJsonFile(file))
-          await apply(previous)
+          // A failed import cannot replay an old snapshot over a concurrent edit or erasure.
+          await snapshot.undoMemory?.()
+          const file = new File([snapshot.settings], 'settings-rollback.json', { type: 'application/json' })
+          const previous = v.parse(moduleSettingsSchema, await decodeJsonFile(file)).data
+          await applySettings(previous)
         },
       },
     }
-  }
-
-  function createModuleSettingsExportAdapter() {
-    return createStoreExportAdapter(moduleSettingsSchema, moduleSettingsOwners, moduleBundleContainsCredentials)
-  }
-
-  function createModuleSettingsImportAdapter() {
-    return createStoreImportAdapter(moduleSettingsSchema, moduleSettingsOwners, () => {
-      discordStore.saveSettings()
-      factorioStore.saveSettings()
-    })
   }
 
   return {

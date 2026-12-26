@@ -55,8 +55,14 @@ function setup(records: ChatSessionRecord[] = []) {
   const removed: string[] = []
   let enabled = true
   const hooks: { afterRead?: () => void, beforeUpdate?: () => void } = {}
+  let redaction = new AbortController()
+  function invalidate() {
+    redaction.abort()
+    redaction = new AbortController()
+  }
 
   const host: ChatSyncHost = {
+    redactionSignal: () => redaction.signal,
     sessionMetas: userId => [...sessions.values()].map(record => record.meta).filter(meta => meta.userId === userId),
     async readSession(sessionId) {
       const record = structuredClone(sessions.get(sessionId))
@@ -134,10 +140,88 @@ function setup(records: ChatSessionRecord[] = []) {
     record.meta.syncDirty = (record.meta.syncDirty ?? 0) + 1
   }
 
-  return { kind, sessions, chatStates, deletedChats, requests, refuse, removed, fetchMock, hooks, edit, setEnabled: (value: boolean) => enabled = value }
+  return { kind, sessions, chatStates, deletedChats, requests, refuse, removed, fetchMock, hooks, edit, invalidate, setEnabled: (value: boolean) => enabled = value }
 }
 
 describe('chat sync push', () => {
+  it('cancels a request waiting for credentials and leaves the edited chat pending', async () => {
+    const { kind, fetchMock, requests, edit, chatStates, invalidate } = setup([{
+      meta: metaOf('c1', { syncDirty: 1, cloudChatId: 'c1' }),
+      messages: [userMessage('m1', 'Monday, cost 5000', 1000)],
+    }])
+    const send = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementationOnce(async (input, init) => {
+      invalidate()
+      edit('c1', record => record.messages[0] = userMessage('m1', 'Monday', 1000))
+      init?.signal?.throwIfAborted()
+      return send(input, init)
+    })
+
+    const result = await kind.push(context)
+    expect(requests).toEqual([])
+    expect(chatStates.has('c1')).toBe(false)
+    expect(result.pending).toBe(1)
+    await kind.push(context)
+    expect(requests[0].chats[0].messages).toMatchObject([{ id: 'm1', content: 'Monday' }])
+  })
+
+  it('stops a split batch when the owner edits a later part', async () => {
+    const { kind, fetchMock, requests, edit, chatStates } = setup([{
+      meta: metaOf('c1'),
+      messages: [userMessage('m1', 'x'.repeat(310_000), 1000), userMessage('m2', '5000'.repeat(75_000), 1100)],
+    }])
+    const send = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementationOnce(async (input, init) => {
+      edit('c1', record => record.messages[1] = userMessage('m2', 'Monday', 1100))
+      return send(input, init)
+    })
+
+    const result = await kind.push(context)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].chats[0].messages).toMatchObject([{ id: 'm1' }])
+    expect(chatStates.has('c1')).toBe(false)
+    expect(result.pending).toBe(1)
+    await kind.push(context)
+    expect(requests[1].chats[0].messages).toMatchObject([{ id: 'm1' }, { id: 'm2', content: 'Monday' }])
+  })
+
+  it('discards a snapshot changed during image upload and sends the edited text on the next push', async () => {
+    const image: ChatHistoryItem = { id: 'img', role: 'user', content: [{ type: 'image_url', image_url: { url: `airi-asset:${'a'.repeat(64)}` } }], createdAt: 1100 }
+    const { kind, fetchMock, requests, edit, chatStates } = setup([{
+      meta: metaOf('c1', { syncDirty: 1, cloudChatId: 'c1' }),
+      messages: [userMessage('m1', 'Monday, cost 5000', 1000), image],
+    }])
+    vi.mocked(uploadCloudAttachment).mockImplementationOnce(async (id) => {
+      edit('c1', record => record.messages[0] = userMessage('m1', 'Monday', 1000))
+      return id
+    })
+
+    const result = await kind.push(context)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(chatStates.has('c1')).toBe(false)
+    expect(result.pending).toBe(1)
+    await kind.push(context)
+    expect(requests[0].chats[0].messages).toMatchObject([{ id: 'm1', content: 'Monday' }, { id: 'img' }])
+  })
+
+  it('checks revisions again before retrying each chat of a refused batch', async () => {
+    const { kind, fetchMock, requests, edit, chatStates } = setup([
+      { meta: metaOf('c1'), messages: [userMessage('m1', 'One', 1000)] },
+      { meta: metaOf('c2'), messages: [userMessage('m2', 'Monday, cost 5000', 1000)] },
+    ])
+    fetchMock.mockImplementationOnce(async () => {
+      edit('c2', record => record.messages[0] = userMessage('m2', 'Monday', 1000))
+      return Response.json({ error: 'REFUSED', message: 'Refused' }, { status: 413 })
+    })
+
+    const result = await kind.push(context)
+    expect(requests.map(request => request.chats[0].id)).toEqual(['c1'])
+    expect(chatStates.has('c2')).toBe(false)
+    expect(result.pending).toBe(1)
+    await kind.push(context)
+    expect(requests[1].chats[0].messages).toMatchObject([{ id: 'm2', content: 'Monday' }])
+  })
+
   it('sends a session that the account never got with its messages and their times, one time', async () => {
     const { kind, sessions, requests } = setup([{
       meta: metaOf('c1', { title: 'Kyoto', pinnedAt: 1500, imported: { source: 'chatgpt', batchId: 'b1' } }),

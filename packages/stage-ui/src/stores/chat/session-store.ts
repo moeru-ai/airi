@@ -1,22 +1,25 @@
 import type { MessageRole, NewMessagesPayload } from '@proj-airi/server-sdk-shared'
 import type {} from 'pinia-plugin-synced'
 
-import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
+import type { ChatSendOutboxEntry, MemoryRedaction } from '../../database/repos/chat-sessions.repo'
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatSessionChange, ChatSyncHost } from '../../libs/chat-sync/sync-kind'
 import type { TaskContextOwner } from '../../libs/task-context-storage'
 import type { ChatHistoryItem } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
+import type { MemoryErasureCommit } from '../../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
-import { cloneDeep } from 'es-toolkit'
+import { getTime } from 'date-fns'
+import { cloneDeep, isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, ref, toRaw, watch } from 'vue'
 
 import { accountSyncRepo } from '../../database/repos/account-sync.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { trashRepo } from '../../database/repos/trash.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { chatAssetIdsOf, inlineChatAssets } from '../../libs/chat-assets'
 import {
@@ -64,6 +67,14 @@ export interface DeleteChatMessagePayload {
   index?: number
   messageId?: string
   sessionId: string
+}
+
+/** Local history for a memory preview. The owner can search without opening any of these sessions. */
+export interface MemoryMessageSession {
+  sessionId: string
+  persona: string
+  task: boolean
+  messages: ChatHistoryItem[]
 }
 
 /**
@@ -157,13 +168,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // `pushMessageToCloud post-enqueue` triggers don't double-send.
   let outboxDrainTask: Promise<void> | undefined
   let outboxDrainRequested = false
+  // Redaction invalidates snapshots held by attachment uploads, outbox drains and authentication retries.
+  let sendController = new AbortController()
 
-  /** Local index scope within this profile's isolated database. Never changes on sign-out. */
-  function getStorageScopeId() {
-    return PROFILE_CHAT_SCOPE_ID
-  }
-
-  /** Verified signed-in cloud account allowed to sync with this window's boot profile, or null when offline/blocked. */
   /**
    * The account that this profile binds, or `null` for a profile without an account. The account sync keys its
    * deletion marks by it, so a deletion while the session is not verified still reaches the account later.
@@ -172,6 +179,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return profilesStore.activeProfile.boundAccountId
   }
 
+  /** Sync requires a verified session for this window's boot profile. */
   function getCloudSyncAccountId(): string | null {
     const accountId = userId.value
     if (!accountId || accountId === 'local')
@@ -773,13 +781,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     // A chat belongs to one character. A device without characters has no chat to open.
     if (!characterId)
       throw new Error('A chat session needs a character')
-    const storageScopeId = getStorageScopeId()
     const cloudAccountId = getCloudSyncAccountId()
     const sessionId = nanoid()
     const now = Date.now()
     const meta: ChatSessionMeta = {
       sessionId,
-      userId: storageScopeId,
+      userId: PROFILE_CHAT_SCOPE_ID,
       characterId,
       title: options?.title,
       // A caller can pass reactive bindings, such as a parent session's. IndexedDB stores only a plain copy.
@@ -800,7 +807,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureGeneration(sessionId)
 
     if (!index.value)
-      index.value = { userId: storageScopeId, characters: {} }
+      index.value = { userId: PROFILE_CHAT_SCOPE_ID, characters: {} }
 
     const characterIndex = index.value.characters[characterId] ?? {
       activeSessionId: sessionId,
@@ -848,10 +855,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     if (!ready.value)
       await initialize()
 
-    const storageScopeId = getStorageScopeId()
     const now = Date.now()
     if (!index.value)
-      index.value = { userId: storageScopeId, characters: {} }
+      index.value = { userId: PROFILE_CHAT_SCOPE_ID, characters: {} }
     const characterIndex = index.value.characters[characterId] ?? { activeSessionId: '', sessions: {} }
 
     const records: ChatSessionRecord[] = chats.map((chat) => {
@@ -861,7 +867,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return {
         meta: {
           sessionId: nanoid(),
-          userId: storageScopeId,
+          userId: PROFILE_CHAT_SCOPE_ID,
           characterId,
           title: chat.title,
           createdAt,
@@ -1051,12 +1057,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * It reads the stored index first. A device without a selected character does not load the index at start, and
    * the sessions of the character must still go.
    *
-   * @returns The number of removed sessions.
+   * @returns The number of removed sessions, or `null` if a queued purge no longer owns this deletion.
    */
-  async function deleteCharacterSessions(characterId: string) {
-    const storageScopeId = getStorageScopeId()
-    if (!index.value || index.value.userId !== storageScopeId)
-      await loadIndexForUser(storageScopeId)
+  async function deleteCharacterSessions(characterId: string, deletion?: { deletedAt: number, owner: string, version: number }) {
+    if (!index.value || index.value.userId !== PROFILE_CHAT_SCOPE_ID)
+      await loadIndexForUser(PROFILE_CHAT_SCOPE_ID)
+    // The leader can receive a restore while this action waits for the index or a follower's RPC.
+    // The auth store replicates the session version with the account. Only the caller holds the trash lock.
+    if (deletion) {
+      const record = await trashRepo.get('character', characterId)
+      if (record?.deletedAt !== deletion.deletedAt || cards.cards.has(characterId)
+        || userId.value !== deletion.owner || authStore.sessionVersion !== deletion.version
+        || !authStore.isSessionVerified || profilesStore.switching || profilesStore.isStale) {
+        return null
+      }
+    }
     const sessionIds = new Set(Object.keys(index.value?.characters[characterId]?.sessions ?? {}))
     for (const meta of Object.values(sessionMetas.value)) {
       if (meta.characterId === characterId)
@@ -1064,8 +1079,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
     if (sessionIds.size > 0)
       await deleteSessions([...sessionIds], { leaveEmpty: true })
-    if (index.value?.characters[characterId]) {
-      delete index.value.characters[characterId]
+    const remaining = index.value?.characters[characterId]
+    if (remaining && Object.keys(remaining.sessions).length)
+      return deletion ? null : sessionIds.size
+    if (remaining) {
+      delete index.value?.characters[characterId]
       await persistIndex()
     }
     return sessionIds.size
@@ -1092,7 +1110,6 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * A caller that removes the character after its sessions uses this option.
    */
   async function deleteSessions(sessionIds: string[], options?: { leaveEmpty?: boolean, fromAccount?: boolean }) {
-    const storageScopeId = getStorageScopeId()
     const cloudAccountId = getCloudSyncAccountId()
     const boundAccountId = getBoundAccountId()
     const removed: Array<TaskContextOwner & { sessionId: string, cloudChatId?: string, staysOnDevice: boolean }> = []
@@ -1101,7 +1118,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     for (const sessionId of new Set(sessionIds)) {
       const meta = sessionMetas.value[sessionId]
-      if (meta && (meta.userId !== storageScopeId || meta.sessionId !== sessionId))
+      if (meta && (meta.userId !== PROFILE_CHAT_SCOPE_ID || meta.sessionId !== sessionId))
         continue
 
       // Keep a monotonic tombstone in memory so queued and streaming sends that
@@ -1160,9 +1177,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await refreshOutboxPendingCount()
 
     if (boundAccountId && accountSyncEnabled.value) {
-      // The account sync sends each deletion from this list. A session without a cloud chat is in it too: its first
-      // push can be in flight. The account ignores the deletion of a chat that it never got.
-      // The deletion waits under the bound account while the session is not verified, so it reaches the account later.
+      // Queue deletions for the bound account until verification. Include chats whose first upload is still in flight.
+      // The server ignores deletions of chats it never received.
       for (const { sessionId, cloudChatId, staysOnDevice: local } of removed) {
         if (!local && !options?.fromAccount)
           await enqueuePersist(() => chatSessionsRepo.addTombstone(boundAccountId, cloudChatId ?? sessionId))
@@ -1172,11 +1188,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     else if (cloudAccountId) {
       for (const { sessionId, cloudChatId } of removed) {
         const remoteChatId = cloudChatId ?? sessionId
-        // Tombstone first: even if the cloud DELETE never reaches the server
-        // (offline, transient 5xx), the next reconcile will see the remote id
-        // here and skip the adopt branch — preventing the ghost-session bug
-        // where the server still has the row and re-creates the local mapping.
-        // The reconcile-driven `drainTombstones` retries failed DELETEs.
+        // Write the tombstone before DELETE. If the request fails, reconciliation skips this chat and retries the deletion.
         await enqueuePersist(() => chatSessionsRepo.addTombstone(cloudAccountId, remoteChatId))
         // While chat sync is off, the tombstone waits. `drainTombstones` sends the deletion after the next sync.
         if (cloudChatId && chatSyncEnabled.value) {
@@ -1247,20 +1259,19 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function ensureActiveSessionForCharacter(requestedCharacterId?: string): Promise<string> {
     const myEpoch = ensureActiveEpoch
     const isStaleEpoch = () => myEpoch !== ensureActiveEpoch
-    const storageScopeId = getStorageScopeId()
     const characterId = requestedCharacterId || getCurrentCharacterId()
     // The card store selects a character in `initialize`. Before that, no conversation is open.
     if (!characterId)
       return ''
 
-    const slotKey = JSON.stringify([myEpoch, storageScopeId, characterId])
+    const slotKey = JSON.stringify([myEpoch, PROFILE_CHAT_SCOPE_ID, characterId])
     const existing = ensureActivePromises.get(slotKey)
     if (existing)
       return existing
 
     const pending = (async () => {
-      if (!index.value || index.value.userId !== storageScopeId)
-        await loadIndexForUser(storageScopeId)
+      if (!index.value || index.value.userId !== PROFILE_CHAT_SCOPE_ID)
+        await loadIndexForUser(PROFILE_CHAT_SCOPE_ID)
       if (isStaleEpoch())
         return ''
 
@@ -1630,35 +1641,33 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         if (hasPendingTitle && !titleWasCreated)
           titleSyncSessions.push(result.sessionId)
 
-        // Enqueue every pre-existing local syncable message into the
-        // outbox so turns written before the chat was mapped make it
-        // server-side. The post-reconcile `drainOutbox` will batch-send
-        // them. Idempotent: enqueueOutbox
-        // overwrites by messageId so re-running reconcile doesn't
-        // multiply rows.
-        const localMessages = sessionMessages.value[result.sessionId] ?? (await chatSessionsRepo.getSession(result.sessionId))?.messages ?? []
+        // Queue the read and the writes together so a memory erasure cannot leave old text in a later row.
+        await enqueuePersist(async () => {
+          const localMessages = sessionMessages.value[result.sessionId] ?? (await chatSessionsRepo.getSession(result.sessionId))?.messages ?? []
+          for (const message of localMessages) {
+            if (isStaleEpoch())
+              return
+            if (!message.id || !isCloudSyncableMessage(message))
+              continue
+            const text = extractMessageText(message)
+            const imageRefs = imageAttachmentRefsOf(message)
+            if (!text && !imageRefs.length)
+              continue
+            await chatSessionsRepo.enqueueOutbox(currentUserId, {
+              messageId: message.id,
+              sessionId: result.sessionId,
+              cloudChatId: result.cloudChatId,
+              role: message.role as CloudSyncableRole,
+              content: text,
+              imageRefs,
+              replyToMessageId: message.replyToMessageId,
+              attempts: 0,
+              queuedAt: Date.now(),
+            })
+          }
+        })
         if (isStaleEpoch())
           return
-        for (const message of localMessages) {
-          const messageId = message.id
-          if (!messageId || !isCloudSyncableMessage(message))
-            continue
-          const text = extractMessageText(message)
-          const imageRefs = imageAttachmentRefsOf(message)
-          if (!text && !imageRefs.length)
-            continue
-          await enqueuePersist(() => chatSessionsRepo.enqueueOutbox(currentUserId, {
-            messageId,
-            sessionId: result.sessionId,
-            cloudChatId: result.cloudChatId,
-            role: message.role as CloudSyncableRole,
-            content: text,
-            imageRefs,
-            replyToMessageId: message.replyToMessageId,
-            attempts: 0,
-            queuedAt: Date.now(),
-          }))
-        }
       }
 
       // adopt: remote-only chats become empty local sessions. Messages get
@@ -1669,14 +1678,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         if (!characterId || sessionMetas.value[remote.id])
           continue
         const now = Date.now()
-        const storageScopeId = getStorageScopeId()
         const adoptedMeta: ChatSessionMeta = {
           sessionId: remote.id,
-          userId: storageScopeId,
+          userId: PROFILE_CHAT_SCOPE_ID,
           characterId,
           title: remote.title ?? undefined,
-          createdAt: new Date(remote.createdAt).getTime() || now,
-          updatedAt: new Date(remote.updatedAt).getTime() || now,
+          createdAt: getTime(remote.createdAt) || now,
+          updatedAt: getTime(remote.updatedAt) || now,
           cloudChatId: remote.id,
         }
         sessionMetas.value[remote.id] = adoptedMeta
@@ -1684,7 +1692,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         ensureGeneration(remote.id)
 
         if (!index.value)
-          index.value = { userId: storageScopeId, characters: {} }
+          index.value = { userId: PROFILE_CHAT_SCOPE_ID, characters: {} }
         const characterIndex = index.value.characters[adoptedMeta.characterId] ?? {
           activeSessionId: '',
           sessions: {},
@@ -1869,7 +1877,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   /** Wake routing resolves a character's conversation without navigating any window or draft. */
   async function ensureCharacterSession(characterId: string): Promise<string> {
-    if (!ready.value || !index.value || index.value.userId !== getStorageScopeId())
+    if (!ready.value || !index.value || index.value.userId !== PROFILE_CHAT_SCOPE_ID)
       throw new Error('Chat sessions are not ready')
     if (!cards.getCard(characterId))
       throw new Error('The requested character is unavailable')
@@ -2029,12 +2037,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return
     const client = wsClient
     const drainEpoch = reconcileEpoch
+    const { signal } = sendController
     const isCurrentConnection = () => reconcileEpoch === drainEpoch
+      && !signal.aborted
       && getCloudSyncAccountId() === accountId
       && wsClient === client
       && client.status() === 'open'
 
-    const entries = await chatSessionsRepo.getOutbox(accountId)
+    const entries = await enqueuePersist(() => chatSessionsRepo.getOutbox(accountId))
     if (entries.length === 0)
       return
 
@@ -2087,10 +2097,16 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       }
     }
 
-    if (succeededIds.length > 0)
-      await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(accountId, succeededIds))
-    if (failedUpdates.length > 0)
-      await enqueuePersist(() => chatSessionsRepo.updateOutboxEntries(accountId, failedUpdates))
+    if (succeededIds.length > 0 || failedUpdates.length > 0) {
+      await enqueuePersist(async () => {
+        if (signal.aborted)
+          return
+        if (succeededIds.length > 0)
+          await chatSessionsRepo.dequeueOutbox(accountId, succeededIds)
+        if (failedUpdates.length > 0)
+          await chatSessionsRepo.updateOutboxEntries(accountId, failedUpdates)
+      })
+    }
     await refreshOutboxPendingCount()
   }
 
@@ -2168,7 +2184,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   /** Puts the session of an account change into the index of its character, and takes it out of another character. */
   function indexSyncedSession(meta: ChatSessionMeta, previousCharacterId: string | undefined) {
     if (!index.value)
-      index.value = { userId: getStorageScopeId(), characters: {} }
+      index.value = { userId: PROFILE_CHAT_SCOPE_ID, characters: {} }
     if (previousCharacterId && previousCharacterId !== meta.characterId) {
       const previous = index.value.characters[previousCharacterId]
       if (previous) {
@@ -2193,6 +2209,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * See `ChatSyncHost` in `libs/chat-sync/sync-kind.ts`.
    */
   const accountSyncHost: ChatSyncHost = {
+    redactionSignal: () => sendController.signal,
     // A profile holds the chats of one account only, so each session of this profile belongs to the synced account.
     sessionMetas: () => Object.values(sessionMetas.value),
 
@@ -2224,7 +2241,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           return
 
         // A session of this profile has the profile scope as its owner, also when the account sync created it.
-        const nextMeta: ChatSessionMeta = { ...next.meta, userId: getStorageScopeId(), summary: summarizeSessionMessages(next.messages) }
+        const nextMeta: ChatSessionMeta = { ...next.meta, userId: PROFILE_CHAT_SCOPE_ID, summary: summarizeSessionMessages(next.messages) }
         sessionMetas.value[sessionId] = nextMeta
         indexSyncedSession(nextMeta, latest?.characterId)
         if (inMemory || !latest) {
@@ -2362,8 +2379,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   /** Selects the persisted session for this window without changing synchronized session data. */
   function selectWindowSessionFromIndex() {
-    const storageScopeId = getStorageScopeId()
-    if (!index.value || index.value.userId !== storageScopeId) {
+    if (!index.value || index.value.userId !== PROFILE_CHAT_SCOPE_ID) {
       activeSessionId.value = ''
       return
     }
@@ -2476,14 +2492,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function resetAllSessions() {
     ensureActiveEpoch += 1
     ensureActivePromises.clear()
-    const storageScopeId = getStorageScopeId()
     const characterId = getCurrentCharacterId()
     const sessions = new Map<string, TaskContextOwner>()
 
-    if (index.value?.userId === storageScopeId) {
+    if (index.value?.userId === PROFILE_CHAT_SCOPE_ID) {
       for (const [indexedCharacterId, character] of Object.entries(index.value.characters)) {
         for (const [sessionId, meta] of Object.entries(character.sessions)) {
-          if (meta.sessionId === sessionId && meta.userId === storageScopeId && meta.characterId === indexedCharacterId)
+          if (meta.sessionId === sessionId && meta.userId === PROFILE_CHAT_SCOPE_ID && meta.characterId === indexedCharacterId)
             sessions.set(sessionId, taskContextOwner(meta))
         }
       }
@@ -2502,7 +2517,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     loadingSessions.clear()
 
     index.value = {
-      userId: storageScopeId,
+      userId: PROFILE_CHAT_SCOPE_ID,
       characters: {},
     }
 
@@ -2592,7 +2607,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    */
   async function deleteHiddenSession(sessionId: string) {
     const meta = sessionMetas.value[sessionId]
-    if (!meta?.hidden || meta.userId !== getStorageScopeId() || meta.sessionId !== sessionId)
+    if (!meta?.hidden || meta.userId !== PROFILE_CHAT_SCOPE_ID || meta.sessionId !== sessionId)
       return false
     const owner = taskContextOwner(meta)
     bumpSessionGeneration(sessionId)
@@ -2634,6 +2649,90 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     })
   }
 
+  /**
+   * Read only saved messages. Settings can run before the first session opens. Initializing here would select a
+   * conversation and start a cloud pull. A preview must do neither, nor move inline assets to the asset store.
+   */
+  async function listMemoryMessages(include?: (scope: Omit<MemoryMessageSession, 'messages'>) => boolean): Promise<MemoryMessageSession[]> {
+    return enqueuePersist(async () => {
+      const saved = await chatSessionsRepo.getIndex(PROFILE_CHAT_SCOPE_ID)
+      if (!saved || saved.userId !== PROFILE_CHAT_SCOPE_ID)
+        return []
+      const sessions: MemoryMessageSession[] = []
+      for (const [persona, character] of Object.entries(saved.characters)) {
+        for (const [sessionId, meta] of Object.entries(character.sessions)) {
+          if (meta.userId !== PROFILE_CHAT_SCOPE_ID || meta.sessionId !== sessionId || meta.characterId !== persona)
+            continue
+          const identity = { sessionId, persona, task: Boolean(meta.recipeId || meta.task) }
+          if (include && !include(identity))
+            continue
+          const messages = await chatSessionsRepo.getSessionMessages(sessionId)
+          if (messages?.length)
+            sessions.push({ ...identity, messages })
+        }
+      }
+      return sessions
+    })
+  }
+
+  /**
+   * The leader verifies the preview against memory and storage. A changed or missing message cancels the whole batch.
+   * An unloaded session stays unloaded, and other windows receive the new summaries and loaded messages together.
+   */
+  async function applyMemoryRedactions(changes: MemoryRedaction[], erasures?: MemoryErasureCommit): Promise<boolean> {
+    if (!changes.length && !erasures)
+      return true
+    const accountId = getBoundAccountId()
+    const batch = cloneDeep(changes)
+    const commit = cloneDeep(erasures)
+    return enqueuePersist(async () => {
+      const current = () => accountId === getBoundAccountId() && batch.every(({ sessionId, before, task, persona }) => {
+        const meta = sessionMetas.value[sessionId]
+        if (loadingSessions.has(sessionId) || (index.value && !meta))
+          return false
+        if (meta && ((persona !== undefined && persona !== meta.characterId) || (task !== undefined && task !== Boolean(meta.recipeId || meta.task))))
+          return false
+        const messages = sessionMessages.value[sessionId]
+        return !messages || isEqual(messages, before)
+      })
+      if (!current())
+        return false
+      if (batch.length) {
+        sendController.abort()
+        sendController = new AbortController()
+      }
+      const records = await chatSessionsRepo.redactMessages(PROFILE_CHAT_SCOPE_ID, accountId, batch, ({ meta, messages }) => ({
+        ...meta,
+        summary: summarizeSessionMessages(messages),
+        updatedAt: Date.now(),
+        ...(marksForAccountSync(meta) ? { syncDirty: (meta.syncDirty ?? 0) + 1 } : {}),
+      }), current, commit)
+      if (!records)
+        return false
+
+      for (const { meta, messages } of records) {
+        const sessionId = meta.sessionId
+        const existing = sessionMetas.value[sessionId]
+        if (!existing)
+          continue
+        const updated = { ...existing, summary: meta.summary, updatedAt: meta.updatedAt, syncDirty: meta.syncDirty }
+        sessionMetas.value[sessionId] = updated
+        const character = index.value?.characters[meta.characterId]
+        if (character)
+          character.sessions[sessionId] = updated
+        if (sessionMessages.value[sessionId])
+          replaceSessionMessages(sessionId, messages, { persist: false })
+        bumpSessionGeneration(sessionId)
+      }
+      if (records.length && accountId) {
+        await refreshOutboxPendingCount().catch(error => console.warn('[chat-sync] Failed to count pending messages', errorMessageFrom(error)))
+        if (!accountSyncEnabled.value && getCloudSyncAccountId() === accountId && wsClient?.status() === 'open')
+          void drainOutbox().catch(error => console.warn('[chat-sync] Failed to send edited messages', errorMessageFrom(error)))
+      }
+      return true
+    })
+  }
+
   async function exportSessions(): Promise<ChatSessionsExport> {
     if (!ready.value)
       await initialize()
@@ -2641,7 +2740,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     if (!index.value) {
       return {
         format: 'chat-sessions-index:v1',
-        index: { userId: getStorageScopeId(), characters: {} },
+        index: { userId: PROFILE_CHAT_SCOPE_ID, characters: {} },
         sessions: {},
       }
     }
@@ -2833,6 +2932,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     index,
 
     forkSession,
+    listMemoryMessages,
+    applyMemoryRedactions,
     exportSessions,
     importSessions,
     addImportedSessions,
@@ -2867,6 +2968,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     actions: [
       'activateCurrentUser',
       'addImportedSessions',
+      'applyMemoryRedactions',
       'applySyncPreference',
       'clearSessionMessages',
       'commitUserMessage',

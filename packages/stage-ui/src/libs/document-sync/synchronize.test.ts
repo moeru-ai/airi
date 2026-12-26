@@ -199,6 +199,21 @@ describe('synchronize', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  it('does not upload an earlier local edit when this device rejected the incoming changes', async () => {
+    const { client, push } = createClient(lunaRemote)
+    const result = await synchronize({
+      client,
+      state: emptyState,
+      isCurrent: () => true,
+      saveState: async () => {},
+      readLocal: () => ({ luna: { '/new': 'Unconfirmed' } }),
+      readDeleted: () => new Set(),
+      applyLocal: async () => ({ rejected: ['luna'] }),
+    })
+    expect(push).not.toHaveBeenCalled()
+    expect(result.state.documents.luna).toBeUndefined()
+  })
+
   it('downloads the cards again when the device lost them and kept the sync state', async () => {
     const { client, remove } = createClient(lunaRemote)
     const merged: SyncState = { documents: { luna: { revision: 1, fields: { '/name': { revision: 1, value: 'Luna' } } } } }
