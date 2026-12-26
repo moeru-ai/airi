@@ -55,20 +55,24 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
       position.value = element.scrollLeft / element.clientWidth
   }, { passive: true })
 
+  /** Shows a page at once, without a scroll to it. */
+  function jump(page: number) {
+    const element = track.value
+    if (element)
+      element.scrollLeft = clamp(page) * element.clientWidth
+  }
+
   // The first frame shows the start page at its height, without a scroll to it. A resize reports after the first layout,
   // where a virtual list around the row, such as the chat history, measures it and moves its scroll by the difference.
   onMounted(() => {
-    const element = track.value
-    if (element)
-      element.scrollLeft = clamp(toValue(start)) * element.clientWidth
+    jump(toValue(start))
     measureHeights()
   })
   // A strip that mounts in a hidden place has no width yet, so it goes to the start page once it has one.
   const { stop } = useResizeObserver(track, () => {
-    const element = track.value
-    if (!element?.clientWidth)
+    if (!track.value?.clientWidth)
       return
-    element.scrollLeft = clamp(toValue(start)) * element.clientWidth
+    jump(toValue(start))
     stop()
   })
 
@@ -100,5 +104,5 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
       event.stopPropagation()
   }, { passive: true })
 
-  return { position, index, height, show }
+  return { position, index, height, show, jump }
 }

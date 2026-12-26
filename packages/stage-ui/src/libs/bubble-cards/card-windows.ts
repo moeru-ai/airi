@@ -13,7 +13,10 @@ export type CardHome = Pick<CardPlace, 'sessionId' | 'messageId' | 'partId'>
 export interface CardWindows {
   /** The cards that have a window, by `cardPlaceKey`. It is reactive. */
   readonly out: ReadonlySet<string>
-  /** The views of the cards that came back from a window, by `cardPlaceKey`. The chat draws each card from its view. */
+  /**
+   * The views of the cards that came back from a window, by `cardPlaceKey`. It is reactive, because a view can come after
+   * the chat drew its card.
+   */
   readonly views: ReadonlyMap<string, CardViewState>
   /** Loads a window ahead. A chat calls it when it shows a card that can leave, so the window opens fast. */
   prepare: () => void
@@ -23,6 +26,8 @@ export interface CardWindows {
    */
   open: (home: CardHome, size: { width: number, height: number }, view: CardViewState) => Promise<void>
   close: (home: CardHome) => void
+  /** Takes the view of a card that came back, after a change in this chat. A chat that opens later starts from it. */
+  keepView: (home: CardHome, view: CardViewState) => void
 }
 
 export const cardWindowsKey: InjectionKey<CardWindows> = Symbol.for('airi:card-windows')

@@ -33,11 +33,17 @@ export interface CardWindowFit {
 export interface CardWindowsState {
   /** The cards that have a window now. */
   out: string[]
-  /** The last views of the cards that came back. A view goes out once. While no chat is open, it waits for the next one. */
-  returned: Record<string, CardViewSnapshot>
+  /**
+   * The views that the chat takes now. A chat that connects gets the views of all cards that came back. Later it gets
+   * the view of each card that comes back.
+   */
+  views: Record<string, CardViewSnapshot>
 }
 
-/** Subscribes the window that sends it to `electronCardWindowsChanged`. The first list comes at once. */
+/**
+ * Subscribes the window that sends it to `electronCardWindowsChanged`. The first state comes at once. A chat that opens
+ * again in the same window connects again.
+ */
 export const electronCardWindowsConnect = defineInvokeEventa<void>('eventa:invoke:electron:card-windows:connect')
 /** Loads a card window without showing it, so the next card opens without the load of a page. */
 export const electronCardWindowsPrepare = defineInvokeEventa<void>('eventa:invoke:electron:card-windows:prepare')
@@ -64,5 +70,7 @@ export const electronCardWindowDraw = defineInvokeEventa<boolean, { home: CardHo
  */
 export const electronCardWindowShown = defineEventa<{ shown: boolean, side: 'left' | 'right' }>('eventa:event:electron:card-window:shown')
 export const electronCardWindowFit = defineInvokeEventa<void, CardWindowFit>('eventa:invoke:electron:card-window:fit')
+/** Takes the view of a card that came back, after a change in a chat. The chats that connect later start from it. */
+export const electronCardWindowsKeepView = defineInvokeEventa<void, { key: string, view: CardViewSnapshot }>('eventa:invoke:electron:card-windows:keep-view')
 /** The main process keeps the view, because the window can close and no chat has to be open then. */
 export const electronCardWindowViewChanged = defineInvokeEventa<void, CardViewSnapshot>('eventa:invoke:electron:card-window:view-changed')

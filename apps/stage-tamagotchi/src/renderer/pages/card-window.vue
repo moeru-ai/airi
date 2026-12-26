@@ -5,6 +5,7 @@ import type { CardViewState } from '@proj-airi/stage-ui/libs/cards/view-state'
 import type { CSSProperties } from 'vue'
 
 import type { CardWindowFit } from '../../shared/eventa'
+import type { WindowDelta } from '../utils/window-arrow-keys'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
@@ -27,6 +28,7 @@ import { CARD_WINDOW_FRAME } from '../../shared/card-window-frame'
 import { electronAppIsWayland, electronCardWindowDraw, electronCardWindowFit, electronCardWindowMounted, electronCardWindowsClose, electronCardWindowShown, electronCardWindowsPrepare, electronCardWindowViewChanged } from '../../shared/eventa'
 import { useWindowControls } from '../composables/use-window-controls'
 import { artistryToolReferences } from '../stores/tools'
+import { handleArrowKey } from '../utils/window-arrow-keys'
 
 /**
  * A card of a reply in a window of its own. The page loads while its window is hidden, and draws the card that the main
@@ -74,9 +76,19 @@ const bubble = useTemplateRef<InstanceType<typeof ChatBubblePart>>('bubble')
 
 /** The width of the card in the chat. The card keeps its layout at this width, so its lines break at the same words. */
 const cardWidth = shallowRef(0)
-const { width: windowWidth } = useWindowSize()
+/** The height of the card at a scale of 1. The size of an element leaves out the scale and the fold. */
+const height = shallowRef(0)
+const { width: windowWidth, height: windowHeight } = useWindowSize()
 // The size of the window changes before the layout of a frame, so the card and its window scale in one frame.
-const scale = computed(() => (windowWidth.value - 2 * CARD_WINDOW_FRAME.side) / cardWidth.value)
+const scale = computed(() => {
+  const byWidth = (windowWidth.value - 2 * CARD_WINDOW_FRAME.side) / cardWidth.value
+  // The bar keeps the window this wide over a card that is far too high. The height then decides the scale.
+  if (windowWidth.value > 2 * (CARD_WINDOW_FRAME.side + CARD_WINDOW_FRAME.button))
+    return byWidth
+  return Math.min(byWidth, (windowHeight.value - CARD_WINDOW_FRAME.top - CARD_WINDOW_FRAME.side) / height.value)
+})
+/** Centers a card that is narrower than the bar over it. */
+const inset = computed(() => (windowWidth.value - 2 * CARD_WINDOW_FRAME.side - cardWidth.value * scale.value) / 2)
 
 onScopeDispose(defineInvokeHandler(getElectronEventaContext(), electronCardWindowDraw, async (card) => {
   await until(() => sessions.isReady).toBe(true)
@@ -123,25 +135,28 @@ function closeWindow() {
   close()
 }
 
-/** The height of the card at a scale of 1. The size of an element leaves out the scale and the fold. */
-let height = 0
 /** The pull of the hand on an edge or a corner, and where the hand pressed. */
 const held = shallowRef<{ x: number, y: number, pull: NonNullable<CardWindowFit['pull']> }>()
 
-const report = () => fit({ height, pull: held.value?.pull })
+const report = () => fit({ height: height.value, pull: held.value?.pull })
+const boundsNow = () => ({ x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight })
 
 useResizeObserver(useTemplateRef<HTMLElement>('live'), ([entry]) => {
   // A card that waits for its window, or that has folded, has no layout.
   if (!shown.value)
     return
-  height = entry.contentRect.height
+  height.value = entry.contentRect.height
   void report()
 })
 
 function hold(event: PointerEvent, direction: ResizeDirection) {
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  const from = { x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight }
-  held.value = { x: event.screenX, y: event.screenY, pull: { direction, from, deltaX: 0, deltaY: 0 } }
+  held.value = { x: event.screenX, y: event.screenY, pull: { direction, from: boundsNow(), deltaX: 0, deltaY: 0 } }
+}
+
+/** An arrow key is a whole pull of one step. */
+function pullByKey(direction: ResizeDirection, delta: WindowDelta) {
+  void fit({ height: height.value, pull: { direction, from: boundsNow(), ...delta } })
 }
 
 /** Screen positions stay valid while the window grows under the pointer. */
@@ -168,6 +183,13 @@ const { state: isWayland } = useAsyncState(useElectronEventaInvoke(electronAppIs
 const handles = computed((): ResizeDirection[] => isWayland.value ? ['s', 'e', 'se'] : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'])
 const edge = `${CARD_WINDOW_FRAME.side}px`
 const corner = { width: `${CARD_WINDOW_FRAME.radius}px`, height: `${CARD_WINDOW_FRAME.radius}px` }
+/** The names of the corners, which also take the arrow keys. An edge takes only the pointer. */
+const cornerLabels = computed((): Partial<Record<ResizeDirection, string>> => ({
+  ne: t('tamagotchi.stage.card-window.resize-corner.ne'),
+  nw: t('tamagotchi.stage.card-window.resize-corner.nw'),
+  se: t('tamagotchi.stage.card-window.resize-corner.se'),
+  sw: t('tamagotchi.stage.card-window.resize-corner.sw'),
+}))
 /**
  * Each edge takes the space beside the card, except that the top edge leaves the bar for moving the window. A corner is
  * as large as the round corner of the panel, and comes after the edges, so it lies over their ends.
@@ -177,10 +199,10 @@ const handleBoxes: Record<ResizeDirection, CSSProperties> = {
   s: { inset: 'auto 0 0', height: edge },
   e: { inset: '0 0 0 auto', width: edge },
   w: { inset: '0 auto 0 0', width: edge },
-  ne: { inset: '0 0 auto auto', ...corner },
-  nw: { inset: '0 auto auto 0', ...corner },
-  se: { inset: 'auto 0 0 auto', ...corner },
-  sw: { inset: 'auto auto 0 0', ...corner },
+  ne: { inset: '0 0 auto auto', ...corner, borderTopRightRadius: 'var(--panel-radius)' },
+  nw: { inset: '0 auto auto 0', ...corner, borderTopLeftRadius: 'var(--panel-radius)' },
+  se: { inset: 'auto 0 0 auto', ...corner, borderBottomRightRadius: 'var(--panel-radius)' },
+  sw: { inset: 'auto auto 0 0', ...corner, borderBottomLeftRadius: 'var(--panel-radius)' },
 }
 
 // macOS draws native glass behind the panel. Other platforms have no glass, so the panel is solid there.
@@ -196,21 +218,12 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
         v-if="part"
         ref="panel"
         :class="[
-          'card-panel', 'absolute inset-0 overflow-hidden rounded-[var(--panel-radius)] drag-region',
+          'card-panel', 'absolute inset-0 isolate overflow-hidden rounded-[var(--panel-radius)] drag-region',
           'font-cute break-words', 'text-primary-700 dark:text-primary-100', 'shadow-primary-200/50',
           nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
         ]"
         :style="{ '--panel-radius': `${CARD_WINDOW_FRAME.radius}px` }"
       >
-        <div
-          v-for="direction in handles"
-          :key="direction"
-          :class="['absolute touch-none select-none [-webkit-app-region:no-drag]']"
-          :style="{ ...handleBoxes[direction], cursor: `${direction}-resize` }"
-          @pointerdown.left="hold($event, direction)"
-          @pointermove="follow"
-          @lostpointercapture="release"
-        />
         <div
           :class="['flex items-center justify-end']"
           :style="{ height: `${CARD_WINDOW_FRAME.top}px`, paddingInline: `${CARD_WINDOW_FRAME.side}px` }"
@@ -220,7 +233,7 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
               type="button"
               :aria-label="t('stage.chat.card-window.put-back')"
               :class="[
-                'relative flex shrink-0 items-center justify-center rounded-full outline-none transition-colors',
+                'relative z-1 flex shrink-0 items-center justify-center rounded-full outline-none transition-colors',
                 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary-300',
                 '[-webkit-app-region:no-drag]',
                 dockItemClasses('blurry'),
@@ -233,7 +246,7 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
           </Tooltip>
         </div>
         <div
-          :class="['absolute [-webkit-app-region:no-drag]']"
+          :class="['absolute z-1 [-webkit-app-region:no-drag]']"
           :style="{ inset: `${CARD_WINDOW_FRAME.top}px ${CARD_WINDOW_FRAME.side}px ${CARD_WINDOW_FRAME.side}px` }"
         >
           <!-- A transform scales the card without a new layout, so no line breaks anew under the hand. During a pull, the
@@ -241,11 +254,27 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
           <div
             ref="live"
             :class="['grid grid-cols-[minmax(0,1fr)] origin-top-left', held ? 'will-change-transform' : '']"
-            :style="{ width: `${cardWidth}px`, transform: `scale(${scale})` }"
+            :style="{ width: `${cardWidth}px`, transform: `translateX(${inset}px) scale(${scale})` }"
           >
             <ChatBubblePart ref="bubble" :part="part" :place="home!" />
           </div>
         </div>
+        <!-- The keys reach the button of the window and the card first. The handles lie under both of them. -->
+        <component
+          :is="cornerLabels[direction] ? 'button' : 'div'"
+          v-for="direction in handles"
+          :key="direction"
+          :aria-label="cornerLabels[direction]"
+          :class="[
+            'absolute touch-none select-none outline-none [-webkit-app-region:no-drag]',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary-300',
+          ]"
+          :style="{ ...handleBoxes[direction], cursor: `${direction}-resize` }"
+          @pointerdown.left="hold($event, direction)"
+          @pointermove="follow"
+          @lostpointercapture="release"
+          @keydown="handleArrowKey($event, (delta: WindowDelta) => pullByKey(direction, delta))"
+        />
       </div>
     </div>
   </Transition>
@@ -253,8 +282,8 @@ useBackdropSurface(useTemplateRef<HTMLElement>('panel'))
 
 <style scoped>
 /*
- * The fold of the floating chat. The top edge and the far edge of the panel move into the corner beside the chat, and
- * uncover or cover the card, which keeps its place. The whole card scales and fades toward the same corner.
+ * The fold of the floating chat. The top edge and the far edge of the panel move into the corner beside the chat. They
+ * cover or uncover the card, and the card keeps its place. The whole panel scales and fades toward the same corner.
  */
 .card-fold-left-enter-active,
 .card-fold-left-leave-active,

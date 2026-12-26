@@ -24,8 +24,10 @@ const props = defineProps<{
 const { t } = useI18n()
 const track = useTemplateRef<HTMLElement>('track')
 const shown = useCardView(props.place, 0)
-const { position, index: current, height, show } = useScrollStrip(track, () => props.pages.length, shown.value)
+const { position, index: current, height, show, jump } = useScrollStrip(track, () => props.pages.length, shown)
 watch(current, page => shown.value = page)
+// The view of the card can come after the first frame of the row.
+watch(shown, page => page === current.value || jump(page))
 
 /** A dot is 6px, and 16px for the page in view. Between two pages, both dots share the 10px by the scroll. */
 function dotWidth(index: number) {

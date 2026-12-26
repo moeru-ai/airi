@@ -60,6 +60,12 @@ docs:
   'settings': 设置…
   'quit': 退出 AIRI
   'sign-in': 登录…
+'card-window':
+  resize-corner:
+    ne: 从右上角调整大小
+    nw: 从左上角调整大小
+    se: 从右下角调整大小
+    sw: 从左下角调整大小
 'chat-window':
   style:
     title: 聊天窗口样式

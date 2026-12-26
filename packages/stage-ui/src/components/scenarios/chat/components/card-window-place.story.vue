@@ -23,17 +23,18 @@ const waiting = placeOf('waiting')
 /** Card windows in memory. The card leaves the chat once `open` resolves. */
 function windowsOf(open: () => Promise<void>, startsOut: string[] = []): CardWindows {
   const out = shallowReactive(new Set(startsOut))
-  const views = new Map<string, CardViewState>()
+  const views = shallowReactive(new Map<string, CardViewState>())
   return {
     out,
     views,
     prepare: () => {},
     open: async (home, _size, view) => {
       await open()
-      views.set(cardPlaceKey(home), new Map(view))
+      views.set(cardPlaceKey(home), shallowReactive(new Map(view)))
       out.add(cardPlaceKey(home))
     },
     close: home => out.delete(cardPlaceKey(home)),
+    keepView: () => {},
   }
 }
 

@@ -6,7 +6,7 @@ import type { CardViewState } from '../../../../libs/cards/view-state'
 import { errorMessageFrom } from '@moeru/std'
 import { Tooltip, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { useElementSize, useMutationObserver, usePreferredReducedMotion } from '@vueuse/core'
-import { computed, provide, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, provide, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardPlaceKey } from '../../../../libs/bubble-cards/card-ledger'
@@ -43,9 +43,12 @@ const key = computed(() => home.value && cardPlaceKey(home.value))
 const isOut = computed(() => key.value !== undefined && props.windows.out.has(key.value))
 props.windows.prepare()
 
-/** The view of a card that had no window yet. */
-const firstView: CardViewState = new Map()
-const view = () => (key.value !== undefined && props.windows.views.get(key.value)) || firstView
+/** The view of a card that had no window yet. It lives as long as this place. */
+const firstView: CardViewState = shallowReactive(new Map())
+/** The view of a card that came back. It outlives this chat, so each change here also goes to `keepView`. */
+const keptView = computed(() => key.value === undefined ? undefined : props.windows.views.get(key.value))
+watch(() => keptView.value && Object.fromEntries(keptView.value), () => keptView.value && props.windows.keepView(home.value!, keptView.value))
+const view = () => keptView.value ?? firstView
 provide(cardViewKey, view)
 
 // A card can be narrower than its bubble. The row and the head that stays end where the card ends.
@@ -129,6 +132,7 @@ function Head() {
           :inert="streaming || !home"
           :aria-label="label"
           :aria-busy="opening || undefined"
+          :aria-disabled="opening || undefined"
           :class="[cardActionClasses, streaming || !home ? 'opacity-0' : '']"
           @click="press"
         >

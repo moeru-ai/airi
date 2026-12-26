@@ -23,6 +23,7 @@ import {
   electronCardWindowsClose,
   electronCardWindowsConnect,
   electronCardWindowShown,
+  electronCardWindowsKeepView,
   electronCardWindowsOpen,
   electronCardWindowsPrepare,
   electronCardWindowViewChanged,
@@ -69,24 +70,25 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
   const opening = new Map<string, Promise<void>>()
   /** Sends the list to the windows with a chat, by the id of their contents. */
   const chats = new Map<number, (cards: CardWindowsState) => void>()
-  /** The views of the cards that came back since the last list. They wait here while no chat is open. */
-  const returned = new Map<string, CardViewSnapshot>()
+  /**
+   * The views of the cards that came back. A chat reports its changes, so a chat that opens later draws a card as the
+   * owner left it. A view stays until the app quits, and never reaches the disk.
+   */
+  const views = new Map<string, CardViewSnapshot>()
   /** The loaded window that waits for the next card. */
   let spare: Promise<CardWindow> | undefined
 
-  function publish() {
-    if (chats.size === 0)
-      return
-    const cards = { out: [...windows.keys()], returned: Object.fromEntries(returned) }
+  /** A page can close its chat while its window stays, for example after fullscreen. The page then ignores the state. */
+  function publish(returned: CardWindowsState['views']) {
+    const cards = { out: [...windows.keys()], views: returned }
     chats.forEach(send => send(cards))
-    returned.clear()
   }
 
   /** The chat draws the card again, from the last view that its window reported. */
   function giveBack(key: string, { card }: CardWindow) {
     windows.delete(key)
-    returned.set(key, card!.view)
-    publish()
+    views.set(key, card!.view)
+    publish({ [key]: card!.view })
   }
 
   function connect(contents: WebContents) {
@@ -99,7 +101,8 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
       })
       contents.once('destroyed', () => chats.delete(contents.id))
     }
-    publish()
+    // The other chats can hold a newer view than this one, on its way here.
+    chats.get(contents.id)?.({ out: [...windows.keys()], views: Object.fromEntries(views) })
   }
 
   async function createCardWindow(): Promise<CardWindow> {
@@ -262,7 +265,7 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
       windows.set(key, cardWindow)
       setShown(true)
       showWindow(window)
-      publish()
+      publish({})
     }
     catch (error) {
       if (!window.isDestroyed())
@@ -288,4 +291,7 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
   })
   defineInvokeHandler(context, electronCardWindowsOpen, (payload, options) => open(payload, requireMainFrameSender(options)))
   defineInvokeHandler(context, electronCardWindowsClose, payload => close(payload.key))
+  defineInvokeHandler(context, electronCardWindowsKeepView, ({ key, view }) => {
+    views.set(key, view)
+  })
 }

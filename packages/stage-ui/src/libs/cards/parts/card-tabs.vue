@@ -28,8 +28,10 @@ const marker = useTemplateRef<HTMLElement>('marker')
 const list = computed(() => marker.value?.parentElement)
 const track = useTemplateRef<HTMLElement>('track')
 const shown = useCardView(props.place, 0)
-const { position, index, height, show } = useScrollStrip(track, () => props.tabs.length, shown.value)
+const { position, index, height, show, jump } = useScrollStrip(track, () => props.tabs.length, shown)
 watch(index, tab => shown.value = tab)
+// The view of the card can come after the first frame of the row.
+watch(shown, tab => tab === index.value || jump(tab))
 const pill = useStripIndicator(list, position)
 
 // The selected tab is the view that the row shows. Picking a tab only scrolls the row.

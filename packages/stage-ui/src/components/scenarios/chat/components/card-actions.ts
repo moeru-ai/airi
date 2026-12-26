@@ -1,4 +1,7 @@
-/** A small icon button in the row under a card, and in a row of a tool call. */
+/**
+ * A small icon button in the row under a card, and in a row of a tool call. Its icon is 12px. `IconButton` draws a 16px
+ * icon and a 16px spinner, so these rows use plain buttons with these classes.
+ */
 export const cardActionClasses = [
   'size-6 shrink-0 inline-flex items-center justify-center rounded-lg',
   'outline-none transition-[color,background-color,opacity] duration-200',
