@@ -152,6 +152,19 @@ function namespacedDirectToolName(serverName: string, toolName: string) {
   return `${name.slice(0, 64 - suffix.length)}${suffix}`
 }
 
+/** Limits the memory of one tool set in a long-lived session. The oldest outcome leaves first. */
+const MAX_ENDED_DISCOVERIES = 256
+
+/**
+ * Identifies one discovery target in one assistant turn. A null target is the full catalog.
+ * Without a turn ID, the call has no turn scope and the result is undefined.
+ */
+function discoveryKeyFrom(attribution: McpExecutionOptions['attribution'], target: string | null) {
+  if (!attribution?.turnId)
+    return undefined
+  return JSON.stringify([attribution.sessionId, attribution.turnId, target])
+}
+
 /** Shared execution contract for Chat, background recipes, and Agent runs. */
 export const MCP_AGENT_EXECUTION_PROMPT = [
   'When the user asks you to operate an application, game, browser, or desktop, act as an Agent.',
@@ -188,6 +201,8 @@ export const MCP_AGENT_EXECUTION_PROMPT = [
  *
  * Discovery returns descriptors, an explicit empty-catalog message, or an MCP
  * error result. Runtime owners register these tools in the shared LLM tool store.
+ * After an empty, unavailable, or failed result, the same discovery does not reach
+ * the runtime again in that assistant turn. Each tool set keeps its own outcomes.
  * The host can supply connected server names and direct descriptors at registration.
  * The host can limit generic routing to external servers with `proxyServers`.
  * Live discovery supplies current schemas and never grants execution authority.
@@ -211,6 +226,21 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
     return separatorIndex > 0 && proxyServers.has(name.slice(0, separatorIndex))
   }
 
+  // Keys of discoveries that ended without a usable descriptor, in insertion order.
+  const endedDiscoveries = new Set<string>()
+
+  function endDiscovery(key: string | undefined) {
+    if (!key)
+      return
+
+    endedDiscoveries.add(key)
+    if (endedDiscoveries.size > MAX_ENDED_DISCOVERIES) {
+      const oldest = endedDiscoveries.keys().next().value
+      if (oldest !== undefined)
+        endedDiscoveries.delete(oldest)
+    }
+  }
+
   async function execute(payload: McpCallToolPayload, options?: McpExecutionOptions) {
     if (options?.signal?.aborted)
       return projectMcpToolResult(errorResult('failed_before_dispatch', options.signal.reason))
@@ -230,29 +260,41 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
           name: MCP_LIST_TOOL_NAME,
           description: `List tools from connected MCP servers. Call this when the current direct tool catalog is insufficient. Use Computer Use tools for games, browsers, and GUI tasks. Use Terminal for processes, CLI, and files. Do not call Terminal as a preflight. Never inject keyboard or mouse input through Shell to bypass Host authorization.${index}`,
           strict: true,
-          execute: async ({ name }) => {
-            const unavailable = (toolName: string) => JSON.stringify({ isError: true, content: [{ type: 'text', text: `MCP tool is unavailable or disabled: ${toolName}` }] })
-            try {
-              if (name && !isProxyTarget(name))
-                return unavailable(name)
+          execute: async ({ name }, options?: McpExecutionOptions) => {
+            const discoveryError = (text: string) => JSON.stringify({ isError: true, content: [{ type: 'text', text }] })
+            const unavailable = (toolName: string) => discoveryError(`MCP tool is unavailable or disabled: ${toolName}`)
+            if (name && !isProxyTarget(name))
+              return unavailable(name)
 
+            const discoveryKey = discoveryKeyFrom(options?.attribution, name || null)
+            if (discoveryKey && endedDiscoveries.has(discoveryKey)) {
+              return discoveryError(name
+                ? `MCP tool discovery for ${name} already ended for this assistant turn. Do not look up this tool again during this turn.`
+                : 'MCP tool discovery already ended for this assistant turn. Do not list the MCP tool catalog again during this turn.')
+            }
+
+            try {
               const tools = (await runtime.listTools(name || undefined))
                 .filter(tool => tool.exposure !== 'disabled')
                 .filter(tool => isProxyTarget(tool.name))
               if (name) {
                 const selected = tools.find(tool => tool.name === name)
-                return selected ? JSON.stringify([selected]) : unavailable(name)
+                if (selected)
+                  return JSON.stringify([selected])
+
+                endDiscovery(discoveryKey)
+                return unavailable(name)
               }
-              if (tools.length === 0)
+              if (tools.length === 0) {
+                endDiscovery(discoveryKey)
                 return 'No MCP tools are available. Do not retry discovery during this assistant turn.'
+              }
 
               return JSON.stringify(tools)
             }
             catch (error) {
-              return JSON.stringify({
-                isError: true,
-                content: [{ type: 'text', text: `MCP tool discovery failed: ${errorMessageFrom(error) ?? 'Unknown error.'}` }],
-              })
+              endDiscovery(discoveryKey)
+              return discoveryError(`MCP tool discovery failed: ${errorMessageFrom(error) ?? 'Unknown error.'}`)
             }
           },
           inputSchema: z.object({ name: z.string().nullish().describe('Exact server::tool name for one current schema. Use null for the current catalog.') }).strict(),
