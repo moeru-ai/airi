@@ -17,11 +17,16 @@ const props = defineProps<{
 }>()
 
 const id = useId()
+// NOTICE:
+// `Collapsible` writes its default into its model when it mounts. Vue casts a missing default to false.
+// The template gives `open` as the default too, so a fold that starts open stays open.
+// Source: packages/ui/src/components/layouts/collapsible.vue.
+// Remove the default when `Collapsible` keeps a model without one.
 const open = useCardView(`fold:${props.label}`, false)
 </script>
 
 <template>
-  <Collapsible v-model="open">
+  <Collapsible v-model="open" :default="open">
     <template #trigger="{ visible, setVisible }">
       <button
         type="button"
