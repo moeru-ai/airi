@@ -16,7 +16,7 @@ import { renderConversationPreview } from '../messages/preview'
 import { createChatHooks } from './agent-hooks'
 import { useLlmmarkerParser } from './llm-marker-parser'
 import { invocationsOf } from './recipe'
-import { categorizeResponse, createStreamingCategorizer } from './response-categoriser'
+import { createStreamingCategorizer } from './response-categoriser'
 
 const REASONING_UI_FLUSH_CHUNK_SIZE = 24
 
@@ -1036,6 +1036,43 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       let speechStarted = false
       const stickers = options.stickers
       let stickerEmitted = false
+      const visibleSpecials: Array<{ offset: number, text: string }> = []
+
+      const appendSpeechLiteral = async (speechOnly: string) => {
+        if (!speechOnly)
+          return
+
+        if (!speechStarted) {
+          // Leading whitespace belongs to speech only after visible text arrives.
+          pendingSpeechWhitespace += speechOnly
+          if (!pendingSpeechWhitespace.trim())
+            return
+          speechOnly = pendingSpeechWhitespace
+          pendingSpeechWhitespace = ''
+          speechStarted = true
+        }
+        buildingMessage.content += speechOnly
+
+        await hooks.emitTokenLiteralHooks(speechOnly, streamingMessageContext)
+        if (shouldAbort())
+          return
+
+        // Text after every content call has its result means that the model writes on instead of trying again. Text
+        // before a call can arrive late, when the call flushes it, so it does not count.
+        if (openContentCalls.size === 0 && speechOnly.trim())
+          delete buildingMessage.pendingContent
+        const lastSlice = buildingMessage.slices.at(-1)
+        if (lastSlice?.type === 'text') {
+          lastSlice.text += speechOnly
+        }
+        else {
+          buildingMessage.slices.push({
+            type: 'text',
+            text: speechOnly,
+          })
+        }
+        updateStream(sessionId, buildingMessage)
+      }
 
       const parser = useLlmmarkerParser({
         onLiteral: async (literal) => {
@@ -1044,50 +1081,23 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
 
           categorizer.consume(literal)
 
-          let speechOnly = categorizer.filterToSpeech(literal, streamPosition)
+          const speechOnly = categorizer.filterToSpeech(literal, streamPosition)
           streamPosition += literal.length
-
-          if (speechOnly) {
-            if (!speechStarted) {
-              // Leading whitespace belongs to speech only after visible text arrives.
-              pendingSpeechWhitespace += speechOnly
-              if (!pendingSpeechWhitespace.trim())
-                return
-              speechOnly = pendingSpeechWhitespace
-              pendingSpeechWhitespace = ''
-              speechStarted = true
-            }
-            buildingMessage.content += speechOnly
-
-            await hooks.emitTokenLiteralHooks(speechOnly, streamingMessageContext)
-            if (shouldAbort())
-              return
-
-            // Text after every content call has its result means that the model writes on instead of trying again. Text
-            // before a call can arrive late, when the call flushes it, so it does not count.
-            if (openContentCalls.size === 0 && speechOnly.trim())
-              delete buildingMessage.pendingContent
-            const lastSlice = buildingMessage.slices.at(-1)
-            if (lastSlice?.type === 'text') {
-              lastSlice.text += speechOnly
-            }
-            else {
-              buildingMessage.slices.push({
-                type: 'text',
-                text: speechOnly,
-              })
-            }
-            updateStream(sessionId, buildingMessage)
-          }
+          await appendSpeechLiteral(speechOnly)
         },
         onSpecial: async (special) => {
           if (shouldAbort())
             return
 
+          // Text-based reasoning can contain markers too. Only visible speech can select stickers or run special hooks.
+          if (categorizer.isInsideReasoning())
+            return
+
+          await appendSpeechLiteral(categorizer.flush())
+          if (shouldAbort())
+            return
+
           if (/^<\|STICKER\b/.test(special)) {
-            // Text-based reasoning can contain markers too. Only visible speech can select an image.
-            if (!categorizer.filterToSpeech(special, streamPosition))
-              return
             const id = /^<\|STICKER ([a-z0-9-]+)\|>$/.exec(special)?.[1]
             if (!stickerEmitted && id && stickers?.some(sticker => sticker.id === id)) {
               buildingMessage.slices.push({ type: 'sticker', stickerId: id })
@@ -1098,15 +1108,24 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             return
           }
 
+          visibleSpecials.push({ offset: streamPosition, text: special })
           await hooks.emitTokenSpecialHooks(special, streamingMessageContext)
         },
-        onEnd: async (fullText) => {
+        onFlush: async () => {
           if (shouldAbort())
             return
 
-          // Strip only sticker markers, including the escaped form accepted by the parser.
-          const speechText = fullText.replace(/<(?:\||\{'\|'\})STICKER\b[\s\S]*?(?:(?:\||\{'\|'\})>|$)/g, '')
-          const finalCategorization = categorizeResponse(speechText, activeProvider)
+          await appendSpeechLiteral(categorizer.flush())
+        },
+        onEnd: async () => {
+          if (shouldAbort())
+            return
+
+          await appendSpeechLiteral(categorizer.flush())
+          if (shouldAbort())
+            return
+
+          const finalCategorization = categorizer.finalize(visibleSpecials)
 
           const reasoningContentField = buildingMessage.categorization?.reasoning?.trim()
           buildingMessage.categorization = {
