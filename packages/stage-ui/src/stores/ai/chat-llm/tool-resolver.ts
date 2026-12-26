@@ -10,6 +10,7 @@ import { uniqBy } from 'es-toolkit'
 
 import { createWebSearchTools, mcp } from '../../../tools'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
+import { resolveActiveComposioTools } from '../../modules/composio'
 import { useWebSearchStore } from '../../modules/web-search'
 import { withCallSummary } from './tool-call-summary'
 import { withDescribedImages } from './tool-images'
@@ -45,6 +46,15 @@ export interface ResolveLlmToolsOptions {
    * @default gated on useWebSearchStore().configured
    */
   webSearchTools?: ToolSource
+  /**
+   * Composio Cloud personal assistant tools. Supplying this also avoids reading
+   * the Composio module store. By default tools mount only when the rollout
+   * feature flag is enabled, the user is signed in, and at least one app is
+   * connected.
+   *
+   * @default gated on useComposioStore().configured
+   */
+  composioTools?: ToolSource
   /**
    * Request-scoped tools from {@link StreamOptions.tools}. These are ordered
    * before active runtime tools so runtime registrations can intentionally
@@ -141,6 +151,13 @@ async function resolveWebSearchTools(webSearchTools?: ToolSource): Promise<Tool[
   return createWebSearchTools({ provider: webSearchStore.provider, apiKey: webSearchStore.activeApiKey.trim() })
 }
 
+async function resolveComposioTools(composioTools?: ToolSource): Promise<Tool[]> {
+  if (composioTools != null)
+    return resolveToolSource(composioTools)
+
+  return resolveActiveComposioTools()
+}
+
 /**
  * Binds request-level provenance (sessionId, turnId) into the tool's execution closure,
  * merging the actual model call id from execution options at runtime.
@@ -184,11 +201,13 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
     builtInTools,
     sparkCommandTools,
     webSearchTools,
+    composioTools,
     customTools,
   ] = await Promise.all([
     resolveToolSource(options.builtInTools ?? mcp),
     resolveSparkCommandTools(options.sparkCommandTools),
     resolveWebSearchTools(options.webSearchTools),
+    resolveComposioTools(options.composioTools),
     resolveCustomTools(options.customTools),
   ])
 
@@ -197,6 +216,7 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
       ...builtInTools,
       ...sparkCommandTools,
       ...webSearchTools,
+      ...composioTools,
       ...customTools,
       ...activeTools,
     ].toReversed(),

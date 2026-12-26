@@ -3,7 +3,7 @@ import type { FeatureFlag } from './feature-flags'
 import { parse } from 'valibot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { buildFeatureFlagsPath, CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, collectActiveFeatureFlagKeys, CONVERSATION_COMPACT_FLAG, featureFlagResponseSchema, featureFlags, FULLSCREEN_WORKSPACE_FLAG, MEMORY_SYNC_FLAG, normalizeFeatureFlagClientVersion, offeredFeatureFlags, registerFeatureFlagClientVersionProvider, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from './feature-flags'
+import { buildFeatureFlagsPath, CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, collectActiveFeatureFlagKeys, COMPOSIO_FLAG, CONVERSATION_COMPACT_FLAG, featureFlagResponseSchema, featureFlags, FULLSCREEN_WORKSPACE_FLAG, MEMORY_SYNC_FLAG, normalizeFeatureFlagClientVersion, offeredFeatureFlags, registerFeatureFlagClientVersionProvider, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from './feature-flags'
 
 const feature: FeatureFlag = { key: 'test-feature', titleKey: 'test.title', descriptionKey: 'test.description', defaultEnabled: false, availability: 'local' }
 
@@ -95,6 +95,13 @@ describe('feature flag decisions', () => {
     expect(offeredFeatureFlags(false)).toContain(CHAT_MIGRATION_FLAG)
     expect(resolveFeatureFlag(CHAT_MIGRATION_FLAG, undefined, undefined, true)).toEqual({ enabled: false, source: 'default', selectable: false })
     expect(resolveFeatureFlag(CHAT_MIGRATION_FLAG, undefined, { key: CHAT_MIGRATION_FLAG.key, mode: 'cloud-controlled', source: 'global' }, false)).toEqual({ enabled: true, source: 'global', selectable: false })
+  })
+
+  it('gates Composio off by default until Cloud grants rollout access', () => {
+    expect(featureFlags).toContain(COMPOSIO_FLAG)
+    expect(offeredFeatureFlags(false)).toContain(COMPOSIO_FLAG)
+    expect(resolveFeatureFlag(COMPOSIO_FLAG, undefined, undefined, true)).toEqual({ enabled: false, source: 'default', selectable: false })
+    expect(resolveFeatureFlag(COMPOSIO_FLAG, undefined, { key: COMPOSIO_FLAG.key, mode: 'cloud-controlled', source: 'account' }, true)).toEqual({ enabled: true, source: 'account', selectable: false })
   })
 
   it('collects sorted active feature flag keys including server-scoped cloud-controlled policies while excluding non-offered desktop flags', () => {

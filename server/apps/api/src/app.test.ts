@@ -21,6 +21,9 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     characterService: {} as never,
     chatService: { onSyncOutcome: vi.fn() } as never,
     syncFeedService: {} as never,
+    composioService: {
+      getStatus: () => ({ available: false }),
+    } as never,
     providerService: { onSyncPush: vi.fn() } as never,
     fluxService: {} as never,
     fluxTransactionService: {} as never,

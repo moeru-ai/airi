@@ -1,4 +1,5 @@
 export * from './airi-card'
+export * from './composio'
 export * from './consciousness'
 export * from './consciousness-settings'
 export * from './discord'

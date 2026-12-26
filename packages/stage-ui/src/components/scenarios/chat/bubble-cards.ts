@@ -5,7 +5,7 @@ import type { BubbleCardEntry, BubbleCardOwner, BubblePart } from '../../../libs
 import type { CardScript } from '../../../libs/bubble-cards/script'
 import type { ChatSlices } from '../../../types/chat'
 
-import { array, check, number, object, optional, pipe, safeParse, string } from 'valibot'
+import { array, boolean, check, nullable, number, object, optional, pipe, safeParse, string } from 'valibot'
 import { h } from 'vue'
 
 import BubbleImage from './components/bubble-image.vue'
@@ -14,6 +14,7 @@ import ChatReplyChoices from './components/reply-choices.vue'
 import ScriptCard from './components/script-card.vue'
 import ChatSticker from './components/sticker.vue'
 import TimersCard from './components/timers-card.vue'
+import ToolCallComposioConnectCard from './components/tool-call-composio-connect-card.vue'
 
 import { bubbleAssets, BubbleCards, defineBubbleCard } from '../../../libs/bubble-cards'
 import { readCardNode } from '../../../libs/bubble-cards/card-node'
@@ -51,6 +52,13 @@ const choicesDataSchema = object({
 })
 /** The state of the questions card: the answers of the owner, one for each question. */
 const answersSchema = array(string())
+const composioConnectDataSchema = object({
+  toolkit: string(),
+  name: string(),
+  reason: string(),
+  followUpPrompt: optional(nullable(string())),
+  initialConnected: optional(boolean()),
+})
 
 type CardProps<TData> = FunctionalComponent<{ data: TData, state: unknown }>
 
@@ -61,6 +69,7 @@ const ChoicesCard: CardProps<InferOutput<typeof choicesDataSchema>> = (props) =>
   const answers = safeParse(answersSchema, props.state)
   return h(ChatReplyChoices, { choices: { type: 'choices', questions: props.data.questions, answers: answers.success ? answers.output : undefined } })
 }
+const ComposioConnectCard: CardProps<InferOutput<typeof composioConnectDataSchema>> = props => h(ToolCallComposioConnectCard, props.data)
 
 /** The card table of the chat, with the official cards. */
 export const chatBubbleCards = new BubbleCards()
@@ -69,6 +78,7 @@ chatBubbleCards.use(defineBubbleCard({ kind: 'sticker', schema: stickerDataSchem
 chatBubbleCards.use(defineBubbleCard({ kind: 'card', schema: cardDataSchema, component: ProgramCard, pendingKey: 'stage.chat.reply-card.drawing' }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'choices', schema: choicesDataSchema, component: ChoicesCard, pendingKey: 'stage.chat.reply-choices.writing', last: true }))
 chatBubbleCards.use(defineBubbleCard({ kind: TIMERS_PART_KIND, schema: object({}), component: () => h(TimersCard) }))
+chatBubbleCards.use(defineBubbleCard({ kind: 'composio-connect', schema: composioConnectDataSchema, component: ComposioConnectCard }))
 
 // The image gallery holds the images that an image journal call made. A part names one as `gallery:<entryId>`. The store
 // is read when a card asks, because a card draws only inside an app with Pinia.

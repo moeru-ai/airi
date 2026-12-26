@@ -16,6 +16,7 @@ import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
 import type { CharacterService } from './services/domain/characters'
 import type { ChatService } from './services/domain/chats'
+import type { ComposioService } from './services/domain/composio'
 import type { DisplayModelService } from './services/domain/display-models'
 import type { DocumentStores } from './services/domain/document-stores'
 import type { FluxService } from './services/domain/flux'
@@ -76,6 +77,7 @@ import { createChatWsV1Handlers } from './routes/chat-ws/v1'
 import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
+import { createComposioRoutes } from './routes/composio'
 import { createDisplayModelRoutes } from './routes/display-models'
 import { createFieldSyncRoutes } from './routes/field-sync'
 import { createFluxRoutes } from './routes/flux'
@@ -88,6 +90,7 @@ import { createStripeRoutes } from './routes/stripe'
 import { createSyncRoutes } from './routes/sync'
 import { createVoicePackRoutes } from './routes/voice-packs'
 import { createAuthInternalClient } from './services/adapters/auth-internal'
+import { createComposioClientAdapter } from './services/adapters/composio'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
@@ -101,6 +104,7 @@ import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
+import { createComposioService } from './services/domain/composio'
 import { createDisplayModelService } from './services/domain/display-models'
 import { createDocumentStores, documentKinds } from './services/domain/document-stores'
 import { createFluxService } from './services/domain/flux'
@@ -128,6 +132,7 @@ interface AppDeps {
   characterService: CharacterService
   chatService: ChatService
   syncFeedService: SyncFeedService
+  composioService: ComposioService
   providerService: ProviderService
   fluxService: FluxService
   fluxTransactionService: FluxTransactionService
@@ -566,6 +571,14 @@ export async function buildApp(deps: AppDeps) {
     ))
 
     /**
+     * Composio personal assistant integrations and synced settings.
+     */
+    .route('/api/v1/composio', createComposioRoutes(
+      deps.composioService,
+      deps.otel?.rateLimit ?? null,
+    ))
+
+    /**
      * Catch-all 404 in JSON. Replaces hono's default `text/html` "404 Not
      * Found" so unmatched routes (typos, stale email links, scanners) get a
      * structured response and a hint at where to go for the real product UI.
@@ -804,6 +817,20 @@ export async function createApp() {
     ]),
   })
 
+  const composioAdapter = injeca.provide('adapters:composio', {
+    dependsOn: { env: parsedEnv, redis },
+    build: ({ dependsOn }) => createComposioClientAdapter({
+      apiKey: dependsOn.env.COMPOSIO_API_KEY ?? null,
+      baseURL: dependsOn.env.COMPOSIO_BASE_URL ?? null,
+      redis: dependsOn.redis,
+    }),
+  })
+
+  const composioService = injeca.provide('services:composio', {
+    dependsOn: { composioAdapter },
+    build: ({ dependsOn }) => createComposioService(dependsOn.composioAdapter),
+  })
+
   const stripe = injeca.provide('libs:stripe', {
     dependsOn: { env: parsedEnv },
     build: ({ dependsOn }) => {
@@ -918,7 +945,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService, composioService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -932,6 +959,7 @@ export async function createApp() {
       service.register({ name: 'files', priority: 30, softDelete: ({ userId }) => dependsOn.accountFileService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
+      service.register({ name: 'composio', priority: 25, softDelete: ({ userId }) => dependsOn.composioService.deleteAllForUser(userId) })
       return service
     },
   })
@@ -983,6 +1011,7 @@ export async function createApp() {
     characterService,
     chatService,
     syncFeedService,
+    composioService,
     providerService,
     fluxService,
     fluxTransactionService,
@@ -1025,6 +1054,7 @@ export async function createApp() {
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     syncFeedService: resolved.syncFeedService,
+    composioService: resolved.composioService,
     providerService: resolved.providerService,
     fluxService: resolved.fluxService,
     fluxTransactionService: resolved.fluxTransactionService,

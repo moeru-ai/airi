@@ -162,8 +162,20 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
+/**
+ * External app integrations backed by Composio Cloud for signed-in accounts. Starts disabled so clients do not
+ * poll `/api/v1/composio/*` until Cloud grants rollout access.
+ */
+export const COMPOSIO_FLAG: FeatureFlag = {
+  key: 'composio',
+  titleKey: 'settings.pages.system.experimental.features.composio.title',
+  descriptionKey: 'settings.pages.system.experimental.features.composio.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, COMPOSIO_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {
