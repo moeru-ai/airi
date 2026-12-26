@@ -148,6 +148,50 @@ function wrapUntrusted(snippet: string, sourceUrl: string, faviconUrl?: string):
   return `<untrusted_content source="${sanitizeUrl(sourceUrl)}"${favicon}>\n${body}\n</untrusted_content>`
 }
 
+/** Rejects placeholder words that models emit when omitting a domain filter. */
+const INVALID_DOMAIN_PLACEHOLDERS = new Set(['null', 'undefined', 'none', 'n/a'])
+
+const domainFilterSchema = v.nullish(
+  v.pipe(
+    v.array(
+      v.pipe(
+        v.string('entries must be non-empty domain strings'),
+        v.check(
+          (entry) => {
+            const trimmed = entry.trim()
+            return Boolean(trimmed) && !INVALID_DOMAIN_PLACEHOLDERS.has(trimmed.toLowerCase())
+          },
+          issue => `contains invalid domain placeholder "${String(issue.input)}" (use null or [] for no filter)`,
+        ),
+        v.trim(),
+      ),
+      'must be an array of domains or null',
+    ),
+    v.maxLength(10, 'must contain at most 10 domains'),
+  ),
+)
+
+/**
+ * Treats omitted (`undefined`), `null`, and empty arrays as no filter.
+ * Trims valid entries before sending them in the request body.
+ *
+ * @example
+ * normalizeDomainFilter('include_domains', ['  include.example.com  '])
+ * // => ['include.example.com']
+ *
+ * normalizeDomainFilter('exclude_domains', null)
+ * // => undefined
+ */
+function normalizeDomainFilter(fieldName: 'include_domains' | 'exclude_domains', value: unknown): string[] | undefined {
+  const parsed = v.safeParse(domainFilterSchema, value)
+  if (!parsed.success) {
+    const issue = parsed.issues[0]
+    throw new Error(`web search failed: tavily invalid input: ${fieldName} ${issue.message}`)
+  }
+
+  return parsed.output && parsed.output.length > 0 ? parsed.output : undefined
+}
+
 async function searchTavily(apiKey: string, input: WebSearchInput, maxResults: number, signal: AbortSignal): Promise<SearchResult[]> {
   const body: Record<string, unknown> = {
     query: input.query,
@@ -346,9 +390,16 @@ export async function createWebSearchTools(options: { provider: WebSearchProvide
         }
 
         const input = rawInput as WebSearchInput
-        // The JSON Schema does not validate Tavily input at runtime, so enforce the result-count bounds here.
+        // The JSON Schema does not validate Tavily input at runtime, so enforce bounds and domain filters here.
+        const includeDomains = normalizeDomainFilter('include_domains', input.include_domains)
+        const excludeDomains = normalizeDomainFilter('exclude_domains', input.exclude_domains)
         const maxResults = Math.min(Math.max(MIN_MAX_RESULTS, Math.trunc(input.max_results ?? DEFAULT_MAX_RESULTS)), MAX_MAX_RESULTS)
-        const results = await searchTavily(apiKey, input, maxResults, signal)
+        const results = await searchTavily(
+          apiKey,
+          { ...input, include_domains: includeDomains ?? null, exclude_domains: excludeDomains ?? null },
+          maxResults,
+          signal,
+        )
         return formatResults(input.query, results)
       },
     }),
