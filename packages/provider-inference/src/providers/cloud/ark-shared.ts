@@ -1,7 +1,8 @@
-import type { ChatReasoningCapability, ChatRequestOptions, ModelInfo, ProviderDefinition } from '../../types'
+import type { ChatReasoningCapability, ChatRequestOptions, ModelInfo, ProviderDefinition, ProviderModelCatalog } from '../../types'
 
 import { z } from 'zod'
 
+import { listModelCatalog } from '../../model-catalog'
 import { REASONING_SWITCH } from '../../reasoning'
 import { ProviderValidationCheck } from '../../types'
 import { createOpenAICompatibleValidators } from '../../validators'
@@ -45,6 +46,37 @@ function stripModelPrefix(modelId: string, modelPrefix: string) {
   return modelId.startsWith(modelPrefix)
     ? modelId.slice(modelPrefix.length)
     : modelId
+}
+
+/** Discovery can add models to the picker. Validation and known IDs always use the curated list. */
+export async function resolveArkModelCatalog(
+  config: Partial<z.infer<typeof arkProviderConfigSchema>>,
+  builtIns: ModelInfo[],
+  route: Pick<ArkProviderDefinitionOptions, 'id' | 'defaultBaseUrl' | 'modelPrefix'>,
+): Promise<ProviderModelCatalog> {
+  const apiKey = config.apiKey?.trim()
+  if (!apiKey)
+    return { models: builtIns }
+
+  const { id: providerId, defaultBaseUrl, modelPrefix } = route
+  const remote = await listModelCatalog(
+    { apiKey, baseURL: config.baseUrl || defaultBaseUrl, signal: AbortSignal.timeout(5000) },
+    { providerId, baseURL: defaultBaseUrl },
+  ).catch(() => undefined)
+  if (!remote)
+    return { models: builtIns }
+
+  const models = [...builtIns]
+  const known = new Set(models.map(model => model.id))
+  for (const model of remote.models) {
+    const name = stripModelPrefix(model.id.trim(), modelPrefix).trim()
+    const id = modelPrefix + name
+    if (!name || known.has(id))
+      continue
+    known.add(id)
+    models.push({ ...model, id, name: model.name === model.id ? name : model.name })
+  }
+  return { models }
 }
 
 export function createArkChatProviderDefinition<const TId extends string>(options: ArkProviderDefinitionOptions<TId>) {

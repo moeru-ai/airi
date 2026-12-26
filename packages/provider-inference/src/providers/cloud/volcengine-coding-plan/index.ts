@@ -1,17 +1,18 @@
-import { listModelCatalog } from '../../../model-catalog'
-import { createArkChatProviderDefinition } from '../ark-shared'
+import { createArkChatProviderDefinition, resolveArkModelCatalog } from '../ark-shared'
 
-const modelPrefix = 'volcengine-coding-plan/'
-const defaultBaseUrl = 'https://ark.cn-beijing.volces.com/api/coding/v3'
-const codingPlan = createArkChatProviderDefinition({
+const route = {
   id: 'volcengine-coding-plan',
+  modelPrefix: 'volcengine-coding-plan/',
+  defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3',
+} as const
+
+const codingPlan = createArkChatProviderDefinition({
+  ...route,
   order: 7,
   name: 'Volcengine Coding Plan',
   nameLocalize: ({ t }) => t('settings.pages.providers.provider.volcengine-coding-plan.title'),
   description: 'Volcengine Coding Plan',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.volcengine-coding-plan.description'),
-  modelPrefix,
-  defaultBaseUrl,
   icon: 'i-lobe-icons:volcengine',
   iconColor: 'i-lobe-icons:volcengine',
   models: [
@@ -48,29 +49,7 @@ export const providerVolcengineCodingPlan: typeof codingPlan = {
     ...codingPlan.extraMethods,
     async listModelCatalog(config, provider, context) {
       const models = await codingPlan.extraMethods!.listModels!(config, provider, context)
-      const apiKey = config.apiKey?.trim()
-      if (!apiKey)
-        return { models }
-
-      const remote = await listModelCatalog(
-        { apiKey, baseURL: config.baseUrl || defaultBaseUrl, signal: AbortSignal.timeout(5000) },
-        { providerId: codingPlan.id, baseURL: defaultBaseUrl },
-      ).catch(() => undefined)
-      if (!remote)
-        return { models }
-
-      // Keep curated descriptions, context lengths and deprecation flags for known IDs.
-      const known = new Set(models.map(model => model.id))
-      for (const model of remote.models) {
-        const raw = model.id.trim()
-        const name = raw.startsWith(modelPrefix) ? raw.slice(modelPrefix.length).trim() : raw
-        const id = modelPrefix + name
-        if (!name || known.has(id))
-          continue
-        known.add(id)
-        models.push({ ...model, id, name: model.name === model.id ? name : model.name })
-      }
-      return { models }
+      return resolveArkModelCatalog(config, models, route)
     },
   },
 }
