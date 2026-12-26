@@ -12,11 +12,11 @@ Set the onboarding keys as `SKILL.md` describes. Then open `/settings/models`, w
 After `Pick`:
 
 ```bash
-agent-browser open http://127.0.0.1:5173/
-agent-browser wait 'canvas'
-agent-browser screenshot
-agent-browser errors
-agent-browser console
+agent-browser --session airi-web-live2d open http://127.0.0.1:5173/
+agent-browser --session airi-web-live2d wait 'canvas'
+agent-browser --session airi-web-live2d screenshot
+agent-browser --session airi-web-live2d errors
+agent-browser --session airi-web-live2d console
 ```
 
 If the `Announcements` dialog covers the stage, close it before you take the screenshot.

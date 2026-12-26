@@ -32,11 +32,13 @@ Use a fresh browser session or a dedicated Electron user-data directory. For Ele
 In a browser, set the onboarding keys before the app loads for the first time. AIRI moves them from `localStorage` into its client storage one time, at the first start. After that start, the keys have no effect. Open a static file of the same origin first, because it does not start the app:
 
 ```bash
-# Replace <origin> with the origin from the runtime guide.
-agent-browser open <origin>/favicon.ico
-agent-browser eval 'localStorage.setItem("onboarding/completed", "true"); localStorage.setItem("onboarding/skipped", "false"); true'
-agent-browser open <origin>/settings/models
+# Replace <session> and <origin> with the values from the runtime guide.
+agent-browser --session <session> open <origin>/favicon.ico
+agent-browser --session <session> eval 'localStorage.setItem("onboarding/completed", "true"); localStorage.setItem("onboarding/skipped", "false"); true'
+agent-browser --session <session> open <origin>/settings/models
 ```
+
+Pass the same `--session` to every command, also to the commands of the other skills. Without it, a command uses the default session, which has a separate browser state.
 
 The keys do not complete the device permissions step. If the onboarding dialog shows this step, click `Set up later`.
 

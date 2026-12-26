@@ -12,16 +12,16 @@ agent-browser --session airi-pocket-web --ignore-https-errors open https://127.0
 Set a desktop-width viewport while operating the settings page if controls are present in the DOM but visually outside the compact layout:
 
 ```bash
-agent-browser set viewport 768 1024
+agent-browser --session airi-pocket-web set viewport 768 1024
 ```
 
 Set the onboarding keys and follow the shared import contract in `SKILL.md`. After `Pick`, switch to the intended phone viewport before opening the stage and capturing evidence:
 
 ```bash
-agent-browser set viewport 390 844
-agent-browser open https://127.0.0.1:5174/
-agent-browser wait 'canvas'
-agent-browser screenshot
+agent-browser --session airi-pocket-web set viewport 390 844
+agent-browser --session airi-pocket-web open https://127.0.0.1:5174/
+agent-browser --session airi-pocket-web wait 'canvas'
+agent-browser --session airi-pocket-web screenshot
 ```
 
 This validates stage-pocket's shared Vue UI and mobile responsive renderer. It does not validate a native file picker, Android WebView, WKWebView, filesystem permission, or Capacitor bridge.
