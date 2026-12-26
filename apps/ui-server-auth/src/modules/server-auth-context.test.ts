@@ -1,8 +1,33 @@
 // @vitest-environment jsdom
 
+import { SERVER_URL } from '@proj-airi/stage-ui/libs/server'
 import { describe, expect, it } from 'vitest'
 
-import { getServerAuthBootstrapContext, resolveStandaloneServerAuthContext } from './server-auth-context'
+import { getServerAuthBootstrapContext, resolveStandaloneServerAuthContext, resolveSyncSetupUrl } from './server-auth-context'
+
+describe('registration sync setup', () => {
+  const registration = 'https://accounts.example.com/ui/sign-in'
+  const web = 'https://web.example.com'
+
+  it('opens the configured web app for standalone registration', () => {
+    expect(resolveSyncSetupUrl(registration, SERVER_URL, web)).toBe(`${web}/auth/sync`)
+  })
+
+  it('opens sync setup without forwarding the web sign-in parameters', () => {
+    const url = new URL(registration)
+    url.searchParams.set('bff', '1')
+    url.searchParams.set('redirect_uri', `${web}/api/auth/callback`)
+    url.searchParams.set('state', 'example')
+    expect(resolveSyncSetupUrl(url.href, SERVER_URL, web)).toBe(`${web}/auth/sync`)
+  })
+
+  it('keeps a Pocket sign-in from changing the browser profile', () => {
+    const url = new URL(registration)
+    url.searchParams.set('client_id', 'airi-stage-pocket')
+    url.searchParams.set('redirect_uri', 'ai.moeru.airi-pocket://links/auth/callback')
+    expect(resolveSyncSetupUrl(url.href, SERVER_URL, web)).toBeUndefined()
+  })
+})
 
 describe('ui-server-auth bootstrap context', () => {
   it('uses the trusted API server origin carried by standalone server redirects', () => {

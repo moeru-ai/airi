@@ -8,6 +8,8 @@ import SyncStatus from './sync-status.vue'
 
 import { syncSearchKey, syncTitle } from '../index.search'
 
+defineProps<{ switchesOnly?: boolean }>()
+
 const { t } = useI18n()
 const syncPreferences = useSyncPreferencesStore()
 
@@ -23,7 +25,7 @@ const items = computed(() => syncCategories.map(category => ({
 
 <template>
   <div :class="['flex flex-col gap-4']">
-    <header :class="['flex flex-col gap-1']">
+    <header v-if="!switchesOnly" :class="['flex flex-col gap-1']">
       <h3 :class="['text-lg font-semibold']">
         {{ t('settings.pages.account.sync.title') }}
       </h3>
@@ -32,7 +34,7 @@ const items = computed(() => syncCategories.map(category => ({
       </p>
     </header>
 
-    <SyncStatus />
+    <SyncStatus v-if="!switchesOnly" />
 
     <ul :class="['flex flex-col gap-2 max-w-unset md:max-w-md']">
       <li
@@ -50,7 +52,7 @@ const items = computed(() => syncCategories.map(category => ({
       </li>
     </ul>
 
-    <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+    <p v-if="!switchesOnly" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
       {{ t('settings.pages.account.sync.off_note') }}
     </p>
   </div>
