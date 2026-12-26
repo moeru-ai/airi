@@ -32,6 +32,7 @@ import {
   AIRI_CHAT_ROUND_ID_HEADER,
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
+import { getSpeechBusContext, voicePaymentRequired } from '../services/speech/bus'
 import { composeAskQuestionsPrompt } from '../tools/ask-questions'
 import { composeDrawCardPrompt } from '../tools/draw-card'
 import { composeMemoryPrompt } from '../tools/memory'
@@ -3055,5 +3056,397 @@ describe('chat store contract', () => {
     })
     // The send commits its user message to the forked session.
     expect(persistSessionMessagesMock).toHaveBeenCalledWith('session-forked')
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2655
+  // ROOT CAUSE:
+  // `chat.submit` resolves on storage acceptance while LLM generation fails later in `request.done`,
+  // so HTTP 402 responses never reached the voice host to pause continuous listening.
+  it('emits voicePaymentRequired when a submitted voice turn fails with HTTP 402 (Issue #2655)', async () => {
+    const events: Array<{ sessionId: string, turnId: string }> = []
+    const stop = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+      if (body)
+        events.push(body)
+    })
+    try {
+      const store = useChatStore()
+      llmStreamMock.mockRejectedValueOnce(new HttpError({ body: '{"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', headers: new Headers(), status: 402 }))
+
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-402',
+        text: 'Background dialogue',
+        inputMode: 'voice_dictation',
+      })
+
+      await vi.waitFor(() => expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-402' }]))
+
+      llmStreamMock.mockRejectedValueOnce(new HttpError({ body: '{}', headers: new Headers(), status: 500 }))
+
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-500',
+        text: 'Ordinary server error',
+        inputMode: 'voice_dictation',
+      })
+
+      await vi.waitFor(() => expect(llmStreamMock).toHaveBeenCalledTimes(2))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-402' }])
+    }
+    finally {
+      stop()
+    }
+  })
+
+  it('suppresses error cards when a queued voice turn is cancelled silently (Issue #2655)', async () => {
+    const firstTurn = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    llmStreamMock.mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      started.resolve()
+      await firstTurn.promise
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'done' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const store = useChatStore()
+    await store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-active',
+      text: 'First turn',
+      inputMode: 'voice_dictation',
+    })
+    await started.promise
+
+    const queued = store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-queued',
+      text: 'Queued turn',
+      inputMode: 'voice_dictation',
+    })
+    await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+    await store.cancelTurn({ sessionId: 'session-1', turnId: 'voice-queued' }, { silent: true })
+    await expect(queued).rejects.toThrow('Chat turn was cancelled before it started')
+    firstTurn.resolve()
+
+    await vi.waitFor(() => expect(sessionMessages['session-1'].some(message => message.role === 'assistant')).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(llmStreamMock).toHaveBeenCalledTimes(1)
+    expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toEqual([])
+  })
+
+  it('cancels queued automatic voice turns synchronously before the FIFO advances after HTTP 402 (Issue #2655)', async () => {
+    const events: Array<{ sessionId: string, turnId: string }> = []
+    const stop = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+      if (body)
+        events.push(body)
+    })
+    try {
+      const firstTurn = Promise.withResolvers<void>()
+      const started = Promise.withResolvers<void>()
+      llmStreamMock.mockImplementationOnce(async () => {
+        started.resolve()
+        await firstTurn.promise
+        throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', headers: new Headers(), status: 402 })
+      })
+
+      const store = useChatStore()
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-active-402',
+        text: 'First movie line',
+        inputMode: 'voice_dictation',
+        automatic: true,
+      })
+      await started.promise
+
+      const queued = store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-queued-auto',
+        text: 'Second movie line',
+        inputMode: 'voice_dictation',
+        automatic: true,
+      })
+      await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+      // Trigger 402 without any remote voice host mounted or sending cancelTurn RPCs.
+      firstTurn.resolve()
+
+      await expect(queued).rejects.toThrow('HTTP 402 payment required')
+      await vi.waitFor(() => expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-active-402' }]))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(llmStreamMock).toHaveBeenCalledTimes(1)
+      expect(sessionMessages['session-1'].some(message => message.id === 'voice-queued-auto')).toBe(false)
+      expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1)
+    }
+    finally {
+      stop()
+    }
+  })
+
+  it('keeps the failed turn error card if a silent cancellation races while storing partial output (Issue #2655)', async () => {
+    const storeWriteStarted = Promise.withResolvers<void>()
+    const releaseStoreWrite = Promise.withResolvers<void>()
+    persistAssistantMessageMock.mockImplementationOnce(async () => {
+      storeWriteStarted.resolve()
+      await releaseStoreWrite.promise
+    })
+
+    const store = useChatStore()
+    const firstTurn = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    llmStreamMock.mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      started.resolve()
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'partial reply ' })
+      await firstTurn.promise
+      throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 })
+    })
+
+    await store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-partial-402',
+      text: 'First line',
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-partial',
+    })
+    await started.promise
+
+    const queued = store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-queued-after-partial',
+      text: 'Second line',
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-partial',
+    })
+    await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+    firstTurn.resolve()
+    await expect(queued).rejects.toThrow('HTTP 402 payment required')
+    await storeWriteStarted.promise
+
+    // Simulate the remote voice host pausing from the queued rejection and cancelling turn 1 while its partial output writes.
+    await store.cancelTurn({ sessionId: 'session-1', turnId: 'voice-partial-402' }, { silent: true })
+    releaseStoreWrite.resolve()
+
+    await vi.waitFor(() => expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1))
+    expect(sessionMessages['session-1'].some(message => message.role === 'assistant' && message.interrupted)).toBe(true)
+  })
+
+  it('rejects late cross-window automatic submits from a paused epoch until resume rotates the epoch (Issue #2655)', async () => {
+    const store = useChatStore()
+    llmStreamMock.mockRejectedValueOnce(new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 }))
+
+    await store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-epoch-1',
+      text: 'First line',
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-paused',
+    })
+    await vi.waitFor(() => expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1))
+
+    // A second turn from the same epoch arrives after turn 1 already settled and cleared pending queues.
+    await expect(store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-epoch-2-late',
+      text: 'Late cross-tab line',
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-paused',
+    })).rejects.toThrow('HTTP 402 payment required')
+
+    expect(llmStreamMock).toHaveBeenCalledTimes(1)
+    expect(sessionMessages['session-1'].some(message => message.id === 'voice-epoch-2-late')).toBe(false)
+
+    // After explicit resume rotates the epoch id, new automatic sends proceed normally.
+    llmStreamMock.mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'resumed' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+    await store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-epoch-3-resumed',
+      text: 'Resumed line',
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-resumed',
+    })
+    await vi.waitFor(() => expect(llmStreamMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('cancels queued automatic turns synchronously when vision preprocessing fails with HTTP 402 (Issue #2655)', async () => {
+    visionMocks.configured = true
+    const visionStarted = Promise.withResolvers<void>()
+    const finishVision = Promise.withResolvers<void>()
+    visionMocks.runInference.mockImplementationOnce(async () => {
+      visionStarted.resolve()
+      await finishVision.promise
+      throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 })
+    })
+
+    const store = useChatStore()
+    await store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-vision-402',
+      text: 'Describe this',
+      attachments: [{ type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' }],
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-vision',
+    })
+    await visionStarted.promise
+
+    const queued = store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-queued-after-vision',
+      text: 'Queued behind vision',
+      inputMode: 'voice_dictation',
+      automatic: true,
+      automaticSessionId: 'auto-epoch-vision',
+    })
+    await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+    finishVision.resolve()
+
+    await expect(queued).rejects.toThrow('HTTP 402 payment required')
+    await vi.waitFor(() => expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1))
+    expect(llmStreamMock).not.toHaveBeenCalled()
+    expect(sessionMessages['session-1'].some(message => message.id === 'voice-queued-after-vision')).toBe(false)
+  })
+
+  it('handles each HTTP 402 turn once so resuming during partial-output storage is not disrupted (Issue #2655)', async () => {
+    const events: Array<{ sessionId: string, turnId: string, automaticSessionId?: string }> = []
+    const stop = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+      if (body)
+        events.push(body)
+    })
+    try {
+      const storeWriteStarted = Promise.withResolvers<void>()
+      const releaseStoreWrite = Promise.withResolvers<void>()
+      persistAssistantMessageMock.mockImplementationOnce(async () => {
+        storeWriteStarted.resolve()
+        await releaseStoreWrite.promise
+      })
+
+      const store = useChatStore()
+      const firstTurn = Promise.withResolvers<void>()
+      const started = Promise.withResolvers<void>()
+      llmStreamMock
+        .mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+          started.resolve()
+          await options.onStreamEvent?.({ type: 'text-delta', text: 'partial reply ' })
+          await firstTurn.promise
+          throw new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 })
+        })
+        .mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+          await options.onStreamEvent?.({ type: 'text-delta', text: 'resumed reply' })
+          await options.onStreamEvent?.({ type: 'finish' })
+        })
+
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-old-1',
+        text: 'Old epoch line 1',
+        inputMode: 'voice_dictation',
+        automatic: true,
+        automaticSessionId: 'epoch-old',
+      })
+      await started.promise
+
+      const queuedOld = store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-old-2',
+        text: 'Old epoch line 2',
+        inputMode: 'voice_dictation',
+        automatic: true,
+        automaticSessionId: 'epoch-old',
+      })
+      await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+      firstTurn.resolve()
+      await expect(queuedOld).rejects.toThrow('HTTP 402 payment required')
+      await storeWriteStarted.promise
+
+      // User resumes with a new listening epoch while turn 1 is still finishing storeInterruptedAssistant().
+      const resumedTurn = store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-resumed-1',
+        text: 'Resumed epoch line',
+        inputMode: 'voice_dictation',
+        automatic: true,
+        automaticSessionId: 'epoch-new',
+      })
+      await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+      releaseStoreWrite.resolve()
+
+      await expect(resumedTurn).resolves.toEqual({ sessionId: 'session-1', messageId: 'voice-resumed-1' })
+      await vi.waitFor(() => expect(sessionMessages['session-1'].some(message => message.role === 'assistant' && message.content === 'resumed reply')).toBe(true))
+      expect(llmStreamMock).toHaveBeenCalledTimes(2)
+      expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-old-1', automaticSessionId: 'epoch-old' }])
+      expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1)
+    }
+    finally {
+      stop()
+    }
+  })
+
+  it('emits voicePaymentRequired when a non-voice HTTP 402 halts a concurrent automatic voice turn (Issue #2655)', async () => {
+    const events: Array<{ sessionId: string, turnId: string, automaticSessionId?: string }> = []
+    const stop = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+      if (body)
+        events.push(body)
+    })
+    try {
+      const voiceTurnStarted = Promise.withResolvers<void>()
+      const releaseVoiceTurn = Promise.withResolvers<void>()
+      let voiceAborted = false
+      llmStreamMock
+        .mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+          voiceTurnStarted.resolve()
+          options.abortSignal?.addEventListener('abort', () => {
+            voiceAborted = true
+            releaseVoiceTurn.resolve()
+          }, { once: true })
+          await releaseVoiceTurn.promise
+          options.abortSignal?.throwIfAborted()
+        })
+        .mockRejectedValueOnce(new HttpError({ body: '{"error":"PAYMENT_REQUIRED"}', headers: new Headers(), status: 402 }))
+
+      const store = useChatStore()
+      await store.submit({
+        sessionId: 'session-2',
+        messageId: 'voice-streaming-auto',
+        text: 'Concurrent automatic voice turn',
+        inputMode: 'voice_dictation',
+        automatic: true,
+        automaticSessionId: 'epoch-concurrent',
+      })
+      await voiceTurnStarted.promise
+
+      // A typed text turn in another session hits HTTP 402 while the automatic voice turn is streaming.
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'typed-402',
+        text: 'Typed prompt in another chat',
+        inputMode: 'text_input',
+      })
+
+      await vi.waitFor(() => expect(events).toEqual([{
+        sessionId: 'session-2',
+        turnId: 'voice-streaming-auto',
+        automaticSessionId: 'epoch-concurrent',
+      }]))
+      expect(voiceAborted).toBe(true)
+      expect(sessionMessages['session-2'].filter(message => message.role === 'error')).toEqual([])
+      expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toHaveLength(1)
+    }
+    finally {
+      stop()
+    }
   })
 })
