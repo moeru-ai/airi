@@ -300,11 +300,9 @@ vi.mock('./modules/artistry-autonomous', () => ({
   }),
 }))
 
-// The chat orchestrator instantiates the web-search store for its side effect
-// (registering the web-search toolset prompt); stub it so the contract test does
-// not pull in the real store's toolset-prompt watcher.
+const webSearch = { configured: false }
 vi.mock('./modules/web-search', () => ({
-  useWebSearchStore: () => ({}),
+  useWebSearchStore: () => webSearch,
 }))
 
 const provider: GenerationProvider = {
@@ -445,6 +443,7 @@ describe('chat store contract', () => {
     traceRecords.length = 0
     stopTraceTransport = configureTraceTransport({ source: 'test', clock: 'mono:test', runtime: 'test', send: record => traceRecords.push(record) })
     activeSessionIdRef.value = 'session-1'
+    webSearch.configured = false
     activeProviderRef.value = 'mock-provider'
     cardSelections.clear()
     streamingMessageRef.value = { role: 'assistant', content: '', slices: [], tool_results: [] }
@@ -2131,6 +2130,19 @@ describe('chat store contract', () => {
       .toThrow('Failed to load the target chat session')
 
     expect(sessionMessages['session-2']).toBeUndefined()
+  })
+
+  it('reports a text-only search attempt only when web search is configured', async () => {
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: LlmStreamOptions) => {
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'Checking.<|CALL ["web_search"]|>' })
+    })
+    const store = useChatStore()
+    for (const configured of [false, true]) {
+      webSearch.configured = configured
+      await store.ingest('Search', { model: 'gpt-test', chatProvider: provider })
+    }
+    const replies = sessionMessages['session-1'].filter(message => message.role === 'assistant')
+    expect(replies.map(reply => reply.content)).toEqual(['Checking.', 'Checking.\n\nstage.chat.web-search-tool-call.missed'])
   })
 
   it('forwards one correlation identity across the action and result events', async () => {

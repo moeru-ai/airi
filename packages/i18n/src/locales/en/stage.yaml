@@ -353,6 +353,7 @@ chat:
   home-assistant-tool-call:
     shown: 'Showing {count} of {total} devices'
   web-search-tool-call:
+    missed: The web search did not run. I could not verify this answer with online sources.
     results: 'Results for "{query}" · {count}'
   export-recovery-preview:
     local:

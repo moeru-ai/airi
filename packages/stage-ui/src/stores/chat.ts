@@ -68,6 +68,7 @@ import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
 import { createUseRecipeTool } from '../tools/use-recipe'
 import { createWakeWordTool } from '../tools/wake-words'
+import { WEB_SEARCH_TOOL_NAME } from '../tools/web-search'
 import { useAccountSyncStore } from './account-sync'
 import { useLLM } from './ai/chat-llm/llm'
 import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
@@ -327,7 +328,7 @@ export const useChatStore = defineStore('chat', () => {
   // tool resolver that would otherwise be the first to create this store runs after
   // the system prompt is composed, which would expose web_search on the first turn
   // without its paired prompt-injection defense.
-  useWebSearchStore()
+  const webSearch = useWebSearchStore()
   const consciousnessStore = useConsciousnessStore()
   const chatVision = useChatVision()
   const artistryAutonomousStore = useAutonomousArtistryStore()
@@ -1672,6 +1673,7 @@ export const useChatStore = defineStore('chat', () => {
       () => createRuntimePromptContext(runtimePrompt.value),
       createMinecraftContext,
     ],
+    missedToolCallMessage: name => name === WEB_SEARCH_TOOL_NAME && webSearch.configured ? t('stage.chat.web-search-tool-call.missed') : undefined,
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
     toolContents: {
       [DRAW_CARD_TOOL_NAME]: drawCardContent,

@@ -8,6 +8,7 @@ import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedRecipe, ChatSlices, 
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
 import type { RecipeDecision } from './recipe'
 
+import { tokenCall } from '@proj-airi/pipelines-audio'
 import { createQueue } from '@proj-airi/stream-kit'
 
 import { chatMessagesToTurns } from '../messages/chat-completions'
@@ -414,6 +415,8 @@ export interface ChatOrchestratorRuntimeDeps {
    * still sees the calls in the provider transcript.
    */
   toolContents?: Readonly<Record<string, ToolContent>>
+  /** Return a notice for a provider tool name reserved from plugin CALL markers. */
+  missedToolCallMessage?: (name: string) => string | undefined
   /** Clock used for persisted message timestamps. @default Date.now */
   now?: () => number
   /** Monotonic clock used for elapsed telemetry in milliseconds. @default performance.now */
@@ -1037,53 +1040,78 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const stickers = options.stickers
       let stickerEmitted = false
 
-      const parser = useLlmmarkerParser({
-        onLiteral: async (literal) => {
+      // A native call can arrive on either side of a text marker, even in a later model step.
+      const nativeCalls = new Set<string>()
+      const missedCalls = new Map<string, string>()
+      const callToken = tokenCall()
+      let fullText = ''
+      let discardedCall = false
+
+      async function appendLiteral(literal: string) {
+        if (shouldAbort())
+          return
+
+        categorizer.consume(literal)
+
+        let speechOnly = categorizer.filterToSpeech(literal, streamPosition)
+        streamPosition += literal.length
+
+        if (speechOnly) {
+          if (!speechStarted) {
+            // Leading whitespace belongs to speech only after visible text arrives.
+            pendingSpeechWhitespace += speechOnly
+            if (!pendingSpeechWhitespace.trim())
+              return
+            speechOnly = pendingSpeechWhitespace
+            pendingSpeechWhitespace = ''
+            speechStarted = true
+          }
+          buildingMessage.content += speechOnly
+
+          await hooks.emitTokenLiteralHooks(speechOnly, streamingMessageContext)
           if (shouldAbort())
             return
 
-          categorizer.consume(literal)
-
-          let speechOnly = categorizer.filterToSpeech(literal, streamPosition)
-          streamPosition += literal.length
-
-          if (speechOnly) {
-            if (!speechStarted) {
-              // Leading whitespace belongs to speech only after visible text arrives.
-              pendingSpeechWhitespace += speechOnly
-              if (!pendingSpeechWhitespace.trim())
-                return
-              speechOnly = pendingSpeechWhitespace
-              pendingSpeechWhitespace = ''
-              speechStarted = true
-            }
-            buildingMessage.content += speechOnly
-
-            await hooks.emitTokenLiteralHooks(speechOnly, streamingMessageContext)
-            if (shouldAbort())
-              return
-
-            // Text after every content call has its result means that the model writes on instead of trying again. Text
-            // before a call can arrive late, when the call flushes it, so it does not count.
-            if (openContentCalls.size === 0 && speechOnly.trim())
-              delete buildingMessage.pendingContent
-            const lastSlice = buildingMessage.slices.at(-1)
-            if (lastSlice?.type === 'text') {
-              lastSlice.text += speechOnly
-            }
-            else {
-              buildingMessage.slices.push({
-                type: 'text',
-                text: speechOnly,
-              })
-            }
-            updateStream(sessionId, buildingMessage)
+          // Text after every content call has its result means that the model writes on instead of trying again. Text
+          // before a call can arrive late, when the call flushes it, so it does not count.
+          if (openContentCalls.size === 0 && speechOnly.trim())
+            delete buildingMessage.pendingContent
+          const lastSlice = buildingMessage.slices.at(-1)
+          if (lastSlice?.type === 'text') {
+            lastSlice.text += speechOnly
           }
+          else {
+            buildingMessage.slices.push({
+              type: 'text',
+              text: speechOnly,
+            })
+          }
+          updateStream(sessionId, buildingMessage)
+        }
+      }
+
+      const parser = useLlmmarkerParser({
+        onLiteral: async (literal) => {
+          fullText += literal
+          await appendLiteral(literal)
         },
         onSpecial: async (special) => {
           if (shouldAbort())
             return
 
+          if (deps.missedToolCallMessage && callToken.match(special)) {
+            const call = callToken.parse(special)
+            const notice = call && deps.missedToolCallMessage(call.name)
+            if (call && notice) {
+              // Never dispatch model text as a provider call or pass its arguments to plugins.
+              discardedCall = true
+              if (categorizer.filterToSpeech(special, streamPosition))
+                missedCalls.set(call.name, notice)
+              return
+            }
+          }
+
+          fullText += special
           if (/^<\|STICKER\b/.test(special)) {
             // Text-based reasoning can contain markers too. Only visible speech can select an image.
             if (!categorizer.filterToSpeech(special, streamPosition))
@@ -1100,9 +1128,22 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
 
           await hooks.emitTokenSpecialHooks(special, streamingMessageContext)
         },
-        onEnd: async (fullText) => {
+        onEnd: async (rawText) => {
           if (shouldAbort())
             return
+
+          // Preserve the original spelling of escaped markers unless a provider marker had to be removed.
+          if (!discardedCall)
+            fullText = rawText
+          for (const [name, notice] of missedCalls) {
+            if (nativeCalls.has(name))
+              continue
+            const text = speechStarted ? `\n\n${notice}` : notice
+            fullText += text
+            await appendLiteral(text)
+            if (shouldAbort())
+              return
+          }
 
           // Strip only sticker markers, including the escaped form accepted by the parser.
           const speechText = fullText.replace(/<(?:\||\{'\|'\})STICKER\b[\s\S]*?(?:(?:\||\{'\|'\})>|$)/g, '')
@@ -1220,7 +1261,6 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       await hooks.emitAfterMessageComposedHooks(sendingMessage, streamingMessageContext)
       await hooks.emitBeforeSendHooks(sendingMessage, streamingMessageContext)
 
-      let fullText = ''
       const headers = (options.providerConfig?.headers || {}) as Record<string, string>
 
       if (shouldAbort())
@@ -1305,6 +1345,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               break
             }
             case 'tool-call': {
+              nativeCalls.add(event.toolName)
               const content = deps.toolContents?.[event.toolName]
               if (content) {
                 // The content joins when the result arrives, after the flush, so the text before the call stays in front of it.
@@ -1370,7 +1411,6 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
                   ttfbMs: Math.round(monotonicNow() - llmRequestStartedAt),
                 })
               }
-              fullText += event.text
               await parser.consume(event.text)
               break
             case 'reasoning-delta': {

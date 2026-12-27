@@ -95,6 +95,7 @@ function createHarness(getActiveProvider = () => 'mock-provider') {
     },
     getActiveSessionId: () => 'session-1',
     getActiveProvider,
+    missedToolCallMessage: name => name === 'web_search' ? 'The web search did not run.' : undefined,
     getSystemPromptSupplement: () => systemPromptSupplement,
     getContextWindow: () => contextWindow,
     now: () => nowValue,
@@ -2166,6 +2167,85 @@ it('runs consecutive orchestrator turns through the real Responses adapter', asy
   // https://github.com/moeru-ai/airi/pull/2477#discussion_r4015043327
   expect(JSON.stringify(harness.lifecycleRecords)).not.toContain('encrypted_content')
   expect(JSON.stringify(harness.lifecycleRecords)).toContain('answer')
+})
+
+describe('provider tools in stage CALL markers', () => {
+  const marker = '<|CALL ["web_search", {"query":"example"}]|>'
+  const notice = 'The web search did not run.'
+
+  // https://github.com/moeru-ai/airi/issues/3904
+  // ROOT CAUSE:
+  // The model wrote a plugin marker instead of a native call. Chat kept the promise to search
+  // but had no result. Wait for the full turn before reporting that the search did not run.
+  it('issue #3904 reports a missed search once and keeps its arguments out of speech and plugin hooks', async () => {
+    const harness = createHarness()
+    const literals: string[] = []
+    const specials: string[] = []
+    harness.runtime.hooks.onTokenLiteral(async (text) => {
+      literals.push(text)
+    })
+    harness.runtime.hooks.onTokenSpecial(async (text) => {
+      specials.push(text)
+    })
+    harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+      for (const text of ['<|ACT|>Checking.', '<|CA', 'LL ["web_', 'search", {"query":"example"}]|>', marker])
+        await options?.onStreamEvent?.({ type: 'text-delta', text })
+    })
+    await harness.runtime.ingest('Search', { model: 'test', chatProvider: provider })
+    const reply = `Checking.\n\n${notice}`
+    expect(harness.sessionMessages['session-1'].at(-1)).toMatchObject({
+      role: 'assistant',
+      content: reply,
+      slices: [{ type: 'text', text: reply }],
+      categorization: { speech: `<|ACT|>${reply}` },
+    })
+    expect(literals.join('')).toBe(reply)
+    expect(specials).toEqual(['<|ACT|>'])
+    expect(harness.assistantAppended).toMatchObject([{ messageText: `<|ACT|>${reply}` }])
+  })
+
+  it.each(['before', 'after'])('honors a native search %s the marker', async (order) => {
+    const harness = createHarness()
+    harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+      const call = { type: 'tool-call', toolCallId: 'search', toolCallType: 'function', toolName: 'web_search', args: '{}' } as const
+      const delta = { type: 'text-delta', text: marker } as const
+      const result = { type: 'tool-result', toolCallId: 'search', result: 'Found a source.' } as const
+      for (const event of order === 'before' ? [call, result, delta] : [delta, call, result])
+        await options?.onStreamEvent?.(event)
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'Done.' })
+    })
+    await harness.runtime.ingest('Search', { model: 'test', chatProvider: provider })
+    expect(harness.sessionMessages['session-1'].at(-1)).toMatchObject({ content: 'Done.', categorization: { speech: 'Done.' } })
+  })
+
+  it('still reports an escaped search marker when a different tool runs', async () => {
+    const harness = createHarness()
+    harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+      await options?.onStreamEvent?.({ type: 'tool-call', toolCallId: 'weather', toolCallType: 'function', toolName: 'weather', args: '{}' })
+      await options?.onStreamEvent?.({ type: 'tool-result', toolCallId: 'weather', result: 'sunny' })
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'Checking.<{\'|\'}CALL ["web_search"]{\'|\'}>' })
+    })
+    await harness.runtime.ingest('Search', { model: 'test', chatProvider: provider })
+    expect(harness.sessionMessages['session-1'].at(-1)).toMatchObject({ content: `Checking.\n\n${notice}` })
+  })
+
+  it('handles a marker alone, then leaves plugin calls and private reasoning alone on the next turn', async () => {
+    const harness = createHarness()
+    const specials: string[] = []
+    harness.runtime.hooks.onTokenSpecial(async (text) => {
+      specials.push(text)
+    })
+    const plugin = '<|CALL ["plugin.wave"]|>'
+    for (const text of [marker, `<think>Consider ${marker} first.</think>${plugin}Hello!`]) {
+      harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
+        await options?.onStreamEvent?.({ type: 'text-delta', text })
+      })
+      await harness.runtime.ingest('Hello', { model: 'test', chatProvider: provider })
+    }
+    const replies = harness.sessionMessages['session-1'].filter(message => message.role === 'assistant')
+    expect(replies).toMatchObject([{ content: notice }, { content: 'Hello!' }])
+    expect(specials).toEqual([plugin])
+  })
 })
 
 describe('chat stickers', () => {
