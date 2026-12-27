@@ -5,10 +5,11 @@ import {
   SpeechPlayground,
   SpeechProviderSettings,
 } from '@proj-airi/stage-ui/components'
+import { useProviderValidation } from '@proj-airi/stage-ui/composables/use-provider-validation'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { FieldCombobox, FieldRange } from '@proj-airi/ui'
+import { Alert, Button, FieldCombobox, FieldRange } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -69,6 +70,8 @@ const availableVoices = computed(() => {
 
 // Load models and voices on mount
 onMounted(async () => {
+  // A fresh profile has no provider record, and the model list stays empty without one.
+  await providersStore.initializeProvider(providerId)
   await providersStore.loadModelsForConfiguredProviders()
   await providersStore.fetchModelsForProvider(providerId)
   // Load voices
@@ -114,6 +117,13 @@ watch(model, async () => {
   // Note: Voice compatibility varies by model - some voices (ballad, verse, marin, cedar) are only compatible with gpt-4o-mini-tts models
   await speechStore.loadVoicesForProvider(providerId)
 })
+
+const {
+  isValidating,
+  isValid,
+  validationMessage,
+  forceValid,
+} = useProviderValidation(providerId)
 </script>
 
 <template>
@@ -122,6 +132,21 @@ watch(model, async () => {
     :default-model="defaultModel"
     :additional-settings="defaultVoiceSettings"
   >
+    <!-- The advanced section starts collapsed, so the status shows here. -->
+    <template #basic-settings>
+      <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
+        <div :class="['whitespace-pre-wrap', 'break-words']">
+          {{ validationMessage }}
+        </div>
+        <template #actions>
+          <Button size="sm" color="red" @click="forceValid">
+            {{ t('settings.pages.providers.common.continueAnyway') }}
+          </Button>
+        </template>
+      </Alert>
+      <Alert v-if="isValid && isValidating === 0" tone="success" :title="t('settings.dialogs.onboarding.validationSuccess')" />
+    </template>
+
     <!-- Voice settings specific to OpenAI -->
     <template #voice-settings>
       <!-- Model selection -->

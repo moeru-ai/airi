@@ -22,9 +22,9 @@ dialogs:
     baseUrlHelp: API endpoint URL (use default if unsure)
     accountId: Account ID
     validationRunning: Running tests
-    validationSuccess: Configuration validation success
+    validationSuccess: Provider is ready
     validationPartial: Configuration partially validated
-    validationFailed: Configuration validation failed
+    validationFailed: Provider check failed
     validationError: 'Validation error: {error}'
     testGeneration: Ping API
     testGenerationRunning: Ping...
@@ -2379,7 +2379,7 @@ pages:
                       href="https://airi.moeru.ai/docs/en/docs/manual/integrations/providers/chat/ollama">Ollama
                       integration guide</a>.
     common:
-      continueAnyway: Continue Anyway
+      continueAnyway: Continue anyway
       goToModelSelection: Select Model →
       fields:
         field:

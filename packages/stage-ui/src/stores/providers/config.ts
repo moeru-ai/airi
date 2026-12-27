@@ -9,7 +9,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { ProviderConnectionSchema } from '@proj-airi/server-sdk-shared/v2'
 import { defineProfileSetting, settingsRuntime, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
-import { isEqual, isPlainObject } from 'es-toolkit'
+import { cloneDeep, isEqual, isPlainObject } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
 import { safeParse } from 'valibot'
@@ -303,9 +303,10 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   }
 
   function ensureProvider(providerId: string, definitionId: string, config: Record<string, unknown> = {}) {
-    const current = providers.value[providerId]
+    // The synchronization plugin runs `structuredClone` on the result, which rejects a reactive proxy at any depth.
+    const current = getRawProvider(providerId)
     if (current)
-      return current
+      return cloneDeep(current)
 
     const definition = getDefinedProvider(definitionId)
     if (!definition)
@@ -314,7 +315,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     const provider: StoredProvider = {
       id: providerId,
       definitionId,
-      config,
+      // A caller can pass nested reactive objects. A shallow copy keeps them as proxies in the stored record.
+      config: cloneDeep(config),
       status: 'unconfigured',
       configuredBy: definition.configuredBy ?? 'user',
     }
