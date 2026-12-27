@@ -41,6 +41,7 @@ import {
   electronMcpOpenConfigFile,
   electronMcpReadConfigText,
   electronMcpTestServer,
+  electronMcpToolsChanged,
   electronMcpWriteConfigText,
 } from '../../../../shared/eventa'
 import { isHttpServerConfig, parseElectronMcpConfigText } from '../../../../shared/mcp-config'
@@ -117,6 +118,7 @@ export interface McpManager {
   ensureConfigFile: () => Promise<{ path: string }>
   openConfigFile: () => Promise<{ path: string }>
   applyAndRestart: () => Promise<ElectronMcpApplyResult>
+  onToolsChanged: (listener: (serverName: string) => void) => () => void
   /** Returns the current catalog, or a descriptor from only the named server for an exact tool name. */
   listTools: (name?: string) => Promise<ElectronMcpToolDescriptor[]>
   /** Dispatches the exact tool name once. A failed reply does not prove the absence of effects. */
@@ -262,6 +264,7 @@ function describeRuntime(
  */
 export function createMcpManager(terminalApproval?: TerminalApprovalOptions): McpManager {
   const log = useLogg('main/mcp').useGlobalConfig()
+  const toolsChangedListeners = new Set<(serverName: string) => void>()
   const sessions = new Map<string, McpServerSession>()
   const computerUseApprovals = new Map<string, ComputerUseApprovalOwner>()
   // The desktop outlives a server connection. Reconnecting cannot confirm that a dispatched action stopped.
@@ -324,11 +327,24 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       ? { ...config, env: { ...config.env, ...(terminalNonce ? { [terminalControlNonceEnv]: terminalNonce } : {}), ...(computerUseNonce ? { [computerUseControlNonceEnv]: computerUseNonce } : {}) } }
       : config
     const transport = createTransport(controlledConfig)
+    const lifetime = new AbortController()
     const client = new McpClient({
       name: `proj-airi:stage-tamagotchi:mcp:${name}`,
       version: app.getVersion(),
+    }, {
+      listChanged: {
+        tools: {
+          autoRefresh: false,
+          onChanged: () => {
+            const isActiveSession = !lifetime.signal.aborted && sessions.get(name)?.client === client
+            if (!isActiveSession)
+              return
+            for (const listener of toolsChangedListeners)
+              listener(name)
+          },
+        },
+      },
     })
-    const lifetime = new AbortController()
 
     try {
       await client.connect(transport)
@@ -986,6 +1002,10 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     ensureConfigFile,
     openConfigFile,
     applyAndRestart,
+    onToolsChanged(listener) {
+      toolsChangedListeners.add(listener)
+      return () => toolsChangedListeners.delete(listener)
+    },
     listTools,
     callTool,
     stopAll,
@@ -1020,6 +1040,11 @@ export async function setupMcpManager(terminalApproval?: TerminalApprovalOptions
 }
 
 export function createMcpServersService(params: { context: ReturnType<typeof createContext>['context'], manager: McpManager }) {
+  const unsubscribe = params.manager.onToolsChanged((serverName) => {
+    void params.context.emit(electronMcpToolsChanged, { serverName })
+  })
+  params.context.signal.addEventListener('abort', unsubscribe, { once: true })
+
   defineInvokeHandler(params.context, electronMcpOpenConfigFile, async () => {
     return params.manager.openConfigFile()
   })

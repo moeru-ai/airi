@@ -703,6 +703,7 @@ export interface ElectronMcpTestPayload {
 export const electronMcpOpenConfigFile = defineInvokeEventa<{ path: string }>('eventa:invoke:electron:mcp:open-config-file')
 export const electronMcpApplyAndRestart = defineInvokeEventa<ElectronMcpApplyResult>('eventa:invoke:electron:mcp:apply-and-restart')
 export const electronMcpGetRuntimeStatus = defineInvokeEventa<ElectronMcpRuntimeStatus>('eventa:invoke:electron:mcp:get-runtime-status')
+export const electronMcpToolsChanged = defineEventa<{ serverName: string }>('eventa:event:electron:mcp:tools-changed')
 export const electronMcpListTools = defineInvokeEventa<ElectronMcpToolDescriptor[], { name?: string } | undefined>('eventa:invoke:electron:mcp:list-tools')
 export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult & { rendererReceipt?: ElectronMcpRendererReceipt }, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
 export const electronMcpReadConfigText = defineInvokeEventa<ElectronMcpConfigText>('eventa:invoke:electron:mcp:read-config-text')

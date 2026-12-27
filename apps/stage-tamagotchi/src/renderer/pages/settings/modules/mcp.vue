@@ -26,7 +26,6 @@ import McpServerForm from './components/McpServerForm.vue'
 import {
   electronMcpApplyAndRestart,
   electronMcpGetRuntimeStatus,
-  electronMcpListTools,
   electronMcpOpenConfigFile,
   electronMcpReadConfigText,
   electronMcpTestServer,
@@ -45,6 +44,7 @@ import {
   syncJsonDraftFromServers,
   validateServerForm,
 } from './mcp-config'
+import { resolveToolExposure, useMcpToolCatalog } from './mcp-tool-catalog'
 import { mcpServerSearchKey } from './mcp.search'
 
 const { t } = useI18n()
@@ -83,7 +83,6 @@ const { holdLeavingItem: holdLeavingConsent } = useListReorderMotion({
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
 const invokeApplyAndRestart = useElectronEventaInvoke(electronMcpApplyAndRestart)
 const invokeGetRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
-const invokeListTools = useElectronEventaInvoke(electronMcpListTools)
 const invokeReadConfigText = useElectronEventaInvoke(electronMcpReadConfigText)
 const invokeWriteConfigText = useElectronEventaInvoke(electronMcpWriteConfigText)
 const invokeTestServer = useElectronEventaInvoke(electronMcpTestServer)
@@ -92,7 +91,7 @@ const servers = ref<ServerForm[]>([])
 const terminalEnabled = ref<boolean>()
 const toolExposureOverrides = ref<Record<string, McpToolExposureMode>>({})
 const runtime = ref<ElectronMcpRuntimeStatus>()
-const availableTools = ref<ElectronMcpToolDescriptor[]>([])
+const { availableTools, catalogError, refreshToolCatalog } = useMcpToolCatalog()
 const toolSearch = ref('')
 const toolSearchField = useTemplateRef<InstanceType<typeof TitleSearchField>>('toolSearchField')
 const toolSearchButton = useTemplateRef<InstanceType<typeof IconButton>>('toolSearchButton')
@@ -107,7 +106,8 @@ function closeToolSearch() {
 }
 const collapsedToolServers = ref<Set<string>>(new Set())
 const infoMessage = ref('')
-const errorMessage = ref('')
+const pageError = ref('')
+const errorMessage = computed(() => pageError.value || catalogError.value)
 const isBusy = ref(false)
 
 const jsonOpen = ref(false)
@@ -201,21 +201,8 @@ async function refreshRuntime() {
   runtime.value = await invokeGetRuntimeStatus()
 }
 
-async function refreshToolCatalog() {
-  availableTools.value = await invokeListTools(undefined)
-}
-
 function toolExposure(tool: ElectronMcpToolDescriptor): McpToolExposureMode {
-  if (isHostDisabled(tool))
-    return 'disabled'
-  const configured = toolExposureOverrides.value[tool.name]
-  if (configured === 'disabled')
-    return 'disabled'
-  if (configured === 'router-only')
-    return 'router-only'
-  if (configured === 'direct')
-    return tool.serverName === bundledTerminalServerName ? 'direct' : 'router-only'
-  return tool.exposure ?? 'router-only'
+  return resolveToolExposure(tool, toolExposureOverrides.value[tool.name])
 }
 
 function setToolExposure(tool: ElectronMcpToolDescriptor, exposure: McpToolExposureMode) {
@@ -287,7 +274,7 @@ async function loadFromDisk() {
   }
   catch (e) {
     const message = errorMessageFrom(e) ?? 'Unknown error'
-    errorMessage.value = message
+    pageError.value = message
     jsonDraft.value = text
     jsonError.value = message
     jsonOpen.value = true
@@ -368,7 +355,7 @@ function removeServer(rowId: string) {
 
 async function applyRestartAction() {
   isBusy.value = true
-  errorMessage.value = ''
+  pageError.value = ''
   infoMessage.value = ''
   try {
     if (isDirty.value) {
@@ -380,6 +367,8 @@ async function applyRestartAction() {
     }
     const result = await invokeApplyAndRestart()
     await Promise.all([refreshRuntime(), refreshToolCatalog(), mcpTools.refresh()])
+    if (catalogError.value)
+      return
     infoMessage.value = t('settings.pages.modules.mcp-server.messages.restarted', {
       started: result.started.length,
       failed: result.failed.length,
@@ -387,7 +376,7 @@ async function applyRestartAction() {
     })
   }
   catch (e) {
-    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
+    pageError.value = errorMessageFrom(e) ?? 'Unknown error'
   }
   finally {
     isBusy.value = false
@@ -395,13 +384,13 @@ async function applyRestartAction() {
 }
 
 async function openConfigInSystem() {
-  errorMessage.value = ''
+  pageError.value = ''
   try {
     const { path } = await invokeOpenConfigFile()
     infoMessage.value = t('settings.pages.modules.mcp-server.messages.opened', { path })
   }
   catch (e) {
-    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
+    pageError.value = errorMessageFrom(e) ?? 'Unknown error'
   }
 }
 
@@ -443,14 +432,14 @@ onMounted(async () => {
     .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
     .map(r => errorMessageFrom(r.reason) ?? 'Unknown error')
   if (reasons.length)
-    errorMessage.value = reasons.join('; ')
+    pageError.value = reasons.join('; ')
   if (!testRowId.value && servers.value[0])
     testRowId.value = servers.value[0].rowId
 })
 
 useIntervalFn(() => {
   void refreshRuntime().catch((error) => {
-    errorMessage.value = errorMessageFrom(error) ?? t('settings.pages.modules.mcp-server.status-refresh-error')
+    pageError.value = errorMessageFrom(error) ?? t('settings.pages.modules.mcp-server.status-refresh-error')
   })
 }, 2000)
 </script>
