@@ -90,11 +90,18 @@ export interface AudioPlayback<TNode = never> {
 interface PendingClip {
   readonly clip: PlaybackClip
   readonly result: ReturnType<typeof Promise.withResolvers<'ended' | 'stopped' | 'failed'>>
+  readonly onAbort: () => void
 }
 
 function releaseClip(clip: PlaybackClip) {
   if (clip.audio instanceof ReadableStream)
     return clip.audio.cancel('Playback discarded the clip').catch(() => {})
+}
+
+function discard(entry: PendingClip, status: 'stopped' | 'failed') {
+  entry.clip.signal?.removeEventListener('abort', entry.onAbort)
+  void releaseClip(entry.clip)
+  entry.result.resolve(status)
 }
 
 class OutputGroup implements PlaybackGroup {
@@ -135,8 +142,23 @@ class OutputGroup implements PlaybackGroup {
       return Promise.resolve('failed' as const)
     }
     this.ids.add(clip.id)
-    const entry = { clip, result: Promise.withResolvers<'ended' | 'stopped' | 'failed'>() }
+    const entry: PendingClip = {
+      clip,
+      result: Promise.withResolvers<'ended' | 'stopped' | 'failed'>(),
+      onAbort: () => {
+        const index = this.pending.indexOf(entry)
+        if (index < 0)
+          return
+        this.pending.splice(index, 1)
+        discard(entry, 'stopped')
+        // During driver.play(), onStart can abort a sibling before this.active is set.
+        // Only a group still waiting for its turn can settle here.
+        if (this.groups && this.sealed && !this.pending.length)
+          this.complete()
+      },
+    }
     this.pending.push(entry)
+    clip.signal?.addEventListener('abort', entry.onAbort, { once: true })
     if (this.groups && this.ids.size === 1)
       this.groups.enqueue(this)
     else
@@ -157,10 +179,8 @@ class OutputGroup implements PlaybackGroup {
       return this.completion.promise
     this.sealed = true
     this.stopping = true
-    for (const entry of this.pending.splice(0)) {
-      void releaseClip(entry.clip)
-      entry.result.resolve('stopped')
-    }
+    for (const entry of this.pending.splice(0))
+      discard(entry, 'stopped')
     const active = this.active
     if (!active) {
       this.complete()
@@ -186,8 +206,7 @@ class OutputGroup implements PlaybackGroup {
       return
     let entry = this.pending.shift()
     while (entry?.clip.signal?.aborted) {
-      void releaseClip(entry.clip)
-      entry.result.resolve('stopped')
+      discard(entry, 'stopped')
       entry = this.pending.shift()
     }
     if (!entry) {
@@ -195,6 +214,8 @@ class OutputGroup implements PlaybackGroup {
         this.complete()
       return
     }
+    // Once the driver owns the clip, cancellation must wait for silence.
+    entry.clip.signal?.removeEventListener('abort', entry.onAbort)
     try {
       const active = { entry, audio: this.driver.play(entry.clip), release: () => {} }
       this.active = active
@@ -237,10 +258,8 @@ class OutputGroup implements PlaybackGroup {
     this.active?.release()
     this.active?.entry.result.resolve('failed')
     this.active = undefined
-    this.pending.splice(0).forEach((entry) => {
-      void releaseClip(entry.clip)
-      entry.result.resolve('failed')
-    })
+    for (const entry of this.pending.splice(0))
+      discard(entry, 'failed')
     this.complete(cause instanceof Error ? cause : new Error('Playback failed', { cause }))
   }
 

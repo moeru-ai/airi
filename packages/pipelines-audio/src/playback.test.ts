@@ -212,6 +212,83 @@ describe('playback group scheduling', () => {
     expect(driver.played).toEqual(['a', 'c'])
   })
 
+  it('finishes a waiting group when its only clip aborts before its turn', async () => {
+    const driver = immediateDriver()
+    const playback = new Playback(driver, { serialized: true })
+    const first = playback.openGroup('first')
+    const waiting = playback.openGroup('waiting')
+    const last = playback.openGroup('last')
+    await first.enqueue(clip('a'))
+
+    const producer = new AbortController()
+    const cancel = vi.fn()
+    const pending = waiting.enqueue({ id: 'b', audio: new ReadableStream({ cancel }), signal: producer.signal })
+    const receipt = waiting.finish()
+    const next = last.enqueue(clip('c'))
+    producer.abort()
+
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(await pending).toBe('stopped')
+    expect(await receipt).toEqual({ groupId: waiting.id, status: 'silent', played: [] })
+    expect(await first.enqueue(clip('a2'))).toBe('ended')
+    expect(driver.played).toEqual(['a', 'a2'])
+
+    await first.finish()
+    expect(await next).toBe('ended')
+    await last.finish()
+    expect(driver.played).toEqual(['a', 'a2', 'c'])
+  })
+
+  it.each([false, true])('keeps later clips in order on abort (shared signal: %s)', async (shared) => {
+    const driver = immediateDriver()
+    const end = Promise.withResolvers<PlayedAudio>()
+    const stop = vi.fn(() => end.promise)
+    driver.play.mockImplementationOnce(() => ({ done: end.promise, stop }))
+    const group = new Playback(driver).openGroup('voice')
+    const producer = new AbortController()
+    const active = group.enqueue({ ...clip('a'), signal: shared ? producer.signal : undefined })
+    const cancel = vi.fn()
+    const pending = group.enqueue({ id: 'b', audio: new ReadableStream({ cancel }), signal: producer.signal })
+    const next = group.enqueue(clip('c'))
+    producer.abort()
+
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(await pending).toBe('stopped')
+    expect(stop).toHaveBeenCalledTimes(shared ? 1 : 0)
+    expect(driver.play).toHaveBeenCalledOnce()
+    end.resolve({ throughMs: 10 })
+    expect(await active).toBe(shared ? 'stopped' : 'ended')
+    expect(await next).toBe('ended')
+    expect((await group.finish()).played.map(entry => entry.clipId)).toEqual(['a', 'c'])
+  })
+
+  it('does not start the next clip when onStart cancels a queued sibling', async () => {
+    const driver = immediateDriver()
+    const playback = new Playback(driver, { serialized: true })
+    const first = playback.openGroup('first')
+    const waiting = playback.openGroup('waiting')
+    await first.enqueue(clip('first'))
+
+    const end = Promise.withResolvers<PlayedAudio>()
+    driver.play.mockImplementationOnce((active) => {
+      active.onStart?.()
+      return { done: end.promise, stop: () => end.promise }
+    })
+    const producer = new AbortController()
+    const active = waiting.enqueue({ ...clip('a'), onStart: () => producer.abort() })
+    const pending = waiting.enqueue({ ...clip('b'), signal: producer.signal })
+    const next = waiting.enqueue(clip('c'))
+    const receipt = waiting.finish()
+    await first.finish()
+
+    expect(await pending).toBe('stopped')
+    expect(driver.play).toHaveBeenCalledTimes(2)
+    end.resolve({ throughMs: 10 })
+    expect(await active).toBe('ended')
+    expect(await next).toBe('ended')
+    expect((await receipt).played.map(entry => entry.clipId)).toEqual(['a', 'c'])
+  })
+
   // https://github.com/moeru-ai/airi/pull/3369
   // ROOT CAUSE:
   //
