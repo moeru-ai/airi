@@ -26,7 +26,6 @@ import McpServerForm from './components/McpServerForm.vue'
 import {
   electronMcpApplyAndRestart,
   electronMcpGetRuntimeStatus,
-  electronMcpListTools,
   electronMcpOpenConfigFile,
   electronMcpReadConfigText,
   electronMcpTestServer,
@@ -45,6 +44,7 @@ import {
   syncJsonDraftFromServers,
   validateServerForm,
 } from './mcp-config'
+import { resolveToolExposure, useMcpToolCatalog } from './mcp-tool-catalog'
 import { mcpServerSearchKey } from './mcp.search'
 
 const { t } = useI18n()
@@ -83,7 +83,6 @@ const { holdLeavingItem: holdLeavingConsent } = useListReorderMotion({
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
 const invokeApplyAndRestart = useElectronEventaInvoke(electronMcpApplyAndRestart)
 const invokeGetRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
-const invokeListTools = useElectronEventaInvoke(electronMcpListTools)
 const invokeReadConfigText = useElectronEventaInvoke(electronMcpReadConfigText)
 const invokeWriteConfigText = useElectronEventaInvoke(electronMcpWriteConfigText)
 const invokeTestServer = useElectronEventaInvoke(electronMcpTestServer)
@@ -92,7 +91,7 @@ const servers = ref<ServerForm[]>([])
 const terminalEnabled = ref<boolean>()
 const toolExposureOverrides = ref<Record<string, McpToolExposureMode>>({})
 const runtime = ref<ElectronMcpRuntimeStatus>()
-const availableTools = ref<ElectronMcpToolDescriptor[]>([])
+const { availableTools, catalogError, refreshToolCatalog } = useMcpToolCatalog()
 const toolSearch = ref('')
 const toolSearchField = useTemplateRef<InstanceType<typeof TitleSearchField>>('toolSearchField')
 const toolSearchButton = useTemplateRef<InstanceType<typeof IconButton>>('toolSearchButton')
@@ -201,21 +200,8 @@ async function refreshRuntime() {
   runtime.value = await invokeGetRuntimeStatus()
 }
 
-async function refreshToolCatalog() {
-  availableTools.value = await invokeListTools(undefined)
-}
-
 function toolExposure(tool: ElectronMcpToolDescriptor): McpToolExposureMode {
-  if (isHostDisabled(tool))
-    return 'disabled'
-  const configured = toolExposureOverrides.value[tool.name]
-  if (configured === 'disabled')
-    return 'disabled'
-  if (configured === 'router-only')
-    return 'router-only'
-  if (configured === 'direct')
-    return tool.serverName === bundledTerminalServerName ? 'direct' : 'router-only'
-  return tool.exposure ?? 'router-only'
+  return resolveToolExposure(tool, toolExposureOverrides.value[tool.name])
 }
 
 function setToolExposure(tool: ElectronMcpToolDescriptor, exposure: McpToolExposureMode) {
@@ -457,8 +443,8 @@ useIntervalFn(() => {
 
 <template>
   <div class="flex flex-col gap-4">
-    <Alert v-if="errorMessage" tone="danger" :title="t('settings.pages.modules.mcp-server.error-title')" live="polite">
-      {{ errorMessage }}
+    <Alert v-if="errorMessage || catalogError" tone="danger" :title="t('settings.pages.modules.mcp-server.error-title')" live="polite">
+      {{ errorMessage || catalogError }}
     </Alert>
     <Alert v-if="infoMessage" tone="success" :title="t('settings.pages.modules.mcp-server.success-title')" live="polite">
       {{ infoMessage }}
