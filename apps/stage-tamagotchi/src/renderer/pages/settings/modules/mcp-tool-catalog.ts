@@ -37,15 +37,11 @@ export function useMcpToolCatalog() {
     }
     catch (error) {
       if (request === latest)
-        throw error
+        catalogError.value = errorMessageFrom(error) ?? 'Unknown error'
     }
   }
 
-  const unsubscribe = useElectronEventaContext().value.on(electronMcpToolsChanged, () => {
-    return refreshToolCatalog().catch((error) => {
-      catalogError.value = errorMessageFrom(error) ?? 'Unknown error'
-    })
-  })
+  const unsubscribe = useElectronEventaContext().value.on(electronMcpToolsChanged, refreshToolCatalog)
   onScopeDispose(() => {
     latest++
     unsubscribe()

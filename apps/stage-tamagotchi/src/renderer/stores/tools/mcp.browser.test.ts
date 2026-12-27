@@ -93,6 +93,20 @@ describe('useTamagotchiMcpToolsStore', () => {
     invokeMocks.registerRequest.mockReset().mockResolvedValue({})
   })
 
+  it('clears a failed initial catalog read when a notification refresh succeeds', async () => {
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    const catalog = scope.run(useMcpToolCatalog)!
+    invokeMocks.listMcpTools.mockRejectedValueOnce(new Error('offline'))
+    await catalog.refreshToolCatalog()
+    expect(catalog.catalogError.value).toContain('offline')
+
+    invokeMocks.listMcpTools.mockResolvedValueOnce([directTerminal])
+    await useElectronEventaContext().value.emit(electronMcpToolsChanged, { serverName: 'airi-terminal' })
+    expect(catalog.catalogError.value).toBe('')
+    expect(catalog.availableTools.value).toEqual([directTerminal])
+  })
+
   it('keeps the latest catalog across overlapping reads, failures and disposal (Issue #3956)', async () => {
     const scope = effectScope()
     onTestFinished(() => scope.stop())

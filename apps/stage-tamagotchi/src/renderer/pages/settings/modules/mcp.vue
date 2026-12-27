@@ -106,7 +106,8 @@ function closeToolSearch() {
 }
 const collapsedToolServers = ref<Set<string>>(new Set())
 const infoMessage = ref('')
-const errorMessage = ref('')
+const pageError = ref('')
+const errorMessage = computed(() => pageError.value || catalogError.value)
 const isBusy = ref(false)
 
 const jsonOpen = ref(false)
@@ -273,7 +274,7 @@ async function loadFromDisk() {
   }
   catch (e) {
     const message = errorMessageFrom(e) ?? 'Unknown error'
-    errorMessage.value = message
+    pageError.value = message
     jsonDraft.value = text
     jsonError.value = message
     jsonOpen.value = true
@@ -354,7 +355,7 @@ function removeServer(rowId: string) {
 
 async function applyRestartAction() {
   isBusy.value = true
-  errorMessage.value = ''
+  pageError.value = ''
   infoMessage.value = ''
   try {
     if (isDirty.value) {
@@ -366,6 +367,8 @@ async function applyRestartAction() {
     }
     const result = await invokeApplyAndRestart()
     await Promise.all([refreshRuntime(), refreshToolCatalog(), mcpTools.refresh()])
+    if (catalogError.value)
+      return
     infoMessage.value = t('settings.pages.modules.mcp-server.messages.restarted', {
       started: result.started.length,
       failed: result.failed.length,
@@ -373,7 +376,7 @@ async function applyRestartAction() {
     })
   }
   catch (e) {
-    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
+    pageError.value = errorMessageFrom(e) ?? 'Unknown error'
   }
   finally {
     isBusy.value = false
@@ -381,13 +384,13 @@ async function applyRestartAction() {
 }
 
 async function openConfigInSystem() {
-  errorMessage.value = ''
+  pageError.value = ''
   try {
     const { path } = await invokeOpenConfigFile()
     infoMessage.value = t('settings.pages.modules.mcp-server.messages.opened', { path })
   }
   catch (e) {
-    errorMessage.value = errorMessageFrom(e) ?? 'Unknown error'
+    pageError.value = errorMessageFrom(e) ?? 'Unknown error'
   }
 }
 
@@ -429,22 +432,22 @@ onMounted(async () => {
     .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
     .map(r => errorMessageFrom(r.reason) ?? 'Unknown error')
   if (reasons.length)
-    errorMessage.value = reasons.join('; ')
+    pageError.value = reasons.join('; ')
   if (!testRowId.value && servers.value[0])
     testRowId.value = servers.value[0].rowId
 })
 
 useIntervalFn(() => {
   void refreshRuntime().catch((error) => {
-    errorMessage.value = errorMessageFrom(error) ?? t('settings.pages.modules.mcp-server.status-refresh-error')
+    pageError.value = errorMessageFrom(error) ?? t('settings.pages.modules.mcp-server.status-refresh-error')
   })
 }, 2000)
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
-    <Alert v-if="errorMessage || catalogError" tone="danger" :title="t('settings.pages.modules.mcp-server.error-title')" live="polite">
-      {{ errorMessage || catalogError }}
+    <Alert v-if="errorMessage" tone="danger" :title="t('settings.pages.modules.mcp-server.error-title')" live="polite">
+      {{ errorMessage }}
     </Alert>
     <Alert v-if="infoMessage" tone="success" :title="t('settings.pages.modules.mcp-server.success-title')" live="polite">
       {{ infoMessage }}
