@@ -89,6 +89,23 @@ The portal can prompt for screen sharing. The Host allows 130 seconds for an obs
 Terminal and PTY access do not depend on AUV startup or capture.
 The Wayland backend does not send desktop input.
 
+## MCP resource subscriptions
+
+A conversation can follow a resource of a connected MCP server, for example `build://status`.
+Main subscribes to the server, reads each change, and sends the newest text to the Stage of the main window.
+The Stage stores the text in `src/renderer/stores/mcp-resource-updates.ts`. No reply starts, and settings have no controls for it yet.
+
+- Only the owner's own open conversation can follow a resource. When it is archived or deleted, its subscriptions end.
+- A conversation receives only the changes after it starts to follow. It does not receive the current text or a retry of an earlier change.
+- When a subscription ends, the Stage removes the stored text of that conversation and resource.
+- AIRI accepts text of at most 16,384 characters. It refuses larger or binary content and does not cut it.
+- An update must have the exact URI of the subscription. Updates of a sub-resource have no effect.
+- If a read or a delivery fails, Main tries two more times. It also tries again when the Stage returns. Intermediate values are lost.
+- Subscriptions stay in memory until AIRI closes. After a restart of the MCP servers, they resume if the server config is the same.
+- If the config of a server changes, or the server is disabled or removed, its subscriptions end.
+
+`src/main/services/airi/mcp-servers/resource-subscriptions.ts` owns this state.
+
 ## Computer use
 
 The desktop chat composer starts with **Use computer** on. Turn it off to send a request without desktop access.

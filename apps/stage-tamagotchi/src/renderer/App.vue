@@ -75,6 +75,7 @@ import { initializeStageThreeRuntimeTraceBridge } from './bridges/stage-three-ru
 import { useDevicePermissions } from './composables/use-device-permissions'
 import { useLanguage } from './composables/use-language'
 import { useFullscreenStore } from './stores/fullscreen'
+import { useMcpResourceUpdatesStore } from './stores/mcp-resource-updates'
 import { useServerChannelSettingsStore } from './stores/settings/server-channel'
 import { useStageWindowLifecycleStore } from './stores/stage-window-lifecycle'
 import {
@@ -128,6 +129,7 @@ const chatStore = useChatStore()
 const builtinToolsStore = useTamagotchiBuiltinToolsStore()
 const homeAssistantStore = useTamagotchiHomeAssistantStore()
 const mcpToolsStore = useTamagotchiMcpToolsStore()
+const mcpResourceUpdatesStore = useMcpResourceUpdatesStore()
 const pluginToolsStore = useTamagotchiPluginToolsStore()
 const syncedPinia = usePiniaSynced()
 const isSpotlightWindow = initialRoutePath === '/spotlight'
@@ -442,6 +444,12 @@ onMounted(async () => {
   await restoreLocale()
 
   await chatStore.initialize(syncedPinia)
+  // Main sends MCP resource updates only to this window. The conversations are loaded now, so none looks deleted.
+  if (windowContext.leadership === 'leader-only') {
+    void mcpResourceUpdatesStore.start().catch((error) => {
+      console.warn('[App] Failed to start MCP resource updates:', error)
+    })
+  }
 
   await fullStageRuntime?.initialize()
   await chatWindowDisplayModels?.loadDisplayModelsFromIndexedDB()
@@ -460,6 +468,7 @@ onUnmounted(() => {
   stopIOTraceHubBridge()
   stopModelAssetStatus()
   stopLeadershipListener?.()
+  mcpResourceUpdatesStore.dispose()
   chatStore.dispose()
   fullStageRuntime?.dispose()
   void chatStreamView?.dispose()
