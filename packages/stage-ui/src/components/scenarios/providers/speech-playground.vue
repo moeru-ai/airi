@@ -59,27 +59,20 @@ watch(
   { immediate: true },
 )
 
-// A bound selection is the caller's state, so it travels in both directions:
-// a page reload restores the preview, and a user pick reaches the page. An
-// unbound playground keeps the selection to itself.
-//
-// A value that came from the prop is not emitted back. In a follower window the
-// prop can be an older snapshot, and the page would save it over a newer pick.
-let voiceFromProp: string | undefined
-
-watch(selectedVoice, (value) => {
-  const isEcho = value === voiceFromProp
-  voiceFromProp = undefined
-  if (props.voice !== undefined && !isEcho)
-    emit('update:voice', value)
-})
-
+// A bound selection is the caller's state. The caller's value restores the
+// preview, and only a user pick goes back. The catalog fallback above stays
+// local: a follower window can receive the catalog before the saved voice, and
+// the page would then save the first entry over the saved voice.
 watch(() => props.voice, (value) => {
-  if (value !== undefined && value !== selectedVoice.value) {
-    voiceFromProp = value
+  if (value !== undefined && value !== selectedVoice.value)
     selectedVoice.value = value
-  }
 })
+
+function pickVoice(value = '') {
+  selectedVoice.value = value
+  if (props.voice !== undefined)
+    emit('update:voice', value)
+}
 
 // A catalog can hold the same display name for many languages, so the option
 // label carries the locale code. The option slot renders the name and the code
@@ -236,11 +229,12 @@ defineExpose({
       </template>
 
       <FieldCombobox
-        v-model="selectedVoice"
+        :model-value="selectedVoice"
         :options="voiceOptions"
         :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
         :description="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.description')"
         layout="horizontal"
+        @update:model-value="pickVoice"
       >
         <template #option="{ option }">
           <span class="truncate">{{ voiceNameById.get(String(option.value)) ?? option.label }}</span>
