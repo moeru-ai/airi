@@ -196,4 +196,19 @@ describe('mcp-config helpers', () => {
       },
     }))).toThrow('must be an absolute http or https URL')
   })
+
+  it('preserves optional timeoutMs across loadServerForms and buildServerConfig without adding undefined keys', () => {
+    const loaded = loadServerForms({
+      mcpServers: {
+        slowStdio: { command: 'node', args: ['server.js'], timeoutMs: 45_000 },
+        slowHttp: { url: 'https://example.com/mcp', timeoutMs: 30_000 },
+        defaultStdio: { command: 'node' },
+      },
+    })
+
+    const byId = Object.fromEntries(loaded.servers.map(s => [s.identifier, buildServerConfig(s)]))
+    expect(byId.slowStdio).toEqual({ command: 'node', args: ['server.js'], timeoutMs: 45_000 })
+    expect(byId.slowHttp).toEqual({ url: 'https://example.com/mcp', timeoutMs: 30_000 })
+    expect('timeoutMs' in byId.defaultStdio).toBe(false)
+  })
 })

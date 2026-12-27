@@ -53,12 +53,18 @@ export function isHttpUrl(value: string) {
  * Returns:
  * - A strict Zod schema matching the persisted MCP server shape
  */
+export const MCP_SERVER_TIMEOUT_MIN_MS = 1_000
+export const MCP_SERVER_TIMEOUT_MAX_MS = 3_600_000
+
+const mcpServerTimeoutMsSchema = z.number().int().min(MCP_SERVER_TIMEOUT_MIN_MS).max(MCP_SERVER_TIMEOUT_MAX_MS).optional()
+
 export const electronMcpStdioServerConfigSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).optional(),
   env: z.record(z.string(), z.string()).optional(),
   cwd: z.string().optional(),
   enabled: z.boolean().optional(),
+  timeoutMs: mcpServerTimeoutMsSchema,
 }).strict() satisfies z.ZodType<ElectronMcpStdioServerConfig>
 
 /**
@@ -82,6 +88,7 @@ export const electronMcpHttpServerConfigSchema = z.object({
   url: z.string().min(1).refine(isHttpUrl, { message: 'must be an absolute http or https URL' }),
   headers: z.record(z.string(), z.string()).optional(),
   enabled: z.boolean().optional(),
+  timeoutMs: mcpServerTimeoutMsSchema,
 }).strict() satisfies z.ZodType<ElectronMcpHttpServerConfig>
 
 /**

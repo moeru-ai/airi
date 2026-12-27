@@ -587,6 +587,7 @@ export interface ElectronMcpStdioServerConfig {
   env?: Record<string, string>
   cwd?: string
   enabled?: boolean
+  timeoutMs?: number
 }
 
 /**
@@ -603,6 +604,7 @@ export interface ElectronMcpHttpServerConfig {
   url: string
   headers?: Record<string, string>
   enabled?: boolean
+  timeoutMs?: number
 }
 
 /**

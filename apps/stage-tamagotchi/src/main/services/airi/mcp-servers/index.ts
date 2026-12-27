@@ -1,3 +1,4 @@
+import { MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC, MCP_REQUEST_TIMEOUT_MSEC, resolveMcpRequestTimeouts } from './timeout'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 
@@ -137,8 +138,8 @@ export interface McpManager {
 }
 
 const toolNameSeparator = '::'
-const mcpRequestTimeoutMsec = 10_000
-const mcpRequestMaxTotalTimeoutMsec = 15_000
+const mcpRequestTimeoutMsec = MCP_REQUEST_TIMEOUT_MSEC
+const mcpRequestMaxTotalTimeoutMsec = MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC
 const waylandMcpRequestTimeoutMsec = waylandCaptureTimeoutMs + mcpRequestTimeoutMsec
 const mcpTestStderrMaxChars = 16_000
 function stringifyError(error: unknown) {
@@ -471,10 +472,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       .filter(([serverName]) => !target || target.serverName === serverName)
       .sort(([left], [right]) => left.localeCompare(right))
     const listResult = await Promise.allSettled(entries.map(async ([serverName, session]) => {
-      const response = await session.client.listTools(undefined, {
-        timeout: mcpRequestTimeoutMsec,
-        maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
-      })
+      const requestTimeouts = resolveMcpRequestTimeouts(session.config)
+      const response = await session.client.listTools(undefined, requestTimeouts)
       return response.tools.filter(item => !target || item.name === target.toolName).map<ElectronMcpToolDescriptor>(item => ({
         serverName,
         name: `${serverName}${toolNameSeparator}${item.name}`,
@@ -561,13 +560,13 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
 
     const capturesWaylandDisplay = isBundledWaylandSession(session)
       && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
+    const requestTimeouts = resolveMcpRequestTimeouts(session.config, { waylandCapture: capturesWaylandDisplay, waylandFloorMsec: waylandMcpRequestTimeoutMsec })
     const result = await session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
       ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId } } } : {}),
     }, undefined, {
-      timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
-      maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
+      ...requestTimeouts,
       ...(callSignal ? { signal: callSignal } : {}),
     })
 
@@ -862,12 +861,10 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         })
       }
 
-      await withDeadline(client.connect(transport), mcpRequestMaxTotalTimeoutMsec, 'connect')
+      const testTimeouts = resolveMcpRequestTimeouts(payload.config)
+      await withDeadline(client.connect(transport), testTimeouts.maxTotalTimeout, 'connect')
 
-      const response = await client.listTools(undefined, {
-        timeout: mcpRequestTimeoutMsec,
-        maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
-      })
+      const response = await client.listTools(undefined, testTimeouts)
 
       if (stderrChunks.length > 0) {
         log.withFields({ serverName: payload.name }).debug(stderrChunks.join('').trim())
