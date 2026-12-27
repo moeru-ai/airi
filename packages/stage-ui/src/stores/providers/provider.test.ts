@@ -9,6 +9,7 @@ import { nextTick } from 'vue'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/official'
 import { inferenceServiceProvidersService } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
+import { useSpeechStore } from '../modules/speech'
 import { useProviderConfigStore } from './config'
 import { useProviderStore } from './provider'
 
@@ -633,5 +634,81 @@ describe('provider store synchronization boundary', () => {
       await loading
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('openai speech provider setup', () => {
+  const providerId = 'openai-audio-speech'
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2447
+  //
+  // ROOT CAUSE:
+  //
+  // A new provider record has no API key, and the provider threw on the missing
+  // key. The settings page got no models and no voices.
+  //
+  // We fixed this by creating the record first and accepting a missing key.
+  it('loads the built-in models and voices on a fresh profile (Issue #2447)', async () => {
+    const store = useProviderStore()
+    const speechStore = useSpeechStore()
+    expect(useProviderConfigStore().getProvider(providerId)).toBeUndefined()
+
+    await store.initializeProvider(providerId)
+    await store.fetchModelsForProvider(providerId)
+    await speechStore.loadVoicesForProvider(providerId)
+
+    expect(useProviderConfigStore().getProviderConfig(providerId)?.apiKey).toBeUndefined()
+    expect(store.modelLoadError[providerId]).toBeNull()
+    expect(store.getModelsForProvider(providerId).map(model => model.name)).toEqual(expect.arrayContaining(['TTS-1-HD', 'GPT-4o Mini TTS']))
+    expect(speechStore.availableVoices[providerId].map(voice => voice.name)).toContain('Alloy')
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2447
+  //
+  // ROOT CAUSE:
+  //
+  // The config check rejected a base URL without a trailing slash, although the
+  // provider adds the slash itself. The provider stayed `invalid`, and the
+  // speech module did not list it.
+  //
+  // We fixed this by removing the slash rule from the check.
+  it('lists a local base URL without a trailing slash in the speech module (Issue #2447)', async () => {
+    const store = useProviderStore()
+    const configStore = useProviderConfigStore()
+    const config = { apiKey: 'test-key', baseUrl: 'http://localhost:8000/v1' }
+    configStore.ensureProvider(providerId, providerId, config)
+    await store.initializeProvider(providerId)
+
+    const result = await store.validateProviderSettings(providerId, config)
+
+    expect(result.valid).toBe(true)
+    expect(configStore.getProvider(providerId)?.status).toBe('configured')
+    await vi.waitFor(() => {
+      expect(store.moduleSpeechProvidersMetadata.map(provider => provider.id)).toContain(providerId)
+    })
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2447
+  it('gives the reason for a base URL without http or https and does not list it in the speech module (Issue #2447)', async () => {
+    const store = useProviderStore()
+    const configStore = useProviderConfigStore()
+    const config = { apiKey: 'test-key', baseUrl: 'localhost:8000/v1' }
+    configStore.ensureProvider(providerId, providerId, config)
+    await store.initializeProvider(providerId)
+
+    const result = await store.validateProviderSettings(providerId, config)
+
+    expect(result.valid).toBe(false)
+    expect(result.reason).toBe('Enter a full base URL that starts with http:// or https://.')
+    expect(configStore.getProvider(providerId)?.status).toBe('invalid')
+    // The list is empty until the provider metadata loads. `speech-noop` shows that it is ready.
+    await vi.waitFor(() => {
+      expect(store.moduleSpeechProvidersMetadata.map(provider => provider.id)).toContain('speech-noop')
+    })
+    expect(store.moduleSpeechProvidersMetadata.map(provider => provider.id)).not.toContain(providerId)
   })
 })
