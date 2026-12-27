@@ -46,7 +46,7 @@ function createPmx(): PmxObject {
 }
 
 class RecordingMMD extends MMD {
-  disposed = false
+  disposeCalled = false
   gravity = new Vector3()
   mixer?: AnimationMixer
   updates: MMDUpdateOptions[] = []
@@ -74,7 +74,7 @@ class RecordingMMD extends MMD {
   }
 
   override dispose(): void {
-    this.disposed = true
+    this.disposeCalled = true
     super.dispose()
   }
 }
@@ -103,7 +103,7 @@ describe('createMMDAnimationManager', () => {
     manager.dispose()
     manager.update(1)
 
-    expect(mmd.disposed).toBe(true)
+    expect(mmd.disposeCalled).toBe(true)
     expect(mmd.updates).toHaveLength(2)
   })
 
