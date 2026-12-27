@@ -254,11 +254,28 @@ function copyToClipboard(text: string) {
 <template>
   <div class="flex flex-col gap-6">
     <!-- Header -->
-    <div class="rounded-xl bg-indigo-500/8 p-5 dark:bg-indigo-500/12">
-      <div class="mb-3 flex items-center gap-3">
+    <div
+      :class="[
+        'rounded-xl',
+        'bg-indigo-500/8',
+        'p-5',
+        'dark:bg-indigo-500/12',
+      ]"
+    >
+      <div
+        :class="[
+          'mb-3',
+          'flex items-center gap-3',
+        ]"
+      >
         <div class="i-solar:gallery-bold-duotone text-3xl text-indigo-500" />
         <div>
-          <h2 class="text-xl text-neutral-800 font-semibold dark:text-neutral-100">
+          <h2
+            :class="[
+              'text-xl text-neutral-800 font-semibold',
+              'dark:text-neutral-100',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.comfyui.settings.heading') }}
           </h2>
           <p class="text-sm text-neutral-500 dark:text-neutral-400">
@@ -267,25 +284,70 @@ function copyToClipboard(text: string) {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 mt-4 gap-3 sm:grid-cols-3">
-        <div class="rounded-lg bg-white/60 p-3 dark:bg-neutral-800/60">
-          <div class="mb-1 text-xs text-neutral-400 font-medium dark:text-neutral-500">
+      <div
+        :class="[
+          'grid grid-cols-1 gap-3',
+          'mt-4',
+          'sm:grid-cols-3',
+        ]"
+      >
+        <div
+          :class="[
+            'rounded-lg',
+            'bg-white/60',
+            'p-3',
+            'dark:bg-neutral-800/60',
+          ]"
+        >
+          <div
+            :class="[
+              'mb-1',
+              'text-xs text-neutral-400 font-medium',
+              'dark:text-neutral-500',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.comfyui.settings.info.what_you_need.label') }}
           </div>
           <div class="text-sm text-neutral-700 dark:text-neutral-300">
             {{ t('settings.pages.providers.provider.comfyui.settings.info.what_you_need.value') }}
           </div>
         </div>
-        <div class="rounded-lg bg-white/60 p-3 dark:bg-neutral-800/60">
-          <div class="mb-1 text-xs text-neutral-400 font-medium dark:text-neutral-500">
+        <div
+          :class="[
+            'rounded-lg',
+            'bg-white/60',
+            'p-3',
+            'dark:bg-neutral-800/60',
+          ]"
+        >
+          <div
+            :class="[
+              'mb-1',
+              'text-xs text-neutral-400 font-medium',
+              'dark:text-neutral-500',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.comfyui.settings.info.how_to_export.label') }}
           </div>
           <div class="text-sm text-neutral-700 dark:text-neutral-300">
             {{ t('settings.pages.providers.provider.comfyui.settings.info.how_to_export.value') }}
           </div>
         </div>
-        <div class="rounded-lg bg-white/60 p-3 dark:bg-neutral-800/60">
-          <div class="mb-1 text-xs text-neutral-400 font-medium dark:text-neutral-500">
+        <div
+          :class="[
+            'rounded-lg',
+            'bg-white/60',
+            'p-3',
+            'dark:bg-neutral-800/60',
+          ]"
+        >
+          <div
+            :class="[
+              'mb-1',
+              'text-xs text-neutral-400 font-medium',
+              'dark:text-neutral-500',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.comfyui.settings.info.scope_boundary.label') }}
           </div>
           <div class="text-sm text-neutral-700 dark:text-neutral-300">
@@ -297,7 +359,12 @@ function copyToClipboard(text: string) {
 
     <!-- Connection -->
     <div class="flex flex-col gap-4">
-      <h3 class="text-lg text-neutral-700 font-medium dark:text-neutral-300">
+      <h3
+        :class="[
+          'text-lg text-neutral-700 font-medium',
+          'dark:text-neutral-300',
+        ]"
+      >
         {{ t('settings.pages.providers.provider.comfyui.settings.connection.title') }}
       </h3>
       <div class="flex items-end gap-3">
@@ -343,7 +410,12 @@ function copyToClipboard(text: string) {
     <!-- Saved Workflows -->
     <div class="flex flex-col gap-4">
       <div class="flex items-center justify-between">
-        <h3 class="text-lg text-neutral-700 font-medium dark:text-neutral-300">
+        <h3
+          :class="[
+            'text-lg text-neutral-700 font-medium',
+            'dark:text-neutral-300',
+          ]"
+        >
           {{ t('settings.pages.providers.provider.comfyui.settings.workflows.title') }}
         </h3>
         <Button
@@ -358,11 +430,25 @@ function copyToClipboard(text: string) {
       </div>
 
       <!-- Workflow List -->
-      <div v-if="comfyuiSavedWorkflows.length === 0 && !showUploadSection" class="text-sm text-neutral-400 italic dark:text-neutral-500">
+      <div
+        v-if="comfyuiSavedWorkflows.length === 0 && !showUploadSection"
+        :class="[
+          'text-sm text-neutral-400 italic',
+          'dark:text-neutral-500',
+        ]"
+      >
         {{ t('settings.pages.providers.provider.comfyui.settings.workflows.empty') }}
       </div>
 
-      <div v-for="wf in comfyuiSavedWorkflows" :key="wf.id" :data-settings-search="comfyuiWorkflowSearchKey(wf.id)" class="flex flex-col gap-2 border border-neutral-200 rounded-lg p-3 dark:border-neutral-700">
+      <div
+        v-for="wf in comfyuiSavedWorkflows" :key="wf.id" :data-settings-search="comfyuiWorkflowSearchKey(wf.id)"
+        :class="[
+          'flex flex-col gap-2',
+          'border border-neutral-200 rounded-lg',
+          'p-3',
+          'dark:border-neutral-700',
+        ]"
+      >
         <div class="flex items-center gap-3">
           <input
             type="radio"
@@ -372,7 +458,13 @@ function copyToClipboard(text: string) {
             @change="comfyuiActiveWorkflow = wf.id"
           >
           <div class="flex-1 cursor-pointer" @click="expandedWorkflow = (expandedWorkflow === wf.id ? null : wf.id)">
-            <div class="flex items-center gap-2 text-sm text-neutral-800 font-medium dark:text-neutral-200">
+            <div
+              :class="[
+                'flex items-center gap-2',
+                'text-sm text-neutral-800 font-medium',
+                'dark:text-neutral-200',
+              ]"
+            >
               {{ wf.name }}
               <div v-if="expandedWorkflow === wf.id" class="i-solar:alt-arrow-down-linear text-xs opacity-50" />
               <div v-else class="i-solar:alt-arrow-right-linear text-xs opacity-50" />
@@ -395,19 +487,55 @@ function copyToClipboard(text: string) {
         </div>
 
         <!-- Expanded Details -->
-        <div v-if="expandedWorkflow === wf.id" class="mt-2 flex flex-col gap-5 border-t border-neutral-100 pb-2 pl-7 pt-4 dark:border-neutral-800">
+        <div
+          v-if="expandedWorkflow === wf.id"
+          :class="[
+            'mt-2 pb-2 pl-7 pt-4',
+            'flex flex-col gap-5',
+            'border-t border-neutral-100',
+            'dark:border-neutral-800',
+          ]"
+        >
           <!-- Exposed Fields Visualization -->
           <div class="flex flex-col gap-2">
-            <div class="text-[10px] text-neutral-400 font-bold tracking-wider uppercase dark:text-neutral-500">
+            <div
+              :class="[
+                'text-[10px] text-neutral-400 font-bold tracking-wider uppercase',
+                'dark:text-neutral-500',
+              ]"
+            >
               {{ t('settings.pages.providers.provider.comfyui.settings.workflows.exposed_parameters') }}
             </div>
             <div class="flex flex-wrap gap-3">
               <div v-for="(fields, nodeTitle) in wf.exposedFields" :key="nodeTitle" class="flex flex-col gap-1.5">
-                <div class="self-start rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] text-neutral-500 font-mono dark:bg-neutral-800 dark:text-neutral-400">
+                <div
+                  :class="[
+                    'self-start',
+                    'rounded',
+                    'bg-neutral-100',
+                    'px-1.5 py-0.5',
+                    'text-[9px] text-neutral-500 font-mono',
+                    'dark:bg-neutral-800 dark:text-neutral-400',
+                  ]"
+                >
                   {{ nodeTitle }}
                 </div>
-                <div class="flex flex-wrap gap-1 pl-1">
-                  <div v-for="f in fields" :key="f" class="group relative flex items-center gap-1.5 text-[10px] text-indigo-600 font-medium dark:text-indigo-400">
+                <div
+                  :class="[
+                    'flex flex-wrap gap-1',
+                    'pl-1',
+                  ]"
+                >
+                  <div
+                    v-for="f in fields" :key="f"
+                    :class="[
+                      'group',
+                      'relative',
+                      'flex items-center gap-1.5',
+                      'text-[10px] text-indigo-600 font-medium',
+                      'dark:text-indigo-400',
+                    ]"
+                  >
                     <div class="size-1 rounded-full bg-indigo-400" />
                     {{ f }}
                   </div>
@@ -417,10 +545,24 @@ function copyToClipboard(text: string) {
           </div>
 
           <!-- Integration Snippet -->
-          <div class="flex flex-col gap-3 border border-indigo-500/10 rounded-xl bg-neutral-900/5 p-4 dark:bg-indigo-500/5">
+          <div
+            :class="[
+              'flex flex-col gap-3',
+              'border border-indigo-500/10 rounded-xl',
+              'bg-neutral-900/5',
+              'p-4',
+              'dark:bg-indigo-500/5',
+            ]"
+          >
             <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-xs text-indigo-600 font-bold dark:text-indigo-400">
-                <div i-solar:code-bold-duotone />
+              <div
+                :class="[
+                  'flex items-center gap-2',
+                  'text-xs text-indigo-600 font-bold',
+                  'dark:text-indigo-400',
+                ]"
+              >
+                <div class="i-solar:code-bold-duotone" />
                 {{ t('settings.pages.providers.provider.comfyui.settings.workflows.config_snippet') }}
               </div>
               <Button
@@ -432,7 +574,12 @@ function copyToClipboard(text: string) {
               </Button>
             </div>
 
-            <div class="text-[11px] text-neutral-700 leading-relaxed font-mono dark:text-neutral-300">
+            <div
+              :class="[
+                'text-[11px] text-neutral-700 leading-relaxed font-mono',
+                'dark:text-neutral-300',
+              ]"
+            >
               <div class="flex gap-2">
                 <span class="text-indigo-500 dark:text-indigo-400">{</span>
               </div>
@@ -451,8 +598,14 @@ function copyToClipboard(text: string) {
               </div>
             </div>
 
-            <div class="mt-1 flex items-center gap-2 pb-1 text-[10px] text-neutral-400 italic">
-              <div i-solar:info-circle-linear />
+            <div
+              :class="[
+                'mt-1 pb-1',
+                'flex items-center gap-2',
+                'text-[10px] text-neutral-400 italic',
+              ]"
+            >
+              <div class="i-solar:info-circle-linear" />
               {{ t('settings.pages.providers.provider.comfyui.settings.workflows.paste_hint') }}
             </div>
           </div>
@@ -460,8 +613,20 @@ function copyToClipboard(text: string) {
       </div>
 
       <!-- Upload Section -->
-      <div v-if="showUploadSection" class="flex flex-col gap-4 border-2 border-indigo-300 rounded-xl border-dashed p-5 dark:border-indigo-700">
-        <div class="flex flex-col items-center gap-2">
+      <div
+        v-if="showUploadSection"
+        :class="[
+          'flex flex-col gap-4',
+          'border-2 border-indigo-300 rounded-xl border-dashed',
+          'p-5',
+          'dark:border-indigo-700',
+        ]"
+      >
+        <div
+          :class="[
+            'flex flex-col items-center gap-2',
+          ]"
+        >
           <div class="text-3xl text-indigo-400">
             📋
           </div>
@@ -489,7 +654,12 @@ function copyToClipboard(text: string) {
             :placeholder="t('settings.pages.providers.provider.comfyui.settings.upload.workflow_name.placeholder')"
           />
 
-          <div class="text-sm text-neutral-600 font-medium dark:text-neutral-400">
+          <div
+            :class="[
+              'text-sm text-neutral-600 font-medium',
+              'dark:text-neutral-400',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.comfyui.settings.upload.select_fields') }}
           </div>
 
@@ -498,17 +668,40 @@ function copyToClipboard(text: string) {
               <div
                 v-for="node in parsedWorkflow.nodes"
                 :key="node.id"
-                class="border border-neutral-200 rounded-lg p-3 dark:border-neutral-700"
+                :class="[
+                  'border border-neutral-200 rounded-lg',
+                  'p-3',
+                  'dark:border-neutral-700',
+                ]"
               >
-                <div class="mb-1 text-sm text-neutral-700 font-medium dark:text-neutral-300">
+                <div
+                  :class="[
+                    'mb-1',
+                    'text-sm text-neutral-700 font-medium',
+                    'dark:text-neutral-300',
+                  ]"
+                >
                   {{ node.title }}
                   <span class="ml-1 text-xs text-neutral-400">({{ node.type }})</span>
                 </div>
-                <div class="flex flex-col gap-1 pl-3">
+                <div
+                  :class="[
+                    'flex flex-col gap-1',
+                    'pl-3',
+                  ]"
+                >
                   <label
                     v-for="(val, field) in node.inputs"
                     :key="String(field)"
-                    class="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-xs hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                    :class="[
+                      'flex items-center gap-2',
+                      'cursor-pointer',
+                      'rounded',
+                      'px-1 py-0.5',
+                      'text-xs',
+                      'hover:bg-neutral-50',
+                      'dark:hover:bg-neutral-800',
+                    ]"
                   >
                     <input
                       type="checkbox"
@@ -524,7 +717,12 @@ function copyToClipboard(text: string) {
             </div>
           </ScrollableArea>
 
-          <div class="mt-2 flex items-center justify-between">
+          <div
+            :class="[
+              'mt-2',
+              'flex items-center justify-between',
+            ]"
+          >
             <span class="text-xs text-neutral-400">{{ t('settings.pages.providers.provider.comfyui.settings.upload.fields_exposed', { count: totalExposed }) }}</span>
             <Button
 

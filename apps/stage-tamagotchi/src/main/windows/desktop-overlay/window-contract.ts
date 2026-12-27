@@ -34,7 +34,7 @@ export function createDesktopOverlayWindowOptions(params: {
     focusable: false,
     webPreferences: {
       preload: params.preloadPath,
-      sandbox: false,
+      sandbox: true,
       backgroundThrottling: false,
     },
   }

@@ -25,7 +25,7 @@ Create a `.env.local` file:
 
 ```shell
 cd integrations/photon-bot
-cp .env .env.local
+cp .env.example .env.local
 ```
 
 Fill in the pairing token:

@@ -2,9 +2,10 @@
 import type { VNodeChild } from 'vue'
 
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, useTemplateRef } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 
 import { useScrollStrip } from '../../../composables/use-scroll-strip'
+import { useCardView } from '../view-state'
 import { DrawnNode } from './drawn-node'
 import { useStripIndicator } from './use-strip-indicator'
 
@@ -17,6 +18,8 @@ import { useStripIndicator } from './use-strip-indicator'
  * frame, so it moves with the views and stops with them, and so does the height of the row.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   tabs: { label: string, panel: VNodeChild }[]
 }>()
 
@@ -24,7 +27,11 @@ const props = defineProps<{
 const marker = useTemplateRef<HTMLElement>('marker')
 const list = computed(() => marker.value?.parentElement)
 const track = useTemplateRef<HTMLElement>('track')
-const { position, index, height, show } = useScrollStrip(track, () => props.tabs.length)
+const shown = useCardView(props.place, 0)
+const { position, index, height, show, jump } = useScrollStrip(track, () => props.tabs.length, shown)
+watch(index, tab => shown.value = tab)
+// Another window can change the view of the card.
+watch(shown, tab => jump(tab))
 const pill = useStripIndicator(list, position)
 
 // The selected tab is the view that the row shows. Picking a tab only scrolls the row.

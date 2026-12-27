@@ -8,8 +8,13 @@ import { Screen } from '@proj-airi/ui'
     group="misc"
   >
     <Variant id="default" title="Default">
-      <div p="2">
-        <div w="100" h="100" outline="offset-1 1 red solid">
+      <div class="p-2">
+        <div
+          :class="[
+            'h-100 w-100',
+            'outline-1 outline-red outline-offset-1 outline-solid',
+          ]"
+        >
           <Screen v-slot="{ width, height }">
             {{ `Screen size: ${width}x${height}` }}
           </Screen>

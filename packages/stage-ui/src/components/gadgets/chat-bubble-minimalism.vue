@@ -71,9 +71,12 @@ async function scrollToBottom() {
   <div ref="chatBubbleContainerRef">
     <div
       ref="chatBubbleRef"
-      transition="max-height,max-width,colors duration-500 ease-in-out"
-      relative overflow-y-auto will-change-max-height will-change-max-width scrollbar-none
       :class="[
+        'relative',
+        'overflow-y-auto',
+        'transition-max-height,max-width,colors duration-500 ease-in-out',
+        'will-change-max-height will-change-max-width',
+        'scrollbar-none',
         props.side === 'left' ? 'rounded-tr-2xl rounded-br-2xl rounded-tl-2xl rounded-bl-sm' : 'rounded-tl-2xl rounded-bl-2xl rounded-tr-2xl rounded-br-sm',
         props.side === 'left' ? '' : 'float-right',
         ...(props.containerClass
@@ -87,10 +90,10 @@ async function scrollToBottom() {
           ]),
       ]"
     >
-      <div v-if="props.loading" i-svg-spinners:3-dots-scale />
+      <div v-if="props.loading" class="i-svg-spinners:3-dots-scale" />
       <PoppinText
         v-else
-        min-h-0
+        class="min-h-0"
         :text="props.text"
         :text-class="[...(typeof props.textClass === 'string' ? [props.textClass] : (props.textClass || [])), 'vertical-middle']"
         :animator="createFadeAnimator({ duration: 100 })"

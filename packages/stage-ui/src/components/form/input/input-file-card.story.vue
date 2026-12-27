@@ -17,7 +17,7 @@ const files = ref<File[]>([])
     <Variant id="default" title="Default">
       <InputFileCard v-model="files" />
 
-      <div p-2>
+      <div class="p-2">
         <div>
           File List
         </div>

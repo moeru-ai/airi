@@ -11,8 +11,12 @@ Exposure metadata grants no execution permission. External server metadata canno
 The Host rejects disabled bundled Desktop tools even when a caller invokes them through MCP directly.
 Unadmitted native AUV tools are absent from normal Chat registration. Their Main observation gates remain closed.
 
-The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are disabled by default. A Host that needs secondary MCP work registers them with `proxy: 'explicit'` and passes the allowed external names in `proxyServers`.
-This keeps them out of the default Agent catalog and blocks generic routing to the bundled Computer Use server. `proxy: 'active'` is reserved for an intentional model-visible route.
+The generic `builtIn_mcpListTools` and `builtIn_mcpCallTool` proxies are off by default in `createMcpTools`. The Host selects their exposure with the `proxy` option.
+With `proxy: 'active'`, the model receives both proxies in each normal chat. With `proxy: 'explicit'`, a request must select them.
+If an external MCP server is connected, the desktop app registers both proxies with `proxy: 'active'`. Without an external server, it registers neither proxy.
+
+The desktop app passes the external server names in `proxyServers`. The proxies refuse a call to the bundled Computer Use server and return `failed_before_dispatch`.
+The Host refuses a call to an external tool that the user disabled. Other external calls run without an approval step.
 
 `builtIn_mcpListTools` returns the live catalog. Supply an exact `name` for one current schema, or null for the full catalog.
 Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.
@@ -76,6 +80,8 @@ The chat offers these tools while a usable recipe brings cards or tools:
 A card can ask the character through the effect `ask`, fetch through `fetch`, open or save a file through `open` and `save`, and set a timer through `wake`. The recipe must declare the capabilities `model`, `network`, `files`, and, for a timer that repeats, `timers`. A use of `model`, `network`, or `timers` asks the owner first unless the owner turned the asking off. An ask of an event that the model sends in its turn goes back to that model, so it makes no call and asks the owner nothing.
 
 `useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the one context that holds `card-timers`, keeps the timers, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute.
+
+A card that sets `standalone` can leave the chat for a window of its own. An app with windows provides `cardWindowsKey` (`libs/bubble-cards/card-windows.ts`), and the replies then show the button under the card. `useCardViewsStore` (`stores/chat/card-views.ts`) keeps one view of each card for all windows of the profile, for example the open tab or words that are not sent yet. An app calls its `keep` in the one window that lives as long as the app. The parts of a card read and write it with `useCardView` (`libs/cards/view-state.ts`). A view stays in memory until the app quits or the owner deletes the reply.
 
 The timers live in the ledger of the timers of the local profile (`libs/bubble-cards/card-ledger.ts`, saved by `database/repos/card-ledger.repo.ts`), so a restart, an archived chat, or a deleted chat does not stop them. The ledger also keeps the questions that wait for the owner, the work of the cards, and the budgets of presses, and each change of it is one transaction. `CardTimerScheduler` (`libs/bubble-cards/card-timer-scheduler.ts`) runs the ledger, in the chat and in a preview alike, and `CardTimerOwner` (`stores/chat/card-timer-owner.ts`) says which window runs it. A part records the ledger that runs it, so a part that sync brings from another device only shows. One context runs them and the parts of the cards: the one that the coordination of the windows gives the actions of the speech player to. It holds the role `card-timers`, and the events of cards, the answers of the owner, and the writes and the stops of timers go to that role. When the part of a timer is gone, a new part of the card shows in the conversation that the character uses now and goes on from the last state of the old part. A timer that repeats waits for the capability `timers`.
 

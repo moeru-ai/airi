@@ -9,15 +9,19 @@ const color = defineModel<string>('color', { required: true })
 </script>
 
 <template>
-  <div class="color-picker-control" mb-3>
-    <div mb-1 flex items-center gap-2>
-      <label text-sm>{{ props.label }}</label>
+  <div class="color-picker-control mb-3">
+    <div
+      :class="[
+        'mb-1',
+        'flex items-center gap-2',
+      ]"
+    >
+      <label class="text-sm">{{ props.label }}</label>
     </div>
     <input
       v-model="color"
       type="color"
-      class="color-input"
-      w-full px-0.5
+      class="color-input w-full px-0.5"
     >
   </div>
 </template>

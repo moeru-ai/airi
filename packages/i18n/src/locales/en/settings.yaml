@@ -365,6 +365,15 @@ live2d:
       title: Enable mouse tracking
       description: Look at the cursor while it is moving. Idle eye movement resumes after the cursor stops.
       offset: Eye offset(%)
+      smoothing:
+        title: Tracking smoothing
+        description: Delay the eyes and the head behind the cursor. 0 follows without a delay.
+      head-strength:
+        title: Head movement
+        description: Set how far the head and the body turn toward the cursor.
+      eye-strength:
+        title: Eye movement
+        description: Set how far the eyes turn toward the cursor.
     force-idle-eye-animation:
       title: Idle eye movement
       description: Randomly look around when there is no active cursor focus.

@@ -16,15 +16,15 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    env:
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
 
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3
         with:
           runtime: node@^26.12.1
-          cache: true
+          cache: false
           install: false
 
       - name: Configure npm registry
@@ -39,9 +39,25 @@ jobs:
       # https://github.com/e18e/ecosystem-issues/issues/201
       - run: npm install -g npm@latest
 
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:packages
+      - name: Build the public packages and their workspace dependencies
+        shell: bash
+        run: |
+          pnpm -r list --depth -1 --json | jq -er '.[] | select(.private != true) | .name' > "$RUNNER_TEMP/packages"
+          filters=()
+          while read -r package; do
+            filters+=(--filter "$package...")
+          done < "$RUNNER_TEMP/packages"
+          pnpm install --frozen-lockfile --ignore-scripts --filter @proj-airi/root "${filters[@]}"
+          pnpm -r "${filters[@]}" run build
 
       - run: pnpm publish -r --access public --no-git-checks --dry-run
 
-      - run: pnpm publish -r --access public --no-git-checks
+      - name: Publish up to three independent packages at a time
+        shell: bash
+        run: |
+          filters=()
+          while read -r package; do
+            filters+=(--filter "$package")
+          done < "$RUNNER_TEMP/packages"
+          # The outer command respects workspace dependency order. The inner one skips versions that already exist.
+          pnpm -r --workspace-concurrency=3 "${filters[@]}" exec pnpm --filter . publish -r --access public --no-git-checks

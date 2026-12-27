@@ -148,6 +148,116 @@ describe('createSpeechActivityRule', () => {
     expect(harness.seen.map(event => (event.body as { range: { startFrame: number } }).range.startFrame)).toEqual([32, 64])
   })
 
+  /** Begins `input-1` with a wake word in the window [0, 32). The first frame of its capture is not known yet. */
+  async function wake(harness: ReturnType<typeof createHarness>) {
+    harness.emit(speechActivitySignal, { range: { sourceId: 'mic', startFrame: 0, endFrame: 32 }, durationMs: 32, score: 0.9, discontinuity: false, accepted: true, wake: { sessionId: 'alice', interruptTurns: [] } })
+    await flush()
+  }
+
+  function countedStarts(harness: ReturnType<typeof createHarness>) {
+    return harness.seen.filter(event => isEvent(event, inputActivitySignal)).map(event => (event.body as { range: { startFrame: number } }).range.startFrame)
+  }
+
+  // https://github.com/moeru-ai/airi/issues/3909
+  //
+  // ROOT CAUSE:
+  //
+  // If capture starts inside a VAD window, `count()` skipped that straddling window and kept `from.frame` as the end.
+  // Each later window then looked like it followed an audio gap.
+  //
+  // We fixed this by an alignment to `range.endFrame` of the straddling window.
+  describe('issue #3909: a wake capture that starts at any frame of a VAD window', () => {
+    const captureStarts = [
+      { from: 32, counted: [32, 64, 96, 128, 160, 192] },
+      { from: 33, counted: [64, 96, 128, 160, 192] },
+      { from: 48, counted: [64, 96, 128, 160, 192] },
+      { from: 63, counted: [64, 96, 128, 160, 192] },
+      { from: 64, counted: [64, 96, 128, 160, 192] },
+    ]
+
+    it.each(captureStarts)('counts live windows and seals when capture starts at frame $from', async ({ from, counted }) => {
+      const harness = createHarness([create()] as VoiceRule<unknown>[])
+      await wake(harness)
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: from } })
+      for (const start of [32, 64, 96, 128, 160, 192])
+        harness.window(start, 32, start < 128 ? 0.9 : 0)
+      await flush()
+
+      expect(countedStarts(harness)).toEqual(counted)
+      expect(harness.commands.slice(1)).toEqual([{ type: 'seal', inputId: 'input-1', at: { sourceId: 'mic', frame: 224 } }])
+    })
+
+    it.each(captureStarts)('counts waiting windows and seals when capture starts at frame $from', async ({ from, counted }) => {
+      const harness = createHarness([create()] as VoiceRule<unknown>[])
+      await wake(harness)
+      for (const start of [32, 64, 96])
+        harness.window(start, 32, 0.9)
+      await flush()
+      expect(harness.seen).toEqual([])
+
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: from } })
+      for (const start of [128, 160, 192])
+        harness.window(start, 32, 0)
+      await flush()
+
+      expect(countedStarts(harness)).toEqual(counted)
+      expect(harness.commands.slice(1)).toEqual([{ type: 'seal', inputId: 'input-1', at: { sourceId: 'mic', frame: 224 } }])
+    })
+
+    it('adds no speech duration from the straddling window', async () => {
+      const harness = createHarness([create({ minSpeechMs: 64 })] as VoiceRule<unknown>[])
+      await wake(harness)
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: 48 } })
+      // The straddling window and one full window have speech. Only the full window counts, and 32 ms is too short.
+      for (const start of [32, 64, 96, 128, 160])
+        harness.window(start, 32, start < 96 ? 0.9 : 0)
+      await flush()
+
+      expect(harness.commands.at(-1)).toEqual({ type: 'cancel', inputId: 'input-1', reason: 'Speech segment was too short' })
+    })
+
+    it('adds no silence duration from the straddling window', async () => {
+      const harness = createHarness([create({ silenceMs: 96 })] as VoiceRule<unknown>[])
+      await wake(harness)
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: 48 } })
+      for (const start of [32, 64, 96])
+        harness.window(start, 32, 0)
+      await flush()
+      expect(countedStarts(harness)).toEqual([64, 96])
+      expect(harness.commands.map(command => command.type)).toEqual(['begin'])
+
+      harness.window(128, 32, 0)
+      await flush()
+      expect(harness.commands.map(command => command.type)).toEqual(['begin', 'cancel'])
+    })
+
+    it('does not align to a window before capture or to a window of another source', async () => {
+      const harness = createHarness([create()] as VoiceRule<unknown>[])
+      await wake(harness)
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: 80 } })
+      harness.window(32, 32, 0.9)
+      harness.emit(speechActivitySignal, { range: { sourceId: 'other', startFrame: 64, endFrame: 128 }, durationMs: 64, score: 0.9, discontinuity: false })
+      await flush()
+      expect(harness.seen).toEqual([])
+
+      harness.window(64, 32, 0.9)
+      harness.window(96, 32, 0.9)
+      await flush()
+      expect(countedStarts(harness)).toEqual([96])
+    })
+
+    it('rejects windows after an audio gap that follows the straddling window', async () => {
+      const harness = createHarness([create()] as VoiceRule<unknown>[])
+      await wake(harness)
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: 48 } })
+      for (const start of [32, 64, 128, 160])
+        harness.window(start, 32, 0.9)
+      await flush()
+
+      expect(countedStarts(harness)).toEqual([64])
+    })
+  })
+
   // Codex review on PR #2995: the Hearing playground changes its sensitivity and silence sliders while it monitors.
   it('reads a live threshold and silence limit on each window', async () => {
     const settings = { threshold: 0.95, silenceMs: 1000 }

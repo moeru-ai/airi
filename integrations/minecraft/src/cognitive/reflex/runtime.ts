@@ -8,6 +8,7 @@ import pathfinderModel from 'mineflayer-pathfinder'
 
 import { errorMessageFrom } from '@moeru/std'
 import { computed, effect, signal } from 'alien-signals'
+import { Vec3 } from 'vec3'
 
 import { ReflexContext } from './context'
 import { selectMode } from './modes'
@@ -141,7 +142,7 @@ export class ReflexRuntime {
 
     // TODO: future refactor: update ReflexContext via world_update/self_update events instead of polling Mineflayer state.
     this.context.updateSelf({
-      location: entity.position,
+      location: new Vec3(entity.position.x, entity.position.y, entity.position.z),
       health: bot.bot.health ?? 0,
       food: bot.bot.food ?? 0,
       holding: bot.bot.heldItem?.name ?? null,

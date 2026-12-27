@@ -54,7 +54,7 @@ export function setupOnboardingWindowManager(params: {
       backgroundColor: '#0f0f0f',
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

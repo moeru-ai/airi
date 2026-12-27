@@ -61,7 +61,7 @@ const reversedSegments = computed(() => props.segments.toReversed())
         'text-sm text-neutral-400 dark:text-neutral-500',
       ]"
     >
-      <div class="animate-pulse" i-solar:microphone-3-line-duotone />
+      <div class="i-solar:microphone-3-line-duotone animate-pulse" />
       {{ t('settings.pages.modules.hearing.sections.section.playground.listening') }}
     </div>
 

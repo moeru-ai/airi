@@ -31,13 +31,27 @@ async function sendNotification() {
 </script>
 
 <template>
-  <div h="[calc(100dvh-40px)]">
-    <div relative h-full>
-      <div flex="~ col gap-4">
-        <div class="rounded-lg bg-neutral-100 p-4 dark:bg-neutral-900">
+  <div class="h-[calc(100dvh-40px)]">
+    <div class="relative h-full">
+      <div class="flex flex-col gap-4">
+        <div
+          :class="[
+            'rounded-lg',
+            'bg-neutral-100',
+            'p-4',
+            'dark:bg-neutral-900',
+          ]"
+        >
           <FieldInput v-model="title" label="Title" description="The title of the notification" />
         </div>
-        <div class="rounded-lg bg-neutral-100 p-4 dark:bg-neutral-900">
+        <div
+          :class="[
+            'rounded-lg',
+            'bg-neutral-100',
+            'p-4',
+            'dark:bg-neutral-900',
+          ]"
+        >
           <FieldInput v-model="content" label="Content" description="The content of the notification" />
         </div>
         <Button @click="sendNotification">

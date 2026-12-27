@@ -51,7 +51,7 @@ defineExpose({
 </script>
 
 <template>
-  <Screen v-slot="{ width, height }" relative>
+  <Screen v-slot="{ width, height }" class="relative">
     <TachieCanvas
       ref="canvas"
       v-slot="{ app }"
@@ -60,7 +60,7 @@ defineExpose({
       :width="width"
       :height="height"
       :resolution="effectiveRenderScale"
-      max-h="100dvh"
+      class="max-h-100dvh"
     >
       <TachieModel
         ref="model"

@@ -710,11 +710,14 @@ const cursorPosition = computed(() => ({
 
 <template>
   <div
-    max-h="[100vh]"
-    max-w="[100vw]"
-    flex="~ col"
-    relative z-2 h-full overflow-hidden rounded-xl
-    transition="opacity duration-500 ease-in-out"
+    :class="[
+      'relative z-2',
+      'h-full max-h-[100vh] max-w-[100vw]',
+      'flex flex-col',
+      'overflow-hidden',
+      'rounded-xl',
+      'transition-opacity duration-500 ease-in-out',
+    ]"
   >
     <div v-show="!settingsStore.streamerMode && !fullscreenActive" ref="authStatusElement" :class="['absolute left-1/2 top-3 z-40 w-fit -translate-x-1/2']">
       <AuthStatusIsland />
@@ -753,8 +756,7 @@ const cursorPosition = computed(() => ({
         <WidgetStage
           ref="widgetStageRef"
           v-model:state="componentStateStage"
-          h-full w-full
-          flex-1
+          class="h-full w-full flex-1"
           :cursor-position="cursorPosition"
           :paused="stagePaused"
           @error="handleStageRenderError"
@@ -780,7 +782,16 @@ const cursorPosition = computed(() => ({
       </div>
     </div>
     <!-- Loading overlay sits on top, does not hide the stage -->
-    <div v-show="isLoading" class="absolute left-0 top-0 z-99 h-full w-full flex cursor-grab items-center justify-center overflow-hidden">
+    <div
+      v-show="isLoading"
+      :class="[
+        'absolute left-0 top-0 z-99',
+        'h-full w-full',
+        'flex items-center justify-center',
+        'cursor-grab',
+        'overflow-hidden',
+      ]"
+    >
       <div
         :class="[
           'absolute h-24 w-full overflow-hidden rounded-xl',
@@ -813,13 +824,33 @@ const cursorPosition = computed(() => ({
   >
     <div
       v-if="false"
-      class="absolute left-0 top-0 z-99 h-full w-full flex cursor-grab items-center justify-center overflow-hidden drag-region"
+      :class="[
+        'absolute left-0 top-0 z-99',
+        'h-full w-full',
+        'flex items-center justify-center',
+        'cursor-grab',
+        'overflow-hidden',
+        'drag-region',
+      ]"
     >
       <div
-        class="absolute h-32 w-full flex items-center justify-center overflow-hidden rounded-xl"
-        bg="white/80 dark:neutral-950/80" backdrop-blur="md"
+        :class="[
+          'absolute',
+          'h-32 w-full',
+          'flex items-center justify-center',
+          'overflow-hidden',
+          'rounded-xl',
+          'bg-white/80 backdrop-blur-md',
+          'dark:bg-neutral-950/80',
+        ]"
       >
-        <div class="wall absolute top-0 h-8" />
+        <div
+          :class="[
+            'wall',
+            'absolute top-0',
+            'h-8',
+          ]"
+        />
         <div
           :class="[
             'absolute left-0 top-0 h-full w-full',
@@ -830,7 +861,13 @@ const cursorPosition = computed(() => ({
         >
           DRAG HERE TO MOVE
         </div>
-        <div class="wall absolute bottom-0 h-8 drag-region" />
+        <div
+          :class="[
+            'wall drag-region',
+            'absolute bottom-0',
+            'h-8',
+          ]"
+        />
       </div>
     </div>
   </Transition>

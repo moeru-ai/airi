@@ -28,6 +28,8 @@ await live2d.motions.execute('motions/wave.motion3.json')
 
 - The focus target of Pixi follows the cursor, follows the idle eye focus, or goes back to the center.
   `resolveLive2DFocusTargetMode` selects the mode.
+- `createLive2DFocusFollow` adds that focus to the head, body, and eye parameters. It owns the smoothing.
+  It also owns the strength of the turn toward the cursor. The strength does not change the idle eye focus.
 - A manual pose, for example a MAGIC pose, comes from `useLive2DMotionControl`. Pass
   `{ broadcast: false }` to `setPose` for a source that runs in each renderer.
 - With `focusBias`, the scene biases a manual pose toward the cursor. `createLive2DFocusBias` owns the fade and the gains.

@@ -15,28 +15,47 @@ const { platform } = useAppRuntime()
 
 <template>
   <div
-    bg="neutral-100 dark:neutral-900" w="100dvw"
-    top="0"
-    fixed z-100 w-full select-none py-2 pr-4 drag-region
     :class="[
+      'fixed top-0 z-100',
+      'w-100dvw w-full',
+      'select-none',
+      'bg-neutral-100',
+      'py-2 pr-4',
+      'drag-region',
+      'dark:bg-neutral-900',
       platform === 'macos' ? 'pl-20' : 'pl-4',
     ]"
   >
-    <div flex drag-region>
+    <div class="flex drag-region">
       <div
-        bg="hover:neutral-200 hover:dark:neutral-800"
-        transition="all duration-200 ease-in-out"
-        flex cursor-pointer select-none items-center gap-2 rounded-md px-1.5 py-0.5
-        class="[-webkit-app-region:no-drag]"
+        :class="[
+          '[-webkit-app-region:no-drag]',
+          'flex items-center gap-2',
+          'cursor-pointer select-none',
+          'rounded-md',
+          'px-1.5 py-0.5',
+          'transition-all duration-200 ease-in-out',
+          'hover:bg-neutral-200',
+          'hover:dark:bg-neutral-800',
+        ]"
         @click="emit('titleClick')"
       >
-        <div :class="icon" select-none text="neutral-400 dark:neutral-500" whitespace-nowrap />
-        <div><span select-none whitespace-nowrap text-sm>{{ title }}</span></div>
+        <div
+          :class="[
+            icon,
+            'select-none',
+            'whitespace-nowrap text-neutral-400',
+            'dark:text-neutral-500',
+          ]"
+        />
+        <div><span class="select-none whitespace-nowrap text-sm">{{ title }}</span></div>
       </div>
-      <div w-full drag-region />
+      <div class="w-full drag-region" />
       <div
-        flex items-center gap-1
-        class="[-webkit-app-region:no-drag]"
+        :class="[
+          '[-webkit-app-region:no-drag]',
+          'flex items-center gap-1',
+        ]"
       >
         <slot name="actions" />
       </div>

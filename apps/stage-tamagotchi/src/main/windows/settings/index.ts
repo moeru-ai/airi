@@ -63,7 +63,7 @@ export function setupSettingsWindowReusableFunc(params: {
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

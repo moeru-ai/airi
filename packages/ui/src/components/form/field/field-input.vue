@@ -43,13 +43,23 @@ const modelValue = defineModel<T>({ required: false })
   <div class="max-w-full">
     <label class="flex flex-col gap-4">
       <div>
-        <div class="flex items-center gap-1 text-sm font-medium">
+        <div
+          :class="[
+            'flex items-center gap-1',
+            'text-sm font-medium',
+          ]"
+        >
           <slot name="label">
             {{ props.label }}
           </slot>
           <span v-if="props.required && !props.hideRequiredMark" class="text-red-500">*</span>
         </div>
-        <div class="text-xs text-neutral-500 dark:text-neutral-400" text-wrap>
+        <div
+          :class="[
+            'text-wrap text-xs text-neutral-500',
+            'dark:text-neutral-400',
+          ]"
+        >
           <slot name="description">
             {{ props.description }}
           </slot>

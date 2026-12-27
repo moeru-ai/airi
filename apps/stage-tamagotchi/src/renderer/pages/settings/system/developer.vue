@@ -209,23 +209,27 @@ const openEditor = useElectronEventaInvoke(electronOpenEditor)
   <CheckBar
     :model-value="ioTraceHub?.collecting ?? false"
     :disabled="ioTraceHub === undefined || ioTraceHubBusy"
-    :class="['mb-2']"
     icon-on="i-solar:history-bold-duotone"
     icon-off="i-solar:history-line-duotone"
     text="tamagotchi.settings.devtools.pages.io-tracer.collection.title"
     description="tamagotchi.settings.devtools.pages.io-tracer.collection.description"
-    transition="all ease-in-out duration-250"
+    :class="[
+      'mb-2',
+      'transition-all duration-250 ease-in-out',
+    ]"
     @update:model-value="updateIOTraceHubCollecting"
   />
   <CheckBar
     :model-value="ioTraceRecording?.enabled ?? false"
     :disabled="ioTraceRecording === undefined || ioTraceRecordingBusy"
-    :class="['mb-2']"
     icon-on="i-solar:record-circle-bold-duotone"
     icon-off="i-solar:record-circle-line-duotone"
     text="tamagotchi.settings.devtools.pages.io-tracer.recording.title"
     description="tamagotchi.settings.devtools.pages.io-tracer.recording.description"
-    transition="all ease-in-out duration-250"
+    :class="[
+      'mb-2',
+      'transition-all duration-250 ease-in-out',
+    ]"
     @update:model-value="updateIOTraceRecording"
   />
   <ButtonBar

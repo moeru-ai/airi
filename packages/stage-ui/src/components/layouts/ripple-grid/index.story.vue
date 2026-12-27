@@ -45,15 +45,19 @@ function handleItemClick({ globalIndex }: { globalIndex: number }) {
         @item-click="handleItemClick"
       >
         <template #header="{ section }">
-          <h2 mb-2 text-xl font-bold>
+          <h2 class="mb-2 text-xl font-bold">
             {{ section.title }}
           </h2>
         </template>
         <template #item="{ item, active }">
           <div
-
-            h-24 flex items-center justify-center border-2 rounded-lg transition-colors duration-200
-            :class="active ? 'bg-primary-500 text-white border-primary-600' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent hover:bg-neutral-200 dark:hover:bg-neutral-700'"
+            :class="[
+              'h-24',
+              'flex items-center justify-center',
+              'border-2 rounded-lg',
+              'transition-colors duration-200',
+              active ? 'bg-primary-500 text-white border-primary-600' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent hover:bg-neutral-200 dark:hover:bg-neutral-700',
+            ]"
           >
             {{ item.label }}
           </div>
@@ -74,9 +78,13 @@ function handleItemClick({ globalIndex }: { globalIndex: number }) {
       >
         <template #item="{ item, active }">
           <div
-
-            h-24 flex items-center justify-center border-2 rounded-lg transition-colors duration-200
-            :class="active ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent hover:bg-neutral-200 dark:hover:bg-neutral-700'"
+            :class="[
+              'h-24',
+              'flex items-center justify-center',
+              'border-2 rounded-lg',
+              'transition-colors duration-200',
+              active ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent hover:bg-neutral-200 dark:hover:bg-neutral-700',
+            ]"
           >
             {{ item.label }}
           </div>

@@ -53,17 +53,21 @@ function handleShot() {
 </script>
 
 <template>
-  <div flex flex-col items-center gap-4>
-    <div h-full w-full>
+  <div
+    :class="[
+      'flex flex-col items-center gap-4',
+    ]"
+  >
+    <div class="h-full w-full">
       <Live2DRoot>
-        <Screen v-slot="{ width, height }" relative min-h-70dvh>
+        <Screen v-slot="{ width, height }" class="relative min-h-70dvh">
           <Live2DCanvas
             ref="live2dCanvasRef"
             v-slot="{ app }"
             :width="width"
             :height="height"
             :resolution="3"
-            rounded-full
+            class="rounded-full"
           >
             <Live2DModel
               ref="live2dModelRef"
@@ -80,17 +84,31 @@ function handleShot() {
       </Live2DRoot>
     </div>
     <div>
-      <select v-model="motion" rounded-lg px-3 py-2 @change="handleSetMotion(motion)">
+      <select v-model="motion" class="rounded-lg px-3 py-2" @change="handleSetMotion(motion)">
         <option v-for="motionItem in motionGroupsList" :key="motionItem.motionIndex" :value="motionItem.motionName">
           {{ motionItem.fileName }}
         </option>
       </select>
     </div>
-    <div border="2px solid black dark:white" flex items-center justify-center rounded-full p-1>
+    <div
+      :class="[
+        'flex items-center justify-center',
+        'border-2px border-black rounded-full border-solid',
+        'p-1',
+        'dark:border-white',
+      ]"
+    >
       <button
-        class="h-15 w-15 md:h-18 md:w-18"
-        bg="black active:neutral-950 dark:white dark:active:neutral-50"
-        rounded-full outline-none transition-colors duration-200 ease-in-out
+        :class="[
+          'h-15 w-15',
+          'rounded-full outline-none',
+          'bg-black',
+          'transition-colors duration-200 ease-in-out',
+          'md:h-18 md:w-18',
+          'active:bg-neutral-950',
+          'dark:bg-white',
+          'dark:active:bg-neutral-50',
+        ]"
         @click="handleShot"
       />
     </div>

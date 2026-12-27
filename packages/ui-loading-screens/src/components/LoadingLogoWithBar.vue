@@ -28,17 +28,31 @@ defineExpose({
   <Transition name="fade-out">
     <div
       v-if="!done"
-      w="[100dvw]" h="[100dvh]"
-      absolute inset-0 z-99 flex items-center justify-center
-      bg="neutral-50 dark:neutral-950"
+      :class="[
+        'absolute inset-0 z-99',
+        'h-[100dvh] w-[100dvw]',
+        'flex items-center justify-center',
+        'bg-neutral-50',
+        'dark:bg-neutral-950',
+      ]"
     >
-      <div min-w="100" flex flex-col gap-2>
+      <div
+        :class="[
+          'min-w-100',
+          'flex flex-col gap-2',
+        ]"
+      >
         <div
-          h-2 rounded-full bg="neutral-400 dark:neutral-600"
-          transition="all duration-300 ease-in-out"
+          :class="[
+            'h-2',
+            'rounded-full',
+            'bg-neutral-400',
+            'transition-all duration-300 ease-in-out',
+            'dark:bg-neutral-600',
+          ]"
           :style="{ width: `${progress}%` }"
         />
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           {{ step }}
         </div>
       </div>

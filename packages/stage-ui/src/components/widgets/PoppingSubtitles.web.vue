@@ -42,8 +42,20 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="large centered row mb-4">
-    <div class="logo js i-simple-icons:javascript" h-30 w-30 />
+  <div
+    :class="[
+      'large centered',
+      'row',
+      'mb-4',
+    ]"
+  >
+    <div
+      :class="[
+        'logo js',
+        'i-simple-icons:javascript',
+        'h-30 w-30',
+      ]"
+    />
   </div>
   <div class="row medium">
     <fieldset class="controls">

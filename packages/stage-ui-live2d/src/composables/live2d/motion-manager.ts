@@ -28,6 +28,8 @@ export type PixiLive2DInternalModel = InternalModel & {
   /** Cubism's breath controller, which AIRI removes before it applies its own curve. */
   breath?: unknown
   eyeBlink?: CubismEyeBlink
+  /** Adds the focus to the head, body, and eye parameters in each frame. */
+  updateFocus: () => void
   coreModel: CubismModel
 }
 

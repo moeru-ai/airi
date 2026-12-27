@@ -1,11 +1,12 @@
 import type { Block } from 'prismarine-block'
 import type { Entity } from 'prismarine-entity'
 import type { Item } from 'prismarine-item'
-import type { Vec3 } from 'vec3'
 
 import type { Mineflayer } from '../libs/mineflayer'
 
 import pf from 'mineflayer-pathfinder'
+
+import { Vec3 } from 'vec3'
 
 import { McData } from '../utils/mcdata'
 
@@ -61,7 +62,8 @@ export function getNearestFreeSpace(
         break
     }
     if (empty) {
-      return empty_pos[i]
+      const pos = empty_pos[i]
+      return new Vec3(pos.x, pos.y, pos.z)
     }
   }
   return undefined
@@ -155,7 +157,8 @@ export function getCraftableItems(mineflayer: Mineflayer): string[] {
 }
 
 export function getPosition(mineflayer: Mineflayer): Vec3 {
-  return mineflayer.bot.entity.position
+  const pos = mineflayer.bot.entity.position
+  return new Vec3(pos.x, pos.y, pos.z)
 }
 
 export function getNearbyEntityTypes(mineflayer: Mineflayer): string[] {

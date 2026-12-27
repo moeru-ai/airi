@@ -26,7 +26,7 @@ const { t } = useI18n()
 
 <template>
   <SettingsCard>
-    <div flex="~ col gap-1">
+    <div class="flex flex-col gap-1">
       <h3 class="text-sm font-semibold">
         {{ t('settings.pages.modules.mcp-server.test.title') }}
       </h3>
@@ -35,7 +35,11 @@ const { t } = useI18n()
       </p>
     </div>
 
-    <div class="flex flex-wrap items-end gap-2">
+    <div
+      :class="[
+        'flex flex-wrap items-end gap-2',
+      ]"
+    >
       <FieldSelect
         v-model="selectedRowId"
         layout="vertical"

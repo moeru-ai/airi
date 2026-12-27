@@ -50,7 +50,13 @@ function handleLocalSetup() {
 </script>
 
 <template>
-  <div relative h-full flex flex-col>
+  <div
+    :class="[
+      'relative',
+      'h-full',
+      'flex flex-col',
+    ]"
+  >
     <div :class="['absolute', 'right-0', 'top-0', 'z-10']">
       <DropdownMenu
         align="end"
@@ -72,7 +78,7 @@ function handleLocalSetup() {
             :aria-label="t('settings.language.title')"
             type="button"
           >
-            <div class="i-lucide:globe" h-5 w-5 />
+            <div class="i-lucide:globe h-5 w-5" />
           </button>
         </template>
 
@@ -100,7 +106,14 @@ function handleLocalSetup() {
         :duration="500"
         :class="['mb-1', 'flex', 'justify-center', 'md:mb-4', 'md:pt-8', 'lg:pt-16']"
       >
-        <img :src="onboardingLogo" max-h="50" aspect-square h-auto w-auto select-none object-cover>
+        <img
+          :src="onboardingLogo"
+          :class="[
+            'aspect-square h-auto max-h-50 w-auto',
+            'select-none',
+            'object-cover',
+          ]"
+        >
       </div>
       <h2
         v-motion

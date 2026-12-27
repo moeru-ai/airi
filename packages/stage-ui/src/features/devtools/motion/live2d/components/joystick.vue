@@ -11,6 +11,8 @@ import { useI18n } from 'vue-i18n'
 
 import InputHints from './input-hints.vue'
 
+import { formatPercent } from '../../../../../utils/format-percent'
+
 const props = defineProps<{
   pose: Live2DMotionControlPose
   dynamics: Live2DMotionControlDynamics
@@ -84,7 +86,6 @@ const inertia = computed({
   get: () => props.dynamics.inertia,
   set: value => emit('updateDynamics', { ...props.dynamics, inertia: value }),
 })
-const formatPercent = (value: number) => `${Math.round(value * 100)}%`
 const gamepadFamily = computed(() => props.gamepad?.family ?? 'unknown')
 const inputHints = computed(() => [
   {
