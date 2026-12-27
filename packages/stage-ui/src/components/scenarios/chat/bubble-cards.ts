@@ -66,9 +66,9 @@ const ChoicesCard: CardProps<InferOutput<typeof choicesDataSchema>> = (props) =>
 export const chatBubbleCards = new BubbleCards()
 chatBubbleCards.use(defineBubbleCard({ kind: 'image', schema: imageDataSchema, component: ImageCard }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'sticker', schema: stickerDataSchema, component: StickerCard }))
-chatBubbleCards.use(defineBubbleCard({ kind: 'card', schema: cardDataSchema, component: ProgramCard, pendingKey: 'stage.chat.reply-card.drawing' }))
+chatBubbleCards.use(defineBubbleCard({ kind: 'card', schema: cardDataSchema, component: ProgramCard, pendingKey: 'stage.chat.reply-card.drawing', standalone: true }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'choices', schema: choicesDataSchema, component: ChoicesCard, pendingKey: 'stage.chat.reply-choices.writing', last: true }))
-chatBubbleCards.use(defineBubbleCard({ kind: TIMERS_PART_KIND, schema: object({}), component: () => h(TimersCard) }))
+chatBubbleCards.use(defineBubbleCard({ kind: TIMERS_PART_KIND, schema: object({}), component: () => h(TimersCard), standalone: true }))
 
 // The image gallery holds the images that an image journal call made. A part names one as `gallery:<entryId>`. The store
 // is read when a card asks, because a card draws only inside an app with Pinia.
@@ -110,6 +110,7 @@ export function defineScriptCard(card: {
     kind: card.kind,
     replaces: card.replaces,
     owner: card.owner,
+    standalone: true,
     // A part whose script returns no element falls to the next card, and at last to its text.
     draw: (part) => {
       if (!readCardNode(card.script.view(part.data, part.state, card.name, storedOfCard(card.script, card.owner)), 'draw').node)

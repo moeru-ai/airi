@@ -78,6 +78,9 @@ export default defineComponent({
           const target = event.currentTarget as Element
           target.setPointerCapture(event.pointerId)
           event.preventDefault()
+          // A view can scale the card, for example a card window. The script gets the drag in the pixels of its card.
+          const card = target.closest<HTMLElement>('.script-card')
+          const scale = card ? card.getBoundingClientRect().width / card.offsetWidth : 1
           let last = { x: event.clientX, y: event.clientY }
           let moved = { dx: 0, dy: 0 }
           let frame = 0
@@ -90,7 +93,7 @@ export default defineComponent({
             moved = { dx: 0, dy: 0 }
           }
           const move = (next: PointerEvent) => {
-            moved = { dx: moved.dx + next.clientX - last.x, dy: moved.dy + next.clientY - last.y }
+            moved = { dx: moved.dx + (next.clientX - last.x) / scale, dy: moved.dy + (next.clientY - last.y) / scale }
             last = { x: next.clientX, y: next.clientY }
             frame ||= requestAnimationFrame(flush)
           }

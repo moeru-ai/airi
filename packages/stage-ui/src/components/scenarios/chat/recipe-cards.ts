@@ -5,7 +5,7 @@ import type { CardScript } from '../../../libs/bubble-cards/script'
 import type { Recipe } from '../../../stores/recipes'
 
 import { errorMessageFrom } from '@moeru/std'
-import { effectScope, nextTick, onScopeDispose, shallowRef, toValue, watch } from 'vue'
+import { effectScope, nextTick, onScopeDispose, readonly, shallowRef, toValue, watch } from 'vue'
 
 import { recipeCardKind } from '../../../libs/bubble-cards'
 import { useRecipesStore } from '../../../stores/recipes'
@@ -92,6 +92,8 @@ export function useRecipeCards(recipe: MaybeRefOrGetter<RecipeCardSource>, first
 
 let registrations = 0
 let stopRegistrations: (() => void) | undefined
+/** The table holds the cards of the usable recipes as they are now. It is false while a module loads. */
+const registrationsSettled = shallowRef(false)
 
 /**
  * Registers the cards of the usable recipes in the card table of the chat, while a chat view shows. A recipe that is
@@ -99,6 +101,8 @@ let stopRegistrations: (() => void) | undefined
  *
  * Every chat view of a window calls it. The first one starts the registrations, and the last one stops them, so the
  * table never holds a kind twice.
+ *
+ * Returns `settled`. While it is true, a kind without a card has none, and no module that still loads can bring one.
  */
 export function useRecipeCardRegistrations() {
   registrations++
@@ -111,6 +115,7 @@ export function useRecipeCardRegistrations() {
       let generation = 0
       watch(() => recipes.usable.filter(recipe => recipe.cards?.length), async (usable) => {
         const current = ++generation
+        registrationsSettled.value = false
         const wanted = new Map(usable.map(recipe => [recipe.id, { recipe, source: JSON.stringify([recipe.module, recipe.cards]) }]))
         for (const [id, entry] of registered) {
           if (wanted.get(id)?.source !== entry.source) {
@@ -148,9 +153,11 @@ export function useRecipeCardRegistrations() {
             },
           })
         }
+        registrationsSettled.value = true
       }, { immediate: true })
       onScopeDispose(() => {
         generation++
+        registrationsSettled.value = false
         registered.forEach(entry => entry.withdraw())
         registered.clear()
       })
@@ -164,4 +171,5 @@ export function useRecipeCardRegistrations() {
       stopRegistrations = undefined
     }
   })
+  return { settled: readonly(registrationsSettled) }
 }
