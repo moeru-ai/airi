@@ -39,9 +39,25 @@ function createAudioConfigSchema<T extends typeof openAIAudioConfigSchema | type
   })
 }
 
+/**
+ * Adds the trailing slash to the path of a base URL. The query and the fragment do not change.
+ *
+ * @example
+ * normalizeBaseUrl('https://api.example.com/v1?api-version=2024')
+ * // => 'https://api.example.com/v1/?api-version=2024'
+ */
 function normalizeBaseUrl(baseUrl: string | undefined) {
   const value = baseUrl?.trim() ?? ''
-  return value && !value.endsWith('/') ? `${value}/` : value
+  try {
+    const url = new URL(value)
+    if (!url.pathname.endsWith('/'))
+      url.pathname += '/'
+    return url.toString()
+  }
+  catch {
+    // The value is empty or is not a URL. The config check reports it to the user.
+    return value
+  }
 }
 
 function createAudioProvider(config: AudioConfig) {
