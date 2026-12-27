@@ -562,7 +562,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const removed = provisional.filter(id => !kept.has(id))
     const next: ChatSessionMeta = { ...meta }
     delete next.provisionalDeletedMessageIds
-    if (removed.length > 0)
+    if (removed.length > 0 && marksForAccountSync(meta))
       next.deletedMessageIds = [...new Set([...meta.deletedMessageIds ?? [], ...removed])]
     sessionMetas.value[sessionId] = next
     await persistSessionMeta(sessionId)
@@ -584,12 +584,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
-   * Records the messages that a user action removed, so the account sync sends their deletion. A message that leaves
-   * the device any other way is not a deletion. See `deletedMessageIds` of `ChatSessionMeta`.
+   * Records the messages that a user action removed. The account sync sends the final deletions. A message that leaves
+   * the device any other way is not a deletion. See `deletedMessageIds` and `provisionalDeletedMessageIds` of
+   * `ChatSessionMeta`.
    */
   function recordMessageDeletions(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[], kind: 'final' | 'provisional' = 'final') {
     const meta = sessionMetas.value[sessionId]
-    if (!meta || !marksForAccountSync(meta))
+    if (!meta || (kind === 'final' && !marksForAccountSync(meta)))
       return
     const kept = new Set(next.flatMap(message => message.id ? [message.id] : []))
     const removed = previous.flatMap(message => message.id && !kept.has(message.id) ? [message.id] : [])
