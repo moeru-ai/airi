@@ -17,6 +17,8 @@ import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 import { retryWrittenCalls } from './text-call-retry'
 
+const ANTHROPIC_API_VERSION = '2023-06-01'
+
 const anthropicConfigSchema = z.object({
   api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
   apiKey: z
@@ -364,7 +366,11 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
       checks: [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ChatCompletions],
       additionalHeaders: {
         'anthropic-dangerous-direct-browser-access': 'true',
+        'anthropic-version': ANTHROPIC_API_VERSION,
       },
+      // Anthropic answers the models endpoint with 200 for an accepted request.
+      // A 404 (no such route) and a 429 (rate limit) do not prove a wrong key, so both keep the verdict.
+      connectivityFailureStatus: status => status >= 400 && status !== 404 && status !== 429,
     }),
   },
 })
