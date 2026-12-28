@@ -8,11 +8,14 @@ import process from 'node:process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
+import { formationScope } from '@proj-airi/stage-shared/formation-contract-v1'
 import { app, dialog } from 'electron'
+import { parse } from 'valibot'
 
+import { ConversationJournal, localChatProvider } from './memory-conversation'
 import { memoryPartition } from './memory-process'
 
-/** Only the isolated memory-test build can bind this fixed, non-conversational dataset. */
+/** A disposable launch can pin one offline profile before renderer startup. */
 export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I18n) {
   const data = app.getPath('userData')
   if (!process.env.APP_USER_DATA_PATH || process.env.APP_USER_DATA_PATH !== data || !/^[a-f0-9]{64}$/u.test(digest))
@@ -23,21 +26,24 @@ export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I1
   const service = app.isPackaged
     ? join(process.resourcesPath, 'memory-host', 'memory-service.mjs')
     : join(app.getAppPath(), 'resources', 'memory-service.mjs')
-  const profile = join(data, 'memory-test-profile')
-  const scope = { user: 'sample-owner', character: 'sample-card', session: 'sample-conversation' }
-  const { partition, settings } = memoryPartition({ root, digest, service, profile }, scope, 'sample', async (action) => {
+  const selected = process.env.AIRI_MEMORY_TEST_SCOPE
+  const scope = selected ? parse(formationScope, JSON.parse(selected)) : { user: 'sample-owner', character: 'sample-card', session: 'sample-conversation' }
+  if (selected && scope.user !== 'profile')
+    return
+  const profile = join(data, selected ? 'conversation-test-profile' : 'memory-test-profile')
+  const { partition, settings } = memoryPartition({ root, digest, service, profile, port: selected ? Number(process.env.AIRI_MEMORY_TEST_PORT) : undefined }, scope, selected ? 'conversation' : 'sample', async (action) => {
     const reference = ({ item, expectedRevision }: { item: string, expectedRevision: number }) =>
       i18n.t('settings.pages.modules.memory-long-term.local.reference', { item, revision: expectedRevision })
     let detail: string
     if (!('type' in action)) {
       detail = action.enabled
         ? [
-            i18n.t('settings.pages.modules.memory-long-term.local.sample'),
+            i18n.t(selected ? 'settings.pages.modules.memory-long-term.local.conversation' : 'settings.pages.modules.memory-long-term.local.sample'),
             i18n.t(action.formation ? 'settings.pages.modules.memory-long-term.local.learning-on' : 'settings.pages.modules.memory-long-term.local.learning-off'),
             action.recall && !action.formation
               ? i18n.t('settings.pages.modules.memory-long-term.management.recall-paused')
               : i18n.t(action.recall ? 'settings.pages.modules.memory-long-term.management.recall-on' : 'settings.pages.modules.memory-long-term.management.recall-off'),
-            i18n.t('settings.pages.modules.memory-long-term.local.no-delivery'),
+            i18n.t(selected ? 'settings.pages.modules.memory-long-term.local.local-provider' : 'settings.pages.modules.memory-long-term.local.no-delivery'),
           ].join('\n')
         : i18n.t('settings.pages.modules.memory-long-term.local.withdraw')
     }
@@ -60,6 +66,17 @@ export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I1
     })
     return result.response === 1
   })
+  if (selected) {
+    const prior = await settings.read()
+    if (prior && (prior.scope.session !== scope.session || prior.scope.character !== scope.character || prior.scope.user !== scope.user))
+      return
+    partition.conversation = {
+      journal: new ConversationJournal(scope, join(profile, 'receipts')),
+      send: localChatProvider(Number(process.env.AIRI_MEMORY_TEST_PORT)),
+    }
+    await host.bind(partition, prior?.withdrawalPending)
+    return
+  }
   const examples = [
     'I prefer mint tea.',
     'My goal is to paint a landscape each week.',

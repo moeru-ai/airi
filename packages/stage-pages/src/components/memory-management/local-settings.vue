@@ -45,7 +45,7 @@ async function update(field: keyof LocalPolicy, value: boolean) {
       @update:model-value="update('recall', !!$event)"
     />
     <div :class="['flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-600 dark:text-neutral-300']">
-      <span role="status">{{ t(saving ? `${key}.state.starting` : available ? `${key}.sample` : `${key}.state.${status.state}`) }}</span>
+      <span role="status">{{ t(saving ? `${key}.state.starting` : available ? status.partition === 'conversation' ? `${key}.conversation` : `${key}.sample` : `${key}.state.${status.state}`) }}</span>
       <details>
         <summary :class="['cursor-pointer font-medium']">
           {{ t(`${key}.privacy`) }}

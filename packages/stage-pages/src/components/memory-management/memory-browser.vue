@@ -301,7 +301,7 @@ function correct() {
           <Button type="button" :disabled="busy" @click="selection = []">
             {{ t(`${key}.clear-selection`) }}
           </Button>
-          <Button type="button" variant="primary" color="orange" :disabled="busy" @click="confirmForget(selection)">
+          <Button type="button" color="orange" :disabled="busy" @click="confirmForget(selection)">
             {{ t(`${key}.forget-selected`) }}
           </Button>
         </div>
@@ -368,7 +368,7 @@ function correct() {
                 {{ t(`${key}.cancel`) }}
               </Button>
             </AlertDialogCancel>
-            <Button type="button" variant="primary" color="orange" @click="forget">
+            <Button type="button" color="orange" @click="forget">
               {{ t(`${key}.confirm-forget`) }}
             </Button>
           </div>

@@ -24,6 +24,7 @@ import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATIO
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
 import { until } from '@vueuse/core'
+import { chat as chatCompletions } from '@xsai/text-chat'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
@@ -83,7 +84,7 @@ import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
 import { composeInterruptionPrompt } from './chat/interruption-prompt'
-import { createConversationMemory } from './chat/native-memory'
+import { createConversationMemory, retireConversationSources } from './chat/native-memory'
 import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-recipe'
 import { retryContentFrom, retrySource } from './chat/retry'
 import { staysLocal } from './chat/session-locality'
@@ -379,6 +380,10 @@ export const useChatStore = defineStore('chat', () => {
   const stickersStore = useStickersStore()
   const contextObservability = useContextObservabilityStore()
   const { activeSessionId } = storeToRefs(chatSession)
+  watch([activeSessionId, () => runtimeConfig.resolveForSession(activeSessionId.value)?.characterId, () => authStore.userId], (_, [previous]) => {
+    if (previous)
+      void nativeMemory.invalidate(previous)
+  }, { flush: 'sync' })
   const { streamingMessage } = storeToRefs(chatStream)
 
   const activeTurns = shallowRef<readonly { sessionId: string, turnId: string }[]>([])
@@ -1719,8 +1724,10 @@ export const useChatStore = defineStore('chat', () => {
     },
     onAssistantMessageAppended: ({ sessionId, message, roundId }) => {
       // The parts of the reply are stored now, so the events that the model sent them in this turn run.
-      if (message.id)
-        nativeMemory.committed(sessionId, roundId, message.id, chatSession.getSessionMessages(sessionId))
+      if (message.id && nativeMemory.claimed(sessionId) && activeSessionId.value === sessionId
+        && authStore.userId === 'local' && chatSession.sessionMetas[sessionId]?.characterId === runtimeConfig.resolveForSession(activeSessionId.value)?.characterId) {
+        nativeMemory.committed(sessionId, roundId, message.id, chatSession.getSessionMessages(sessionId), () => chatSession.persistSessionMessages(sessionId))
+      }
       void cardRuntime.settleReply(sessionId, roundId)
       const source = chatSession.getSessionMessages(sessionId).find(message => message.role === 'user' && message.id === roundId)
       if (source && isCloudSyncableMessage(source) && isCloudSyncableMessage(message) && message.id && syncsToCloud(sessionId)) {
@@ -2044,6 +2051,9 @@ export const useChatStore = defineStore('chat', () => {
   /** Deletes one message for the user. The session store also deletes messages for the chat itself, without this check. */
   async function deleteMessage(payload: DeleteChatMessagePayload) {
     assertSessionOpen(payload.sessionId)
+    const removed = chatSession.getSessionMessages(payload.sessionId).filter((message, index) =>
+      payload.messageId ? message.id === payload.messageId : index === payload.index)
+    await retireConversationSources(chatSession.sessionMetas[payload.sessionId], removed)
     await chatSession.deleteMessage(payload)
   }
 
@@ -2189,7 +2199,15 @@ export const useChatStore = defineStore('chat', () => {
     const stickers = await stickersStore.selectCatalogForReply()
     signal.throwIfAborted()
 
-    const chatProvider = await consciousnessStore.getChatProviderInstance(providerId, modelId)
+    const resolveProvider = async (provider: string, model: string): Promise<GenerationProvider> => {
+      const fetch = nativeMemory.transport(payload.sessionId, payload.messageId, payload.text)
+      if (fetch && model === 'local-byte-chat' && provider === 'openai-compatible') {
+        const baseURL = 'https://chat.example.invalid/v1/'
+        return { generation: () => ({ protocol: 'chat-completions', config: { model, baseURL }, model: chatCompletions({ model, baseURL, fetch }) }) }
+      }
+      return consciousnessStore.getChatProviderInstance(provider, model)
+    }
+    const chatProvider = await resolveProvider(providerId, modelId)
     signal.throwIfAborted()
 
     if (!chatProvider)
@@ -2213,7 +2231,7 @@ export const useChatStore = defineStore('chat', () => {
       if (!isChatSelectionReady(selection.provider, selection.model))
         throw new ChatSetupError('No chat provider or model configured for this character')
 
-      const stepProvider = await consciousnessStore.getChatProviderInstance(selection.provider, selection.model)
+      const stepProvider = await resolveProvider(selection.provider, selection.model)
       if (!stepProvider)
         throw new ChatSetupError(`Failed to resolve chat provider "${selection.provider}"`)
       const stepModel = (await consciousnessStore.getModelsForProvider(selection.provider)).find(model => model.id === selection.model)
@@ -2335,8 +2353,11 @@ export const useChatStore = defineStore('chat', () => {
       // The task working set uses only its explicit input. Ordinary sends keep recipe and memory context.
       if (!task) {
         const meta = chatSession.sessionMetas[payload.sessionId]
-        const route = meta && !meta.task && !meta.recipeId && !meta.bindings?.length
-          ? nativeMemory.begin(key, { user: meta.userId, character: meta.characterId, session: payload.sessionId })
+        const target = runtimeConfig.resolveForSession(payload.sessionId)
+        const route = meta && target?.consciousness.provider === 'openai-compatible' && target.consciousness.model === 'local-byte-chat'
+          && !retryHistoryWrites.has(payload.sessionId) && payload.sessionId === activeSessionId.value && target.characterId === meta.characterId
+          && authStore.userId === 'local' && isOwnerSend(payload, cardSend) && !cardSend.sentByCard && !payload.attachments?.length && !meta.task && !meta.recipeId && !meta.bindings?.length
+          ? nativeMemory.begin(key, { user: meta.userId, character: meta.characterId, session: payload.sessionId }, messageId)
           : undefined
         await Promise.all([recipes.ready(), memory.ready(), route])
         abort.signal.throwIfAborted()
@@ -2516,6 +2537,7 @@ export const useChatStore = defineStore('chat', () => {
     try {
       // The cut stays provisional until the account takes the new turn. A rollback below restores the old turn, and the
       // account sync must not delete it in between.
+      await nativeMemory.invalidate(sessionId)
       await chatSession.replaceSessionHistory(sessionId, retryHistory, { provisional: true })
       abort.signal.throwIfAborted()
       if (generation !== chatSession.getSessionGeneration(sessionId))
@@ -2536,6 +2558,7 @@ export const useChatStore = defineStore('chat', () => {
         ...(sourceMessage?.sentByCard ? { sentByCard: { ...sourceMessage.sentByCard } } : {}),
       })
       await request.accepted
+      await retireConversationSources(chatSession.sessionMetas[sessionId], storedMessages.slice(sourceIndex))
     }
     catch (error) {
       // Restore the only copy of the old turn's attachments if the new turn was not stored and this cut still owns the history.
@@ -2650,6 +2673,7 @@ export const useChatStore = defineStore('chat', () => {
       conversationCompacts.get(sessionId)?.reset()
       conversationCompacts.delete(sessionId)
       await cancelPendingSends(sessionId)
+      await retireConversationSources(chatSession.sessionMetas[sessionId], chatSession.getSessionMessages(sessionId))
     }
     return chatSession.deleteSessions(sessionIds)
   }

@@ -353,6 +353,7 @@ app.whenReady().then(async () => {
           : !app.isPackaged && isLocalAppURL(url.href)
         if (!trusted)
           throw new Error('Memory requires a local AIRI surface')
+        return sender.id
       })
       on('stop', async () => {
         transport.dispose()

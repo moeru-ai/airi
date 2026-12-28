@@ -20,6 +20,7 @@ interface Installation {
   root: string
   digest: string
   service: string
+  port?: number
   profile: string
 }
 
@@ -78,8 +79,8 @@ export class MemoryProcess {
     })
     try {
       const { scope, epoch, policy } = this.#session
-      const selection = { scope, epoch, ...policy, disclosure: false }
-      const started = await this.#request('start', { release, profile, selection }, 20000)
+      const selection = { scope, epoch, ...policy, disclosure: !!this.#installation.port && policy.recall }
+      const started = await this.#request('start', { release, profile, selection, port: this.#installation.port }, 20000)
       this.#signal.throwIfAborted()
       if (started !== true || !child.connected)
         throw new Error('Memory runtime unavailable')
@@ -148,8 +149,26 @@ export class MemoryProcess {
     return this.#request<ManagementReply>('management', input, 5000, signal)
   }
 
+  prepare(body: string, query: string, turn: string, reserve: number, signal: AbortSignal) {
+    return this.#request<string>('prepare', { body, query, turn, reserve }, 125, signal)
+  }
+
   ingest(admission: FormationAdmission) {
     return this.#request<FormationReceipt>('ingest', admission)
+  }
+
+  async retire(messages: string[]) {
+    const result = await this.#request<FormationReceipt>('reconcile', {
+      type: 'delete-sources',
+      operation: randomUUID(),
+      version: 'airi-formation/1',
+      scope: this.#session.scope,
+      authorizationEpoch: 1,
+      consentEpoch: 1,
+      sources: messages.map(message => ({ message, revision: 1 })),
+    })
+    if (result.status !== 'forgotten')
+      throw new Error('Source retirement unconfirmed')
   }
 
   async withdraw(operation: string) {

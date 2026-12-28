@@ -40,7 +40,7 @@ import {
   electronAppReloadWindows,
   electronWindowBackdropUpdate,
 } from '../shared/eventa'
-import { memoryCommitted, memoryRoute } from '../shared/eventa/memory'
+import { memoryCommitted, memoryExchange, memoryInvalidate, memoryRetire, memoryRoute } from '../shared/eventa/memory'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
 import { useLocalMemory } from './composables/local-memory'
 import { createWindowBackdropHost } from './composables/window-backdrop'
@@ -77,9 +77,26 @@ registerAuthorizationHandler(browserAuthorizationHandler)
 registerAuthSessionBackend(createElectronMainAuthBackend(getElectronEventaContext()))
 const routeMemory = defineInvoke(getElectronEventaContext(), memoryRoute)
 const committedMemory = defineInvoke(getElectronEventaContext(), memoryCommitted)
+const retire = defineInvoke(getElectronEventaContext(), memoryRetire)
+const invalidate = defineInvoke(getElectronEventaContext(), memoryInvalidate)
+const exchange = defineInvoke(getElectronEventaContext(), memoryExchange)
 registerConversationMemory({
-  route: (scope, signal) => routeMemory(scope, { signal }),
-  committed: (generation, user, assistant) => committedMemory({ generation, user, assistant }, { signal: AbortSignal.timeout(1500) }),
+  retire: import.meta.env.MODE === 'memory-test' ? (scope, ids) => retire({ scope, ids }) : undefined,
+  invalidate: import.meta.env.MODE === 'memory-test' ? session => invalidate(session) : undefined,
+  exchange: import.meta.env.MODE === 'memory-test'
+    ? async (generation, user, text, request) => {
+      if (request.method !== 'POST' || request.url !== 'https://chat.example.invalid/v1/chat/completions')
+        throw new Error('Invalid local chat request')
+      const body = await request.text()
+      request.signal.throwIfAborted()
+      const content = await exchange({ generation, user, text, body }, { signal: request.signal })
+      request.signal.throwIfAborted()
+      const chunk = { choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+    : undefined,
+  route: (scope, signal, user) => routeMemory({ scope, user }, { signal }),
+  committed: (generation, user, assistant, reply) => committedMemory({ generation, user, assistant, reply }, { signal: AbortSignal.timeout(1500) }),
 })
 const getDesktopAppVersion = useElectronEventaInvoke(electronAppGetVersion)
 registerFeatureFlagClientVersionProvider(() => getDesktopAppVersion())

@@ -137,7 +137,7 @@ function remove(entry: MemoryEntry) {
     <div v-if="canBrowse" role="group" :aria-label="t(`${key}.source`)" :class="['flex gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900']">
       <button
         v-for="item in (['account', 'local'] as const)" :key="item" type="button"
-        :aria-pressed="source === item" :class="['flex-1 rounded-lg px-2 py-2 text-sm font-medium', source === item ? 'bg-white shadow-sm dark:bg-neutral-700' : 'text-neutral-600 dark:text-neutral-300']"
+        :aria-pressed="source === item" :class="['flex-1 rounded-lg px-2 py-2 text-sm', source === item ? 'bg-white font-bold shadow-sm dark:bg-neutral-700' : 'font-medium text-neutral-600 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-800']"
         @click="source = item"
       >
         {{ t(item === 'account' ? `${key}.account` : `${key}.title`) }}
@@ -152,7 +152,7 @@ function remove(entry: MemoryEntry) {
       <div :class="['flex flex-wrap items-center gap-2']">
         <button
           v-for="filter in (['all', 'shared', 'personal'] as const)" :key="filter" type="button"
-          :aria-pressed="filter === visibility" :class="['rounded-lg px-3 py-2 text-sm font-medium', filter === visibility ? 'bg-primary-100 text-primary-800 dark:bg-primary-900 dark:text-primary-100' : 'bg-neutral-100 dark:bg-neutral-800']"
+          :aria-pressed="filter === visibility" :class="['rounded-lg px-3 py-2 text-sm', filter === visibility ? 'bg-primary-100 font-bold text-primary-800 dark:bg-primary-900 dark:text-primary-100' : 'bg-neutral-100 font-medium hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700']"
           @click="visibility = filter"
         >
           {{ t(`${key}.${filter}`) }}
@@ -184,7 +184,7 @@ function remove(entry: MemoryEntry) {
         <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">
           <span :class="[group.icon, 'text-lg', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
           <span :class="['min-w-0 flex-1', 'truncate']">{{ group.title }}</span>
-          <span :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ group.entries.length }}</span>
+          <span :class="['text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ group.entries.length }}</span>
         </h2>
         <ul v-if="group.entries.length" :class="['flex flex-col', 'gap-2']">
           <li
@@ -199,7 +199,7 @@ function remove(entry: MemoryEntry) {
               <p v-if="entry.body !== entry.description" :class="['pt-1', 'text-sm', 'whitespace-pre-wrap break-words']">
                 {{ entry.body }}
               </p>
-              <span :class="['pt-0.5', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ timeOf(entry) }}</span>
+              <span :class="['pt-0.5', 'text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ timeOf(entry) }}</span>
               <div v-if="sharing === entry.id" :class="['mt-2 flex flex-wrap gap-2 text-sm']">
                 <p>{{ t(`${key}.warning`) }}</p>
                 <GhostButton size="sm" @click="sharing = undefined">

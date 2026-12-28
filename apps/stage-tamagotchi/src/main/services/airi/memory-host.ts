@@ -2,6 +2,8 @@ import type { FormationAdmission, FormationReceipt, FormationScope } from '@proj
 import type { ManagementAction, ManagementReply, ManagementRequest } from '@proj-airi/stage-shared/memory-management'
 import type { LocalPolicy, LocalStatus } from '@proj-airi/stage-shared/memory-policy'
 
+import type { ChatAttempt, ConversationJournal } from './memory-conversation'
+
 import process from 'node:process'
 
 import { randomUUID } from 'node:crypto'
@@ -13,6 +15,8 @@ import { safeParse } from 'valibot'
 interface Owner {
   start: () => Promise<void>
   stop: () => Promise<void>
+  retire?: (messages: string[]) => Promise<void>
+  prepare?: (body: string, query: string, turn: string, reserve: number, signal: AbortSignal) => Promise<string>
   ingest?: (admission: FormationAdmission) => Promise<FormationReceipt>
   startBackground?: (onFailure: () => void) => void
   health?: () => { ready: boolean } | undefined
@@ -22,6 +26,7 @@ interface Owner {
 export interface NativePartition {
   id: string
   scope: FormationScope
+  conversation?: { journal: ConversationJournal, send: (body: string, signal?: AbortSignal) => string | Promise<string> }
   committed?: (user: string, assistant: string) => Promise<FormationAdmission | undefined>
   confirm: (action: LocalPolicy | ManagementAction) => Promise<boolean>
   save: (policy: LocalPolicy, withdrawalPending?: string) => Promise<void>
@@ -38,6 +43,7 @@ export class MemoryHost {
   #generation = new AbortController()
   #queue = Promise.resolve()
   #closed = false
+  #retiring = 0
   #pending = new Map<string, string>()
   #status: LocalStatus = { ...disabled, generation: randomUUID(), state: process.platform === 'win32' && process.arch === 'x64' ? 'unavailable' : 'unsupported' }
 
@@ -55,14 +61,68 @@ export class MemoryHost {
     }
   }
 
-  async committed(generation: string, user: string, assistant: string) {
+  invalidate(session: string) {
+    if (session === this.#partition?.scope.session)
+      this.#partition?.conversation?.journal.invalidate()
+  }
+
+  async retire(scope: FormationScope, ids: string[]) {
+    const partition = this.#partition
+    const journal = partition?.conversation?.journal
+    const owner = this.#owner
+    if (!journal || !owner?.retire || !this.route(scope) || !Array.isArray(ids) || !ids.length || ids.length > 64
+      || ids.some(id => typeof id !== 'string' || !/^[\w-]{1,96}$/u.test(id))) {
+      return
+    }
+    journal.invalidate()
+    this.#retiring++
+    try {
+      const messages = await journal.sources(ids)
+      if (messages.length && owner === this.#owner)
+        await owner.retire(messages)
+    }
+    catch {
+      if (owner === this.#owner)
+        this.#failed()
+    }
+    finally {
+      this.#retiring--
+    }
+  }
+
+  async exchange(input: ChatAttempt, cancellation?: AbortSignal) {
+    const partition = this.#partition
+    const conversation = partition?.conversation
+    if (!conversation)
+      throw new Error('No authorized provider')
+    const { generation, user, body } = input
+    const owner = this.#owner
+    cancellation?.throwIfAborted()
+    if (this.#retiring || generation !== this.#status.generation || !owner || !this.#status.formation || this.#status.state !== 'ready')
+      return conversation.send(body, cancellation)
+    const signal = cancellation ? AbortSignal.any([this.#generation.signal, cancellation]) : this.#generation.signal
+    return conversation.journal.exchange(input, signal, async (query, reserve) => {
+      if (!owner.prepare || !this.#status.recall)
+        return body
+      return owner.prepare(body, query, user, reserve, signal)
+    }, (serialized) => {
+      signal.throwIfAborted()
+      if (this.#owner !== owner || this.#status.generation !== generation || this.#partition !== partition)
+        throw new Error('Conversation expired')
+      return conversation.send(serialized, signal)
+    })
+  }
+
+  async committed(generation: string, user: string, assistant: string, reply = '') {
     const partition = this.#partition
     const owner = this.#owner
     if (typeof user !== 'string' || typeof assistant !== 'string' || !/^[\w-]{1,96}$/u.test(user) || !/^[\w-]{1,96}$/u.test(assistant))
       return false
-    if (!partition?.committed || !owner?.ingest || !this.#status.formation || generation !== this.#status.generation)
+    if ((!partition?.committed && !partition?.conversation) || !owner?.ingest || !this.#status.formation || generation !== this.#status.generation)
       return false
-    const admission = await partition.committed(user, assistant)
+    const admission = partition.conversation
+      ? await partition.conversation.journal.commit(user, assistant, reply)
+      : await partition.committed?.(user, assistant)
     if (!admission || this.route(admission.event.scope) !== generation || owner !== this.#owner
       || admission.event.turn !== user || admission.event.userMessage.id !== user || admission.event.assistantMessage.id !== assistant) {
       return false
@@ -74,6 +134,7 @@ export class MemoryHost {
   #failed() {
     if (this.#generation.signal.aborted)
       return
+    this.#partition?.conversation?.journal.invalidate()
     this.#generation.abort()
     this.#queue = this.#queue.then(async () => {
       await this.#owner?.stop()
@@ -107,6 +168,7 @@ export class MemoryHost {
   }
 
   #replace(policy: LocalPolicy, persist: boolean) {
+    this.#partition?.conversation?.journal.invalidate()
     this.#generation.abort()
     this.#generation = new AbortController()
     const signal = this.#generation.signal
@@ -182,7 +244,11 @@ export class MemoryHost {
       return { status: 'rejected' }
     if (signal.aborted)
       return { status: 'cancelled' }
+    if (mutation)
+      partition.conversation?.journal.invalidate()
     const result = await owner.management(parsed.output, signal)
+    if (mutation)
+      partition.conversation?.journal.invalidate()
     return signal.aborted ? { status: 'cancelled' } : result
   }
 

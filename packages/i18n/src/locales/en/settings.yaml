@@ -1435,11 +1435,13 @@ pages:
         privacy: Privacy and deletion
         retention: Character memories can sync with your account. Local memories stay separate. Turning off local memory requests permanent deletion for this conversation.
         provider: Pausing automatic memory or recall keeps saved memories. You cannot take back information already sent to a provider.
+        conversation: Test profile · Local chat only
+        local-provider: Only the local test provider can receive relevant memories.
         sample: Sample conversations only
-        confirm: Apply this change to the isolated sample catalog?
+        confirm: Apply this change to the isolated test profile?
         apply: Apply
-        withdraw: Turning off local memory permanently removes memories formed in this sample conversation.
-        learning-on: Learn from completed sample conversations.
+        withdraw: Turning off local memory permanently removes memories formed in this conversation.
+        learning-on: Learn from completed conversations.
         learning-off: Pause automatic memory and recall.
         reference: 'Memory {item} · Revision {revision}'
         no-delivery: This profile cannot send memories to a chat provider.

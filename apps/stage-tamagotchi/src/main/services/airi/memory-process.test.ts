@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 
 import { expect, it, vi } from 'vitest'
 
+import { ConversationJournal } from './memory-conversation'
 import { MemoryHost } from './memory-host'
 import { memoryPartition } from './memory-process'
 
@@ -81,3 +82,41 @@ it.runIf(root && digest && process.platform === 'win32' && process.arch === 'x64
     await rm(profile, { recursive: true, force: true })
   }
 }, 90000)
+
+it.runIf(root && digest && process.platform === 'win32' && process.arch === 'x64')('forms a completed chat and authorizes only the current local request', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'application-'))
+  const service = resolve(import.meta.dirname, '../../../../resources/memory-service.mjs')
+  const installation = { root: resolve(root!), digest: digest!, profile, service, port: 12345 }
+  const { partition } = memoryPartition(installation, scope, 'conversation', async () => true)
+  const send = vi.fn((_body: string) => 'reply')
+  partition.conversation = { journal: new ConversationJournal(scope, join(profile, 'journal')), send }
+  const host = new MemoryHost()
+  const list = { type: 'list', sort: 'newest', pageSize: 25, view: 'current' } as const
+  try {
+    await host.bind(partition)
+    const { generation } = await host.update(host.status().generation, { enabled: true, formation: true, recall: true })
+    const chat = (user: string, text: string) => host.exchange({
+      user,
+      text,
+      generation,
+      body: JSON.stringify({ model: 'local-byte-chat', stream: true, messages: [{ role: 'user', content: text }] }),
+    })
+    await chat('turn', 'I prefer jasmine tea.')
+    expect(await host.committed(generation, 'turn', 'assistant', 'reply')).toBe(true)
+    await vi.waitFor(async () => {
+      expect((await host.manage(generation, list)).items).toHaveLength(1)
+    }, { timeout: 12000, interval: 500 })
+    await chat('next', 'What do I prefer?')
+    expect(send.mock.lastCall?.[0]).toContain('jasmine tea')
+    await host.retire({ ...scope, character: 'other' }, ['turn'])
+    expect((await host.manage(generation, list)).items).toHaveLength(1)
+    await host.retire(scope, ['assistant'])
+    expect((await host.manage(generation, list)).items).toHaveLength(0)
+    await chat('after', 'What do I prefer?')
+    expect(send.mock.lastCall?.[0]).not.toContain('jasmine tea')
+  }
+  finally {
+    await host.stop()
+    await rm(profile, { recursive: true, force: true })
+  }
+}, 60000)

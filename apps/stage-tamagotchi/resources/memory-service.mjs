@@ -1,5 +1,7 @@
 import process from 'node:process'
 
+import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -15,8 +17,15 @@ let selected
 let starting
 let stopping
 let source
+const route = { protocol: 'chat', provider: 'local', model: 'local-byte-chat', tokenizer: 'bytes', endpoint: '' }
+let attempt
 
-async function start({ release, profile, selection }) {
+async function start({ release, profile, selection, port }) {
+  if (selection.disclosure) {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535)
+      throw new Error('Missing provider binding')
+    route.endpoint = `http://127.0.0.1:${port}/v1/chat/completions`
+  }
   const { loadLocalMemory } = await import(pathToFileURL(release.entry).href)
   const { LocalMemory } = await loadLocalMemory()
   selected = selection
@@ -29,10 +38,9 @@ async function start({ release, profile, selection }) {
     confirm: request => request.type === 'export'
       ? Array.from(approvals.values()).some(approval => isDeepStrictEqual(approval, request))
       : approvals.has(request.operation) && isDeepStrictEqual(approvals.get(request.operation), request),
-    // No provider transport is authorized in the management service.
-    count: () => undefined,
-    active: () => false,
-    permits: () => false,
+    count: (target, body) => isDeepStrictEqual(route, target) ? Buffer.byteLength(body) : undefined,
+    active: binding => binding.attempt === attempt,
+    permits: target => selection.disclosure === true && isDeepStrictEqual(route, target),
   })
   await runtime.start()
   if (lifetime.signal.aborted)
@@ -66,6 +74,31 @@ async function run({ type, id, value }) {
   }
   if (type === 'health')
     return runtime.health()?.ready === true
+  if (type === 'prepare' && selected.disclosure && !attempt) {
+    const controller = new AbortController()
+    reads.set(id, controller)
+    attempt = randomUUID()
+    try {
+      const delivery = {
+        route,
+        turn: value.turn,
+        query: value.query,
+        attempt,
+        request: id,
+        window: 131072,
+        outputReserve: value.reserve,
+        mode: 'automatic',
+        context: [],
+        observedAt: Math.floor(performance.timeOrigin + performance.now()),
+      }
+      const prepare = runtime.transport(delivery, (_, init) => init.body)
+      return await prepare(route.endpoint, { method: 'POST', body: value.body, signal: controller.signal })
+    }
+    finally {
+      reads.delete(id)
+      attempt = undefined
+    }
+  }
   if (type === 'ingest') {
     source = value
     try {

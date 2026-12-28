@@ -9,7 +9,7 @@ describe('native conversation routing', () => {
   it('leaves an ordinary session on the account path without a local selection', async () => {
     const chat = createConversationMemory()
     registerConversationMemory({ route: async () => undefined, committed: vi.fn() })
-    await chat.begin(key, scope)
+    await chat.begin(key, scope, 'turn')
     expect(chat.claimed(scope.session)).toBe(false)
   })
 
@@ -17,7 +17,7 @@ describe('native conversation routing', () => {
     const chat = createConversationMemory()
     const committed = vi.fn(async () => true)
     registerConversationMemory({ route: async () => 'generation', committed })
-    await chat.begin(key, scope)
+    await chat.begin(key, scope, 'turn')
     expect(chat.claimed(scope.session)).toBe(true)
     expect(chat.claimed('different')).toBe(false)
     for (let index = 0; index < 2; index++) {
@@ -35,7 +35,7 @@ describe('native conversation routing', () => {
     const chat = createConversationMemory()
     const gate = Promise.withResolvers<string>()
     registerConversationMemory({ route: () => gate.promise, committed: vi.fn() })
-    const pending = chat.begin(key, scope)
+    const pending = chat.begin(key, scope, 'turn')
     chat.finish(key)
     gate.resolve('late')
     await pending
@@ -47,7 +47,7 @@ describe('native conversation routing', () => {
     registerConversationMemory({ route: async () => {
       throw new Error('offline')
     }, committed: vi.fn() })
-    await chat.begin(key, scope)
+    await chat.begin(key, scope, 'turn')
     expect(chat.claimed(scope.session)).toBe(true)
     chat.finish(key)
     expect(chat.claimed(scope.session)).toBe(false)
