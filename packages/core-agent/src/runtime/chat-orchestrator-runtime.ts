@@ -133,6 +133,39 @@ export type ChatAttachment
 /** Low-cardinality origin of the user turn for product analytics. */
 export type ChatInputMode = 'text_input' | 'voice_call' | 'voice_message' | 'voice_dictation' | 'voice_plugin'
 
+/** How readily the character adds a sticker to a reply. The character reads it in the prompt and decides by the chat. */
+export type StickerFrequency = 'low' | 'medium' | 'high'
+
+/** When the character sends a sticker that nobody requested. The other rules are the same at every frequency. */
+const UNREQUESTED_STICKERS: Record<StickerFrequency, string> = {
+  low: 'Without a request, send one only at a high point of the chat.',
+  medium: 'Without a request, send one only when a light chat reaches a clear feeling, such as delight, surprise, or teasing.',
+  high: 'Without a request, give most replies in a light chat a sticker, also in mild small talk.',
+}
+
+/**
+ * The part of the system prompt that offers the stickers. It depends only on the settings of the owner, so it stays the
+ * same from reply to reply, and the provider can reuse its cache of the prompt and the history after it.
+ */
+function composeStickerPrompt(stickers: readonly { id: string, description: string }[], frequency: StickerFrequency) {
+  return [
+    // NOTICE:
+    // Claude Opus 5.5 can answer a request for a sticker with a tool call as text, and `retryWrittenCalls` then sends
+    // the request again. The wording changes how often. Before you add a rule here, compare that rate.
+    // Source: packages/provider-inference/src/providers/cloud/anthropic/text-call-retry.ts
+    // Removal condition: Claude models stop writing tool calls as text.
+    'You can send one optional sticker per reply with a marker from this catalog.',
+    'Use stickers when the user requests one or when a lighthearted response fits.',
+    UNREQUESTED_STICKERS[frequency],
+    'Avoid stickers in serious conversations.',
+    'Avoid them while something weighs on the user, such as grief, fear, pain, worry, or anger, also anger at you.',
+    'Avoid them in answers for a task, such as a number, a fact, a text, or a plan.',
+    'Keep your text complete. Never invent sticker IDs or image URLs.',
+    'Choose the ID whose name and emotion tags best fit the conversation.',
+    ...stickers.map(sticker => `<|STICKER ${sticker.id}|>: ${sticker.description}`),
+  ].join('\n')
+}
+
 export interface ChatOrchestratorSendOptions {
   /** Identity captured with chatProvider. Omission selects the active provider when the request is enqueued. */
   providerId?: string
@@ -147,6 +180,11 @@ export interface ChatOrchestratorSendOptions {
   systemPromptSupplement?: string
   /** Eligible catalog for this request. Omission disables stickers. The queue copies entries before waiting. */
   stickers?: readonly { id: string, description: string }[]
+  /**
+   * How readily the character sends one of `stickers`.
+   * @default 'medium'
+   */
+  stickerFrequency?: StickerFrequency
   /** Stable user-message identity. Retries acknowledge the existing message without generating another reply. */
   messageId?: string
   /** Cancellation belongs to this request, including queued work and provider generation. */
@@ -1173,15 +1211,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       }
       if (systemPrompt?.trim())
         context.turns.unshift({ id: 'system-identity', type: 'system', authority: 'system', content: [{ type: 'text', text: systemPrompt }] })
-      const stickerPrompt = stickers?.length
-        ? [
-            'You can send one optional sticker per reply with a marker from this catalog.',
-            'Use stickers when the user requests one or when a lighthearted response fits. Avoid them in serious conversations.',
-            'Keep your text complete. Never invent sticker IDs or image URLs.',
-            'Choose the ID whose name and emotion tags best fit the conversation.',
-            ...stickers.map(sticker => `<|STICKER ${sticker.id}|>: ${sticker.description}`),
-          ].join('\n')
-        : ''
+      const stickerPrompt = stickers?.length ? composeStickerPrompt(stickers, options.stickerFrequency ?? 'medium') : ''
       const systemPromptSupplement = [options.systemPromptSupplement?.trim(), stickerPrompt].filter(Boolean).join('\n\n')
       if (systemPromptSupplement) {
         const systemMessage = context.turns.find(turn => turn.type === 'system' && turn.authority === 'system')

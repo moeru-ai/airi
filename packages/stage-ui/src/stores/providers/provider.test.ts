@@ -594,4 +594,44 @@ describe('provider store synchronization boundary', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  // https://github.com/moeru-ai/airi/issues/3896
+  // ROOT CAUSE:
+  //
+  // An interrupted voice request ended without a retry after a token refresh.
+  // The request ownership contained the session ID, which is the `jti` of a JWT.
+  //
+  // We fixed this by using the catalog owner for the request ownership.
+  it('keeps the voice request of a JWT login when a refresh changes the session ID — Issue #3896', async () => {
+    const store = useProviderStore()
+    const auth = useAuthStore()
+    const authenticated = createAuthenticatedState()
+    auth.$patch({ ...authenticated, token: 'eyJhbGciOiJFZERTQSJ9.eyJqdGkiOiJ0b2tlbi0xIn0.' })
+    const owners = { ...store.voiceCatalogOwners }
+    const signals: Array<AbortSignal | null | undefined> = []
+    const { promise: response, resolve: finish } = Promise.withResolvers<Response>()
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_input, options) => {
+      signals.push(options?.signal)
+      return Promise.race([response, new Promise<never>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
+      })])
+    }))
+    const loading = store.listProviderVoices(OFFICIAL_SPEECH_PROVIDER_ID, 'auto')
+    try {
+      await vi.waitFor(() => expect(signals).toHaveLength(1))
+      auth.token = 'eyJhbGciOiJFZERTQSJ9.eyJqdGkiOiJ0b2tlbi0yIn0.'
+      await vi.waitFor(() => expect(signals).toHaveLength(2))
+      auth.session = { ...authenticated.session, id: 'token-2' }
+
+      expect(signals[1]?.aborted).toBe(false)
+      expect(store.voiceCatalogOwners).toEqual(owners)
+      finish(Response.json({ voices: [{ id: 'renewed', name: 'Renewed', languages: [] }] }))
+      expect((await loading)?.[0]?.id).toBe('renewed')
+    }
+    finally {
+      finish(Response.json({ voices: [] }))
+      await loading
+      vi.unstubAllGlobals()
+    }
+  })
 })

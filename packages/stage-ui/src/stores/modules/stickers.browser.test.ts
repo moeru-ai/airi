@@ -67,46 +67,34 @@ it('excludes unknown bundled metadata from the sendable catalog without inventin
   await stickersRepo.save({ id: 'unrecognized-builtin', assetId: 'unrecognized-builtin', name: 'Unknown', emotions: ['happy'], deleted: false })
   const store = createStore()
   store.enabled = true
-  store.frequency = 100
+  store.frequency = 'high'
   expect((await store.selectCatalogForReply())?.map(item => item.id)).toEqual(chatStickers.map(item => item.id))
   expect(store.artwork['unrecognized-builtin']).toBeUndefined()
 })
 
-it.each([25, 50, 75, 100])('enforces the %i percent eligibility boundary without forcing an image', async (frequency) => {
+it.each(['low', 'medium', 'high'] as const)('offers the whole catalog at the %s frequency while stickers are on', async (frequency) => {
   const store = createStore()
-  const random = vi.spyOn(Math, 'random')
   store.frequency = frequency
-  random.mockReturnValue(0)
   expect(await store.selectCatalogForReply()).toBeUndefined()
-  expect(random).not.toHaveBeenCalled()
   store.enabled = true
-  random.mockReturnValue((frequency - 1) / 100)
   expect((await store.selectCatalogForReply())?.map(item => item.id)).toEqual(chatStickers.map(item => item.id))
-  random.mockReturnValue(frequency / 100)
-  if (frequency < 100) {
-    expect(await store.selectCatalogForReply()).toBeUndefined()
-  }
-  else {
-    random.mockReturnValue(0.9999)
-    expect((await store.selectCatalogForReply())?.map(item => item.id)).toEqual(chatStickers.map(item => item.id))
-  }
 })
 
 it('persists frequency independently of the toggle and resets both preferences', async () => {
   const store = createStore()
-  expect(store.frequency).toBe(50)
-  store.frequency = 25
+  expect(store.frequency).toBe('medium')
+  store.frequency = 'low'
   store.enabled = true
   await nextTick()
   store.enabled = false
   await nextTick()
   const restored = createStore()
   expect(restored.enabled).toBe(false)
-  expect(restored.frequency).toBe(25)
+  expect(restored.frequency).toBe('low')
   restored.resetState()
   await nextTick()
   expect(restored.enabled).toBe(false)
-  expect(restored.frequency).toBe(50)
+  expect(restored.frequency).toBe('medium')
   expect(getProfileSettingValue('stickers.frequency')).toBe(50)
 })
 
@@ -121,16 +109,16 @@ it('lets users enable stickers and choose each frequency through the real settin
   await expect.element(frequency).toBeDisabled()
   await view.getByRole('switch').click()
   await expect.element(frequency).toBeEnabled()
-  for (const [value, label] of [[25, 'Occasionally (25%)'], [50, 'Sometimes (50%)'], [75, 'Often (75%)'], [100, 'Whenever appropriate (100%)']] as const) {
+  for (const [value, percent, label] of [['low', 25, 'Occasionally'], ['medium', 50, 'Sometimes'], ['high', 75, 'Often']] as const) {
     await frequency.click()
     await view.getByRole('option', { name: label, exact: true }).click()
     await expect.poll(() => store.frequency).toBe(value)
-    await expect.poll(() => getProfileSettingValue('stickers.frequency')).toBe(value)
+    await expect.poll(() => getProfileSettingValue('stickers.frequency')).toBe(percent)
     await expect.element(frequency).toHaveTextContent(label)
   }
   await view.getByRole('switch').click()
   await expect.element(frequency).toBeDisabled()
-  expect(store.frequency).toBe(100)
+  expect(store.frequency).toBe('high')
 })
 
 async function imageFile(color = 'red', width = 2, type = 'image/png') {
@@ -261,7 +249,7 @@ it('edits and hides bundled stickers while preserving saved and prepared image i
   const store = createStore()
   await store.load()
   store.enabled = true
-  store.frequency = 100
+  store.frequency = 'high'
   const builtin = chatStickers[0]
   const prepared = await store.selectCatalogForReply()
   await store.save(builtin.id, 'Friendly hello', ['happy', 'agree'])

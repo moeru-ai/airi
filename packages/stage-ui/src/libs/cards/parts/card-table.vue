@@ -4,6 +4,7 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardEdgeMotionClasses } from '../classes'
+import { useCardView } from '../view-state'
 
 type Cell = string | number | boolean | null
 
@@ -15,6 +16,8 @@ type Cell = string | number | boolean | null
  * over them. The rows stay until the edge has passed them, so none of them vanishes or fades on its own.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   columns: { label: string, values: Cell[] }[]
   shown?: number
 }>()
@@ -22,7 +25,7 @@ const props = defineProps<{
 const { t } = useI18n()
 
 const rowCount = computed(() => Math.max(0, ...props.columns.map(column => column.values.length)))
-const expanded = shallowRef(false)
+const expanded = useCardView(props.place, false)
 const folds = computed(() => props.shown !== undefined && props.shown > 0 && props.shown < rowCount.value)
 const visibleRows = computed(() => folds.value && !expanded.value ? props.shown! : rowCount.value)
 
@@ -47,7 +50,9 @@ function toggle() {
   }
   const element = inner.value
   const row = element?.querySelectorAll<HTMLElement>('tbody tr')[props.shown! - 1]
-  const edge = element && row ? row.getBoundingClientRect().bottom - element.getBoundingClientRect().top : undefined
+  // A view can scale the card, for example a card window. The rects have this scale, and the height of the edge does not.
+  const box = element?.getBoundingClientRect()
+  const edge = box && row ? (row.getBoundingClientRect().bottom - box.top) / box.height * innerHeight.value : undefined
   if (edge === undefined || reducedMotion.value === 'reduce' || Math.abs(edge - innerHeight.value) < 1) {
     expanded.value = false
     return

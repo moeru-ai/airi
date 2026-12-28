@@ -149,8 +149,9 @@ Source links remain separate from speech text and survive local history persiste
 ## Chat stickers
 
 A host can supply `stickers` in the send options. Each entry has an `id` and a model-facing `description`. Hosts include image names and emotion tags in that description.
+`stickerFrequency` is `low`, `medium`, or `high`. It selects the text that tells the model when a sticker fits, and the model decides by the chat.
 The queue copies the catalog when the request is submitted, alongside its provider identity and system prompt supplement.
-Concurrent sessions and queued sends retain their own catalog. The runtime adds its marker instructions to that request's system prompt.
+Concurrent sessions and queued sends retain their own catalog. The runtime adds its marker instructions to that request's system prompt. With the same catalog and frequency, the text is the same in every request, so a provider can reuse its prompt cache.
 An absent or empty catalog disables sticker output and adds no prompt instructions.
 
 The existing marker parser accepts `<|STICKER id|>` across stream chunks.
