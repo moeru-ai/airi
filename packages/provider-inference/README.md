@@ -96,6 +96,14 @@ Messages requests of Anthropic and Anthropic Compatible use [prompt caching](htt
 The request-level `cache_control` covers the steps of the current turn.
 The current turn gets no breakpoint of its own, because its runtime context and its thinking change in the next turn.
 
+## Volcengine Coding Plan
+
+AIRI uses the built-in list by default. Cloud controls access to live model discovery.
+If your account has access, enter your Coding Plan API key and base URL in the provider settings.
+Refresh the model list to include new models from the configured endpoint's `/models` route.
+The picker keeps built-in models first and adds each new ID once.
+If the request fails or takes more than five seconds, the built-in list stays available.
+
 ## OpenRouter speech
 
 The speech provider discovers dedicated speech and supported chat-audio models with one request to `models?output_modalities=speech,audio`.

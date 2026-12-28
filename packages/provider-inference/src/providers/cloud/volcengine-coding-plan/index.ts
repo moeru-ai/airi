@@ -1,14 +1,18 @@
-import { createArkChatProviderDefinition } from '../ark-shared'
+import { createArkChatProviderDefinition, resolveArkModelCatalog } from '../ark-shared'
 
-export const providerVolcengineCodingPlan = createArkChatProviderDefinition({
+const route = {
   id: 'volcengine-coding-plan',
+  modelPrefix: 'volcengine-coding-plan/',
+  defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3',
+} as const
+
+const codingPlan = createArkChatProviderDefinition({
+  ...route,
   order: 7,
   name: 'Volcengine Coding Plan',
   nameLocalize: ({ t }) => t('settings.pages.providers.provider.volcengine-coding-plan.title'),
   description: 'Volcengine Coding Plan',
   descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.volcengine-coding-plan.description'),
-  modelPrefix: 'volcengine-coding-plan/',
-  defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3',
   icon: 'i-lobe-icons:volcengine',
   iconColor: 'i-lobe-icons:volcengine',
   models: [
@@ -37,3 +41,15 @@ export const providerVolcengineCodingPlan = createArkChatProviderDefinition({
     },
   ],
 })
+
+// Validation uses the built-in list. Only the model picker needs a live catalog.
+export const providerVolcengineCodingPlan: typeof codingPlan = {
+  ...codingPlan,
+  extraMethods: {
+    ...codingPlan.extraMethods,
+    async listModelCatalog(config, provider, context) {
+      const models = await codingPlan.extraMethods!.listModels!(config, provider, context)
+      return resolveArkModelCatalog(config, models, route)
+    },
+  },
+}
