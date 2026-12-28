@@ -26,8 +26,10 @@ const request = v.object({
 })
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 
-/** The offline provider speaks a single complete Chat Completions frame. It cannot redirect a request. */
-export function localChatProvider(port: number) {
+/** The loopback adapter speaks a single complete Chat Completions frame. It cannot redirect a request. */
+export function localChatProvider(port: number, adapter?: string) {
+  if (adapter !== undefined && !/^[a-f0-9]{64}$/u.test(adapter))
+    throw new Error('Invalid test adapter')
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
     throw new Error('Invalid local port')
   return (body: string, signal?: AbortSignal) => {
@@ -42,7 +44,7 @@ export function localChatProvider(port: number) {
         path: '/v1/chat/completions',
         method: 'POST',
         agent: false,
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+        headers: { ...(adapter ? { 'X-Memory-Test': adapter } : {}), 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       }, (response) => {
         response.on('error', reject)

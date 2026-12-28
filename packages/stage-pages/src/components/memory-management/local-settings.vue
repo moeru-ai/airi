@@ -10,6 +10,11 @@ const client = inject(localClientKey, undefined)?.()
 const { t } = useI18n()
 const key = 'settings.pages.modules.memory-long-term.local'
 const status = computed(() => client?.status.value)
+const profile = computed(() => {
+  if (status.value?.partition === 'gemini')
+    return t('settings.pages.modules.memory-long-term.local.gemini')
+  return t(status.value?.partition === 'conversation' ? `${key}.conversation` : `${key}.sample`)
+})
 const saving = ref(false)
 const available = computed(() => ['ready', 'disabled'].includes(status.value?.state ?? '') && !saving.value)
 
@@ -45,7 +50,7 @@ async function update(field: keyof LocalPolicy, value: boolean) {
       @update:model-value="update('recall', !!$event)"
     />
     <div :class="['flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-600 dark:text-neutral-300']">
-      <span role="status">{{ t(saving ? `${key}.state.starting` : available ? status.partition === 'conversation' ? `${key}.conversation` : `${key}.sample` : `${key}.state.${status.state}`) }}</span>
+      <span role="status">{{ saving ? t(`${key}.state.starting`) : available ? profile : t(`${key}.state.${status.state}`) }}</span>
       <details>
         <summary :class="['cursor-pointer font-medium']">
           {{ t(`${key}.privacy`) }}

@@ -30,20 +30,25 @@ export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I1
   const scope = selected ? parse(formationScope, JSON.parse(selected)) : { user: 'sample-owner', character: 'sample-card', session: 'sample-conversation' }
   if (selected && scope.user !== 'profile')
     return
-  const profile = join(data, selected ? 'conversation-test-profile' : 'memory-test-profile')
-  const { partition, settings } = memoryPartition({ root, digest, service, profile, port: selected ? Number(process.env.AIRI_MEMORY_TEST_PORT) : undefined }, scope, selected ? 'conversation' : 'sample', async (action) => {
+  const adapter = process.env.AIRI_MEMORY_TEST_GEMINI_ADAPTER
+  if (adapter !== undefined && !selected)
+    return
+  const send = selected ? localChatProvider(Number(process.env.AIRI_MEMORY_TEST_PORT), adapter) : undefined
+  const id = adapter ? 'gemini' : selected ? 'conversation' : 'sample'
+  const profile = join(data, adapter ? 'gemini-test-profile' : selected ? 'conversation-test-profile' : 'memory-test-profile')
+  const { partition, settings } = memoryPartition({ root, digest, service, profile, port: selected ? Number(process.env.AIRI_MEMORY_TEST_PORT) : undefined }, scope, id, async (action) => {
     const reference = ({ item, expectedRevision }: { item: string, expectedRevision: number }) =>
       i18n.t('settings.pages.modules.memory-long-term.local.reference', { item, revision: expectedRevision })
     let detail: string
     if (!('type' in action)) {
       detail = action.enabled
         ? [
-            i18n.t(selected ? 'settings.pages.modules.memory-long-term.local.conversation' : 'settings.pages.modules.memory-long-term.local.sample'),
+            i18n.t(adapter ? 'settings.pages.modules.memory-long-term.local.gemini' : selected ? 'settings.pages.modules.memory-long-term.local.conversation' : 'settings.pages.modules.memory-long-term.local.sample'),
             i18n.t(action.formation ? 'settings.pages.modules.memory-long-term.local.learning-on' : 'settings.pages.modules.memory-long-term.local.learning-off'),
             action.recall && !action.formation
               ? i18n.t('settings.pages.modules.memory-long-term.management.recall-paused')
               : i18n.t(action.recall ? 'settings.pages.modules.memory-long-term.management.recall-on' : 'settings.pages.modules.memory-long-term.management.recall-off'),
-            i18n.t(selected ? 'settings.pages.modules.memory-long-term.local.local-provider' : 'settings.pages.modules.memory-long-term.local.no-delivery'),
+            i18n.t(adapter ? 'settings.pages.modules.memory-long-term.local.gemini-provider' : selected ? 'settings.pages.modules.memory-long-term.local.local-provider' : 'settings.pages.modules.memory-long-term.local.no-delivery'),
           ].join('\n')
         : i18n.t('settings.pages.modules.memory-long-term.local.withdraw')
     }
@@ -66,13 +71,13 @@ export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I1
     })
     return result.response === 1
   })
-  if (selected) {
+  if (send) {
     const prior = await settings.read()
     if (prior && (prior.scope.session !== scope.session || prior.scope.character !== scope.character || prior.scope.user !== scope.user))
       return
     partition.conversation = {
       journal: new ConversationJournal(scope, join(profile, 'receipts')),
-      send: localChatProvider(Number(process.env.AIRI_MEMORY_TEST_PORT)),
+      send,
     }
     await host.bind(partition, prior?.withdrawalPending)
     return

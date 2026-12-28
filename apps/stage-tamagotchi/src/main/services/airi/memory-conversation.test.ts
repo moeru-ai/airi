@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { expect, it, vi } from 'vitest'
 
-import { ConversationJournal } from './memory-conversation'
+import { ConversationJournal, localChatProvider } from './memory-conversation'
 
 const scope = { user: 'profile', character: 'first', session: 'chat' }
 const body = JSON.stringify({ model: 'local-byte-chat', stream: true, messages: [{ role: 'user', content: 'I prefer jasmine tea.' }] })
@@ -66,4 +66,10 @@ it('excludes projected instructions and keeps tool or mismatched turns out of fo
   await journal.exchange({ ...input, body: body.replace('user', 'tool') }, signal, prepare, send)
   expect(prepare).toHaveBeenCalledTimes(1)
   expect(await journal.commit(input.user, 'reply', 'reply')).toBeUndefined()
+})
+
+it('rejects malformed approval for a live test adapter before dispatch', () => {
+  expect(() => localChatProvider(4500, 'invalid')).toThrow('Invalid test adapter')
+  expect(() => localChatProvider(4500, '')).toThrow('Invalid test adapter')
+  expect(() => localChatProvider(4500)).not.toThrow()
 })

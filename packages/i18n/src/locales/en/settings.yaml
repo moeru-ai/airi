@@ -1435,6 +1435,8 @@ pages:
         privacy: Privacy and deletion
         retention: Character memories can sync with your account. Local memories stay separate. Turning off local memory requests permanent deletion for this conversation.
         provider: Pausing automatic memory or recall keeps saved memories. You cannot take back information already sent to a provider.
+        gemini: Test profile · Gemini
+        gemini-provider: The test adapter sends your messages to Google Gemini. With recall on, it can also send relevant memories.
         conversation: Test profile · Local chat only
         local-provider: Only the local test provider can receive relevant memories.
         sample: Sample conversations only

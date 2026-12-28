@@ -40,3 +40,14 @@ Policy changes invalidate pending work. Deleting a source retires its linked rec
 The test launcher owns the local fixture. It must keep the port bound for the entire session.
 Normal distribution stays disabled. Signed-in identity, other tokenizers, multi-frame responses and offline source reconciliation remain unqualified.
 Never use a personal profile or external provider for these checks.
+
+## Separate provider qualification
+
+A live test requires a separate, trusted loopback adapter and a fresh disposable guest.
+Only the launcher can select this mode. It sets AIRI_MEMORY_TEST_GEMINI_ADAPTER to a fresh random 32-byte lowercase hexadecimal challenge.
+The adapter must verify the X-Memory-Test header before each request.
+Use a dedicated port. Keep it bound until the app exits.
+Keep provider credentials outside Electron. Never put a provider key in the challenge.
+The Gemini test profile has separate storage and consent. Its adapter must limit the destination, content, token budget and request count.
+It must exclude history and tools, validate each allowed synthetic message and excerpt, and reject retries.
+The app includes no external adapter or provider credentials. Without the test launcher, normal builds stay disabled.
