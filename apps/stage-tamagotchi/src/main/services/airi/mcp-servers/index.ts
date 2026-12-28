@@ -1,4 +1,3 @@
-import { MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC, MCP_REQUEST_TIMEOUT_MSEC, resolveMcpRequestTimeouts } from './timeout'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 
@@ -56,6 +55,7 @@ import { forRenderer, markBundledAction } from './renderer-receipt'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
+import { MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC, MCP_REQUEST_TIMEOUT_MSEC, resolveMcpRequestTimeouts } from './timeout'
 
 /**
  * Picks the Computer Use executor that the current host can actually construct.
@@ -138,9 +138,7 @@ export interface McpManager {
 }
 
 const toolNameSeparator = '::'
-const mcpRequestTimeoutMsec = MCP_REQUEST_TIMEOUT_MSEC
-const mcpRequestMaxTotalTimeoutMsec = MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC
-const waylandMcpRequestTimeoutMsec = waylandCaptureTimeoutMs + mcpRequestTimeoutMsec
+const waylandMcpRequestTimeoutMsec = waylandCaptureTimeoutMs + MCP_REQUEST_TIMEOUT_MSEC
 const mcpTestStderrMaxChars = 16_000
 function stringifyError(error: unknown) {
   if (error instanceof Error) {
@@ -348,7 +346,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     })
 
     try {
-      await client.connect(transport)
+      await client.connect(transport, resolveMcpRequestTimeouts(config))
       if (transport instanceof StdioClientTransport) {
         transport.stderr?.on('data', (data) => {
           const text = data.toString('utf-8').trim()
@@ -606,8 +604,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           return undefined
         privateRequestSent = true
         return await session.client.request({ method: computerUseApprovalRejectMethod, params: { nonce: computerUseNonce, pendingActionId, toolName, actionKind } }, CallToolResultSchema, {
-          timeout: mcpRequestTimeoutMsec,
-          maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
+          timeout: MCP_REQUEST_TIMEOUT_MSEC,
+          maxTotalTimeout: MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC,
         })
       }
       if (desktopLease) {
@@ -742,8 +740,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         dispatched = true
         const executed = await session.client.request({ method: computerUseApprovalExecuteMethod, params: { nonce: computerUseNonce, pendingActionId, toolName, actionKind } }, CallToolResultSchema, {
           ...(authorizationSignal ? { signal: authorizationSignal } : {}),
-          timeout: mcpRequestMaxTotalTimeoutMsec,
-          maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
+          timeout: MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC,
+          maxTotalTimeout: MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC,
         })
         const reply = normalizeCallToolResult(executed)
         const result = reply.structuredContent
@@ -862,7 +860,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
 
       const testTimeouts = resolveMcpRequestTimeouts(payload.config)
-      await withDeadline(client.connect(transport), testTimeouts.maxTotalTimeout, 'connect')
+      await withDeadline(client.connect(transport, testTimeouts), testTimeouts.maxTotalTimeout, 'connect')
 
       const response = await client.listTools(undefined, testTimeouts)
 
@@ -902,8 +900,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       return undefined
     try {
       const result = await session.client.callTool({ name: 'terminal_get_state', arguments: {} }, undefined, {
-        timeout: mcpRequestTimeoutMsec,
-        maxTotalTimeout: mcpRequestTimeoutMsec,
+        timeout: MCP_REQUEST_TIMEOUT_MSEC,
+        maxTotalTimeout: MCP_REQUEST_TIMEOUT_MSEC,
       })
       const state = normalizeCallToolResult(result).structuredContent?.terminalState
       if (!state || typeof state !== 'object' || Array.isArray(state))
@@ -922,8 +920,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       return undefined
     try {
       const result = await session.client.callTool({ name: 'desktop_get_state', arguments: {} }, undefined, {
-        timeout: mcpRequestTimeoutMsec,
-        maxTotalTimeout: mcpRequestTimeoutMsec,
+        timeout: MCP_REQUEST_TIMEOUT_MSEC,
+        maxTotalTimeout: MCP_REQUEST_TIMEOUT_MSEC,
       })
       const runState = normalizeCallToolResult(result).structuredContent?.runState
       return runState && typeof runState === 'object' && !Array.isArray(runState)

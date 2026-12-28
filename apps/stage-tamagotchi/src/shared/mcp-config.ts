@@ -39,6 +39,11 @@ export function isHttpUrl(value: string) {
   }
 }
 
+export const MCP_SERVER_TIMEOUT_MIN_MS = 1_000
+export const MCP_SERVER_TIMEOUT_MAX_MS = 3_600_000
+
+const mcpServerTimeoutMsSchema = z.number().int().min(MCP_SERVER_TIMEOUT_MIN_MS).max(MCP_SERVER_TIMEOUT_MAX_MS).optional()
+
 /**
  * Shared runtime-safe schema for one MCP stdio server definition.
  *
@@ -53,11 +58,6 @@ export function isHttpUrl(value: string) {
  * Returns:
  * - A strict Zod schema matching the persisted MCP server shape
  */
-export const MCP_SERVER_TIMEOUT_MIN_MS = 1_000
-export const MCP_SERVER_TIMEOUT_MAX_MS = 3_600_000
-
-const mcpServerTimeoutMsSchema = z.number().int().min(MCP_SERVER_TIMEOUT_MIN_MS).max(MCP_SERVER_TIMEOUT_MAX_MS).optional()
-
 export const electronMcpStdioServerConfigSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).optional(),
