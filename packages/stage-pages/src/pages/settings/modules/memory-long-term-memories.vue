@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MemoryEntry } from '@proj-airi/stage-ui/types/memory'
 
+import { localClientKey } from '@proj-airi/stage-shared/memory-policy'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
 import { useMemoryStore } from '@proj-airi/stage-ui/stores/memory'
@@ -9,9 +10,11 @@ import { useTrashStore } from '@proj-airi/stage-ui/stores/trash'
 import { GhostButton } from '@proj-airi/ui'
 import { intlFormat, parseISO } from 'date-fns'
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+
+import MemoryBrowser from '../../../components/memory-management/memory-browser.vue'
 
 import { memorySearchKey } from './memory-long-term-memories.search'
 
@@ -19,6 +22,15 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const memory = useMemoryStore()
+const client = inject(localClientKey, undefined)?.()
+const local = client && {
+  scope: computed(() => client.status.value.partition),
+  generation: computed(() => client.status.value.generation),
+  health: computed(() => client.status.value.state === 'ready' ? 'ready' as const : 'unavailable' as const),
+  capabilities: computed(() => ({ semantic: true, kinds: ['fact', 'episode', 'intention', 'relationship'] as const })),
+  recallPaused: computed(() => !client.status.value.formation),
+  request: client.request,
+}
 const { trackMemoryItemManaged } = useAnalytics()
 const { cards } = storeToRefs(useAiriCardStore())
 const { deletedCharacterIds } = storeToRefs(useTrashStore())
@@ -84,6 +96,10 @@ function remove(entry: MemoryEntry) {
       {{ t('settings.pages.modules.memory-long-term.memories.description') }}
     </p>
 
+    <section v-if="local && client?.status.value.enabled && !importedIds" :class="['flex flex-col', 'gap-3']">
+      <h2>{{ t('settings.pages.modules.memory-long-term.local.title') }}</h2>
+      <MemoryBrowser :client="local" />
+    </section>
     <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
       <span :class="['min-w-0 flex-1']">{{ t('settings.pages.modules.memory-long-term.memories.import-filter', { count: entries.length }) }}</span>
       <GhostButton size="sm" @click="router.replace({ query: {} })">
