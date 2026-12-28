@@ -44,20 +44,7 @@ export const MCP_SERVER_TIMEOUT_MAX_MS = 3_600_000
 
 const mcpServerTimeoutMsSchema = z.number().int().min(MCP_SERVER_TIMEOUT_MIN_MS).max(MCP_SERVER_TIMEOUT_MAX_MS).optional()
 
-/**
- * Shared runtime-safe schema for one MCP stdio server definition.
- *
- * Use when:
- * - Validating `mcp.json` in the main process
- * - Validating JSON drafts before the renderer loads them into the form
- *
- * Expects:
- * - `command` is a non-empty string
- * - Optional fields must already conform to the persisted wire format
- *
- * Returns:
- * - A strict Zod schema matching the persisted MCP server shape
- */
+/** Strict Zod schema for one persisted MCP stdio server definition. */
 export const electronMcpStdioServerConfigSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).optional(),

@@ -140,13 +140,6 @@ export interface McpManager {
 const toolNameSeparator = '::'
 const waylandMcpRequestTimeoutMsec = waylandCaptureTimeoutMs + MCP_REQUEST_TIMEOUT_MSEC
 const mcpTestStderrMaxChars = 16_000
-function stringifyError(error: unknown) {
-  if (error instanceof Error) {
-    return error.message
-  }
-
-  return String(error)
-}
 
 function combineSignals(...signals: Array<AbortSignal | undefined>) {
   const active = signals.filter((signal): signal is AbortSignal => signal !== undefined)
@@ -370,7 +363,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
       client.onerror = (error) => {
         if (sessions.get(name) === session)
-          setRuntimeStatus(describeRuntime(name, config, 'error', { lastError: stringifyError(error) }))
+          setRuntimeStatus(describeRuntime(name, config, 'error', { lastError: errorMessageFrom(error) ?? String(error) }))
       }
       setRuntimeStatus(describeRuntime(name, config, 'running', {
         pid: transport instanceof StdioClientTransport ? transport.pid : null,
@@ -431,7 +424,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         result.started.push({ name })
       }
       catch (error) {
-        const message = stringifyError(error)
+        const message = errorMessageFrom(error) ?? String(error)
         result.failed.push({ name, error: message })
         setRuntimeStatus(describeRuntime(name, server, 'error', { lastError: message }))
       }
@@ -510,7 +503,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
 
       if (sessions.get(serverName) === session)
-        setRuntimeStatus(describeRuntime(serverName, session.config, 'error', { lastError: stringifyError(result.reason) }))
+        setRuntimeStatus(describeRuntime(serverName, session.config, 'error', { lastError: errorMessageFrom(result.reason) ?? String(result.reason) }))
       log.withFields({ serverName }).withError(result.reason).warn('failed to list tools from mcp server')
       failures.push(new Error(`MCP server "${serverName}": ${errorMessageFrom(result.reason) ?? 'Unknown error.'}`, { cause: result.reason }))
     }
@@ -875,7 +868,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
     }
     catch (error) {
-      const message = stringifyError(error)
+      const message = errorMessageFrom(error) ?? String(error)
       // Keep only the tail so a noisy failed server cannot flood the settings UI.
       const stderr = stderrChunks.join('').trim().slice(-mcpTestStderrMaxChars)
       return {
