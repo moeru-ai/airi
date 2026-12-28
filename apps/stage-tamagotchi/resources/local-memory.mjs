@@ -41,6 +41,16 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
     },
   })
 
+  async function foreground(run) {
+    busy++
+    try {
+      return await run()
+    }
+    finally {
+      busy--
+    }
+  }
+
   return {
     async start() {
       await owner.start()
@@ -56,15 +66,7 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
       pending = undefined
       await owner.stop()
     },
-    async management(request, signal) {
-      busy++
-      try {
-        return await owner.management(request, signal)
-      }
-      finally {
-        busy--
-      }
-    },
+    management: (request, signal) => foreground(() => owner.management(request, signal)),
     startBackground(onFailure) {
       if (timer || !current() || !initial.formation)
         return
@@ -81,17 +83,20 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
             if (++ticks % 10 === 0 && !pending && !busy && current())
               await owner.historyIndexStep()
           }
-          catch {
-            if (current())
-              onFailure()
-            return
+          catch (error) {
+            // A cancelled read can still occupy the worker until it drains.
+            if (!(error instanceof Error) || error.message !== 'memory-overload') {
+              if (current())
+                onFailure()
+              return
+            }
           }
         }
         schedule()
       }
       schedule()
     },
-    reconcile: request => owner.reconcile(request),
+    reconcile: request => foreground(() => owner.reconcile(request)),
     formationStep: () => owner.formationStep(),
     historyIndexStep: () => owner.historyIndexStep(),
     ingest(turn) {
@@ -100,10 +105,10 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
       const source = committed(initial.scope, turn)
       if (!source || source.event.turn !== turn || !isDeepStrictEqual(source.event.scope, initial.scope))
         throw new Error('Missing committed source')
-      return owner.ingest(structuredClone(source))
+      return foreground(() => owner.ingest(structuredClone(source)))
     },
     /** Bind one fetch to one trusted request. A retry must acquire fresh authority. */
-    transport(delivery, send) {
+    transport(delivery, send, report) {
       const binding = structuredClone(delivery)
       const permitted = () => current() && initial.enabled && initial.formation && initial.recall && initial.disclosure
         && permits(binding.route) && active(binding)
@@ -171,7 +176,8 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
         }
         pending = call
         try {
-          await owner.deliver(bound)
+          const result = await owner.deliver(bound)
+          report?.(result)
         }
         catch (error) {
           if (sent && !response)

@@ -59,7 +59,7 @@ function stop() {
   return stopping
 }
 
-async function run({ type, id, value }) {
+async function run({ type, id, value }, report) {
   if (type === 'start' && !starting) {
     starting = start(value)
     return starting
@@ -91,7 +91,7 @@ async function run({ type, id, value }) {
         context: [],
         observedAt: Math.floor(performance.timeOrigin + performance.now()),
       }
-      const prepare = runtime.transport(delivery, (_, init) => init.body)
+      const prepare = runtime.transport(delivery, (_, init) => init.body, report)
       return await prepare(route.endpoint, { method: 'POST', body: value.body, signal: controller.signal })
     }
     finally {
@@ -142,9 +142,13 @@ process.on('message', async (message) => {
   if (message.type === 'cancel')
     return reads.get(message.id)?.abort()
   try {
-    const value = await run(message)
+    // Keep the delivery status on the private host channel for diagnostics.
+    let outcome
+    const value = await run(message, (status) => {
+      outcome = status
+    })
     if (process.connected)
-      process.send({ id: message.id, value })
+      process.send({ id: message.id, value, outcome })
   }
   catch {
     if (process.connected)
