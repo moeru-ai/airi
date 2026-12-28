@@ -8,6 +8,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
+import LocalSettings from '../../../components/memory-management/local-settings.vue'
+
 const { t } = useI18n()
 const { enabled } = storeToRefs(useMemoryStore())
 const featureFlags = useFeatureFlagsStore()
@@ -42,6 +44,7 @@ const entries = computed(() => [
     <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
       <FieldCheckbox v-model="enabled" :label="t('settings.pages.modules.memory-long-term.enable')" :description="t('settings.pages.modules.memory-long-term.enable-description')" />
     </div>
+    <LocalSettings />
     <RouterLink
       v-for="entry in entries"
       :key="entry.to"

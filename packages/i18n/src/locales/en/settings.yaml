@@ -1422,6 +1422,109 @@ pages:
               Your provider did not return verbose_json segments. Confidence
               filtering had no effect on the last transcription.
     memory-long-term:
+      local:
+        title: Local long-term memory
+        enable: Enable long-term memory on this device
+        scope: AIRI can extract facts from completed text conversations for the selected character on this device. These memories are separate from account memory.
+        formation: Automatic memory formation
+        pause: Turn this off to pause automatic memory formation and recall. Saved memories stay available for review.
+        recall: Memory recall
+        disclosure: Relevant details may be sent to your configured chat provider with a message. Turning recall off does not erase saved memories.
+        retention: Use Manage memories to correct or permanently forget entries. Withdrawing consent requests permanent removal of formed memories in this local conversation. Copies already sent to a provider cannot be recalled.
+        manage: Manage memories
+        state:
+          unavailable: Local memory is unavailable. No authorized runtime is connected.
+          unsupported: This platform does not support local memory.
+          disabled: Local memory is off.
+          starting: Applying local memory settings...
+          recovering: Local memory is unavailable while the service recovers.
+          ready: Experimental local memory is available.
+      management:
+        entry-description: Browse memories, check their sources, or correct and forget them.
+        unavailable: Memory management is unavailable for this conversation.
+        recovering: The memory worker is recovering.
+        search: Search memories
+        search-mode: Search by
+        keyword: Words
+        semantic: Meaning
+        category: Category
+        all-categories: All categories
+        state: Memory state
+        current: Current
+        historical: Historical
+        all-states: All states
+        sort: Sort by
+        newest: Newest first
+        oldest: Oldest first
+        kinds:
+          fact: Fact
+          episode: Episode
+          intention: Intention
+          relationship: Relationship
+        recall-on: Recall is on
+        recall-paused: Recall is paused
+        recall-paused-description: Resume automatic formation to use these memories again.
+        recall-off: Recall is off
+        enable-recall: Enable recall
+        disable-recall: Disable recall
+        retention: 'AIRI keeps memories until you forget them. It stages source material for {days} days.'
+        pending-title: Operations awaiting confirmation
+        operation-progress: '{completed} of {total} complete'
+        detail: Memory details
+        close: Close details
+        loading: Loading memories…
+        restricted: Restricted memory
+        revision: 'Revision {number}'
+        recorded: 'Recorded {date}'
+        superseded: 'Superseded {date}'
+        source: Source
+        source-state:
+          conversation: Conversation
+          manual: Manual memory correction
+          record: Saved record
+          unavailable: The source is unavailable.
+          restricted: AIRI hides restricted source content.
+        open-conversation: Open conversation
+        correct: Correct memory
+        correction-label: Corrected memory
+        correction-scope: This creates a memory revision. The original conversation stays as recorded.
+        save-correction: Save correction
+        cancel: Cancel
+        forget-one: Forget this memory
+        history: Revision history
+        history-unavailable: Revision history is unavailable. Reopen the memory to try again.
+        history-empty: No revisions available.
+        first-revisions: Latest revisions
+        next-revisions: Older revisions
+        detail-unavailable: This revision is unavailable. Refresh the results to see current memories.
+        results: Memory results
+        selected: '{count} selected · up to {limit}'
+        clear-selection: Clear selection
+        forget-selected: Forget selected
+        list-error: Could not load memories.
+        retry: Refresh results
+        no-matches: No memories match these filters.
+        empty: No memories yet.
+        select-memory: 'Select {memory}'
+        pagination: Memory pages
+        previous: Previous
+        next: Next
+        page: 'Page {page}'
+        confirm-title: 'Forget {count} selected memory? | Forget {count} selected memories?'
+        confirm-scope: This removes the selected memories and their revision history from this catalog. Source conversations stay in chat history.
+        confirm-forget: Confirm forget
+        restore-unavailable: Restoring memories from older backups is unavailable.
+        feedback:
+          ok: The memory worker returned a response.
+          stale: A memory or setting changed. Review the refreshed results before trying again.
+          rejected: The memory worker could not complete this change.
+          pending: Waiting for the memory worker to confirm.
+          committed: Change confirmed.
+          forgotten: Forgetting confirmed.
+          unavailable: The memory worker is unavailable.
+          overload: The memory worker is busy. Try again.
+          cancelled: The request was interrupted.
+          unconfirmed: The result is unconfirmed. AIRI is checking for a receipt.
       enable: Use long-term memory
       enable-description: The character remembers what you talk about. When this is off, it remembers nothing.
       memories:

@@ -4,9 +4,11 @@ import type { RouteRecordRaw } from 'vue-router'
 import Tres from '@tresjs/core'
 
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
+import { defineInvoke } from '@moeru/eventa'
 import { PiniaColada } from '@pinia/colada'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
+import { localClientKey } from '@proj-airi/stage-shared/memory-policy'
 import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
@@ -21,6 +23,7 @@ import {
   startErrorReporting,
 } from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
+import { registerConversationMemory } from '@proj-airi/stage-ui/stores/chat/native-memory'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
 import { MotionPlugin } from '@vueuse/motion'
 import { createPinia } from 'pinia'
@@ -37,7 +40,9 @@ import {
   electronAppReloadWindows,
   electronWindowBackdropUpdate,
 } from '../shared/eventa'
+import { memoryCommitted, memoryRoute } from '../shared/eventa/memory'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
+import { useLocalMemory } from './composables/local-memory'
 import { createWindowBackdropHost } from './composables/window-backdrop'
 import { createElectronMainAuthBackend } from './libs/electron-auth-backend'
 import { i18n } from './modules/i18n'
@@ -70,6 +75,12 @@ configureAnalyticsAdapter(async (options) => {
 })
 registerAuthorizationHandler(browserAuthorizationHandler)
 registerAuthSessionBackend(createElectronMainAuthBackend(getElectronEventaContext()))
+const routeMemory = defineInvoke(getElectronEventaContext(), memoryRoute)
+const committedMemory = defineInvoke(getElectronEventaContext(), memoryCommitted)
+registerConversationMemory({
+  route: (scope, signal) => routeMemory(scope, { signal }),
+  committed: (generation, user, assistant) => committedMemory({ generation, user, assistant }, { signal: AbortSignal.timeout(1500) }),
+})
 const getDesktopAppVersion = useElectronEventaInvoke(electronAppGetVersion)
 registerFeatureFlagClientVersionProvider(() => getDesktopAppVersion())
 
@@ -120,6 +131,7 @@ async function bootstrap() {
   })
 
   const app = createApp(App)
+  app.provide(localClientKey, useLocalMemory)
   let storageReady = false
   startErrorReporting(
     app,
