@@ -162,7 +162,8 @@ export class McpResourceSubscriptions {
   }
 
   /**
-   * Makes a conversation follow a resource. It gets only later changes, not the current text.
+   * Makes a conversation follow a resource. This does not send the current text. A conversation that joins while a
+   * change is read can receive that change.
    * It rejects when the server refuses, or when AIRI cannot accept the current text. The conversation then does not
    * follow the resource, and other conversations keep their suspended subscription.
    */

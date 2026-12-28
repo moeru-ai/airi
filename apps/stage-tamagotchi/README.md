@@ -96,7 +96,8 @@ Main subscribes to the server, reads each change, and sends the newest text to t
 The Stage stores the text in `src/renderer/stores/mcp-resource-updates.ts`. No reply starts, and settings have no controls for it yet.
 
 - Only the owner's own open conversation can follow a resource. When it is archived or deleted, its subscriptions end.
-- A conversation receives only the changes after it starts to follow. It does not receive the current text or a retry of an earlier change.
+- When a conversation starts to follow a resource, Main does not send the current text. A conversation that joins while Main reads a change can receive that change.
+- Main retries a change only for the conversations it was first meant for.
 - When a subscription ends, the Stage removes the stored text of that conversation and resource.
 - AIRI accepts text of at most 16,384 characters. It refuses larger or binary content and does not cut it.
 - An update must have the exact URI of the subscription. Updates of a sub-resource have no effect.
