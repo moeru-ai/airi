@@ -142,7 +142,7 @@ it.each(['cancel', 'cleanup', 'delete', 'direct-delete'] as const)('cancels dire
 // https://github.com/moeru-ai/airi/pull/2714#issuecomment-5976485328
 // ROOT CAUSE:
 // A catalog read after provider startup can apply newer settings to an older
-// request. Preparing eligibility once keeps missed and selected requests stable.
+// request. Each send reads the switch and the frequency once, before the provider starts.
 it('keeps the sticker switch of a send across provider startup and reads it again only for a new send (PR #2714)', async () => {
   storeDefaultCharacter('openai', 'test-model')
   const pinia = setupChat()

@@ -95,7 +95,7 @@ it('persists frequency independently of the toggle and resets both preferences',
   await nextTick()
   expect(restored.enabled).toBe(false)
   expect(restored.frequency).toBe('medium')
-  expect(getProfileSettingValue('stickers.frequency')).toBe('medium')
+  expect(getProfileSettingValue('stickers.frequency')).toBe(50)
 })
 
 it('lets users enable stickers and choose each frequency through the real settings controls', async () => {
@@ -109,11 +109,11 @@ it('lets users enable stickers and choose each frequency through the real settin
   await expect.element(frequency).toBeDisabled()
   await view.getByRole('switch').click()
   await expect.element(frequency).toBeEnabled()
-  for (const [value, label] of [['low', 'Occasionally'], ['medium', 'Sometimes'], ['high', 'Often']] as const) {
+  for (const [value, percent, label] of [['low', 25, 'Occasionally'], ['medium', 50, 'Sometimes'], ['high', 75, 'Often']] as const) {
     await frequency.click()
     await view.getByRole('option', { name: label, exact: true }).click()
     await expect.poll(() => store.frequency).toBe(value)
-    await expect.poll(() => getProfileSettingValue('stickers.frequency')).toBe(value)
+    await expect.poll(() => getProfileSettingValue('stickers.frequency')).toBe(percent)
     await expect.element(frequency).toHaveTextContent(label)
   }
   await view.getByRole('switch').click()

@@ -55,29 +55,33 @@ export function stickerDisplayName(entry: StickerEntry, t: (key: string) => stri
   }
 }
 
-const frequencies: readonly unknown[] = ['low', 'medium', 'high'] satisfies StickerFrequency[]
+/**
+ * The percentage that the settings store for each frequency. Account sync shares the setting with clients that draw lots
+ * by this percentage, so the stored format stays a percentage.
+ */
+const STORED_PERCENT: Record<StickerFrequency, number> = { low: 25, medium: 50, high: 75 }
 
 /**
- * Reads a stored frequency. Versions that drew lots for each reply stored a percentage. Reading one is supported
- * policy: the stored value stays until the owner picks a frequency, and a device with such a version can still sync one.
+ * Reads a stored percentage. The settings can also hold 100, which other clients offer.
  *
  * @example
- * normalizeFrequency(75)
+ * frequencyOfPercent(100)
  * // => 'high'
  */
-function normalizeFrequency(stored: unknown): StickerFrequency {
-  if (frequencies.includes(stored))
-    return stored as StickerFrequency
+function frequencyOfPercent(stored: unknown): StickerFrequency {
   const percent = Number(stored)
-  if (percent <= 25)
+  if (percent <= STORED_PERCENT.low)
     return 'low'
-  return percent > 50 ? 'high' : 'medium'
+  return percent > STORED_PERCENT.medium ? 'high' : 'medium'
 }
 
 /** IndexedDB owns the library. Broadcasts invalidate snapshots without sending image bytes between windows. */
 export const useStickersStore = defineStore('stickers', () => {
   const enabled = useProfileSetting('stickers.enabled', false)
-  const frequency = useProfileSetting<StickerFrequency>('stickers.frequency', 'medium', { deserialize: normalizeFrequency })
+  const frequency = useProfileSetting<StickerFrequency>('stickers.frequency', 'medium', {
+    deserialize: frequencyOfPercent,
+    serialize: value => STORED_PERCENT[value],
+  })
   const overrides = ref<StickerEntry[]>([])
   const customArtwork = ref<Record<string, string>>({})
   const error = ref(false)
@@ -108,19 +112,11 @@ export const useStickersStore = defineStore('stickers', () => {
   })))
   const catalog = computed(() => enabled.value ? libraryCatalog.value : undefined)
 
-  /** Every awaited read includes persisted edits. Web Locks serialize writes from different renderer windows. */
-  function load() {
+  /** Runs the reads in order, so a slow read cannot replace the result of a later one. */
+  function enqueueRead(read: () => Promise<void>) {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
       try {
-        const { records, images } = await stickersRepo.read()
-        if (disposed)
-          return
-        for (const image of images) {
-          if (!customArtwork.value[image.id])
-            customArtwork.value[image.id] = URL.createObjectURL(image.blob)
-        }
-        overrides.value = records
-        error.value = false
+        await read()
       }
       catch (cause) {
         error.value = true
@@ -128,6 +124,21 @@ export const useStickersStore = defineStore('stickers', () => {
       }
     })
     return pendingLoad
+  }
+
+  /** Every awaited read includes persisted edits. Web Locks serialize writes from different renderer windows. */
+  function load() {
+    return enqueueRead(async () => {
+      const { records, images } = await stickersRepo.read()
+      if (disposed)
+        return
+      for (const image of images) {
+        if (!customArtwork.value[image.id])
+          customArtwork.value[image.id] = URL.createObjectURL(image.blob)
+      }
+      overrides.value = records
+      error.value = false
+    })
   }
 
   async function save(id: string, name: string, emotions: readonly string[], file?: File) {
@@ -174,11 +185,21 @@ export const useStickersStore = defineStore('stickers', () => {
     post({ id })
   }
 
-  /** Reads the switch before the library loads. Copies the entries before the provider starts or the queue waits. */
+  /** Reads the switch before the entries load. Copies the entries before the provider starts or the queue waits. */
   async function selectCatalogForReply() {
     if (!enabled.value)
       return undefined
-    await load()
+    try {
+      await enqueueRead(async () => {
+        const records = await stickersRepo.readEntries()
+        if (!disposed)
+          overrides.value = records
+      })
+    }
+    catch {
+      // The reply goes out without stickers, because the text does not need them. The settings page shows `error`.
+      return undefined
+    }
     return libraryCatalog.value.map(sticker => ({ ...sticker }))
   }
 

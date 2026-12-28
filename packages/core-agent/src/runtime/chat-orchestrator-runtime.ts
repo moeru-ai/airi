@@ -136,11 +136,11 @@ export type ChatInputMode = 'text_input' | 'voice_call' | 'voice_message' | 'voi
 /** How readily the character adds a sticker to a reply. The character reads it in the prompt and decides by the chat. */
 export type StickerFrequency = 'low' | 'medium' | 'high'
 
-/** When to use a sticker at each frequency. What gets no sticker is the same at every frequency. */
-const WHEN_TO_USE_STICKERS: Record<StickerFrequency, string> = {
-  low: 'Use stickers only when the user requests one or when the chat reaches a high point, where the feeling is so clear that a friend answers it with a picture.',
-  medium: 'Use stickers when the user requests one or when a light chat reaches a clear feeling, such as delight, surprise, or teasing. Leave mild small talk without one, and skip the reply after a sticker.',
-  high: 'Use stickers when the user requests one or when a light chat allows one. Give most replies in a light chat a sticker, also in small talk where the feeling is mild.',
+/** When the character sends a sticker that nobody requested. The other rules are the same at every frequency. */
+const UNREQUESTED_STICKERS: Record<StickerFrequency, string> = {
+  low: 'Without a request, send one only at a high point of the chat.',
+  medium: 'Without a request, send one only when a light chat reaches a clear feeling, such as delight, surprise, or teasing.',
+  high: 'Without a request, give most replies in a light chat a sticker, also in mild small talk.',
 }
 
 /**
@@ -150,12 +150,16 @@ const WHEN_TO_USE_STICKERS: Record<StickerFrequency, string> = {
 function composeStickerPrompt(stickers: readonly { id: string, description: string }[], frequency: StickerFrequency) {
   return [
     // NOTICE:
-    // Keep this wording. With others, for example "write its marker in your text", Claude more often answers a request
-    // for a sticker with a tool call as text, and the reply fails.
-    // Source: `retryWrittenCalls` in packages/provider-inference/src/providers/cloud/anthropic/text-call-retry.ts.
+    // Claude Opus 5.5 can answer a request for a sticker with a tool call as text, and `retryWrittenCalls` then sends
+    // the request again. The wording changes how often. Before you add a rule here, compare that rate.
+    // Source: packages/provider-inference/src/providers/cloud/anthropic/text-call-retry.ts
     // Removal condition: Claude models stop writing tool calls as text.
     'You can send one optional sticker per reply with a marker from this catalog.',
-    `${WHEN_TO_USE_STICKERS[frequency]} Avoid them in serious conversations, while something weighs on the user, such as grief, fear, pain, worry, or anger, also anger at you, and in answers that the user needs for a task, such as a number, a fact, a text, or a plan.`,
+    'Use stickers when the user requests one or when a lighthearted response fits.',
+    UNREQUESTED_STICKERS[frequency],
+    'Avoid stickers in serious conversations.',
+    'Avoid them while something weighs on the user, such as grief, fear, pain, worry, or anger, also anger at you.',
+    'Avoid them in answers for a task, such as a number, a fact, a text, or a plan.',
     'Keep your text complete. Never invent sticker IDs or image URLs.',
     'Choose the ID whose name and emotion tags best fit the conversation.',
     ...stickers.map(sticker => `<|STICKER ${sticker.id}|>: ${sticker.description}`),

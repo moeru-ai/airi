@@ -137,7 +137,7 @@ vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')
 
 vi.mock('../database/repos/stickers.repo', () => ({
-  stickersRepo: { read: async () => ({ records: [], images: [] }) },
+  stickersRepo: { read: async () => ({ records: [], images: [] }), readEntries: async () => [] },
 }))
 
 vi.mock('./modules/vision', () => ({

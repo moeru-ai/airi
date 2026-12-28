@@ -982,16 +982,15 @@ pages:
       configured: X / Twitter est correctement configuré !
     stickers:
       frequency: Fréquence des autocollants
-      frequency-description: Autorise les autocollants dans ce pourcentage de réponses. Le personnage décide toujours si un autocollant convient.
+      frequency-description: Fréquence à laquelle le personnage envoie un autocollant. Le personnage décide toujours si un autocollant convient.
       frequency-options:
-        25: Occasionnellement (25 %)
-        50: Parfois (50 %)
-        75: Souvent (75 %)
-        100: Chaque fois que cela convient (100 %)
+        low: Occasionnellement
+        medium: Parfois
+        high: Souvent
       title: Autocollants
       description: Ajoute des réactions en images aux réponses de la conversation
       enable: Activer les autocollants
-      enable-description: Le personnage choisit un autocollant par réponse admissible, selon son nom et ses étiquettes d’émotion.
+      enable-description: Le personnage peut ajouter un autocollant à une réponse. Il le choisit selon son nom et ses étiquettes d’émotion.
       local-only: Les images restent sur cet appareil. La synchronisation des conversations dans le cloud transfère uniquement le texte actuellement.
       catalog: Autocollants disponibles
       unavailable: Autocollant indisponible
