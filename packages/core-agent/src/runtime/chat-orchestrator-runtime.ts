@@ -133,6 +133,31 @@ export type ChatAttachment
 /** Low-cardinality origin of the user turn for product analytics. */
 export type ChatInputMode = 'text_input' | 'voice_call' | 'voice_message' | 'voice_dictation' | 'voice_plugin'
 
+/** How readily the character adds a sticker to a reply. The character reads it in the prompt and decides by the chat. */
+export type StickerFrequency = 'low' | 'medium' | 'high'
+
+/** When to send a sticker at each frequency. What gets no sticker is the same at every frequency. */
+const WHEN_TO_SEND_STICKER: Record<StickerFrequency, string> = {
+  low: 'Send one only at a high point of the chat, when the feeling is so clear that a friend would answer it with a picture.',
+  medium: 'Send one when your reply in a light chat has a clear feeling, such as delight, surprise, or teasing. Leave mild small talk without one, and do not send stickers in two replies in a row.',
+  high: 'Give most replies in a light chat a sticker, also in small talk where the feeling is mild.',
+}
+
+/**
+ * The part of the system prompt that offers the stickers. It depends only on the settings of the owner, so it stays the
+ * same from reply to reply, and the provider can reuse its cache of the prompt and the history after it.
+ */
+function composeStickerPrompt(stickers: readonly { id: string, description: string }[], frequency: StickerFrequency) {
+  return [
+    'Stickers. You can add one sticker to a reply with a marker from the catalog below. The marker shows as a picture.',
+    `${WHEN_TO_SEND_STICKER[frequency]} When the user asks for a sticker, send the one that fits best.`,
+    'Two kinds of messages get no sticker in the reply, however cheerful your reply sounds. In the first kind, something weighs on the user, such as grief, fear, pain, worry, or anger, also anger at you. This holds even when a sticker has that emotion. In the second kind, the user wants a result to use, such as a number, a fact, a text, or a plan.',
+    'Your text must be complete without the sticker. Never invent a sticker ID or an image URL.',
+    'Choose the sticker whose name and emotion tags fit your own feeling in the reply.',
+    ...stickers.map(sticker => `<|STICKER ${sticker.id}|>: ${sticker.description}`),
+  ].join('\n')
+}
+
 export interface ChatOrchestratorSendOptions {
   /** Identity captured with chatProvider. Omission selects the active provider when the request is enqueued. */
   providerId?: string
@@ -147,6 +172,11 @@ export interface ChatOrchestratorSendOptions {
   systemPromptSupplement?: string
   /** Eligible catalog for this request. Omission disables stickers. The queue copies entries before waiting. */
   stickers?: readonly { id: string, description: string }[]
+  /**
+   * How readily the character sends one of `stickers`.
+   * @default 'medium'
+   */
+  stickerFrequency?: StickerFrequency
   /** Stable user-message identity. Retries acknowledge the existing message without generating another reply. */
   messageId?: string
   /** Cancellation belongs to this request, including queued work and provider generation. */
@@ -1173,15 +1203,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       }
       if (systemPrompt?.trim())
         context.turns.unshift({ id: 'system-identity', type: 'system', authority: 'system', content: [{ type: 'text', text: systemPrompt }] })
-      const stickerPrompt = stickers?.length
-        ? [
-            'You can send one optional sticker per reply with a marker from this catalog.',
-            'Use stickers when the user requests one or when a lighthearted response fits. Avoid them in serious conversations.',
-            'Keep your text complete. Never invent sticker IDs or image URLs.',
-            'Choose the ID whose name and emotion tags best fit the conversation.',
-            ...stickers.map(sticker => `<|STICKER ${sticker.id}|>: ${sticker.description}`),
-          ].join('\n')
-        : ''
+      const stickerPrompt = stickers?.length ? composeStickerPrompt(stickers, options.stickerFrequency ?? 'medium') : ''
       const systemPromptSupplement = [options.systemPromptSupplement?.trim(), stickerPrompt].filter(Boolean).join('\n\n')
       if (systemPromptSupplement) {
         const systemMessage = context.turns.find(turn => turn.type === 'system' && turn.authority === 'system')

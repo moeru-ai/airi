@@ -1,3 +1,5 @@
+import type { StickerFrequency } from '@proj-airi/core-agent'
+
 import type { StickerEntry } from '../../types/sticker'
 
 import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
@@ -53,10 +55,29 @@ export function stickerDisplayName(entry: StickerEntry, t: (key: string) => stri
   }
 }
 
+const frequencies: readonly unknown[] = ['low', 'medium', 'high'] satisfies StickerFrequency[]
+
+/**
+ * Reads a stored frequency. Versions that drew lots for each reply stored a percentage. Reading one is supported
+ * policy: the stored value stays until the owner picks a frequency, and a device with such a version can still sync one.
+ *
+ * @example
+ * normalizeFrequency(75)
+ * // => 'high'
+ */
+function normalizeFrequency(stored: unknown): StickerFrequency {
+  if (frequencies.includes(stored))
+    return stored as StickerFrequency
+  const percent = Number(stored)
+  if (percent <= 25)
+    return 'low'
+  return percent > 50 ? 'high' : 'medium'
+}
+
 /** IndexedDB owns the library. Broadcasts invalidate snapshots without sending image bytes between windows. */
 export const useStickersStore = defineStore('stickers', () => {
   const enabled = useProfileSetting('stickers.enabled', false)
-  const frequency = useProfileSetting('stickers.frequency', 50)
+  const frequency = useProfileSetting<StickerFrequency>('stickers.frequency', 'medium', { deserialize: normalizeFrequency })
   const overrides = ref<StickerEntry[]>([])
   const customArtwork = ref<Record<string, string>>({})
   const error = ref(false)
@@ -153,9 +174,9 @@ export const useStickersStore = defineStore('stickers', () => {
     post({ id })
   }
 
-  /** Freeze eligibility before loading. Copy model metadata before provider startup or a queue wait. */
+  /** Reads the switch before the library loads. Copies the entries before the provider starts or the queue waits. */
   async function selectCatalogForReply() {
-    if (!enabled.value || (frequency.value < 100 && Math.random() * 100 >= frequency.value))
+    if (!enabled.value)
       return undefined
     await load()
     return libraryCatalog.value.map(sticker => ({ ...sticker }))

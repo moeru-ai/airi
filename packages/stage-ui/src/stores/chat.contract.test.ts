@@ -684,7 +684,6 @@ describe('chat store contract', () => {
     })
 
     stickers.enabled = false
-    stickers.frequency = 100
     try {
       const first = chat.ingest('Send while stickers are disabled.', { model: 'gpt-test', chatProvider: provider })
       stickers.enabled = true

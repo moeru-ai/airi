@@ -522,10 +522,10 @@ Streamer mode is off by default.
 ## Chat stickers
 
 Open **Settings → Modules → Stickers**, then enable stickers. This preference is off by default and applies to this device.
-Select a frequency: 25%, 50%, 75%, or 100%. The default is 50% when enabled.
-The percentage controls reply eligibility. It does not force an image or guarantee an exact observed ratio.
+Select a frequency: Occasionally, Sometimes, or Often. The default is Sometimes.
+The frequency tells the character in the system prompt when a sticker fits, and the character decides in each reply.
 The model selects one catalog ID from the image names and emotion tags. No separate emotion classifier runs.
-Each prepared or queued request retains its catalog, provider, prompt, and eligibility.
+Each prepared or queued request retains its catalog, frequency, provider, and prompt.
 No extra provider, API request, character card, or memory module is required.
 
 ### Manage the library
