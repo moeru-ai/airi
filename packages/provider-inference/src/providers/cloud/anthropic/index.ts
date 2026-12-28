@@ -10,12 +10,15 @@ import { errorMessageFrom } from '@moeru/std'
 import { z } from 'zod'
 
 import { anthropicProtocols, generationProtocolOptions } from '../../../generation'
+import { withCatalogDetails } from '../../../model-catalog'
 import { catalogReasoning, resolveReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 import { retryWrittenCalls } from './text-call-retry'
+
+const OFFICIAL_BASE_URL = 'https://api.anthropic.com/v1/'
 
 const anthropicConfigSchema = z.object({
   api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
@@ -24,7 +27,7 @@ const anthropicConfigSchema = z.object({
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://api.anthropic.com/v1/'),
+    .default(OFFICIAL_BASE_URL),
 })
 
 type AnthropicConfig = z.input<typeof anthropicConfigSchema>
@@ -272,7 +275,7 @@ function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<Lan
 export function createAnthropic(config: Partial<AnthropicConfig>) {
   const provider = createCatalogProvider(catalog, {
     apiKey: config.apiKey,
-    baseURL: config.baseUrl ?? 'https://api.anthropic.com/v1/',
+    baseURL: config.baseUrl ?? OFFICIAL_BASE_URL,
     // The window of the app is a browser, and the API serves a browser only with this header.
     headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
     protocol: config.api ?? anthropicProtocols.defaultProtocol,
@@ -347,7 +350,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   createProvider: createAnthropic,
 
   extraMethods: {
-    listModels: async (_config, _provider, contextOptions) => ([
+    listModels: async (config, _provider, contextOptions) => withCatalogDetails([
       {
         id: 'claude-haiku-5-5',
         name: 'Claude Haiku 5.5',
@@ -390,7 +393,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
         description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.fable.description'),
         contextLength: 1_000_000,
       },
-    ] satisfies ModelInfo[]),
+    ] satisfies ModelInfo[], config.baseUrl ?? OFFICIAL_BASE_URL, { provider: catalog, baseURL: OFFICIAL_BASE_URL }),
   },
   validationRequiredWhen(config) {
     return !!config.apiKey?.trim()
