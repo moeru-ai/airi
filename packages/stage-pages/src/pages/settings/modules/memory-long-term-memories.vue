@@ -92,14 +92,17 @@ function remove(entry: MemoryEntry) {
 
 <template>
   <div :class="['flex flex-col', 'gap-4']">
-    <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-      {{ t('settings.pages.modules.memory-long-term.memories.description') }}
-    </p>
-
     <section v-if="local && client?.status.value.enabled && !importedIds" :class="['flex flex-col', 'gap-3']">
       <h2>{{ t('settings.pages.modules.memory-long-term.local.title') }}</h2>
       <MemoryBrowser :client="local" />
     </section>
+    <h2 v-if="local && client?.status.value.enabled && !importedIds">
+      {{ t('settings.pages.modules.memory-long-term.local.account') }}
+    </h2>
+    <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
+      {{ t('settings.pages.modules.memory-long-term.memories.description') }}
+    </p>
+
     <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
       <span :class="['min-w-0 flex-1']">{{ t('settings.pages.modules.memory-long-term.memories.import-filter', { count: entries.length }) }}</span>
       <GhostButton size="sm" @click="router.replace({ query: {} })">
