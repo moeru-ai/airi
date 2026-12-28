@@ -3,6 +3,7 @@ import type { App } from 'vue'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -45,11 +46,9 @@ afterEach(() => {
     context.runtime.dispose()
     disposePinia(context.pinia)
   }
-  localStorage.clear()
 })
 
 it('restores provider models through the leader action', async () => {
-  localStorage.clear()
   const namespace = `hearing:${crypto.randomUUID()}`
   const leader = createContext(namespace, 'leader-only')
   await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
@@ -62,7 +61,7 @@ it('restores provider models through the leader action', async () => {
   await leader.hearing.restoreProviderModel(oldProvider)
   leader.hearing.activeTranscriptionModel = 'old-model'
   leader.hearing.activeCustomModelName = 'old-model'
-  localStorage.setItem(`settings/hearing/provider-model/${encodeURIComponent(nextProvider)}`, 'saved-model')
+  seedProfileSetting(`hearing-provider-model.${encodeURIComponent(nextProvider)}`, 'saved-model')
   await vi.waitFor(() => expect(follower.hearing.activeTranscriptionModel).toBe('old-model'))
 
   leader.hearing.activeTranscriptionProvider = nextProvider
@@ -81,7 +80,7 @@ it('restores provider models through the leader action', async () => {
   expect(leader.hearing.activeTranscriptionModel).toBe('saved-model')
   expect(leader.hearing.activeCustomModelName).toBe('saved-model')
   expect(follower.hearing.activeCustomModelName).toBe('saved-model')
-  expect(localStorage.getItem(`settings/hearing/provider-model/${encodeURIComponent(oldProvider)}`)).toBe('old-model')
+  expect(getProfileSettingValue(`hearing-provider-model.${encodeURIComponent(oldProvider)}`)).toBe('old-model')
 
   let leaderStateUpdates = 0
   const stopObservingLeader = leader.hearing.$subscribe(() => leaderStateUpdates++, { flush: 'sync' })
@@ -131,5 +130,5 @@ it('does not save the removed provider again after its selection clears', async 
   leader.hearing.activeTranscriptionProvider = 'comet-api-transcription'
   await leader.hearing.restoreProviderModel('comet-api-transcription')
 
-  expect(localStorage.getItem(`settings/hearing/provider-model/${encodeURIComponent(removedProvider)}`)).toBeNull()
+  expect(getProfileSettingValue(`hearing-provider-model.${encodeURIComponent(removedProvider)}`)).toBeUndefined()
 })

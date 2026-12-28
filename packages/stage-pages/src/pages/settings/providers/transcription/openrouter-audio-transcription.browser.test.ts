@@ -1,6 +1,7 @@
 import en from '@proj-airi/i18n/locales/en'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +17,7 @@ import 'virtual:uno.css'
 const providerId = 'openrouter-audio-transcription'
 
 function storeConfiguredProvider(model?: string) {
-  localStorage.setItem('settings/providers/configured', JSON.stringify({
+  seedProfileSetting('providers.configured', {
     [providerId]: {
       id: providerId,
       definitionId: providerId,
@@ -24,7 +25,7 @@ function storeConfiguredProvider(model?: string) {
       status: 'configured',
       configuredBy: 'user',
     },
-  }))
+  })
 }
 
 async function renderPage(pinia: ReturnType<typeof createPinia>) {
@@ -55,7 +56,6 @@ describe('openRouter audio transcription settings', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
-    localStorage.clear()
     pinia = createPinia()
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({
       data: [{ id: 'openai/whisper-large-v3', name: 'Whisper Large V3' }],
@@ -65,7 +65,6 @@ describe('openRouter audio transcription settings', () => {
   afterEach(() => {
     disposePinia(pinia)
     vi.unstubAllGlobals()
-    localStorage.clear()
   })
 
   it('reloads models when the base URL changes', async () => {
@@ -112,7 +111,7 @@ describe('openRouter audio transcription settings', () => {
 
     expect(providersStore.getModelsForProvider(providerId)).toEqual([])
     expect(providersStore.getDefaultModelForProvider(providerId)).toBeNull()
-    expect(localStorage.getItem('settings/providers/configured')).toContain('"model":"openai/whisper-large-v3"')
+    expect(getProfileSettingValue<Record<string, { config?: { model?: string } }>>('providers.configured')?.[providerId]?.config?.model).toBe('openai/whisper-large-v3')
     expect(page.getByRole('combobox', { name: /Model ID/ }).query()).toBeNull()
     await expect.element(page.getByText(errorMessage)).toBeVisible()
   })

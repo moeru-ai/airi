@@ -3,7 +3,7 @@ import type { LeadershipMode } from 'pinia-plugin-synced'
 import en from '@proj-airi/i18n/locales/en'
 
 import { PiniaColada } from '@pinia/colada'
-import { getDeviceSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { getDeviceSettingValue, getProfileSettingValue, seedDeviceSetting, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -504,11 +504,11 @@ it('uses the same fixed contract for export and import validation', async () => 
 // Module reset cleared Hearing state but left per-provider model keys in localStorage.
 // The reset now removes those keys with the other Hearing settings.
 it('clears saved provider models when module settings reset', async () => {
-  localStorage.setItem('settings/hearing/provider-model/openrouter-audio-transcription', 'openai/whisper-1')
+  seedProfileSetting('hearing-provider-model.openrouter-audio-transcription', 'openai/whisper-1')
   const { runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
 
   await maintenance.resetModulesSettings()
 
-  expect(localStorage.getItem('settings/hearing/provider-model/openrouter-audio-transcription')).toBeNull()
+  expect(getProfileSettingValue('hearing-provider-model.openrouter-audio-transcription')).toBeUndefined()
 })

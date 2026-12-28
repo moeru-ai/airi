@@ -10,7 +10,14 @@ import { errorMessageFrom } from '@moeru/std'
 import { toMediaStream } from '@proj-airi/audio/browser'
 import { encodeWav, Pcm16Encoder } from '@proj-airi/audio/encoding'
 import { streamWebSpeechAPITranscription } from '@proj-airi/provider-inference'
-import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import {
+  defineProfileSetting,
+  defineProfileSettingFamily,
+  getProfileSettingValue,
+  removeProfileSettingPrefix,
+  setProfileSettingValue,
+  useProfileSetting,
+} from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateTranscription } from '@xsai/audio'
 import { defineStore, storeToRefs } from 'pinia'
@@ -41,6 +48,7 @@ defineProfileSetting('hearing', 'rephrase-enabled', { syncGroup: 'preferences' }
 defineProfileSetting('hearing', 'rephrase-provider', { syncGroup: 'preferences' })
 defineProfileSetting('hearing', 'rephrase-model', { syncGroup: 'preferences' })
 defineProfileSetting('hearing', 'speaker-recognition-enabled', { syncGroup: 'preferences' })
+const providerModelSettingKey = defineProfileSettingFamily('hearing-provider-model', { syncGroup: 'preferences' })
 
 type TranscriptionAnalyticsErrorCode = 'permission_denied' | 'device_unavailable' | 'input_unavailable' | 'provider_error' | 'unknown'
 
@@ -235,8 +243,6 @@ const STREAM_TRANSCRIPTION_EXECUTORS: Record<string, StreamTranscription> = {
   // Web Speech API is handled specially in transcribeForMediaStream since it works directly with MediaStream
 }
 
-const PROVIDER_MODEL_STORAGE_PREFIX = 'settings/hearing/provider-model/'
-
 export function resolveStreamTranscriptionExecutor(providerId: string): StreamTranscription | undefined {
   return STREAM_TRANSCRIPTION_EXECUTORS[providerId]
 }
@@ -399,26 +405,14 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   const providerModelStorage = {
     get(providerId: string) {
-      if (typeof localStorage === 'undefined')
-        return null
-
-      return localStorage.getItem(`${PROVIDER_MODEL_STORAGE_PREFIX}${encodeURIComponent(providerId)}`)
+      const stored = getProfileSettingValue<string>(providerModelSettingKey(encodeURIComponent(providerId)))
+      return typeof stored === 'string' ? stored : null
     },
     save(providerId: string, model: string) {
-      if (typeof localStorage === 'undefined')
-        return
-
-      localStorage.setItem(`${PROVIDER_MODEL_STORAGE_PREFIX}${encodeURIComponent(providerId)}`, model)
+      setProfileSettingValue(providerModelSettingKey(encodeURIComponent(providerId)), model)
     },
     clear() {
-      if (typeof localStorage === 'undefined')
-        return
-
-      for (let index = localStorage.length - 1; index >= 0; index--) {
-        const key = localStorage.key(index)
-        if (key?.startsWith(PROVIDER_MODEL_STORAGE_PREFIX))
-          localStorage.removeItem(key)
-      }
+      removeProfileSettingPrefix('hearing-provider-model.')
     },
   }
 

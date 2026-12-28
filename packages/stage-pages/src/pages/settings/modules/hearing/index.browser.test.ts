@@ -1,7 +1,7 @@
 import en from '@proj-airi/i18n/locales/en'
 import zhHans from '@proj-airi/i18n/locales/zh-Hans'
 
-import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { OFFICIAL_CHAT_PROVIDER_ID } from '@proj-airi/stage-ui/libs/providers/providers/official/constants'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -28,7 +28,6 @@ afterEach(() => {
   pinias.splice(0).forEach(pinia => disposePinia(pinia))
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  localStorage.clear()
 })
 
 /**
@@ -199,12 +198,12 @@ describe('hearing input mode', () => {
 
 describe('hearing provider changes', () => {
   it('keeps the latest provider model when earlier model requests finish later', async () => {
-    localStorage.setItem('settings/hearing/active-provider', 'browser-web-speech-api')
-    localStorage.setItem('settings/hearing/active-model', 'browser-model')
-    localStorage.setItem('settings/hearing/active-custom-model', 'browser-model')
-    localStorage.setItem('settings/hearing/provider-model/openrouter-audio-transcription', 'openrouter-model')
-    localStorage.setItem('settings/hearing/provider-model/comet-api-transcription', 'comet-model')
-    localStorage.setItem('settings/providers/configured', JSON.stringify({
+    seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('hearing.active-model', 'browser-model')
+    seedProfileSetting('hearing.active-custom-model', 'browser-model')
+    seedProfileSetting('hearing-provider-model.openrouter-audio-transcription', 'openrouter-model')
+    seedProfileSetting('hearing-provider-model.comet-api-transcription', 'comet-model')
+    seedProfileSetting('providers.configured', {
       'openrouter-audio-transcription': {
         id: 'openrouter-audio-transcription',
         definitionId: 'openrouter-audio-transcription',
@@ -219,7 +218,7 @@ describe('hearing provider changes', () => {
         status: 'configured',
         configuredBy: 'user',
       },
-    }))
+    })
     const pinia = createPinia()
     await renderTranscriber(pinia)
     const hearingStore = useHearingStore(pinia)
@@ -227,7 +226,7 @@ describe('hearing provider changes', () => {
     const requests: Array<{ url: string, resolve: (response: Response) => void }> = []
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(input => new Promise((resolve) => {
       requests.push({
-        url: String(input),
+        url: input instanceof Request ? input.url : String(input),
         resolve,
       })
     })))
@@ -243,7 +242,7 @@ describe('hearing provider changes', () => {
     await vi.waitFor(() => expect(providersStore.getModelsForProvider('openrouter-audio-transcription').map(model => model.id)).toContain('openrouter-model'))
 
     expect(hearingStore.activeTranscriptionModel).toBe('comet-model')
-    expect(localStorage.getItem('settings/hearing/provider-model/browser-web-speech-api')).toBe('browser-model')
-    expect(localStorage.getItem('settings/hearing/provider-model/openrouter-audio-transcription')).toBe('openrouter-model')
+    expect(getProfileSettingValue('hearing-provider-model.browser-web-speech-api')).toBe('browser-model')
+    expect(getProfileSettingValue('hearing-provider-model.openrouter-audio-transcription')).toBe('openrouter-model')
   })
 })
