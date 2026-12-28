@@ -408,6 +408,51 @@ describe('speech synchronization', () => {
     expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
   })
 
+  // https://github.com/moeru-ai/airi/pull/3780#discussion_r5065348748
+  // ROOT CAUSE: A follower can still see a provider that the leader already left.
+  // The leader must check the provider, so that a late voice pick is rejected
+  // and the follower does not propose its older snapshot.
+  it('routes a follower voice pick through the provider check of the leader', async () => {
+    const provider = 'microsoft-speech'
+    const { leader, follower } = await createSyncedPair()
+    await useProviderConfigStore(leader.pinia).ensureProvider(provider, provider, {
+      apiKey: 'key',
+      baseUrl: 'https://voices.invalid/v1/',
+      region: 'eastasia',
+    })
+    await vi.waitFor(() => expect(useProviderConfigStore(follower.pinia).configs[provider]?.apiKey).toBe('key'))
+    stubCatalogFetch(vi.fn<typeof fetch>(async () => Response.json({
+      voices: [{ id: 'saved', name: 'Saved', languages: [] }, { id: 'picked', name: 'Picked', languages: [] }],
+    })))
+    await leader.speechStore.selectProviderModel(provider, 'model', 'saved')
+    await vi.waitFor(() => expect(follower.speechStore.activeSpeechVoice?.id).toBe('saved'))
+    await new Promise(resolve => setTimeout(resolve, 100))
+
+    const leaderPicks: string[] = []
+    leader.speechStore.$onAction(({ name, args }) => {
+      if (name === 'selectProviderVoice')
+        leaderPicks.push(String(args[1]))
+    })
+    const traffic = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
+
+    await expect(follower.speechStore.selectProviderVoice(provider, 'picked')).resolves.toBe(true)
+    expect(leaderPicks).toEqual(['picked'])
+    expect(leader.speechStore.activeSpeechVoiceId).toBe('picked')
+    await vi.waitFor(() => expect(follower.speechStore.activeSpeechVoice?.id).toBe('picked'))
+
+    // The follower has not received the new provider when it sends this pick.
+    leader.speechStore.activeSpeechProvider = 'speech-noop'
+    expect(follower.speechStore.activeSpeechProvider).toBe(provider)
+    await expect(follower.speechStore.selectProviderVoice(provider, 'saved')).resolves.toBe(false)
+    expect(leaderPicks).toEqual(['picked', 'saved'])
+    expect(leader.speechStore.activeSpeechVoiceId).not.toBe('saved')
+
+    await vi.waitFor(() => expect(follower.speechStore.activeSpeechProvider).toBe('speech-noop'))
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(follower.speechStore.activeSpeechVoiceId).toBe(leader.speechStore.activeSpeechVoiceId)
+    expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
+  })
+
   // https://github.com/moeru-ai/airi/pull/2490#discussion_r3960349403
   // ROOT CAUSE:
   // Configuration proposals and voice RPCs use independent queues. Capture
