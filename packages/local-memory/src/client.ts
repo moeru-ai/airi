@@ -574,10 +574,10 @@ export class MemoryOwner {
       if (error)
         child.kill('SIGKILL')
     })
-    if (!writable && operation.type === 'recall') {
+    // A large message can fill the IPC buffer even when the worker accepts it.
+    // The single pending slot prevents another submission until completion or confirmed exit.
+    if (!writable && operation.type === 'recall')
       this.#observe(id, 'ipc-backpressure')
-      this.#cancel(pending, 'overload')
-    }
     if (signal?.aborted)
       this.#cancel(pending, 'cancelled')
     return parent.promise

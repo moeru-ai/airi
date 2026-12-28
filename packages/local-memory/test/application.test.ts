@@ -115,6 +115,16 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     expect(result.items).toHaveLength(1)
     expect(await recall('first')).toBe('attached')
     expect(sent[0]).toContain('mint tea')
+    const originalBody = request.body
+    request.window = 131072
+    request.body = JSON.stringify({
+      model: 'test',
+      messages: [{ role: 'system', content: `茶${'x'.repeat(75000)}` }, { role: 'user', content: query }],
+    })
+    expect(await recall('large')).toBe('attached')
+    expect(sent[1]).toContain('mint tea')
+    request.body = originalBody
+    request.window = 8192
     await memory.stop()
     policy.formation = false
     policy.epoch++
@@ -122,7 +132,7 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     await memory.start()
     expect(await memory.ingest(input)).toMatchObject({ reason: 'formation-paused' })
     expect(await recall('paused')).toBe('attached')
-    expect(sent[1]).toContain('mint tea')
+    expect(sent[2]).toContain('mint tea')
     await memory.stop()
     policy.formation = true
     policy.epoch++
@@ -161,7 +171,7 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     expect((await memory.management({ ...common, version: 'memory-management/1', type: 'forget', operation: 'erase', confirmed: true, selection: [{ item: item.item, expectedRevision: item.revision }] })).status).toBe('forgotten')
     expect((await memory.management(list)).items).toHaveLength(0)
     expect(await recall('erased')).not.toBe('attached')
-    expect(sent).toHaveLength(2)
+    expect(sent).toHaveLength(3)
     expect(await memory.reconcile({ ...common, version: 'airi-formation/1', operation: 'pause', type: 'pause' })).toMatchObject({ status: 'committed' })
   }
   finally {
