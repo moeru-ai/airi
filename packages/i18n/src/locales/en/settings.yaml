@@ -1435,7 +1435,7 @@ pages:
         privacy: Privacy and deletion
         retention: Character memories can sync with your account. Local memories stay separate. Turning off local memory requests permanent deletion for this conversation.
         provider: Pausing automatic memory or recall keeps saved memories. You cannot take back information already sent to a provider.
-        sample: Experimental · Sample conversations only
+        sample: Sample conversations only
         all: All
         shared: Shared
         personal: By character
@@ -1450,7 +1450,7 @@ pages:
           disabled: Local memory is off.
           starting: Applying local memory settings...
           recovering: Local memory is unavailable while the service recovers.
-          ready: Experimental local memory is available.
+          ready: Local memory is available.
       management:
         entry-description: Browse memories, check their sources, or correct and forget them.
         unavailable: Memory management is unavailable for this conversation.
