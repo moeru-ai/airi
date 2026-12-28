@@ -313,30 +313,6 @@ app.whenReady().then(async () => {
   const artistryConfig = injeca.provide('configs:artistry', () => createArtistryConfig())
   const ioTraceRecordingConfig = injeca.provide('configs:io-trace-recording', () => createIOTraceRecordingConfig())
   const ioTraceHubConfig = injeca.provide('configs:io-trace-hub', () => createIOTraceHubConfig())
-  const memoryHost = injeca.provide('modules:memory-host', {
-    build: async ({ on }) => {
-      const host = new MemoryHost()
-      if (import.meta.env.MODE === 'memory-test') {
-        const { bindTestProfile } = await import('./services/airi/memory-test-profile')
-        await bindTestProfile(host, import.meta.env.MAIN_VITE_MEMORY_TEST_SHA256 ?? '')
-      }
-      const transport = createContext(ipcMain)
-      registerMemoryHostHandlers(transport.context, host, (options) => {
-        const sender = requireMainFrameSender(options)
-        const url = new URL(sender.getURL())
-        const trusted = url.protocol === 'file:'
-          ? fileURLToPath(url) === join(getRendererRoot(), 'index.html')
-          : !app.isPackaged && isLocalAppURL(url.href)
-        if (!trusted)
-          throw new Error('Memory requires a local AIRI surface')
-      })
-      on('stop', async () => {
-        transport.dispose()
-        await host.stop()
-      })
-      return host
-    },
-  })
   const electronApp = injeca.provide('host:electron:app', () => app)
   const autoUpdater = injeca.provide('services:auto-updater', {
     dependsOn: { appConfig },
@@ -358,6 +334,32 @@ app.whenReady().then(async () => {
     // Translated locales hold only the strings that are translated, so a missing
     // key shows English, as it does in the renderers.
     build: ({ dependsOn }) => createI18n({ messages, locale: dependsOn.appConfig.get()?.language, fallbackLocale: 'en' }),
+  })
+
+  const memoryHost = injeca.provide('modules:memory-host', {
+    dependsOn: { i18n },
+    build: async ({ on, dependsOn }) => {
+      const host = new MemoryHost()
+      if (import.meta.env.MODE === 'memory-test') {
+        const { bindTestProfile } = await import('./services/airi/memory-test-profile')
+        await bindTestProfile(host, import.meta.env.MAIN_VITE_MEMORY_TEST_SHA256 ?? '', dependsOn.i18n)
+      }
+      const transport = createContext(ipcMain)
+      registerMemoryHostHandlers(transport.context, host, (options) => {
+        const sender = requireMainFrameSender(options)
+        const url = new URL(sender.getURL())
+        const trusted = url.protocol === 'file:'
+          ? fileURLToPath(url) === join(getRendererRoot(), 'index.html')
+          : !app.isPackaged && isLocalAppURL(url.href)
+        if (!trusted)
+          throw new Error('Memory requires a local AIRI surface')
+      })
+      on('stop', async () => {
+        transport.dispose()
+        await host.stop()
+      })
+      return host
+    },
   })
 
   const serverChannel = injeca.provide('modules:channel-server', {

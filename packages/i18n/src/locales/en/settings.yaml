@@ -1436,6 +1436,13 @@ pages:
         retention: Character memories can sync with your account. Local memories stay separate. Turning off local memory requests permanent deletion for this conversation.
         provider: Pausing automatic memory or recall keeps saved memories. You cannot take back information already sent to a provider.
         sample: Sample conversations only
+        confirm: Apply this change to the isolated sample catalog?
+        apply: Apply
+        withdraw: Turning off local memory permanently removes memories formed in this sample conversation.
+        learning-on: Learn from completed sample conversations.
+        learning-off: Pause automatic memory and recall.
+        reference: 'Memory {item} · Revision {revision}'
+        no-delivery: This profile cannot send memories to a chat provider.
         all: All
         shared: Shared
         personal: By character
@@ -1452,7 +1459,6 @@ pages:
           recovering: Local memory is unavailable while the service recovers.
           ready: Local memory is available.
       management:
-        entry-description: Browse memories, check their sources, or correct and forget them.
         unavailable: Memory management is unavailable for this conversation.
         recovering: AIRI is reconnecting to local memory.
         search: Search memories
@@ -1477,8 +1483,6 @@ pages:
         recall-paused: Recall is paused
         recall-paused-description: Resume automatic formation to use these memories again.
         recall-off: Recall is off
-        enable-recall: Enable recall
-        disable-recall: Disable recall
         retention: 'AIRI keeps memories until you forget them. It stages source material for {days} days.'
         pending-title: Operations awaiting confirmation
         operation-progress: '{completed} of {total} complete'

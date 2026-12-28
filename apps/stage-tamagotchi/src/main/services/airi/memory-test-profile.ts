@@ -1,5 +1,6 @@
 import type { FormationAdmission } from '@proj-airi/stage-shared/formation-contract-v1'
 
+import type { I18n } from '../../libs/i18n'
 import type { MemoryHost } from './memory-host'
 
 import process from 'node:process'
@@ -12,7 +13,7 @@ import { app, dialog } from 'electron'
 import { memoryPartition } from './memory-process'
 
 /** Only the isolated memory-test build can bind this fixed, non-conversational dataset. */
-export async function bindTestProfile(host: MemoryHost, digest: string) {
+export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I18n) {
   const data = app.getPath('userData')
   if (!process.env.APP_USER_DATA_PATH || process.env.APP_USER_DATA_PATH !== data || !/^[a-f0-9]{64}$/u.test(digest))
     return
@@ -25,13 +26,35 @@ export async function bindTestProfile(host: MemoryHost, digest: string) {
   const profile = join(data, 'memory-test-profile')
   const scope = { user: 'sample-owner', character: 'sample-card', session: 'sample-conversation' }
   const { partition, settings } = memoryPartition({ root, digest, service, profile }, scope, 'sample', async (action) => {
+    const reference = ({ item, expectedRevision }: { item: string, expectedRevision: number }) =>
+      i18n.t('settings.pages.modules.memory-long-term.local.reference', { item, revision: expectedRevision })
+    let detail: string
+    if ('enabled' in action) {
+      detail = action.enabled
+        ? [
+            i18n.t('settings.pages.modules.memory-long-term.local.sample'),
+            i18n.t(action.formation ? 'settings.pages.modules.memory-long-term.local.learning-on' : 'settings.pages.modules.memory-long-term.local.learning-off'),
+            action.recall && !action.formation
+              ? i18n.t('settings.pages.modules.memory-long-term.management.recall-paused')
+              : i18n.t(action.recall ? 'settings.pages.modules.memory-long-term.management.recall-on' : 'settings.pages.modules.memory-long-term.management.recall-off'),
+            i18n.t('settings.pages.modules.memory-long-term.local.no-delivery'),
+          ].join('\n')
+        : i18n.t('settings.pages.modules.memory-long-term.local.withdraw')
+    }
+    else if (action.type === 'correct') {
+      detail = [i18n.t('settings.pages.modules.memory-long-term.management.correction-scope'), reference(action), action.text].join('\n')
+    }
+    else if (action.type === 'forget') {
+      detail = [i18n.t('settings.pages.modules.memory-long-term.management.confirm-title', action.selection.length), i18n.t('settings.pages.modules.memory-long-term.management.confirm-scope'), ...action.selection.map(reference)].join('\n')
+    }
+    else {
+      return false
+    }
     const result = await dialog.showMessageBox({
       type: 'question',
-      message: 'Apply this change to the isolated sample catalog?',
-      detail: 'enabled' in action && !action.enabled
-        ? 'Turning off local memory permanently removes memories formed in this sample conversation.'
-        : JSON.stringify(action),
-      buttons: ['Cancel', 'Apply'],
+      message: i18n.t('settings.pages.modules.memory-long-term.local.confirm'),
+      detail,
+      buttons: [i18n.t('settings.pages.modules.memory-long-term.management.cancel'), i18n.t('settings.pages.modules.memory-long-term.local.apply')],
       defaultId: 0,
       cancelId: 0,
     })
