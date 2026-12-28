@@ -136,11 +136,11 @@ export type ChatInputMode = 'text_input' | 'voice_call' | 'voice_message' | 'voi
 /** How readily the character adds a sticker to a reply. The character reads it in the prompt and decides by the chat. */
 export type StickerFrequency = 'low' | 'medium' | 'high'
 
-/** When to send a sticker at each frequency. What gets no sticker is the same at every frequency. */
-const WHEN_TO_SEND_STICKER: Record<StickerFrequency, string> = {
-  low: 'Send one only at a high point of the chat, when the feeling is so clear that a friend would answer it with a picture.',
-  medium: 'Send one when your reply in a light chat has a clear feeling, such as delight, surprise, or teasing. Leave mild small talk without one, and do not send stickers in two replies in a row.',
-  high: 'Give most replies in a light chat a sticker, also in small talk where the feeling is mild.',
+/** When to use a sticker at each frequency. What gets no sticker is the same at every frequency. */
+const WHEN_TO_USE_STICKERS: Record<StickerFrequency, string> = {
+  low: 'Use stickers only when the user requests one or when the chat reaches a high point, where the feeling is so clear that a friend answers it with a picture.',
+  medium: 'Use stickers when the user requests one or when a light chat reaches a clear feeling, such as delight, surprise, or teasing. Leave mild small talk without one, and skip the reply after a sticker.',
+  high: 'Use stickers when the user requests one or when a light chat allows one. Give most replies in a light chat a sticker, also in small talk where the feeling is mild.',
 }
 
 /**
@@ -149,11 +149,15 @@ const WHEN_TO_SEND_STICKER: Record<StickerFrequency, string> = {
  */
 function composeStickerPrompt(stickers: readonly { id: string, description: string }[], frequency: StickerFrequency) {
   return [
-    'Stickers. You can add one sticker to a reply with a marker from the catalog below. The marker shows as a picture.',
-    `${WHEN_TO_SEND_STICKER[frequency]} When the user asks for a sticker, send the one that fits best.`,
-    'Two kinds of messages get no sticker in the reply, however cheerful your reply sounds. In the first kind, something weighs on the user, such as grief, fear, pain, worry, or anger, also anger at you. This holds even when a sticker has that emotion. In the second kind, the user wants a result to use, such as a number, a fact, a text, or a plan.',
-    'Your text must be complete without the sticker. Never invent a sticker ID or an image URL.',
-    'Choose the sticker whose name and emotion tags fit your own feeling in the reply.',
+    // NOTICE:
+    // Keep this wording. With others, for example "write its marker in your text", Claude more often answers a request
+    // for a sticker with a tool call as text, and the reply fails.
+    // Source: `retryWrittenCalls` in packages/provider-inference/src/providers/cloud/anthropic/text-call-retry.ts.
+    // Removal condition: Claude models stop writing tool calls as text.
+    'You can send one optional sticker per reply with a marker from this catalog.',
+    `${WHEN_TO_USE_STICKERS[frequency]} Avoid them in serious conversations, while something weighs on the user, such as grief, fear, pain, worry, or anger, also anger at you, and in answers that the user needs for a task, such as a number, a fact, a text, or a plan.`,
+    'Keep your text complete. Never invent sticker IDs or image URLs.',
+    'Choose the ID whose name and emotion tags best fit the conversation.',
     ...stickers.map(sticker => `<|STICKER ${sticker.id}|>: ${sticker.description}`),
   ].join('\n')
 }
