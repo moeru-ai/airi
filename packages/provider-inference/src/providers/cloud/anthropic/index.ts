@@ -29,8 +29,30 @@ const anthropicConfigSchema = z.object({
 
 type AnthropicConfig = z.input<typeof anthropicConfigSchema>
 
+const { 'claude-opus-5-5': opus, 'claude-sonnet-5-5': sonnet } = anthropicData.models
+
 /** The snapshot types its models by their ids. As a generic catalog, a model id that it does not list reads as undefined. */
-const catalog: Provider = anthropicData
+const catalog: Provider = {
+  ...anthropicData,
+  models: {
+    ...anthropicData.models,
+    // NOTICE:
+    // The snapshot does not list the 5.6 models, and a request then asks for no thinking summary and no effort.
+    // They take the limits and request rules of the 5.5 models. Only the default effort of Sonnet differs.
+    // Source: @xsai-ext/providers-data 1.0.0-beta.15, https://platform.claude.com/docs/en/build-with-claude/effort
+    // Removal condition: the snapshot lists both models.
+    'claude-opus-5-6': { ...opus, id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+    'claude-sonnet-5-6': {
+      ...sonnet,
+      id: 'claude-sonnet-5-6',
+      name: 'Claude Sonnet 5.6',
+      capabilities: {
+        ...sonnet.capabilities,
+        reasoning: { ...sonnet.capabilities?.reasoning, supported: true, default: { type: 'effort', value: 'medium' } },
+      },
+    },
+  },
+}
 
 /**
  * Whether the catalog gives the model a default effort. These models think adaptively when a request names no thinking,
@@ -334,10 +356,24 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
         contextLength: 1_000_000,
       },
       {
+        id: 'claude-sonnet-5-6',
+        name: 'Claude Sonnet 5.6',
+        provider: 'anthropic',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
+        contextLength: 1_000_000,
+      },
+      {
         id: 'claude-sonnet-5-5',
         name: 'Claude Sonnet 5.5',
         provider: 'anthropic',
         description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
+        contextLength: 1_000_000,
+      },
+      {
+        id: 'claude-opus-5-6',
+        name: 'Claude Opus 5.6',
+        provider: 'anthropic',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.opus.description'),
         contextLength: 1_000_000,
       },
       {
