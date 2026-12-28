@@ -5,7 +5,6 @@ import { localClientKey } from '@proj-airi/stage-shared/memory-policy'
 import { FieldCheckbox } from '@proj-airi/ui'
 import { computed, inject, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 
 const client = inject(localClientKey, undefined)?.()
 const { t } = useI18n()
@@ -29,13 +28,7 @@ async function update(field: keyof LocalPolicy, value: boolean) {
 </script>
 
 <template>
-  <section v-if="status" :class="['flex flex-col', 'gap-3 rounded-xl p-4', 'bg-neutral-100 dark:bg-neutral-900']">
-    <h2 :class="['font-medium']">
-      {{ t(`${key}.title`) }}
-    </h2>
-    <p role="status">
-      {{ t(`${key}.state.${status.state}`) }}
-    </p>
+  <template v-if="status">
     <FieldCheckbox
       :model-value="status.enabled" :disabled="!available"
       :label="t(`${key}.enable`)" :description="t(`${key}.scope`)"
@@ -51,11 +44,19 @@ async function update(field: keyof LocalPolicy, value: boolean) {
       :label="t(`${key}.recall`)" :description="t(`${key}.disclosure`)"
       @update:model-value="update('recall', !!$event)"
     />
-    <p :class="['text-sm', 'text-neutral-600 dark:text-neutral-300']">
-      {{ t(`${key}.retention`) }}
-    </p>
-    <RouterLink v-if="status.state === 'ready'" to="/settings/modules/memory-long-term-memories" :class="['underline']">
-      {{ t(`${key}.manage`) }}
-    </RouterLink>
-  </section>
+    <div :class="['flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-600 dark:text-neutral-300']">
+      <span role="status">{{ t(saving ? `${key}.state.starting` : available ? `${key}.sample` : `${key}.state.${status.state}`) }}</span>
+      <details>
+        <summary :class="['cursor-pointer font-medium']">
+          {{ t(`${key}.privacy`) }}
+        </summary>
+        <p :class="['mt-2']">
+          {{ t(`${key}.retention`) }}
+        </p>
+        <p :class="['mt-2']">
+          {{ t(`${key}.provider`) }}
+        </p>
+      </details>
+    </div>
+  </template>
 </template>

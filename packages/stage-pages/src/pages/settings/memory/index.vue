@@ -41,10 +41,10 @@ const entries = computed(() => [
 
 <template>
   <div :class="['flex flex-col', 'gap-4']">
-    <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
+    <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'flex flex-col gap-5 p-4']">
       <FieldCheckbox v-model="enabled" :label="t('settings.pages.modules.memory-long-term.enable')" :description="t('settings.pages.modules.memory-long-term.enable-description')" />
+      <LocalSettings />
     </div>
-    <LocalSettings />
     <RouterLink
       v-for="entry in entries"
       :key="entry.to"

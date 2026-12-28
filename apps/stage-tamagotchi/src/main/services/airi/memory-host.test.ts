@@ -76,6 +76,21 @@ describe('native memory authority', () => {
       expect(owner.stop).toHaveBeenCalledTimes(1)
     })
 
+    it.each(['user', 'character', 'session'])('cancels a pending forget after a %s switch', async (field) => {
+      const { host, owner, partition } = setup()
+      await host.bind(partition)
+      const { generation } = await host.update(host.status().generation, policy)
+      const approval = Promise.withResolvers<boolean>()
+      partition.confirm.mockReturnValueOnce(approval.promise)
+      const pending = host.manage(generation, { type: 'forget', operation: 'forget-one', selection: [{ item: 'note', expectedRevision: 1 }] })
+      expect(partition.confirm).toHaveBeenCalledTimes(2)
+      await host.bind({ ...partition, id: 'two', scope: { ...partition.scope, [field]: 'other' } })
+      approval.resolve(true)
+      expect(await pending).toEqual({ status: 'cancelled' })
+      expect(owner.management).not.toHaveBeenCalled()
+      await host.stop()
+    })
+
     it('retains one withdrawal ID across failure and rebind', async () => {
       const { host, partition } = setup()
       await host.bind(partition)

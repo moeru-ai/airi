@@ -1423,16 +1423,27 @@ pages:
               filtering had no effect on the last transcription.
     memory-long-term:
       local:
-        title: Local long-term memory
-        account: Account memories
-        enable: Enable long-term memory on this device
-        scope: AIRI can extract facts from completed text conversations for the selected character on this device. These memories are separate from account memory.
-        formation: Automatic memory formation
-        pause: Turn this off to pause automatic memory formation and recall. Saved memories stay available for review.
+        title: Local memory
+        account: Character memory
+        source: Memory source
+        enable: Local memory
+        scope: Keep memories on this device for this conversation.
+        formation: Automatic memory
+        pause: Learn from completed chats. Turning this off also pauses recall.
         recall: Memory recall
-        disclosure: Relevant details may be sent to your configured chat provider with a message. Turning recall off does not erase saved memories.
-        retention: Use Manage memories to correct or permanently forget entries. Withdrawing consent requests permanent removal of formed memories in this local conversation. Copies already sent to a provider cannot be recalled.
-        manage: Manage memories
+        disclosure: Share relevant memories with your chat provider.
+        privacy: Privacy and deletion
+        retention: Character memories can sync with your account. Local memories stay separate. Turning off local memory requests permanent deletion for this conversation.
+        provider: Pausing automatic memory or recall keeps saved memories. You cannot take back information already sent to a provider.
+        sample: Experimental · Sample conversations only
+        all: All
+        shared: Shared
+        personal: By character
+        character: Character
+        everyone: All characters
+        share: Share with all characters
+        warning: Every character can read this memory after you share it. You cannot undo sharing.
+        local-only: This conversation only
         state:
           unavailable: Local memory is unavailable. No authorized runtime is connected.
           unsupported: This platform does not support local memory.
@@ -1443,7 +1454,7 @@ pages:
       management:
         entry-description: Browse memories, check their sources, or correct and forget them.
         unavailable: Memory management is unavailable for this conversation.
-        recovering: The memory worker is recovering.
+        recovering: AIRI is reconnecting to local memory.
         search: Search memories
         search-mode: Search by
         keyword: Words
@@ -1516,18 +1527,18 @@ pages:
         confirm-forget: Confirm forget
         restore-unavailable: Restoring memories from older backups is unavailable.
         feedback:
-          ok: The memory worker returned a response.
+          ok: Memories updated.
           stale: A memory or setting changed. Review the refreshed results before trying again.
-          rejected: The memory worker could not complete this change.
-          pending: Waiting for the memory worker to confirm.
+          rejected: AIRI could not save this change.
+          pending: Waiting for confirmation.
           committed: Change confirmed.
           forgotten: Forgetting confirmed.
-          unavailable: The memory worker is unavailable.
-          overload: The memory worker is busy. Try again.
+          unavailable: Local memory is unavailable.
+          overload: Local memory is busy. Try again.
           cancelled: The request was interrupted.
           unconfirmed: The result is unconfirmed. AIRI is checking for a receipt.
-      enable: Use character memory
-      enable-description: Let characters use saved secrets. These may sync with your account. This setting does not control local long-term memory.
+      enable: Character memory
+      enable-description: Use each character’s own memories and shared memories.
       memories:
         said-on: 'Said on {date}'
         saved-on: 'Saved on {date}'
@@ -1538,10 +1549,10 @@ pages:
         empty: No memories yet.
         forget: 'Forget {name}'
         make_general: 'Share {name} with every character'
-        general: Shared secrets
+        general: Shared memories
         entry:
           title: Memories
-          description: Each character's secrets, and the secrets that they share.
+          description: Browse, correct and forget memories.
       recipes:
         title: Recipes
         sources:
@@ -1629,7 +1640,7 @@ pages:
           'no': 'No'
         entry:
           title: Recipes
-          description: The character's recipes, the cards that they draw, the cues that start them, and the proposals that wait for you.
+          description: Manage recipes and review character proposals.
         add_button: Add recipe
         import_button: Import recipe
         export: Export

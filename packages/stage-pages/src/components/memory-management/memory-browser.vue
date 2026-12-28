@@ -112,11 +112,11 @@ function correct() {
         <div :class="['grid gap-3 sm:grid-cols-2']">
           <label :class="['flex flex-col gap-1 text-sm']">
             {{ t(`${key}.search`) }}
-            <input ref="memory-search" v-model="query" type="search" maxlength="256" :class="['rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
+            <input ref="memory-search" v-model="query" :placeholder="t(`${key}.search`)" type="search" maxlength="256" :class="['min-w-0 w-full rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
           </label>
           <label v-if="client.capabilities.value.semantic" :class="['flex flex-col gap-1 text-sm']">
             {{ t(`${key}.search-mode`) }}
-            <select v-model="mode" :class="['rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
+            <select v-model="mode" :class="['min-w-0 w-full rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
               <option value="keyword">{{ t(`${key}.keyword`) }}</option>
               <option value="semantic">{{ t(`${key}.semantic`) }}</option>
             </select>
@@ -125,7 +125,7 @@ function correct() {
         <div :class="['grid gap-3 sm:grid-cols-3']">
           <label :class="['flex flex-col gap-1 text-sm']">
             {{ t(`${key}.category`) }}
-            <select v-model="kind" :class="['rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
+            <select v-model="kind" :class="['min-w-0 w-full rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
               <option value="">{{ t(`${key}.all-categories`) }}</option>
               <option v-for="option in client.capabilities.value.kinds" :key="option" :value="option">
                 {{ t(`${key}.kinds.${option}`) }}
@@ -134,7 +134,7 @@ function correct() {
           </label>
           <label :class="['flex flex-col gap-1 text-sm']">
             {{ t(`${key}.state`) }}
-            <select v-model="view" :class="['rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
+            <select v-model="view" :class="['min-w-0 w-full rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
               <option value="current">{{ t(`${key}.current`) }}</option>
               <option value="historical">{{ t(`${key}.historical`) }}</option>
               <option value="all">{{ t(`${key}.all-states`) }}</option>
@@ -142,7 +142,7 @@ function correct() {
           </label>
           <label :class="['flex flex-col gap-1 text-sm']">
             {{ t(`${key}.sort`) }}
-            <select v-model="sort" :class="['rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
+            <select v-model="sort" :class="['min-w-0 w-full rounded-lg bg-white px-3 py-2 dark:bg-neutral-800']">
               <option value="newest">{{ t(`${key}.newest`) }}</option>
               <option value="oldest">{{ t(`${key}.oldest`) }}</option>
             </select>
@@ -150,7 +150,10 @@ function correct() {
         </div>
       </section>
 
-      <section v-if="policy" :class="['flex flex-wrap items-center gap-3 rounded-xl bg-neutral-100 p-4 dark:bg-neutral-900']">
+      <details v-if="policy" :class="['text-sm text-neutral-600 dark:text-neutral-300']">
+        <summary :class="['cursor-pointer']">
+          {{ t('settings.pages.modules.memory-long-term.local.local-only') }} · {{ t('settings.pages.modules.memory-long-term.local.privacy') }}
+        </summary>
         <div :class="['min-w-0 flex-1']">
           <h2 :class="['font-medium']">
             <template v-if="recallPaused">
@@ -170,7 +173,7 @@ function correct() {
             {{ t(`${key}.restore-unavailable`) }}
           </p>
         </div>
-      </section>
+      </details>
       <p v-if="feedback" role="status" :class="['rounded-lg bg-neutral-100 p-3 text-sm dark:bg-neutral-900']">
         {{ t(`${key}.feedback.${feedback}`) }}
       </p>
@@ -236,7 +239,7 @@ function correct() {
             <p :class="['text-sm text-neutral-600 dark:text-neutral-300']">
               {{ t(`${key}.correction-scope`) }}
             </p>
-            <div :class="['flex gap-2']">
+            <div :class="['flex flex-wrap gap-2']">
               <Button type="submit" variant="primary" :disabled="busy || !correction.trim() || correction.trim() === detail.value">
                 {{ t(`${key}.save-correction`) }}
               </Button>
@@ -273,7 +276,7 @@ function correct() {
             <p v-else>
               {{ t(`${key}.history-empty`) }}
             </p>
-            <div v-if="historyCursor" :class="['flex gap-2']">
+            <div v-if="historyCursor" :class="['flex flex-wrap gap-2']">
               <Button type="button" size="sm" @click="browser.revisions()">
                 {{ t(`${key}.first-revisions`) }}
               </Button>
