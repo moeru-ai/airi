@@ -1,9 +1,12 @@
 import process from 'node:process'
 
 import { createHash } from 'node:crypto'
-import { copyFileSync, createReadStream, mkdirSync, readFileSync, renameSync } from 'node:fs'
+import { copyFileSync, createReadStream, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
+
+// eslint-disable-next-line no-restricted-syntax -- Node runs this ESM script directly without a bundler.
+import { orderKernelTypes } from './order-kernel-types.mjs'
 
 async function verify(path, expected) {
   const hash = createHash('sha256')
@@ -48,6 +51,7 @@ async function prepare() {
       extra: { session: { save_model_format: 'ORT' } },
     })
     await session.release()
+    writeFileSync(binary, orderKernelTypes(readFileSync(binary)))
   }
   await verify(binary, expected)
   renameSync(binary, join(destination, 'e5-small.ort'))
