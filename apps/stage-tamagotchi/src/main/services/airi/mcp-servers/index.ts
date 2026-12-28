@@ -305,7 +305,15 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     return parseElectronMcpConfigText(raw)
   }
 
-  const stopAll = async () => {
+  // A restart owns each connection until it registers the session. Later restarts and shutdown must wait for that handoff.
+  let lifecycle: Promise<void> = Promise.resolve()
+  function enqueueLifecycle<T>(operation: () => Promise<T>): Promise<T> {
+    const result = lifecycle.then(operation)
+    lifecycle = result.then(() => {}, () => {})
+    return result
+  }
+
+  const closeSessions = async () => {
     const entries = [...sessions.entries()]
     for (const [name, session] of entries) {
       session.lifetime.abort(new Error('The MCP connection was replaced.'))
@@ -409,7 +417,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
     }
 
-    await stopAll()
+    await closeSessions()
     runtimeStatuses.clear()
 
     const result: ElectronMcpApplyResult = {
@@ -982,14 +990,14 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   return {
     ensureConfigFile,
     openConfigFile,
-    applyAndRestart,
+    applyAndRestart: () => enqueueLifecycle(applyAndRestart),
     onToolsChanged(listener) {
       toolsChangedListeners.add(listener)
       return () => toolsChangedListeners.delete(listener)
     },
     listTools,
     callTool,
-    stopAll,
+    stopAll: () => enqueueLifecycle(closeSessions),
     getRuntimeStatus,
     readConfigText,
     writeConfigText,
