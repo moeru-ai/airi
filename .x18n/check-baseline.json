@@ -185,34 +185,6 @@
     {
       "path": ".",
       "code": "unused-key",
-      "key": "settings.pages.modules.stickers.frequency-options.100",
-      "message": "\"settings.pages.modules.stickers.frequency-options.100\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "settings.pages.modules.stickers.frequency-options.25",
-      "message": "\"settings.pages.modules.stickers.frequency-options.25\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "settings.pages.modules.stickers.frequency-options.50",
-      "message": "\"settings.pages.modules.stickers.frequency-options.50\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
-      "key": "settings.pages.modules.stickers.frequency-options.75",
-      "message": "\"settings.pages.modules.stickers.frequency-options.75\" is not used.",
-      "count": 1
-    },
-    {
-      "path": ".",
-      "code": "unused-key",
       "key": "settings.pages.modules.tool-cards.reply-cards",
       "message": "\"settings.pages.modules.tool-cards.reply-cards\" is not used.",
       "count": 1
