@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ManagedMemory, MemoryManagementClient, MemoryReference } from './management-client'
 
-import { Button } from '@proj-airi/ui'
+import { Button, Skeleton } from '@proj-airi/ui'
 import { format } from 'date-fns'
 import {
   AlertDialogCancel,
@@ -195,9 +195,10 @@ function correct() {
             {{ t(`${key}.close`) }}
           </Button>
         </div>
-        <p v-if="detailState === 'loading'" role="status">
-          {{ t(`${key}.loading`) }}
-        </p>
+        <div v-if="detailState === 'loading'" role="status" :class="['flex flex-col gap-2']">
+          <span :class="['sr-only']">{{ t(`${key}.loading`) }}</span>
+          <Skeleton aria-hidden="true" animation="none" :class="['h-24 rounded-lg']" />
+        </div>
         <template v-else-if="detail">
           <p :class="['text-sm text-neutral-600 dark:text-neutral-300']">
             {{ t(`${key}.kinds.${detail.kind}`) }} · {{ t(detail.current ? `${key}.current` : `${key}.historical`) }}
@@ -260,9 +261,10 @@ function correct() {
             <h3 :class="['font-medium']">
               {{ t(`${key}.history`) }}
             </h3>
-            <p v-if="historyState === 'loading'" role="status">
-              {{ t(`${key}.loading`) }}
-            </p>
+            <div v-if="historyState === 'loading'" role="status" :class="['flex flex-col gap-2']">
+              <span :class="['sr-only']">{{ t(`${key}.loading`) }}</span>
+              <Skeleton aria-hidden="true" animation="none" :class="['h-8 w-36 rounded-lg']" />
+            </div>
             <p v-else-if="historyState !== 'ok'" role="status">
               {{ t(`${key}.history-unavailable`) }}
             </p>
@@ -303,9 +305,10 @@ function correct() {
             {{ t(`${key}.forget-selected`) }}
           </Button>
         </div>
-        <p v-if="listState === 'loading'" role="status" :class="['rounded-lg bg-neutral-100 p-4 dark:bg-neutral-900']">
-          {{ t(`${key}.loading`) }}
-        </p>
+        <div v-if="listState === 'loading'" role="status" :class="['flex flex-col gap-2']">
+          <span :class="['sr-only']">{{ t(`${key}.loading`) }}</span>
+          <Skeleton v-for="row in 3" :key="row" aria-hidden="true" animation="none" :class="['h-16 rounded-lg']" />
+        </div>
         <div v-else-if="listState !== 'ok'" role="status" :class="['rounded-lg bg-neutral-100 p-4 dark:bg-neutral-900']">
           <p>{{ t(`${key}.list-error`) }}</p>
           <Button type="button" @click="browser.load()">

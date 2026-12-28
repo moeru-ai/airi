@@ -29,7 +29,7 @@ export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I1
     const reference = ({ item, expectedRevision }: { item: string, expectedRevision: number }) =>
       i18n.t('settings.pages.modules.memory-long-term.local.reference', { item, revision: expectedRevision })
     let detail: string
-    if ('enabled' in action) {
+    if (!('type' in action)) {
       detail = action.enabled
         ? [
             i18n.t('settings.pages.modules.memory-long-term.local.sample'),
