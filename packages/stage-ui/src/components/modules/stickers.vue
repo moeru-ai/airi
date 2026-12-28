@@ -42,10 +42,9 @@ const errorLabels = {
 const store = useStickersStore()
 const { enabled, frequency, entries, artwork, error } = storeToRefs(store)
 const frequencyOptions = computed(() => [
-  { value: 25, label: t('settings.pages.modules.stickers.frequency-options.25') },
-  { value: 50, label: t('settings.pages.modules.stickers.frequency-options.50') },
-  { value: 75, label: t('settings.pages.modules.stickers.frequency-options.75') },
-  { value: 100, label: t('settings.pages.modules.stickers.frequency-options.100') },
+  { value: 'low', label: t('settings.pages.modules.stickers.frequency-options.low') },
+  { value: 'medium', label: t('settings.pages.modules.stickers.frequency-options.medium') },
+  { value: 'high', label: t('settings.pages.modules.stickers.frequency-options.high') },
 ])
 const editingId = ref<string | null>(null)
 const deletingId = ref<string | null>(null)
