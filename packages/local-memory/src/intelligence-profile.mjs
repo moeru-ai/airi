@@ -1,8 +1,8 @@
-/* eslint-disable no-restricted-syntax -- The pinned Node ESM loader resolves the verified JavaScript snapshot by filename. */
-
 import { createHash } from 'node:crypto'
 
+import { checkpointError } from './checkpoint-error'
 import { createCandidate } from './m3-capture'
+/* eslint-disable no-restricted-syntax -- The pinned Node ESM loader resolves the verified JavaScript snapshot by filename. */
 import { channels, highestTime, inView, recordKey, runtimeContract, wireView } from './retrieval/evidence/contract.mjs'
 import { interpretQuery } from './retrieval/interpretation/v2/interpret-lifecycle.mjs'
 import { planInlineEpisode, validateInlineEpisode } from './retrieval/interpretation/v5/inline-episode-v5.mjs'
@@ -11,6 +11,7 @@ import { interpretMemory } from './retrieval/interpretation/v5/interpret-histori
 import { warmMatchPatterns } from './retrieval/interpretation/v5/language-v4.mjs'
 import { issueLease } from './retrieval/interpretation/v5/trusted-route-v4.mjs'
 import { normalizeQuery } from './retrieval/system/protocol.mjs'
+/* eslint-enable no-restricted-syntax */
 
 const history = ['closed', 'superseded']
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -159,7 +160,7 @@ export async function recallV5(input, store, checkpoint, phase, tokenizer, trace
       checkpoint()
     }
     catch (error) {
-      throw Object.assign(error, { reason: error.message })
+      throw checkpointError(error)
     }
   }
   const project = row => row && ({
