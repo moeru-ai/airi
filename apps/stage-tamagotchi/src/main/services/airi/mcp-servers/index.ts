@@ -53,9 +53,9 @@ import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
 import { forRenderer, markBundledAction } from './renderer-receipt'
 import { bindTerminalApproval } from './terminal-approval'
+import { MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC, MCP_REQUEST_TIMEOUT_MSEC, resolveMcpRequestTimeouts } from './timeout'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
-import { MCP_REQUEST_MAX_TOTAL_TIMEOUT_MSEC, MCP_REQUEST_TIMEOUT_MSEC, resolveMcpRequestTimeouts } from './timeout'
 
 /**
  * Picks the Computer Use executor that the current host can actually construct.
