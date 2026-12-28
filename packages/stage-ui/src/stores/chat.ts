@@ -83,6 +83,7 @@ import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
 import { composeInterruptionPrompt } from './chat/interruption-prompt'
+import { createConversationMemory } from './chat/native-memory'
 import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-recipe'
 import { retryContentFrom, retrySource } from './chat/retry'
 import { staysLocal } from './chat/session-locality'
@@ -339,6 +340,8 @@ export const useChatStore = defineStore('chat', () => {
   const runtimeConfig = useCharacterRuntimeConfig()
   const recipes = useRecipesStore()
   const memory = useMemoryStore()
+  const nativeMemory = createConversationMemory()
+  const accountMemory = (sessionId: string) => memory.enabled && !nativeMemory.claimed(sessionId)
   // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
   // the leader shows no tool call. Every window creates the chat store, so the chat store creates the card store too.
   const toolCards = useToolCardsStore()
@@ -364,7 +367,7 @@ export const useChatStore = defineStore('chat', () => {
   function sessionSystemPrompt(sessionId: string, scoped = false) {
     const persona = personaOf(sessionId)
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
-      + (!scoped && memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) }) : '')
+      + (!scoped && accountMemory(sessionId) ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) }) : '')
       + (!scoped && drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (!scoped && asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
       + (!scoped && isOwnerSession(sessionId) && !isTaskSession(sessionId) ? composeRecipeProposalPrompt() : '')
@@ -909,7 +912,7 @@ export const useChatStore = defineStore('chat', () => {
     const persona = personaOf(sessionId)
     const sourceTools = async () => [
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
-      ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
+      ...accountMemory(sessionId) ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
     ]
     /**
      * A part of a card as it draws now, with the storage of its recipe. The tools of the turn keep the recipe of the
@@ -973,7 +976,7 @@ export const useChatStore = defineStore('chat', () => {
       ...await sourceTools(),
       // A change that the run cannot make alone waits on a card for the owner. The card is part of the chat, so the card
       // settings do not turn it off.
-      ...(ownerOnly && memory.enabled
+      ...(ownerOnly && accountMemory(sessionId)
         ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
         : []),
       // Every proposal waits for the owner's approval.
@@ -1716,6 +1719,8 @@ export const useChatStore = defineStore('chat', () => {
     },
     onAssistantMessageAppended: ({ sessionId, message, roundId }) => {
       // The parts of the reply are stored now, so the events that the model sent them in this turn run.
+      if (message.id)
+        nativeMemory.committed(sessionId, roundId, message.id, chatSession.getSessionMessages(sessionId))
       void cardRuntime.settleReply(sessionId, roundId)
       const source = chatSession.getSessionMessages(sessionId).find(message => message.role === 'user' && message.id === roundId)
       if (source && isCloudSyncableMessage(source) && isCloudSyncableMessage(message) && message.id && syncsToCloud(sessionId)) {
@@ -2329,7 +2334,11 @@ export const useChatStore = defineStore('chat', () => {
     const request = trackForegroundSend(key, payload.sessionId, payload.text, abort, async () => {
       // The task working set uses only its explicit input. Ordinary sends keep recipe and memory context.
       if (!task) {
-        await Promise.all([recipes.ready(), memory.ready()])
+        const meta = chatSession.sessionMetas[payload.sessionId]
+        const route = meta && !meta.task && !meta.recipeId && !meta.bindings?.length
+          ? nativeMemory.begin(key, { user: meta.userId, character: meta.characterId, session: payload.sessionId })
+          : undefined
+        await Promise.all([recipes.ready(), memory.ready(), route])
         abort.signal.throwIfAborted()
         // A send of the host, such as the task of a background recipe, brings its own invocations. Only the text of the
         // owner names recipes with a code word.
@@ -2341,6 +2350,8 @@ export const useChatStore = defineStore('chat', () => {
       }
       return prepareSend({ ...payload, messageId }, abort.signal, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
     }, abort.signal, task)
+    const releaseMemory = () => nativeMemory.finish(key)
+    void request.done.then(releaseMemory, releaseMemory)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
       // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
