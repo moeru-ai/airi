@@ -29,6 +29,7 @@
   "scripts": {
     "build": "tsdown",
     "dev": "pnpm run build",
+    "test:run": "vitest run --config vitest.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {

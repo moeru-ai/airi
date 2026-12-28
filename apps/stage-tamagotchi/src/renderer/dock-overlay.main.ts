@@ -1,3 +1,4 @@
+import { bootstrapClientStorage } from '@proj-airi/stage-shared/storage'
 import { setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
@@ -13,13 +14,19 @@ import 'uno.css'
 
 // The overlay follows the synchronized stores of the main window, for example the selected stage model.
 // The main process loads this page with `synced-leader=false`.
-const pinia = createPinia()
-const synced = setupSynced({
-  leadership: resolveRendererWindowContext().leadership,
-})
-pinia.use(synced.pinia)
+async function bootstrap() {
+  const { profile } = await bootstrapClientStorage()
+  const pinia = createPinia()
+  const synced = setupSynced({
+    leadership: resolveRendererWindowContext().leadership,
+    profileId: profile.id,
+  })
+  pinia.use(synced.pinia)
 
-createApp(DockOverlayApp)
-  .use(synced.vue)
-  .use(pinia)
-  .mount('#app')
+  createApp(DockOverlayApp)
+    .use(synced.vue)
+    .use(pinia)
+    .mount('#app')
+}
+
+void bootstrap()
