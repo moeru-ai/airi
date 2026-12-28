@@ -1,0 +1,26 @@
+{
+  "name": "@proj-airi/local-memory",
+  "type": "module",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Opt-in desktop memory with a supervised SQLite owner",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test:run": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@moeru/eventa": "catalog:",
+    "@moeru/std": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:vitest"
+  }
+}
