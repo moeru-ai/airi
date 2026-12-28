@@ -1,9 +1,11 @@
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+
+const ANONROUTER_DEFAULT_BASE_URL = 'https://api.anonrouter.ai/v1'
 
 const anonRouterConfigSchema = z.object({
   apiKey: z
@@ -11,7 +13,7 @@ const anonRouterConfigSchema = z.object({
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://api.anonrouter.ai/v1'),
+    .default(ANONROUTER_DEFAULT_BASE_URL),
 })
 
 type AnonRouterConfig = z.input<typeof anonRouterConfigSchema>
@@ -39,7 +41,10 @@ export const providerAnonRouter = defineProvider<AnonRouterConfig, 'anonrouter'>
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey, config.baseUrl)
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl || ANONROUTER_DEFAULT_BASE_URL,
+    })
   },
 
   validationRequiredWhen(config) {

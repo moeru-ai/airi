@@ -1,9 +1,7 @@
-import type { ChatProvider } from '@xsai-ext/providers/utils'
-
-import type { ProviderInstance } from '../../../types'
+import type { ChatProvider, ProviderInstance } from '../../../types'
 
 import { listModels } from '@xsai/model'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'zod/v4/core'
 
 import { isModelProvider } from '../../../types'
@@ -21,6 +19,10 @@ async function createAnonRouter() {
 }
 
 describe('providerAnonRouter', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('targets the compatibility-mode endpoint', async () => {
     const { config } = await createAnonRouter()
 
@@ -36,7 +38,7 @@ describe('providerAnonRouter', () => {
     if (!isChatProvider(provider))
       throw new Error('AnonRouter provider must support chat')
 
-    expect(provider.chat('openai/gpt-4o-mini')).toMatchObject({
+    expect(provider.chat('openai/gpt-4o-mini').config).toMatchObject({
       apiKey: 'ar_custom-key',
       baseURL: 'https://example.com/v1/',
       model: 'openai/gpt-4o-mini',
@@ -49,7 +51,7 @@ describe('providerAnonRouter', () => {
     if (!isChatProvider(provider))
       throw new Error('AnonRouter provider must support chat')
 
-    expect(provider.chat('openai/gpt-4o-mini')).toMatchObject({
+    expect(provider.chat('openai/gpt-4o-mini').config).toMatchObject({
       model: 'openai/gpt-4o-mini',
     })
   })
@@ -57,18 +59,19 @@ describe('providerAnonRouter', () => {
   it('discovers models over an authenticated request to the base URL', async () => {
     const { config, provider } = await createAnonRouter()
     const requests: Array<{ url: string, authorization: string | null }> = []
-    const fetch: typeof globalThis.fetch = async (input, init) => {
-      requests.push({ url: String(input), authorization: new Headers(init?.headers).get('Authorization') })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      requests.push({ url: request.url, authorization: request.headers.get('Authorization') })
       return new Response(JSON.stringify({
         data: [{ id: 'openai/gpt-4o-mini' }, { id: 'deepseek/deepseek-chat' }],
         object: 'list',
       }))
-    }
+    }))
 
     if (!isModelProvider(provider))
       throw new Error('AnonRouter provider must support model listing')
 
-    const models = await listModels({ ...provider.model(), fetch })
+    const models = await listModels(provider.model())
 
     expect(models.map(model => model.id)).toEqual(['openai/gpt-4o-mini', 'deepseek/deepseek-chat'])
     expect(requests).toHaveLength(1)
