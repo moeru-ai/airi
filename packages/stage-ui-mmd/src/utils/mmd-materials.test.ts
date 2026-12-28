@@ -1,5 +1,6 @@
 import type { MMDMaterialParameters } from '@moeru/three-mmd/materials'
 
+import { MMD, PmxObject } from '@moeru/three-mmd'
 import { MMDToonMaterial } from '@moeru/three-mmd/materials/toon'
 import {
   BufferGeometry,
@@ -10,6 +11,8 @@ import {
   MeshDepthMaterial,
   MeshDistanceMaterial,
   MeshPhongMaterial,
+  Skeleton,
+  SkinnedMesh,
   Texture,
 } from 'three'
 import { describe, expect, it } from 'vitest'
@@ -19,6 +22,7 @@ import {
   collectMMDMaterials,
   disposeMMDObject,
   prepareMMDMaterials,
+  restoreMMDMaterialOpacity,
   setMMDMaterialGlow,
 } from './mmd-materials'
 
@@ -33,6 +37,67 @@ function createDescriptor(name: string, opacity = 1): MMDMaterialParameters {
     toonMap: new Texture(),
     transparent: opacity < 1,
   }
+}
+
+/** Builds a one-material model with a morph that multiplies the material opacity by 0.5. */
+function createFadeMorphModel(surface: MMDToonMaterial): MMD {
+  const mesh = new SkinnedMesh(new BufferGeometry(), [surface])
+  mesh.bind(new Skeleton())
+
+  return new MMD({
+    bones: [],
+    displayFrames: [],
+    header: {
+      additionalVec4Count: 0,
+      boneIndexSize: 4,
+      comment: '',
+      encoding: PmxObject.Header.Encoding.Utf8,
+      englishComment: '',
+      englishModelName: '',
+      materialIndexSize: 4,
+      modelName: '',
+      morphIndexSize: 4,
+      rigidBodyIndexSize: 4,
+      signature: 'PMX',
+      textureIndexSize: 4,
+      version: 2,
+      vertexIndexSize: 4,
+    },
+    indices: new Uint8Array(),
+    joints: [],
+    materials: [],
+    morphs: [{
+      category: PmxObject.Morph.Category.Other,
+      elements: [{
+        ambient: [1, 1, 1],
+        diffuse: [1, 1, 1, 0.5],
+        edgeColor: [1, 1, 1, 1],
+        edgeSize: 1,
+        index: 0,
+        shininess: 1,
+        specular: [1, 1, 1],
+        sphereTextureColor: [1, 1, 1, 1],
+        textureColor: [1, 1, 1, 1],
+        toonTextureColor: [1, 1, 1, 1],
+        type: PmxObject.Morph.MaterialMorph.Type.Multiply,
+      }],
+      englishName: 'fade',
+      name: 'fade',
+      type: PmxObject.Morph.Type.MaterialMorph,
+    }],
+    rigidBodies: [],
+    softBodies: [],
+    textures: [],
+    vertices: [],
+  }, mesh)
+}
+
+/** Runs one frame in the order of the MMD scene. */
+function renderFrame(mmd: MMD, fadeWeight: number, overrides: Record<string, number>): void {
+  mmd.mesh.morphTargetInfluences![0] = fadeWeight
+  restoreMMDMaterialOpacity(mmd.mesh)
+  mmd.update(1 / 60)
+  applyMMDMaterialOpacity(mmd.mesh, overrides)
 }
 
 function countDisposals(resource: BufferGeometry | MeshBasicMaterial | MeshDepthMaterial | MeshDistanceMaterial | MMDToonMaterial) {
@@ -74,6 +139,50 @@ describe('mmd surface materials', () => {
 
     expect(surface.opacity).toBe(0.6)
     expect(surface.transparent).toBe(true)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3966#discussion_r5061856573
+  //
+  // ROOT CAUSE:
+  //
+  // three-mmd stores the material opacity when a material morph first becomes active.
+  // Each later change of the morph weight writes an opacity from that stored value.
+  // AIRI applied its overrides only when the setting changed, so the morph replaced them.
+  //
+  // We fixed this by hiding the override from three-mmd and applying it after each update.
+  it('keeps an opacity override that changes while a material morph is active', () => {
+    const surface = new MMDToonMaterial(createDescriptor('skin'))
+    const mmd = createFadeMorphModel(surface)
+
+    renderFrame(mmd, 0.5, { skin: 0.8 })
+    renderFrame(mmd, 0.6, { skin: 0.4 })
+
+    expect(surface.opacity).toBe(0.4)
+    expect(surface.transparent).toBe(true)
+  })
+
+  it('returns to the morphed opacity when an override is removed', () => {
+    const surface = new MMDToonMaterial(createDescriptor('skin'))
+    const mmd = createFadeMorphModel(surface)
+
+    renderFrame(mmd, 1, { skin: 0.8 })
+    applyMMDMaterialOpacity(mmd.mesh, {})
+    expect(surface.opacity).toBe(0.5)
+
+    renderFrame(mmd, 0, {})
+    expect(surface.opacity).toBe(1)
+    expect(surface.transparent).toBe(false)
+  })
+
+  it('does not rebuild the material on frames that change nothing', () => {
+    const surface = new MMDToonMaterial(createDescriptor('skin'))
+    const mmd = createFadeMorphModel(surface)
+
+    renderFrame(mmd, 1, { skin: 0.8 })
+    const version = surface.version
+    renderFrame(mmd, 1, { skin: 0.8 })
+
+    expect(surface.version).toBe(version)
   })
 })
 

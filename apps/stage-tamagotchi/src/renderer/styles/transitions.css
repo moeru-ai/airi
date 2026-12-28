@@ -17,6 +17,13 @@
   opacity: 0;
 }
 
+/* The fold of a window that draws its own panel: the floating chat, and the window of a card. */
+:root {
+  --window-fold-duration: 380ms;
+  --window-fold: var(--window-fold-duration) cubic-bezier(0.2, 0.8, 0.2, 1);
+  --window-fold-scale: 0.94;
+}
+
 :root {
   --icon-swap-dur: 250ms;
   --icon-swap-blur: 2px;

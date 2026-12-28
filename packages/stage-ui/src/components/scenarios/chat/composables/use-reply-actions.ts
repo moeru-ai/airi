@@ -7,15 +7,15 @@ import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
 import { computed, inject, shallowReactive, toValue } from 'vue'
 
-import { useChatStore } from '../../../../stores/chat'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
+import { isReplySuperseded } from '../../../../stores/chat/superseded-reply'
 
 /**
  * How a chat view sends a message of the owner. The view that shows the chat provides the function that its composer
  * uses, so a message from a reply gets the same tools and the same error handling as a typed one. It resolves once the
  * chat stores the message.
  */
-export type ChatOwnerSend = (payload: Pick<ChatSubmitPayload, 'sessionId' | 'text' | 'sentByCard' | 'messageId'>) => Promise<unknown>
+export type ChatOwnerSend = (payload: Pick<ChatSubmitPayload, 'sessionId' | 'text' | 'sentByCard' | 'messageId' | 'fromReplyId'>) => Promise<unknown>
 
 // NOTICE:
 // The key comes from the global symbol registry, so every copy of this module gives the same key.
@@ -27,7 +27,8 @@ export const chatOwnerSendKey: InjectionKey<ChatOwnerSend> = Symbol.for('airi:ch
 
 /**
  * The replies that have a message of the owner on its way, by id. A reply can hold several cards and questions, and
- * all of them wait for that message, so one reply sends one message at a time.
+ * all of them wait for that message, so one reply sends one message at a time. This set locks the reply in this window
+ * at the press. `submit` refuses a second message that another window sends from the same reply.
  */
 const sendingReplies = shallowReactive(new Set<string>())
 
@@ -48,22 +49,21 @@ const noMessages: readonly ChatHistoryItem[] = Object.freeze([])
  */
 export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>, sessionId?: MaybeRefOrGetter<string | undefined>) {
   const ownerSend = inject(chatOwnerSendKey, undefined)
-  const { activeChatArchived } = storeToRefs(useChatStore())
   const sessions = useChatSessionStore()
   const { activeSessionId, messages } = storeToRefs(sessions)
 
   const replySessionId = computed(() => toValue(sessionId) ?? activeSessionId.value)
   const replyMessages = computed(() => replySessionId.value === activeSessionId.value ? messages.value : sessions.getSessionMessagesIfLoaded(replySessionId.value) ?? noMessages)
 
-  /** Whether the owner wrote after the reply. */
   const superseded = computed(() => {
     const id = toValue(messageId)
-    const index = id ? replyMessages.value.findIndex(message => message.id === id) : -1
-    return index >= 0 && replyMessages.value.slice(index + 1).some(message => message.role === 'user')
+    return id !== undefined && isReplySuperseded(replyMessages.value, id)
   })
+  // The chat of the reply can differ from the chat that this window shows, for example for a card in a window of its own.
+  const archived = computed(() => sessions.sessionMetas[replySessionId.value]?.archivedAt !== undefined)
   const locked = computed(() => {
     const id = toValue(messageId)
-    return !ownerSend || activeChatArchived.value || superseded.value || (id !== undefined && sendingReplies.has(id))
+    return !ownerSend || archived.value || superseded.value || (id !== undefined && sendingReplies.has(id))
   })
 
   /**
@@ -78,7 +78,7 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>,
     if (replyId !== undefined)
       sendingReplies.add(replyId)
     try {
-      await ownerSend({ sessionId, text: text.trim(), messageId: nanoid() })
+      await ownerSend({ sessionId, text: text.trim(), messageId: nanoid(), fromReplyId: replyId })
       return sessionId
     }
     catch {

@@ -85,8 +85,9 @@ export interface ChatSessionMeta {
    */
   deletedMessageIds?: string[]
   /**
-   * The messages that a retry removed before the account took its new turn. The retry can still restore them, so the
-   * account sync neither sends their deletion nor takes them as lost. The retry moves them to `deletedMessageIds`.
+   * The messages that a retry removed before the account took its new turn. The retry can still restore them. Until it
+   * ends, their cards keep their views, and the account sync neither sends their deletion nor takes them as lost. In a
+   * session that syncs, the retry moves them to `deletedMessageIds`.
    */
   provisionalDeletedMessageIds?: string[]
 }
