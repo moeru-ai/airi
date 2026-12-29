@@ -295,7 +295,6 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           <!-- In an island with more than one character, a dot in the theme color marks the character on the stage. -->
           <span
             v-if="island && marked && entry.onStage"
-            data-testid="character-rail-on-stage"
             aria-hidden="true"
             :class="['pointer-events-none absolute bottom-0.5 right-0.5 size-2.5 rounded-full bg-primary-500 ring-2 ring-neutral-50 dark:ring-neutral-800']"
           />

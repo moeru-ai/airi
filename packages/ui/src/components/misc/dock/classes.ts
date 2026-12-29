@@ -42,7 +42,7 @@ export function dockHighlightClasses(variant: DockVariant) {
 
 // Two round items side by side overlap by a sixth of their size. A large dock has room, so its items do not overlap.
 // The margin goes on the side of the later item that faces the earlier one, so it follows a reversed dock.
-const iconOverlap: Record<DockOrientation, Record<Exclude<DockSize, 'lg'>, Record<'forward' | 'reverse', string>>> = {
+const iconOverlap: Record<DockOrientation, Record<DockSize, Record<'forward' | 'reverse', string>>> = {
   vertical: {
     sm: {
       forward: '[&_[data-dock-item=icon]+[data-dock-item=icon]]:-mt-1',
@@ -52,6 +52,7 @@ const iconOverlap: Record<DockOrientation, Record<Exclude<DockSize, 'lg'>, Recor
       forward: '[&_[data-dock-item=icon]+[data-dock-item=icon]]:-mt-1.5',
       reverse: '[&_[data-dock-item=icon]+[data-dock-item=icon]]:-mb-1.5',
     },
+    lg: { forward: '', reverse: '' },
   },
   horizontal: {
     sm: {
@@ -62,10 +63,10 @@ const iconOverlap: Record<DockOrientation, Record<Exclude<DockSize, 'lg'>, Recor
       forward: '[&_[data-dock-item=icon]+[data-dock-item=icon]]:-ml-1.5',
       reverse: '[&_[data-dock-item=icon]+[data-dock-item=icon]]:-mr-1.5',
     },
+    lg: { forward: '', reverse: '' },
   },
 }
 
-/** The overlap of round items that sit next to each other in a `Dock`. */
 export function dockIconOverlapClasses(orientation: DockOrientation, size: DockSize, reverse: boolean) {
-  return size === 'lg' ? '' : iconOverlap[orientation][size][reverse ? 'reverse' : 'forward']
+  return iconOverlap[orientation][size][reverse ? 'reverse' : 'forward']
 }

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { AiriCard } from '../../types/airiCard'
 
-import { shallowRef } from 'vue'
+import { shallowRef, watch } from 'vue'
 
 import sceneUrl from '../../assets/backgrounds/cute-streaming-room-with-pastel-decor.avif'
 import CharacterRail from './character-rail.vue'
 
+import { useWindowCharacterStore } from '../../stores/character/window-character'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 
 function card(name: string): AiriCard {
@@ -28,12 +29,24 @@ function card(name: string): AiriCard {
 
 // The fixture characters have no display model, so each avatar shows the first letter of the name.
 const cardStore = useAiriCardStore()
-cardStore.cards = new Map([
-  ['relu', card('ReLU')],
-  ['aria', card('Aria')],
-  ['long', card('A character with a very long name')],
-])
+const windowCharacterStore = useWindowCharacterStore()
+function cast() {
+  return new Map([
+    ['relu', card('ReLU')],
+    ['aria', card('Aria')],
+    ['long', card('A character with a very long name')],
+  ])
+}
+cardStore.cards = cast()
 cardStore.activeCardId = 'relu'
+
+// With one character, the island shows no marks. Turn this on to see that state.
+const oneCharacter = shallowRef(false)
+watch(oneCharacter, (one) => {
+  cardStore.cards = one ? new Map([['relu', card('ReLU')]]) : cast()
+  cardStore.activeCardId = 'relu'
+  windowCharacterStore.resetWindowCharacter()
+})
 
 const lastEvent = shallowRef('None')
 /** Every host makes the pick the active character. The story has no model runtime, so only the mark moves. */
@@ -69,6 +82,9 @@ function activate(characterId: string) {
       </div>
     </Variant>
     <Variant id="island" title="Island beside the floating chat">
+      <template #controls>
+        <HstCheckbox v-model="oneCharacter" title="One character" />
+      </template>
       <div :class="['flex flex-col gap-3 p-4']">
         <div
           :class="['h-96 flex rounded-2xl bg-cover bg-center p-2']"
