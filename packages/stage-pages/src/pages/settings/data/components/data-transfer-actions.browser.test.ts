@@ -49,7 +49,7 @@ describe('data transfer actions', () => {
 
     const dialog = screen.getByRole('alertdialog')
     await expect.element(dialog).toBeVisible()
-    await expect.element(screen.getByText('This file contains API keys or module credentials. Anyone who receives it can access those services.')).toBeVisible()
+    await expect.element(screen.getByText('This file can include API keys, module credentials, and personal memories, including paused memories and earlier versions. Share it only with people you trust.')).toBeVisible()
     expect(onExport).toHaveBeenCalledOnce()
     expect(clickedAnchors).toHaveLength(0)
 

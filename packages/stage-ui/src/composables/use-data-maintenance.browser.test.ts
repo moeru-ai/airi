@@ -10,7 +10,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, toRaw } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { importData } from '../libs/data-transfer'
+import { documentSyncRepo } from '../database/repos/document-sync.repo'
+import { memoryRepo } from '../database/repos/memory.repo'
+import { exportData, importData } from '../libs/data-transfer'
 import { injectKeyPiniaSynced } from '../libs/pinia/synced-context'
 import { toStoredVoiceprint } from '../libs/voice/voiceprint'
 import { useDisplayModelsStore } from '../stores/display-models'
@@ -435,6 +437,104 @@ it.each(['allow', 'deny'] as const)('preserves the Home Assistant %s policy thro
   expect(homeAssistant.enabled).toBe(true)
 })
 
+it('backs up disabled memories and revisions without copying chat quotes into a settings file', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
+  const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
+  await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
+  const memory = useMemoryStore(pinia)
+  const source = { sessionId: 'fixture-session', messageId: 'first', task: true }
+  const previous = { description: 'Deadline', body: 'Saturday', date: '2026-01-01', updatedAt: 1 }
+  const current = { id: 'deadline', description: 'Deadline', body: 'Monday', persona: 'default', disabled: true, updatedAt: 2 }
+  const entry = {
+    ...current,
+    mergedIds: ['old-deadline'],
+    source: { ...source, messageId: 'second', quote: 'A private correction' },
+    requestSource: { ...source, messageId: 'request', quote: 'A private request' },
+    history: [{
+      ...previous,
+      source: { ...source, quote: 'A private note' },
+      requestSource: { ...source, messageId: 'first-request', quote: 'A private earlier request' },
+    }],
+  }
+  cleanups.push(() => memoryRepo.clear())
+  await memory.restoreState({ enabled: true, entries: [entry] })
+
+  const { blob, containsSensitiveInformation } = await exportData(maintenance.createModuleSettingsExportAdapter())
+  expect(containsSensitiveInformation).toBe(true)
+  expect(await blob.text()).not.toContain('A private')
+  const importer = maintenance.createModuleSettingsImportAdapter()
+  const settings = await importer.validate(await importer.decode(new File([blob], 'modules.json')))
+  const unverified = await importer.validate({
+    format: 'airi-module-settings',
+    version: 1,
+    data: { ...settings, memory: { enabled: true, entries: [entry] } },
+  })
+  expect(unverified.memory).toEqual(settings.memory)
+  const active = {
+    id: 'meeting',
+    description: 'Meeting',
+    body: 'Tuesday',
+    updatedAt: 3,
+    source: { ...source, messageId: 'meeting', quote: 'A private meeting' },
+  }
+  await memory.restoreState({ enabled: true, entries: [entry, active] })
+  const rollback = importer.rollback!
+  const snapshot = await rollback.capture(settings)
+  await importer.apply(settings)
+  expect(memory.allEntries).toEqual([entry])
+  await importer.apply({ ...settings, memory: { enabled: true, entries: [] } })
+  expect(memory.allEntries).toEqual([entry])
+  await importer.apply({
+    ...settings,
+    memory: { enabled: true, entries: [{ id: current.id, persona: current.persona, ...previous }] },
+  })
+  expect(memory.entries).toEqual([])
+  expect(memory.allEntries).toEqual([entry])
+  await memory.resetState()
+  expect(memory.allEntries).toEqual([entry])
+  await rollback.restore(snapshot)
+  expect(memory.allEntries).toEqual([entry, active])
+
+  // A fresh device has no evidence for the message IDs or the earlier merged IDs in the file.
+  await memoryRepo.clear()
+  await memory.resetState()
+  await importer.apply(settings)
+
+  expect(memory.entries).toEqual([])
+  expect(memory.allEntries).toEqual([{ ...current, history: [previous] }])
+})
+
+it('restores model thinking levels alongside paused memories and reads backups without levels', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
+  const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
+  await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
+  const memory = useMemoryStore(pinia)
+  const settings = useConsciousnessSettingsStore(pinia)
+  cleanups.push(() => memoryRepo.clear())
+  const entry = { id: 'meeting', description: 'Meeting', body: 'Monday', disabled: true, updatedAt: 2 }
+  await memory.restoreState({ enabled: true, entries: [entry] })
+  await settings.setReasoningLevel('fixture', 'model', 'high')
+  const exporter = maintenance.createModuleSettingsExportAdapter()
+  const file = new File([await exporter.encode(await exporter.read())], 'modules.json')
+  const importer = maintenance.createModuleSettingsImportAdapter()
+  await settings.resetState()
+  await importData(importer, file)
+  expect(settings.reasoningLevels).toEqual({ fixture: { model: 'high' } })
+  expect(memory.disabledEntries).toEqual([entry])
+
+  const data = await exporter.read()
+  const { reasoning, temperatureEnabled, topPEnabled } = data.consciousnessSettings
+  const earlier = await importer.validate({
+    format: 'airi-module-settings',
+    version: 1,
+    data: { ...data, consciousnessSettings: { reasoning, temperatureEnabled, topPEnabled } },
+  })
+  await importer.apply(earlier)
+  expect(settings.reasoningLevels).toEqual({})
+  expect(settings.reasoning).toBe(reasoning)
+  expect(memory.disabledEntries).toEqual([entry])
+})
+
 it('persists restored consciousness policies', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
@@ -479,6 +579,58 @@ it('restores previous module settings when applying an import fails', async () =
   expect(settings.reasoning).toBe(true)
   expect(settings.temperatureEnabled).toBe(true)
   expect(settings.topPEnabled).toBe(true)
+})
+
+it.each(['discord', 'memory'] as const)('keeps active memories when %s persistence fails during import', async (failure) => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
+  const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
+  await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
+  const memory = useMemoryStore(pinia)
+  const current = { id: 'meeting', description: 'Meeting', body: 'Monday', updatedAt: 2 }
+  const settings = useConsciousnessSettingsStore(pinia)
+  await settings.setReasoningLevel('fixture', 'model', 'low')
+  const older = { ...current, body: 'Friday', updatedAt: 1, disabled: true }
+  cleanups.push(() => memoryRepo.clear())
+  await memory.restoreState({ enabled: true, entries: [current] })
+  const exporter = maintenance.createModuleSettingsExportAdapter()
+  const target = await exporter.read()
+  target.consciousnessSettings.reasoningLevels = { fixture: { model: 'high' } }
+  target.memory = { enabled: false, entries: [older, { ...older, id: 'extra' }] }
+  const file = new File([await exporter.encode(target)], 'modules.json')
+  const error = new Error('Cannot save settings')
+  if (failure === 'discord')
+    vi.spyOn(useDiscordStore(pinia), 'saveSettings').mockImplementationOnce(() => { throw error })
+  else
+    vi.spyOn(documentSyncRepo, 'removeStates').mockRejectedValueOnce(error)
+
+  await expect(importData(maintenance.createModuleSettingsImportAdapter(), file)).rejects.toThrow(error.message)
+  expect(settings.reasoningLevels).toEqual({ fixture: { model: 'low' } })
+  expect(memory.enabled).toBe(true)
+  expect(memory.allEntries).toEqual([current])
+  expect(await memoryRepo.list()).toEqual([current])
+})
+
+it('only rolls back unchanged writes after another edit and a permanent erasure', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
+  const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
+  await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
+  const memory = useMemoryStore(pinia)
+  const current = { id: 'meeting', persona: 'default', description: 'Meeting', body: 'Monday', updatedAt: 2 }
+  const incoming = { ...current, body: 'Friday', updatedAt: 1 }
+  cleanups.push(() => memoryRepo.clear())
+  await memory.restoreState({ enabled: true, entries: [current, { ...current, id: 'erased' }] })
+  const target = await maintenance.createModuleSettingsExportAdapter().read()
+  target.memory = { enabled: true, entries: [incoming, { ...incoming, id: 'erased' }, { ...incoming, id: 'extra', disabled: true }] }
+  const importer = maintenance.createModuleSettingsImportAdapter()
+  const snapshot = await importer.rollback!.capture(target)
+  await importer.apply(target)
+  expect(memory.disabledEntries.map(entry => entry.id)).toEqual(['extra'])
+  const edited = await memory.write({ id: current.id, description: 'Meeting', body: 'Tuesday' }, current.persona)
+  expect(await memory.eraseConfirmed(['erased'], new Map([['erased', 1]]))).toBe(true)
+
+  await importer.rollback!.restore(snapshot)
+  expect(memory.allEntries).toEqual([edited])
+  expect((await memoryRepo.readForSync()).erased.has('erased')).toBe(true)
 })
 
 it('uses the same fixed contract for export and import validation', async () => {

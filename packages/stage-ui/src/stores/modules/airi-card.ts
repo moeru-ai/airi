@@ -15,7 +15,7 @@ import type { CharacterAvatarModelReference } from '../../types/avatar-model'
 import localeMessages from '@proj-airi/i18n/locales'
 
 import { errorMessageFrom } from '@moeru/std'
-import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, readDeletedCharacterIds, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
 import { isEqual } from 'es-toolkit'
@@ -29,19 +29,16 @@ import { toast } from 'vue-sonner'
 import { useAnalytics } from '../../composables/use-analytics'
 import { DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT } from '../../constants/prompts/character-defaults'
 import { formatLive2DActPrompt } from '../../constants/prompts/live2d-act'
-import { documentMirrorRepo } from '../../database/repos/account-sync.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
-import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
 import { trashRepo } from '../../database/repos/trash.repo'
-import { CHARACTER_CARDS_FEED, createMirroredDocumentClient } from '../../libs/account-sync/document-feed'
-import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
+import { createCardAccountClient } from '../../libs/character-card-sync/account'
 import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/character-templates'
-import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
+import { syncedValues, synchronize } from '../../libs/document-sync'
 import { ACCOUNT_SYNC_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
-import { getCloudUrl, SERVER_URL } from '../../libs/server'
+import { getCloudUrl } from '../../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../../libs/sync-runner'
 import { wakeWordSchema } from '../../libs/voice/wake-words'
 import { clearModuleSelections, normalizeCardSpeech, resolveModuleSelection } from '../../services/airi-card-modules'
@@ -68,12 +65,6 @@ export type { AiriCard, AiriExtension } from '../../types/airiCard'
  * not accept the card, for example because the account is over its storage limit.
  */
 export type CardSyncState = 'synced' | 'pending' | 'refused'
-
-/** The route of the server that stores the cards. */
-const CARDS_PATH = '/api/v1/character-cards'
-
-/** Names the sync state of the cards in the local storage. */
-const SYNC_STATE_NAME = 'character-cards'
 
 // NOTICE:
 // Clients before the starter template created the built-in character on every device with this id.
@@ -973,10 +964,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /** Removes the starter card that the cards of the account replace. The card never reached the server. */
-  async function removeReplacedStarterCard(cardId: string) {
+  async function removeReplacedStarterCard(cardId: string, isCurrent: () => boolean) {
     // The user can talk to the card or it can remember something while the run waits for the server.
     // A used card stays, and the next run uploads it. Check first, so no `await` runs between the checks and the removal.
-    if (await isCardUsed(cardId))
+    if (await isCardUsed(cardId) || !isCurrent())
       return
     // The user can edit the card during the run. An edited card stays and the next run uploads it.
     // A card of the account that this device cannot read gives no replacement, so the starter card stays.
@@ -1166,10 +1157,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return { activeCardChanged: activeCardChanged || activeCardSwitched, rejected: [...rejected] }
   }
 
-  let syncClient: DocumentSyncClient | undefined
+  const account = createCardAccountClient()
   /** The account that `syncedCardFields` belongs to. Only the leader sets it. */
   let syncedOwnerId: string | undefined
-  const cardSyncRunner = new SyncRunner(() => runCardSynchronization(userId.value), {
+  const cardSyncRunner = new SyncRunner(runCardSynchronization, {
     onError: error => console.error('[character-card-sync] Synchronization failed:', errorMessageFrom(error)),
   })
   onScopeDispose(() => cardSyncRunner.dispose())
@@ -1187,22 +1178,54 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     await cardSyncRunner.request()
   }
 
-  async function runCardSynchronization(ownerId: string) {
-    // During a sign-in, `userId` still names the previous account while requests send the new token.
-    // A run in that state can write the cards of one account into another.
-    if (ownerId === 'local' || !cloudSyncEnabled.value || !authStore.isSessionVerified || !profilesStore.canSyncAccount(ownerId))
+  // During sign-in, requests can use a new token while the store still displays the previous account.
+  function cardAccountSession() {
+    const session = authStore.verifiedSession
+    if (!session)
       return
-    const sessionVersion = authStore.sessionVersion
-    if (!await profilesStore.ensureAccountProfile(ownerId))
+    const { userId: ownerId, sessionVersion } = session
+    const isCurrent = () => authStore.verifiedSession?.userId === ownerId
+      && authStore.sessionVersion === sessionVersion && cloudSyncEnabled.value && profilesStore.canSyncAccount(ownerId)
+    if (isCurrent())
+      return { ownerId, isCurrent }
+  }
+
+  /** A skipped or failed sync cannot confirm a deletion. Bound profiles require an answer from the same verified account. */
+  async function canPurgeCard(id: string) {
+    if (profilesStore.switching || profilesStore.isStale)
+      return false
+    const owner = profilesStore.activeProfile.boundAccountId
+    if (!owner)
+      return userId.value === 'local' && authStore.isSessionVerified
+
+    const session = cardAccountSession()
+    if (!session || session.ownerId !== owner)
+      return false
+    try {
+      return await account.isAbsent(id) && session.isCurrent() && profilesStore.activeProfile.boundAccountId === owner
+    }
+    catch (error) {
+      console.warn('[character-card-sync] Cannot verify the card deletion', errorMessageFrom(error))
+      return false
+    }
+  }
+
+  async function runCardSynchronization() {
+    const session = cardAccountSession()
+    if (!session)
       return
-    if (userId.value !== ownerId || authStore.sessionVersion !== sessionVersion || !profilesStore.canSyncAccount(ownerId))
+    const { ownerId, isCurrent } = session
+    if (!await profilesStore.ensureAccountProfile(ownerId) || !isCurrent())
       return
 
     await migratePreIruCard()
+    if (!isCurrent())
+      return
     // An earlier run can have failed to write the recycle bin. Its copies wait here.
     await moveHeldCardsToTrash()
+    if (!isCurrent())
+      return
 
-    syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
     // The cloud state of the earlier account does not describe this account.
     if (syncedOwnerId !== ownerId) {
       syncedOwnerId = ownerId
@@ -1210,33 +1233,19 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       refusedCardIds.value = []
     }
 
-    // The new account starts its own run. A request after the change sends its credentials.
-    const isCurrent = () => userId.value === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId)
-    // With the account sync, the change feed keeps a mirror of the account cards, and a run reads it instead of the
-    // full list.
-    const client = useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key)
-      ? createMirroredDocumentClient({ base: syncClient, feed: CHARACTER_CARDS_FEED, accountId: ownerId, store: documentMirrorRepo, isCurrent })
-      : syncClient
-
-    const storedState = await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId)
-    // An account that already has characters replaces the unedited starter card, so a new device does not add a
-    // second copy of it. Check on each run until the account accepts the card or the device removes it: a first run
-    // can save the downloaded cards and then fail, and its retry must not upload the starter card.
+    const sync = await account.openSync(ownerId, useFeatureFlagsStore(pinia).isEnabled(ACCOUNT_SYNC_FLAG.key), isCurrent)
+    if (!sync || !isCurrent())
+      return
+    // A failed run can leave downloaded cards beside the local starter. Check again on retry to avoid uploading a duplicate.
     const pendingStarterCardId = starterSeed.value?.cardId
-    const replacedStarterCardId = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
-      ? await findReplaceableStarterCard(client)
+    const replacedStarterCardId = pendingStarterCardId && !sync.state.documents[pendingStarterCardId]
+      ? await findReplaceableStarterCard(sync.client)
       : undefined
 
     const { state, refused } = await synchronize({
-      client,
-      state: storedState ?? { documents: {} },
-      // The new account starts its own run from the `userId` watcher.
-      isCurrent,
-      saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
+      ...sync,
       // A starter card that the account replaces does not leave this device.
       readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
-      // A card that the user deleted keeps a record with `deletedAt`. Only these cards send a deletion.
-      readDeleted: () => readDeletedCharacterIds(),
       async applyLocal(changes) {
         // Another device deleted these cards. Keep this device's copy, so the owner can restore the card here too.
         // The copy is written synchronously before the removal, so no local edit lands between the comparison and the write.
@@ -1259,10 +1268,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       },
     })
 
-    if (userId.value !== ownerId)
+    if (!isCurrent())
       return
     if (replacedStarterCardId)
-      await removeReplacedStarterCard(replacedStarterCardId)
+      await removeReplacedStarterCard(replacedStarterCardId, isCurrent)
+    if (!isCurrent())
+      return
     // A starter card that an account accepted belongs to that account. Another account must not replace it, because
     // its chats and memory live in that account, and the removal would sync back there as a deletion.
     if (starterSeed.value && state.documents[starterSeed.value.cardId])
@@ -1290,16 +1301,16 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * local copy to update, or the server no longer has that revision.
    */
   async function restoreCardVersion(id: string, revision: number) {
-    if (userId.value === 'local' || !cloudSyncEnabled.value || !profilesStore.canSyncAccount(userId.value))
+    const session = cardAccountSession()
+    if (!session)
       return false
 
-    syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
-    const snapshot = await syncClient.snapshot(id, revision)
+    const snapshot = await account.snapshot(id, revision)
     if (!snapshot)
       return false
 
     await pendingAuthenticationSetup
-    if (!cards.value.has(id))
+    if (!session.isCurrent() || !cards.value.has(id))
       return false
 
     // Every card field synchronizes, so the snapshot is the whole card at that
@@ -1396,11 +1407,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * @returns `null` when the account has no cloud history for this card.
    */
   async function cardHistory(id: string, options?: { before?: number, limit?: number }) {
-    if (userId.value === 'local' || !cloudSyncEnabled.value || !profilesStore.canSyncAccount(userId.value))
+    const session = cardAccountSession()
+    if (!session)
       return null
 
-    syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
-    return syncClient.history(id, options)
+    const history = await account.history(id, options)
+    return session.isCurrent() ? history : null
   }
 
   async function requestCardSynchronization() {
@@ -1832,6 +1844,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     cloudSyncEnabled,
     applySynchronizedCards,
     synchronizeCards,
+    canPurgeCard,
     ready,
     selectedAvatarModel,
     selectedAvatarModelId,

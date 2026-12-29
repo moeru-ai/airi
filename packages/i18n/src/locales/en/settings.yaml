@@ -876,7 +876,7 @@ pages:
       import_area: Import {dataArea}
     sensitive:
       title: Include sensitive information?
-      description: This file contains API keys or module credentials. Anyone who receives it can access those services.
+      description: This file can include API keys, module credentials, and personal memories, including paused memories and earlier versions. Share it only with people you trust.
       confirm: Export with sensitive information
       cancel: Cancel
     sections:
@@ -1430,9 +1430,50 @@ pages:
         import-filter: 'Memories of one import: {count}'
         show-all: Show all
         title: Memories
-        description: Each character keeps its own secrets, and the others cannot see them. After you share a secret, every character knows it, and you cannot take it back. You can delete any secret, but you cannot rewrite one.
+        description: Each character keeps its own memories. Sharing gives every character access and cannot be undone. Pause a memory to stop using it until you restore it.
         empty: No memories yet.
-        forget: 'Forget {name}'
+        forget: 'Review deletion of {name}'
+        history: History
+        latest: Latest
+        previous: Earlier version
+        quote: 'Original message “{quote}”'
+        no-quote: No original message available.
+        pause: Pause
+        paused: Paused
+        restore: Restore
+        review: Review permanent deletion
+        targets: Included in this deletion
+        related-memories: Other memories to review
+        review-related: Select only memories about the same fact. Deletion includes their history. Review the linked messages below.
+        candidates: Possible matches
+        unselected: Select any other passages to delete. Unselected copies remain available.
+        no-matches: No other matches in this search.
+        expand: Search across characters and tasks
+        scope: Changing the search clears your selections.
+        kind-memory: Memory
+        kind-message: Chat message
+        kind-tool: Tool record
+        record: '{owner} · {kind}'
+        select-text: Select only the words to delete. Keep the rest of this passage.
+        select-sentence: Select the words or the whole sentence to delete.
+        select-whole: Select the whole sentence
+        clear-selection: Clear selection
+        selection: 'Selected text “{text}”'
+        irreversible: Check the passages above. You cannot undo this deletion.
+        permanent: Delete permanently
+        cancel: Cancel
+        loading: Loading memories
+        load-failed: Could not load saved memories.
+        retry-load: Try again
+        retry: Review again
+        expired: The records or selection changed. Review the latest version.
+        failed: AIRI could not complete the request. Review the current records and try again.
+        change-failed: AIRI could not change this memory. Try again.
+        pending: 'Deletions awaiting cloud confirmation ({count}). Other devices apply changes when they sync.'
+        pending-source: Another device deleted this memory. Select the exact passage to delete from the original message on this device.
+        review-source: Review original message
+        missing-source: AIRI found no original message on this device. Clearing this reminder leaves your chats unchanged.
+        clear-review: Clear reminder
         make_general: 'Share {name} with every character'
         general: Shared secrets
         entry:

@@ -52,6 +52,7 @@ interface Ports {
   activeSession: () => string
   binding: (sessionId: string) => Binding | undefined
   messages: (sessionId: string) => ChatHistoryItem[]
+  projectedMessages?: (sessionId: string) => ChatHistoryItem[]
   readMarker: (sessionId: string) => Promise<unknown>
   writeMarker: (sessionId: string, marker: ChatTaskScopeMarker) => Promise<void>
 }
@@ -457,7 +458,9 @@ export function createTaskContexts(ports: Ports) {
     const rows = view(state, task.id, ports.messages(bound.sessionId))
     validateInputs(rows, bound, state, task)
     const expected = rows.map(evidence)
-    const exact = await resolveTaskEvidence(task.exactEvidence ?? [], rows)
+    // The journal hashes durable records. Only projected records can supply exact provider evidence.
+    const projected = ports.projectedMessages ? view(state, task.id, ports.projectedMessages(bound.sessionId)) : rows
+    const exact = await resolveTaskEvidence(task.exactEvidence ?? [], projected)
     await (await makeLedger(bound, state, task, rows)).restore(task.id, task.handoff)
     const handoff: { throughSeq: number, revision: string } = JSON.parse(task.handoff)
     const frontier = state.members.findLastIndex(member => member.taskId === task.id) + 1

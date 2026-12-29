@@ -1,9 +1,12 @@
 import type { DocumentFeed, DocumentMirrorRecord, DocumentMirrorStore } from '../../libs/account-sync/document-feed'
 import type { ItemMirrorRecord, ItemMirrorStore } from '../../libs/account-sync/item-mirror'
 
+import { getBootLocalProfile } from '@proj-airi/stage-shared/storage'
 import { prefixStorage } from 'unstorage'
 
+import { withoutErasedMirrorFields } from '../../libs/memory-sync/erasures'
 import { storage } from '../storage'
+import { memoryRepo } from './memory.repo'
 
 const records = prefixStorage(storage, 'account-sync')
 // unstorage normalizes `/` to `:` when listing keys, so use `:` consistently for prefix matching.
@@ -79,7 +82,12 @@ export const accountSyncRepo = {
 /** The mirror of the documents of each field-sync feature, as the change feed delivered them. */
 export const documentMirrorRepo: DocumentMirrorStore = {
   async get(feed, userId) {
-    return await records.getItemRaw<DocumentMirrorRecord>(documentMirrorKey(feed, userId)) ?? { ready: false, documents: {} }
+    const key = documentMirrorKey(feed, userId)
+    const read = async () => await records.getItemRaw<DocumentMirrorRecord>(key) ?? { ready: false, documents: {} }
+    // Erasure cleanup must see an in-flight feed write that already read the previous markers.
+    return feed.category === 'character-memory'
+      ? navigator.locks.request(`airi:account-sync:${key}`, { mode: 'shared' }, read)
+      : read()
   },
 
   async update(feed, userId, change) {
@@ -87,7 +95,12 @@ export const documentMirrorRepo: DocumentMirrorStore = {
     // One lock for each mirror, across windows, so a write of the feed and a write of the feature never overlap.
     await navigator.locks.request(`airi:account-sync:${key}`, async () => {
       const record = await records.getItemRaw<DocumentMirrorRecord>(key) ?? { ready: false, documents: {} }
-      await records.setItemRaw(key, change(record))
+      // A stale snapshot or feed event can arrive before the account confirms an offline erasure.
+      const erased = feed.category === 'character-memory' && getBootLocalProfile().boundAccountId === userId
+        ? await memoryRepo.listErasedIds()
+        : undefined
+      const next = change(record)
+      await records.setItemRaw(key, erased ? withoutErasedMirrorFields(next, erased) : next)
     })
   },
 }

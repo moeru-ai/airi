@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '../stores/auth'
 import { registerAuthSessionBackend } from './auth-backend'
 import { authedFetch } from './auth-fetch'
+import { createMemoryErasureClient, createMemorySyncClient } from './memory-sync'
 
 function createTestBackend(mode: 'cookie' | 'token', initial?: Partial<AuthSessionSnapshot>) {
   let snapshot: AuthSessionSnapshot = {
@@ -58,6 +59,58 @@ describe('authSessionBackend integration', () => {
     registerAuthSessionBackend(null)
     disposePinia(pinia)
     vi.unstubAllGlobals()
+  })
+
+  it('cancels a memory upload while the token backend still has the request', async () => {
+    const backend = createTestBackend('token')
+    const token = Promise.withResolvers<string>()
+    vi.mocked(backend.getAccessToken).mockReturnValueOnce(token.promise)
+    registerAuthSessionBackend(backend)
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({}))
+    vi.stubGlobal('fetch', fetch)
+    const controller = new AbortController()
+    const client = createMemorySyncClient({
+      serverUrl: 'https://example.com',
+      path: '/api/v1/character-memories',
+      fetch: authedFetch,
+      signal: controller.signal,
+    })
+    const upload = client.push('card', [{ key: '/fact', baseRevision: 0, value: { body: 'tea', description: 'drink', updatedAt: 1 } }])
+
+    expect(backend.getAccessToken).toHaveBeenCalledOnce()
+    controller.abort()
+    await expect(upload).rejects.toMatchObject({ name: 'AbortError' })
+    token.resolve('available')
+    await token.promise
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not retry a memory erasure after cancellation during a 401 refresh', async () => {
+    const backend = createTestBackend('token', { token: 'initial' })
+    const refresh = Promise.withResolvers<string>()
+    const started = Promise.withResolvers<void>()
+    vi.mocked(backend.refreshAccessToken).mockImplementationOnce(() => {
+      started.resolve()
+      return refresh.promise
+    })
+    registerAuthSessionBackend(backend)
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', fetch)
+    const controller = new AbortController()
+    const client = createMemoryErasureClient({
+      serverUrl: 'https://example.com',
+      path: '/api/v1/character-memories',
+      fetch: authedFetch,
+      signal: controller.signal,
+    })
+
+    const erase = client.erase(['fact'])
+    await started.promise
+    controller.abort()
+    refresh.resolve('renewed')
+    await expect(erase).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch.mock.calls[0][1]?.method).toBe('POST')
   })
 
   it('uses credentials: include without Bearer headers or 401 refresh loops in cookie mode', async () => {

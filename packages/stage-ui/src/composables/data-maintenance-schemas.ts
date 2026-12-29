@@ -1,16 +1,36 @@
+import type { MemoryEntry, MemoryRevision } from '../types/memory'
+
 import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
 
+import { memoryIdSchema, memoryValueSchema } from '../libs/memory-sync/protocol'
 import { reasoningLevelsSchema } from '../stores/modules/consciousness-settings'
 
-const memoryEntrySchema = v.strictObject({
-  id: v.pipe(v.string(), v.minLength(1)),
+const memorySourceSchema = v.strictObject({
+  sessionId: v.pipe(v.string(), v.minLength(1)),
+  messageId: v.pipe(v.string(), v.minLength(1)),
+  task: v.optional(v.boolean()),
+  quote: v.optional(v.string()),
+})
+
+const memoryRevisionSchema = v.strictObject({
   description: v.string(),
   body: v.pipe(v.string(), v.trim(), v.minLength(1)),
+  updatedAt: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  date: v.optional(v.pipe(v.string(), v.isoDate())),
+  source: v.optional(memorySourceSchema),
+  requestSource: v.optional(memorySourceSchema),
+})
+
+const memoryEntrySchema = v.strictObject({
+  ...memoryRevisionSchema.entries,
+  id: memoryIdSchema,
+  mergedIds: memoryValueSchema.entries.mergedIds,
   persona: v.optional(v.string()),
-  updatedAt: v.number(),
+  disabled: v.optional(v.boolean()),
+  history: v.optional(v.array(memoryRevisionSchema)),
 })
 
 export const memoryStateSchema = v.pipe(
@@ -28,6 +48,46 @@ export const memoryStateSchema = v.pipe(
     })
   }),
 )
+
+/**
+ * Only a matching local revision can supply evidence for a restored memory.
+ * Session and message IDs from an external file cannot authorize a change to an unrelated chat.
+ */
+export function memoryForImport(value: unknown, local: readonly MemoryEntry[]) {
+  const state = v.parse(memoryStateSchema, value)
+  const stored = new Map(local.filter(entry => !entry.erasurePending).map(entry => [entry.id, entry]))
+  for (const entry of state.entries) {
+    const current = stored.get(entry.id)
+    if (current && current.persona !== entry.persona)
+      throw new Error('A memory in this backup belongs to another character.')
+
+    // Erasing a merged memory also erases its earlier IDs. Only local records establish that link.
+    if (current?.mergedIds)
+      entry.mergedIds = [...current.mergedIds]
+    else
+      delete entry.mergedIds
+
+    // A merge can join revisions from the same batch with identical timestamps.
+    const revisions = current && Map.groupBy<number, MemoryRevision>([current, ...(current.history ?? [])], item => item.updatedAt)
+    for (const revision of [entry, ...(entry.history ?? [])]) {
+      const matches = revisions?.get(revision.updatedAt)?.filter(saved =>
+        saved.body === revision.body && saved.description === revision.description && saved.date === revision.date)
+      for (const key of ['source', 'requestSource'] as const) {
+        const incoming = revision[key]
+        const saved = matches?.find(({ [key]: source }) => {
+          if (!incoming)
+            return matches.length === 1
+          return source?.sessionId === incoming.sessionId && source.messageId === incoming.messageId && source.task === incoming.task
+        })?.[key]
+        if (saved)
+          revision[key] = { ...saved }
+        else
+          delete revision[key]
+      }
+    }
+  }
+  return state
+}
 
 export const recipeDecisionActionSchema = v.variant('kind', [
   v.strictObject({ kind: v.literal('stay-quiet') }),

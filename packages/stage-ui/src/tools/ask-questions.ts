@@ -97,7 +97,8 @@ export function composeAskQuestionsPrompt() {
     `Questions. When ${ASK_QUESTIONS_TOOL_NAME} is in your tools and you need to ask the owner something that has a few likely answers, call it, so the owner answers with taps. Without the tool, ask in your text.`,
     `Before you ask, plan your whole answer, also what you will search for it. Then ask every question that the answer depends on in one call, up to ${QUESTIONS.max} questions.`,
     'With the tool, your text says in one short sentence what you want to know, because it is spoken. The questions and their answers show under your reply, so do not repeat them in your text.',
-    'When the answers come back, answer with them, also when a detail is still missing: guess it and say your guess. Do not ask a second round to make your answer more exact.',
+    'Never guess a memory change. If the answer is missing or unclear, leave the memory unchanged.',
+    'For ordinary replies, state any assumptions about missing details. Do not ask a second round to make your answer more exact.',
   ].join('\n')
 }
 

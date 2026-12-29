@@ -8,6 +8,14 @@ const tea: MemoryEntry = { id: 'tea', description: 'Favorite drink', body: 'Like
 const rust: MemoryEntry = { id: 'rust', description: 'Work', body: 'Writes Rust.', date: '2026-03-01', updatedAt: 2 }
 
 describe('splitMemories', () => {
+  it('sends the merged ids without local sources or history', () => {
+    const source = { sessionId: 'session', messageId: 'message', quote: 'Private quote' }
+    const value = { ...tea, mergedIds: ['drink', 'morning'] }
+    const fields = splitMemories([{ ...value, source, requestSource: source, history: [{ ...tea, source }] }]).card!
+    expect(fields['/tea']).toEqual({ description: tea.description, body: tea.body, updatedAt: tea.updatedAt, mergedIds: value.mergedIds })
+    expect(joinMemories('card', fields).entries).toEqual([value])
+  })
+
   it('gives one document for each card and one for the general memories', () => {
     expect(splitMemories([tea, rust])).toEqual({
       card: { '/tea': { description: 'Favorite drink', body: 'Likes oolong tea.', updatedAt: 1 } },
@@ -17,6 +25,19 @@ describe('splitMemories', () => {
 })
 
 describe('joinMemories', () => {
+  it('rejects a merged memory with invalid source ids', () => {
+    for (const mergedIds of [[], ['tea'], ['a', 'a'], ['bad/key'], ['a'.repeat(65)]]) {
+      const joined = joinMemories('card', { '/tea': { ...tea, mergedIds } })
+      expect(joined).toEqual({ entries: [], invalid: true })
+    }
+  })
+
+  it('keeps a disabled memory disabled on another device', () => {
+    const disabled = { ...tea, disabled: true }
+    const card = splitMemories([disabled]).card!
+    expect(joinMemories('card', card).entries).toEqual([disabled])
+  })
+
   it('turns the fields back into the entries that the split took', () => {
     const documents = splitMemories([tea, rust])
 
@@ -32,6 +53,33 @@ describe('joinMemories', () => {
 })
 
 describe('memoryChangesOf', () => {
+  it('rejects an oversized conflict union without discarding the local aliases', () => {
+    const local = { ...rust, mergedIds: Array.from({ length: 1000 }, (_, index) => `item-${index}`) }
+    const id = GENERAL_MEMORY_DOCUMENT_ID
+    const result = memoryChangesOf({
+      upserts: splitMemories([{ ...rust, mergedIds: ['extra'] }]),
+      removals: [],
+      conflictCopies: [{ documentId: id, fields: splitMemories([local])[id]! }],
+    })
+    expect(result).toEqual({ documents: [], invalid: [id] })
+    expect(local.mergedIds).toHaveLength(1000)
+  })
+
+  it.each(['local', 'remote'])('keeps the %s pause over a concurrent edit without creating a readable copy', (side) => {
+    const edited = { ...tea, body: 'Likes black tea.', updatedAt: 4 }
+    const paused = { ...tea, disabled: true, updatedAt: 3 }
+    const local = side === 'local' ? paused : edited
+    const remote = side === 'remote' ? paused : edited
+    const result = memoryChangesOf({
+      upserts: splitMemories([remote]),
+      removals: [],
+      conflictCopies: [{ documentId: 'card', fields: splitMemories([local]).card! }],
+    })
+
+    expect(result.documents[0]?.conflicts).toEqual([local])
+    expect(result.documents[0]?.entries).toEqual([{ ...remote, disabled: true }])
+  })
+
   it('rejects a document with an invalid field, and empties a removed document', () => {
     const { documents, invalid } = memoryChangesOf({
       upserts: { card: { '/bad': 'Likes tea.' } },
@@ -40,21 +88,44 @@ describe('memoryChangesOf', () => {
     })
 
     expect(invalid).toEqual(['card'])
-    expect(documents).toEqual([{ documentId: GENERAL_MEMORY_DOCUMENT_ID, entries: [], added: [] }])
+    expect(documents).toEqual([{ documentId: GENERAL_MEMORY_DOCUMENT_ID, entries: [] }])
   })
 
-  it('adds the memories of a lost conflict that differ from the result, under new ids', () => {
+  it('keeps local edits under their original ids after an ordinary removal', () => {
     const result = splitMemories([tea]).card!
     const lost = splitMemories([{ ...tea, id: 'tea' }, { id: 'coffee', description: 'Morning drink', body: 'Drinks coffee at 8.', persona: 'card', updatedAt: 3 }]).card!
 
     const { documents } = memoryChangesOf({ upserts: { card: result }, removals: [], conflictCopies: [{ documentId: 'card', fields: lost }] })
 
-    // The memory that equals the result is the same fact, so only the other one comes back.
     expect(documents).toEqual([{
       documentId: 'card',
-      entries: [tea],
-      added: [{ description: 'Morning drink', body: 'Drinks coffee at 8.', persona: 'card', updatedAt: 3 }],
+      entries: [tea, { id: 'coffee', description: 'Morning drink', body: 'Drinks coffee at 8.', persona: 'card', updatedAt: 3 }],
     }])
+  })
+
+  it('keeps the losing budget in local history under the original id', () => {
+    const local = { ...tea, body: '6,000' }
+    const remote = { ...tea, body: '5,500' }
+    const { documents } = memoryChangesOf({
+      upserts: splitMemories([remote]),
+      removals: [],
+      conflictCopies: [{ documentId: 'card', fields: splitMemories([local]).card! }],
+    })
+    expect(documents).toEqual([{ documentId: 'card', entries: [remote], conflicts: [local] }])
+  })
+
+  it('applies the pause to the moved id across documents', () => {
+    const paused = { ...tea, disabled: true }
+    const moved = { ...tea, persona: undefined }
+    const { documents } = memoryChangesOf({
+      upserts: splitMemories([moved]),
+      removals: ['card'],
+      conflictCopies: [{ documentId: 'card', fields: splitMemories([paused]).card! }],
+    })
+    expect(documents).toEqual([
+      { documentId: GENERAL_MEMORY_DOCUMENT_ID, entries: [{ ...moved, disabled: true }], conflicts: [paused] },
+      { documentId: 'card', entries: [] },
+    ])
   })
 })
 

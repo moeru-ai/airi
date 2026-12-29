@@ -904,7 +904,7 @@ pages:
       import_area: 导入{dataArea}
     sensitive:
       title: 要包含敏感信息吗？
-      description: 这个文件包含 API 密钥或模块凭据。拿到文件的人可以使用这些服务。
+      description: 文件可能包含 API 密钥、模块凭据和个人记忆，包括已停用的记忆和历史版本。请仅与信任的人分享。
       confirm: 导出，并包含敏感信息
       cancel: 取消
   models:
@@ -1375,9 +1375,50 @@ pages:
         import-filter: '这次导入的记忆：{count} 条'
         show-all: 显示全部
         title: 记忆
-        description: 这是每个角色自己记下的小秘密，彼此看不到。共享后所有角色都会知道，而且收不回来哦。你可以删掉任何一条，但不能改写。
+        description: 每个角色都有自己的记忆。共享后所有角色都能读取，且无法撤销共享。停用的记忆可随时恢复。
         empty: 还没有记忆。
-        forget: '忘掉{name}'
+        forget: '查看删除“{name}”的影响'
+        history: 历史记录
+        latest: 最新版本
+        previous: 早期版本
+        quote: '原话“{quote}”'
+        no-quote: 没有可查的原话。
+        pause: 停用
+        paused: 已停用
+        restore: 恢复
+        review: 确认永久删除的范围
+        targets: 本次将删除的内容
+        related-memories: 可能相关的记忆
+        review-related: 只勾选记录同一件事的记忆。删除时会一并清除历史版本，请在下方核对关联对话。
+        candidates: 可能相关的内容
+        unselected: 勾选要一起删除的片段。未勾选的副本仍会保留。
+        no-matches: 当前范围内未找到其他相关内容。
+        expand: 跨角色和任务查找
+        scope: 更改查找范围会清空之前的选择。
+        kind-memory: 记忆
+        kind-message: 聊天记录
+        kind-tool: 工具记录
+        record: '{owner} · {kind}'
+        select-text: 请只选中要删除的文字，保留这段话中的其他内容。
+        select-sentence: 请选择要删除的文字，也可以选中整句。
+        select-whole: 选中整句
+        clear-selection: 取消选择
+        selection: '已选中“{text}”'
+        irreversible: 请核对以上内容。删除后无法恢复。
+        permanent: 永久删除
+        cancel: 取消
+        loading: 正在读取记忆
+        load-failed: 无法读取已保存的记忆。
+        retry-load: 重试
+        retry: 重新核对
+        expired: 记录或选区已变更，请重新核对最新内容。
+        failed: 操作未完成。请核对当前记录后重试。
+        change-failed: 这条记忆未能更新，请重试。
+        pending: '还有 {count} 项删除操作待云端确认。其他设备将在同步后应用更改。'
+        pending-source: 另一台设备已删除这条记忆。请核对本机原话，选中要删除的片段。
+        review-source: 核对原话
+        missing-source: 本机未找到原话。清除此提醒不会更改聊天记录。
+        clear-review: 清除提醒
         make_general: '把{name}共享给所有角色'
         general: 共享的秘密
         entry:

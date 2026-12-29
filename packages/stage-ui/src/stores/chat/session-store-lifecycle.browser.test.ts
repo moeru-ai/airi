@@ -9,7 +9,7 @@ import { createI18n } from 'vue-i18n'
 import { chatAssetsRepo } from '../../database/repos/chat-assets.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { authedFetch } from '../../libs/auth-fetch'
-import { readChatAsset } from '../../libs/chat-assets'
+import { readChatAsset, storeChatAsset } from '../../libs/chat-assets'
 import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
@@ -699,6 +699,41 @@ describe('chat-session-store · cloud reconciliation', () => {
       content: caption,
       imageRefs: [ref],
     }))
+  })
+
+  it('delivers an edited offline caption and its attachment when a mapped chat reconnects', async () => {
+    const meta = { sessionId: 'cloud-session', userId: 'profile', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
+    const attachment = { id: 'attachment-1', mimeType: 'image/png', size: 4 }
+    const ref = await storeChatAsset(new TextEncoder().encode('test'), attachment.mimeType, meta.sessionId)
+    const entry = {
+      sessionId: meta.sessionId,
+      cloudChatId: meta.cloudChatId,
+      messageId: 'image',
+      role: 'user' as const,
+      content: 'Monday',
+      attachments: [{ id: attachment.id, ref }],
+      replyToMessageId: 'question',
+      attempts: 0,
+      queuedAt: 1,
+    }
+    getOutboxMock.mockResolvedValue([entry])
+    const authFetchMock = vi.mocked(authedFetch)
+    const authFetchDefault = authFetchMock.getMockImplementation()!
+    authFetchMock.mockImplementation((request, init) => String(request).endsWith('/api/v1/attachments')
+      ? Promise.resolve(Response.json({ attachment, upload: null }))
+      : authFetchDefault(request, init))
+    try {
+      await reconcileWith(meta, remoteChat(null))
+      expect(sendMessagesMock).toHaveBeenCalledExactlyOnceWith({
+        chatId: meta.cloudChatId,
+        messages: [{ id: entry.messageId, role: 'user', content: 'Monday', mediaIds: [attachment.id], replyToMessageId: 'question' }],
+      })
+      expect(chatSessionsRepo.dequeueOutbox).toHaveBeenCalledWith('cloud-user', [entry.messageId])
+    }
+    finally {
+      authFetchMock.mockImplementation(authFetchDefault)
+      await chatAssetsRepo.releaseOwner(meta.sessionId)
+    }
   })
 
   it('sends text in the same session when an image upload fails', async () => {

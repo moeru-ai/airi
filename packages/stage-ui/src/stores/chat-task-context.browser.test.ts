@@ -2,6 +2,7 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { estimateContextTokenUsage, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { seedCachedCharacters, seedDeviceSetting, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { chat as chatModel } from '@xsai/text-chat'
 import { responses } from '@xsai/text-responses'
@@ -12,10 +13,15 @@ import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
+import { memoryRepo } from '../database/repos/memory.repo'
+import { memoryIndexBudget, SEARCH_MEMORY_TOOL_NAME } from '../libs/memory-index'
+import { FORGET_MEMORY_TOOL_NAME, READ_MEMORY_HISTORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from '../tools/memory'
 import { useLLM } from './ai/chat-llm/llm'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
+import { useMemoryStore } from './memory'
+import { useMemoryErasureStore } from './memory-erasure'
 import { useModsServerChannelStore } from './mods/api/channel-server'
 import { useConsciousnessStore } from './modules/consciousness'
 
@@ -57,10 +63,10 @@ function fixtureCompletion(content: string) {
   return { choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }
 }
 
-function fixtureToolCall(id: string) {
+function fixtureToolCall(id: string, name = 'fixture_read_note', input: object = {}) {
   return { choices: [{
     index: 0,
-    delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name: 'fixture_read_note', arguments: '{}' } }] },
+    delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(input) } }] },
     finish_reason: 'tool_calls',
   }] }
 }
@@ -210,6 +216,266 @@ it('preserves unscoped history and exact receipts with task context left at its 
   expect(projection).toContain(first)
   expect(projection).toContain(second)
   expect(sessions.getSessionMessages(sessionId).filter(message => message.role === 'user')).toHaveLength(2)
+})
+
+it('sends the corrected memory index on the tool follow-up and reads the new body on the next turn', async () => {
+  const replies: object[] = []
+  const { chat, sessionId, sessions, pinia, requests } = await mountChat({
+    respond: async () => replies.shift() ?? fixtureCompletion('Done.'),
+  })
+  const memory = useMemoryStore(pinia)
+  await memory.ready()
+  const original = { description: 'Drawing due Saturday.', body: 'Deliver the drawing on Saturday.' }
+  const updated = { description: 'Drawing due Monday.', body: 'Deliver the drawing on Monday.' }
+  const { id } = (await memory.write(original, 'default'))!
+  const other = (await memory.write({ description: 'Drawing due Wednesday.', body: 'Another deadline.' }, 'other'))!
+  const system = (request: FixtureRequest) => JSON.stringify(request.messages.filter(message => message.role === 'system'))
+  const receipt = (request: FixtureRequest, callId: string) => JSON.stringify(request.messages.find(message => message.tool_call_id === callId)?.content)
+  try {
+    replies.push(fixtureToolCall('first-read', READ_MEMORY_TOOL_NAME, { ids: [id] }))
+    await chat.send({ sessionId, text: 'Check the original deadline.' })
+    expect(requests).toHaveLength(2)
+    expect(system(requests[0]!)).toContain(`${id}: ${original.description}`)
+    expect(receipt(requests[1]!, 'first-read')).toContain(original.body)
+
+    replies.push(fixtureToolCall('correction', WRITE_MEMORY_TOOL_NAME, { entries: [{ id, ...updated }] }))
+    await chat.send({ sessionId, text: 'Move the drawing deadline to Monday.' })
+    expect(requests).toHaveLength(4)
+    expect(receipt(requests[3]!, 'correction')).toContain(id)
+    expect(receipt(requests[3]!, 'first-read')).toContain(original.body)
+
+    replies.push(fixtureToolCall('next-read', READ_MEMORY_TOOL_NAME, { ids: [id] }))
+    await chat.send({ sessionId, text: 'Check the new deadline.' })
+    expect(requests).toHaveLength(6)
+    expect(receipt(requests[5]!, 'next-read')).toContain(updated.body)
+    for (const request of requests.slice(3)) {
+      expect(system(request)).toContain(`${id}: ${updated.description}`)
+      expect(system(request)).not.toContain(original.description)
+      expect(system(request)).not.toContain(other.description)
+    }
+
+    const fresh = await sessions.createSession('default')
+    fixtureSessions.set(fresh, () => sessions.deleteSessions([fresh], { leaveEmpty: true }))
+    await chat.send({ sessionId: fresh, text: 'New chat.' })
+    expect(system(requests.at(-1)!)).toContain(`${id}: ${updated.description}`)
+    expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain(original.body)
+    expect(requests.at(-1)!.tools?.some(tool => tool.function?.name === READ_MEMORY_HISTORY_TOOL_NAME)).toBe(false)
+    replies.push(fixtureToolCall('history', READ_MEMORY_HISTORY_TOOL_NAME, { id, revision: 1 }))
+    await chat.send({ sessionId: fresh, text: 'What was the deadline before?' })
+    expect(receipt(requests.at(-1)!, 'history')).toContain(original.body)
+    memory.enabled = false
+    await chat.send({ sessionId: fresh, text: 'Memory is off.' })
+    expect(system(requests.at(-1)!)).not.toContain(updated.description)
+    expect(requests.at(-1)!.tools?.some(tool => tool.function?.name === READ_MEMORY_TOOL_NAME)).toBe(false)
+  }
+  finally {
+    await memory.removeEntries([id, other.id])
+  }
+})
+
+it.each([10, 100, 1000])('bounds the actual prompt and retrieves the oldest of %i entries', async (count) => {
+  const replies: object[] = []
+  const { chat, sessionId, pinia, requests } = await mountChat({
+    respond: async () => replies.shift() ?? fixtureCompletion('Done.'),
+  })
+  const memory = useMemoryStore(pinia)
+  const ids = await memory.addEntries(Array.from({ length: count }, (_, i) => ({
+    persona: 'default',
+    description: `Reading list item ${i}.`,
+    body: `Detailed note ${i}.`,
+  })))
+  try {
+    replies.push(fixtureToolCall('lookup', SEARCH_MEMORY_TOOL_NAME, { query: 'Detailed note 0.', afterId: null }))
+    await chat.send({ sessionId, text: 'Find the oldest one.' })
+    const [first, followup] = requests
+    const system = first.messages.filter(message => message.role === 'system')
+    const history = first.messages.filter(message => message.role !== 'system')
+    const index = memory.indexFor('default', 'Find the oldest one.')
+    const bytes = (value: string) => new TextEncoder().encode(value).byteLength
+    const requestBytes = bytes(JSON.stringify(first))
+    const toolBytes = bytes(JSON.stringify(first.tools))
+    const historyBytes = bytes(JSON.stringify(history))
+    const indexBytes = bytes(index)
+    expect(indexBytes).toBeLessThanOrEqual(memoryIndexBudget())
+    expect(JSON.stringify(system)).toContain(JSON.stringify(index).slice(1, -1))
+    expect(requestBytes).toBeGreaterThan(toolBytes + historyBytes + indexBytes)
+    const contextWindowTokens = 128000
+    const { outputReserveTokens } = resolveContextTokenBudget({ contextWindowTokens })
+    const estimate = estimateContextTokenUsage(first, { model: 'fixture-model', providerId: 'fixture', contextWindowTokens, outputReserveTokens })
+    expect(estimate.inputTokens + outputReserveTokens).toBeLessThanOrEqual(contextWindowTokens)
+    if (count === 1000)
+      expect(index).not.toContain(ids[0])
+    expect(JSON.stringify(followup.messages.find(message => message.tool_call_id === 'lookup'))).toContain(ids[0])
+  }
+  finally {
+    await memoryRepo.clear()
+  }
+})
+
+it('binds a clarified correction to both turns and refuses to recreate a paused topic', async () => {
+  const replies: object[] = [fixtureCompletion('图纸还是预算？')]
+  const { chat, sessionId, sessions, pinia } = await mountChat({
+    respond: async () => replies.shift() ?? fixtureCompletion('Done.'),
+  })
+  const memory = useMemoryStore(pinia)
+  await memory.ready()
+  const drawing = (await memory.write({ description: '图纸交期 Drawing deadline', body: '图纸周六交' }, 'default'))!
+  const budget = (await memory.write({ description: '预算交期 Budget deadline', body: '预算周六交' }, 'default'))!
+  try {
+    await chat.send({ sessionId, text: '改到下周一' })
+    const change = { description: drawing.description, body: '图纸下周一交' }
+    replies.push(fixtureToolCall('clarified', WRITE_MEMORY_TOOL_NAME, { entries: [{ id: drawing.id, ...change }] }))
+    await chat.send({ sessionId, text: '只改图纸' })
+    const users = sessions.getSessionMessages(sessionId).filter(message => message.role === 'user')
+    expect(memory.read(drawing.id, 'default')).toMatchObject({
+      ...change,
+      requestSource: { sessionId, messageId: users[0].id },
+      source: { sessionId, messageId: users[1].id },
+      history: [{ body: drawing.body }],
+    })
+    expect(memory.read(budget.id, 'default')?.body).toBe(budget.body)
+    await memory.setDisabled(drawing.id, true)
+    replies.push(fixtureToolCall('duplicate', WRITE_MEMORY_TOOL_NAME, { entries: [{ id: null, ...change }] }))
+    await chat.send({ sessionId, text: 'Remember, move the drawing deadline to Monday.' })
+    expect(memory.entries.map(entry => entry.id)).toEqual([budget.id])
+  }
+  finally {
+    await memoryRepo.clear()
+  }
+})
+
+it('discards a reply when the owner switches memory off during generation', async () => {
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const { chat, sessionId, sessions, pinia } = await mountChat({
+    respond: async () => {
+      entered.resolve()
+      await release.promise
+      return fixtureCompletion('Discard this outdated answer.')
+    },
+  })
+  const memory = useMemoryStore(pinia)
+  await memory.ready()
+  const sending = chat.send({ sessionId, text: 'Check the schedule.' }).catch(error => expect(error).toMatchObject({ name: 'AbortError' }))
+  try {
+    await entered.promise
+    memory.enabled = false
+    release.resolve()
+    await sending
+    expect(JSON.stringify(sessions.getSessionMessages(sessionId))).not.toContain('Discard this outdated answer.')
+  }
+  finally {
+    release.resolve()
+    memory.enabled = true
+  }
+})
+
+it.each(['Do not forget the budget.', 'Forget the drawing.', 'Check the budget.'])('refuses a proposed pause without permission for the budget in %s', async (text) => {
+  const replies: object[] = []
+  const { chat, sessionId, pinia } = await mountChat({
+    respond: async () => replies.shift() ?? fixtureCompletion('Done.'),
+  })
+  const memory = useMemoryStore(pinia)
+  const cost = (await memory.write({ description: 'Budget', body: 'Budget 5000' }, 'default'))!
+  try {
+    replies.push(fixtureToolCall('pause-budget', FORGET_MEMORY_TOOL_NAME, { id: cost.id }))
+    await chat.send({ sessionId, text })
+    expect(memory.read(cost.id, 'default')?.body).toBe(cost.body)
+  }
+  finally {
+    await memory.remove(cost)
+  }
+})
+
+it('stops a continuation built before the forget tool paused its source', async () => {
+  const replies: object[] = []
+  const { chat, sessionId, pinia, requests } = await mountChat({
+    respond: async () => replies.shift() ?? fixtureCompletion('Done.'),
+  })
+  const memory = useMemoryStore(pinia)
+  const cost = (await memory.write({ description: 'Drawing budget', body: 'Budget 5000' }, 'default'))!
+  try {
+    replies.push(fixtureToolCall('pause-budget', FORGET_MEMORY_TOOL_NAME, { id: cost.id }))
+    await chat.send({ sessionId, text: 'Forget the budget.' }).catch((error) => {
+      expect(error).toMatchObject({ name: 'AbortError' })
+    })
+    expect(requests).toHaveLength(1)
+    expect(memory.read(cost.id, 'default')).toBeUndefined()
+    await chat.send({ sessionId, text: 'What is still on the list?' })
+    expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain('Drawing budget')
+  }
+  finally {
+    await memory.removeEntries([cost.id])
+  }
+})
+
+it('keeps a paused search query and its receipt out of the next model request', async () => {
+  const replies: object[] = [fixtureToolCall('budget-search', SEARCH_MEMORY_TOOL_NAME, { query: 'budget 5000', afterId: null })]
+  const { chat, sessionId, requests, pinia } = await mountChat({ respond: async () => replies.shift() ?? fixtureCompletion('Done.') })
+  const memory = useMemoryStore(pinia)
+  await memory.ready()
+  const cost = (await memory.write({ description: 'Drawing budget', body: 'budget 5000' }, 'default'))!
+  try {
+    await chat.send({ sessionId, text: 'Look up the cost.' })
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain('budget 5000')
+    await memory.setDisabled(cost.id, true)
+    await chat.send({ sessionId, text: 'Continue the plan.' })
+    const sent = JSON.stringify(requests.at(-1)!.messages)
+    expect(sent).toContain('Continue the plan.')
+    expect(sent).not.toMatch(/5000|Drawing budget/u)
+  }
+  finally {
+    await memoryRepo.clear()
+  }
+})
+
+it('continues the same task with masked evidence while retaining the original turn locally', async () => {
+  const { chat, sessionId, requests, sessions, pinia } = await mountChat()
+  const memory = useMemoryStore(pinia)
+  await memory.ready()
+  await chat.enableTaskContexts()
+  await chat.createTaskContext('Plan the drawing')
+  await chat.send({ sessionId, text: 'Due Saturday, budget 5000.' })
+  const messages = () => sessions.getSessionMessages(sessionId)
+  const messageId = messages().findLast(message => message.role === 'user')!.id!
+  const cost = (await memory.write({ description: 'Drawing budget', body: 'budget 5000' }, 'default', { sessionId, messageId, quote: 'budget 5000' }))!
+  try {
+    await memory.setDisabled(cost.id, true)
+    await chat.send({ sessionId, text: 'When is it due?' })
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain('Due Saturday')
+    expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain('5000')
+    expect(JSON.stringify(messages())).toContain('5000')
+  }
+  finally {
+    await memoryRepo.clear()
+  }
+})
+
+it('masks a paused fragment on the wire and removes only the selected fact from a mixed turn', async () => {
+  const { chat, sessionId, sessions, pinia, requests } = await mountChat()
+  const memory = useMemoryStore(pinia)
+  const erasure = useMemoryErasureStore(pinia)
+  await memory.ready()
+  await chat.send({ sessionId, text: 'Drawing due Saturday, budget 5000.' })
+  const messages = () => sessions.getSessionMessages(sessionId)
+  const index = messages().findIndex(message => message.role === 'user')
+  const messageId = messages()[index].id!
+  const cost = (await memory.write({ body: 'budget 5000', description: 'Drawing budget' }, 'default', { sessionId, messageId, quote: 'budget 5000' }))!
+  expect(await memory.setDisabled(cost.id, true)).toBe(true)
+  await chat.send({ sessionId, text: 'When is it due?' })
+  expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain('5000')
+  expect(JSON.stringify(requests.at(-1)!.messages)).toContain('Drawing due Saturday')
+  expect(JSON.stringify(messages())).toContain('5000')
+  await expect(chat.retry({ sessionId, index })).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await memory.setDisabled(cost.id, false)).toBe(true)
+  const preview = await erasure.previewErasure(cost.id, false)
+  expect(preview.targets.some(item => item.text.includes('Drawing due Saturday'))).toBe(true)
+  expect(await erasure.erase(preview, [])).toBe(true)
+  expect(JSON.stringify(messages())).toContain('Drawing due Saturday')
+  expect(JSON.stringify(messages())).not.toContain('5000')
+  await chat.send({ sessionId, text: 'Confirm the deadline.' })
+  expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain('5000')
+  await memoryRepo.clear()
 })
 
 async function openNamedLanes(chat: ReturnType<typeof useChatStore>) {
@@ -1135,4 +1401,67 @@ it('keeps task opt-in out of an ordinary Retry history cut in another store', as
   expect(first.sessions.getSessionMessages(first.sessionId).filter(message => message.role === 'user' || message.role === 'assistant').map(message => message.id)).toEqual(originalIds)
   await second.chat.enableTaskContexts(first.sessionId)
   expect(second.chat.taskContexts.enabled).toBe(true)
+})
+
+it('rechecks a deletion preview and never restores the erased id from an old backup', async () => {
+  const { pinia } = await mountChat()
+  const memory = useMemoryStore(pinia)
+  const erasure = useMemoryErasureStore(pinia)
+  await memory.ready()
+  await memoryRepo.clear()
+  const cost = (await memory.write({ body: 'Budget five thousand', description: 'Project budget' }, 'planner'))!
+  const note = (await memory.write({ body: 'Project budget note', description: 'Note' }, 'planner'))!
+  const different = (await memory.write({ body: 'Project budget note', description: 'Other' }, 'other'))!
+  const stale = await erasure.previewErasure(cost.id, false)
+  expect(stale.candidates.map(item => item.key)).toEqual([note.id])
+  await memory.write({ id: cost.id, body: 'Budget six thousand', description: 'Project budget' }, 'planner')
+  expect(await erasure.erase(stale, [])).toBe(false)
+  await erasure.previewErasure(cost.id, false)
+  await memory.write({ id: note.id, body: 'Project budget revised note', description: 'Note' }, 'planner')
+  await expect(erasure.previewErasure(cost.id, false, [note.id])).rejects.toThrow('The memories changed')
+  const preview = await erasure.previewErasure(cost.id, true)
+  expect(preview.candidates.map(item => item.key)).toContain(different.id)
+  expect(await erasure.erase(preview, [note.id])).toBe(false)
+  const reviewed = await erasure.previewErasure(cost.id, true, [note.id])
+  expect(await erasure.erase(reviewed, [note.id])).toBe(true)
+  expect(await erasure.erase(reviewed, [])).toBe(false)
+  expect(memory.allEntries.map(item => item.id)).toEqual([different.id])
+  expect(await memory.setDisabled(cost.id, false)).toBe(false)
+  expect(await memory.write({ id: cost.id, body: 'Budget seven thousand', description: 'Budget' }, 'planner')).toBeUndefined()
+  await memory.restoreState({ enabled: true, entries: [cost, note, different] })
+  expect(memory.entries.map(item => item.id)).toEqual([different.id])
+  expect((await memoryRepo.readForSync()).erased).toEqual(new Set([note.id, cost.id]))
+  await memoryRepo.clear()
+})
+
+it('reviews the history and sources of another memory before deletion', async () => {
+  const { chat, sessionId, sessions, pinia } = await mountChat()
+  const memory = useMemoryStore(pinia)
+  const erasure = useMemoryErasureStore(pinia)
+  await memory.ready()
+  await memoryRepo.clear()
+  try {
+    const original = (await memory.write({ description: 'Drawing budget', body: 'Budget 5000' }, 'default'))!
+    const messages = () => sessions.getSessionMessages(sessionId)
+    await chat.send({ sessionId, text: 'Due Tuesday, budget 4000.' })
+    const messageId = messages().findLast(message => message.role === 'user')!.id!
+    const note = (await memory.write({ description: 'Budget', body: 'budget 4000' }, 'default', { sessionId, messageId, quote: 'budget 4000' }))!
+    await memory.write({ id: note.id, description: 'Budget', body: 'Now 5000' }, 'default')
+    const task = (await memory.write({ description: 'Budget', body: 'Budget 2000' }, 'default', { sessionId: 'another-task', messageId: 'task-1', task: true }))!
+    const initial = await erasure.previewErasure(original.id, false)
+    expect(initial.candidates.map(item => item.key)).toContain(note.id)
+    expect(initial.candidates.map(item => item.key)).not.toContain(task.id)
+    expect(initial.targets.some(item => item.text.includes('Due Tuesday'))).toBe(false)
+    expect(await erasure.erase(initial, [note.id])).toBe(false)
+    const reviewed = await erasure.previewErasure(original.id, false, [note.id])
+    expect(reviewed.targets.some(item => item.text.includes('Due Tuesday'))).toBe(true)
+    expect(reviewed.candidates.find(item => item.key === note.id)?.text).toContain('budget 4000')
+    expect(await erasure.erase(reviewed, [note.id])).toBe(true)
+    expect(JSON.stringify(messages())).toContain('Due Tuesday')
+    expect(JSON.stringify(messages())).not.toContain('budget 4000')
+    expect(memory.allEntries.map(entry => entry.id)).toEqual([task.id])
+  }
+  finally {
+    await memoryRepo.clear()
+  }
 })

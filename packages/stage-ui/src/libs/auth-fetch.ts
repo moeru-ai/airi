@@ -17,6 +17,19 @@ export interface AuthedFetchOptions extends ResponseTimeoutOptions {
   refreshOn401?: boolean
 }
 
+// Other requests can share a token refresh. Cancel only this wait and leave the backend operation intact.
+function waitForToken(token: Promise<string | null>, signal?: AbortSignal) {
+  if (!signal)
+    return token
+  const cancelled = Promise.withResolvers<never>()
+  const abort = () => cancelled.reject(signal.reason)
+  if (signal.aborted)
+    abort()
+  else
+    signal.addEventListener('abort', abort, { once: true })
+  return Promise.race([token, cancelled.promise]).finally(() => signal.removeEventListener('abort', abort))
+}
+
 /**
  * Fetch wrapper that attaches platform credentials and, in token mode, refreshes
  * an expired OIDC access token on 401 and retries once.
@@ -38,6 +51,8 @@ export async function authedFetch(
 ): Promise<Response> {
   const backend = getAuthSessionBackend()
   const request = input instanceof Request ? input : undefined
+  const signal = init?.signal ?? request?.signal
+  signal?.throwIfAborted()
   const timeoutMs = options?.responseTimeoutMs === undefined ? DEFAULT_RESPONSE_TIMEOUT_MS : options.responseTimeoutMs
 
   if (backend?.mode === 'cookie') {
@@ -61,6 +76,7 @@ export async function authedFetch(
   const authStore = useAuthStore()
   const version = authStore.sessionVersion
   const doFetch = (token: string | null): Promise<Response> => {
+    signal?.throwIfAborted()
     const headers = new Headers(init?.headers ?? request?.headers)
     if (token)
       headers.set('Authorization', `Bearer ${token}`)
@@ -74,7 +90,7 @@ export async function authedFetch(
   }
 
   const attemptedToken = backend
-    ? await backend.getAccessToken(version)
+    ? await waitForToken(backend.getAccessToken(version), signal)
     : authStore.token
   if (version !== authStore.sessionVersion)
     return new Response(null, { status: 401, statusText: 'Session changed before request' })
@@ -101,9 +117,11 @@ export async function authedFetch(
       return retriedWithCurrent
   }
 
-  const newToken = backend
-    ? await backend.refreshAccessToken(version, attemptedToken)
-    : await authStore.refreshTokenNow(version)
+  signal?.throwIfAborted()
+  const refresh = backend
+    ? backend.refreshAccessToken(version, attemptedToken)
+    : authStore.refreshTokenNow(version)
+  const newToken = await waitForToken(refresh, signal)
   // Refresh checks ownership in the leader or main process. Check again before retrying here.
   if (version !== authStore.sessionVersion)
     return response
