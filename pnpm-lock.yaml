@@ -1677,7 +1677,7 @@ importers:
         version: 3.8.1
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -1689,7 +1689,7 @@ importers:
         version: link:../../packages/ccc
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -1758,7 +1758,7 @@ importers:
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -1794,7 +1794,7 @@ importers:
         version: 3.5.2
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       embla-carousel-vue:
         specifier: 'catalog:'
         version: 9.0.0-rc02(vue@3.5.48(typescript@6.0.3))
@@ -2162,7 +2162,7 @@ importers:
         version: 1.32.3(supports-color@10.2.2)(zod@4.6.7)
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -2186,7 +2186,7 @@ importers:
         version: link:../../packages/core-agent
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       '@proj-airi/electron-eventa':
         specifier: workspace:^
         version: link:../../packages/electron-eventa
@@ -2342,19 +2342,19 @@ importers:
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai-apple-speech/transcription-electron-plugin':
         specifier: 'catalog:'
-        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai-apple-vision/vision-electron-plugin':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.1.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai-ext/providers':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai-transformers/transcription':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -2411,7 +2411,7 @@ importers:
         version: 3.5.2
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       electron:
         specifier: 'catalog:'
         version: 43.10.1(supports-color@10.2.2)
@@ -2643,13 +2643,13 @@ importers:
         version: 0.16.0
       '@gd-kirie/ipc-eventa':
         specifier: 0.16.0
-        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@gd-kirie/notifications':
         specifier: 0.15.0
-        version: 0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)
       '@gd-kirie/platform':
         specifier: 0.16.0
-        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@guiiai/logg':
         specifier: 'catalog:'
         version: 1.2.12
@@ -2661,7 +2661,7 @@ importers:
         version: 11.6.0
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -2676,7 +2676,7 @@ importers:
         version: link:../../packages/ccc
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -2751,7 +2751,7 @@ importers:
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai-apple-speech/transcription-electron-plugin':
         specifier: 'catalog:'
-        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai-apple-speech/transcription-native':
         specifier: 'catalog:'
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
@@ -2760,10 +2760,10 @@ importers:
         version: 1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai-transformers/transcription':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -2920,7 +2920,7 @@ importers:
     devDependencies:
       '@gd-kirie/tray':
         specifier: 0.15.0
-        version: 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(kirie@0.16.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)
+        version: 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(kirie@0.16.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)
       '@iconify-json/carbon':
         specifier: 'catalog:'
         version: 1.2.30
@@ -3031,7 +3031,7 @@ importers:
         version: 3.2.4
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       electron:
         specifier: 'catalog:'
         version: 43.10.1(supports-color@10.2.2)
@@ -3106,7 +3106,7 @@ importers:
         version: link:../../packages/ccc
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -3205,7 +3205,7 @@ importers:
         version: 5.1.0(@types/three@0.187.0)(three@0.187.0)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3))
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -3220,7 +3220,7 @@ importers:
         version: 3.5.2
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       embla-carousel-vue:
         specifier: 'catalog:'
         version: 9.0.0-rc02(vue@3.5.48(typescript@6.0.3))
@@ -3461,7 +3461,7 @@ importers:
         version: 0.10.3(vue@3.5.48(typescript@6.0.3))
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -3503,7 +3503,7 @@ importers:
         version: 5.1.0(@types/three@0.187.0)(three@0.187.0)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3))
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -3651,7 +3651,7 @@ importers:
         version: 26.6.12
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
 
   evals/tts-speech-formula:
     dependencies:
@@ -3669,7 +3669,7 @@ importers:
         version: link:../../packages/core-agent
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       '@proj-airi/mathjson':
         specifier: workspace:^
         version: link:../../packages/mathjson
@@ -3681,7 +3681,7 @@ importers:
         version: 1.0.0-beta.6(vue@3.5.48(typescript@6.0.3))
       '@vieval/ui':
         specifier: 'catalog:'
-        version: 0.10.4(crossws@0.4.17(srvx@1.0.11))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1))
+        version: 0.10.4(crossws@0.4.17(srvx@1.0.11))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1))
       '@xsai-apple-speech/transcription-native':
         specifier: 'catalog:'
         version: 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
@@ -3696,7 +3696,7 @@ importers:
         version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       katex:
         specifier: 'catalog:'
         version: 0.19.0
@@ -3715,7 +3715,7 @@ importers:
         version: 26.6.12
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
       vitest:
         specifier: catalog:vitest
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
@@ -3937,7 +3937,7 @@ importers:
         version: 1.5.1
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
@@ -4019,7 +4019,7 @@ importers:
         version: 1.5.1
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
@@ -4154,7 +4154,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(web-worker@1.5.0)
       crossws:
         specifier: 'catalog:'
         version: 0.4.17(srvx@0.12.8)
@@ -4211,7 +4211,7 @@ importers:
         version: 3.4.0
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4295,7 +4295,7 @@ importers:
         version: 1.6.0(typescript@6.0.3)
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.1(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -4338,7 +4338,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       builder-util-runtime:
         specifier: 'catalog:'
         version: 9.7.0(supports-color@10.2.2)
@@ -4375,7 +4375,7 @@ importers:
         version: 3.0.2(electron@43.10.1(supports-color@10.2.2))
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4396,7 +4396,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4539,7 +4539,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4560,7 +4560,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@proj-airi/extension-protocol':
         specifier: workspace:*
         version: link:../extension-protocol
@@ -4569,7 +4569,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4600,7 +4600,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@proj-airi/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -4639,7 +4639,7 @@ importers:
         version: 1.0.0-beta.15(@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15))
       '@xsai-transformers/shared':
         specifier: 'catalog:'
-        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai/audio':
         specifier: 'catalog:'
         version: 1.0.0-beta.15
@@ -4865,7 +4865,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4977,7 +4977,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -5168,7 +5168,7 @@ importers:
         version: 3.0.2(electron@43.10.1(supports-color@10.2.2))
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@nekopaw/tempora':
         specifier: 'catalog:'
         version: 0.4.0-alpha.1
@@ -5243,7 +5243,7 @@ importers:
         version: link:../core-character
       '@proj-airi/drizzle-duckdb-wasm':
         specifier: 'catalog:'
-        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+        version: 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       '@proj-airi/font-chillroundm':
         specifier: 'catalog:'
         version: 0.17.0
@@ -5390,7 +5390,7 @@ importers:
         version: 0.5.0
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.27.7)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3))
+        version: 1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.27.7)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3))
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -5980,7 +5980,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@pixiv/three-vrm':
         specifier: 'catalog:'
         version: 3.7.0(@types/three@0.187.0)(three@0.187.0)
@@ -6433,7 +6433,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -6503,7 +6503,7 @@ importers:
         version: 66.7.5(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       vieval:
         specifier: 'catalog:'
-        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
+        version: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.1(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -6518,7 +6518,7 @@ importers:
         version: 1.2.4
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -6662,10 +6662,10 @@ importers:
         version: 4.4.0
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       drizzle-valibot:
         specifier: 'catalog:'
-        version: 0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(valibot@1.6.0(typescript@6.0.3))
+        version: 0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(valibot@1.6.0(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
@@ -6868,7 +6868,7 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+        version: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -6912,7 +6912,7 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@6.0.3)
@@ -17208,10 +17208,6 @@ packages:
       unstorage:
         optional: true
 
-  hono@4.13.28:
-    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
-    engines: {node: '>=16.9.0'}
-
   hono@4.13.3:
     resolution: {integrity: sha512-r8AO2mYHoLxSHkgafNeC/BXyb2vWRxD3jem4Ts+ptav8oTG5FIRifAjuJEmZI4bSvvc2ns0GxmIYiZnHqN3mMw==}
     engines: {node: '>=16.9.0'}
@@ -17740,10 +17736,6 @@ packages:
 
   kolorist@1.8.0:
     resolution: {integrity: sha512-Y+60/zizpJ3HRH8DCss+q95yr6145JXZo46OTpFvDZWLfRCE4qChOyk1b26nMaNpfHHgxagk9dXT5OP0Tfe+dQ==}
-
-  kysely@0.29.10:
-    resolution: {integrity: sha512-iA90P/U8gpUd2LNn3rm4Y+aZnOdBkN+AWzHHgBPe8tVNC3BtOvmMY1uYngwFSK/bZ71a9b6EXY8hoEwAt2rgNA==}
-    engines: {node: '>=22.0.0'}
 
   kysely@0.29.5:
     resolution: {integrity: sha512-ooa+eSbBNPTo3MycPEuW5jdrxQdQwdtB3LC3h43FiXQbIry5tR0C5lDG7eealK0E4D7XjrnOP5DIUg/LyjRMYQ==}
@@ -23229,19 +23221,6 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)':
-    dependencies:
-      '@better-auth/utils': 0.5.3
-      '@better-fetch/fetch': 1.3.3
-      '@standard-schema/spec': 1.1.0
-      better-call: 1.4.6(zod@4.6.7)
-      jose: 6.3.1
-      kysely: 0.29.10
-      nanostores: 1.5.5
-      zod: 4.6.7
-    optionalDependencies:
-      '@opentelemetry/api': 1.10.0
-
   '@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)':
     dependencies:
       '@better-auth/utils': 0.5.3
@@ -23255,20 +23234,6 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
 
-  '@better-auth/drizzle-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))':
-    dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/utils': 0.5.3
-    optionalDependencies:
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
-
-  '@better-auth/drizzle-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))':
-    dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/utils': 0.5.3
-    optionalDependencies:
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
-
   '@better-auth/drizzle-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))':
     dependencies:
       '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
@@ -23276,21 +23241,21 @@ snapshots:
     optionalDependencies:
       drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
 
-  '@better-auth/kysely-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.10)':
+  '@better-auth/kysely-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.5)':
     dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
+      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.3
     optionalDependencies:
-      kysely: 0.29.10
+      kysely: 0.29.5
 
-  '@better-auth/memory-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)':
+  '@better-auth/memory-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)':
     dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
+      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.3
 
-  '@better-auth/mongo-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)':
+  '@better-auth/mongo-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)':
     dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
+      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.3
 
   '@better-auth/oauth-provider@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3)))(better-call@1.4.6(zod@4.6.7))':
@@ -23303,16 +23268,10 @@ snapshots:
       jose: 6.3.1
       zod: 4.6.7
 
-  '@better-auth/prisma-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)':
+  '@better-auth/prisma-adapter@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)':
     dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
+      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.3
-
-  '@better-auth/telemetry@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)':
-    dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/utils': 0.5.3
-      '@better-fetch/fetch': 1.3.3
 
   '@better-auth/telemetry@1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)':
     dependencies:
@@ -24402,10 +24361,10 @@ snapshots:
       ini: 7.0.0
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
 
-  '@gd-kirie/ipc-eventa@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@gd-kirie/ipc-eventa@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       '@gd-kirie/ipc': 0.15.0
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -24413,10 +24372,10 @@ snapshots:
       - hono
       - web-worker
 
-  '@gd-kirie/ipc-eventa@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@gd-kirie/ipc-eventa@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       '@gd-kirie/ipc': 0.16.0
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -24432,10 +24391,10 @@ snapshots:
     dependencies:
       cborg: 4.5.8
 
-  '@gd-kirie/notifications@0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)':
+  '@gd-kirie/notifications@0.15.0(@types/node@26.6.12)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(web-worker@1.5.0)(yaml@2.9.1)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       kirie: 0.15.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@tauri-apps/api'
@@ -24456,10 +24415,10 @@ snapshots:
       - web-worker
       - yaml
 
-  '@gd-kirie/platform@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@gd-kirie/platform@0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.16.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -24467,10 +24426,10 @@ snapshots:
       - hono
       - web-worker
 
-  '@gd-kirie/tray@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(kirie@0.16.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)':
+  '@gd-kirie/tray@0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(kirie@0.16.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(web-worker@1.5.0)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.15.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       kirie: 0.16.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@tauri-apps/api'
@@ -24796,10 +24755,6 @@ snapshots:
   '@hono/node-server@1.19.20(hono@4.13.3)':
     dependencies:
       hono: 4.13.3
-
-  '@hono/node-server@2.2.0(hono@4.13.28)':
-    dependencies:
-      hono: 4.13.28
 
   '@hono/node-server@2.2.0(hono@4.13.3)':
     dependencies:
@@ -25453,7 +25408,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.2.0(hono@4.13.28)
+      '@hono/node-server': 2.2.0(hono@4.13.3)
       ajv: 8.20.0
       ajv-formats: 3.0.1
       content-type: 1.0.5
@@ -25463,7 +25418,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0(supports-color@10.2.2)
       express-rate-limit: 8.7.6(express@5.3.0(supports-color@10.2.2))(supports-color@10.2.2)
-      hono: 4.13.28
+      hono: 4.13.3
       jose: 6.3.1
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
@@ -25522,34 +25477,22 @@ snapshots:
       hono: 4.13.3
       web-worker: 1.5.0
 
-  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8)))(web-worker@1.5.0)':
     dependencies:
       nanoid: 6.0.2
       picomatch: 4.0.7
     optionalDependencies:
       electron: 43.10.1(supports-color@10.2.2)
       h3: 2.0.1-rc.29(crossws@0.4.17(srvx@0.12.8))
-      hono: 4.13.28
       web-worker: 1.5.0
 
-  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       nanoid: 6.0.2
       picomatch: 4.0.7
     optionalDependencies:
       electron: 43.10.1(supports-color@10.2.2)
       h3: 2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11))
-      hono: 4.13.28
-      web-worker: 1.5.0
-
-  '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
-    dependencies:
-      nanoid: 6.0.2
-      picomatch: 4.0.7
-    optionalDependencies:
-      electron: 43.10.1(supports-color@10.2.2)
-      h3: 2.1.2(crossws@0.4.17(srvx@1.0.11))
-      hono: 4.13.28
       web-worker: 1.5.0
 
   '@moeru/eventa@1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)':
@@ -27131,20 +27074,20 @@ snapshots:
     dependencies:
       culori: 4.0.2
 
-  '@proj-airi/drizzle-duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)':
+  '@proj-airi/drizzle-duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)':
     dependencies:
       '@date-fns/tz': 1.5.0
       '@duckdb/duckdb-wasm': 1.29.1-dev68.0
       '@moeru/std': 0.1.0-beta.1
-      '@proj-airi/duckdb-wasm': 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)
+      '@proj-airi/duckdb-wasm': 0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)
       apache-arrow: 21.2.0
       date-fns: 4.4.0
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       es-toolkit: 1.54.0
     optionalDependencies:
       web-worker: 1.5.0
 
-  '@proj-airi/duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(web-worker@1.5.0)':
+  '@proj-airi/duckdb-wasm@0.6.0(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(web-worker@1.5.0)':
     dependencies:
       '@date-fns/tz': 1.5.0
       '@duckdb/duckdb-wasm': 1.29.1-dev68.0
@@ -27152,7 +27095,7 @@ snapshots:
       apache-arrow: 21.2.0
       date-fns: 4.4.0
       defu: 6.1.7
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       es-toolkit: 1.54.0
     optionalDependencies:
       web-worker: 1.5.0
@@ -28826,7 +28769,7 @@ snapshots:
     dependencies:
       '@vibrant/types': 4.0.4
 
-  '@vieval/ui@0.10.4(crossws@0.4.17(srvx@1.0.11))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1))':
+  '@vieval/ui@0.10.4(crossws@0.4.17(srvx@1.0.11))(typescript@6.0.3)(vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1))':
     dependencies:
       '@moeru/std': 0.1.0-beta.17
       '@napi-rs/image': 1.16.1
@@ -28836,7 +28779,7 @@ snapshots:
       thumbhash: 0.1.1
       tinyglobby: 0.2.17
       valibot: 1.6.0(typescript@6.0.3)
-      vieval: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
+      vieval: 0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1)
     transitivePeerDependencies:
       - crossws
       - ocache
@@ -28844,7 +28787,7 @@ snapshots:
 
   '@vishot/cli@0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)':
     dependencies:
-      '@moeru/std': 0.1.0-beta.21
+      '@moeru/std': 0.1.0-beta.17
       '@napi-rs/image': 1.16.1
       '@vishot/core': 0.3.1
       '@vishot/renderer-browser': 0.3.1(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
@@ -28894,7 +28837,7 @@ snapshots:
 
   '@vishot/source-electron@0.3.1':
     dependencies:
-      '@moeru/std': 0.1.0-beta.21
+      '@moeru/std': 0.1.0-beta.17
       '@vishot/core': 0.3.1
       playwright: 1.66.1
       tsx: 4.23.16
@@ -29718,9 +29661,9 @@ snapshots:
 
   '@xmldom/xmldom@0.9.12': {}
 
-  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai-apple-speech/transcription': 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai/generate-transcription': 0.5.0-beta.8
     optionalDependencies:
@@ -29731,9 +29674,9 @@ snapshots:
       - hono
       - web-worker
 
-  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai-apple-speech/transcription': 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai/generate-transcription': 0.5.0-beta.8
     optionalDependencies:
@@ -29778,9 +29721,9 @@ snapshots:
       '@xsai/generate-transcription': 0.5.0-beta.8
       '@xsai/shared': 0.5.0-beta.8
 
-  '@xsai-apple-vision/vision-electron-plugin@0.1.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-apple-vision/vision-electron-plugin@0.1.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai-apple-vision/vision': 0.1.0
     optionalDependencies:
       electron: 43.10.1(supports-color@10.2.2)
@@ -29853,31 +29796,13 @@ snapshots:
       - zod
       - zod-to-json-schema
 
-  '@xsai-transformers/embed@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-transformers/embed@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@xsai-ext/providers': 0.4.4
-      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
-      '@xsai/embed': 0.4.4
-      '@xsai/shared': 0.4.4
-      gpuu: 1.0.7
-    optionalDependencies:
-      web-worker: 1.5.0
-    transitivePeerDependencies:
-      - '@tauri-apps/api'
-      - electron
-      - h3
-      - hono
-
-  '@xsai-transformers/embed@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
-    dependencies:
-      '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
-      '@moeru/std': 0.1.0-beta.17
-      '@xsai-ext/providers': 0.4.4
-      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai/embed': 0.4.4
       '@xsai/shared': 0.4.4
       gpuu: 1.0.7
@@ -29907,25 +29832,10 @@ snapshots:
       - h3
       - hono
 
-  '@xsai-transformers/shared@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-transformers/shared@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
-      '@moeru/std': 0.1.0-beta.17
-      '@xsai-ext/providers': 0.4.4
-      '@xsai/shared': 0.4.4
-      onnxruntime-common: 1.31.1
-    transitivePeerDependencies:
-      - '@tauri-apps/api'
-      - electron
-      - h3
-      - hono
-      - web-worker
-
-  '@xsai-transformers/shared@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
-    dependencies:
-      '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@xsai-ext/providers': 0.4.4
       '@xsai/shared': 0.4.4
@@ -29952,13 +29862,13 @@ snapshots:
       - hono
       - web-worker
 
-  '@xsai-transformers/transcription@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-transformers/transcription@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@xsai-ext/providers': 0.4.4
-      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)
       '@xsai/embed': 0.4.4
       '@xsai/generate-transcription': 0.4.4
       '@xsai/shared': 0.4.4
@@ -29971,13 +29881,13 @@ snapshots:
       - h3
       - hono
 
-  '@xsai-transformers/transcription@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)':
+  '@xsai-transformers/transcription@0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@xsai-ext/providers': 0.4.4
-      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@xsai-transformers/shared': 0.2.0(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@xsai/embed': 0.4.4
       '@xsai/generate-transcription': 0.4.4
       '@xsai/shared': 0.4.4
@@ -30484,15 +30394,15 @@ snapshots:
 
   best-effort-json-parser@1.5.1: {}
 
-  better-auth@1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.27.7)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3)):
+  better-auth@1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.27.7)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3)):
     dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))
-      '@better-auth/kysely-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.10)
-      '@better-auth/memory-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/mongo-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/prisma-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/telemetry': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
+      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
+      '@better-auth/drizzle-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))
+      '@better-auth/kysely-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.5)
+      '@better-auth/memory-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
+      '@better-auth/mongo-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
+      '@better-auth/prisma-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
+      '@better-auth/telemetry': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
       '@better-auth/utils': 0.5.3
       '@better-fetch/fetch': 1.3.3
       '@noble/ciphers': 2.5.0
@@ -30500,12 +30410,12 @@ snapshots:
       better-call: 1.4.6(zod@4.6.7)
       defu: 6.1.7
       jose: 6.3.1
-      kysely: 0.29.10
+      kysely: 0.29.5
       nanostores: 1.5.5
       zod: 4.6.7
     optionalDependencies:
       drizzle-kit: 0.31.11
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       pg: 8.23.1
       svelte: 5.63.0(@typescript-eslint/types@8.77.0)
       vitest: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.27.7)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
@@ -30517,48 +30427,15 @@ snapshots:
       - '@vitest/coverage-v8'
       - vite
 
-  better-auth@1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3)):
-    dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))
-      '@better-auth/kysely-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.10)
-      '@better-auth/memory-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/mongo-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/prisma-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/telemetry': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
-      '@better-auth/utils': 0.5.3
-      '@better-fetch/fetch': 1.3.3
-      '@noble/ciphers': 2.5.0
-      '@noble/hashes': 2.5.1
-      better-call: 1.4.6(zod@4.6.7)
-      defu: 6.1.7
-      jose: 6.3.1
-      kysely: 0.29.10
-      nanostores: 1.5.5
-      zod: 4.6.7
-    optionalDependencies:
-      drizzle-kit: 0.31.11
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
-      pg: 8.23.1
-      svelte: 5.63.0(@typescript-eslint/types@8.77.0)
-      vitest: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
-      vue: 3.5.48(typescript@6.0.3)
-    transitivePeerDependencies:
-      - '@opentelemetry/api'
-      - '@vitest/browser'
-      - '@vitest/browser-playwright'
-      - '@vitest/coverage-v8'
-      - vite
-
   better-auth@1.7.32(@opentelemetry/api@1.10.0)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(svelte@5.63.0(@typescript-eslint/types@8.77.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(vue@3.5.48(typescript@6.0.3)):
     dependencies:
-      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))
-      '@better-auth/kysely-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.10)
-      '@better-auth/memory-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/mongo-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/prisma-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/telemetry': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
+      '@better-auth/core': 1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5)
+      '@better-auth/drizzle-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))
+      '@better-auth/kysely-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.5)
+      '@better-auth/memory-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
+      '@better-auth/mongo-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
+      '@better-auth/prisma-adapter': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
+      '@better-auth/telemetry': 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.5)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
       '@better-auth/utils': 0.5.3
       '@better-fetch/fetch': 1.3.3
       '@noble/ciphers': 2.5.0
@@ -30566,7 +30443,7 @@ snapshots:
       better-call: 1.4.6(zod@4.6.7)
       defu: 6.1.7
       jose: 6.3.1
-      kysely: 0.29.10
+      kysely: 0.29.5
       nanostores: 1.5.5
       zod: 4.6.7
     optionalDependencies:
@@ -31578,14 +31455,6 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.16
 
-  drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1):
-    optionalDependencies:
-      '@electric-sql/pglite': 0.5.17
-      '@opentelemetry/api': 1.10.0
-      '@types/pg': 8.23.1
-      kysely: 0.29.10
-      pg: 8.23.1
-
   drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1):
     optionalDependencies:
       '@electric-sql/pglite': 0.5.17
@@ -31594,9 +31463,9 @@ snapshots:
       kysely: 0.29.5
       pg: 8.23.1
 
-  drizzle-valibot@0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(valibot@1.6.0(typescript@6.0.3)):
+  drizzle-valibot@0.4.2(drizzle-orm@0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(valibot@1.6.0(typescript@6.0.3)):
     dependencies:
-      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      drizzle-orm: 0.45.4(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1)
       valibot: 1.6.0(typescript@6.0.3)
 
   dunder-proto@1.0.1:
@@ -33402,8 +33271,6 @@ snapshots:
     dependencies:
       hono: 4.13.3
 
-  hono@4.13.28: {}
-
   hono@4.13.3: {}
 
   hookable@5.5.3: {}
@@ -33947,8 +33814,6 @@ snapshots:
       phonemizer: 1.2.1
 
   kolorist@1.8.0: {}
-
-  kysely@0.29.10: {}
 
   kysely@0.29.5: {}
 
@@ -38002,10 +37867,10 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4
 
-  vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1):
+  vieval@0.10.4(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.10.1(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.2)(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(jiti@2.7.0)(jsdom@30.1.3(@noble/hashes@2.5.1)(canvas@3.2.5))(less@4.9.1(supports-color@10.2.2))(magicast@0.5.5)(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(terser@5.51.4)(tsx@4.23.16)(typescript@6.0.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)(web-worker@1.5.0)(yaml@2.9.1):
     dependencies:
       '@henrygd/queue': 1.2.1
-      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.28)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.10.1(supports-color@10.2.2))(h3@2.1.2(crossws@0.4.17(srvx@1.0.11)))(hono@4.13.3)(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.17
       '@opentelemetry/api': 1.10.0
       '@vitest/expect': 4.1.12
