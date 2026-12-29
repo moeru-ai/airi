@@ -546,9 +546,11 @@ describe('chat store contract', () => {
 
   it.each(['off', 'synchronous'] as const)('keeps native Compact %s with a regular ingest', async (mode) => {
     const flags = useFeatureFlagsStore()
-    expect(flags.isEnabled(CONVERSATION_COMPACT_FLAG.key)).toBe(false)
-    if (mode === 'synchronous')
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
+    expect(flags.isEnabled(CONVERSATION_COMPACT_FLAG.key)).toBe(true)
+    if (mode === 'off')
+      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, false)
+    else
+      flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'synchronous')
     let summaries = 0
     llmStreamMock.mockImplementation(async (model: string, provider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
       if (options.taskTools) {
@@ -573,6 +575,7 @@ describe('chat store contract', () => {
     }
     finally {
       flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
+      flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
     }
   })
 

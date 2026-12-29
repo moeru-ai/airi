@@ -201,11 +201,15 @@ describe('useFeatureFlagsStore PostHog super property synchronization', () => {
     expect(registerAnalyticsFeatureFlagsMock).toHaveBeenCalledWith(null)
 
     await flushMicrotasks()
-    expect(store.activeFeatureFlags).toEqual(['cloud-announcements', 'daily-checkin'])
-    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['cloud-announcements', 'daily-checkin'])
+    // Conversation Compact is a local experiment that starts on.
+    expect(store.activeFeatureFlags).toEqual(['cloud-announcements', 'conversation-compact', 'daily-checkin'])
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['cloud-announcements', 'conversation-compact', 'daily-checkin'])
 
-    // Enabling an opt-in cloud flag and a local experiment updates the registered super property.
+    // Enabling an opt-in cloud flag and toggling a local experiment update the registered super property.
     store.setPreference(CHAT_MIGRATION_FLAG.key, true)
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['chat-migration', 'cloud-announcements', 'conversation-compact', 'daily-checkin'])
+
+    store.setPreference(CONVERSATION_COMPACT_FLAG.key, false)
     expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['chat-migration', 'cloud-announcements', 'daily-checkin'])
 
     store.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
