@@ -13,7 +13,7 @@ import {
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores'
-import { toSpeechRequestOptions, useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
+import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import {
@@ -25,7 +25,6 @@ import {
   Skeleton,
   Textarea,
 } from '@proj-airi/ui'
-import { generateSpeech } from '@xsai/audio'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -476,19 +475,22 @@ async function generateTestSpeech() {
           supportsSSML: speechStore.supportsSSML,
         })
 
-    const { extraOptions, providerOptions } = toSpeechRequestOptions(
+    const audioBuffer = await speechStore.speech(
+      provider,
+      model,
+      speechRequest.input,
+      voice.id,
       withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
+      {
+        trigger: 'manual',
+        source: 'manual_preview',
+        voice_type: previewAnalytics.voice_type === 'unknown' ? undefined : previewAnalytics.voice_type,
+      },
     )
-    const blob = await generateSpeech(provider.speech(model, extraOptions), {
-      input: speechRequest.input,
-      providerOptions,
-      signal,
-      voice: voice.id,
-    })
 
     signal.throwIfAborted()
 
-    audioUrl.value = URL.createObjectURL(blob)
+    audioUrl.value = URL.createObjectURL(new Blob([audioBuffer]))
     const previewDurationMs = Math.round(performance.now() - previewStartedAt)
 
     // Play the audio
