@@ -1,4 +1,4 @@
-import type { LiveAudioSource, PcmBlock, PlaybackClip, PlayedAudio } from './index'
+import type { LiveAudioSource, PcmBlock, PlaybackClip, PlaybackDriver, PlayedAudio } from './index'
 
 import { createPushStream } from '@proj-airi/stream-kit'
 import { describe, expect, it, vi } from 'vitest'
@@ -129,5 +129,141 @@ describe('playback', () => {
 
     expect(connect).toHaveBeenCalledWith('lip-sync')
     expect(disconnect).toHaveBeenCalledOnce()
+  })
+})
+
+describe('playback group scheduling', () => {
+  function clip(id: string): PlaybackClip {
+    return { id, audio: new Blob([id]) }
+  }
+
+  function immediateDriver() {
+    const played: string[] = []
+    const play = vi.fn<PlaybackDriver['play']>((clip) => {
+      played.push(clip.id)
+      return { done: Promise.resolve({ throughMs: 1 }), stop: async () => ({ throughMs: 0 }) }
+    })
+    return { played, play, nowMs: () => 0 }
+  }
+
+  it('plays another group while the first is still playing by default', async () => {
+    const driver = immediateDriver()
+    const end = Promise.withResolvers<PlayedAudio>()
+    driver.play.mockImplementationOnce(() => ({ done: end.promise, stop: async () => ({ throughMs: 0 }) }))
+    const playback = new Playback(driver)
+    const first = playback.openGroup('first')
+    const second = playback.openGroup('second')
+    const active = first.enqueue(clip('a'))
+
+    expect(await second.enqueue(clip('b'))).toBe('ended')
+    await second.finish()
+    end.resolve({ throughMs: 10 })
+    expect(await active).toBe('ended')
+    await first.finish()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3369
+  // ROOT CAUSE:
+  //
+  // Only the first clip waited for the previous response. Later clips bypassed the wait.
+  // Each response now takes one queue position when its first clip arrives.
+  it('orders groups by their first clip and drains every clip before finish (PR #3369)', async () => {
+    const driver = immediateDriver()
+    const playback = new Playback(driver, { serialized: true })
+    const empty = playback.openGroup('silent')
+    const second = playback.openGroup('voice')
+    const first = playback.openGroup('voice')
+
+    expect(await first.enqueue(clip('a'))).toBe('ended')
+    const b = second.enqueue(clip('b'))
+    const c = second.enqueue(clip('c'))
+    const finished = second.finish()
+    expect(await second.enqueue(clip('late'))).toBe('stopped')
+    expect((await empty.finish()).played).toEqual([])
+    expect(await first.enqueue(clip('a2'))).toBe('ended')
+    expect(driver.played).toEqual(['a', 'a2'])
+
+    await first.finish()
+    expect(await b).toBe('ended')
+    expect(await c).toBe('ended')
+    expect((await finished).played.map(entry => entry.clipId)).toEqual(['b', 'c'])
+    expect(driver.played).toEqual(['a', 'a2', 'b', 'c'])
+  })
+
+  it('discards a stopped waiting stream without letting the following group pass the active group', async () => {
+    const driver = immediateDriver()
+    const playback = new Playback(driver, { serialized: true })
+    const first = playback.openGroup('first')
+    const waiting = playback.openGroup('waiting')
+    const last = playback.openGroup('last')
+    await first.enqueue(clip('a'))
+
+    const cancel = vi.fn()
+    const pending = waiting.enqueue({ id: 'b', audio: new ReadableStream({ cancel }) })
+    const next = last.enqueue(clip('c'))
+    expect((await waiting.stop({ fadeMs: 0 })).played).toEqual([])
+    expect(await pending).toBe('stopped')
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(driver.played).toEqual(['a'])
+
+    await first.finish()
+    expect(await next).toBe('ended')
+    await last.finish()
+    expect(driver.played).toEqual(['a', 'c'])
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3369
+  // ROOT CAUSE:
+  //
+  // An invalid fade threw before the group sealed. The wrapper still released the queue in finally.
+  // The queue now waits for the group to settle.
+  it('keeps the queue locked after an invalid stop and through the fade (PR #3369)', async () => {
+    const driver = immediateDriver()
+    const started = Promise.withResolvers<void>()
+    const fading = Promise.withResolvers<number>()
+    const silence = Promise.withResolvers<PlayedAudio>()
+    driver.play.mockImplementationOnce(() => {
+      started.resolve()
+      return {
+        done: silence.promise,
+        stop: ({ fadeMs }) => {
+          fading.resolve(fadeMs)
+          return silence.promise
+        },
+      }
+    })
+    const playback = new Playback(driver, { serialized: true })
+    const first = playback.openGroup('first')
+    const second = playback.openGroup('second')
+    const active = first.enqueue(clip('a'))
+    const next = second.enqueue(clip('b'))
+    await started.promise
+
+    expect(() => first.stop({ fadeMs: -1 })).toThrow('Fade duration')
+    const stopping = first.stop({ fadeMs: 20 })
+    expect(await fading.promise).toBe(20)
+    expect(driver.play).toHaveBeenCalledOnce()
+
+    silence.resolve({ throughMs: 20 })
+    expect((await stopping).played).toEqual([{ clipId: 'a', throughMs: 20 }])
+    expect(await active).toBe('stopped')
+    expect(await next).toBe('ended')
+    await second.finish()
+  })
+
+  it('releases the next group when the driver fails before the caller finishes the failed group', async () => {
+    const driver = immediateDriver()
+    const failure = new Error('Audio device unavailable')
+    driver.play.mockImplementationOnce(() => ({ done: Promise.reject(failure), stop: async () => ({ throughMs: 0 }) }))
+    const playback = new Playback(driver, { serialized: true })
+    const first = playback.openGroup('first')
+    const second = playback.openGroup('second')
+    const failed = first.enqueue(clip('a'))
+    const next = second.enqueue(clip('b'))
+
+    expect(await failed).toBe('failed')
+    expect(await next).toBe('ended')
+    expect(await first.finish()).toMatchObject({ status: 'failed', error: failure })
+    await second.finish()
   })
 })

@@ -69,7 +69,13 @@ const routeHeaderMetadata = computed(() => {
 </script>
 
 <template>
-  <div h-full w-full bg="$bg-color" flex="~ col">
+  <div
+    :class="[
+      'h-full w-full',
+      'flex flex-col',
+      'bg-$bg-color',
+    ]"
+  >
     <WindowTitleBar v-if="!inFullscreenPanel" :title="routeHeaderMetadata?.title ?? ''" icon="i-solar:settings-bold" />
     <div
       :style="{
@@ -79,17 +85,31 @@ const routeHeaderMetadata = computed(() => {
         paddingLeft: 'env(safe-area-inset-left, 0px)',
       }"
 
-      min-h-0 flex-1
+      class="min-h-0 flex-1"
     >
-      <div ref="scrollContainer" relative h-full w-full overflow-y-auto scrollbar-none>
-        <div flex="~ col" mx-auto h-full max-w-screen-xl>
+      <div
+        ref="scrollContainer"
+        :class="[
+          'relative',
+          'h-full w-full',
+          'overflow-y-auto',
+          'scrollbar-none',
+        ]"
+      >
+        <div
+          :class="[
+            'mx-auto',
+            'h-full max-w-screen-xl',
+            'flex flex-col',
+          ]"
+        >
           <PageHeader
             :title="routeHeaderMetadata?.title ?? ''"
             :subtitle="routeHeaderMetadata?.subtitle ?? ''"
             :disable-back-button="isStageTamagotchi() && route.path === '/settings'"
-            px-4
+            class="px-4"
           />
-          <div min-h-0 flex-1 px-4>
+          <div class="min-h-0 flex-1 px-4">
             <RouterView />
           </div>
         </div>

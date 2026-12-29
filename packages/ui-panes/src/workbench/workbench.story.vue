@@ -13,7 +13,7 @@ function handleReady(api: WorkbenchApi) {
 </script>
 
 <template>
-  <Story title="Workbench" group="devtools" :layout="{ type: 'single' }">
+  <Story title="Workbench" group="devtools" :layout="{ type: 'grid', width: 960, height: 640 }">
     <Variant id="tabs" title="Tabs">
       <div :class="['flex h-screen flex-col gap-3 p-4 text-xs text-neutral-500']">
         <p>Panels with browser-like tabs. Drag a tab to move or stack its panel, and drag a gap to resize.</p>

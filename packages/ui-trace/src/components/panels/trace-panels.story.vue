@@ -26,7 +26,7 @@ const selections = {
 </script>
 
 <template>
-  <Story title="Trace panels" group="devtools" :layout="{ type: 'grid', width: 420 }">
+  <Story title="Trace panels" group="devtools" :layout="{ type: 'grid', width: 420, height: 672 }">
     <Variant id="pipeline" title="Pipeline">
       <TracePipeline :state="trace.state" :version="0" locale="en" :now="now" />
     </Variant>
@@ -40,7 +40,7 @@ const selections = {
     </Variant>
 
     <Variant id="event-log" title="Event log">
-      <div :class="['h-[480px]']">
+      <div :class="['h-screen']">
         <TraceEventLog :log="trace.eventLog" :version="0" :origin="0" :late="0" />
       </div>
     </Variant>

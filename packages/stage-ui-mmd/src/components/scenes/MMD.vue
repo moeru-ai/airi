@@ -56,6 +56,7 @@ import {
   applyMMDMaterialOpacity,
   collectMMDMaterials,
   disposeMMDObject,
+  restoreMMDMaterialOpacity,
   setMMDMaterialGlow,
 } from '../../utils/mmd-materials'
 
@@ -73,9 +74,11 @@ const props = withDefaults(defineProps<{
   backgroundUrl?: string | null
   /** Connects the lip sync node to the played speech and returns the disconnection. */
   connectSpeech?: (node: AudioNode) => () => void
+  speechActive?: boolean
   enableOrbitControls?: boolean
 }>(), {
   paused: false,
+  speechActive: false,
   enableOrbitControls: false,
 })
 
@@ -135,6 +138,7 @@ let rafHandle = 0
 const lipSync = useMMDLipSync(
   toRef(props, 'audioContext'),
   toRef(props, 'connectSpeech'),
+  toRef(props, 'speechActive'),
 )
 const blink = useMMDBlink()
 let gaze: ReturnType<typeof createGazeController> | undefined
@@ -361,8 +365,14 @@ function renderLoop() {
     return
 
   if (animation) {
+    lipSync.restoreBase()
+    if (modelGroup)
+      restoreMMDMaterialOpacity(modelGroup)
     // three-mmd preserves the required mixer → IK → grant → physics order.
     animation.update(delta)
+    // Material morphs write the opacity, so apply the user overrides after the runtime.
+    if (modelGroup)
+      applyMMDMaterialOpacity(modelGroup, materialOpacity.value)
     // Apply AIRI-owned morphs after the runtime so lip-sync/expression win
     // over any VMD mouth/expression keyframes.
     emote?.update(delta)
@@ -377,6 +387,7 @@ function renderLoop() {
 }
 
 function disposeModel() {
+  lipSync.restoreBase()
   const runtimeDisposedByManager = animation !== undefined
   if (animation) {
     animation.dispose()
@@ -510,6 +521,7 @@ async function loadModel(src: string) {
 /** Plays the gesture motion mapped to an emotion, if the model has one. */
 function setEmotion(emotion: string, intensity = 1) {
   const value = EMOTION_VALUES.includes(emotion as Emotion) ? emotion as Emotion : Emotion.Neutral
+  lipSync.restoreBase()
   emote?.setEmotion(value, intensity)
 
   const actionName = emotionActionMap.value[value]
@@ -576,6 +588,7 @@ watch(physicsGravity, v => animation?.setGravity(v))
 watch(morphOverrides, (overrides) => {
   if (!morphs)
     return
+  lipSync.restoreBase()
   for (const [slot, name] of Object.entries(overrides))
     morphs.override(slot as Parameters<MorphController['override']>[0], name ?? '')
 }, { deep: true })
@@ -649,7 +662,7 @@ defineExpose({
 </script>
 
 <template>
-  <Screen relative>
-    <canvas ref="canvasRef" h-full w-full />
+  <Screen class="relative">
+    <canvas ref="canvasRef" class="h-full w-full" />
   </Screen>
 </template>

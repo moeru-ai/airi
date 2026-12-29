@@ -91,7 +91,6 @@ onBeforeUnmount(() => {
   <Story
     title="Audio Spectrum"
     group="gadgets"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -101,22 +100,49 @@ onBeforeUnmount(() => {
       id="interactive-demo"
       title="Interactive Demo"
     >
-      <div class="rounded-xl bg-neutral-100 p-6 dark:bg-neutral-800">
-        <div class="mb-6 flex flex-col gap-4">
-          <div flex="~ row" items-center justify-between>
+      <div
+        :class="[
+          'rounded-xl',
+          'bg-neutral-100',
+          'p-6',
+          'dark:bg-neutral-800',
+        ]"
+      >
+        <div
+          :class="[
+            'mb-6',
+            'flex flex-col gap-4',
+          ]"
+        >
+          <div
+            :class="[
+              'flex flex-row items-center justify-between',
+            ]"
+          >
             <div>
-              <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+              <h2
+                :class="[
+                  'text-lg text-neutral-500',
+                  'md:text-2xl',
+                  'dark:text-neutral-400',
+                ]"
+              >
                 Audio Spectrum
               </h2>
-              <div text="neutral-400 dark:neutral-500">
+              <div class="text-neutral-400 dark:text-neutral-500">
                 <span>Playground of Audio Spectrum component</span>
               </div>
             </div>
             <button
-              class="rounded-lg px-4 py-2 font-medium transition-colors"
-              :class="isPlaying
-                ? 'bg-red-500 hover:bg-red-600 text-white'
-                : 'bg-primary-500 hover:bg-primary-600 text-white'"
+              :class="[
+                'rounded-lg',
+                'px-4 py-2',
+                'font-medium',
+                'transition-colors',
+                isPlaying
+                  ? 'bg-red-500 hover:bg-red-600 text-white'
+                  : 'bg-primary-500 hover:bg-primary-600 text-white',
+              ]"
               @click="toggleAudio"
             >
               {{ isPlaying ? 'Stop Audio' : 'Start Audio' }}
@@ -148,8 +174,24 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Visualizer -->
-        <div class="h-40 overflow-hidden rounded-lg bg-neutral-200 p-4 dark:bg-neutral-900">
-          <div v-if="!mediaStream" class="h-full flex items-center justify-center text-neutral-500">
+        <div
+          :class="[
+            'h-40',
+            'overflow-hidden',
+            'rounded-lg',
+            'bg-neutral-200',
+            'p-4',
+            'dark:bg-neutral-900',
+          ]"
+        >
+          <div
+            v-if="!mediaStream"
+            :class="[
+              'h-full',
+              'flex items-center justify-center',
+              'text-neutral-500',
+            ]"
+          >
             Click "Start Audio" to see the spectrum analyzer in action
           </div>
           <AudioSpectrum

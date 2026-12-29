@@ -15,7 +15,6 @@ const starIcon = computed(() => favorited.value ? 'i-ph:star-fill' : 'i-ph:star'
   <Story
     title="Button"
     group="misc"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />

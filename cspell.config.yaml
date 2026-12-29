@@ -282,6 +282,7 @@ words:
   - protobufjs
   - pthread
   - pulseaudio
+  - pyoko
   - quanlai
   - qwen
   - rafta
@@ -399,7 +400,6 @@ words:
   - weeb
   - wgpu
   - whatwg
-  - wlipsync
   - worklet
   - worklets
   - xast

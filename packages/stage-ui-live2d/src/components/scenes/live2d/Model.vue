@@ -30,9 +30,11 @@ import Live2DExpression from '../../live2d/expression.vue'
 import {
   createBeatSyncController,
   createLive2DFocusBias,
+  createLive2DFocusFollow,
   createLive2DHeadTracker,
   createLive2DMotionSpring,
   createLive2DTouchReaction,
+  defaultLive2DFocusFollowOptions,
   disableLive2DSdkBreath,
   findLive2DTouchMotionGroup,
   isPointInLive2DMesh,
@@ -48,13 +50,14 @@ import {
   useMotionUpdatePluginIdleDisable,
   useMotionUpdatePluginIdleFocus,
   useMotionUpdatePluginLightSquint,
-  useMotionUpdatePluginLipSync,
   useMotionUpdatePluginManualControl,
   useMotionUpdatePluginsBeatSync,
+  useMotionUpdatePluginsLipSync,
   useMotionUpdatePluginTouchReaction,
 } from '../../../composables/live2d'
 import { useFitModel } from '../../../composables/live2d/fit-model'
 import { IdleMotionPose } from '../../../composables/live2d/idle-motion-pose'
+import { useLive2DLipSync } from '../../../composables/live2d/lip-sync'
 import { Emotion, EmotionNeutralMotionName } from '../../../constants/emotions'
 import { useLive2D } from '../../../contexts/live2d'
 import { ScreenAmbientLightFilter } from '../../../filters/screen-ambient-light'
@@ -65,14 +68,21 @@ const props = withDefaults(defineProps<{
   modelId?: string
 
   app?: Application
-  mouthOpenSize?: number
-  nowSpeaking?: boolean
+  audioContext?: AudioContext
+  connectSpeech?: (node: AudioNode) => () => void
+  speechActive?: boolean
   width: number
   height: number
   paused?: boolean
   focusAt?: { x: number, y: number }
   eyeTracking?: boolean
   eyeFocusSourceActive?: boolean
+  /** Time constant of the focus motion, in seconds. */
+  focusSmoothing?: number
+  /** Share of the full head and body turn toward the cursor, from 0 to 1. */
+  focusHeadStrength?: number
+  /** Share of the full eye turn toward the cursor, from 0 to 1. */
+  focusEyeStrength?: number
   /** Turns a manual pose, for example a MAGIC pose, toward `focusAt` while the focus source is active. */
   focusBias?: boolean
   themeColorsHue?: number
@@ -91,12 +101,14 @@ const props = withDefaults(defineProps<{
   screenAmbientLightStrength?: number
   screenAmbientLightSquint?: number
 }>(), {
-  mouthOpenSize: 0,
-  nowSpeaking: false,
+  speechActive: false,
   paused: false,
   focusAt: () => ({ x: 0, y: 0 }),
   eyeTracking: false,
   eyeFocusSourceActive: false,
+  focusSmoothing: defaultLive2DFocusFollowOptions.smoothingSeconds,
+  focusHeadStrength: defaultLive2DFocusFollowOptions.headStrength,
+  focusEyeStrength: defaultLive2DFocusFollowOptions.eyeStrength,
   focusBias: false,
   disableFocusAt: false,
   scale: 1,
@@ -151,10 +163,11 @@ const pixiApp = toRef(() => props.app)
 const paused = toRef(() => props.paused)
 const focusAt = toRef(() => props.focusAt)
 const model = shallowRef<Live2DModel<PixiLive2DInternalModel>>()
+let restoreMouthBeforeUpdate: (() => void) | undefined
 const initialModelWidth = ref<number>(0)
 const initialModelHeight = ref<number>(0)
-const mouthOpenSize = computed(() => Math.max(0, Math.min(100, props.mouthOpenSize)))
-const nowSpeaking = toRef(() => props.nowSpeaking)
+const speechActive = toRef(props, 'speechActive')
+const sampleMouth = useLive2DLipSync(toRef(props, 'audioContext'), toRef(props, 'connectSpeech'), speechActive)
 const lastUpdateTime = ref(0)
 
 const { isDark: dark } = useTheme()
@@ -251,6 +264,7 @@ function destroyRenderedModel() {
     console.warn('Failed to destroy the rendered Live2D model:', error)
   }
   finally {
+    restoreMouthBeforeUpdate = undefined
     model.value = undefined
   }
 }
@@ -403,7 +417,6 @@ async function performModelLoad() {
     const coreModel = internalModel.coreModel
     const motionManager = internalModel.motionManager
     disableLive2DSdkBreath(internalModel)
-    coreModel.setParameterValueById('ParamMouthOpenY', mouthOpenSize.value)
 
     availableMotions.value = Object
       .entries(motionManager.definitions)
@@ -460,6 +473,10 @@ async function performModelLoad() {
     })
 
     const beatSyncPlugins = useMotionUpdatePluginsBeatSync(beatSync, beatSyncIsLayered)
+    const idlePose = new IdleMotionPose(coreModel.getModel())
+    const lipSyncPlugins = useMotionUpdatePluginsLipSync(sampleMouth, speechActive)
+    const restoreBaseMouth = () => lipSyncPlugins.restoreBase(coreModel)
+    restoreMouthBeforeUpdate = restoreBaseMouth
     motionManagerUpdate.register(beatSyncPlugins.pre, 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginIdleDisable(), 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginIdleFocus(), 'post')
@@ -485,23 +502,43 @@ async function performModelLoad() {
       target: focusBiasTarget,
     }), 'final')
     motionManagerUpdate.register(beatSyncPlugins.layer, 'final')
-    motionManagerUpdate.register(useMotionUpdatePluginLipSync(mouthOpenSize, nowSpeaking), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginBreathControl(manualBreathControl), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginTouchReaction(touchReaction.sample), 'final')
+    motionManagerUpdate.register((ctx) => {
+      // Record the motion pose before speech overrides the mouth.
+      idlePose.observeOutput()
+      lipSyncPlugins.layer(ctx)
+    }, 'final')
 
-    const idlePose = new IdleMotionPose(coreModel.getModel())
     const cubismMotionManager = motionManager as Cubism4MotionManager
     let idleMotion: ReturnType<Cubism4MotionManager['createMotion']> | undefined
     const hookedUpdate = motionManager.update as (model: PixiLive2DInternalModel['coreModel'], now: number) => boolean
+    let frameSeconds = 0
     motionManager.update = function (model: PixiLive2DInternalModel['coreModel'], now: number) {
+      frameSeconds = lastUpdateTime.value ? now - lastUpdateTime.value : 0
+      restoreBaseMouth()
       if (idleMotion && !live2dIdleAnimationEnabled.value) {
         idlePose.select([], CubismConfig.setOpacityFromMotion)
         idleMotion = undefined
       }
       idlePose.observeInput()
-      const updated = motionManagerUpdate.hookUpdate(model, now, hookedUpdate)
-      idlePose.observeOutput()
-      return updated
+      return motionManagerUpdate.hookUpdate(model, now, hookedUpdate)
+    }
+
+    // Pixi calls `updateFocus` in each frame, after `motionManager.update`. Its factors are fixed, so AIRI replaces it.
+    const focusFollow = createLive2DFocusFollow()
+    internalModel.updateFocus = () => {
+      const offsets = focusFollow.step({
+        focus: internalModel.focusController,
+        mode: focusTargetMode(),
+        elapsedSeconds: frameSeconds,
+      }, {
+        smoothingSeconds: props.focusSmoothing,
+        headStrength: props.focusHeadStrength,
+        eyeStrength: props.focusEyeStrength,
+      })
+      for (const [id, offset] of Object.entries(offsets))
+        coreModel.addParameterValueById(id, offset)
     }
 
     motionManager.on('motionStart', (group: string, index: number) => {
@@ -513,6 +550,7 @@ async function performModelLoad() {
 
       const motion = cubismMotionManager.motionGroups[group]?.[index]
       if (motion && motion !== idleMotion) {
+        restoreBaseMouth()
         idlePose.select(motion._motionData.curves, CubismConfig.setOpacityFromMotion)
         idleMotion = motion
       }
@@ -794,6 +832,7 @@ watch(() => modelParameters.value.rightEyeOpen, (value) => {
 
 watch(() => modelParameters.value.mouthOpen, (value) => {
   if (model.value) {
+    restoreMouthBeforeUpdate?.()
     const internalModel = model.value.internalModel
     internalModel.coreModel.setParameterValueById('ParamMouthOpenY', value)
   }
@@ -801,6 +840,7 @@ watch(() => modelParameters.value.mouthOpen, (value) => {
 
 watch(() => modelParameters.value.mouthForm, (value) => {
   if (model.value) {
+    restoreMouthBeforeUpdate?.()
     const internalModel = model.value.internalModel
     internalModel.coreModel.setParameterValueById('ParamMouthForm', value)
   }
@@ -932,6 +972,14 @@ watch(live2dExpressionEnabled, (enabled) => {
   }
 })
 
+function focusTargetMode() {
+  return resolveLive2DFocusTargetMode({
+    eyeTracking: props.eyeTracking,
+    sourceActive: props.eyeFocusSourceActive,
+    idleEyeFocus: props.live2dForceIdleEyeAnimation,
+  })
+}
+
 /**
  * Sets the target of the Pixi focus controller.
  *
@@ -945,11 +993,7 @@ function updateFocusTarget() {
   if (!current)
     return
 
-  const mode = resolveLive2DFocusTargetMode({
-    eyeTracking: props.eyeTracking,
-    sourceActive: props.eyeFocusSourceActive,
-    idleEyeFocus: props.live2dForceIdleEyeAnimation,
-  })
+  const mode = focusTargetMode()
   if (mode === 'follow')
     current.focus(focusAt.value.x, focusAt.value.y)
   else if (mode === 'center')
@@ -1154,6 +1198,6 @@ import.meta.hot?.dispose(() => {
     :file-name="expression.fileName"
     :load="expressionLoader!"
   />
-  <div ref="dropShadowColorComputer" hidden bg="primary-400 dark:primary-500" />
+  <div ref="dropShadowColorComputer" hidden class="bg-primary-400 dark:bg-primary-500" />
   <slot />
 </template>

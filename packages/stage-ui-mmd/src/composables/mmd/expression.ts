@@ -57,6 +57,13 @@ export function useMMDEmote(morphs: MorphController) {
       return
     }
 
+    // An interrupted fade still owns its outgoing vowels until they reach zero.
+    const slots = new Set(EXPRESSION_SLOTS)
+    for (const [slot, target] of targetWeights) {
+      if (isTransitioning.value || target > 0)
+        slots.add(slot)
+    }
+
     currentEmotion.value = emotion
     isTransitioning.value = true
     transitionProgress.value = 0
@@ -65,9 +72,7 @@ export function useMMDEmote(morphs: MorphController) {
 
     const normalized = clampIntensity(intensity)
 
-    // Capture where each expression slot currently sits so the cross-fade
-    // starts from the live value instead of snapping to zero first.
-    for (const slot of EXPRESSION_SLOTS) {
+    for (const slot of slots) {
       startWeights.set(slot, morphs.get(slot))
       targetWeights.set(slot, 0)
     }

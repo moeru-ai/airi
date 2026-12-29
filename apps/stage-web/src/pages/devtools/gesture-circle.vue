@@ -128,47 +128,58 @@ watch(pointThrottled, (point) => {
 </script>
 
 <template>
-  <div h="[calc(100dvh-40px)]">
-    <div relative h-full>
-      <div bg="neutral-100/50 dark:neutral-900/50" absolute inset-0 h-fit rounded-xl px-3 py-2 font-mono shadow-md backdrop-blur-md grid="~ cols-[150px_1fr]">
-        <div text="neutral-400 dark:neutral-600">
+  <div class="h-[calc(100dvh-40px)]">
+    <div class="relative h-full">
+      <div
+        :class="[
+          'absolute inset-0',
+          'grid grid-cols-[150px_1fr]',
+          'h-fit',
+          'rounded-xl',
+          'bg-neutral-100/50 shadow-md backdrop-blur-md',
+          'px-3 py-2',
+          'font-mono',
+          'dark:bg-neutral-900/50',
+        ]"
+      >
+        <div class="text-neutral-400 dark:text-neutral-600">
           pointThrottled:
         </div>
         <div>{{ pointThrottled }}</div>
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           pointDebounced:
         </div>
         <div>{{ pointDebounced }}</div>
 
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           lastPoint:
         </div>
         <div>{{ lastPoint }}</div>
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           distance:
         </div>
         <div>{{ distance }}</div>
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           count:
         </div>
         <div>{{ count }}</div>
 
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           show:
         </div>
         <div>{{ show }}</div>
 
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           lastPoints:
         </div>
         <div>{{ lastPoints }}</div>
-        <div text="neutral-400 dark:neutral-600">
+        <div class="text-neutral-400 dark:text-neutral-600">
           isCircle:
         </div>
         <div>{{ isCircle }}</div>
       </div>
 
-      <div ref="canvasContainerRef" h-full w-full />
+      <div ref="canvasContainerRef" class="h-full w-full" />
     </div>
   </div>
 </template>

@@ -72,11 +72,21 @@ watch(isAuthenticated, (val) => {
 
 <template>
   <!-- Signing in state -->
-  <div v-if="signingIn && !isAuthenticated" flex="~ col gap-1.5" mb-1.5>
+  <div
+    v-if="signingIn && !isAuthenticated"
+    :class="[
+      'mb-1.5',
+      'flex flex-col gap-1.5',
+    ]"
+  >
     <div
-      flex="~ items-center gap-3"
-      rounded-xl px-3 py-2.5
-      bg="black/5 dark:white/5"
+      :class="[
+        'flex items-center gap-3',
+        'rounded-xl',
+        'bg-black/5',
+        'px-3 py-2.5',
+        'dark:bg-white/5',
+      ]"
     >
       <div
         :class="[
@@ -85,14 +95,25 @@ watch(isAuthenticated, (val) => {
           'text-primary-500 dark:text-primary-400',
         ]"
       />
-      <span text="sm neutral-500 dark:neutral-400" truncate>
+      <span
+        :class="[
+          'truncate text-sm text-neutral-500',
+          'dark:text-neutral-400',
+        ]"
+      >
         {{ t('tamagotchi.stage.controls-island.logging-in') }}
       </span>
     </div>
   </div>
 
   <!-- Authenticated state -->
-  <div v-else-if="isAuthenticated" flex="~ col gap-1.5" mb-1.5>
+  <div
+    v-else-if="isAuthenticated"
+    :class="[
+      'mb-1.5',
+      'flex flex-col gap-1.5',
+    ]"
+  >
     <button
       type="button"
       :class="[
@@ -114,7 +135,12 @@ watch(isAuthenticated, (val) => {
           'flex items-center justify-center',
         ]"
       />
-      <div class="min-w-0 flex flex-1 flex-col items-start gap-0.5">
+      <div
+        :class="[
+          'min-w-0',
+          'flex flex-1 flex-col items-start gap-0.5',
+        ]"
+      >
         <span
           :class="[
             'w-full truncate',
@@ -148,7 +174,7 @@ watch(isAuthenticated, (val) => {
   </div>
 
   <!-- Not authenticated state -->
-  <div v-else mb-1.5>
+  <div v-else class="mb-1.5">
     <button
       type="button"
       :class="[
@@ -164,13 +190,18 @@ watch(isAuthenticated, (val) => {
       @click="handleClick"
     >
       <div
-        i-solar:login-3-bold-duotone
         :class="[
+          'i-solar:login-3-bold-duotone',
           props.iconClass ?? 'size-4.5',
           'shrink-0 text-primary-500 dark:text-primary-400',
         ]"
       />
-      <span text="sm primary-600 dark:primary-400" font-medium>
+      <span
+        :class="[
+          'text-sm text-primary-600 font-medium',
+          'dark:text-primary-400',
+        ]"
+      >
         {{ t('tamagotchi.stage.controls-island.login') }}
       </span>
     </button>

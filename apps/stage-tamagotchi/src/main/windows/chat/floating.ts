@@ -646,7 +646,7 @@ export function setupFloatingChatWindow(params: {
       resizable: false,
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
       ...transparentWindowConfig(),
     })

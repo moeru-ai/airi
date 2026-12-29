@@ -41,8 +41,7 @@ export function setupDevtoolsWindow(): DevtoolsWindowManager {
         ...customTitleBarWindowConfig(),
         webPreferences: {
           preload: getPreloadPath(),
-          // Preload exposes Electron APIs and needs Node access.
-          sandbox: false,
+          sandbox: true,
         },
       })
 

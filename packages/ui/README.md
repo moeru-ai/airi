@@ -15,7 +15,7 @@ yarn i @proj-airi/ui -D
 npm i @proj-airi/ui -D
 ```
 
-This library requires `unocss` with Attributify Mode and a style reset.
+This library requires `unocss` and a style reset.
 
 First, install `unocss` if you haven't already:
 
@@ -23,17 +23,7 @@ First, install `unocss` if you haven't already:
 pnpm i -D unocss
 ```
 
-Next, in your `uno.config.ts`, add `presetAttributify()` to your presets array:
-```ts
-import { defineConfig, presetAttributify } from 'unocss'
-
-export default defineConfig({
-  presets: [
-    presetAttributify(),
-    // ...your other presets
-  ],
-})
-```
+Next, configure `unocss` in your `uno.config.ts` with your chosen utility preset (for example `presetWind3()`).
 
 Finally, import the reset styles in your `main.ts`:
 ```ts

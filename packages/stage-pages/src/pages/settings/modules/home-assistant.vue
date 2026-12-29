@@ -5,10 +5,32 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div bg="neutral-50 dark:[rgba(0,0,0,0.3)]" flex="~ col items-center justify-center gap-4" min-h-60 rounded-xl p-8 text-center>
-    <div text="6xl neutral-300 dark:neutral-700" i-solar:home-smile-bold-duotone animate-pulse />
-    <div flex="~ col gap-2">
-      <h2 class="text-2xl text-neutral-600 font-bold dark:text-neutral-400">
+  <div
+    :class="[
+      'min-h-60',
+      'flex flex-col items-center justify-center gap-4',
+      'rounded-xl',
+      'bg-neutral-50',
+      'p-8',
+      'text-center',
+      'dark:bg-[rgba(0,0,0,0.3)]',
+    ]"
+  >
+    <div
+      :class="[
+        'i-solar:home-smile-bold-duotone',
+        'animate-pulse',
+        'text-6xl text-neutral-300',
+        'dark:text-neutral-700',
+      ]"
+    />
+    <div class="flex flex-col gap-2">
+      <h2
+        :class="[
+          'text-2xl text-neutral-600 font-bold',
+          'dark:text-neutral-400',
+        ]"
+      >
         {{ t('settings.pages.modules.home-assistant.title') }}
       </h2>
       <p class="max-w-md text-neutral-500 dark:text-neutral-500">
@@ -19,15 +41,19 @@ const { t } = useI18n()
 
   <div
     v-motion
-    text="neutral-200/50 dark:neutral-600/20" pointer-events-none
-    fixed top="[calc(100dvh-15rem)]" bottom-0 right--5 z--1
+    :class="[
+      'pointer-events-none',
+      'fixed bottom-0 right--5 top-[calc(100dvh-15rem)] z--1',
+      'size-60',
+      'flex items-center justify-center',
+      'text-neutral-200/50',
+      'dark:text-neutral-600/20',
+    ]"
     :initial="{ scale: 0.9, opacity: 0, x: 20 }"
     :enter="{ scale: 1, opacity: 1, x: 0 }"
     :duration="500"
-    size-60
-    flex items-center justify-center
   >
-    <div text="60" i-solar:home-smile-bold-duotone />
+    <div class="i-solar:home-smile-bold-duotone text-60" />
   </div>
 </template>
 

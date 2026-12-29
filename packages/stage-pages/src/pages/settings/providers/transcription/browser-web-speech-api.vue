@@ -156,7 +156,12 @@ function stopSTTTest() {
     :provider-icon-color="providerMetadata?.iconColor"
     :on-back="() => router.back()"
   >
-    <div flex="~ col md:row gap-6">
+    <div
+      :class="[
+        'flex flex-col gap-6',
+        'md:flex-row',
+      ]"
+    >
       <ProviderSettingsContainer class="w-full md:w-[40%] space-y-6">
         <Alert
           v-if="!isWebSpeechAPIAvailable"
@@ -204,12 +209,39 @@ function stopSTTTest() {
       </ProviderSettingsContainer>
 
       <!-- Speech-to-Text Test Section -->
-      <div flex="~ col gap-6" class="w-full md:w-[60%]">
-        <div w-full rounded-xl bg="neutral-50 dark:[rgba(0,0,0,0.3)]" p-4 flex="~ col gap-4">
-          <h2 class="text-lg text-neutral-500 md:text-2xl dark:text-neutral-400">
+      <div
+        :class="[
+          'w-full',
+          'flex flex-col gap-6',
+          'md:w-[60%]',
+        ]"
+      >
+        <div
+          :class="[
+            'w-full',
+            'flex flex-col gap-4',
+            'rounded-xl',
+            'bg-neutral-50',
+            'p-4',
+            'dark:bg-[rgba(0,0,0,0.3)]',
+          ]"
+        >
+          <h2
+            :class="[
+              'text-lg text-neutral-500',
+              'md:text-2xl',
+              'dark:text-neutral-400',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.browser-web-speech-api.test.title') }}
           </h2>
-          <div text="sm neutral-400 dark:neutral-500" mb-2>
+          <div
+            :class="[
+              'mb-2',
+              'text-sm text-neutral-400',
+              'dark:text-neutral-500',
+            ]"
+          >
             {{ t('settings.pages.providers.provider.browser-web-speech-api.test.description') }}
           </div>
 
@@ -243,13 +275,13 @@ function stopSTTTest() {
                 @click="isTestingSTT ? stopSTTTest() : startSTTTest()"
               >
                 <div v-if="isTranscribing" class="mr-2 animate-spin">
-                  <div i-solar:spinner-line-duotone text-lg />
+                  <div class="i-solar:spinner-line-duotone text-lg" />
                 </div>
                 <div v-else-if="isTestingSTT" class="mr-2">
-                  <div i-solar:stop-circle-line-duotone text-lg />
+                  <div class="i-solar:stop-circle-line-duotone text-lg" />
                 </div>
                 <div v-else class="mr-2">
-                  <div i-solar:microphone-line-duotone text-lg />
+                  <div class="i-solar:microphone-line-duotone text-lg" />
                 </div>
                 {{ isTestingSTT ? t('settings.pages.providers.provider.browser-web-speech-api.test.stop') : isTranscribing ? t('settings.pages.providers.provider.browser-web-speech-api.test.transcribing') : t('settings.pages.providers.provider.browser-web-speech-api.test.start') }}
               </Button>
@@ -269,12 +301,26 @@ function stopSTTTest() {
 
             <div class="space-y-3">
               <div>
-                <label class="mb-1 block text-sm text-neutral-700 font-medium dark:text-neutral-300">
+                <label
+                  :class="[
+                    'mb-1',
+                    'block',
+                    'text-sm text-neutral-700 font-medium',
+                    'dark:text-neutral-300',
+                  ]"
+                >
                   {{ t('settings.pages.providers.provider.browser-web-speech-api.test.result') }}
                 </label>
                 <div
                   v-if="testTranscriptionText || testStreamingText"
-                  class="min-h-[100px] border border-neutral-200 rounded-lg bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                  :class="[
+                    'min-h-[100px]',
+                    'border border-neutral-200 rounded-lg',
+                    'bg-white',
+                    'p-3',
+                    'text-sm',
+                    'dark:border-neutral-700 dark:bg-neutral-900',
+                  ]"
                 >
                   <div v-if="testStreamingText" class="text-neutral-600 dark:text-neutral-400">
                     <div class="mb-2 font-medium">
@@ -285,7 +331,14 @@ function stopSTTTest() {
                     </div>
                   </div>
                   <div v-if="testTranscriptionText" class="text-neutral-700 dark:text-neutral-200">
-                    <div v-if="testStreamingText" class="mb-2 mt-3 border-t border-neutral-200 pt-2 font-medium dark:border-neutral-700">
+                    <div
+                      v-if="testStreamingText" :class="[
+                        'mb-2 mt-3 pt-2',
+                        'border-t border-neutral-200',
+                        'font-medium',
+                        'dark:border-neutral-700',
+                      ]"
+                    >
                       {{ t('settings.pages.providers.provider.browser-web-speech-api.test.final-text') }}
                     </div>
                     <div class="whitespace-pre-wrap">
@@ -295,7 +348,15 @@ function stopSTTTest() {
                 </div>
                 <div
                   v-else
-                  class="min-h-[100px] rounded-lg bg-neutral-100 p-3 text-sm text-neutral-400 dark:bg-neutral-900/50 dark:text-neutral-500"
+                  :class="[
+                    'min-h-[100px]',
+                    'rounded-lg',
+                    'bg-neutral-100',
+                    'p-3',
+                    'text-sm text-neutral-400',
+                    'dark:bg-neutral-900/50',
+                    'dark:text-neutral-500',
+                  ]"
                 >
                   {{ t('settings.pages.providers.provider.browser-web-speech-api.test.empty') }}
                 </div>

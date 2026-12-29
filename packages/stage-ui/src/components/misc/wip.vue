@@ -8,14 +8,20 @@ const { t } = useI18n()
 <template>
   <Callout theme="orange">
     <template #label>
-      <div flex items-center gap-2 text="orange-600 dark:orange-400">
-        <div i-solar:usb-circle-bold-duotone text-xl />
-        <span font-semibold>
+      <div
+        :class="[
+          'flex items-center gap-2',
+          'text-orange-600',
+          'dark:text-orange-400',
+        ]"
+      >
+        <div class="i-solar:usb-circle-bold-duotone text-xl" />
+        <span class="font-semibold">
           {{ t('settings.wip.title') }}
         </span>
       </div>
     </template>
-    <p text="sm neutral-700 dark:neutral-300">
+    <p class="text-sm text-neutral-700 dark:text-neutral-300">
       {{ t('settings.wip.description') }}
     </p>
   </Callout>

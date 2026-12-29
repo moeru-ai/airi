@@ -38,7 +38,7 @@ const { open: sharedOpen, items: sharedItems, active: sharedActive, choose: shar
   <Story
     title="Chat Command Menu"
     group="chat"
-    :layout="{ type: 'grid', width: 420 }"
+    :layout="{ type: 'grid', width: 420, height: 320 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

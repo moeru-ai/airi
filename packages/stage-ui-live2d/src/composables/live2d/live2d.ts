@@ -1,6 +1,8 @@
 import { defineDeviceSetting, useDeviceSetting, useModelScopedSetting, useVersionedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
+import { defaultLive2DFocusFollowOptions } from './focus-follow'
+
 // The settings that this module reads and writes.
 defineDeviceSetting('live2d', 'auto-blink-enabled')
 defineDeviceSetting('live2d', 'force-auto-blink-enabled')
@@ -13,6 +15,12 @@ const live2dMotionDriver = useModelScopedSetting<Live2DMotionDriver>('live2d', '
 const live2dEyeTracking = useModelScopedSetting<boolean>('live2d', 'live2d.eye-tracking', true)
 /** Offset from model center to the eyes of the model, in percentages of full model width/height */
 const live2dModelEyeOffset = useModelScopedSetting('live2d', 'live2d.model-eye-offset', { x: 0, y: 0 })
+/** Delay of the cursor tracking, in seconds. 0 follows without a delay. */
+const live2dFocusSmoothing = useModelScopedSetting<number>('live2d', 'live2d.focus-smoothing', defaultLive2DFocusFollowOptions.smoothingSeconds)
+/** Share of the full head and body turn toward the cursor, from 0 to 1. */
+const live2dFocusHeadStrength = useModelScopedSetting<number>('live2d', 'live2d.focus-head-strength', defaultLive2DFocusFollowOptions.headStrength)
+/** Share of the full eye turn toward the cursor, from 0 to 1. */
+const live2dFocusEyeStrength = useModelScopedSetting<number>('live2d', 'live2d.focus-eye-strength', defaultLive2DFocusFollowOptions.eyeStrength)
 const live2dIdleAnimationEnabled = useModelScopedSetting<boolean>('live2d', 'live2d.idle-animation-enabled', true)
 /** Let the avatar look around while no cursor tracking source is active. */
 const live2dForceIdleEyeAnimation = useModelScopedSetting<boolean>('live2d', 'live2d.idle-eye-animation-enabled', true)
@@ -45,6 +53,9 @@ function resetState() {
   live2dMotionDriver.reset()
   live2dEyeTracking.reset()
   live2dModelEyeOffset.reset()
+  live2dFocusSmoothing.reset()
+  live2dFocusHeadStrength.reset()
+  live2dFocusEyeStrength.reset()
   live2dIdleAnimationEnabled.reset()
   live2dForceIdleEyeAnimation.reset()
   live2dAutoBlinkEnabled.reset()
@@ -60,6 +71,9 @@ export const useSettingsLive2d = defineStore('settings-live2d', () => {
     live2dMotionDriver,
     live2dEyeTracking,
     live2dModelEyeOffset,
+    live2dFocusSmoothing,
+    live2dFocusHeadStrength,
+    live2dFocusEyeStrength,
     live2dIdleAnimationEnabled,
     live2dForceIdleEyeAnimation,
     live2dAutoBlinkEnabled,

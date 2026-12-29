@@ -44,7 +44,7 @@ function activate(characterId: string) {
 </script>
 
 <template>
-  <Story title="Character rail" group="misc">
+  <Story title="Character rail" group="misc" :layout="{ type: 'grid', width: 480, height: 448 }">
     <Variant id="floating" title="Floating, opens on hover">
       <div :class="['flex flex-col gap-3 p-4']">
         <div

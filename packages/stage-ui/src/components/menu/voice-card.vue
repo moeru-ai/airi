@@ -112,18 +112,29 @@ function togglePlayback() {
           :value="props.voice.id"
           class="absolute cursor-pointer opacity-0"
         >
-        <div class="relative mr-3 mt-0.5 flex-shrink-0">
+        <div
+          :class="[
+            'relative',
+            'mr-3 mt-0.5',
+            'flex-shrink-0',
+          ]"
+        >
           <div
-            class="size-5 border-2 rounded-full transition-colors duration-200"
             :class="[
+              'size-5',
+              'border-2 rounded-full',
+              'transition-colors duration-200',
               voiceId === props.voice.id
                 ? 'border-primary-500 dark:border-primary-400'
                 : 'border-neutral-300 dark:border-neutral-600',
             ]"
           >
             <div
-              class="absolute left-1/2 top-1/2 size-3 rounded-full transition-opacity duration-200 -translate-x-1/2 -translate-y-1/2"
               :class="[
+                'absolute left-1/2 top-1/2',
+                'size-3',
+                'rounded-full',
+                'transition-opacity duration-200 -translate-x-1/2 -translate-y-1/2',
                 voiceId === props.voice.id
                   ? 'opacity-100 bg-primary-500 dark:bg-primary-400'
                   : 'opacity-0',
@@ -135,25 +146,39 @@ function togglePlayback() {
         <!-- Audio preview button -->
         <button
           v-if="getPreviewUrl(voice)"
-          absolute right-0 top="0" z-3
-          class="translate-x-[-50%] translate-y-[50%]"
           :class="[
+            'absolute right-0 top-0 z-3',
+            'translate-x-[-50%] translate-y-[50%]',
             currentlyPlayingId === voice.id
               ? 'text-white dark:text-white'
               : '',
           ]"
           @click="togglePlayback"
         >
-          <div v-if="currentlyPlayingId === voice.id" class="i-solar:pause-circle-bold-duotone text-xl text-neutral-400 dark:text-neutral-500" />
-          <div v-else class="i-solar:play-circle-bold-duotone text-xl text-neutral-400 dark:text-neutral-500" />
+          <div
+            v-if="currentlyPlayingId === voice.id"
+            :class="[
+              'i-solar:pause-circle-bold-duotone',
+              'text-xl text-neutral-400',
+              'dark:text-neutral-500',
+            ]"
+          />
+          <div
+            v-else
+            :class="[
+              'i-solar:play-circle-bold-duotone',
+              'text-xl text-neutral-400',
+              'dark:text-neutral-500',
+            ]"
+          />
         </button>
 
         <!-- Voice info -->
         <div class="flex-1 cursor-pointer">
           <div class="flex items-center">
             <span
-              class="line-clamp-1 font-medium"
               :class="[
+                'line-clamp-1 font-medium',
                 voiceId === voice.id
                   ? 'text-neutral-700 dark:text-neutral-300'
                   : 'text-neutral-700 dark:text-neutral-400',
@@ -164,12 +189,21 @@ function togglePlayback() {
           </div>
 
           <!-- Voice attributes (gender, age, accent, etc.) -->
-          <div v-if="formatVoiceAttributes(voice).length > 0" class="mt-1 flex flex-wrap gap-1">
+          <div
+            v-if="formatVoiceAttributes(voice).length > 0"
+            :class="[
+              'mt-1',
+              'flex flex-wrap gap-1',
+            ]"
+          >
             <span
               v-for="(attribute, attrIndex) in formatVoiceAttributes(voice)"
               :key="attrIndex"
-              class="inline-flex items-center rounded-md px-1.5 py-0.5 text-xs"
               :class="[
+                'inline-flex items-center',
+                'rounded-md',
+                'px-1.5 py-0.5',
+                'text-xs',
                 voiceId === voice.id
                   ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400'
                   : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
@@ -184,15 +218,24 @@ function togglePlayback() {
             <Input
               v-model="customVoiceName"
               type="text"
-              class="w-full border border-neutral-300 rounded bg-white px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+              :class="[
+                'w-full',
+                'border border-neutral-300 rounded',
+                'bg-white',
+                'px-2 py-1',
+                'text-sm',
+                'dark:border-neutral-700 dark:bg-neutral-900',
+              ]"
               :placeholder="customInputPlaceholder"
             />
           </div>
 
           <!-- Voice description -->
           <div
-            v-if="voice.description" class="line-clamp-2 mt-1 text-xs"
+            v-if="voice.description"
             :class="[
+              'line-clamp-2 text-xs',
+              'mt-1',
               voiceId === voice.id
                 ? 'text-neutral-600 dark:text-neutral-400'
                 : 'text-neutral-500 dark:text-neutral-500',
@@ -205,7 +248,7 @@ function togglePlayback() {
     </div>
 
     <!-- Audio visualizer section -->
-    <div relative>
+    <div class="relative">
       <TransitionVertical>
         <div
           v-if="showVisualizer && currentlyPlayingId === voice.id && audioStream"

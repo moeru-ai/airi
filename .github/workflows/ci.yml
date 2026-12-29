@@ -379,7 +379,7 @@ jobs:
           fetch-depth: 0
           # The check reads only the lockfile, so Git can get other file contents on demand.
           filter: blob:none
-      - uses: danielroe/provenance-action@main
+      - uses: danielroe/provenance-action@07826d751fe1e66d8cc8efd7d523fc14c9e7c2f2 # main
         id: check
         with:
           fail-on-provenance-change: true # optional, default: false

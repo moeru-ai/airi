@@ -8,7 +8,7 @@ import { loadIcon } from '@iconify/utils'
 import { createExternalPackageIconLoader } from '@iconify/utils/lib/loader/external-pkg'
 import { presetChromatic } from '@proj-airi/unocss-preset-chromatic'
 import { colorToString } from '@unocss/preset-mini/utils'
-import { defineConfig, mergeConfigs, presetAttributify, presetTypography, presetWind3, transformerDirectives, transformerVariantGroup } from 'unocss'
+import { defineConfig, mergeConfigs, presetTypography, presetWind3, transformerDirectives, transformerVariantGroup } from 'unocss'
 import { presetScrollbar } from 'unocss-preset-scrollbar'
 import { createNodeLoader, createPresetIcons } from 'unocss/preset-icons'
 import { parseColor } from 'unocss/preset-mini'
@@ -157,7 +157,6 @@ export function sharedUnoConfig() {
   return defineConfig({
     presets: [
       presetWind3(),
-      presetAttributify(),
       presetTypography(),
       presetIcons({
         scale: 1.2,

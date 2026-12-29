@@ -343,6 +343,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
   <Story
     title="Chat / History"
     group="chat"
+    :layout="{ type: 'grid', width: 720, height: 640 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -352,7 +353,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="all-normal-message-parts"
       title="All Normal Message Parts"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="comprehensiveMessages" />
       </div>
     </Variant>
@@ -361,7 +362,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="with-tools-desktop"
       title="With Tools"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="markdownMessages" />
       </div>
     </Variant>
@@ -370,7 +371,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="with-tools-desktop-multiple-languages"
       title="With Tools (Multiple Languages)"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="markdownMessagesMultipleLanguage" />
       </div>
     </Variant>
@@ -379,7 +380,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="with-tools-desktop-long"
       title="With Tools (Long)"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="markdownMessagesLong" />
       </div>
     </Variant>
@@ -388,7 +389,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="with-tools-mobile"
       title="With Tools (Mobile)"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="markdownMessages"
           variant="mobile"
@@ -400,7 +401,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="multiple-tools"
       title="Multiple Tools"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="toolHeavyMessages" />
       </div>
     </Variant>
@@ -409,7 +410,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="hybrid-tool-failure"
       title="Hybrid Tool Failure"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="hybridToolFailureMessages" />
       </div>
     </Variant>
@@ -418,7 +419,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="streaming"
       title="Streaming"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="[]"
           :sending="true"
@@ -432,7 +433,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="error"
       title="Error"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="errorMessages"
         />
@@ -440,7 +441,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
     </Variant>
 
     <Variant id="desktop-retry" title="Interrupted desktop action and a later retry">
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="desktopRetry" />
       </div>
     </Variant>
@@ -449,7 +450,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="error-overflow"
       title="Error (Overflow)"
     >
-      <div :class="['font-cute', 'w-72', 'max-w-full']">
+      <div :class="['h-screen font-cute', 'w-72', 'max-w-full']">
         <ChatHistory
           :messages="errorOverflowMessages"
           variant="mobile"
@@ -461,7 +462,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="interrupted-response"
       title="Interrupted Response"
     >
-      <div class="font-cute">
+      <div :class="['h-screen font-cute']">
         <ChatHistory :messages="interruptedResponseMessages" />
       </div>
     </Variant>
@@ -470,7 +471,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="custom-character-name-desktop"
       title="Custom Character Name"
     >
-      <div :class="['font-cute']">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="customCharacterMessages"
           assistant-label="Luna"
@@ -482,7 +483,7 @@ const customCharacterMessages = ref<ChatHistoryItem[]>([
       id="custom-character-name-mobile"
       title="Custom Character Name (Mobile)"
     >
-      <div :class="['font-cute']">
+      <div :class="['h-screen font-cute']">
         <ChatHistory
           :messages="customCharacterMessages"
           assistant-label="Luna"

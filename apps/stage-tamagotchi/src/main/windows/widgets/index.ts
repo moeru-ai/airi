@@ -227,7 +227,7 @@ function createWidgetsWindow() {
     icon,
     webPreferences: {
       preload: getPreloadPath(),
-      sandbox: false,
+      sandbox: true,
     },
     // Top-level overlay style like other overlay windows
     type: isMacOS ? 'panel' : undefined,

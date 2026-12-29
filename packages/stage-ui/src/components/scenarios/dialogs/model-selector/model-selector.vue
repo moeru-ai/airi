@@ -54,9 +54,16 @@ function handleMobilePick() {
 </script>
 
 <template>
-  <div pt="4 sm:0" gap="4 sm:6" h-full flex flex-col>
-    <div flex items-center>
-      <div w-full flex-1 text-xl>
+  <div
+    :class="[
+      'h-full',
+      'flex flex-col gap-4',
+      'pt-4',
+      'sm:gap-6 sm:pt-0',
+    ]"
+  >
+    <div class="flex items-center">
+      <div class="w-full flex-1 text-xl">
         {{ t('settings.model-select.select-model.title') }}
       </div>
       <div>
@@ -67,14 +74,33 @@ function handleMobilePick() {
     <div v-if="loading">
       {{ t('settings.model-select.select-model.loading') }}
     </div>
-    <div class="flex-1 overflow-x-auto overflow-y-hidden md:flex-none sm:overflow-x-hidden sm:overflow-y-scroll" h-full w-full>
-      <div class="w-full flex gap-2 md:grid lg:grid-cols-2 md:grid-cols-1 lg:max-h-80dvh">
+    <div
+      :class="[
+        'h-full w-full',
+        'flex-1',
+        'overflow-x-auto overflow-y-hidden',
+        'md:flex-none',
+        'sm:overflow-x-hidden sm:overflow-y-scroll',
+      ]"
+    >
+      <div
+        :class="[
+          'w-full',
+          'flex gap-2',
+          'md:grid md:grid-cols-1',
+          'lg:grid-cols-2 lg:max-h-80dvh',
+        ]"
+      >
         <ModelCard
           v-for="(model) of listedModels"
           :key="model.id"
           :model="model"
           :highlighted="highlightDisplayModelCard === model.id"
-          class="block h-full w-full md:flex md:flex-row"
+          :class="[
+            'block',
+            'h-full w-full',
+            'md:flex md:flex-row',
+          ]"
           @click="() => highlightDisplayModelCard = model.id"
         >
           <Button class="hidden md:block" @click="handlePick(model)">

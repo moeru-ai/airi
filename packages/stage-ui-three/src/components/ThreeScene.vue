@@ -1023,7 +1023,7 @@ defineExpose({
 </script>
 
 <template>
-  <Screen ref="screenRef" v-slot="{ width, height }" relative>
+  <Screen ref="screenRef" v-slot="{ width, height }" class="relative">
     <div hidden>
       <div ref="presencePanelProbe" :class="['bg-neutral-50 dark:bg-neutral-800']" />
       <div ref="presenceShadowProbe" :class="['bg-neutral-900 dark:bg-neutral-950']" />

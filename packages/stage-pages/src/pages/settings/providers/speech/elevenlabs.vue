@@ -138,7 +138,7 @@ watchDebounced([
   >
     <!-- Voice settings specific to ElevenLabs -->
     <template #voice-settings>
-      <div flex="~ col gap-4">
+      <div class="flex flex-col gap-4">
         <!-- Pitch control - common to most providers -->
         <FieldRange
           v-model="pitch"

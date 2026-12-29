@@ -10,37 +10,57 @@ defineProps<{
 
 <template>
   <RouterLink
-    box="border"
-    flex="~ row"
-    bg="neutral-50 dark:neutral-900"
-    border="neutral-100 dark:neutral-800/25 hover:primary-500/30 dark:hover:primary-400/30 solid 2"
-    drop-shadow="none hover:[0px_4px_4px_rgba(220,220,220,0.4)] active:[0px_0px_0px_rgba(220,220,220,0.25)] dark:hover:none"
-    class="menu-icon-item"
-    transition="all ease-in-out duration-400"
-    relative w-full items-center overflow-hidden rounded-lg p-5 text-left
-    cursor="pointer"
+    :class="[
+      'menu-icon-item',
+      'relative box-border',
+      'w-full',
+      'flex flex-row items-center',
+      'cursor-pointer',
+      'overflow-hidden',
+      'border-2 border-neutral-100 rounded-lg border-solid',
+      'bg-neutral-50 drop-shadow-none',
+      'p-5',
+      'text-left',
+      'transition-all duration-400 ease-in-out',
+      'dark:border-neutral-800/25 dark:bg-neutral-900',
+      'hover:border-primary-500/30 hover:drop-shadow-[0px_4px_4px_rgba(220,220,220,0.4)]',
+      'active:drop-shadow-[0px_0px_0px_rgba(220,220,220,0.25)]',
+      'dark:hover:border-primary-400/30 dark:hover:drop-shadow-none',
+    ]"
     :to="to"
   >
-    <div z-1 flex-1>
-      <div text-lg font-normal class="menu-icon-item-title" transition="all ease-in-out duration-400">
+    <div class="z-1 flex-1">
+      <div
+        :class="[
+          'menu-icon-item-title',
+          'text-lg font-normal',
+          'transition-all duration-400 ease-in-out',
+        ]"
+      >
         {{ title }}
       </div>
       <div
-        text="sm neutral-500 dark:neutral-400"
-        class="menu-icon-item-description"
-        transition="all ease-in-out duration-400"
+        :class="[
+          'menu-icon-item-description',
+          'text-sm text-neutral-500',
+          'transition-all duration-400 ease-in-out',
+          'dark:text-neutral-400',
+        ]"
       >
         <span>{{ description }}</span>
       </div>
     </div>
     <template v-if="typeof icon === 'string'">
       <div
-        class="menu-icon-item-icon"
-        transition="all ease-in-out duration-400"
-        absolute right-0 size-24
-        translate-y-4
-        text="neutral-400/50 dark:neutral-600/50"
-        :class="[icon]"
+        :class="[
+          'menu-icon-item-icon',
+          'absolute right-0',
+          'size-24',
+          'translate-y-4 transition-all duration-400 ease-in-out',
+          'text-neutral-400/50',
+          'dark:text-neutral-600/50',
+          icon,
+        ]"
       />
     </template>
     <template v-if="iconTemplate">

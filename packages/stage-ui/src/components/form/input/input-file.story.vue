@@ -9,7 +9,6 @@ const files = ref<File[] | undefined>(undefined)
   <Story
     title="Input File"
     group="form"
-    :layout="{ type: 'grid', width: 360 }"
   >
     <template #controls>
       <ThemeColorsHueControl />

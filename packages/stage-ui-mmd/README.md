@@ -16,9 +16,10 @@ reaching feature parity with the Live2D and VRM renderers:
 - **Importable, mappable motions**: import VMD clips (persisted to IndexedDB,
   synced across windows), set one as the looping idle, preview any as a
   one-shot, remove them, and map AIRI emotions to gesture motions.
-- **Morph-based lip-sync** driven by the shared wLipSync profile, mapping
-  phonemes to the canonical あいうえお mouth morphs, with per-slot morph
-  remapping for non-standard models.
+- **Morph-based lip-sync** driven by Pyoko vowel weights, mapping audio
+  frames to the canonical あいうえお mouth morphs, with per-slot morph
+  remapping for non-standard models. The scene returns control to VMD and
+  emotion morphs after speech ends.
 - **Emotion expressions** via morph cross-fades.
 - **Looking-at modes** (camera / cursor / disabled) with idle saccades, plus
   procedural blink.
@@ -48,7 +49,8 @@ import { MMDScene, useMMD } from '@proj-airi/stage-ui-mmd'
   :audio-context="audioContext"
   :model-src="modelUrl"
   :cursor-position="cursorPosition"
-  :current-audio-source="audioSource"
+  :connect-speech="connectSpeech"
+  :speech-active="speechActive"
   :enable-orbit-controls="true"
   @error="onError"
 />

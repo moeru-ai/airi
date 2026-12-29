@@ -3,12 +3,8 @@ import type { BufferGeometry, Material, Object3D } from 'three'
 
 import { Mesh } from 'three'
 
-interface OriginalSurfaceState {
-  opacity: number
-  transparent: boolean
-}
-
-const originalSurfaceStates = new WeakMap<MMDToonMaterial, OriginalSurfaceState>()
+/** The opacity that three-mmd last evaluated, for each surface that shows an override instead. */
+const runtimeOpacities = new WeakMap<MMDToonMaterial, number>()
 
 function forEachMMDMaterial(root: Object3D, visit: (material: MMDToonMaterial) => void): void {
   root.traverse((object) => {
@@ -72,28 +68,46 @@ export function collectMMDMaterials(root: Object3D): { name: string, label: stri
 }
 
 /**
+ * Gives the opacity of overridden surfaces back to three-mmd.
+ *
+ * Call it before each `MMD.update`. three-mmd reads the material opacity as the
+ * base of its material morphs, so it must not see an AIRI override.
+ */
+export function restoreMMDMaterialOpacity(root: Object3D): void {
+  forEachMMDMaterial(root, (material) => {
+    const opacity = runtimeOpacities.get(material)
+    if (opacity === undefined)
+      return
+
+    material.opacity = opacity
+    runtimeOpacities.delete(material)
+  })
+}
+
+/**
  * Applies named opacity overrides to MMD surfaces.
  *
- * Removing an override restores the authored opacity and transparency instead
- * of forcing an opaque default. Outline alpha remains owned by three-mmd.
+ * Call it after each `MMD.update`, because a material morph writes the opacity.
+ * A surface without an override shows the opacity that three-mmd evaluated.
+ * Outline alpha remains owned by three-mmd.
  */
 export function applyMMDMaterialOpacity(root: Object3D, overrides: Record<string, number>): void {
+  restoreMMDMaterialOpacity(root)
+
   forEachMMDMaterial(root, (material) => {
-    let original = originalSurfaceStates.get(material)
-    if (!original) {
-      original = {
-        opacity: material.opacity,
-        transparent: material.transparent,
-      }
-      originalSurfaceStates.set(material, original)
+    const override = overrides[material.name]
+    if (override !== undefined) {
+      // Meshes can share a material. Do not record the override on a second visit.
+      if (!runtimeOpacities.has(material))
+        runtimeOpacities.set(material, material.opacity)
+      material.opacity = override
     }
 
-    const override = overrides[material.name]
-    material.opacity = override ?? original.opacity
-    material.transparent = override === undefined
-      ? original.transparent
-      : original.transparent || override < 1
-    material.needsUpdate = true
+    const wasTransparent = material.transparent
+    material.updateAlpha()
+    // The shader depends on `transparent`. Skip the rebuild on frames that do not change it.
+    if (material.transparent !== wasTransparent)
+      material.needsUpdate = true
   })
 }
 

@@ -35,16 +35,39 @@ async function handleFileChange(event: Event) {
 
 <template>
   <div>
-    <label bg="neutral-100" flex="~ col" items-center justify-center rounded-lg px-4 py-3>
+    <label
+      :class="[
+        'flex flex-col items-center justify-center',
+        'rounded-lg',
+        'bg-neutral-100',
+        'px-4 py-3',
+      ]"
+    >
       <input type="file" accept="image/*" hidden @change="handleFileChange">
       <span>Upload Image</span>
     </label>
     <div v-if="imageDataURL">
-      <img :src="imageDataURL" alt="Uploaded Image" w-100>
-      <pre bg="neutral-100" class="text-wrap-any" max-h="100" overflow-scroll rounded-lg text-wrap text-black font-mono>
+      <img :src="imageDataURL" alt="Uploaded Image" class="w-100">
+      <pre
+        :class="[
+          'text-wrap-any text-wrap text-black font-mono',
+          'max-h-100',
+          'overflow-scroll',
+          'rounded-lg',
+          'bg-neutral-100',
+        ]"
+      >
         {{ imageDataURL }}
       </pre>
-      <button bg="primary-500" text="white" mt-4 rounded-lg px-4 py-2 @click="() => copy()">
+      <button
+        :class="[
+          'mt-4 px-4 py-2',
+          'rounded-lg',
+          'bg-primary-500',
+          'text-white',
+        ]"
+        @click="() => copy()"
+      >
         Copy Data URL
       </button>
     </div>

@@ -18,7 +18,7 @@ const transportOptions = computed(() => [
 </script>
 
 <template>
-  <div flex="~ col gap-4">
+  <div class="flex flex-col gap-4">
     <FieldInput
       v-model="model.identifier"
       :label="t('settings.pages.modules.mcp-server.fields.identifier.label')"
@@ -68,7 +68,7 @@ const transportOptions = computed(() => [
       />
     </template>
 
-    <div flex="~ col gap-2">
+    <div class="flex flex-col gap-2">
       <FieldKeyValues
         v-if="model.transport === 'http'"
         v-model="model.headerEntries"
@@ -105,7 +105,14 @@ const transportOptions = computed(() => [
       </div>
     </div>
 
-    <div class="flex justify-end border-t border-neutral-200/70 pt-2 dark:border-neutral-800">
+    <div
+      :class="[
+        'flex justify-end',
+        'border-t border-neutral-200/70',
+        'pt-2',
+        'dark:border-neutral-800',
+      ]"
+    >
       <Button
         size="sm"
         icon="i-solar:trash-bin-2-bold-duotone" :label="t('settings.pages.modules.mcp-server.actions.remove')"

@@ -76,6 +76,7 @@ import { setupAboutWindowReusable } from './windows/about'
 import { setupAnnouncementsWindowReusable } from './windows/announcements'
 import { setupBeatSync } from './windows/beat-sync'
 import { setupCaptionWindowManager } from './windows/caption'
+import { setupCardWindows } from './windows/card-windows'
 import { setupChatWindowManager } from './windows/chat'
 import { setupControlsMenuWindowManager } from './windows/controls-menu'
 import { isDesktopOverlayEnabled, setupDesktopOverlayWindow } from './windows/desktop-overlay'
@@ -604,6 +605,12 @@ app.whenReady().then(async () => {
           .catch(error => log.withError(error).error('Failed to move the fullscreen mode to the new window mode'))
       },
     }),
+  })
+
+  // injeca.start() builds every registered service, so the card windows need no consumer.
+  injeca.provide('windows:card-windows', {
+    dependsOn: { serverChannel, i18n },
+    build: ({ dependsOn }) => setupCardWindows(dependsOn),
   })
 
   const captionWindow = injeca.provide('windows:caption', {

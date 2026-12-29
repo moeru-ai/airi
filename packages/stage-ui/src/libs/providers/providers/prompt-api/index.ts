@@ -1,8 +1,8 @@
 import type { GenerationRequest } from '@proj-airi/provider-inference'
+import type { LanguageModelExpected } from 'xsai-chromium-prompt'
 
 import { errorMessageFrom } from '@moeru/std'
-import { chat } from '@xsai/text-chat'
-import { checkPromptAvailability, createChatProvider } from 'xsai-chromium-prompt'
+import { checkPromptAvailability, createLanguageModel } from 'xsai-chromium-prompt'
 import { z } from 'zod'
 
 import { defineProvider } from '../registry'
@@ -31,41 +31,16 @@ export const providerPromptAPICompatible = defineProvider<OpenAICompatibleConfig
   requiresCredentials: false,
   createProviderConfig: () => openAICompatibleConfigSchema,
   createProvider() {
-    const legacy = createChatProvider()
-    // TODO: Remove legacy v0 adapter once xsai-chromium-prompt upgrades to xsAI v1.
-    const generation = (model: string): GenerationRequest => {
-      const legacyRequest = legacy.chat()
-      const legacyFetch = legacyRequest.fetch
-      const baseURL = legacyRequest.baseURL ?? 'http://localhost/'
-      const resolvedModel = legacyRequest.model || model
-      const languageModel = chat({
-        apiKey: legacyRequest.apiKey,
-        baseURL,
-        fetch: legacyFetch
-          ? async (request: Request) => {
-            const body = request.body ? await request.clone().text() : undefined
-            return legacyFetch(new URL(request.url), {
-              body,
-              headers: request.headers,
-              method: request.method,
-              signal: request.signal,
-            })
-          }
-          : undefined,
-        headers: legacyRequest.headers ? Object.fromEntries(new Headers(legacyRequest.headers).entries()) : undefined,
-        model: resolvedModel,
-      })
-
-      return {
-        protocol: 'chat-completions',
-        model: languageModel,
-        config: {
-          apiKey: legacyRequest.apiKey,
-          baseURL,
-          model: resolvedModel,
-        },
-      }
-    }
+    const expectedInputs: LanguageModelExpected[] = [{ type: 'image' }]
+    const promptApiModel = createLanguageModel({ expectedInputs })
+    const generation = (model: string): GenerationRequest => ({
+      protocol: 'chat-completions',
+      model: promptApiModel,
+      config: {
+        baseURL: 'http://localhost/',
+        model,
+      },
+    })
 
     return {
       chat: generation,

@@ -35,19 +35,19 @@ const slots = useSlots()
       <slot v-if="slots.default" :is-dragging="isDragging" />
       <div
         v-else
-        class="flex flex-col items-center"
         :class="[
+          'flex flex-col items-center',
           isDragging ? 'text-primary-500 dark:text-primary-400' : 'text-neutral-400 dark:text-neutral-500',
         ]"
       >
-        <div i-solar:upload-square-line-duotone mb-2 text-5xl />
-        <p font-medium text="center lg">
+        <div class="i-solar:upload-square-line-duotone mb-2 text-5xl" />
+        <p class="text-center text-lg font-medium">
           Upload
         </p>
-        <p v-if="isDragging" text="center" text-sm>
+        <p v-if="isDragging" class="text-center text-sm">
           Release to upload
         </p>
-        <p v-else text="center" text-sm>
+        <p v-else class="text-center text-sm">
           Click or drag and drop a file here
         </p>
       </div>

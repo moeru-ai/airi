@@ -6,7 +6,6 @@ import ProviderBasicSettings from './provider-basic-settings.vue'
   <Story
     title="Basic Settings"
     group="providers"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -16,45 +15,39 @@ import ProviderBasicSettings from './provider-basic-settings.vue'
       id="default"
       title="Default"
     >
-      <div>
-        <ProviderBasicSettings>
-          <div class="border border-neutral-200 rounded p-4 dark:border-neutral-800">
-            <p>Settings content goes here</p>
-          </div>
-        </ProviderBasicSettings>
-      </div>
+      <ProviderBasicSettings>
+        <div class="border border-neutral-200 rounded p-4 dark:border-neutral-800">
+          <p>Settings content goes here</p>
+        </div>
+      </ProviderBasicSettings>
     </Variant>
 
     <Variant
       id="with-title-description"
       title="With Title & Description"
     >
-      <div>
-        <ProviderBasicSettings
-          title="Custom Title"
-          description="Custom description for this section"
-        >
-          <div class="border border-neutral-200 rounded p-4 dark:border-neutral-800">
-            <p>Settings content goes here</p>
-          </div>
-        </ProviderBasicSettings>
-      </div>
+      <ProviderBasicSettings
+        title="Custom Title"
+        description="Custom description for this section"
+      >
+        <div class="border border-neutral-200 rounded p-4 dark:border-neutral-800">
+          <p>Settings content goes here</p>
+        </div>
+      </ProviderBasicSettings>
     </Variant>
 
     <Variant
       id="with-reset"
       title="With Reset Button"
     >
-      <div>
-        <ProviderBasicSettings
-          title="Basic Settings"
-          description="Essential settings for this provider"
-        >
-          <div class="border border-neutral-200 rounded p-4 dark:border-neutral-800">
-            <p>Settings content goes here</p>
-          </div>
-        </ProviderBasicSettings>
-      </div>
+      <ProviderBasicSettings
+        title="Basic Settings"
+        description="Essential settings for this provider"
+      >
+        <div class="border border-neutral-200 rounded p-4 dark:border-neutral-800">
+          <p>Settings content goes here</p>
+        </div>
+      </ProviderBasicSettings>
     </Variant>
   </Story>
 </template>

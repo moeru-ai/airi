@@ -6,7 +6,6 @@ import Section from './section.vue'
   <Story
     title="Section"
     group="common"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -46,10 +45,16 @@ import Section from './section.vue'
       <Section title="Complex Content" icon="i-solar:document-line-duotone">
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-2">
-            <div i-solar:info-circle-line-duotone />
+            <div class="i-solar:info-circle-line-duotone" />
             <span>Important information</span>
           </div>
-          <div class="border border-neutral-200 rounded-md p-3 dark:border-neutral-700">
+          <div
+            :class="[
+              'border border-neutral-200 rounded-md',
+              'p-3',
+              'dark:border-neutral-700',
+            ]"
+          >
             <p>This is a section with more complex nested content</p>
           </div>
         </div>

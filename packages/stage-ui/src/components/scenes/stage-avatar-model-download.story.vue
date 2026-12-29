@@ -24,24 +24,18 @@ onScopeDispose(() => clearInterval(timer))
 </script>
 
 <template>
-  <Story title="Stage Avatar Model Download" group="scenes">
+  <Story title="Stage Avatar Model Download" group="scenes" :layout="{ type: 'grid', width: 480, height: 320 }">
     <Variant id="waiting" title="Before the first bytes">
-      <div :class="['relative h-80 w-full bg-neutral-200 dark:bg-neutral-800']">
-        <StageAvatarModelDownload name="Airi" />
-      </div>
+      <StageAvatarModelDownload name="Airi" />
     </Variant>
     <Variant id="progress" title="42 percent">
-      <div :class="['relative h-80 w-full bg-neutral-200 dark:bg-neutral-800']">
-        <StageAvatarModelDownload name="Airi" :progress="42" />
-      </div>
+      <StageAvatarModelDownload name="Airi" :progress="42" />
     </Variant>
     <Variant id="live" title="A live download">
-      <div :class="['relative h-80 w-full bg-neutral-200 dark:bg-neutral-800']">
-        <StageAvatarModelDownload name="Airi" :progress="progress" />
-        <button :class="['absolute bottom-2 right-2 rounded-lg bg-white px-3 py-1 text-sm dark:bg-neutral-900']" @click="play">
-          Replay
-        </button>
-      </div>
+      <StageAvatarModelDownload name="Airi" :progress="progress" />
+      <button :class="['absolute bottom-2 right-2 rounded-lg bg-white px-3 py-1 text-sm dark:bg-neutral-900']" @click="play">
+        Replay
+      </button>
     </Variant>
   </Story>
 </template>

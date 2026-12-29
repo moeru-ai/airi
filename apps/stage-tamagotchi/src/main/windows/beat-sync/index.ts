@@ -12,7 +12,7 @@ export async function setupBeatSync() {
     skipTaskbar: true,
     webPreferences: {
       preload: getPreloadPath('beat-sync'),
-      sandbox: false,
+      sandbox: true,
     },
   })
 

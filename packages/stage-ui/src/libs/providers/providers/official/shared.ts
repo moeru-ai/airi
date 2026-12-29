@@ -66,7 +66,16 @@ export function withCredentials() {
       credentials: 'omit',
     } as RequestInit & { duplex?: 'half' }
 
-    if (init?.body instanceof ReadableStream) {
+    // NOTICE:
+    // Safari and Firefox cannot upload a ReadableStream with native fetch.
+    // Buffer only here so custom transports receive live audio.
+    // Source: https://developer.mozilla.org/en-US/docs/Web/API/Request/duplex
+    // Remove when all supported browsers expose Request.prototype.duplex.
+    if (init?.body instanceof ReadableStream && !('duplex' in Request.prototype)) {
+      requestInit.body = await new Response(init.body).arrayBuffer()
+      delete requestInit.duplex
+    }
+    else if (init?.body instanceof ReadableStream) {
       const backend = getAuthSessionBackend()
       requestInit.duplex = 'half'
       const body = init.body

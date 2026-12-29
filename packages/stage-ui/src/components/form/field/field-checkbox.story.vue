@@ -10,7 +10,6 @@ const uncheckedValue = ref(false)
   <Story
     title="Field Checkbox"
     group="form"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -20,41 +19,35 @@ const uncheckedValue = ref(false)
       id="checked"
       title="Checked"
     >
-      <div>
-        <FieldCheckbox
-          v-model="checkedValue"
-          label="Speaker Boost"
-          description="Enhance speaker similarity"
-        />
-      </div>
+      <FieldCheckbox
+        v-model="checkedValue"
+        label="Speaker Boost"
+        description="Enhance speaker similarity"
+      />
     </Variant>
 
     <Variant
       id="unchecked"
       title="Unchecked"
     >
-      <div>
-        <FieldCheckbox
-          v-model="uncheckedValue"
-          label="Use High Quality"
-          description="Use higher quality but slower processing"
-        />
-      </div>
+      <FieldCheckbox
+        v-model="uncheckedValue"
+        label="Use High Quality"
+        description="Use higher quality but slower processing"
+      />
     </Variant>
 
     <Variant
       id="interactive"
       title="Interactive"
     >
-      <div>
-        <FieldCheckbox
-          v-model="checkedValue"
-          label="Toggle Me"
-          description="This checkbox can be toggled"
-        />
-        <div class="mt-4 text-sm">
-          Current value: {{ checkedValue ? 'On' : 'Off' }}
-        </div>
+      <FieldCheckbox
+        v-model="checkedValue"
+        label="Toggle Me"
+        description="This checkbox can be toggled"
+      />
+      <div class="mt-4 text-sm">
+        Current value: {{ checkedValue ? 'On' : 'Off' }}
       </div>
     </Variant>
   </Story>

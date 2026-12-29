@@ -174,4 +174,88 @@ describe('dock', () => {
 
     await expect.poll(() => registered.size).toBe(0)
   })
+
+  it('overlaps round items side by side, on the side that faces the earlier item', async () => {
+    const reverse = ref(false)
+    const screen = render(defineComponent({
+      components: { Dock, DockButton },
+      setup: () => ({ reverse }),
+      template: `
+        <Dock orientation="vertical" size="md" :reverse="reverse">
+          <div data-testid="grip" data-dock-item="icon" style="width: 36px; height: 24px" />
+          <DockButton icon="i-lucide:mic" label="Microphone" />
+          <DockButton icon="i-lucide:message-circle" label="Chat" />
+        </Dock>
+      `,
+    }))
+    const grip = screen.getByTestId('grip').element()
+    const microphone = screen.getByRole('button', { name: 'Microphone' }).element()
+    const chat = screen.getByRole('button', { name: 'Chat' }).element()
+
+    // The overlap of each pair: how far the later item reaches over the earlier one.
+    const overlaps = () => [
+      grip.getBoundingClientRect().bottom - microphone.getBoundingClientRect().top,
+      microphone.getBoundingClientRect().bottom - chat.getBoundingClientRect().top,
+    ]
+    const reversedOverlaps = () => [
+      microphone.getBoundingClientRect().bottom - grip.getBoundingClientRect().top,
+      chat.getBoundingClientRect().bottom - microphone.getBoundingClientRect().top,
+    ]
+
+    await expect.poll(overlaps).toEqual([6, 6])
+
+    reverse.value = true
+
+    await expect.poll(reversedOverlaps).toEqual([6, 6])
+  })
+
+  it('moves one hover background to the hovered item, holds it on an open menu, and fades it when the pointer leaves', async () => {
+    const screen = render(defineComponent({
+      components: { Dock, DockButton, DropdownMenu, MenuItem },
+      template: `
+        <div style="padding: 80px">
+          <Dock data-testid="dock" size="md">
+            <DockButton icon="i-lucide:mic" label="Microphone" />
+            <button data-dock-item="wide" style="height: 36px; width: 96px">Title</button>
+            <DropdownMenu>
+              <template #trigger>
+                <DockButton icon="i-lucide:layout" label="Style" />
+              </template>
+              <MenuItem>Floating</MenuItem>
+            </DropdownMenu>
+          </Dock>
+        </div>
+      `,
+    }))
+    const dock = screen.getByTestId('dock').element()
+    const highlight = dock.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')!
+    // The background slides, so read the place that it moves to, not a frame of the slide.
+    const placed = () => [highlight.style.transform, highlight.style.width, highlight.style.height, highlight.style.opacity]
+    const placeOf = (item: Element) => {
+      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = item as HTMLElement
+      return [`translate(${offsetLeft}px, ${offsetTop}px)`, `${offsetWidth}px`, `${offsetHeight}px`, '1']
+    }
+    const microphone = screen.getByRole('button', { name: 'Microphone' })
+    const title = screen.getByRole('button', { name: 'Title' })
+    const style = screen.getByRole('button', { name: 'Style' })
+
+    // The buttons have no fill of their own, so the one background never stacks on a second fill.
+    await userEvent.hover(microphone)
+    await expect.poll(placed).toEqual(placeOf(microphone.element()))
+    expect(getComputedStyle(microphone.element()).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+
+    await userEvent.hover(title)
+    await expect.poll(placed).toEqual(placeOf(title.element()))
+
+    // An open modal menu hides the rest of the page from role queries, so keep the element. The pointer leaves the dock
+    // for the menu, which renders outside the dock.
+    const styleButton = style.element()
+    await style.click()
+    await expect.poll(() => styleButton.getAttribute('aria-expanded')).toBe('true')
+    await userEvent.hover(page.getByRole('menuitem', { name: 'Floating' }))
+    await expect.poll(placed).toEqual(placeOf(styleButton))
+
+    await userEvent.keyboard('{Escape}')
+    await expect.poll(() => highlight.style.opacity).toBe('0')
+  })
 })

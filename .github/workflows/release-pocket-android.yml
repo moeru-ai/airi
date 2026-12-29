@@ -26,8 +26,6 @@ jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
-    outputs:
-      gitcode_tag: ${{ steps.upload-github-release.outcome == 'success' && (github.event.release.tag_name || inputs.tag) || '' }}
     env:
       PRODUCT_NAME: 'AIRI'
       # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
@@ -39,14 +37,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            apps/stage-pocket/android/**/*.gradle*
+            apps/stage-pocket/android/gradle/wrapper/gradle-wrapper.properties
+            pnpm-lock.yaml
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3
         with:
           runtime: node@^26.12.1
           cache: true
+          save-cache: false
           install: false
 
       - name: Install Android build tools
@@ -55,7 +59,6 @@ jobs:
           echo "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/36.1.0" >> "$GITHUB_PATH"
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build:packages
 
       - name: Validate workflow dispatch release tag
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.tag == '' }}
@@ -106,6 +109,7 @@ jobs:
           name: ${{ env.APK_NAME }}
           path: apps/stage-pocket/android/bundle/${{ env.APK_NAME }}
           if-no-files-found: error
+          compression-level: 0
 
       - name: Upload to GitHub Releases
         id: upload-github-release
@@ -116,7 +120,16 @@ jobs:
           append_body: true
           tag_name: ${{ github.event.release.tag_name || inputs.tag }}
 
+      - name: Request GitCode sync
+        if: github.repository == 'moeru-ai/airi' && steps.upload-github-release.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=mirror-release -f "client_payload[tag]=$TAG"
+
       - name: Setup butler
+        if: github.event_name == 'release'
         uses: remarkablegames/setup-butler@v2
 
       # https://itch.io/docs/butler/pushing.html
@@ -125,26 +138,3 @@ jobs:
         run: butler push apps/stage-pocket/android/bundle/${{ env.APK_NAME }} nekomeowww/airi:android --userversion ${{ env.VERSION }}
         env:
           BUTLER_API_KEY: ${{ secrets.GAME_PUBLISHING_ITCHIO }}
-
-  publish-gitcode-release:
-    name: Publish GitCode Release Mirror
-    needs: build
-    if: ${{ always() && github.repository == 'moeru-ai/airi' && needs.build.outputs.gitcode_tag != '' }}
-    continue-on-error: true
-    concurrency:
-      group: gitcode-release-${{ needs.build.outputs.gitcode_tag }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - name: Publish release assets to GitCode
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
-          GITCODE_OWNER: ${{ secrets.GITCODE_OWNER }}
-          GITCODE_REPO: ${{ secrets.GITCODE_REPO }}
-          GITCODE_RELEASE_TAG: ${{ needs.build.outputs.gitcode_tag }}
-        run: bash .github/scripts/publish-gitcode-release.sh

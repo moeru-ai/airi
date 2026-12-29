@@ -1,7 +1,3 @@
-import type { ElectronWindow } from '@proj-airi/stage-shared'
-
-import { contextIsolated, platform } from 'node:process'
-
 import { electronAPI } from '@electron-toolkit/preload'
 import { contextBridge, ipcRenderer } from 'electron'
 
@@ -11,39 +7,22 @@ export function expose() {
   // manage events within eventa's context system.
   ipcRenderer.setMaxListeners(0)
 
-  // Use `contextBridge` APIs to expose Electron APIs to
-  // renderer only if context isolation is enabled, otherwise
-  // just add to the DOM global.
-  if (contextIsolated) {
-    try {
-      contextBridge.exposeInMainWorld('electron', electronAPI)
-      contextBridge.exposeInMainWorld('platform', platform)
-    }
-    catch (error) {
-      console.error(error)
-    }
+  try {
+    contextBridge.exposeInMainWorld('electron', electronAPI)
+    contextBridge.exposeInMainWorld('platform', electronAPI.process.platform)
   }
-  else {
-    window.electron = electronAPI
-    window.platform = platform
+  catch (error) {
+    console.error(error)
   }
 }
 
 export function exposeWithCustomAPI<CustomAPI>(customAPI: CustomAPI) {
   expose()
 
-  // Use `contextBridge` APIs to expose Electron APIs to
-  // renderer only if context isolation is enabled, otherwise
-  // just add to the DOM global.
-  if (contextIsolated) {
-    try {
-      contextBridge.exposeInMainWorld('api', customAPI)
-    }
-    catch (error) {
-      console.error(error)
-    }
+  try {
+    contextBridge.exposeInMainWorld('api', customAPI)
   }
-  else {
-    (window as ElectronWindow<CustomAPI>).api = customAPI
+  catch (error) {
+    console.error(error)
   }
 }

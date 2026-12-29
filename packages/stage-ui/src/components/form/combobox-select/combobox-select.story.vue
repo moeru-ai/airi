@@ -17,7 +17,6 @@ const options = [
   <Story
     title="Combobox Select"
     group="form"
-    :layout="{ type: 'grid' }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -27,27 +26,23 @@ const options = [
       id="basic"
       title="Basic Combobox Select"
     >
-      <div>
-        <ComboboxSelect
-          v-model="singleValue"
-          :options="options"
-          placeholder="Choose an option..."
-        />
-      </div>
+      <ComboboxSelect
+        v-model="singleValue"
+        :options="options"
+        placeholder="Choose an option..."
+      />
     </Variant>
 
     <Variant
       id="disabled"
       title="Disabled Combobox Select"
     >
-      <div>
-        <ComboboxSelect
-          v-model="disabledValue"
-          :options="options"
-          placeholder="Disabled select"
-          disabled
-        />
-      </div>
+      <ComboboxSelect
+        v-model="disabledValue"
+        :options="options"
+        placeholder="Disabled select"
+        disabled
+      />
     </Variant>
 
     <Variant

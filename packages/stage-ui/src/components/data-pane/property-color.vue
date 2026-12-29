@@ -17,7 +17,7 @@ const modelValue = defineModel<Globals | DataType.Color>({ required: false })
 <template>
   <div>
     <slot name="label">
-      <span text-nowrap text-xs>{{ props.label }}</span>
+      <span class="text-nowrap text-xs">{{ props.label }}</span>
     </slot>
   </div>
   <div />

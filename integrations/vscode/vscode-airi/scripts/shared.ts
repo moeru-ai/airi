@@ -95,5 +95,5 @@ function parsePrerelease(prerelease?: string) {
   const sequenceParsed = Number.parseInt(sequenceRaw ?? '', 10)
   const sequence = Number.isFinite(sequenceParsed) ? sequenceParsed : 0
 
-  return { stage, sequence }
+  return { stage, sequence } as const
 }

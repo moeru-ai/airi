@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { createOpenAIRealtimeSpeechModel, OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_VOICES, resolveOpenAIRealtimeSpeechModel, SHUT_DOWN_SPEECH_MODELS } from './realtime-speech'
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1/'
 
@@ -91,64 +92,35 @@ function createAudioValidators<TConfig extends AudioConfig>() {
   }
 }
 
+// OpenAI shuts down tts-1, tts-1-hd, and gpt-4o-mini-tts on 2027-01-06.
+// Their replacement only runs on the Realtime API. See realtime-speech.ts.
 const openAISpeechModels = [
   {
-    id: 'tts-1',
-    name: 'TTS-1',
+    id: OPENAI_REALTIME_SPEECH_MODEL,
+    name: 'GPT Realtime 2.1 Mini',
     provider: 'openai-audio-speech',
-    description: 'Optimized for real-time text-to-speech tasks',
+    description: 'Realtime model that OpenAI recommends for text-to-speech',
     contextLength: 0,
     deprecated: false,
   },
   {
-    id: 'tts-1-hd',
-    name: 'TTS-1-HD',
+    id: 'gpt-realtime-2.1',
+    name: 'GPT Realtime 2.1',
     provider: 'openai-audio-speech',
-    description: 'Higher fidelity audio output',
-    contextLength: 0,
-    deprecated: false,
-  },
-  {
-    id: 'gpt-4o-mini-tts',
-    name: 'GPT-4o Mini TTS',
-    provider: 'openai-audio-speech',
-    description: 'GPT-4o Mini optimized for text-to-speech',
-    contextLength: 0,
-    deprecated: false,
-  },
-  {
-    id: 'gpt-4o-mini-tts-2025-12-15',
-    name: 'GPT-4o Mini TTS (2025-12-15)',
-    provider: 'openai-audio-speech',
-    description: 'GPT-4o Mini TTS snapshot from 2025-12-15',
+    description: 'Larger Realtime model',
     contextLength: 0,
     deprecated: false,
   },
 ]
 
-// OpenAI does not provide a voice-list endpoint. This list follows the
-// create-speech API. The TTS-1 models support nine voices. GPT-4o Mini TTS
-// also supports ballad, verse, marin, and cedar.
-const openAISpeechVoices = [
-  { id: 'alloy', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'ash', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'ballad', models: ['gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'coral', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'echo', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'fable', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'onyx', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'nova', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'sage', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'shimmer', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'verse', models: ['gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'marin', models: ['gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-  { id: 'cedar', models: ['gpt-4o-mini-tts', 'gpt-4o-mini-tts-2025-12-15'] },
-].map(voice => ({
-  id: voice.id,
-  name: `${voice.id[0].toUpperCase()}${voice.id.slice(1)}`,
+// OpenAI does not provide a voice-list endpoint. This list follows the Realtime voice options.
+// A saved Speech API model resolves to the Realtime replacement, so its voices stay listed for it.
+const openAISpeechVoices = OPENAI_REALTIME_VOICES.map(id => ({
+  id,
+  name: `${id[0].toUpperCase()}${id.slice(1)}`,
   provider: 'openai-audio-speech',
   languages: [],
-  compatibleModels: voice.models,
+  compatibleModels: [...openAISpeechModels.map(model => model.id), ...SHUT_DOWN_SPEECH_MODELS],
 }))
 
 const openAITranscriptionModels = [
@@ -175,7 +147,13 @@ export const providerOpenAIAudioSpeech = defineProvider<OpenAIAudioConfig, 'open
   tasks: ['text-to-speech'],
   icon: 'i-lobe-icons:openai',
   createProviderConfig: ({ t }) => createAudioConfigSchema(openAIAudioConfigSchema, t),
-  createProvider: createAudioProvider,
+  createProvider: config => ({
+    speech: (model?: string) => createOpenAIRealtimeSpeechModel({
+      apiKey: config.apiKey.trim(),
+      baseUrl: normalizeBaseUrl(config.baseUrl) || OPENAI_BASE_URL,
+      model: resolveOpenAIRealtimeSpeechModel(model),
+    }),
+  }),
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createAudioValidators<OpenAIAudioConfig>(),
   extraMethods: {

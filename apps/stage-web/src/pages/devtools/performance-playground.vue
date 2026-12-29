@@ -270,12 +270,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div p-4 space-y-4>
-    <div text-lg font-600>
+  <div class="p-4 space-y-4">
+    <div class="text-lg font-600">
       Performance Layer Playground（复刻 Stage，去掉 Live2D）
     </div>
-    <div grid gap-4 lg:grid-cols-2>
-      <div border="1 solid neutral-300/40 dark:neutral-700/40" h-100 min-h-80 overflow-hidden rounded-2xl>
+    <div class="grid gap-4 lg:grid-cols-2">
+      <div
+        :class="[
+          'h-100 min-h-80',
+          'overflow-hidden',
+          'border-1 border-neutral-300/40 rounded-2xl border-solid',
+          'dark:border-neutral-700/40',
+        ]"
+      >
         <ThreeScene
           v-if="stageModelRenderer === 'vrm'"
           ref="sceneRef"
@@ -289,16 +296,32 @@ onUnmounted(() => {
           :paused="false"
           @error="console.error"
         />
-        <div v-else p-4 text-sm text-red-500>
+        <div v-else class="p-4 text-sm text-red-500">
           请选择 VRM 模型（当前模型类型不支持）。
         </div>
       </div>
 
-      <div class="border border-neutral-300/50 rounded-xl p-3 text-xs leading-relaxed space-y-3 dark:border-neutral-700/60">
-        <div font-600>
+      <div
+        :class="[
+          'border border-neutral-300/50 rounded-xl',
+          'p-3',
+          'text-xs leading-relaxed',
+          'space-y-3',
+          'dark:border-neutral-700/60',
+        ]"
+      >
+        <div class="font-600">
           聊天 / 播放
         </div>
-        <div class="h-60 overflow-auto border border-neutral-200/60 rounded-lg p-2 dark:border-neutral-700/60">
+        <div
+          :class="[
+            'h-60',
+            'overflow-auto',
+            'border border-neutral-200/60 rounded-lg',
+            'p-2',
+            'dark:border-neutral-700/60',
+          ]"
+        >
           <div v-for="(msg, idx) in chatMessages" :key="idx" class="mb-2">
             <div class="text-[11px] text-neutral-500">
               {{ msg.role === 'user' ? 'User' : 'AIRI' }}
@@ -314,26 +337,49 @@ onUnmounted(() => {
         <div class="flex items-center gap-2">
           <input
             v-model="chatInput"
-            class="flex-1 border border-neutral-300/60 rounded-lg bg-white px-3 py-2 text-sm dark:bg-neutral-900/60"
+            :class="[
+              'flex-1',
+              'border border-neutral-300/60 rounded-lg',
+              'bg-white',
+              'px-3 py-2',
+              'text-sm',
+              'dark:bg-neutral-900/60',
+            ]"
             placeholder="输入消息，点击发送"
             @keyup.enter="sendChat"
           >
           <button
-            class="rounded-lg bg-primary-500 px-3 py-2 text-white disabled:bg-neutral-400"
+            :class="[
+              'rounded-lg',
+              'bg-primary-500',
+              'px-3 py-2',
+              'text-white',
+              'disabled:bg-neutral-400',
+            ]"
             :disabled="!chatInput.trim()"
             @click="sendChat"
           >
             发送
           </button>
           <button
-            class="border border-neutral-300/60 rounded-lg px-3 py-2 text-sm"
+            :class="[
+              'border border-neutral-300/60 rounded-lg',
+              'px-3 py-2',
+              'text-sm',
+            ]"
             @click="resetChat"
           >
             重置对话
           </button>
         </div>
-        <div class="border border-neutral-200/60 rounded-lg p-2 dark:border-neutral-700/60">
-          <div mb-1 font-600>
+        <div
+          :class="[
+            'border border-neutral-200/60 rounded-lg',
+            'p-2',
+            'dark:border-neutral-700/60',
+          ]"
+        >
+          <div class="mb-1 font-600">
             播放队列 / 日志
           </div>
           <ul class="max-h-60 overflow-auto space-y-1">

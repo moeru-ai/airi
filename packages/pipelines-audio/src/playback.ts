@@ -1,5 +1,8 @@
+import type { UseQueueReturn } from '@proj-airi/stream-kit'
+
 import type { LiveAudioSource, PcmBlock } from './audio-input'
 
+import { createQueue } from '@proj-airi/stream-kit'
 import { nanoid } from 'nanoid/non-secure'
 
 import { AudioInput } from './audio-input'
@@ -105,7 +108,18 @@ class OutputGroup implements PlaybackGroup {
   private stopping = false
   private settled = false
 
-  constructor(private readonly driver: PlaybackDriver, readonly label: string) {}
+  constructor(
+    private readonly driver: PlaybackDriver,
+    readonly label: string,
+    private groups?: UseQueueReturn<OutputGroup>,
+  ) {}
+
+  /** The queue owns this turn through gaps between clips and the final fade. */
+  async playTurn() {
+    this.groups = undefined
+    this.next()
+    await this.completion.promise
+  }
 
   enqueue(clip: PlaybackClip) {
     if (clip.startAtMs !== undefined && !Number.isFinite(clip.startAtMs)) {
@@ -123,7 +137,10 @@ class OutputGroup implements PlaybackGroup {
     this.ids.add(clip.id)
     const entry = { clip, result: Promise.withResolvers<'ended' | 'stopped' | 'failed'>() }
     this.pending.push(entry)
-    this.next()
+    if (this.groups && this.ids.size === 1)
+      this.groups.enqueue(this)
+    else
+      this.next()
     return entry.result.promise
   }
 
@@ -163,6 +180,9 @@ class OutputGroup implements PlaybackGroup {
   /** Triggering workflow: group enqueue or driver completion → next owned clip → platform playback. */
   private next() {
     if (this.active || this.settled || this.stopping)
+      return
+    // A queued group can seal before its turn. An empty group can finish immediately.
+    if (this.groups && this.pending.length)
       return
     let entry = this.pending.shift()
     while (entry?.clip.signal?.aborted) {
@@ -233,7 +253,15 @@ class OutputGroup implements PlaybackGroup {
   }
 }
 
-/** Keeps group queues independent. It does not interpret speech signals or notify an agent. */
+export interface PlaybackOptions {
+  /**
+   * Play groups in order of their first accepted clip. Each group holds its turn until it finishes, stops, or fails.
+   * @default false
+   */
+  readonly serialized?: boolean
+}
+
+/** Groups play independently by default. Each playback instance owns its own scheduling policy. */
 export class Playback<TNode = never> implements AudioPlayback<TNode> {
   /**
    * The played audio as a shared input, for observers such as a level meter. Undefined when the driver cannot read its output.
@@ -243,7 +271,11 @@ export class Playback<TNode = never> implements AudioPlayback<TNode> {
   readonly output: AudioInput | undefined
   readonly connect: ((node: TNode) => () => void) | undefined
 
-  constructor(private readonly driver: PlaybackDriver<TNode>) {
+  private readonly groups?: UseQueueReturn<OutputGroup>
+
+  constructor(private readonly driver: PlaybackDriver<TNode>, options: PlaybackOptions = {}) {
+    if (options.serialized)
+      this.groups = createQueue<OutputGroup>({ handlers: [({ data }) => data.playTurn()] })
     this.output = driver.output ? new AudioInput(driver.output) : undefined
     this.connect = driver.connect ? node => driver.connect!(node) : undefined
   }
@@ -253,6 +285,6 @@ export class Playback<TNode = never> implements AudioPlayback<TNode> {
   }
 
   openGroup(label: string): PlaybackGroup {
-    return new OutputGroup(this.driver, label)
+    return new OutputGroup(this.driver, label, this.groups)
   }
 }

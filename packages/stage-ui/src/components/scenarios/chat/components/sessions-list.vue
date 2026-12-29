@@ -2,7 +2,7 @@
 import type { ChatSessionsPlace } from '../../../../types/chat-session'
 import type { SessionRow } from './session-row-model'
 
-import { AnimatedHeight, BasicButton, Button, Dock, DockButton, dockItemClasses, GhostButton, ScrollableArea } from '@proj-airi/ui'
+import { AnimatedHeight, BasicButton, Button, Dock, DockButton, dockItemColorClasses, GhostButton, ScrollableArea } from '@proj-airi/ui'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -421,14 +421,15 @@ const { holdLeavingItem } = useListReorderMotion({
             <Dock variant="blurry" size="md" :class="['min-w-0']">
               <button
                 type="button"
+                data-dock-item="wide"
                 :aria-pressed="selectionState === 'all'"
                 :aria-label="selectionState === 'all' ? t('stage.chat.sessions.clear-selection') : t('stage.chat.sessions.select-all')"
                 :title="selectionState === 'all' ? t('stage.chat.sessions.clear-selection') : t('stage.chat.sessions.select-all')"
                 :disabled="visibleRows.length === 0"
                 :class="[
-                  'min-w-0 h-9 flex items-center gap-2.5 rounded-full pl-2 pr-3.5 text-sm font-medium outline-none transition-colors',
+                  'min-w-0 h-9 flex items-center gap-2.5 rounded-full pl-2 pr-3.5 text-sm font-medium outline-none',
                   'focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50',
-                  dockItemClasses('blurry'),
+                  dockItemColorClasses('blurry'),
                 ]"
                 @click="toggleAllSelected"
               >
@@ -439,9 +440,10 @@ const { holdLeavingItem } = useListReorderMotion({
             <Dock variant="blurry" size="md" :class="['ml-auto shrink-0']">
               <button
                 type="button"
+                data-dock-item="wide"
                 :class="[
-                  'h-9 rounded-full px-3.5 text-sm font-medium outline-none transition-colors',
-                  'text-primary-600 hover:bg-neutral-900/8 dark:text-primary-300 dark:hover:bg-white/10',
+                  'h-9 rounded-full px-3.5 text-sm font-medium outline-none',
+                  'text-primary-600 dark:text-primary-300',
                   'focus-visible:outline-2 focus-visible:outline-primary-500',
                 ]"
                 @click="selecting = false"

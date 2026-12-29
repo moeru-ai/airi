@@ -1008,16 +1008,15 @@ pages:
       configured: X / Twitter 已正確設定！
     stickers:
       frequency: 貼圖頻率
-      frequency-description: 允許在此比例的回覆中使用貼圖，是否適合仍由角色決定。
+      frequency-description: 角色在回覆中傳送貼圖的頻率。是否適合傳送，仍由角色決定。
       frequency-options:
-        25: 偶爾（25%）
-        50: 有時（50%）
-        75: 經常（75%）
-        100: 適合時都可使用（100%）
+        low: 偶爾
+        medium: 有時
+        high: 經常
       title: 貼圖
       description: 在對話回覆中加入可選的圖片反應
       enable: 啟用貼圖
-      enable-description: 讓角色依名稱與情緒標籤，在符合條件的每則回覆中選擇一張貼圖。
+      enable-description: 角色可以在回覆中附上一張貼圖，並依名稱與情緒標籤選擇。
       local-only: 圖片會保留在這部裝置上，目前雲端對話同步僅傳送文字。
       catalog: 可用貼圖
       unavailable: 無法使用貼圖

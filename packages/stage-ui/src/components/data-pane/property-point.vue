@@ -136,19 +136,30 @@ onUnmounted(() => {
 <template>
   <div>
     <slot name="label">
-      <span text-nowrap text-xs>{{ props.label || 'Point' }}</span>
+      <span class="text-nowrap text-xs">{{ props.label || 'Point' }}</span>
     </slot>
   </div>
   <div />
   <label
     v-if="props.xConfig !== undefined"
-    h-fit w-full inline-flex items-center rounded-md px="1.5" py="0.5"
-    :class="[isDragging === 'x' ? 'bg-red-100/50 dark:bg-red-900/50' : 'bg-neutral-100 dark:bg-neutral-900', props.disabled ? 'opacity-60' : '']"
-    transition="colors duration-200 ease-in-out"
+    :class="[
+      'h-fit w-full',
+      'inline-flex items-center',
+      'rounded-md',
+      'px-1.5 py-0.5',
+      'transition-colors duration-200 ease-in-out',
+      isDragging === 'x' ? 'bg-red-100/50 dark:bg-red-900/50' : 'bg-neutral-100 dark:bg-neutral-900', props.disabled ? 'opacity-60' : '',
+    ]"
   >
-    <span h-fit inline-flex items-center text="[12px]" gap-1>
+    <span
+      :class="[
+        'h-fit',
+        'inline-flex items-center gap-1',
+        'text-[12px]',
+      ]"
+    >
       <span
-        cursor-col-resize select-none text-red-500
+        class="cursor-col-resize select-none text-red-500"
         @mousedown="(e) => startDrag('x', e)"
       >|</span>
       <input
@@ -158,21 +169,38 @@ onUnmounted(() => {
         :min="props.xConfig.min"
         :max="props.xConfig.max"
         :step="props.xConfig.step"
-        max-w-4lh w-full appearance-none bg-transparent text-right font-mono outline-none
-        class="[&::-webkit-inner-spin-button]:(m-0 appearance-none)"
+        :class="[
+          'max-w-4lh w-full',
+          'appearance-none',
+          'bg-transparent',
+          'text-right font-mono',
+          'outline-none',
+          '[&::-webkit-inner-spin-button]:(m-0 appearance-none)',
+        ]"
         @change="(e) => handleChange('x', e)"
       >
     </span>
   </label>
   <label
     v-if="props.yConfig !== undefined"
-    h-fit inline-flex items-center rounded-md px="1.5" py="0.5"
-    :class="[isDragging === 'y' ? 'bg-blue-100/50 dark:bg-blue-900/50' : 'bg-neutral-100 dark:bg-neutral-900', props.disabled ? 'opacity-60' : '']"
-    transition="colors duration-200 ease-in-out"
+    :class="[
+      'h-fit',
+      'inline-flex items-center',
+      'rounded-md',
+      'px-1.5 py-0.5',
+      'transition-colors duration-200 ease-in-out',
+      isDragging === 'y' ? 'bg-blue-100/50 dark:bg-blue-900/50' : 'bg-neutral-100 dark:bg-neutral-900', props.disabled ? 'opacity-60' : '',
+    ]"
   >
-    <span h-fit inline-flex items-center text="[12px]" gap-1>
+    <span
+      :class="[
+        'h-fit',
+        'inline-flex items-center gap-1',
+        'text-[12px]',
+      ]"
+    >
       <span
-        cursor-col-resize select-none text-blue-500
+        class="cursor-col-resize select-none text-blue-500"
         @mousedown="(e) => startDrag('y', e)"
       >|</span>
       <input
@@ -182,21 +210,38 @@ onUnmounted(() => {
         :min="props.yConfig.min"
         :max="props.yConfig.max"
         :step="props.yConfig.step"
-        max-w-4lh w-full appearance-none bg-transparent text-right font-mono outline-none
-        class="[&::-webkit-inner-spin-button]:(m-0 appearance-none)"
+        :class="[
+          'max-w-4lh w-full',
+          'appearance-none',
+          'bg-transparent',
+          'text-right font-mono',
+          'outline-none',
+          '[&::-webkit-inner-spin-button]:(m-0 appearance-none)',
+        ]"
         @change="(e) => handleChange('y', e)"
       >
     </span>
   </label>
   <label
     v-if="props.zConfig !== undefined"
-    h-fit inline-flex items-center rounded-md px="1.5" py="0.5"
-    :class="[isDragging === 'z' ? 'bg-green-100/50 dark:bg-green-900/50' : 'bg-neutral-100 dark:bg-neutral-900', props.disabled ? 'opacity-60' : '']"
-    transition="colors duration-200 ease-in-out"
+    :class="[
+      'h-fit',
+      'inline-flex items-center',
+      'rounded-md',
+      'px-1.5 py-0.5',
+      'transition-colors duration-200 ease-in-out',
+      isDragging === 'z' ? 'bg-green-100/50 dark:bg-green-900/50' : 'bg-neutral-100 dark:bg-neutral-900', props.disabled ? 'opacity-60' : '',
+    ]"
   >
-    <span h-fit inline-flex items-center text="[12px]" gap-1>
+    <span
+      :class="[
+        'h-fit',
+        'inline-flex items-center gap-1',
+        'text-[12px]',
+      ]"
+    >
       <span
-        cursor-col-resize select-none text-green-500
+        class="cursor-col-resize select-none text-green-500"
         @mousedown="(e) => startDrag('z', e)"
       >|</span>
       <input
@@ -206,8 +251,14 @@ onUnmounted(() => {
         :min="props.zConfig.min"
         :max="props.zConfig.max"
         :step="props.zConfig.step"
-        max-w-4lh w-full appearance-none bg-transparent text-right font-mono outline-none
-        class="[&::-webkit-inner-spin-button]:(m-0 appearance-none)"
+        :class="[
+          'max-w-4lh w-full',
+          'appearance-none',
+          'bg-transparent',
+          'text-right font-mono',
+          'outline-none',
+          '[&::-webkit-inner-spin-button]:(m-0 appearance-none)',
+        ]"
         @change="(e) => handleChange('z', e)"
       >
     </span>

@@ -15,8 +15,9 @@
     "directory": "integrations/discord-bot"
   },
   "scripts": {
-    "start": "tsx --env-file=.env --env-file-if-exists=.env.local src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "start": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test:run": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@discordjs/voice": "catalog:",

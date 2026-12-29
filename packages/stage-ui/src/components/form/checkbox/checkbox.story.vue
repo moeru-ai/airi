@@ -30,7 +30,6 @@ onTest(({ canvas, variant }) => {
   <Story
     title="Checkbox"
     group="form"
-    :layout="{ type: 'grid', width: 300 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
@@ -40,30 +39,24 @@ onTest(({ canvas, variant }) => {
       id="checked"
       title="Checked"
     >
-      <div>
-        <Checkbox v-model="checkedValue" />
-      </div>
+      <Checkbox v-model="checkedValue" />
     </Variant>
 
     <Variant
       id="unchecked"
       title="Unchecked"
     >
-      <div>
-        <Checkbox v-model="uncheckedValue" />
-      </div>
+      <Checkbox v-model="uncheckedValue" />
     </Variant>
 
     <Variant
       id="interactive"
       title="Interactive"
     >
-      <div>
-        <div class="flex items-center gap-4">
-          <Checkbox v-model="interactiveValue" />
-          <div class="text-sm">
-            Current value: {{ interactiveValue ? 'On' : 'Off' }}
-          </div>
+      <div class="flex items-center gap-4">
+        <Checkbox v-model="interactiveValue" />
+        <div class="text-sm">
+          Current value: {{ interactiveValue ? 'On' : 'Off' }}
         </div>
       </div>
     </Variant>
@@ -72,17 +65,15 @@ onTest(({ canvas, variant }) => {
       id="sizes"
       title="Different Contexts"
     >
-      <div>
-        <div class="flex flex-col gap-4">
-          <div class="flex items-center gap-2">
-            <Checkbox v-model="checkedValue" />
-            <span class="text-sm">Default checkbox in a row</span>
-          </div>
+      <div class="flex flex-col gap-4">
+        <div class="flex items-center gap-2">
+          <Checkbox v-model="checkedValue" />
+          <span class="text-sm">Default checkbox in a row</span>
+        </div>
 
-          <div class="flex items-center gap-2 bg-neutral-100 p-3 dark:bg-neutral-800">
-            <Checkbox v-model="checkedValue" />
-            <span class="text-sm">Checkbox in a different background</span>
-          </div>
+        <div class="flex items-center gap-2 bg-neutral-100 p-3 dark:bg-neutral-800">
+          <Checkbox v-model="checkedValue" />
+          <span class="text-sm">Checkbox in a different background</span>
         </div>
       </div>
     </Variant>

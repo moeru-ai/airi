@@ -8,27 +8,21 @@ const maxValue = ref(100)
 </script>
 
 <template>
-  <Story title="Color Hue Range" group="form" :layout="{ type: 'grid' }">
+  <Story title="Color Hue Range" group="form" :layout="{ type: 'grid', width: 320, height: 56 }">
     <template #controls>
       <ThemeColorsHueControl />
     </template>
 
     <Variant id="default-min" title="Default (min)">
-      <div p-4>
-        <ColorHueRange v-model="minValue" w-full />
-      </div>
+      <ColorHueRange v-model="minValue" class="w-full" />
     </Variant>
 
     <Variant id="default-mid" title="Default (mid)">
-      <div p-4>
-        <ColorHueRange v-model="midValue" w-full />
-      </div>
+      <ColorHueRange v-model="midValue" class="w-full" />
     </Variant>
 
     <Variant id="default-max" title="Default (max)">
-      <div p-4>
-        <ColorHueRange v-model="maxValue" w-full />
-      </div>
+      <ColorHueRange v-model="maxValue" class="w-full" />
     </Variant>
   </Story>
 </template>

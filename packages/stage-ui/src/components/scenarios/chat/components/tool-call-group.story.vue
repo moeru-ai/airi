@@ -52,9 +52,9 @@ const mixed: ChatSlicesToolCallResult[] = [
 </script>
 
 <template>
-  <Story title="Tool Call Group" group="chat">
+  <Story title="Tool Call Group" group="chat" :layout="{ type: 'grid', width: 512, height: 200 }">
     <Variant id="states" title="One call, running, settled, and failed">
-      <div :class="['flex max-w-lg flex-col gap-4 p-4']">
+      <div :class="['flex flex-col gap-4']">
         <ChatToolCallGroup :items="items.slice(0, 1)" :result-of="index => done[index]" :widgets="builtinToolCallWidgets" />
         <ChatToolCallGroup :items="items.slice(0, 2)" :result-of="index => running[index]" :widgets="builtinToolCallWidgets" />
         <ChatToolCallGroup :items="items" :result-of="index => done[index]" :widgets="builtinToolCallWidgets" />
@@ -62,13 +62,13 @@ const mixed: ChatSlicesToolCallResult[] = [
       </div>
     </Variant>
     <Variant id="desktop" title="Desktop input, live and reopened">
-      <div :class="['flex max-w-lg flex-col gap-4 p-4']">
+      <div :class="['flex flex-col gap-4']">
         <AssistantItem label="AIRI" :message="live" />
         <AssistantItem label="AIRI" :message="reopened" />
       </div>
     </Variant>
     <Variant id="desktop-recovery" title="Running, interrupted, checked and repeated calls">
-      <div :class="['flex max-w-lg flex-col gap-4 p-4']">
+      <div :class="['flex flex-col gap-4']">
         <ChatToolCallGroup :items="[action]" :result-of="() => undefined" :widgets="builtinToolCallWidgets" streaming />
         <ChatToolCallGroup :items="[action]" :result-of="() => undefined" :widgets="builtinToolCallWidgets" interrupted />
         <ChatToolCallGroup :items="checks" :result-of="index => evidence[index]" :widgets="builtinToolCallWidgets" />

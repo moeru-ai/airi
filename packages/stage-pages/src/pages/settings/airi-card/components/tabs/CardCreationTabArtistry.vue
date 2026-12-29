@@ -119,7 +119,12 @@ function openReplicateModel() {
     >
       <div :class="['flex items-center justify-between gap-2']">
         <label :class="['flex items-center gap-2', 'text-sm font-semibold text-neutral-700 dark:text-neutral-200']">
-          <div i-solar:magic-stick-bold-duotone :class="['text-base text-primary-500 dark:text-primary-400']" />
+          <div
+            :class="[
+              'i-solar:magic-stick-bold-duotone',
+              'text-base text-primary-500 dark:text-primary-400',
+            ]"
+          />
           {{ t('settings.pages.modules.artistry.autonomous.title') }}
         </label>
         <Checkbox v-model="selectedArtistryAutonomousEnabled" />
@@ -171,11 +176,16 @@ function openReplicateModel() {
         </p>
       </div>
 
-      <div v-if="selectedArtistryProvider === 'replicate'" class="grid grid-cols-3 mb-2 gap-3">
+      <div
+        v-if="selectedArtistryProvider === 'replicate'"
+        :class="[
+          'grid grid-cols-3 gap-3',
+          'mb-2',
+        ]"
+      >
         <Button
           v-for="model in REPLICATE_IMAGEGEN_PRESETS"
           :key="model.id"
-
           :class="[
             'h-auto min-h-20 flex flex-col items-center justify-center rounded-xl border p-3 transition-all',
             selectedArtistryModel === model.id
@@ -191,7 +201,10 @@ function openReplicateModel() {
 
       <div
         v-if="selectedArtistryProvider === 'comfyui'"
-        class="mb-2 flex flex-col gap-3"
+        :class="[
+          'mb-2',
+          'flex flex-col gap-3',
+        ]"
       >
         <Alert v-if="comfyuiWorkflows.length === 0" tone="warning">
           {{ t('settings.pages.modules.artistry.card.comfyui_empty') }}
@@ -200,7 +213,6 @@ function openReplicateModel() {
           <Button
             v-for="wf in comfyuiWorkflows"
             :key="wf.id"
-
             :class="[
               'h-auto min-h-20 flex flex-col items-center justify-center rounded-xl border p-3 transition-all',
               selectedArtistryModel === wf.id
@@ -215,7 +227,12 @@ function openReplicateModel() {
         </div>
       </div>
 
-      <div class="mt-4 flex flex-col gap-5">
+      <div
+        :class="[
+          'mt-4',
+          'flex flex-col gap-5',
+        ]"
+      >
         <div class="relative">
           <FieldInput
             v-model="selectedArtistryModel"
@@ -231,16 +248,27 @@ function openReplicateModel() {
             :title="t('settings.pages.modules.artistry.card.open_on_replicate')"
             @click="openReplicateModel"
           >
-            <div i-solar:link-round-bold-duotone class="text-xl" />
+            <div class="i-solar:link-round-bold-duotone text-xl" />
           </IconButton>
         </div>
 
         <div
           v-if="pendingInstructionWf"
-          class="flex flex-col gap-3 border-2 border-indigo-500/20 rounded-xl bg-indigo-500/5 p-4"
+          :class="[
+            'flex flex-col gap-3',
+            'border-2 border-indigo-500/20 rounded-xl',
+            'bg-indigo-500/5',
+            'p-4',
+          ]"
         >
-          <div class="flex items-center gap-2 text-sm text-indigo-600 font-bold dark:text-indigo-400">
-            <div i-solar:magic-stick-bold-duotone />
+          <div
+            :class="[
+              'flex items-center gap-2',
+              'text-sm text-indigo-600 font-bold',
+              'dark:text-indigo-400',
+            ]"
+          >
+            <div class="i-solar:magic-stick-bold-duotone" />
             {{ t('settings.pages.modules.artistry.card.instruction_sync.title') }}
           </div>
           <p class="text-xs text-neutral-600 dark:text-neutral-400">

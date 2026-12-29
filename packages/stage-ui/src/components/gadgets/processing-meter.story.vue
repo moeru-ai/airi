@@ -41,23 +41,21 @@ onUnmounted(() => {
 <template>
   <Story title="Processing Meter" group="gadgets">
     <Variant id="vision-processing" title="Vision Processing">
-      <div :class="['p-4', 'max-w-3xl']">
-        <ProcessingMeter
-          title="Vision ticker"
-          :processing-history="processingHistory"
-          :processing-value="processingValue"
-          processing-label="Inference latency"
-          processing-unit="ms"
-          :rate-value="Math.round(contextUpdatesPerMinute)"
-          :rate-max="60"
-          rate-label="Context updates"
-          rate-unit="/min"
-          :secondary-rate-value="Math.round(captureRatePerMinute)"
-          :secondary-rate-max="60"
-          secondary-rate-label="Capture rate"
-          secondary-rate-unit="/min"
-        />
-      </div>
+      <ProcessingMeter
+        title="Vision ticker"
+        :processing-history="processingHistory"
+        :processing-value="processingValue"
+        processing-label="Inference latency"
+        processing-unit="ms"
+        :rate-value="Math.round(contextUpdatesPerMinute)"
+        :rate-max="60"
+        rate-label="Context updates"
+        rate-unit="/min"
+        :secondary-rate-value="Math.round(captureRatePerMinute)"
+        :secondary-rate-max="60"
+        secondary-rate-label="Capture rate"
+        secondary-rate-unit="/min"
+      />
     </Variant>
   </Story>
 </template>

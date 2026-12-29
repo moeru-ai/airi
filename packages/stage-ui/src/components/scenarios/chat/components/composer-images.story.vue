@@ -21,7 +21,7 @@ function finishReading() {
 </script>
 
 <template>
-  <Story title="Chat Composer Images" group="chat" :layout="{ type: 'grid', width: 420 }">
+  <Story title="Chat Composer Images" group="chat">
     <template #controls>
       <ThemeColorsHueControl />
       <HstButton @click="finishReading">

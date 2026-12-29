@@ -1,4 +1,4 @@
-export { chatBubbleCards, defineScriptCard } from './bubble-cards'
+export { chatBubbleCards, defineScriptCard, replyPartOf } from './bubble-cards'
 export { ChatActionMenu } from './components/action-menu'
 export { default as ChatApprovalActions } from './components/approval-actions.vue'
 export { default as ChatApprovalCard } from './components/approval-card.vue'
