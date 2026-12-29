@@ -1395,9 +1395,6 @@ catalogs:
     xastscript:
       specifier: ^4.0.1
       version: 4.0.1
-    xsai-chromium-prompt:
-      specifier: ~1.0.0-beta.1
-      version: 1.0.0-beta.1
     xsschema:
       specifier: 1.0.0-beta.15
       version: 1.0.0-beta.15
@@ -1424,6 +1421,9 @@ catalogs:
     unspeech:
       specifier: ^0.1.20
       version: 0.1.20
+    xsai-chromium-prompt:
+      specifier: ~1.0.0-beta.1
+      version: 1.0.0-beta.1
 
 overrides:
   '@huggingface/transformers>onnxruntime-node': 1.27.0
@@ -5084,7 +5084,7 @@ importers:
         specifier: 'catalog:'
         version: 2.1.0(@nuxt/kit@3.21.11(magicast@0.5.5))(vue@3.5.48(typescript@6.0.3))
       xsai-chromium-prompt:
-        specifier: 'catalog:'
+        specifier: catalog:xsai
         version: 1.0.0-beta.1
       xsschema:
         specifier: 'catalog:'
@@ -5539,7 +5539,7 @@ importers:
         specifier: 'catalog:'
         version: 4.0.1
       xsai-chromium-prompt:
-        specifier: 'catalog:'
+        specifier: catalog:xsai
         version: 1.0.0-beta.1
       xsschema:
         specifier: 'catalog:'

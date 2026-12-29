@@ -206,7 +206,7 @@
     "wheel-gestures": "catalog:",
     "xast-util-to-xml": "catalog:",
     "xastscript": "catalog:",
-    "xsai-chromium-prompt": "catalog:",
+    "xsai-chromium-prompt": "catalog:xsai",
     "xsschema": "catalog:",
     "zod": "catalog:"
   },
