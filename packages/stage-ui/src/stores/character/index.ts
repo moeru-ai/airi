@@ -11,6 +11,7 @@ import { getSpeechBusContext, voiceGetTurns, voiceInterrupt } from '../../servic
 import { SpeechClient as Speech } from '../../services/speech/speech-client'
 import { useChatSessionStore } from '../chat/session-store'
 import { useAiriCardStore } from '../modules'
+import { useSpeechStore } from '../modules/speech'
 
 export * from './avatar-touch'
 export * from './notebook'
@@ -64,23 +65,34 @@ export const useCharacterStore = defineStore('character', () => {
   const reactions = ref<CharacterSparkNotifyReaction[]>([])
   const streamingReactions = ref<Map<string, StreamingReactionState>>(new Map())
   const sessions = useChatSessionStore()
+  const speechStore = useSpeechStore()
 
-  async function emitTextOutput(text: string, options?: { sessionId?: string, recorded?: boolean }) {
+  async function emitTextOutput(text: string, options?: { sessionId?: string, recorded?: boolean, segments?: string[] }) {
     const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud', { recorded: options?.recorded })
 
-    const parser = parserFactory({
-      onLiteral: async (literal) => {
-        if (literal)
-          await speech.write(literal)
-      },
-      onSpecial: async (special) => {
-        if (special)
-          await speech.special(special)
-      },
-    })
+    if (options?.segments && options.segments.length > 0) {
+      for (const segment of options.segments) {
+        if (!segment)
+          continue
+        await speech.write(segment)
+        await speech.flush()
+      }
+    }
+    else {
+      const parser = parserFactory({
+        onLiteral: async (literal) => {
+          if (literal)
+            await speech.write(literal)
+        },
+        onSpecial: async (special) => {
+          if (special)
+            await speech.special(special)
+        },
+      })
 
-    await parser.consume(text)
-    await parser.end()
+      await parser.consume(text)
+      await parser.end()
+    }
 
     await speech.end()
     void speech.finish().catch(error => console.error('Speech output failed', error))
@@ -189,7 +201,8 @@ export const useCharacterStore = defineStore('character', () => {
     if (generation !== replayRequestGeneration)
       return
 
-    await emitTextOutput(text, { sessionId: replaySessionId, recorded: false })
+    const segments = speechStore.resolveReplaySegments(text)
+    await emitTextOutput(text, { sessionId: replaySessionId, recorded: false, segments })
   }
 
   async function replayLastSpeech(): Promise<boolean> {

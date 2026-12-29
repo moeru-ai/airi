@@ -208,6 +208,42 @@ const useSpeechCatalog = defineStore('speech-catalog', () => {
 
 export const useSpeechStore = defineStore('speech', () => {
   const defaultAudioCache = new SpeechAudioCache()
+  const turnSegments = new Map<string, string[]>()
+  const replaySegmentHistory = new Map<string, string[]>()
+
+  function normalizeReplaySegmentsKey(text: string): string {
+    return text.replace(/\s+/g, ' ').trim()
+  }
+
+  function recordSynthesizedSegment(turnId: string, segmentText: string) {
+    if (!segmentText)
+      return
+    const segments = turnSegments.get(turnId) ?? []
+    segments.push(segmentText)
+    turnSegments.delete(turnId)
+    turnSegments.set(turnId, segments)
+    if (turnSegments.size > 100) {
+      const oldestTurn = turnSegments.keys().next().value
+      if (oldestTurn !== undefined)
+        turnSegments.delete(oldestTurn)
+    }
+
+    const joinedKey = normalizeReplaySegmentsKey(segments.join(' '))
+    if (!joinedKey)
+      return
+    replaySegmentHistory.delete(joinedKey)
+    replaySegmentHistory.set(joinedKey, [...segments])
+    if (replaySegmentHistory.size > 100) {
+      const oldestReplay = replaySegmentHistory.keys().next().value
+      if (oldestReplay !== undefined)
+        replaySegmentHistory.delete(oldestReplay)
+    }
+  }
+
+  function resolveReplaySegments(text: string): string[] | undefined {
+    const key = normalizeReplaySegmentsKey(text)
+    return key ? replaySegmentHistory.get(key) : undefined
+  }
   const pinia = getActivePinia()
   const runtime = hasInjectionContext() ? inject(injectKeyPiniaSynced, undefined) : undefined
   const catalog = useSpeechCatalog()
@@ -907,6 +943,7 @@ export const useSpeechStore = defineStore('speech', () => {
       })
       const cached = defaultAudioCache.get(cacheKey)
       if (cached) {
+        recordSynthesizedSegment(turn.turnId, request.text)
         void provider.catch(() => {})
         return cached
       }
@@ -926,8 +963,10 @@ export const useSpeechStore = defineStore('speech', () => {
       })
       if (result.kind === 'pcm')
         return decodePcm16(result.bytes, { sampleRate: pcmSampleRate })
-      if (result.blob.size > 0)
+      if (result.blob.size > 0) {
         defaultAudioCache.set(cacheKey, result.blob)
+        recordSynthesizedSegment(turn.turnId, request.text)
+      }
       return result.blob
     } }
   }
@@ -1095,6 +1134,7 @@ export const useSpeechStore = defineStore('speech', () => {
     resolveSpeechInput,
     createOutput,
     audioCache: defaultAudioCache,
+    resolveReplaySegments,
     resetState,
     resetSettings,
   }
