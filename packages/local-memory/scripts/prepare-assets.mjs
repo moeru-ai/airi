@@ -5,6 +5,8 @@ import { copyFileSync, createReadStream, mkdirSync, readFileSync, renameSync, wr
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 
+// eslint-disable-next-line no-restricted-syntax -- Node strips TypeScript in this standalone script.
+import { inputs } from './e5-inputs.ts'
 // eslint-disable-next-line no-restricted-syntax -- Node runs this ESM script directly without a bundler.
 import { orderKernelTypes } from './order-kernel-types.mjs'
 
@@ -22,8 +24,8 @@ async function prepare() {
   const [model, tokenizer, runtime, destination] = process.argv.slice(2).map(value => resolve(value))
   const approved = model.endsWith('.ort')
   const expected = '18abd12fa1c84f01909ee1b00a8d2c6abaf370a992f1b0e97b7bf515d9d365e0'
-  await verify(model, approved ? expected : '4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c')
-  await verify(tokenizer, '0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39')
+  await verify(model, approved ? expected : inputs.model.sha)
+  await verify(tokenizer, inputs.tokenizer.sha)
   const manifest = JSON.parse(readFileSync(join(runtime, 'package.json'), 'utf8'))
   if (manifest.name !== 'onnxruntime-node' || manifest.version !== '1.27.0')
     throw new Error('unqualified-embedding-runtime')
