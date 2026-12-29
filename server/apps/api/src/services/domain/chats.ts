@@ -434,13 +434,17 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         const chatId = payload.id ?? nanoid()
         const now = new Date()
 
-        await tx.insert(schema.chats).values({
+        // A client that sends its own id retries the create after a lost answer. A taken id is a conflict, not a
+        // server error: the client then reads the chat, and a chat of another account stays hidden behind its 404.
+        const inserted = await tx.insert(schema.chats).values({
           id: chatId,
           type: payload.type ?? 'group',
           title: payload.title ?? null,
           createdAt: now,
           updatedAt: now,
-        })
+        }).onConflictDoNothing({ target: schema.chats.id }).returning({ id: schema.chats.id })
+        if (inserted.length === 0)
+          throw createConflictError('A chat with this id already exists')
 
         // Always add creator as a user member
         await tx.insert(schema.chatMembers).values({

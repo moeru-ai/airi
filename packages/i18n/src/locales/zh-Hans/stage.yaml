@@ -352,6 +352,8 @@ chat:
     'no': '否'
   home-assistant-tool-call:
     shown: '显示 {count} / {total} 个设备'
+  response-citations:
+    sources: '{count} 个来源'
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
   export-recovery-preview:

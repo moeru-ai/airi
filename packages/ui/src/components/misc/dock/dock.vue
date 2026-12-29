@@ -20,7 +20,11 @@ import { useDockHighlight } from './use-dock-highlight'
 const props = withDefaults(defineProps<{
   /** @default 'horizontal' */
   orientation?: 'horizontal' | 'vertical'
-  /** @default 'sm' */
+  /**
+   * `sm` and `md` buttons sit 2px inside the dock. `lg` buttons are 40px and sit 4px inside it, as the avatars of the
+   * character rail, so the two can stand side by side.
+   * @default 'sm'
+   */
   size?: DockSize
   /**
    * Lays the items out from the end, for example so that a grip faces into the window. Use it instead of a reversed
@@ -106,7 +110,8 @@ const surfaceStyle = computed(() => props.variant === 'blurry'
       // The dock wraps its buttons, also in a parent that stretches its children, and stays inside its parent, so an
       // item with `min-w-0`, such as a long name, can shrink. The buttons sit with no gap, and round buttons overlap.
       // The dock is its own stacking context, so the hover background lies over its fill and under its items.
-      'relative isolate w-fit max-w-full flex items-center rounded-full p-0.5',
+      'relative isolate w-fit max-w-full flex items-center rounded-full',
+      props.size === 'lg' ? 'p-1' : 'p-0.5',
       directionClasses,
       dockIconOverlapClasses(props.orientation, props.size, props.reverse),
       // The items keep their transitions of color, fill, opacity, and press scale, but not of their overlap margins.

@@ -413,8 +413,8 @@ accessible name. Use it inside a Reka UI `TooltipProvider`. Attributes such as
 A pill that holds icon buttons, such as the dock of the floating chat and the
 fullscreen island. Its `DockButton` and `DockSeparator` children take their
 size, tooltip side, and tooltip surface from it. The buttons sit with no gap.
-Two round items side by side overlap by 6 px, or 4 px in a `sm` dock, so their
-icons sit closer than their hover circles. Their icons sit closer than their hover circles.
+Two round items side by side overlap by 4 px in a `sm` dock, and by 6 px in a `md`
+dock. The items of a `lg` dock do not overlap. Their icons sit closer than their hover circles.
 
 The dock draws one hover background. It moves to the item under the pointer and
 takes the size of that item. It slides between items, fades in and out in
@@ -424,7 +424,7 @@ reduced motion, it moves at once.
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `orientation` | `'horizontal' \| 'vertical'?` | `'horizontal'` | Direction of the buttons |
-| `size` | `'sm' \| 'md'?` | `'sm'` | Button size: 28 px or 36 px |
+| `size` | `'sm' \| 'md' \| 'lg'?` | `'sm'` | Button size: 28 px, 36 px, or 40 px. `lg` buttons sit 4 px inside the dock, as the avatars of `CharacterRail` |
 | `reverse` | `boolean?` | `false` | Lays the items out from the end. Use it instead of a reversed flex class, because the overlap follows it |
 | `variant` | `'default' \| 'blurry'?` | `'default'` | Opaque or translucent surface. `blurry` is optional. It lets the background show through, for a dock over the stage |
 | `opacity` | `number?` | `0.8` | Opacity of a `blurry` dock and its tooltips, from 0 to 1. Dark mode uses 0.1 less, as `OverlayButton` does |

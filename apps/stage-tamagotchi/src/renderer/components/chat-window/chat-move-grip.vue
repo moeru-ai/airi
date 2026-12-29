@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TooltipContentProps } from 'reka-ui'
 
-import { dockItemClasses, dockItemColorClasses, Tooltip } from '@proj-airi/ui'
+import { dockItemColorClasses, Tooltip } from '@proj-airi/ui'
 import { useI18n } from 'vue-i18n'
 
 /**
@@ -12,10 +12,11 @@ defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   /**
-   * - `island`: a 52px capsule at the end of the window island. Its focus ring lies inside, because the island meets
-   *   the window edge.
-   * - `dock`: a narrow capsule of a small `Dock`. The dock draws its hover background, and it overlaps the buttons
-   *   beside it.
+   * - `island`: a circle at the end of the window island, a large `Dock`, as big as its buttons. Only a circle follows
+   *   the round end of the island.
+   * - `dock`: a narrow capsule of a small `Dock`.
+   *
+   * Both sit in a `Dock`, which draws their hover background and overlaps them with the buttons beside them.
    */
   variant: 'island' | 'dock'
   /** Lies across a `Dock` that stands up. */
@@ -31,14 +32,14 @@ const { t } = useI18n()
     <button
       v-bind="$attrs"
       type="button"
-      :data-dock-item="props.variant === 'dock' ? 'icon' : undefined"
+      data-dock-item="icon"
       :aria-label="t('tamagotchi.stage.chat-window.move')"
       :class="[
         'shrink-0 cursor-grab touch-none flex items-center justify-center rounded-full outline-none transition-colors',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-300',
-        props.variant === 'island'
-          ? ['h-6 w-13 focus-visible:outline-offset-[-2px]', dockItemClasses('blurry')]
-          : [props.vertical ? 'h-5 w-7' : 'h-7 w-5', 'focus-visible:outline-offset-2', dockItemColorClasses('blurry')],
+        'focus-visible:outline-offset-2',
+        props.variant === 'island' ? 'size-10' : props.vertical ? 'h-5 w-7' : 'h-7 w-5',
+        dockItemColorClasses('blurry'),
       ]"
     >
       <!-- The dots of the island are one step quieter than its icons, as the grip of the Controls Island. -->
