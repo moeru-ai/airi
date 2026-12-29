@@ -89,7 +89,7 @@ export function extractAssertion(content: string): Assertion | undefined {
 
 // Keep the full source for disclosure. Only the direct object supports a category match.
 const complement = / (?:without|with|over|for|to|rather than|instead of|except|before|after|during|at|on|in|from|by|as|when|while|until|since|of|than|bina|ke bina) /u
-const uncertain = /\b(?:no|not|never|unless|if|either|neither|nor|except|today|temporarily|sometimes|only|occasionally|avoid|excluding|but|and|or)\b/u
+const uncertain = /\b(?:no|not|never|unless|if|either|neither|nor|except|until|on|now|today|temporarily|sometimes|only|occasionally|avoid|excluding|but|and|or)\b/u
 
 const preferenceTypes = new Map<string, readonly string[]>([
   ['drink', ['water', 'coffee', 'tea', 'juice', 'lemonade', 'cocoa', 'milk', 'smoothies']],
@@ -103,6 +103,9 @@ export function matchesPreferenceType(value: string, type: string): boolean {
   if (uncertain.test(phrase) || !/^[a-z][a-z -]*$/u.test(phrase))
     return false
   const [object] = phrase.split(complement, 1)
+  // A leading gerund can reverse the meaning of its object.
+  if (/^[a-z]+ing /u.test(object))
+    return false
   const noun = object.split(' ').at(-1)
   if (!noun)
     return false
