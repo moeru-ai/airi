@@ -3,6 +3,7 @@ import type { ProviderDefinition } from '../types'
 import { provider302AI } from './cloud/302-ai'
 import { providerAIHubMix } from './cloud/aihubmix'
 import { providerAmazonBedrock } from './cloud/amazon-bedrock'
+import { providerAnonRouter } from './cloud/anonrouter'
 import { providerAnthropic } from './cloud/anthropic'
 import { providerAnthropicCompatible } from './cloud/anthropic-compatible'
 import { providerAtlasCloud } from './cloud/atlascloud'
@@ -92,6 +93,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   provider302AI,
   providerAIHubMix,
   providerAmazonBedrock,
+  providerAnonRouter,
   providerAnthropic,
   providerAnthropicCompatible,
   providerAtlasCloud,
