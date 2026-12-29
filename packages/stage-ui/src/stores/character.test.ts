@@ -241,6 +241,44 @@ describe('store character', () => {
     expect(writeLiteralSpy).toHaveBeenCalledTimes(1)
   })
 
+  it('cancels pending replay when a newer chat turn starts during interruptVoice', async () => {
+    const store = useCharacterStore()
+
+    stopHost?.()
+    let turnsPhase: 'initial' | 'new-turn' = 'initial'
+    let resolveInterrupt!: () => void
+    const interruptGate = new Promise<void>((resolve) => {
+      resolveInterrupt = resolve
+    })
+
+    const stopSpeech = defineInvokeHandler(getSpeechBusContext(), voiceSpeechCommand, (command) => {
+      if (command.type === 'text')
+        writeLiteralSpy(command.value)
+      return { status: 'accepted' }
+    })
+    const stopTurns = defineInvokeHandler(getSpeechBusContext(), voiceGetTurns, () => {
+      return turnsPhase === 'initial'
+        ? [{ sessionId: 'session-1', turnId: 'turn-old' }]
+        : [{ sessionId: 'session-1', turnId: 'turn-new-chat' }]
+    })
+    const stopInterrupt = defineInvokeHandler(getSpeechBusContext(), voiceInterrupt, async () => {
+      turnsPhase = 'new-turn'
+      await interruptGate
+      return { status: 'recorded' }
+    })
+    stopHost = () => {
+      stopSpeech()
+      stopTurns()
+      stopInterrupt()
+    }
+
+    const pendingReplay = store.replaySpeech('Stale replay', 'session-1')
+    resolveInterrupt()
+    await pendingReplay
+
+    expect(writeLiteralSpy).not.toHaveBeenCalled()
+  })
+
   it('returns false when replayLastSpeech finds no assistant message', async () => {
     const store = useCharacterStore()
     const sessionStore = useChatSessionStore()

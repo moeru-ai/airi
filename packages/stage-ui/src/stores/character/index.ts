@@ -163,12 +163,24 @@ export const useCharacterStore = defineStore('character', () => {
 
     const generation = ++replayRequestGeneration
     const replaySessionId = targetSessionId
+    let interruptedTurnIds = new Set<string>()
 
     try {
       const activeTurns = await getTurns(undefined, { signal: AbortSignal.timeout(200) })
       const turnsToInterrupt = activeTurns?.filter(turn => turn.sessionId === replaySessionId)
-      if (turnsToInterrupt && turnsToInterrupt.length > 0)
+      if (turnsToInterrupt && turnsToInterrupt.length > 0) {
+        interruptedTurnIds = new Set(turnsToInterrupt.map(turn => turn.turnId))
         await interruptVoice({ turns: turnsToInterrupt, cause: 'replay' }, { signal: AbortSignal.timeout(500) })
+      }
+
+      if (generation !== replayRequestGeneration)
+        return
+
+      if (interruptedTurnIds.size > 0) {
+        const currentTurns = await getTurns(undefined, { signal: AbortSignal.timeout(200) })
+        if (currentTurns?.some(turn => turn.sessionId === replaySessionId && !interruptedTurnIds.has(turn.turnId)))
+          return
+      }
     }
     catch {
       // Proceed even if voice host is detached or response times out

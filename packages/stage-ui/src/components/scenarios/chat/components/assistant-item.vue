@@ -25,6 +25,7 @@ import ChatToolCallGroup from './tool-call-group.vue'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSpeechStore } from '../../../../stores/modules/speech'
+import { useProviderConfigStore } from '../../../../stores/providers/config'
 import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tools/approval'
 import { MarkdownRenderer } from '../../../markdown'
 import { chatBubbleCards, replyPartOf } from '../bubble-cards'
@@ -356,7 +357,14 @@ const isSpeechAvailable = computed(() => {
     const providerId = targetCharacterId
       ? cardStore.getModules(targetCharacterId).speech?.provider
       : speechStore.activeSpeechProvider
-    return Boolean(providerId && providerId !== 'speech-noop' && providerId !== 'official-provider-speech-streaming')
+    if (!providerId || providerId === 'speech-noop' || providerId === 'official-provider-speech-streaming')
+      return false
+    if (providerId === 'openai-compatible-audio-speech') {
+      const providerConfig = useProviderConfigStore(pinia).getProviderConfig(providerId)
+      if (providerConfig?.streamAudio !== false && providerConfig?.streamPcm === true)
+        return false
+    }
+    return true
   }
   catch {
     return false
