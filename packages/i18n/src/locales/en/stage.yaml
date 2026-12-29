@@ -410,19 +410,23 @@ chat:
       manual-check: Check the expected result in the app, such as the saved file or changed value. If you cannot tell, do not repeat the action.
       cancelled: Cancelled
       denied: Not authorized
+      not-run: Did not run
       pending: Waiting for approval
       delivered: Action sent
       observed: Screenshot taken
       no-screenshot: Screenshot failed
       matched: Window matches
       mismatch: Window does not match
-      png: Screenshot is usable
-      invalid-png: Screenshot is not usable
+      png: Screenshot check passed
+      invalid-png: Screenshot check failed
     running-one: 'Using {name}'
     failed-one: "{name} didn't finish"
+    unknown-one: '{name}, outcome unknown'
     combo-running: 'Combo ×{count}'
     combo: '{count}-hit combo'
     combo-failed: '{count}-hit combo, {failed} missed'
+    combo-unknown: '{count}-hit combo, {unknown} unknown'
+    combo-failed-unknown: '{count}-hit combo, {failed} missed, {unknown} unknown'
     arguments: Arguments
     result: Result
     copy: Copy raw data

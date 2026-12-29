@@ -1,4 +1,5 @@
 import type { ChatSlicesToolCall, ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ToolCallState } from './tool-call-group'
 
 import { isComputerUseTool } from '@proj-airi/stage-shared/computer-use'
 import { array, boolean, literal, object, optional, parseJson, picklist, pipe, regex, safeParse, string } from 'valibot'
@@ -28,8 +29,6 @@ const envelope = pipe(string(), parseJson(), object({
       doNotReplay: boolean(),
     })),
     backendResult: optional(object({
-      performed: optional(boolean()),
-      timedOut: optional(boolean()),
       postActionCapture: optional(object({ doNotReplay: optional(boolean()) })),
     })),
     check: optional(check),
@@ -46,11 +45,28 @@ const envelope = pipe(string(), parseJson(), object({
   })),
 }))
 
-type ReceiptLabel = 'unknown' | 'cancelled' | 'rejected' | 'denied' | 'pending' | 'delivered' | 'observed' | 'no-screenshot' | 'matched' | 'mismatch' | 'png' | 'invalid-png'
+/** How each receipt counts in its row and in the folded line. A receipt that did not get its work done is a miss. */
+const receiptStates = {
+  'unknown': 'unknown',
+  'pending': 'waiting',
+  'rejected': 'error',
+  'cancelled': 'error',
+  'denied': 'error',
+  'not-run': 'error',
+  'no-screenshot': 'error',
+  'invalid-png': 'error',
+  'delivered': 'done',
+  'observed': 'done',
+  'matched': 'done',
+  'mismatch': 'done',
+  'png': 'done',
+} satisfies Record<string, ToolCallState>
+
+export type ReceiptLabel = keyof typeof receiptStates
 
 /**
  * Reads how a desktop call ended from its recorded result, so a call reads the same in a new reply and after a restart.
- * Only a lost or unreadable answer is unknown. The owner then looks at the app before the action runs again.
+ * A result that does not tell whether the action ran is unknown. The owner then looks at the app before it runs again.
  */
 export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], result?: ChatSlicesToolCallResult, reply?: {
   streaming?: boolean
@@ -69,6 +85,7 @@ export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], res
 
   return {
     label,
+    state: label && receiptStates[label],
     needsManualCheck: call.toolName === 'computer_act' && label === 'unknown' && !reply?.streaming,
   }
 }
@@ -111,6 +128,10 @@ function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesTo
   }
   if (!data)
     return 'unknown'
+
+  // The service checks the arguments of an action before it sends the action.
+  if (toolName === 'computer_act' && data.status === 'invalid_params')
+    return 'not-run'
 
   const { authorization, execution, businessVerification: verification } = data
   if (toolName === 'computer_act' && data.status === 'rejected' && data.pendingActionId

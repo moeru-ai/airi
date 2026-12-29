@@ -410,19 +410,23 @@ chat:
       manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。如果无法确认，请不要重复操作。
       cancelled: 已取消
       denied: 未获授权
+      not-run: 未执行
       pending: 等待允许
       delivered: 操作已发送
       observed: 已截图
       no-screenshot: 截图失败
       matched: 窗口状态符合预期
       mismatch: 窗口状态与预期不符
-      png: 截图可用
-      invalid-png: 截图不可用
+      png: 截图检查通过
+      invalid-png: 截图检查未通过
     running-one: '正在 {name}'
     failed-one: '{name} 没成功'
+    unknown-one: '{name} 结果未知'
     combo-running: '连击 ×{count}'
     combo: '{count} 连击'
     combo-failed: '{count} 连击，{failed} 次落空'
+    combo-unknown: '{count} 连击，{unknown} 次结果未知'
+    combo-failed-unknown: '{count} 连击，{failed} 次落空，{unknown} 次结果未知'
     arguments: 参数
     result: 结果
     copy: 复制原始数据

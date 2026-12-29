@@ -57,8 +57,8 @@ describe('desktop tool receipts', () => {
 
   it('distinguishes interrupted actions from running actions and ordinary tools', () => {
     const interrupted = { interrupted: true }
-    expect(readComputerUseReceipt(call, undefined, interrupted)).toEqual({ label: 'unknown', needsManualCheck: true })
-    expect(readComputerUseReceipt(call, undefined, { ...interrupted, streaming: true })).toEqual({ label: undefined, needsManualCheck: false })
+    expect(readComputerUseReceipt(call, undefined, interrupted)).toEqual({ label: 'unknown', state: 'unknown', needsManualCheck: true })
+    expect(readComputerUseReceipt(call, undefined, { ...interrupted, streaming: true })).toEqual({ label: undefined, state: undefined, needsManualCheck: false })
     expect(readComputerUseReceipt({ ...call, toolName: 'web_search' }, undefined, interrupted)).toBeUndefined()
   })
 
@@ -115,7 +115,7 @@ describe('desktop tool receipts', () => {
     expect(label('The vision model failed to read this image.')).toBe('unknown')
   })
 
-  it('does not use text parts or an empty observation as evidence', () => {
+  it('tells an observation without a screenshot from text parts and an empty result', () => {
     const observe = { ...call, toolName: 'computer_observe', args: '{}' }
     const observation = { type: 'tool-call-result', id: 'c1' } as const
     expect(readComputerUseReceipt(observe, { ...observation, result: [] })?.label).toBe('unknown')

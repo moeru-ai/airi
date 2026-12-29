@@ -64,6 +64,8 @@ const stateLabels = {
   executing: () => t('stage.chat.tool-calls.state.executing'),
   done: () => t('stage.chat.tool-calls.state.done'),
   error: () => t('stage.chat.tool-calls.state.error'),
+  unknown: () => t('stage.chat.tool-calls.computer-use.unknown'),
+  waiting: () => t('stage.chat.tool-calls.computer-use.pending'),
 }
 
 /** A few words at the end of the row of a desktop call. The summary says what the call did, and the dot says how it ended. */
@@ -72,6 +74,7 @@ const receiptTexts = {
   'unknown': () => t('stage.chat.tool-calls.computer-use.unknown'),
   'cancelled': () => t('stage.chat.tool-calls.computer-use.cancelled'),
   'denied': () => t('stage.chat.tool-calls.computer-use.denied'),
+  'not-run': () => t('stage.chat.tool-calls.computer-use.not-run'),
   'pending': () => t('stage.chat.tool-calls.computer-use.pending'),
   'delivered': () => t('stage.chat.tool-calls.computer-use.delivered'),
   'observed': () => t('stage.chat.tool-calls.computer-use.observed'),
@@ -81,9 +84,6 @@ const receiptTexts = {
   'png': () => t('stage.chat.tool-calls.computer-use.png'),
   'invalid-png': () => t('stage.chat.tool-calls.computer-use.invalid-png'),
 }
-
-/** The receipts of a desktop call that did not get its work done. Each one counts as a miss of the combo. */
-const missedReceipts = new Set<keyof typeof receiptTexts>(['rejected', 'cancelled', 'denied', 'no-screenshot', 'invalid-png'])
 
 const llmTools = useLlmToolsStore()
 const toolCards = useToolCardsStore()
@@ -106,8 +106,7 @@ const calls = computed(() => {
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
     // A receipt settles its call, also an interrupted call that never gets a result.
-    const receiptState = label && (missedReceipts.has(label) ? 'error' as const : 'done' as const)
-    const state = receiptState ?? (reading?.failed ? 'error' as const : resolveToolCallBlockState(result))
+    const state = receipt?.state ?? (reading?.failed ? 'error' as const : resolveToolCallBlockState(result))
     // A desktop call keeps its receipt. Other results fall back to a card when no widget reads them.
     const read = !receipt && !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
     const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value, ...(props.sessionId ? { sessionId: props.sessionId } : {}) }
@@ -115,8 +114,6 @@ const calls = computed(() => {
       ...item,
       summary,
       receipt: label && receiptTexts[label](),
-      // These receipts are neither a success nor a miss, so the icon gets no dot.
-      undecided: label === 'unknown' || label === 'pending',
       needsManualCheck: receipt?.needsManualCheck,
       canRerun: canRerunToolCall(item.toolCall.toolName),
       name: title ? translateMetadata(t, title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
@@ -150,11 +147,16 @@ const label = computed(() => {
       return name
     if (value.phase === 'running')
       return t('stage.chat.tool-calls.running-one', { name })
+    if (value.unknown)
+      return t('stage.chat.tool-calls.unknown-one', { name })
     return value.failed ? t('stage.chat.tool-calls.failed-one', { name }) : name
   }
   if (value.phase === 'running')
     return t('stage.chat.tool-calls.combo-running', { count: value.count })
-  return value.failed ? t('stage.chat.tool-calls.combo-failed', { count: value.count, failed: value.failed }) : t('stage.chat.tool-calls.combo', { count: value.count })
+  const { count, failed, unknown } = value
+  if (unknown)
+    return failed ? t('stage.chat.tool-calls.combo-failed-unknown', { count, failed, unknown }) : t('stage.chat.tool-calls.combo-unknown', { count, unknown })
+  return failed ? t('stage.chat.tool-calls.combo-failed', { count, failed }) : t('stage.chat.tool-calls.combo', { count })
 })
 
 const reducedMotion = usePreferredReducedMotion()
@@ -192,6 +194,7 @@ function hitIcon(call: ToolCallGroupCall) {
 
 /**
  * A finished call marks its tool icon with a small dot. A running call shows a spinner in place of the icon, so it has no dot.
+ * A call with an unknown outcome or a waiting approval is neither a success nor a miss, so it has no dot.
  * The dot color only repeats the state: the row carries the state as text for screen readers and as its hover title.
  */
 const STATE_DOTS: Partial<Record<ToolCallState, string>> = {
@@ -312,7 +315,7 @@ function rerun(item: ToolCallGroupItem) {
                 />
                 <!-- The ring takes the panel color, so the dot reads apart from the icon under it. -->
                 <span
-                  v-if="!call.undecided && STATE_DOTS[call.state]"
+                  v-if="STATE_DOTS[call.state]"
                   :class="[
                     'absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full',
                     'ring-1.5 ring-neutral-100 dark:ring-neutral-900',

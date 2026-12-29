@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
-import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 /**
  * The folded line of the chat: hits, a label, and an arrow that unfolds a neutral panel.
@@ -40,6 +40,9 @@ const open = defineModel<boolean>('open', { default: false })
 const root = useTemplateRef<HTMLElement>('root')
 const fold = useTemplateRef<HTMLElement>('fold')
 const content = useTemplateRef<HTMLElement>('content')
+/** The fold stays in the page until it is closed, so a press during the close turns the same element around. */
+const folding = ref(false)
+watch(open, () => folding.value = true, { flush: 'sync' })
 const reducedMotion = usePreferredReducedMotion()
 const foldDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 const alignment = computed(() => props.align === 'end' ? 'items-end' : props.align === 'center' ? 'items-center' : 'items-start')
@@ -90,12 +93,9 @@ function moveWidth(element: HTMLElement, inner: HTMLElement, opens: boolean) {
 }
 
 watch(open, async (opens) => {
-  // A fold that closes leaves the template refs at the next update, and one that opens is in them after it.
-  const closing = [fold.value, content.value] as const
   await nextTick()
-  const [element, inner] = opens ? [fold.value, content.value] : closing
-  if (element && inner)
-    moveWidth(element, inner, opens)
+  if (fold.value && content.value)
+    moveWidth(fold.value, content.value, opens)
 })
 
 const HIT_CLASS = ['size-4.5 flex items-center justify-center rounded-full', 'bg-white/80 text-primary-600 dark:bg-primary-950/60 dark:text-primary-300']
@@ -147,11 +147,13 @@ const HIT_CLASS = ['size-4.5 flex items-center justify-center rounded-full', 'bg
       </span>
     </component>
 
-    <TransitionVertical :duration="foldDuration">
+    <!-- `persisted` leaves the enter and leave hooks to `v-show`. -->
+    <TransitionVertical persisted :duration="foldDuration" @after-enter="folding = false" @after-leave="folding = false">
       <!-- The gap to the pill is a margin of the fold, so it opens and closes with the height. -->
       <!-- A card fills the row and clips itself. It shrinks with the fold, so its corners and shadow follow the moving edge. -->
       <div
-        v-if="open && $slots.default"
+        v-if="(open || folding) && $slots.default"
+        v-show="open"
         ref="fold"
         :class="[
           'mt-1.5 w-full',
