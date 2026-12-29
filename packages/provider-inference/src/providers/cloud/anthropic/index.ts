@@ -10,12 +10,15 @@ import { errorMessageFrom } from '@moeru/std'
 import { z } from 'zod'
 
 import { anthropicProtocols, generationProtocolOptions } from '../../../generation'
+import { withCatalogDetails } from '../../../model-catalog'
 import { catalogReasoning, resolveReasoning } from '../../../reasoning'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 import { retryWrittenCalls } from './text-call-retry'
+
+const OFFICIAL_BASE_URL = 'https://api.anthropic.com/v1/'
 
 const anthropicConfigSchema = z.object({
   api: z.enum(anthropicProtocols.supportedProtocols).default(anthropicProtocols.defaultProtocol),
@@ -24,13 +27,35 @@ const anthropicConfigSchema = z.object({
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://api.anthropic.com/v1/'),
+    .default(OFFICIAL_BASE_URL),
 })
 
 type AnthropicConfig = z.input<typeof anthropicConfigSchema>
 
+const { 'claude-opus-5-5': opus, 'claude-sonnet-5-5': sonnet } = anthropicData.models
+
 /** The snapshot types its models by their ids. As a generic catalog, a model id that it does not list reads as undefined. */
-const catalog: Provider = anthropicData
+const catalog: Provider = {
+  ...anthropicData,
+  models: {
+    ...anthropicData.models,
+    // NOTICE:
+    // The snapshot does not list the 5.6 models, and a request then asks for no thinking summary and no effort.
+    // They take the limits and request rules of the 5.5 models. Only the default effort of Sonnet differs.
+    // Source: @xsai-ext/providers-data 1.0.0-beta.15, https://platform.claude.com/docs/en/build-with-claude/effort
+    // Removal condition: the snapshot lists both models.
+    'claude-opus-5-6': { ...opus, id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+    'claude-sonnet-5-6': {
+      ...sonnet,
+      id: 'claude-sonnet-5-6',
+      name: 'Claude Sonnet 5.6',
+      capabilities: {
+        ...sonnet.capabilities,
+        reasoning: { ...sonnet.capabilities?.reasoning, supported: true, default: { type: 'effort', value: 'medium' } },
+      },
+    },
+  },
+}
 
 /**
  * Whether the catalog gives the model a default effort. These models think adaptively when a request names no thinking,
@@ -250,7 +275,7 @@ function sendWithTools(options: LanguageModelOptions, send: () => ReturnType<Lan
 export function createAnthropic(config: Partial<AnthropicConfig>) {
   const provider = createCatalogProvider(catalog, {
     apiKey: config.apiKey,
-    baseURL: config.baseUrl ?? 'https://api.anthropic.com/v1/',
+    baseURL: config.baseUrl ?? OFFICIAL_BASE_URL,
     // The window of the app is a browser, and the API serves a browser only with this header.
     headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
     protocol: config.api ?? anthropicProtocols.defaultProtocol,
@@ -325,7 +350,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   createProvider: createAnthropic,
 
   extraMethods: {
-    listModels: async (_config, _provider, contextOptions) => ([
+    listModels: async (config, _provider, contextOptions) => withCatalogDetails([
       {
         id: 'claude-haiku-5-5',
         name: 'Claude Haiku 5.5',
@@ -334,10 +359,24 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
         contextLength: 1_000_000,
       },
       {
+        id: 'claude-sonnet-5-6',
+        name: 'Claude Sonnet 5.6',
+        provider: 'anthropic',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
+        contextLength: 1_000_000,
+      },
+      {
         id: 'claude-sonnet-5-5',
         name: 'Claude Sonnet 5.5',
         provider: 'anthropic',
         description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.sonnet.description'),
+        contextLength: 1_000_000,
+      },
+      {
+        id: 'claude-opus-5-6',
+        name: 'Claude Opus 5.6',
+        provider: 'anthropic',
+        description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.opus.description'),
         contextLength: 1_000_000,
       },
       {
@@ -354,7 +393,7 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
         description: contextOptions?.t('settings.pages.providers.provider.anthropic.models.fable.description'),
         contextLength: 1_000_000,
       },
-    ] satisfies ModelInfo[]),
+    ] satisfies ModelInfo[], config.baseUrl ?? OFFICIAL_BASE_URL, { provider: catalog, baseURL: OFFICIAL_BASE_URL }),
   },
   validationRequiredWhen(config) {
     return !!config.apiKey?.trim()

@@ -1938,6 +1938,7 @@ export const useChatStore = defineStore('chat', () => {
       signal: options.signal ? AbortSignal.any([options.signal, abort.signal]) : abort.signal,
     }
     return trackForegroundSend(key, sessionId, sendingMessage, abort, async () => {
+      const stickerFrequency = captured.stickerFrequency ?? stickersStore.frequency
       const stickers = captured.stickers ?? await stickersStore.selectCatalogForReply()
       captured.signal.throwIfAborted()
       if (chatSession.getSessionGeneration(sessionId) !== generation)
@@ -1947,7 +1948,7 @@ export const useChatStore = defineStore('chat', () => {
         await assertTaskMediaInput(attachments, { sessionId, signal: captured.signal })
         attachments = await storeChatAttachments(attachments, sessionId)
       }
-      return { ...captured, attachments, stickers }
+      return { ...captured, attachments, stickers, stickerFrequency }
     }, captured.signal, task).done
   }
 
@@ -2181,6 +2182,7 @@ export const useChatStore = defineStore('chat', () => {
       signal.throwIfAborted()
     }
 
+    const stickerFrequency = stickersStore.frequency
     const stickers = await stickersStore.selectCatalogForReply()
     signal.throwIfAborted()
 
@@ -2279,6 +2281,7 @@ export const useChatStore = defineStore('chat', () => {
       systemPromptSupplement,
       ...extra,
       stickers,
+      stickerFrequency,
       tools: async () => {
         const references = scoped ? payload.tools ?? [] : collectToolReferences(payload.sessionId, payload.tools)
         const decisions = recipeScope?.decisions() ?? []
