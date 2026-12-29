@@ -2,6 +2,7 @@
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ToolCardCall } from '../../../../stores/tool-cards'
 import type { ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ReceiptLabel } from './computer-use-receipt'
 import type { ToolCallGroupItem, ToolCallState } from './tool-call-group'
 import type { ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
@@ -64,8 +65,6 @@ const stateLabels = {
   executing: () => t('stage.chat.tool-calls.state.executing'),
   done: () => t('stage.chat.tool-calls.state.done'),
   error: () => t('stage.chat.tool-calls.state.error'),
-  unknown: () => t('stage.chat.tool-calls.computer-use.unknown'),
-  waiting: () => t('stage.chat.tool-calls.computer-use.pending'),
 }
 
 /** A few words at the end of the row of a desktop call. The summary says what the call did, and the dot says how it ended. */
@@ -83,7 +82,7 @@ const receiptTexts = {
   'mismatch': () => t('stage.chat.tool-calls.computer-use.mismatch'),
   'png': () => t('stage.chat.tool-calls.computer-use.png'),
   'invalid-png': () => t('stage.chat.tool-calls.computer-use.invalid-png'),
-}
+} satisfies Record<ReceiptLabel, () => string>
 
 const llmTools = useLlmToolsStore()
 const toolCards = useToolCardsStore()
@@ -106,14 +105,17 @@ const calls = computed(() => {
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
     // A receipt settles its call, also an interrupted call that never gets a result.
-    const state = receipt?.state ?? (reading?.failed ? 'error' as const : resolveToolCallBlockState(result))
+    const plainState = reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
+    const state = receipt?.state ?? plainState
     // A desktop call keeps its receipt. Other results fall back to a card when no widget reads them.
     const read = !receipt && !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
     const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value, ...(props.sessionId ? { sessionId: props.sessionId } : {}) }
     return {
       ...item,
       summary,
-      receipt: label && receiptTexts[label](),
+      // The row of a desktop call shows its status. Another row gives it to screen readers and as its hover title.
+      showsStatus: Boolean(label),
+      status: label ? receiptTexts[label]() : stateLabels[plainState](),
       needsManualCheck: receipt?.needsManualCheck,
       canRerun: canRerunToolCall(item.toolCall.toolName),
       name: title ? translateMetadata(t, title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
@@ -299,7 +301,7 @@ function rerun(item: ToolCallGroupItem) {
             <button
               type="button"
               :aria-expanded="openCalls.has(call.key)"
-              :title="call.receipt ?? stateLabels[call.state]()"
+              :title="call.status"
               :class="[
                 'min-w-0 flex flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start text-xs',
                 'outline-none transition-colors duration-200',
@@ -328,8 +330,7 @@ function rerun(item: ToolCallGroupItem) {
               <span :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
                 {{ call.summary ?? call.name }}<template v-if="call.summary && call.state === 'executing'">…</template>
               </span>
-              <span v-if="call.receipt" :class="['shrink-0 text-[11px]', 'text-neutral-500 dark:text-neutral-400']">{{ call.receipt }}</span>
-              <span v-else :class="['sr-only']">{{ stateLabels[call.state]() }}</span>
+              <span :class="call.showsStatus ? ['shrink-0 text-[11px]', 'text-neutral-500 dark:text-neutral-400'] : ['sr-only']">{{ call.status }}</span>
             </button>
             <button
               v-if="props.canRerun && call.canRerun"
