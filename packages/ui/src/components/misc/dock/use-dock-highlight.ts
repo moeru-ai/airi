@@ -22,53 +22,116 @@ function offsetWithin(item: HTMLElement, dock: HTMLElement) {
   return current === dock ? { x, y } : undefined
 }
 
-/** The hover background on an item: a box that starts at the padding of the dock, and the part of the box that shows. */
+/** The hover background on an item: a box in the dock, and the part of the box that shows. */
 interface HighlightShape {
   x: number
   y: number
   width: number
   height: number
-  /** Always an `inset()` with round corners, so one shape can turn into the next. */
   clipPath: string
+}
+
+type Point = [x: number, y: number]
+
+/** The radius of an edge that shows as a straight line. */
+const STRAIGHT = 100_000
+
+/** The inner edge at an end of the dock is a slight arc of this many button sizes. */
+const INNER_EDGE = 2
+
+/**
+ * Draws a closed outline from four corners and the four edges between them, clockwise from the start of the top left
+ * corner. Every shape has these eight arcs, so one shape can turn into the next. An edge can have no length.
+ *
+ * @param points The start of each arc. An arc ends where the next one starts.
+ * @param radii The radius of each arc: corner, edge, corner, edge, and so on.
+ */
+function outlineOf(points: Point[], radii: number[]) {
+  const [start, ...rest] = points
+  const arcs = [...rest, start!].map(([x, y], index) => `A ${radii[index]} ${radii[index]} 0 0 1 ${x} ${y}`)
+  return `path("M ${start!.join(' ')} ${arcs.join(' ')} Z")`
+}
+
+/** A box with round ends. */
+function pillOutline(width: number, height: number) {
+  const radius = Math.min(width, height) / 2
+  // The edges of a circle have no length. They take the arc of an inner edge, so that edge keeps its arc while it closes.
+  const edge = width === height ? width * INNER_EDGE : STRAIGHT
+  const right = width - radius
+  const bottom = height - radius
+  return outlineOf(
+    [[0, radius], [radius, 0], [right, 0], [width, radius], [width, bottom], [right, height], [radius, height], [0, bottom]],
+    [radius, edge, radius, edge, radius, edge, radius, edge],
+  )
+}
+
+/**
+ * The part of a button at an end of the dock that an item shorter than the button covers.
+ *
+ * The outer arc is the circle of the button, so it follows the round end of the dock. The inner edge is a slight arc,
+ * and the corners between them take a quarter of a button. Each arc runs smoothly into the next one.
+ *
+ * @param button The size of a button.
+ * @param length The size of the item along the dock.
+ * @param turns The quarter turns from the top to the end: 0 is the top, 1 the right, 2 the bottom, and 3 the left.
+ */
+function endOutline(button: number, length: number, turns: number) {
+  const outer = button / 2
+  const corner = button / 4
+  const edge = button * INNER_EDGE
+  // The center of the button is the origin, and the end is at the top. The center of the inner edge lies on the axis.
+  const edgeY = length - outer - edge
+  // A corner touches the outer arc and the inner edge from the inside. This gives its distance to both centers.
+  const cornerY = (edgeY ** 2 + (outer - corner) ** 2 - (edge - corner) ** 2) / (2 * edgeY)
+  const cornerX = Math.sqrt((outer - corner) ** 2 - cornerY ** 2)
+  // Two arcs that touch meet on the line through their centers.
+  const toOuter = outer / (outer - corner)
+  const toEdge = edge / (edge - corner)
+  const sideX = cornerX * toOuter
+  const sideY = cornerY * toOuter
+  const edgeX = cornerX * toEdge
+  const edgeEndY = edgeY + (cornerY - edgeY) * toEdge
+
+  const points: Point[] = [[-sideX, sideY], [0, -outer], [0, -outer], [sideX, sideY], [sideX, sideY], [edgeX, edgeEndY], [-edgeX, edgeEndY], [-sideX, sideY]]
+  const radii = [outer, edge, outer, edge, corner, edge, corner, edge]
+  // A quarter turn moves each corner to the place of the next one.
+  const turned = <T>(list: T[]) => list.map((_, index) => list[(index - turns * 2 + 8) % 8]!)
+  return outlineOf(
+    turned(points).map(([x, y]) => {
+      const [turnedX, turnedY] = ([[x, y], [-y, x], [-x, -y], [y, -x]] as const)[turns]!
+      return [turnedX + outer, turnedY + outer]
+    }),
+    turned(radii),
+  )
 }
 
 /**
  * The shape of the hover background on an item.
  *
  * An item takes a box of its own size with round ends. An item at an end of the dock can be shorter than a button, for
- * example a grip. It takes the box of a button that reaches past the end, and the track cuts it there. So the outer edge
- * follows the round end of the dock, with the padding of the dock around it. The inner corners take a quarter of a
- * button, as the round end of a pill that is half a button high.
- *
- * @param track The box at the padding of the dock, with the round ends of the dock.
+ * example a grip. It takes the box that a button has at that end, and shows the part that lies on the item.
  */
-function shapeOn(item: HTMLElement, offset: { x: number, y: number }, track: HTMLElement, vertical: boolean): HighlightShape {
-  const x = offset.x - track.offsetLeft
-  const y = offset.y - track.offsetTop
+function shapeOn(item: HTMLElement, offset: { x: number, y: number }, dock: HTMLElement, vertical: boolean): HighlightShape {
   const { offsetWidth: width, offsetHeight: height } = item
-  const start = vertical ? y : x
-  const length = vertical ? height : width
-  const room = vertical ? track.clientHeight : track.clientWidth
-  // Across the dock, the track is as wide as a button.
-  const button = vertical ? track.clientWidth : track.clientHeight
-  const atStart = start <= 0
-  const atEnd = start + length >= room
+  // An item is as wide as a button across the dock, so its place across the dock is the padding.
+  const [button, padding] = vertical ? [width, offset.x] : [height, offset.y]
+  const [length, start] = vertical ? [height, offset.y] : [width, offset.x]
+  const end = (vertical ? dock.clientHeight : dock.clientWidth) - padding
+  const atStart = start <= padding
+  const atEnd = start + length >= end
 
-  if (length >= button || atStart === atEnd) {
-    const radius = `${Math.min(width, height) / 2}px`
-    return { x, y, width, height, clipPath: `inset(0px 0px 0px 0px round ${radius} ${radius} ${radius} ${radius})` }
+  if (length >= button || atStart === atEnd)
+    return { ...offset, width, height, clipPath: pillOutline(width, height) }
+
+  const from = atStart ? start : start + length - button
+  const turns = (vertical ? 0 : 3) + (atStart ? 0 : 2)
+  return {
+    x: vertical ? padding : from,
+    y: vertical ? from : padding,
+    width: button,
+    height: button,
+    clipPath: endOutline(button, length, turns % 4),
   }
-
-  const outer = button / 2
-  const inner = button / 4
-  // The inner corners touch the round end of the dock from the inside, so the sides move in until the circles meet.
-  const pastEnd = length - outer
-  const side = outer - inner - Math.sqrt((outer - inner) ** 2 - (pastEnd - inner) ** 2)
-  const from = atStart ? length - button : start
-  const [first, last] = atStart ? [outer, inner] : [inner, outer]
-  return vertical
-    ? { x, y: from, width: button, height: button, clipPath: `inset(0px ${side}px 0px ${side}px round ${first}px ${first}px ${last}px ${last}px)` }
-    : { x: from, y, width: button, height: button, clipPath: `inset(${side}px 0px ${side}px 0px round ${first}px ${last}px ${last}px ${first}px)` }
 }
 
 /**
@@ -80,14 +143,11 @@ function shapeOn(item: HTMLElement, offset: { x: number, y: number }, track: HTM
  *
  * The background takes no pointer input, and an item can have no fill of its own, so two fills never stack.
  */
-export function useDockHighlight(options: {
-  dock: MaybeRefOrGetter<HTMLElement | null | undefined>
-  /** The box at the padding of the dock. It holds the background and cuts it at the round ends. */
-  track: MaybeRefOrGetter<HTMLElement | null | undefined>
-  highlight: MaybeRefOrGetter<HTMLElement | null | undefined>
-  orientation: MaybeRefOrGetter<DockOrientation>
-}) {
-  const { dock, track, highlight, orientation } = options
+export function useDockHighlight(
+  dock: MaybeRefOrGetter<HTMLElement | null | undefined>,
+  highlight: MaybeRefOrGetter<HTMLElement | null | undefined>,
+  orientation: MaybeRefOrGetter<DockOrientation>,
+) {
   let hovered: HTMLElement | undefined
 
   function itemFrom(target: EventTarget | null) {
@@ -101,9 +161,8 @@ export function useDockHighlight(options: {
 
   function update() {
     const root = toValue(dock)
-    const box = toValue(track)
     const element = toValue(highlight)
-    if (!root || !box || !element)
+    if (!root || !element)
       return
 
     if (hovered && !root.contains(hovered))
@@ -123,7 +182,7 @@ export function useDockHighlight(options: {
       element.style.transitionProperty = 'opacity'
     }
 
-    const shape = shapeOn(target, offset, box, toValue(orientation) === 'vertical')
+    const shape = shapeOn(target, offset, root, toValue(orientation) === 'vertical')
     element.style.width = `${shape.width}px`
     element.style.height = `${shape.height}px`
     element.style.clipPath = shape.clipPath
