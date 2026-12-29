@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 
-import { CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CONVERSATION_COMPACT_FLAG, registerFeatureFlagClientVersionProvider } from '../libs/feature-flags'
+import { CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, registerFeatureFlagClientVersionProvider } from '../libs/feature-flags'
 import { useFeatureFlagsStore } from './feature-flags'
 
 const envState = vi.hoisted(() => ({
@@ -204,12 +204,12 @@ describe('useFeatureFlagsStore PostHog super property synchronization', () => {
     expect(store.activeFeatureFlags).toEqual(['cloud-announcements', 'daily-checkin'])
     expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['cloud-announcements', 'daily-checkin'])
 
-    // Enabling an opt-in cloud flag and a local experiment updates the registered super property.
+    // Enabling and disabling an opt-in cloud flag updates the registered super property.
     store.setPreference(CHAT_MIGRATION_FLAG.key, true)
     expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['chat-migration', 'cloud-announcements', 'daily-checkin'])
 
-    store.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
-    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['chat-migration', 'cloud-announcements', 'conversation-compact', 'daily-checkin'])
+    store.setPreference(CHAT_MIGRATION_FLAG.key, false)
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['cloud-announcements', 'daily-checkin'])
 
     // Account logout clears the super property immediately, then publishes the next session's resolved flags.
     cloudFetchMock.mockResolvedValueOnce({
@@ -223,7 +223,7 @@ describe('useFeatureFlagsStore PostHog super property synchronization', () => {
 
     expect(registerAnalyticsFeatureFlagsMock).toHaveBeenCalledWith(null)
     await flushMicrotasks()
-    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['conversation-compact'])
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith([])
   })
 
   it('keeps the super property cleared when policy loading fails', async () => {

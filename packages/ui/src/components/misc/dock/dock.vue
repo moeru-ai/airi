@@ -3,19 +3,31 @@ import type { TooltipContentProps } from 'reka-ui'
 
 import type { DockSize, DockVariant } from './context'
 
-import { computed, toRef } from 'vue'
+import { computed, toRef, useTemplateRef } from 'vue'
 
+import { dockHighlightClasses, dockIconOverlapClasses } from './classes'
 import { provideDockContext } from './context'
+import { useDockHighlight } from './use-dock-highlight'
 
 /**
  * A pill that holds icon buttons, such as the dock of the floating chat. Its buttons take their size, the side of their
  * tooltips, and the surface of their tooltips from it.
+ *
+ * The dock draws one hover background, which moves to the item under the pointer. An item takes part when it has
+ * `data-dock-item`: `icon` for a round item, such as a `DockButton` or a grip, and `wide` for an item with text. Two
+ * `icon` items side by side overlap a little, so their icons sit closer than their hover circles.
  */
 const props = withDefaults(defineProps<{
   /** @default 'horizontal' */
   orientation?: 'horizontal' | 'vertical'
   /** @default 'sm' */
   size?: DockSize
+  /**
+   * Lays the items out from the end, for example so that a grip faces into the window. Use it instead of a reversed
+   * flex direction, because the overlap of the items follows it.
+   * @default false
+   */
+  reverse?: boolean
   /**
    * The surface. `default` is opaque. `blurry` is optional: it lets the background show through, for a dock over the
    * stage.
@@ -47,6 +59,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   orientation: 'horizontal',
   size: 'sm',
+  reverse: false,
   variant: 'default',
   opacity: 0.8,
   blur: 12,
@@ -65,6 +78,16 @@ provideDockContext({
   registerSurface: toRef(() => props.registerSurface),
 })
 
+const root = useTemplateRef<HTMLElement>('root')
+const highlight = useTemplateRef<HTMLElement>('highlight')
+useDockHighlight(root, highlight)
+
+const directionClasses = computed(() => {
+  if (props.orientation === 'vertical')
+    return props.reverse ? 'flex-col-reverse' : 'flex-col'
+  return props.reverse ? 'flex-row-reverse' : ''
+})
+
 // A `blurry` surface reads its opacity and blur from these variables.
 const surfaceStyle = computed(() => props.variant === 'blurry'
   ? {
@@ -77,13 +100,18 @@ const surfaceStyle = computed(() => props.variant === 'blurry'
 
 <template>
   <div
+    ref="root"
     :style="surfaceStyle"
     :class="[
       // The dock wraps its buttons, also in a parent that stretches its children, and stays inside its parent, so an
-      // item with `min-w-0`, such as a long name, can shrink. The buttons sit with no gap: the space between two icons
-      // is the padding of their hover backgrounds, which can just meet.
-      'w-fit max-w-full flex items-center rounded-full p-0.5',
-      props.orientation === 'vertical' ? 'flex-col' : '',
+      // item with `min-w-0`, such as a long name, can shrink. The buttons sit with no gap, and round buttons overlap.
+      // The dock is its own stacking context, so the hover background lies over its fill and under its items.
+      'relative isolate w-fit max-w-full flex items-center rounded-full p-0.5',
+      directionClasses,
+      dockIconOverlapClasses(props.orientation, props.size, props.reverse),
+      // The items keep their transitions of color, fill, opacity, and press scale, but not of their overlap margins.
+      // A reversed dock, for example the Controls Island at another corner, gets its new layout in one frame.
+      '[&_[data-dock-item]]:transition-property-[color,background-color,opacity,transform]',
       props.shadow ? 'shadow-md' : '',
       // A blurry dock has the fill of the other controls over the stage, such as `OverlayButton`.
       props.variant === 'blurry'
@@ -94,6 +122,20 @@ const surfaceStyle = computed(() => props.variant === 'blurry'
         : 'bg-white dark:bg-neutral-900',
     ]"
   >
+    <!--
+      The one hover background. It fades on linear time and slides on an ease-out curve, at the speed of the hover
+      fill that it replaces. `useDockHighlight` places it.
+    -->
+    <span
+      ref="highlight"
+      aria-hidden="true"
+      :class="[
+        'pointer-events-none absolute left-0 top-0 -z-1 rounded-full opacity-0',
+        '[transition:opacity_150ms_linear,transform_150ms_ease-out,width_150ms_ease-out,height_150ms_ease-out]',
+        'motion-reduce:transition-none',
+        dockHighlightClasses(props.variant),
+      ]"
+    />
     <slot />
   </div>
 </template>

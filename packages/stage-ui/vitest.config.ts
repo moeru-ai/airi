@@ -47,6 +47,8 @@ export default defineConfig({
         filesystem: [
           `${normalizePath(import.meta.dirname)}/src/**/*.vue`,
           `${normalizePath(import.meta.dirname)}/../ui/src/**/*.vue`,
+          // Shared class helpers, such as the dock classes, keep their classes in TypeScript.
+          `${normalizePath(import.meta.dirname)}/../ui/src/**/*.ts`,
           `${normalizePath(import.meta.dirname)}/../ui-panes/src/**/*.vue`,
           `${normalizePath(import.meta.dirname)}/../ui-timeline/src/**/*.vue`,
           `${normalizePath(import.meta.dirname)}/../ui-trace/src/**/*.vue`,
