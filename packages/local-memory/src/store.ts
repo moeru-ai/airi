@@ -23,7 +23,7 @@ import { is, parse, safeParse } from 'valibot'
 import { authorityFailure, isMemoryScope, recallSchema, revisionSchema } from './contracts'
 import { canonical, containsTerm, queryTerms, validateCandidates, validateRevision, validSpan } from './evidence'
 import { formationAdmissionSchema, formationControlSchema, formationLimits, formationScope } from './formation-contract'
-import { assertionRevision, extractAssertion, formationQuestion } from './formation-extraction'
+import { assertionRevision, extractAssertion, formationQuestion, matchesPreferenceType } from './formation-extraction'
 import { formationPauseSchema } from './formation-lifecycle'
 import { formationReceiptQuerySchema, formationReconcileSchema } from './formation-reconcile'
 import { ManagementCatalog } from './management-catalog'
@@ -1237,6 +1237,7 @@ export class Store {
     const assertion = extractAssertion(record.source.text)
     const proof = evidenceFrom(hydrated, undefined, record)
     if (!assertion || !proof || record.source.roles?.speaker !== scope.user || record.claim?.subject !== scope.user || assertion.category !== question.category || assertion.qualifier !== question.qualifier
+      || (question.preferenceType && !matchesPreferenceType(assertion.value, question.preferenceType))
       || (question.value && canonical(question.value) !== canonical(assertion.value)) || this.#ledger.denies(scope, proof.item, this.#quoteKey(scope.user, proof.quote))) {
       return { status: 'no-relevant-evidence' }
     }
@@ -1246,7 +1247,7 @@ export class Store {
 
   formationHistoricalRecall(input: Recall, questionText: string, mode: 'previous' | 'change' | 'as-of', check: () => void): RecallResult | undefined {
     const question = formationQuestion(questionText)
-    if (!question || question.multiple || question.value || !input.v5 || !this.#formationAuthority() || input.authority.global)
+    if (!question || question.multiple || question.value || question.preferenceType || !input.v5 || !this.#formationAuthority() || input.authority.global)
       return
     const scope = input.authority.scope
     if (input.v5.roles?.speaker && input.v5.roles.speaker !== scope.user)

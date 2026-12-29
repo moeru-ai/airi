@@ -1,0 +1,90 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import { stageInputs } from '../scripts/e5-inputs'
+
+let root: string
+let target: string
+const request = vi.fn<typeof fetch>()
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'acquisition-'))
+  target = join(root, 'inputs')
+  vi.stubGlobal('fetch', request.mockReset())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  rmSync(root, { recursive: true, force: true })
+})
+
+it('never overwrites an existing directory or contacts the network for verification', async () => {
+  const model = join(root, 'model_int8.onnx')
+  writeFileSync(model, 'tampered')
+  await expect(stageInputs('--download', root)).rejects.toThrow()
+  await expect(stageInputs('--verify', root)).rejects.toThrow('invalid-input')
+  expect(readFileSync(model, 'utf8')).toBe('tampered')
+  expect(request).not.toHaveBeenCalled()
+})
+
+it.each(['http://huggingface.co/file', 'https://hf.co.example.com/', 'https://user@hf.co/', 'https://hf.co:8443/', 'file:///input'])('refuses redirect to %s', async (location) => {
+  request.mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }))
+  await expect(stageInputs('--download', target)).rejects.toThrow('unapproved-redirect')
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(existsSync(target)).toBe(false)
+})
+
+it('caps redirect loops and omits credentials', async () => {
+  request.mockImplementation(async () => new Response(null, { status: 307, headers: { location: '/next' } }))
+  await expect(stageInputs('--download', target)).rejects.toThrow('redirect-limit')
+  expect(request).toHaveBeenCalledTimes(6)
+  expect(request.mock.calls[0][1]).toMatchObject({ redirect: 'manual', credentials: 'omit' })
+})
+
+it('rejects excess bytes before writing', async () => {
+  request.mockResolvedValueOnce(new Response('short', { headers: { 'content-length': '118054594' } }))
+  await expect(stageInputs('--download', target)).rejects.toThrow('invalid-size')
+  expect(existsSync(target)).toBe(false)
+})
+
+it('discards a truncated transfer', async () => {
+  request.mockResolvedValueOnce(new Response('short'))
+  await expect(stageInputs('--download', target)).rejects.toThrow('invalid-input')
+  expect(existsSync(target)).toBe(false)
+})
+
+it('discards an interrupted transfer', async () => {
+  request.mockResolvedValueOnce(new Response(new ReadableStream({
+    pull(controller) {
+      controller.error(new Error('interrupted'))
+    },
+  })))
+  await expect(stageInputs('--download', target)).rejects.toThrow('interrupted')
+  expect(existsSync(target)).toBe(false)
+})
+
+it('rejects a same-size replacement without downloading anything', async () => {
+  const path = join(root, 'model_int8.onnx')
+  writeFileSync(path, 'invalid')
+  truncateSync(path, 118054593)
+  await expect(stageInputs('--verify', root)).rejects.toThrow('digest-mismatch')
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('limits chunked transfers without a length header', async () => {
+  const chunk = new Uint8Array(1024 * 1024)
+  let pulls = 0
+  request.mockResolvedValueOnce(new Response(new ReadableStream({
+    pull(controller) {
+      if (++pulls > 120)
+        controller.close()
+      else
+        controller.enqueue(chunk)
+    },
+  })))
+  await expect(stageInputs('--download', target)).rejects.toThrow('invalid-size')
+  expect(existsSync(target)).toBe(false)
+})

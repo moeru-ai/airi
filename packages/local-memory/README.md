@@ -25,13 +25,53 @@ Obtain approval before downloading model files. Supply a verified CPU installati
 | [ONNX model](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx) model_int8.onnx | 761b726dd34fb83930e26aab4e9ac3899aa1fa78 | 4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c |
 | [Unigram tokenizer](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3) tokenizer.json | 614241f622f53c4eeff9890bdc4f31cfecc418b3 | 0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39 |
 
-Download each input from the listed revision only after checking its terms. Verify both hashes. Install the official Windows x64 CPU runtime separately. Use Node 26.12.1 on Windows x64.
+### Prepare a private test installation
 
-Run the command from the repository root. Replace the first three paths with the local inputs. Use a new output directory outside the repository.
+Use Node 26.12.1 on Windows x64. Start with an empty private directory outside the checkout.
+Run the commands from the repository root. Keep the directory on a local drive that only you can write.
 
-```sh
-node packages/local-memory/scripts/prepare-assets.mjs model_int8.onnx tokenizer.json node_modules/onnxruntime-node ../assets
+Read the [base model terms](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/README.md) and [export description](https://huggingface.co/Xenova/multilingual-e5-small/blob/761b726dd34fb83930e26aab4e9ac3899aa1fa78/README.md).
+The base card lists MIT. The export does not state a separate license.
+Check your permission to use the export, vocabulary and normalization data before downloading.
+Keep the originals and derivatives out of Git and application bundles.
+
+Set the path to your private directory. If you have both inputs, put them in its inputs subdirectory and skip the download.
+Otherwise, run the download command once. It contacts Hugging Face without credentials and requires a new inputs directory.
+
+```powershell
+$tool = (Resolve-Path ../memory-tools).Path
+node packages/local-memory/scripts/e5-inputs.ts --download "$tool/inputs"
+if ($LASTEXITCODE) { throw 'Discard the incomplete download' }
 ```
+
+Verify both files offline. The command checks the exact sizes and SHA-256 hashes.
+After an interruption, use a fresh directory. Never install partial output.
+
+```powershell
+node packages/local-memory/scripts/e5-inputs.ts --verify "$tool/inputs"
+if ($LASTEXITCODE) { throw 'Reject these inputs' }
+```
+
+Use a trusted CPU installation of [onnxruntime-node 1.27.0](https://registry.npmjs.org/onnxruntime-node/1.27.0).
+If you need the runtime, install it separately before going offline. Review the package integrity, native libraries and dependency lock.
+The Windows x64 package includes the CPU binaries. Skip package scripts and keep the generated lock for future installs.
+
+```powershell
+npm install --prefix "$tool" --ignore-scripts --no-audit --no-fund --save-exact onnxruntime-node@1.27.0
+if ($LASTEXITCODE) { throw 'Check the runtime installation' }
+```
+
+Run conversion offline. The assets directory must be new.
+
+```powershell
+node packages/local-memory/scripts/prepare-assets.mjs "$tool/inputs/model_int8.onnx" "$tool/inputs/tokenizer.json" "$tool/node_modules/onnxruntime-node" "$tool/assets"
+if ($LASTEXITCODE) { throw 'Reject incomplete or different output' }
+$env:LOCAL_MEMORY_ASSETS = $tool
+pnpm -F @proj-airi/local-memory exec vitest run --no-file-parallelism
+```
+
+Neither command creates a trusted release manifest. The host must verify its runtime independently.
+The application, CI and package install hooks never run the staging tool.
 
 ORT can serialize the same kernel type mappings in different orders. The preparation script reads the [ORT 1.27 resolver schema](https://github.com/microsoft/onnxruntime/blob/v1.27.0/onnxruntime/core/flatbuffers/schema/ort.fbs) layout for this graph only. It checks the graph digest and writes the resolver in a fixed order. Different hardware or builds can still produce a different graph.
 
@@ -67,7 +107,9 @@ Never trust renderer-supplied installation paths, confirmation flags, policy epo
 
 A single worker takes an exclusive SQLite owner lock. It runs schema migrations and checks suppression state before exposing data. A stale backup cannot bypass the deletion ledger. Portable imports and restores through management are unsupported. Export returns a bounded catalog page.
 
-The worker validates source spans, revisions and scope. It combines lexical, alias and dense retrieval with association, history, language and episode rules. Formation supports explicit assertions. It cannot interpret every conversation or prove a character witnessed an event.
+The worker validates source spans, revisions and scope. It combines lexical, alias and dense retrieval with association, history, language and episode rules. Formation supports explicit assertions. A preference qualifier can end with a one to three digit number.
+A question about a preference can name its final noun or a supported category such as fruit.
+The engine checks the current user claim before it quotes a general preference. A raw search hit cannot establish that claim. It cannot interpret every conversation or prove a character witnessed an event.
 
 The worker formats quoted evidence as untrusted data. The host rechecks policy and exact token cost before dispatch. This reduces exposure to instruction injection. It cannot guarantee how a model interprets a quotation.
 

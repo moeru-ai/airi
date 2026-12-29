@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 
 import { envelopeHash } from '../src/egress'
-import { extractAssertion } from '../src/formation-extraction'
+import { extractAssertion, matchesPreferenceType } from '../src/formation-extraction'
 // eslint-disable-next-line no-restricted-syntax -- Use the pinned native ESM entry and its declaration.
 import { captureFormation, loadProfile, recallV5 } from '../src/intelligence-profile.mjs'
 import { planM3Recall } from '../src/m3-intent'
@@ -79,6 +79,15 @@ describe('m3 intent and revision retrieval', () => {
     finally {
       store.close()
     }
+  })
+
+  it('distinguishes preference objects from modifiers and rejects long numeric identifiers', () => {
+    expect(matchesPreferenceType('acoustic guitar', 'instrument')).toBe(true)
+    expect(matchesPreferenceType('coffee mugs', 'drink')).toBe(false)
+    expect(matchesPreferenceType('pineapples', 'apples')).toBe(false)
+    expect(extractAssertion('For course 1234, I prefer ink.')).toBeUndefined()
+    expect(extractAssertion('For course 123, I prefer ink.')).toMatchObject({ qualifier: 'course 123' })
+    expect(extractAssertion('I only prefer ink for course 123.')).toMatchObject({ qualifier: 'course 123', clarification: true })
   })
 
   it('forms dated event identities only from explicit source assertions', () => {

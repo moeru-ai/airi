@@ -179,3 +179,86 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     rmSync(root, { recursive: true, force: true })
   }
 }, 30000)
+
+function preferenceFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'preferences-'))
+  const { installation, authority, policy, sent, request } = fixture(root)
+  policy.enabled = true
+  const memory = new LocalMemory(installation, authority)
+  let sequence = 0
+  async function ask(text: string) {
+    request.mode = 'automatic'
+    request.query = text
+    request.attempt = `attempt-${++sequence}`
+    request.body = JSON.stringify({ model: 'test', messages: [{ role: 'user', content: text }] })
+    request.deadline = performance.timeOrigin + performance.now() + 150
+    const status = await memory.deliver()
+    return status === 'attached' ? sent.at(-1) : undefined
+  }
+  async function form(id: string, text: string) {
+    const admission = structuredClone(input)
+    admission.content = text
+    admission.event.operation = id
+    admission.event.turn = id
+    Object.assign(admission.event.userMessage, { id, contentRef: id, sha256: createHash('sha256').update(text).digest('hex') })
+    admission.event.assistantMessage.id = `reply-${id}`
+    authority.committed = () => structuredClone(admission)
+    expect((await memory.ingest(admission)).status).toBe('queued')
+    expect((await memory.formationStep()).status).toBe('committed')
+  }
+  return { root, memory, policy, sent, ask, form }
+}
+
+it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('requires a matching current preference for category and numbered questions', async () => {
+  const { root, memory, policy, sent, ask, form } = preferenceFixture()
+  try {
+    await memory.start()
+    await form('drink', 'I prefer iced coffee.')
+    expect(await ask('Which coffee do I like?')).toContain('iced coffee')
+    expect(await ask('What beverage would you choose for me?')).toContain('iced coffee')
+    expect(await ask('What snack would you choose for me?')).toBeUndefined()
+    expect(await ask('Which juice do I like?')).toBeUndefined()
+    const item = (await memory.management(list)).items![0].item
+    const change = { ...common, version: 'memory-management/1', confirmed: true } as const
+    expect((await memory.management({ ...change, type: 'correct', operation: 'replace', item, expectedRevision: 1, text: 'I prefer green apples.' })).status).toBe('committed')
+    expect(await ask('Which coffee do I like?')).toBeUndefined()
+    expect(await ask('What fruit would you recommend for me?')).toContain('green apples')
+    expect((await memory.management({ ...change, type: 'forget', operation: 'remove', selection: [{ item, expectedRevision: 2 }] })).status).toBe('forgotten')
+    expect(await ask('What fruit would you recommend for me?')).toBeUndefined()
+    await form('class', 'For workshop 12, I prefer graphite pencils.')
+    expect(await ask('What do I prefer for workshop 12?')).toContain('graphite pencils')
+    expect(await ask('What do I prefer for workshop 2?')).toBeUndefined()
+    policy.scope = { ...scope, character: 'card-2' }
+    await expect(ask('What do I prefer for workshop 12?')).rejects.toThrow('selection-changed')
+    expect(sent).toHaveLength(4)
+  }
+  finally {
+    await memory.stop()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30000)
+
+it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS).each([
+  ['I prefer coffee without milk.', 'Which milk do I like?', false],
+  ['I prefer coffee over tea.', 'Which tea do I like?', false],
+  ['I prefer ceramic mugs for tea.', 'What drink would you pick for me?', false],
+  ['I prefer green tea after lunch.', 'Which tea do I like?', true],
+])('checks provider disclosure for %s', async (statement, question, supported) => {
+  const { root, memory, sent, ask, form } = preferenceFixture()
+  try {
+    await memory.start()
+    await form('drink', statement)
+    const body = await ask(question)
+    if (supported) {
+      expect(body).toContain(statement)
+    }
+    else {
+      expect(body).toBeUndefined()
+      expect(sent).toHaveLength(0)
+    }
+  }
+  finally {
+    await memory.stop()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30000)

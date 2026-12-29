@@ -43,7 +43,7 @@ export function extractAssertion(content: string): Assertion | undefined {
   }
   if (/\d{4,}/u.test(content))
     return
-  const clarification = /^I only prefer ([\p{L}\p{M}\p{N} -]{1,80}) for ([\p{L}\p{M} ]{1,40})[.!]?$/iu.exec(content)
+  const clarification = /^I only prefer ([\p{L}\p{M}\p{N} -]{1,80}) for ([\p{L}\p{M}][\p{L}\p{M} ]{0,39}(?: \d{1,3})?)[.!]?$/iu.exec(content)
   if (clarification) {
     return { category: 'preference', qualifier: canonical(clarification[2]), value: clarification[1], correction: true, kind: 'fact', subject: 'I', clarification: true }
   }
@@ -52,7 +52,7 @@ export function extractAssertion(content: string): Assertion | undefined {
     return { category: 'experience', qualifier: canonical(inline[2]), value: inline[1], correction: false, kind: 'episode', subject: 'I', episode: { setting: inline[1], activity: inline[2], outcome: inline[3] } }
   }
   const patterns = [
-    { re: /^(?:Remember that )?(?:For ([\p{L}\p{M} ]{1,40}), )?I (now )?prefer (.+?)[.!]?$/iu, category: 'preference', kind: 'fact', subject: 'I', qualified: true },
+    { re: /^(?:Remember that )?(?:For ([\p{L}\p{M}][\p{L}\p{M} ]{0,39}(?: \d{1,3})?), )?I (now )?prefer (.+?)[.!]?$/iu, category: 'preference', kind: 'fact', subject: 'I', qualified: true },
     { re: /^I (?:live|reside) in (.+?)[.!]?$/iu, category: 'residence', kind: 'fact', subject: 'I' },
     { re: /^I moved to (.+?)[.!]?$/iu, category: 'residence', kind: 'fact', subject: 'I', correction: true },
     { re: /^My project is (.+?)[.!]?$/iu, category: 'project', kind: 'fact', subject: 'My' },
@@ -87,7 +87,29 @@ export function extractAssertion(content: string): Assertion | undefined {
   }
 }
 
-export function formationQuestion(query: string): { category: string, qualifier: string, value?: string, multiple: boolean } | undefined {
+// Keep the full source for disclosure. Only the direct object supports a category match.
+const complement = / (?:without|with|over|for|to|rather than|instead of|except|before|after|during|at|on|in|from|by|as|when|while|until|since|of|than|bina|ke bina) /u
+const uncertain = /\b(?:no|not|never|unless|if|either|neither|nor|except|today|temporarily|sometimes|only|occasionally|avoid|excluding|but|and|or)\b/u
+
+const preferenceTypes = new Map<string, readonly string[]>([
+  ['drink', ['water', 'coffee', 'tea', 'juice', 'lemonade', 'cocoa', 'milk', 'smoothies']],
+  ['fruit', ['apples', 'oranges', 'pears', 'mangoes', 'bananas', 'grapes']],
+  ['instrument', ['piano', 'violin', 'guitar', 'flute', 'drums', 'cello']],
+])
+
+/** Require a named object or a supported category before disclosing a general preference. */
+export function matchesPreferenceType(value: string, type: string): boolean {
+  const phrase = canonical(value)
+  if (uncertain.test(phrase) || !/^[a-z][a-z -]*$/u.test(phrase))
+    return false
+  const [object] = phrase.split(complement, 1)
+  const noun = object.split(' ').at(-1)
+  if (!noun)
+    return false
+  return noun === type || preferenceTypes.get(type === 'beverage' ? 'drink' : type)?.includes(noun) === true
+}
+
+export function formationQuestion(query: string): { category: string, qualifier: string, value?: string, multiple: boolean, preferenceType?: string } | undefined {
   const quoted = /^What do you remember about (.+)\?$/iu.exec(query)
   if (quoted) {
     const assertion = extractAssertion(quoted[1])
@@ -95,8 +117,11 @@ export function formationQuestion(query: string): { category: string, qualifier:
       return { category: assertion.category, qualifier: assertion.qualifier, value: assertion.value, multiple: assertion.kind === 'relationship' }
     return
   }
+  const preference = /^(?:what|which) ([a-z]{2,24}) (?:do i (?:like|prefer)|would you (?:pick|choose|recommend) for me)\?$/iu.exec(query)
+  if (preference)
+    return { category: 'preference', qualifier: '', multiple: false, preferenceType: canonical(preference[1]) }
   const direct = [
-    { re: /^What do I prefer(?: for ([\p{L}\p{M} ]{1,40}))?\?$/iu, category: 'preference', qualifier: true },
+    { re: /^What do I prefer(?: for ([\p{L}\p{M}][\p{L}\p{M} ]{0,39}(?: \d{1,3})?))?\?$/iu, category: 'preference', qualifier: true },
     { re: /^Where do I live\?$/iu, category: 'residence' },
     { re: /^What is my project\?$/iu, category: 'project' },
     { re: /^What is my goal\?$/iu, category: 'goal' },
