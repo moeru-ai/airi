@@ -122,7 +122,7 @@ describe('desktop tool receipts', () => {
     expect(readComputerUseReceipt(observe, { ...observation, result: [{ type: 'text', text: 'verified' }] })?.label).toBe('unknown')
     expect(readComputerUseReceipt(observe, outcome(undefined))?.label).toBe('unknown')
     const capture = JSON.stringify({ dispatchOutcome: 'response_received', content: [{ type: 'text', text: 'snapshot' }] })
-    expect(readComputerUseReceipt(observe, { ...observation, result: capture })?.label).toBe('observed')
+    expect(readComputerUseReceipt(observe, { ...observation, result: capture })?.label).toBe('no-screenshot')
   })
 
   it.each([
