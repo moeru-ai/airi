@@ -126,6 +126,7 @@ describe('setupAutoUpdater', () => {
     vi.unstubAllEnvs()
     vi.stubEnv('AIRI_UPDATE_CHANNEL', undefined)
     bundleState.version = '0.9.0-beta.4'
+    injeca.provide('services:auto-updater:cleanup', () => vi.fn().mockResolvedValue({ cleaned: [] }))
   })
 
   it.each([

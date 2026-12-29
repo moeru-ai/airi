@@ -28,11 +28,7 @@ import {
   electronSetUpdaterPreferences,
 } from '../../../shared/eventa'
 import { channelOfVersion, updateChannels } from '../../../shared/update-channels'
-import {
-  cleanupRedundantPendingInstallers,
-  getWindowsUpdaterCacheDir,
-  hashFileSha512,
-} from './auto-updater-cleanup'
+import { cleanupRedundantPendingInstallers } from './auto-updater-cleanup'
 import { changesUrlOf, fetchGitHubReleaseNotes, hasGitHubRelease } from './release-notes'
 
 const UPDATE_CHANNEL_ENV_KEY = 'AIRI_UPDATE_CHANNEL'
@@ -256,7 +252,7 @@ function createDisabledAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
 }
 
 export type { CleanupPendingInstallersOptions }
-export { cleanupRedundantPendingInstallers, getWindowsUpdaterCacheDir, hashFileSha512 }
+export { cleanupRedundantPendingInstallers }
 
 /**
  * Serves the AIRI updater contract with the ergosphere-it updater, which the launcher runs. It checks at launch and

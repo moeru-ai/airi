@@ -26,14 +26,12 @@ export interface CleanupPendingInstallersOptions {
   retryDelayMs?: number
 }
 
-/** Returns the Windows updater cache directory from `AIRI_UPDATER_CACHE_DIR` or `LOCALAPPDATA`. */
-export function getWindowsUpdaterCacheDir(): string {
+function getWindowsUpdaterCacheDir(): string {
   return process.env.AIRI_UPDATER_CACHE_DIR
     || join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'ai.moeru.airi-updater')
 }
 
-/** Computes the base64-encoded SHA-512 digest of a file. */
-export async function hashFileSha512(filePath: string): Promise<string> {
+async function hashFileSha512(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha512')
     createReadStream(filePath)
