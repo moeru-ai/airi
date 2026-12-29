@@ -102,6 +102,7 @@ import { useStickersStore } from './modules/stickers'
 import { useWebSearchStore } from './modules/web-search'
 import { useRecipeStorageStore } from './recipe-storage'
 import { useRecipesStore } from './recipes'
+import { useSettingsGeneral } from './settings/general'
 import { executeToolCallRerun } from './tool-call-rerun'
 import { useToolCardsStore } from './tool-cards'
 import { useTrashStore } from './trash'
@@ -320,6 +321,7 @@ export const useChatStore = defineStore('chat', () => {
   const llmStore = useLLM()
   const llmToolsStore = useLlmToolsStore()
   const llmToolsetPromptsStore = useLlmToolsetPromptsStore()
+  const settingsGeneral = useSettingsGeneral()
   // Instantiate the web-search store eagerly so its `configured` watcher registers
   // WEB_SEARCH_TOOLSET_PROMPT before getSystemPromptSupplement is read below. The
   // tool resolver that would otherwise be the first to create this store runs after
@@ -1918,6 +1920,11 @@ export const useChatStore = defineStore('chat', () => {
       messageId,
       providerId: options.providerId ?? activeProvider.value,
       systemPromptSupplement: task ? '' : options.systemPromptSupplement ?? llmToolsetPromptsStore.activeToolsetPrompt,
+      translationLanguage: options.translationLanguage ?? (
+        settingsGeneral.translationSubtitleEnabled && !options.background && !options.scene
+          ? settingsGeneral.translationLanguage
+          : undefined
+      ),
       signal: options.signal ? AbortSignal.any([options.signal, abort.signal]) : abort.signal,
     }
     return trackForegroundSend(key, sessionId, sendingMessage, abort, async () => {
@@ -2308,6 +2315,10 @@ export const useChatStore = defineStore('chat', () => {
       return existing.request
 
     const abort = new AbortController()
+    // Preparation and queued turns keep the subtitle setting from the original request.
+    const translationLanguage = settingsGeneral.translationSubtitleEnabled && !cardSend.background && isOwnerSession(payload.sessionId)
+      ? settingsGeneral.translationLanguage
+      : undefined
     const task = retryHistoryWrites.has(payload.sessionId) ? undefined : taskContext.capture(payload.sessionId)
     const starts: SendStarts = new Map()
     let invoked: Recipe[] = []
@@ -2325,7 +2336,8 @@ export const useChatStore = defineStore('chat', () => {
           commandRecipeId = command.recipeId
         }
       }
-      return prepareSend({ ...payload, messageId }, abort.signal, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
+      const options = await prepareSend({ ...payload, messageId }, abort.signal, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
+      return { ...options, translationLanguage }
     }, abort.signal, task)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
@@ -2791,6 +2803,7 @@ export const useChatStore = defineStore('chat', () => {
     emitAfterSendHooks: runtime.hooks.emitAfterSendHooks,
     emitTokenLiteralHooks: runtime.hooks.emitTokenLiteralHooks,
     emitTokenSpecialHooks: runtime.hooks.emitTokenSpecialHooks,
+    emitTokenTranslationHooks: runtime.hooks.emitTokenTranslationHooks,
     emitStreamEndHooks: runtime.hooks.emitStreamEndHooks,
     emitAssistantResponseEndHooks: runtime.hooks.emitAssistantResponseEndHooks,
     emitAssistantMessageHooks: runtime.hooks.emitAssistantMessageHooks,
@@ -2804,6 +2817,7 @@ export const useChatStore = defineStore('chat', () => {
     onAfterSend: runtime.hooks.onAfterSend,
     onTokenLiteral: runtime.hooks.onTokenLiteral,
     onTokenSpecial: runtime.hooks.onTokenSpecial,
+    onTokenTranslation: runtime.hooks.onTokenTranslation,
     onStreamEnd: runtime.hooks.onStreamEnd,
     onAssistantResponseEnd: runtime.hooks.onAssistantResponseEnd,
     onAssistantMessage: runtime.hooks.onAssistantMessage,
