@@ -124,3 +124,13 @@ Speech segments reuse known models and refresh a missing model, including models
 A successful, validated response replaces the entire catalog, including when it contains no models.
 Failed or canceled discovery leaves the last successful catalog unchanged and reports the error to the caller.
 The chat adapter accepts the xsAI WAV option and requires the stream's `[DONE]` marker before returning audio.
+
+## MiMo transcription
+
+MiMo transcription uses `mimo-v2.5-asr` and accepts WAV or MP3 container bytes.
+The provider validates their signatures and limits the Base64 payload to 10 MB.
+It sends one `input_audio` part with a matching data URL and format.
+The response must identify the dedicated ASR model and contain a string transcript.
+Language choices are `auto`, `zh`, and `en`. Request options take precedence over saved configuration.
+The portable provider does not decode browser recorder formats.
+The Stage UI upload boundary converts other containers with AudioContext. Hearing microphone input uses its existing mono WAV encoder.

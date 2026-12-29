@@ -20,6 +20,8 @@ export { portableProviderDefinitions }
 export * from './generation'
 export { listDiscoveredModels } from './model-catalog'
 export type { DiscoveredModel } from './model-catalog'
+export { MIMO_ASR_LANGUAGES, MIMO_ASR_MODEL, mimoAsrAudioFormat } from './providers/cloud/mimo-audio'
+export type { MimoAsrLanguage } from './providers/cloud/mimo-audio'
 export { createWebSpeechAPIProvider, streamWebSpeechAPITranscription } from './providers/local/browser-web-speech-api'
 export { createSherpawTranscriptionDefinition, executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from './providers/local/sherpaw-transcription'
 export type { SherpawModelResource, SherpawTranscriptionHost } from './providers/local/sherpaw-transcription'
