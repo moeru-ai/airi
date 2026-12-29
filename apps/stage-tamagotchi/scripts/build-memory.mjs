@@ -2,7 +2,7 @@ import process from 'node:process'
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import pins from './memory-inputs.json' with { type: 'json' }
@@ -67,13 +67,20 @@ async function stage(cache) {
   const inputs = join(cache, 'inputs')
   await stageInputs(existsSync(inputs) ? '--verify' : '--download', inputs)
   const runtime = 'node_modules/onnxruntime-node'
+  const cached = join(cache, 'e5-small.ort')
+  const reuse = existsSync(cached)
+  if (reuse && !lstatSync(cached).isFile())
+    throw new Error('Invalid cached memory model')
   execFileSync(process.execPath, [
     join(engine, 'scripts/prepare-assets.mjs'),
-    join(inputs, 'model_int8.onnx'),
+    reuse ? cached : join(inputs, 'model_int8.onnx'),
     join(inputs, 'tokenizer.json'),
     join(root, runtime),
     join(root, 'assets'),
   ], { stdio: 'inherit' })
+  // The converter checks the approved output hash on both paths.
+  if (!reuse)
+    copyFileSync(join(root, 'assets', 'e5-small.ort'), cached, constants.COPYFILE_EXCL)
   const notices = join(root, 'notices')
   mkdirSync(notices)
   copyFileSync(join(import.meta.dirname, 'memory-attribution.txt'), join(notices, 'attribution.txt'))

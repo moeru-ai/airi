@@ -16,7 +16,9 @@ node scripts/build-memory.mjs private <cache-directory>
 
 Both commands stage the runtime. The second also builds a private unsigned NSIS installer under the cache directory.
 The build installs pinned CPU dependencies without lifecycle scripts. It checks the sorted file inventory before conversion.
-It verifies cached inputs or fetches the pinned files, converts the model and tokenizer, and adds license notices.
+It verifies cached inputs or fetches the pinned files, prepares the model and tokenizer, and adds license notices.
+The first successful conversion saves the approved graph as `e5-small.ort` in the cache.
+Later builds verify its hash and regenerate the tokenizer. A damaged cache stops the build.
 The worker uses the bundled Node executable. The main process contains the expected manifest hash.
 The packager checks the staged and copied inventories. An unexpected hash stops the build.
 For a failed or partial download, use a new empty cache. Never change a digest to accept an unknown file.
