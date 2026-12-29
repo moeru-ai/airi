@@ -30,8 +30,11 @@ export const mainFrameRadius = 16
 /** The corner radius of the chat panel. */
 export const chatPanelRadius = 28
 
-/** The column of the window buttons and the characters beside the chat panel, and the gap between them. */
-export const chatColumn = { width: 56, gap: 8, radius: 20 } as const
+/**
+ * The column of the window buttons and the characters beside the chat panel, and the gap between them. Its islands
+ * have round ends, so the radius is half the width.
+ */
+export const chatColumn = { width: 48, gap: 8, radius: 24 } as const
 
 /** The column moves to the other side once the chat is this far past the middle of the main window. */
 const columnTurn = 36

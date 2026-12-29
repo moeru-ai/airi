@@ -81,6 +81,17 @@ describe('character rail', () => {
     expect(screen.emitted('manage')).toHaveLength(1)
   })
 
+  it('marks the character on the stage with a dot in an island, but only while the island has more than one character', async () => {
+    const { screen, cardStore } = await renderRail({ variant: 'island' })
+    const dots = () => Array.from(document.querySelectorAll('[data-testid="character-rail-on-stage"]'), dot => dot.closest('[data-testid="character-rail-item"]')?.getAttribute('aria-label'))
+
+    await expect.poll(dots).toEqual(['Second · on stage'])
+    await expect.element(screen.getByRole('button', { name: 'Second · on stage' })).toHaveAttribute('aria-pressed', 'true')
+
+    cardStore.cards = new Map([['second', card('Second')]])
+    await expect.poll(dots).toEqual([])
+  })
+
   it('stays a column of avatars without names when docked in a window', async () => {
     const { screen } = await renderRail({ variant: 'docked' })
     const rail = screen.getByTestId('character-rail')
