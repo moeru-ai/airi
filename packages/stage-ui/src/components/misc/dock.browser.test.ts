@@ -228,12 +228,13 @@ describe('dock', () => {
       `,
     }))
     const dock = screen.getByTestId('dock').element()
-    const highlight = dock.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')!
+    const track = dock.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')!
+    const highlight = track.querySelector<HTMLElement>('span')!
     // The background slides, so read the place that it moves to, not a frame of the slide.
     const placed = () => [highlight.style.transform, highlight.style.width, highlight.style.height, highlight.style.opacity]
     const placeOf = (item: Element) => {
       const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = item as HTMLElement
-      return [`translate(${offsetLeft}px, ${offsetTop}px)`, `${offsetWidth}px`, `${offsetHeight}px`, '1']
+      return [`translate(${offsetLeft - track.offsetLeft}px, ${offsetTop - track.offsetTop}px)`, `${offsetWidth}px`, `${offsetHeight}px`, '1']
     }
     const microphone = screen.getByRole('button', { name: 'Microphone' })
     const title = screen.getByRole('button', { name: 'Title' })

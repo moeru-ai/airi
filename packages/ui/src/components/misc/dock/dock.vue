@@ -14,8 +14,9 @@ import { useDockHighlight } from './use-dock-highlight'
  * tooltips, and the surface of their tooltips from it.
  *
  * The dock draws one hover background, which moves to the item under the pointer. An item takes part when it has
- * `data-dock-item`: `icon` for a round item, such as a `DockButton` or a grip, and `wide` for an item with text. Two
- * `icon` items side by side overlap a little, so their icons sit closer than their hover circles.
+ * `data-dock-item`: `icon` for an item with an icon, such as a `DockButton` or a grip, and `wide` for an item with text.
+ * Two `icon` items side by side overlap a little, so their icons sit closer than their hover shapes. An item at an end
+ * can be shorter than a button. Its background follows the round end of the dock.
  */
 const props = withDefaults(defineProps<{
   /** @default 'horizontal' */
@@ -83,8 +84,9 @@ provideDockContext({
 })
 
 const root = useTemplateRef<HTMLElement>('root')
+const track = useTemplateRef<HTMLElement>('track')
 const highlight = useTemplateRef<HTMLElement>('highlight')
-useDockHighlight(root, highlight)
+useDockHighlight({ dock: root, track, highlight, orientation: () => props.orientation })
 
 const directionClasses = computed(() => {
   if (props.orientation === 'vertical')
@@ -129,18 +131,27 @@ const surfaceStyle = computed(() => props.variant === 'blurry'
   >
     <!--
       The one hover background. It fades on linear time and slides on an ease-out curve, at the speed of the hover
-      fill that it replaces. `useDockHighlight` places it.
+      fill that it replaces. `useDockHighlight` places it. The box around it lies at the padding of the dock and cuts
+      the part that reaches past the round ends.
     -->
     <span
-      ref="highlight"
+      ref="track"
       aria-hidden="true"
       :class="[
-        'pointer-events-none absolute left-0 top-0 -z-1 rounded-full opacity-0',
-        '[transition:opacity_150ms_linear,transform_150ms_ease-out,width_150ms_ease-out,height_150ms_ease-out]',
-        'motion-reduce:transition-none',
-        dockHighlightClasses(props.variant),
+        'pointer-events-none absolute -z-1 overflow-hidden rounded-full',
+        props.size === 'lg' ? 'inset-1' : 'inset-0.5',
       ]"
-    />
+    >
+      <span
+        ref="highlight"
+        :class="[
+          'absolute left-0 top-0 opacity-0',
+          '[transition:opacity_150ms_linear,transform_150ms_ease-out,width_150ms_ease-out,height_150ms_ease-out,clip-path_150ms_ease-out]',
+          'motion-reduce:transition-none',
+          dockHighlightClasses(props.variant),
+        ]"
+      />
+    </span>
     <slot />
   </div>
 </template>
