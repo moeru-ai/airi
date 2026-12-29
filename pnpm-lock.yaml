@@ -1419,8 +1419,11 @@ catalogs:
       version: 4.1.12
   xsai:
     unspeech:
-      specifier: ^0.1.20
-      version: 0.1.20
+      specifier: ^0.1.23
+      version: 0.1.23
+    xsai-chromium-prompt:
+      specifier: ~1.0.0-beta.1
+      version: 1.0.0-beta.1
 
 overrides:
   '@huggingface/transformers>onnxruntime-node': 1.27.0
@@ -10062,8 +10065,11 @@ packages:
   '@moeru/std@0.1.0-beta.20':
     resolution: {integrity: sha512-09Nunc5dLT0+oAaLV18nIGHLkQO3LOUGOpGcQ2VIFTqWybJojT9geawhTVtuclYcJtIApgIt+3BLWI1K9dYpFw==}
 
-  '@moeru/three-mmd-physics-ammo@0.2.0-beta.3':
-    resolution: {integrity: sha512-jBqSZkaTAJ8fmkONI/CHAJUL1AcoJMo36n4SloFlTZzuy7cbIut8lDO2J9ld9jVfQloM4fMNdwHI6j0D7A2Y1Q==}
+  '@moeru/std@0.1.0-beta.21':
+    resolution: {integrity: sha512-ZhVomUEBx6RbD3OtspNN5+ew8GAwhkz1CRoKkIDG/U0PojOjh7HI/RHVSS2ABmry4eryKofzne/0yIZIHL6Xig==}
+
+  '@moeru/three-mmd-physics-ammo@0.2.0-beta.5':
+    resolution: {integrity: sha512-XE5xH1ger24H5k36Q8DMdIywwxDArx/9y9Gg8f/vOtHhJNEB9TRvw6yaw7YHC6+tdq4puw/OZoYnnN+UfjGjHg==}
     peerDependencies:
       '@moeru/three-mmd': ^0.2.0-beta.5
       '@types/three': '>=0.187.0'
