@@ -10,6 +10,7 @@ import type { WidgetsWindowManager } from '../../widgets'
 import { defineInvokeHandler } from '@moeru/eventa'
 
 import { electronOpenMainDevtools, electronOpenSettings } from '../../../../shared/eventa'
+import { createAuthService } from '../../../services/airi/auth'
 import { createMcpServersService } from '../../../services/airi/mcp-servers'
 import { createWidgetsService } from '../../../services/airi/widgets'
 import { setupBaseWindowElectronInvokes } from '../../shared/window'
@@ -30,6 +31,8 @@ export async function setupChatWindowElectronInvokes(params: {
 
   createWidgetsService({ context, widgetsManager: params.widgetsManager, window: params.window })
   createMcpServersService({ context, manager: params.mcpManager })
+  // The chat asks for sign-in when no chat provider is ready, so it starts the login itself.
+  createAuthService({ context, window: params.window })
 
   defineInvokeHandler(context, electronOpenMainDevtools, () => params.window.webContents.openDevTools({ mode: 'detach' }))
   defineInvokeHandler(context, electronOpenSettings, payload => params.openSettingsWindow(payload?.route))
