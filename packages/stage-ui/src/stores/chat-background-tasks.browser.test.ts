@@ -16,7 +16,6 @@ import { defineComponent, h, toRaw } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { recipesRepo } from '../database/repos/recipes.repo'
-import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { MCP_AGENT_EXECUTION_PROMPT } from '../tools/mcp'
 import { USE_RECIPE_TOOL_NAME } from '../tools/use-recipe'
 import { useLLM } from './ai/chat-llm/llm'
@@ -24,7 +23,6 @@ import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
-import { useFeatureFlagsStore } from './feature-flags'
 import { useModsServerChannelStore } from './mods/api/channel-server'
 import { useConsciousnessStore } from './modules/consciousness'
 import { useRecipesStore } from './recipes'
@@ -97,7 +95,7 @@ afterEach(async () => {
   await recipesRepo.clear()
 })
 
-it.each(['off', 'cleanup', 'delete', 'leadership'] as const)('invalidates the correct summary on %s without aborting an unrelated request', async (change) => {
+it.each(['cleanup', 'delete', 'leadership'] as const)('invalidates the correct summary on %s without aborting an unrelated request', async (change) => {
   const started = [Promise.withResolvers<AbortSignal>(), Promise.withResolvers<AbortSignal>()]
   const prepared = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   const summaryGate = Promise.withResolvers<void>()
@@ -110,7 +108,7 @@ it.each(['off', 'cleanup', 'delete', 'leadership'] as const)('invalidates the co
     toolInvocations: [],
     projectionIssues: [],
   })) }] }
-  const { pinia, chat, sessions } = await setupChat(async (_prompt, options) => {
+  const { chat, sessions } = await setupChat(async (_prompt, options) => {
     const signal = options?.abortSignal
     if (!signal)
       throw new Error('Missing fixture signal')
@@ -130,9 +128,6 @@ it.each(['off', 'cleanup', 'delete', 'leadership'] as const)('invalidates the co
     await mainGate.promise
     return 'Fixture finished'
   })
-  const flags = useFeatureFlagsStore(pinia)
-  flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
-  flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
   let leadershipChanged: ((leader: boolean) => void) | undefined
   if (change === 'leadership') {
     const leadership: SyncedPiniaRuntime = {
@@ -169,8 +164,6 @@ it.each(['off', 'cleanup', 'delete', 'leadership'] as const)('invalidates the co
     await expect.poll(() => summaries).toBe(1)
     const signalA = await started[0]!.promise
 
-    if (change === 'off')
-      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, false)
     if (change === 'cleanup')
       cleanup = chat.cleanup(a)
     if (change === 'delete')
@@ -437,19 +430,8 @@ it('runs a recipe with every registered tool', async () => {
   await waitForNotices(chat, sessions, parent, 1)
 })
 
-it.each([
-  { mode: 'off', prefix: 'settled' },
-  { mode: 'synchronous', prefix: 'settled' },
-  { mode: 'background', prefix: 'settled' },
-  { mode: 'background', prefix: 'in-flight' },
-  { mode: 'background', prefix: 'edited' },
-] as const)('uses $mode scheduling with a $prefix prefix and preserves the session history', async ({ mode, prefix }) => {
+it.each(['settled', 'in-flight', 'edited'] as const)('compacts in the background with a %s prefix and preserves the session history', async (prefix) => {
   const { pinia, chat, sessions, stream } = await setupChat(async () => '')
-  const flags = useFeatureFlagsStore(pinia)
-  if (mode === 'synchronous' || prefix === 'in-flight') {
-    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, mode)
-    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
-  }
   const releaseForeground = Promise.withResolvers<void>()
   const releaseFourthTool = Promise.withResolvers<void>()
   const note = 'Earlier fixture visual facts.'
@@ -481,7 +463,7 @@ it.each([
         }
         else {
           foregroundRequests++
-          if (mode === 'background' && foregroundRequests === 6)
+          if (foregroundRequests === 6)
             await releaseForeground.promise
         }
         const callsTool = !summary && foregroundRequests < 5
@@ -529,59 +511,53 @@ it.each([
   expect(JSON.stringify(history)).not.toContain('Earlier fixture visual facts.')
   expect(JSON.stringify(history)).toContain('A'.repeat(100000))
   const currentWireHas = (value: string) => JSON.stringify(requests.findLast(request => !request.summary)?.body).includes(value)
-  if (mode === 'background') {
-    const storedRows = history.length
-    let original = JSON.stringify(history)
-    if (prefix === 'in-flight')
-      await expect.poll(() => completedSummaries).toBe(1)
-    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
-    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
-    const foreground = chat.send({ sessionId: owner, text: 'Read the settled observations without tools.' })
-    try {
-      await expect.poll(() => foregroundRequests).toBe(6)
-      // The old snapshot can finish, but no new summary can start during the live foreground request.
-      await new Promise(resolve => setTimeout(resolve, 100))
-      expect(summaryRequests).toBe(prefix === 'in-flight' ? 1 : 0)
-      expect(currentWireHas(note)).toBe(false)
-    }
-    finally {
-      releaseForeground.resolve()
-      await foreground
-    }
-
-    if (prefix === 'edited') {
-      await expect.poll(() => completedSummaries).toBe(1)
-      const saved = sessions.getSessionMessages(owner).map(message => toRaw(message))
-      const before = saved.find(message => message.role === 'user')
-      expect(before?.id).toBeDefined()
-      await sessions.replaceSessionHistory(owner, saved.map(message => message.role === 'user' && message.id === before?.id
-        ? { ...message, content: 'Observe the revised fixture.' }
-        : message))
-      original = JSON.stringify(sessions.getSessionMessages(owner).slice(0, storedRows))
-      await chat.send({ sessionId: owner, text: 'Read the edited observations.' })
-      expect(currentWireHas(note)).toBe(false)
-      expect(currentWireHas('Observe the revised fixture.')).toBe(true)
-    }
-
-    // A changed prefix must not reuse the first result. The next settled snapshot can still compact.
-    await expect.poll(() => completedSummaries).toBe(changed ? 2 : 1)
-    await chat.send({ sessionId: owner, text: 'Continue without another tool call.' })
-    expect(observer).toHaveBeenCalledTimes(4)
-    expect(JSON.stringify(sessions.getSessionMessages(owner).slice(0, storedRows)) === original).toBe(true)
+  const storedRows = history.length
+  let original = JSON.stringify(history)
+  if (prefix === 'in-flight')
+    await expect.poll(() => completedSummaries).toBe(1)
+  const foreground = chat.send({ sessionId: owner, text: 'Read the settled observations without tools.' })
+  try {
+    await expect.poll(() => foregroundRequests).toBe(6)
+    // The old snapshot can finish, but no new summary can start during the live foreground request.
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(summaryRequests).toBe(prefix === 'in-flight' ? 1 : 0)
+    expect(currentWireHas(note)).toBe(false)
   }
-  const expectedSummaries = mode === 'off' ? 0 : mode === 'background' && !changed ? 1 : 2
+  finally {
+    releaseForeground.resolve()
+    await foreground
+  }
+
+  if (prefix === 'edited') {
+    await expect.poll(() => completedSummaries).toBe(1)
+    const saved = sessions.getSessionMessages(owner).map(message => toRaw(message))
+    const before = saved.find(message => message.role === 'user')
+    expect(before?.id).toBeDefined()
+    await sessions.replaceSessionHistory(owner, saved.map(message => message.role === 'user' && message.id === before?.id
+      ? { ...message, content: 'Observe the revised fixture.' }
+      : message))
+    original = JSON.stringify(sessions.getSessionMessages(owner).slice(0, storedRows))
+    await chat.send({ sessionId: owner, text: 'Read the edited observations.' })
+    expect(currentWireHas(note)).toBe(false)
+    expect(currentWireHas('Observe the revised fixture.')).toBe(true)
+  }
+
+  // A changed prefix must not reuse the first result. The next settled snapshot can still compact.
+  await expect.poll(() => completedSummaries).toBe(changed ? 2 : 1)
+  await chat.send({ sessionId: owner, text: 'Continue without another tool call.' })
+  expect(observer).toHaveBeenCalledTimes(4)
+  expect(JSON.stringify(sessions.getSessionMessages(owner).slice(0, storedRows)) === original).toBe(true)
+  const expectedSummaries = changed ? 2 : 1
   await expect.poll(() => completedSummaries).toBe(expectedSummaries)
   const summaries = requests.filter(request => request.summary)
   expect(summaries).toHaveLength(expectedSummaries)
   expect(summaries.every(request => !request.body.tools?.length)).toBe(true)
-  if (mode === 'synchronous')
-    expect(JSON.stringify(summaries[1]!.body.messages).includes(note)).toBe(true)
   if (changed)
     expect(currentWireHas(note)).toBe(false)
-  expect(currentWireHas(changed ? replacement : note)).toBe(mode !== 'off')
+  expect(currentWireHas(changed ? replacement : note)).toBe(true)
   const other = await sessions.createSession(sessions.sessionMetas[owner]!.characterId)
   await chat.send({ sessionId: other, text: 'Another session question.' })
   expect(JSON.stringify(requests.at(-1)?.body)).not.toContain('Earlier fixture visual facts.')
   expect(JSON.stringify(requests.at(-1)?.body)).not.toContain('Read-only receipt.')
-  console.info(JSON.stringify({ boundary: 'Real Chat stores, resolver, SDK and summary stream. Controlled provider and read-only fixture.', mode, observations, foregroundRequests, summaryRequests: summaries.length, summaryTools: summaries[0]?.body.tools, persistedMessages: history.length }))
+  console.info(JSON.stringify({ boundary: 'Real Chat stores, resolver, SDK and summary stream. Controlled provider and read-only fixture.', prefix, observations, foregroundRequests, summaryRequests: summaries.length, summaryTools: summaries[0]?.body.tools, persistedMessages: history.length }))
 })
