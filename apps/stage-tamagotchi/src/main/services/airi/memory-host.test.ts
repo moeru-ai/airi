@@ -35,6 +35,29 @@ describe('native memory authority', () => {
   })
 
   describe.runIf(process.platform === 'win32' && process.arch === 'x64')('windows host', () => {
+    it('retries overloaded reads within the same generation', async () => {
+      const { host, owner, partition } = setup()
+      await host.bind(partition)
+      const { generation } = await host.update(host.status().generation, policy)
+      owner.management.mockResolvedValueOnce({ status: 'overload' })
+      expect(await host.manage(generation, { type: 'policy' })).toEqual({ status: 'ok' })
+      expect(owner.management).toHaveBeenCalledTimes(2)
+      await host.stop()
+    })
+
+    it('cancels overloaded reads when the selection changes', async () => {
+      const { host, owner, partition } = setup()
+      await host.bind(partition)
+      const { generation } = await host.update(host.status().generation, policy)
+      owner.management.mockResolvedValueOnce({ status: 'overload' })
+      const read = host.manage(generation, { type: 'policy' })
+      await Promise.resolve()
+      await host.bind()
+      expect(await read).toEqual({ status: 'cancelled' })
+      expect(owner.management).toHaveBeenCalledTimes(1)
+      await host.stop()
+    })
+
     it('requires host approval and a durable save before starting', async () => {
       const { host, owner, partition } = setup()
       await host.bind(partition)

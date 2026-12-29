@@ -105,7 +105,21 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
       const source = committed(initial.scope, turn)
       if (!source || source.event.turn !== turn || !isDeepStrictEqual(source.event.scope, initial.scope))
         throw new Error('Missing committed source')
-      return foreground(() => owner.ingest(structuredClone(source)))
+      return foreground(async () => {
+        for (const wait of [25, 75, 150, 0]) {
+          if (!current() || !isDeepStrictEqual(source, committed(initial.scope, turn)))
+            throw new Error('Expired committed source')
+          try {
+            return await owner.ingest(structuredClone(source))
+          }
+          catch (error) {
+            // The owner rejects overload before it starts an admission transaction.
+            if (!wait || !(error instanceof Error) || error.message !== 'memory-overload')
+              throw error
+            await new Promise(resolve => setTimeout(resolve, wait))
+          }
+        }
+      })
     },
     /** Bind one fetch to one trusted request. A retry must acquire fresh authority. */
     transport(delivery, send, report) {

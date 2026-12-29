@@ -2,6 +2,28 @@
 
 Local processing starts disabled. Normal builds have no authorized local profile. Account memory uses the existing account controls and storage. Enabling account memory cannot start this worker.
 
+## Build a private Windows package
+
+The standard build excludes the runtime. For a private x64 package, use a clean Git checkout and install workspace dependencies with the frozen lock.
+Use the official Windows x64 Node 26.12.1 distribution with npm. Install the desktop Electron dependency first.
+Review the [model terms and pins](../../packages/local-memory/README.md#prepare-a-private-test-installation) before running either command.
+Run these commands from this application directory. Choose a dedicated writable cache outside the repository.
+
+```sh
+node scripts/build-memory.mjs stage <cache-directory>
+node scripts/build-memory.mjs private <cache-directory>
+```
+
+Both commands stage the runtime. The second also builds a private unsigned NSIS installer under the cache directory.
+The build installs pinned CPU dependencies without lifecycle scripts. It checks the sorted file inventory before conversion.
+It verifies cached inputs or fetches the pinned files, converts the model and tokenizer, and adds license notices.
+The worker uses the bundled Node executable. The main process contains the expected manifest hash.
+The packager checks the staged and copied inventories. An unexpected hash stops the build.
+For a failed or partial download, use a new empty cache. Never change a digest to accept an unknown file.
+
+The private build verifies installed files. It has no trusted conversation binding and keeps local memory unavailable.
+It never downloads runtime files at startup. Do not distribute the installer. The model export still needs redistribution review.
+
 ## Testing the isolated catalog
 
 Use Windows x64, a frozen dependency install and a verified local-memory test release containing its own Node runtime. In a disposable environment set AIRI_MEMORY_TEST_ROOT to the release directory. Set AIRI_MEMORY_TEST_SHA256 and MAIN_VITE_MEMORY_TEST_SHA256 to the independently verified release manifest SHA-256. From this application directory run

@@ -7,6 +7,7 @@ import type { ChatAttempt, ConversationJournal } from './memory-conversation'
 import process from 'node:process'
 
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { managementRequestSchema, managementVersion } from '@proj-airi/stage-shared/memory-management'
 import { policySchema } from '@proj-airi/stage-shared/memory-policy'
@@ -246,7 +247,16 @@ export class MemoryHost {
       return { status: 'cancelled' }
     if (mutation)
       partition.conversation?.journal.invalidate()
-    const result = await owner.management(parsed.output, signal)
+    let result = await owner.management(parsed.output, signal)
+    // A background step can occupy the worker briefly. Never replay a confirmed mutation.
+    for (const wait of [25, 75, 150]) {
+      if (mutation || result.status !== 'overload')
+        break
+      await delay(wait, undefined, { signal }).catch(() => {})
+      if (signal.aborted || this.#owner !== owner)
+        return { status: 'cancelled' }
+      result = await owner.management(parsed.output, signal)
+    }
     if (mutation)
       partition.conversation?.journal.invalidate()
     return signal.aborted ? { status: 'cancelled' } : result

@@ -16,7 +16,7 @@ let runtime
 let selected
 let starting
 let stopping
-let source
+const sources = new Map()
 const route = { protocol: 'chat', provider: 'local', model: 'local-byte-chat', tokenizer: 'bytes', endpoint: '' }
 let attempt
 
@@ -34,7 +34,10 @@ async function start({ release, profile, selection, port }) {
     profile,
     signal: lifetime.signal,
     selection: () => selected,
-    committed: (scope, turn) => source?.event.turn === turn && isDeepStrictEqual(scope, source.event.scope) ? source : undefined,
+    committed(scope, turn) {
+      const source = sources.get(turn)
+      return source && isDeepStrictEqual(scope, source.event.scope) ? source : undefined
+    },
     confirm: request => request.type === 'export'
       ? Array.from(approvals.values()).some(approval => isDeepStrictEqual(approval, request))
       : approvals.has(request.operation) && isDeepStrictEqual(approvals.get(request.operation), request),
@@ -100,12 +103,15 @@ async function run({ type, id, value }, report) {
     }
   }
   if (type === 'ingest') {
-    source = value
+    const turn = value.event.turn
+    if (sources.has(turn) || sources.size >= 8)
+      throw new Error('Formation queue full')
+    sources.set(turn, value)
     try {
-      return runtime.ingest(source.event.turn)
+      return await runtime.ingest(turn)
     }
     finally {
-      source = undefined
+      sources.delete(turn)
     }
   }
   if (type !== 'management' && type !== 'reconcile')
@@ -117,6 +123,7 @@ async function run({ type, id, value }, report) {
   if (mutation) {
     if (!approval || approvals.has(approval))
       throw new Error('Invalid confirmation')
+    sources.clear()
     approvals.set(approval, value)
   }
   const controller = new AbortController()

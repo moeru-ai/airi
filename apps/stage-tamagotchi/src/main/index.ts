@@ -67,6 +67,7 @@ import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-clie
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { MemoryHost } from './services/airi/memory-host'
 import { registerMemoryHostHandlers } from './services/airi/memory-ipc'
+import { verifyMemoryRelease } from './services/airi/memory-release'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
@@ -343,6 +344,12 @@ app.whenReady().then(async () => {
       if (import.meta.env.MODE === 'memory-test') {
         const { bindTestProfile } = await import('./services/airi/memory-test-profile')
         await bindTestProfile(host, import.meta.env.MAIN_VITE_MEMORY_TEST_SHA256 ?? '', dependsOn.i18n)
+      }
+      else if (app.isPackaged && import.meta.env.MAIN_VITE_MEMORY_SHA256) {
+        const root = join(process.resourcesPath, 'memory-runtime')
+        void verifyMemoryRelease(root, import.meta.env.MAIN_VITE_MEMORY_SHA256).catch(() => {
+          console.warn('Local memory release verification failed')
+        })
       }
       const transport = createContext(ipcMain)
       registerMemoryHostHandlers(transport.context, host, (options) => {

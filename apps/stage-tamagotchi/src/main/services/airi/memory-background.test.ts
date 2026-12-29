@@ -12,9 +12,10 @@ it.runIf(process.platform === 'win32' && process.arch === 'x64' && process.versi
   const failed = vi.fn()
   const writing = Promise.withResolvers<void>()
   const scope = { user: 'local', character: 'card', session: 'session' }
+  const ingest = vi.fn().mockRejectedValueOnce(new Error('memory-overload')).mockImplementation(() => writing.promise)
   class Owner {
     formationStep = step
-    ingest = () => writing.promise
+    ingest = ingest
     stop = vi.fn()
   }
   const host = openLocalMemory(Owner, {
@@ -33,6 +34,7 @@ it.runIf(process.platform === 'win32' && process.arch === 'x64' && process.versi
     host.startBackground(failed)
     const receipt = host.ingest('one')
     await vi.advanceTimersByTimeAsync(1000)
+    expect(ingest).toHaveBeenCalledTimes(2)
     expect(step).not.toHaveBeenCalled()
     writing.resolve()
     await receipt

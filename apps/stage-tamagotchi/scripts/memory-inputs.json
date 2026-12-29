@@ -1,0 +1,56 @@
+{
+  "dependencies": {
+    "@moeru/eventa": "1.0.3",
+    "@moeru/std": "0.1.0-beta.17",
+    "adm-zip": "0.5.18",
+    "define-data-property": "1.1.4",
+    "define-properties": "1.2.1",
+    "es-define-property": "1.0.1",
+    "es-errors": "1.3.0",
+    "escape-string-regexp": "4.0.0",
+    "global-agent": "4.1.8",
+    "globalthis": "1.0.4",
+    "gopd": "1.2.0",
+    "has-property-descriptors": "1.0.2",
+    "matcher": "4.0.0",
+    "nanoid": "6.0.2",
+    "object-keys": "1.1.1",
+    "onnxruntime-common": "1.27.0",
+    "onnxruntime-node": "1.27.0",
+    "picomatch": "4.0.7",
+    "semver": "7.8.6",
+    "serialize-error": "8.1.0",
+    "type-fest": "0.20.2",
+    "valibot": "1.6.0"
+  },
+  "notices": {
+    "e5-repo-license.txt": [
+      "https://raw.githubusercontent.com/microsoft/unilm/master/LICENSE",
+      "904dc4d8749877f1dba1cda48200d2462dccbeb7c134d5e4ef6fa75e0198c8fe"
+    ],
+    "fairseq.txt": [
+      "https://raw.githubusercontent.com/facebookresearch/fairseq/main/LICENSE",
+      "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85"
+    ],
+    "node-license.txt": [
+      "https://raw.githubusercontent.com/nodejs/node/v26.12.1/LICENSE",
+      "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c"
+    ],
+    "ort-mit.txt": [
+      "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.27.0/LICENSE",
+      "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    ],
+    "ort-third-party.txt": [
+      "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.27.0/ThirdPartyNotices.txt",
+      "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+    ],
+    "sentencepiece.txt": [
+      "https://raw.githubusercontent.com/google/sentencepiece/v0.2.1/LICENSE",
+      "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    ],
+    "unicode.txt": [
+      "https://www.unicode.org/license.txt",
+      "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+    ]
+  }
+}
