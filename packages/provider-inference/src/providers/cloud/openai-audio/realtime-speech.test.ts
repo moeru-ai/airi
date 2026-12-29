@@ -104,6 +104,49 @@ describe('openai realtime speech', () => {
     })
   })
 
+  // ROOT CAUSE:
+  // The promise executor returns before WebSocket events arrive. Each listener must report errors to the request.
+  // Otherwise a later event can turn a failed decode into a partial WAV or hide a send failure.
+  it('rejects malformed audio even when the response completes with valid samples', async () => {
+    vi.stubGlobal('WebSocket', MockRealtimeSocket)
+    MockRealtimeSocket.script = (socket) => {
+      socket.sendAudio([1, 2])
+      socket.reply({ type: 'response.output_audio.delta', delta: '%%%' })
+      socket.reply({ type: 'response.done', response: { status: 'completed' } })
+    }
+
+    const speechModel = await createSpeechModel(OPENAI_REALTIME_SPEECH_MODEL)
+    await expect(speechModel({ input: 'Hello', voice: 'marin' })).rejects.toMatchObject({ name: 'InvalidCharacterError' })
+    expect(MockRealtimeSocket.instances[0]!.closed).toBe(true)
+  })
+
+  it('rejects a send failure before a later abort', async () => {
+    vi.stubGlobal('WebSocket', MockRealtimeSocket)
+    const controller = new AbortController()
+    const speechModel = await createSpeechModel(OPENAI_REALTIME_SPEECH_MODEL)
+    const response = speechModel({ input: 'Hello', voice: 'marin', signal: controller.signal })
+    const socket = MockRealtimeSocket.instances[0]!
+    const error = new Error('Send failed')
+    socket.send = () => {
+      throw error
+    }
+    queueMicrotask(() => controller.abort())
+
+    await expect(response).rejects.toBe(error)
+    expect(socket.closed).toBe(true)
+  })
+
+  it('sends no text if the request is aborted before open', async () => {
+    vi.stubGlobal('WebSocket', MockRealtimeSocket)
+    const controller = new AbortController()
+    const speechModel = await createSpeechModel(OPENAI_REALTIME_SPEECH_MODEL)
+    const response = speechModel({ input: 'Hello', voice: 'marin', signal: controller.signal })
+    controller.abort()
+
+    await expect(response).rejects.toMatchObject({ name: 'AbortError' })
+    expect(MockRealtimeSocket.instances[0]!.sent).toEqual([])
+  })
+
   it('rejects a Realtime error event with its details', async () => {
     vi.stubGlobal('WebSocket', MockRealtimeSocket)
     MockRealtimeSocket.script = socket => socket.reply({
