@@ -124,6 +124,20 @@ describe('useLlmmarkerParser', () => {
       expect(result.text).toBe(' Hi')
     })
 
+    it('waits for an escaped `{\'|\'}>` that a chunk splits', async () => {
+      const result = await parse(['<{\'|\'}ACT {"emotion":"happy"}{', '\'|\'}>Hello'])
+
+      expect(result.specials).toEqual(['<|ACT {"emotion":"happy"}|>'])
+      expect(result.text).toBe('Hello')
+    })
+
+    it('reads a newline before `|>` as part of the marker', async () => {
+      const result = await parse(['<|ACT {"emotion":"happy"}\n|>Hello'])
+
+      expect(result.specials).toEqual(['<|ACT {"emotion":"happy"}|>'])
+      expect(result.text).toBe('Hello')
+    })
+
     it('ends a CALL marker where its JSON array ends', async () => {
       const result = await parse(['<|CALL ["wave",{"times":2}]|Hello'])
 

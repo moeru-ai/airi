@@ -106,6 +106,7 @@ type MarkerRead
     | { type: 'unknown' }
 
 const MARKER_HEAD = /^<\|[A-Z]+[ \t]*(?=[{[])/
+const JSON_WHITESPACE = new Set([' ', '\t', '\n', '\r'])
 
 /**
  * Reads a marker with a JSON payload, for example `<|ACT {"emotion":"happy"}|>` or `<|CALL ["wave"]|>`, at the start of
@@ -127,13 +128,14 @@ function readJsonMarker(text: string, ended: boolean): MarkerRead {
 
   const special = `${text.slice(0, payloadEnd).trimEnd()}${TAG_CLOSE}`
   let next = payloadEnd
-  while (next < text.length && (text[next] === ' ' || text[next] === '\t'))
+  while (next < text.length && JSON_WHITESPACE.has(text[next]))
     next++
 
   if (text.startsWith(TAG_CLOSE, next))
     return { type: 'marker', special, length: next + TAG_CLOSE.length }
-  // A `|` at the end of the text can be the start of `|>`.
-  if (!ended && next >= text.length - (text[next] === '|' ? 1 : 0))
+  // The next chunk can complete `|>`, or an escaped `{'|'}>` that `consume` replaces once it is whole.
+  const rest = text.slice(next)
+  if (!ended && (TAG_CLOSE.startsWith(rest) || ESCAPED_TAG_CLOSE.startsWith(rest)))
     return { type: 'wait' }
   if (text[next] === '|')
     return { type: 'marker', special, length: next + 1 }
@@ -196,8 +198,7 @@ function createLlmMarkerParser(options?: MarkerParserOptions) {
     },
 
     /**
-     * Emits the text held back to find a marker, unless a marker is still open. At the end of the text, a marker whose
-     * JSON payload is complete is emitted, and the text after it stays a literal.
+     * Pass `onSpecial` only at the end of the stream. In the middle of the stream, an open marker can still get more text.
      */
     async flush(onLiteral: (value: string) => Promise<void> | void, onSpecial?: (value: string) => Promise<void> | void) {
       if (inTag && onSpecial) {
