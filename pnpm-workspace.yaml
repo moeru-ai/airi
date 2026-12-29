@@ -40,6 +40,7 @@ minimumReleaseAgeExclude:
   - vieval
   - '@ergosphere-it/*'
   - injeca
+  - unspeech
 
 shellEmulator: true
 packages:
@@ -498,8 +499,7 @@ catalogs:
     '@vitest/coverage-v8': ^4.1.12
     vitest: ^4.1.12
   xsai:
-    unspeech: ^0.1.20
-
+    unspeech: ^0.1.23
 allowBuilds:
   '@anthropic-ai/claude-code': true
   '@ax-llm/ax': false

@@ -7,7 +7,7 @@ import type {
   VoiceProviderWithExtraOptions,
 } from 'unspeech'
 
-import type { ProviderContext, ProviderTranslator } from '../../../types'
+import type { ProviderContext, ProviderTranslator, SpeechProvider } from '../../../types'
 
 import {
   createUnAlibabaCloud,
@@ -18,7 +18,6 @@ import {
 } from 'unspeech'
 import { z } from 'zod'
 
-import { adaptLegacySpeechProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const unspeechConfigSchema = z.object({
@@ -125,7 +124,10 @@ export const providerDeepgramTts = defineProvider<UnspeechConfig, 'deepgram-tts'
   tasks: ['text-to-speech'],
   icon: 'i-simple-icons:deepgram',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(unspeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnDeepgram(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnDeepgram(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createUnspeechValidators('deepgram-tts'),
   extraMethods: {
@@ -159,7 +161,10 @@ export const providerMicrosoftSpeech = defineProvider<MicrosoftSpeechConfig, 'mi
   tasks: ['text-to-speech'],
   iconColor: 'i-lobe-icons:microsoft',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(microsoftSpeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnMicrosoft(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnMicrosoft(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createUnspeechValidators('microsoft-speech'),
   extraMethods: {
@@ -189,7 +194,10 @@ export const providerAlibabaCloudModelStudio = defineProvider<UnspeechConfig, 'a
   tasks: ['text-to-speech'],
   iconColor: 'i-lobe-icons:alibabacloud',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(unspeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnAlibabaCloud(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnAlibabaCloud(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
   validators: createUnspeechValidators('alibaba-cloud-model-studio'),
   extraMethods: {
@@ -223,7 +231,10 @@ export const providerVolcengineSpeech = defineProvider<VolcengineSpeechConfig, '
   tasks: ['text-to-speech'],
   iconColor: 'i-lobe-icons:volcengine',
   createProviderConfig: ({ t }) => createUnspeechConfigSchema(volcengineSpeechConfigSchema, t),
-  createProvider: config => adaptLegacySpeechProvider(createUnVolcengine(config.apiKey.trim(), config.baseUrl?.trim() ?? '') as unknown as Parameters<typeof adaptLegacySpeechProvider>[0]),
+  createProvider: (config) => {
+    const provider = createUnVolcengine(config.apiKey.trim(), config.baseUrl?.trim() ?? '')
+    return provider as typeof provider & SpeechProvider
+  },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim() && config.app?.appId.trim()),
   validators: createUnspeechValidators<VolcengineSpeechConfig>('volcengine', true),
   extraMethods: {
