@@ -2347,6 +2347,10 @@ pages:
           openai-compatible:
             check-config:
               title: Configuration
+              errors:
+                api-key-required: Enter an API key.
+                base-url-required: Enter a base URL.
+                base-url-invalid: Enter a full base URL that starts with http:// or https://.
             check-connectivity:
               title: Connectivity
             check-supports-model-listing:

@@ -7,7 +7,9 @@ import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1/'
-const INVALID_BASE_URL_MESSAGE = 'Enter a full base URL that starts with http:// or https://.'
+const API_KEY_REQUIRED_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.api-key-required'
+const BASE_URL_REQUIRED_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-required'
+const BASE_URL_INVALID_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-invalid'
 
 const openAIAudioConfigSchema = z.object({
   apiKey: z.string(),
@@ -69,30 +71,45 @@ function createAudioValidators<TConfig extends AudioConfig>() {
         id: 'openai-audio:check-config',
         name: t('settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.title'),
         validator: async (config: TConfig) => {
-          const errors: Array<{ error: unknown }> = []
+          const errors: Array<{ error: unknown, errorKey?: string }> = []
           const apiKey = config.apiKey?.trim() ?? ''
           const baseUrl = config.baseUrl?.trim() ?? ''
 
-          if (!apiKey)
-            errors.push({ error: new Error('Enter an API key.') })
-          if (!baseUrl)
-            errors.push({ error: new Error('Enter a base URL.') })
+          if (!apiKey) {
+            errors.push({
+              error: new Error(t(API_KEY_REQUIRED_ERROR_KEY)),
+              errorKey: API_KEY_REQUIRED_ERROR_KEY,
+            })
+          }
+          if (!baseUrl) {
+            errors.push({
+              error: new Error(t(BASE_URL_REQUIRED_ERROR_KEY)),
+              errorKey: BASE_URL_REQUIRED_ERROR_KEY,
+            })
+          }
 
           if (baseUrl) {
             try {
               // `localhost:8000/v1` parses as a URL with the scheme `localhost:`.
-              if (!['http:', 'https:'].includes(new URL(baseUrl).protocol))
-                errors.push({ error: new Error(INVALID_BASE_URL_MESSAGE) })
+              if (!['http:', 'https:'].includes(new URL(baseUrl).protocol)) {
+                errors.push({
+                  error: new Error(t(BASE_URL_INVALID_ERROR_KEY)),
+                  errorKey: BASE_URL_INVALID_ERROR_KEY,
+                })
+              }
             }
             catch {
-              errors.push({ error: new Error(INVALID_BASE_URL_MESSAGE) })
+              errors.push({
+                error: new Error(t(BASE_URL_INVALID_ERROR_KEY)),
+                errorKey: BASE_URL_INVALID_ERROR_KEY,
+              })
             }
           }
 
           return {
             errors,
             reason: errors.map(item => (item.error as Error).message).join('\n'),
-            reasonKey: '',
+            reasonKey: errors.length === 1 ? (errors[0].errorKey ?? '') : '',
             valid: errors.length === 0,
           }
         },

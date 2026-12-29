@@ -703,7 +703,7 @@ describe('openai speech provider setup', () => {
     const result = await store.validateProviderSettings(providerId, config)
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('Enter a full base URL that starts with http:// or https://.')
+    expect(result.reason).toBe('settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-invalid')
     expect(configStore.getProvider(providerId)?.status).toBe('invalid')
     // The list is empty until the provider metadata loads. `speech-noop` shows that it is ready.
     await vi.waitFor(() => {

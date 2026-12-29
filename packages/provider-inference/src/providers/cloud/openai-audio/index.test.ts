@@ -5,11 +5,15 @@ import { providerOpenAIAudioSpeech, providerOpenAICompatibleAudioSpeech } from '
 
 type OpenAIAudioConfig = Parameters<typeof providerOpenAIAudioSpeech.createProvider>[0]
 
+const API_KEY_REQUIRED_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.api-key-required'
+const BASE_URL_REQUIRED_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-required'
+const BASE_URL_INVALID_ERROR_KEY = 'settings.pages.providers.catalog.edit.validators.openai-compatible.check-config.errors.base-url-invalid'
+
 const context = { t: (key: string) => key }
 
-async function checkConfig(config: OpenAIAudioConfig) {
-  const validator = await providerOpenAIAudioSpeech.validators!.validateConfig![0](context)
-  return await validator.validator(config, context)
+async function checkConfig(config: OpenAIAudioConfig, customContext = context) {
+  const validator = await providerOpenAIAudioSpeech.validators!.validateConfig![0](customContext)
+  return await validator.validator(config, customContext)
 }
 
 function stubFetch(response: Response) {
@@ -73,21 +77,58 @@ describe('openai-audio-speech provider', () => {
     const result = await checkConfig({ apiKey: 'sk-test', baseUrl })
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('Enter a full base URL that starts with http:// or https://.')
+    expect(result.reason).toBe(BASE_URL_INVALID_ERROR_KEY)
+    expect(result.reasonKey).toBe(BASE_URL_INVALID_ERROR_KEY)
   })
 
   it('rejects a blank API key', async () => {
     const result = await checkConfig({ apiKey: '   ', baseUrl: 'http://localhost:8000/v1' })
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('Enter an API key.')
+    expect(result.reason).toBe(API_KEY_REQUIRED_ERROR_KEY)
+    expect(result.reasonKey).toBe(API_KEY_REQUIRED_ERROR_KEY)
   })
 
   it('rejects a blank base URL', async () => {
     const result = await checkConfig({ apiKey: 'sk-test', baseUrl: '   ' })
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('Enter a base URL.')
+    expect(result.reason).toBe(BASE_URL_REQUIRED_ERROR_KEY)
+    expect(result.reasonKey).toBe(BASE_URL_REQUIRED_ERROR_KEY)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5078518649
+  //
+  // ROOT CAUSE:
+  //
+  // `createAudioValidators` built error messages from fixed English strings
+  // and returned an empty `reasonKey`. A non-English locale showed English
+  // text in the Basic section alert.
+  //
+  // We fixed this by reading each validation message through `t` with keys
+  // in `packages/i18n` and setting `errorKey` and `reasonKey`.
+  it('translates validation errors with the supplied translator', async () => {
+    const messages: Record<string, string> = {
+      [API_KEY_REQUIRED_ERROR_KEY]: 'Translated API key error',
+      [BASE_URL_REQUIRED_ERROR_KEY]: 'Translated base URL error',
+      [BASE_URL_INVALID_ERROR_KEY]: 'Translated invalid base URL error',
+    }
+    const localizedContext = { t: (key: string) => messages[key] ?? key }
+
+    const singleResult = await checkConfig({ apiKey: 'sk-test', baseUrl: 'localhost:8000/v1' }, localizedContext)
+    expect(singleResult.valid).toBe(false)
+    expect(singleResult.reason).toBe('Translated invalid base URL error')
+    expect(singleResult.reasonKey).toBe(BASE_URL_INVALID_ERROR_KEY)
+    expect(singleResult.errors[0]?.errorKey).toBe(BASE_URL_INVALID_ERROR_KEY)
+
+    const multiResult = await checkConfig({ apiKey: '   ', baseUrl: '   ' }, localizedContext)
+    expect(multiResult.valid).toBe(false)
+    expect(multiResult.reason).toBe('Translated API key error\nTranslated base URL error')
+    expect(multiResult.reasonKey).toBe('')
+    expect(multiResult.errors.map(item => item.errorKey)).toEqual([
+      API_KEY_REQUIRED_ERROR_KEY,
+      BASE_URL_REQUIRED_ERROR_KEY,
+    ])
   })
 
   // https://github.com/moeru-ai/airi/pull/3973#discussion_r5066681420
