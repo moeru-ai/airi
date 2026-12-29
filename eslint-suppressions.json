@@ -259,11 +259,6 @@
       "count": 2
     }
   },
-  "integrations/minecraft/src/plugins/pathfinder.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "integrations/minecraft/src/skills/blocks.ts": {
     "ts/no-explicit-any": {
       "count": 17
@@ -297,11 +292,6 @@
   "packages/plugin-sdk/src/channels/index.ts": {
     "ts/no-explicit-any": {
       "count": 6
-    }
-  },
-  "packages/plugin-sdk/src/channels/shared.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
     }
   },
   "packages/plugin-sdk/src/plugin-host/runtimes/node/index.ts": {
@@ -632,11 +622,6 @@
   "packages/stage-ui/src/stores/modules/gaming-minecraft.ts": {
     "ts/no-explicit-any": {
       "count": 6
-    }
-  },
-  "packages/stage-ui/src/utils/stream.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
     }
   },
   "packages/stage-ui/src/workers/background-removal/worker.ts": {

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { defineComponent } from 'vue'
 
-import ChatPageShell from './chat-page-shell.vue'
+import ChatPageShell from './components/chat-page-shell.vue'
 
 vi.mock('@proj-airi/electron-vueuse', () => ({
   useElectronEventaInvoke: () => async () => ({ state: 'unsupported', reason: 'Browser test' }),
