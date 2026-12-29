@@ -22,7 +22,7 @@ dialogs:
     baseUrlHelp: API endpoint URL (use default if unsure)
     accountId: Account ID
     validationRunning: Running tests
-    validationSuccess: Provider is ready
+    validationSuccess: Configuration check passed
     validationPartial: Configuration partially validated
     validationFailed: Provider check failed
     validationError: 'Validation error: {error}'
