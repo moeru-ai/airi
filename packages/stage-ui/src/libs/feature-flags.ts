@@ -87,23 +87,6 @@ export const FULLSCREEN_WORKSPACE_FLAG = {
   },
 } as const satisfies FeatureFlag
 
-/** Device opt-in selects one scheduler. Disabling the experiment leaves the request byte gate active. */
-export const CONVERSATION_COMPACT_FLAG: FeatureFlag = {
-  key: 'conversation-compact',
-  titleKey: 'settings.pages.system.experimental.features.conversation_compact.title',
-  descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.description',
-  defaultEnabled: false,
-  availability: 'local',
-  variants: {
-    titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.title',
-    descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.mode.description',
-    options: [
-      { value: 'synchronous', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.synchronous' },
-      { value: 'background', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.background' },
-    ],
-  },
-}
-
 /** Public Cloud announcements on the stage surface. This feature starts disabled until Cloud grants rollout access. */
 export const CLOUD_ANNOUNCEMENTS_FLAG: FeatureFlag = {
   key: 'cloud-announcements',
@@ -163,7 +146,7 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
 }
 
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

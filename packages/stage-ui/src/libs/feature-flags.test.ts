@@ -3,18 +3,11 @@ import type { FeatureFlag } from './feature-flags'
 import { parse } from 'valibot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { buildFeatureFlagsPath, CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, collectActiveFeatureFlagKeys, CONVERSATION_COMPACT_FLAG, featureFlagResponseSchema, featureFlags, FULLSCREEN_WORKSPACE_FLAG, MEMORY_SYNC_FLAG, normalizeFeatureFlagClientVersion, offeredFeatureFlags, registerFeatureFlagClientVersionProvider, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from './feature-flags'
+import { buildFeatureFlagsPath, CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, collectActiveFeatureFlagKeys, featureFlagResponseSchema, featureFlags, FULLSCREEN_WORKSPACE_FLAG, MEMORY_SYNC_FLAG, normalizeFeatureFlagClientVersion, offeredFeatureFlags, registerFeatureFlagClientVersionProvider, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from './feature-flags'
 
 const feature: FeatureFlag = { key: 'test-feature', titleKey: 'test.title', descriptionKey: 'test.description', defaultEnabled: false, availability: 'local' }
 
 describe('feature flag decisions', () => {
-  it('keeps Compact Off by default and offers one scheduling variant at a time', () => {
-    expect(featureFlags).toContain(CONVERSATION_COMPACT_FLAG)
-    expect(resolveFeatureFlag(CONVERSATION_COMPACT_FLAG, undefined, undefined, false).enabled).toBe(false)
-    expect(resolveFeatureVariant(CONVERSATION_COMPACT_FLAG, undefined)).toBe('synchronous')
-    expect(resolveFeatureVariant(CONVERSATION_COMPACT_FLAG, 'background')).toBe('background')
-    expect(CONVERSATION_COMPACT_FLAG.variants?.options.map(option => option.value)).toEqual(['synchronous', 'background'])
-  })
   it('allows local choices without a cloud grant or an account', () => {
     expect(resolveFeatureFlag(feature, undefined, undefined, false)).toEqual({ enabled: false, source: 'default', selectable: true })
     expect(resolveFeatureFlag(feature, true, undefined, false)).toEqual({ enabled: true, source: 'local', selectable: true })
@@ -108,9 +101,9 @@ describe('feature flag decisions', () => {
     const keys = collectActiveFeatureFlagKeys(
       webOffered,
       policies,
-      item => item.key === CONVERSATION_COMPACT_FLAG.key || resolveFeatureFlag(item, undefined, policies.find(p => p.key === item.key), true).enabled,
+      item => item.key === CHAT_MIGRATION_FLAG.key || resolveFeatureFlag(item, undefined, policies.find(p => p.key === item.key), true).enabled,
     )
-    expect(keys).toEqual(['conversation-compact', 'daily-checkin', 'memory-sync'])
+    expect(keys).toEqual(['chat-migration', 'daily-checkin', 'memory-sync'])
   })
 })
 
