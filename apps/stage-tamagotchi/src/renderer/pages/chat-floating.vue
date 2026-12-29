@@ -699,8 +699,8 @@ const gripListeners = {
       >
         <!--
           The two islands of the column share one shape: 40px circles 4px inside a column with round ends. The window
-          buttons are a large `Dock`, and the rail holds the avatars. The first and the last circle of each island share
-          their center with its round end.
+          buttons are a large `Dock`, and the rail holds the avatars. A circle at an end of an island shares its center with
+          the round end, and the hover fill of the grip follows that end.
         -->
         <div
           ref="panel-surface"
