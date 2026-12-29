@@ -1,6 +1,6 @@
 import type { JsonSchema } from 'xsschema'
 
-import type { McpToolRuntime } from './mcp'
+import type { McpExecutionOptions, McpToolRuntime } from './mcp'
 
 import { streamFrom } from '@proj-airi/core-agent'
 import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
@@ -8,6 +8,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { withDescribedImages } from '../stores/ai/chat-llm/tool-images'
 import { createMcpTools, mcp, MCP_AGENT_EXECUTION_PROMPT, MCP_CALL_TOOL_NAME, MCP_LIST_TOOL_NAME } from './mcp'
+
+const endedDiscovery = {
+  isError: true,
+  content: [{ type: 'text', text: expect.stringContaining('already ended for this assistant turn') }],
+}
+
+function turnOptions(sessionId: string, turnId?: string): McpExecutionOptions {
+  return { callId: 'list', attribution: { sessionId, turnId } }
+}
 
 function createRuntime(): McpToolRuntime {
   return {
@@ -443,6 +452,130 @@ describe('mcp discovery', () => {
       content: [{ type: 'text', text: 'MCP tool discovery failed: MCP connection closed.' }],
     })
     expect(runtime.listTools).toHaveBeenCalledOnce()
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2779
+  // ROOT CAUSE:
+  //
+  // Only the result text told the model to stop discovery.
+  // Each repeated call in a turn still reached runtime.listTools.
+  // We fixed this by recording ended discoveries for each session, turn, and target.
+  describe('ended discovery in one turn (Issue #2779)', () => {
+    it.each([
+      { outcome: 'an empty catalog', listTools: async () => [] },
+      { outcome: 'a discovery error', listTools: async () => { throw new Error('MCP connection closed.') } },
+    ])('does not repeat full-catalog discovery after $outcome', async ({ listTools }) => {
+      const runtime = createRuntime()
+      vi.mocked(runtime.listTools).mockImplementation(listTools)
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+
+      const first = await list.execute({}, turnOptions('session-1', 'turn-1'))
+      const repeated = await list.execute({ name: null }, turnOptions('session-1', 'turn-1'))
+
+      expect(runtime.listTools).toHaveBeenCalledOnce()
+      expect(first).not.toContain('already ended')
+      expect(JSON.parse(String(repeated))).toEqual(endedDiscovery)
+    })
+
+    it.each([
+      { outcome: 'an unavailable tool', listTools: async () => [] },
+      { outcome: 'a discovery error', listTools: async () => { throw new Error('MCP connection closed.') } },
+    ])('does not repeat an exact lookup after $outcome', async ({ listTools }) => {
+      const runtime = createRuntime()
+      vi.mocked(runtime.listTools).mockImplementation(listTools)
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+
+      await list.execute({ name: 'fixture::a' }, turnOptions('session-1', 'turn-1'))
+      const repeated = await list.execute({ name: 'fixture::a' }, turnOptions('session-1', 'turn-1'))
+
+      expect(runtime.listTools).toHaveBeenCalledOnce()
+      expect(JSON.parse(String(repeated))).toEqual(endedDiscovery)
+
+      await list.execute({ name: 'fixture::b' }, turnOptions('session-1', 'turn-1'))
+      await list.execute({}, turnOptions('session-1', 'turn-1'))
+
+      expect(vi.mocked(runtime.listTools).mock.calls).toEqual([['fixture::a'], ['fixture::b'], [undefined]])
+    })
+
+    it('starts discovery again in a new turn', async () => {
+      const runtime = createRuntime()
+      const descriptors = [{ serverName: 'fixture', name: 'fixture::a', toolName: 'a', inputSchema: { type: 'object', properties: {} } }]
+      vi.mocked(runtime.listTools).mockResolvedValueOnce([]).mockResolvedValue(descriptors)
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+
+      await list.execute({}, turnOptions('session-1', 'turn-1'))
+      const nextTurn = await list.execute({}, turnOptions('session-1', 'turn-2'))
+
+      expect(JSON.parse(String(nextTurn))).toEqual(descriptors)
+      expect(runtime.listTools).toHaveBeenCalledTimes(2)
+    })
+
+    it('isolates concurrent sessions that use the same turn ID', async () => {
+      const runtime = createRuntime()
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+
+      await Promise.all([
+        list.execute({}, turnOptions('session-1', 'turn-1')),
+        list.execute({}, turnOptions('session-2', 'turn-1')),
+      ])
+      expect(runtime.listTools).toHaveBeenCalledTimes(2)
+
+      await list.execute({}, turnOptions('session-1', 'turn-1'))
+      await list.execute({}, turnOptions('session-2', 'turn-1'))
+      expect(runtime.listTools).toHaveBeenCalledTimes(2)
+    })
+
+    it('starts discovery again for a new tool set', async () => {
+      const runtime = createRuntime()
+      const [firstList] = await createMcpTools(runtime, { proxy: 'active' })
+      const [secondList] = await createMcpTools(runtime, { proxy: 'active' })
+
+      await firstList.execute({}, turnOptions('session-1', 'turn-1'))
+      await secondList.execute({}, turnOptions('session-1', 'turn-1'))
+
+      expect(runtime.listTools).toHaveBeenCalledTimes(2)
+    })
+
+    it('repeats a successful discovery in the same turn', async () => {
+      const runtime = createRuntime()
+      vi.mocked(runtime.listTools).mockResolvedValue([{ serverName: 'fixture', name: 'fixture::a', toolName: 'a', inputSchema: { type: 'object', properties: {} } }])
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+
+      const first = await list.execute({}, turnOptions('session-1', 'turn-1'))
+      const repeated = await list.execute({}, turnOptions('session-1', 'turn-1'))
+
+      expect(repeated).toBe(first)
+      expect(runtime.listTools).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      { attribution: 'attribution', options: { callId: 'list' } },
+      { attribution: 'a turn ID', options: turnOptions('session-1') },
+    ])('does not block calls without $attribution', async ({ options }) => {
+      const runtime = createRuntime()
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+
+      await list.execute({}, options)
+      const repeated = await list.execute({}, options)
+
+      expect(repeated).toBe('No MCP tools are available. Do not retry discovery during this assistant turn.')
+      expect(runtime.listTools).toHaveBeenCalledTimes(2)
+    })
+
+    it('forgets the oldest outcomes when many turns end discovery', async () => {
+      const runtime = createRuntime()
+      const [list] = await createMcpTools(runtime, { proxy: 'active' })
+      const turnCount = 1000
+      for (let turn = 0; turn < turnCount; turn++)
+        await list.execute({}, turnOptions('session-1', `turn-${turn}`))
+      vi.mocked(runtime.listTools).mockClear()
+
+      await list.execute({}, turnOptions('session-1', `turn-${turnCount - 1}`))
+      expect(runtime.listTools).not.toHaveBeenCalled()
+
+      await list.execute({}, turnOptions('session-1', 'turn-0'))
+      expect(runtime.listTools).toHaveBeenCalledOnce()
+    })
   })
 
   it('retains available tool descriptors and proxies invocation', async () => {
