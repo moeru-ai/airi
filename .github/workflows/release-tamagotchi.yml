@@ -544,8 +544,9 @@ jobs:
         run: |
           app=(dist/mac*/*.app)
           arch=${TARGET_ARCH/x64/x86_64}
-          lipo -verify_arch "$arch" "${app[0]}/Contents/MacOS/airi"
-          lipo -verify_arch "$arch" "${app[0]}/Contents/Resources/app.asar.unpacked/node_modules/@proj-airi/electron-native-backdrop/dist/darwin-$TARGET_ARCH/backdrop.node"
+          # lipo reads every argument after -verify_arch as an architecture, so the file goes first.
+          lipo "${app[0]}/Contents/MacOS/airi" -verify_arch "$arch"
+          lipo "${app[0]}/Contents/Resources/app.asar.unpacked/node_modules/@proj-airi/electron-native-backdrop/dist/darwin-$TARGET_ARCH/backdrop.node" -verify_arch "$arch"
           codesign --verify --deep --strict "${app[0]}"
           xcrun stapler validate "${app[0]}"
 
