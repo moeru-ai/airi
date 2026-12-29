@@ -1,10 +1,9 @@
-import type { ChatAssistantMessage, ChatSlicesToolCall, ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ChatSlicesToolCall, ChatSlicesToolCallResult } from '../../../../types/chat'
 
 import { isComputerUseTool } from '@proj-airi/stage-shared/computer-use'
 import { array, boolean, literal, object, optional, parseJson, picklist, pipe, regex, safeParse, string } from 'valibot'
 
 import { parseToolImageDescription } from '../../../../stores/ai/chat-llm/tool-images'
-import { hasLiveInputDelivery } from '../../../../stores/live-computer-use-receipts'
 
 const identifier = pipe(string(), regex(/\S/))
 const check = picklist(['foreground_app', 'window_title', 'screenshot_ready'])
@@ -47,15 +46,13 @@ const envelope = pipe(string(), parseJson(), object({
   })),
 }))
 
-type ReceiptLabel = 'unknown' | 'cancelled' | 'rejected' | 'denied' | 'pending' | 'authorized' | 'observed' | 'matched' | 'mismatch' | 'png' | 'invalid-png'
+type ReceiptLabel = 'unknown' | 'cancelled' | 'rejected' | 'denied' | 'pending' | 'delivered' | 'observed' | 'no-screenshot' | 'matched' | 'mismatch' | 'png' | 'invalid-png'
 
 /**
- * History has no trusted issuer. Attribute results to the tool and never infer task completion from the payload.
- * A generic rerun replaces the stored evidence, even for a read-only observation. A new check needs its own call.
+ * Reads how a desktop call ended from its recorded result, so a call reads the same in a new reply and after a restart.
+ * Only a lost or unreadable answer is unknown. The owner then looks at the app before the action runs again.
  */
 export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], result?: ChatSlicesToolCallResult, reply?: {
-  owner?: ChatAssistantMessage & { id?: string }
-  index: number
   streaming?: boolean
   interrupted?: boolean
 }) {
@@ -66,10 +63,6 @@ export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], res
   if (interrupted) {
     label = 'unknown'
   }
-  else if (call.toolName === 'computer_act' && reply?.owner && !reply.streaming && !reply.interrupted
-    && hasLiveInputDelivery(reply.owner, reply.index, call, result)) {
-    label = 'authorized'
-  }
   else if (result) {
     label = receiptLabel(call, result)
   }
@@ -77,7 +70,6 @@ export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], res
   return {
     label,
     needsManualCheck: call.toolName === 'computer_act' && label === 'unknown' && !reply?.streaming,
-    interrupted: Boolean(interrupted),
   }
 }
 
@@ -97,7 +89,9 @@ function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesTo
     return captured ? 'observed' : 'unknown'
   }
 
-  const parsed = safeParse(envelope, result.result)
+  // An action with a screenshot records its envelope as the text after the image.
+  const last = Array.isArray(result.result) ? result.result.at(-1) : undefined
+  const parsed = safeParse(envelope, last?.type === 'text' ? last.text : result.result)
   if (!parsed.success)
     return 'unknown'
   const { dispatchOutcome, structuredContent: data, isError } = parsed.output
@@ -109,9 +103,10 @@ function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesTo
       ? 'cancelled'
       : 'unknown'
   }
+  // An observation without an image still lists the windows and targets as text, and it is no tool error.
   if (toolName === 'computer_observe') {
     return !isError && !result.isError && !data && parsed.output.content?.some(part => part.type === 'text')
-      ? 'observed'
+      ? 'no-screenshot'
       : 'unknown'
   }
   if (!data)
@@ -128,7 +123,12 @@ function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesTo
     if (authorization?.status === 'pending' && data.status === 'approval_required')
       return 'pending'
   }
-  if (result.isError || isError || !verification)
+  if (result.isError || isError)
+    return 'unknown'
+  // The Host records a delivery only when the backend confirms the input.
+  if (toolName === 'computer_act' && data.status === 'executed' && execution?.status === 'delivered')
+    return 'delivered'
+  if (!verification)
     return 'unknown'
 
   if (toolName === 'computer_verify') {
