@@ -32,6 +32,13 @@ The projection marks historical catalogs as snapshots and points to live schema 
 It updates both portable output and correlated native continuation output. Stored history, generation records and unrelated provider fields remain intact.
 Failed results and other tools never enter this projection. Compact receives the projected copy and retains its existing scheduling modes.
 
+## Built-in tools that need a connection
+
+A chat request carries a tool only when the tool can act. `web_search` needs a configured search service.
+`builtIn_emitSparkCommand` needs a connected module that takes commands, for example a game agent.
+The server channel lists the modules in `commandModules`. It leaves out the AIRI runtime and the stage windows.
+The list is empty while the channel is down. The tool comes back with the next request after a module joins.
+
 ## Approval cards
 
 A tool can ask the owner before it makes a change. The chat shows the request on an approval card.

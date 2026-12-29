@@ -34,7 +34,7 @@ export interface ResolveLlmToolsOptions {
    * Spark command tools. Supplying this also avoids creating the mods server
    * channel store.
    *
-   * @default createSparkCommandTool(...)
+   * @default createSparkCommandTool(...) while a module that takes commands is connected, otherwise none
    */
   sparkCommandTools?: ToolSource
   /**
@@ -109,6 +109,11 @@ async function resolveSparkCommandTools(sparkCommandTools?: ToolSource): Promise
     return resolveToolSource(sparkCommandTools)
 
   const modsServerChannelStore = useModsServerChannelStore()
+  // A command reaches only the connected modules. Without one, the tool does nothing, and its schema is one of the
+  // largest in each request.
+  if (modsServerChannelStore.commandModules.length === 0)
+    return []
+
   const sendSparkCommand = (command: WebSocketEvents['spark:command']) => {
     // TODO(@nekomeowww): instruct the LLM what a destination is. It hallucinates them, so drop
     // the value and broadcast.

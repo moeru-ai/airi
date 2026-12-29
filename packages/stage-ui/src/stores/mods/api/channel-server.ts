@@ -58,6 +58,11 @@ const REPLAYABLE_EVENT_TYPES = new Set<keyof WebSocketEvents>([
   'registry:modules:sync',
 ])
 
+/** The AIRI runtime and the stage windows. None of them takes commands that a chat model sends. */
+const HOST_MODULE_NAMES = new Set<string>(Object.values(WebSocketEventSource))
+
+type RegisteredModule = WebSocketEvents['registry:modules:sync']['modules'][number]
+
 export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:server', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
@@ -78,6 +83,12 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
   const websocketAuthToken = useDeviceSetting('connection.websocket-auth-token', '')
   const registeredListeners: ChannelListenerEntry[] = []
   const replayableEvents = new Map<keyof WebSocketEvents, WebSocketBaseEvent<any, any>>()
+  // The server sends the whole list when a module joins or leaves, so the last list is current.
+  const registeredModules = ref<RegisteredModule[]>([])
+  /** The connected modules that can take a command, for example a game agent. Empty while the channel is down. */
+  const commandModules = computed(() => connected.value
+    ? registeredModules.value.filter(module => !HOST_MODULE_NAMES.has(module.name))
+    : [])
 
   const basePossibleEvents: Array<keyof WebSocketEvents> = [
     'context:update',
@@ -155,6 +166,8 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
         onAnyMessage: (event) => {
           if (REPLAYABLE_EVENT_TYPES.has(event.type as keyof WebSocketEvents))
             replayableEvents.set(event.type as keyof WebSocketEvents, event as WebSocketBaseEvent<any, any>)
+          if (event.type === 'registry:modules:sync')
+            registeredModules.value = (event as WebSocketBaseEvent<'registry:modules:sync', WebSocketEvents['registry:modules:sync']>).data.modules
 
           useWebSocketInspectorStore(pinia).add('incoming', event)
         },
@@ -381,6 +394,7 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
     initializing.value = null
     clearListeners()
     replayableEvents.clear()
+    registeredModules.value = []
 
     if (client.value) {
       client.value.close()
@@ -403,6 +417,7 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
 
   return {
     connected,
+    commandModules,
     pendingSendCount,
     websocketAuthToken,
     websocketUrl,
