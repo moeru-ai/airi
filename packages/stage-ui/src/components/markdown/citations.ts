@@ -59,7 +59,7 @@ export function citationSources(citations: readonly Citation[]): CitationSource[
 /** True when the text of a link only repeats where it goes, for example `example.com` or the full URL. */
 function namesOnlyTheSite(text: string, source: CitationSource) {
   const value = text.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '')
-  return !value || value === source.site || value === source.key || value === source.title.toLowerCase()
+  return !value || value === source.site || value === source.key
 }
 
 /** Removes `(` at the end of the text before a link and `)` at the start of the text after it. */
@@ -93,17 +93,16 @@ export function markCitationLinks(root: ParentNode, sources: readonly CitationSo
       continue
 
     const label = namesOnlyTheSite(link.textContent ?? '', source) ? source.site : (link.textContent ?? '').trim()
-    const document = link.ownerDocument
-    const icon = document.createElement('span')
+    const icon = link.ownerDocument.createElement('span')
     icon.className = 'citation-pill__icon'
     icon.dataset.initial = source.initial
-    const image = document.createElement('img')
+    const image = link.ownerDocument.createElement('img')
     image.src = source.favicon
     image.alt = ''
     image.loading = 'lazy'
     image.referrerPolicy = 'no-referrer'
     icon.append(image)
-    const text = document.createElement('span')
+    const text = link.ownerDocument.createElement('span')
     text.className = 'citation-pill__label'
     text.textContent = label
 

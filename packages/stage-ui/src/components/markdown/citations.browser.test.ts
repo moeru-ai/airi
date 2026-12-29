@@ -32,4 +32,10 @@ describe('markCitationLinks', () => {
     expect(other.className).toBe('')
     expect(other.textContent).toBe('this')
   })
+
+  it('keeps link words that repeat the title of the page', () => {
+    const root = mark('<p>Read <a href="https://example.com/report">Weather report</a>.</p>')
+
+    expect(root.querySelector('.citation-pill__label')!.textContent).toBe('Weather report')
+  })
 })
