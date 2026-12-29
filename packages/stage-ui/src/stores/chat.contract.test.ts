@@ -469,7 +469,6 @@ describe('chat store contract', () => {
   })
 
   it('starts an existing background Compact only after the foreground tool receipt and history settle', async () => {
-
     const history = nativeCompactFixture()
     const original = structuredClone(history)
     const receiptPending = Promise.withResolvers<void>()

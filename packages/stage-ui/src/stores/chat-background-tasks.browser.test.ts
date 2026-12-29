@@ -108,7 +108,7 @@ it.each(['cleanup', 'delete', 'leadership'] as const)('invalidates the correct s
     toolInvocations: [],
     projectionIssues: [],
   })) }] }
-  const { pinia, chat, sessions } = await setupChat(async (_prompt, options) => {
+  const { chat, sessions } = await setupChat(async (_prompt, options) => {
     const signal = options?.abortSignal
     if (!signal)
       throw new Error('Missing fixture signal')
