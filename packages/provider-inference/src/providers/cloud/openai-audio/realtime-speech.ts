@@ -46,7 +46,12 @@ const REALTIME_SAMPLE_RATE = 24000
  */
 const READ_ALOUD_INSTRUCTIONS = 'Read the supplied text aloud exactly as written. Do not add, remove, or answer anything.'
 
-/** Returns the Realtime model for a saved model id. An empty id or a shut-down Speech API model uses the replacement. */
+/**
+ * Returns the Realtime model for a saved model id. An empty id or a shut-down Speech API model uses the replacement.
+ *
+ * Supported policy: provider settings, speech module selections, and character cards store this id.
+ * The README of this package documents why the resolver covers them instead of a stored-data migration.
+ */
 export function resolveOpenAIRealtimeSpeechModel(model: string | undefined) {
   if (!model || SHUT_DOWN_SPEECH_MODELS.includes(model))
     return OPENAI_REALTIME_SPEECH_MODEL
