@@ -355,7 +355,7 @@ async function handleCaptureScreen(event?: MouseEvent) {
     if (activeSessionId.value !== initiatingSessionId)
       return
 
-    if (event?.shiftKey) {
+    if (event?.shiftKey && !voicePending.value) {
       await until(() => readingImages.value.length).toBe(0)
       if (activeSessionId.value !== initiatingSessionId)
         return

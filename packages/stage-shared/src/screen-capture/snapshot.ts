@@ -1,7 +1,5 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/renderer'
 
-import process from 'node:process'
-
 import { defineInvoke } from '@moeru/eventa'
 import { electron } from '@proj-airi/electron-eventa'
 import { setupElectronScreenCapture } from '@proj-airi/electron-screen-capture/renderer'
@@ -22,6 +20,47 @@ export interface ScreenSnapshotOptions {
   height?: number
   /** Name of the generated File. Defaults to `screen-${Date.now()}.jpg`. */
   fileName?: string
+}
+
+function isDarwinRenderer(): boolean {
+  return (typeof window !== 'undefined' && (window as { platform?: string }).platform === 'darwin')
+    || (typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent))
+}
+
+async function captureFrameFromMediaStream(
+  stream: MediaStream,
+  options: { width: number, height: number, quality: number, fileName: string },
+): Promise<File | null> {
+  try {
+    const video = document.createElement('video')
+    video.srcObject = stream
+    await video.play()
+
+    let targetWidth = video.videoWidth
+    let targetHeight = video.videoHeight
+    if (targetWidth > options.width || targetHeight > options.height) {
+      const ratio = Math.min(options.width / targetWidth, options.height / targetHeight)
+      targetWidth = Math.max(1, Math.round(targetWidth * ratio))
+      targetHeight = Math.max(1, Math.round(targetHeight * ratio))
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = targetWidth
+    canvas.height = targetHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx)
+      return null
+
+    ctx.drawImage(video, 0, 0, targetWidth, targetHeight)
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', options.quality))
+    if (!blob)
+      return null
+
+    return new File([blob], options.fileName, { type: 'image/jpeg' })
+  }
+  finally {
+    stream.getTracks().forEach(track => track.stop())
+  }
 }
 
 /**
@@ -51,15 +90,14 @@ export async function captureScreenSnapshotFile(options: ScreenSnapshotOptions =
   if (options.context && (isStageTamagotchi() || (typeof window !== 'undefined' && 'electron' in window))) {
     try {
       const capturer = setupElectronScreenCapture(options.context)
-      const isDarwin = (typeof process !== 'undefined' && process.platform === 'darwin')
-        || (typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent))
-      if (isDarwin) {
+      if (isDarwinRenderer()) {
         const permission = await capturer.checkMacOSPermission().catch(() => 'granted')
         if (permission !== 'granted') {
           await capturer.requestMacOSPermission().catch(() => {})
           return null
         }
       }
+
       const getPrimaryDisplay = defineInvoke(options.context, electron.screen.getPrimaryDisplay)
       const [sources, primaryDisplay] = await Promise.all([
         capturer.getSources({
@@ -83,13 +121,25 @@ export async function captureScreenSnapshotFile(options: ScreenSnapshotOptions =
         const blob = new Blob([buffer], { type: 'image/jpeg' })
         return new File([blob], fileName, { type: 'image/jpeg' })
       }
+
+      if (primary?.id && typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia) {
+        const stream = await capturer.selectWithSource(
+          () => primary.id,
+          () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
+          { sourcesOptions: { types: ['screen'] } },
+        )
+        return await captureFrameFromMediaStream(stream, { width, height, quality, fileName })
+      }
+
+      return null
     }
     catch (error) {
       console.warn('Electron desktopCapturer failed, falling back to displayMedia:', errorMessageFromValue(error))
+      return null
     }
   }
 
-  // 2. Web browser or fallback via getDisplayMedia
+  // 2. Web browser via getDisplayMedia
   if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia) {
     let stream: MediaStream
     try {
@@ -104,36 +154,7 @@ export async function captureScreenSnapshotFile(options: ScreenSnapshotOptions =
       return null
     }
 
-    try {
-      const video = document.createElement('video')
-      video.srcObject = stream
-      await video.play()
-
-      let targetWidth = video.videoWidth
-      let targetHeight = video.videoHeight
-      if (targetWidth > width || targetHeight > height) {
-        const ratio = Math.min(width / targetWidth, height / targetHeight)
-        targetWidth = Math.max(1, Math.round(targetWidth * ratio))
-        targetHeight = Math.max(1, Math.round(targetHeight * ratio))
-      }
-
-      const canvas = document.createElement('canvas')
-      canvas.width = targetWidth
-      canvas.height = targetHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx)
-        return null
-
-      ctx.drawImage(video, 0, 0, targetWidth, targetHeight)
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
-      if (!blob)
-        return null
-
-      return new File([blob], fileName, { type: 'image/jpeg' })
-    }
-    finally {
-      stream.getTracks().forEach(track => track.stop())
-    }
+    return await captureFrameFromMediaStream(stream, { width, height, quality, fileName })
   }
 
   return null

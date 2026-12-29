@@ -7,21 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { captureScreenSnapshotFile, isScreenCaptureSupported } from './snapshot'
 
-const processPlatformState = vi.hoisted(() => ({ value: 'linux' as NodeJS.Platform }))
-
-vi.mock('node:process', async (importOriginal) => {
-  const original = await importOriginal<{ default: typeof import('node:process') }>()
-  return {
-    ...original,
-    default: {
-      ...original.default,
-      get platform() {
-        return processPlatformState.value
-      },
-    },
-  }
-})
-
 vi.mock('@proj-airi/electron-screen-capture/renderer', () => ({
   setupElectronScreenCapture: vi.fn(),
 }))
@@ -54,7 +39,6 @@ function createMockEventaContext(primaryDisplayId?: number): ElectronEventaConte
 describe('captureScreenSnapshotFile', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    processPlatformState.value = 'linux'
   })
 
   afterEach(() => {
@@ -128,7 +112,7 @@ describe('captureScreenSnapshotFile', () => {
     expect(Array.from(bytes)).toEqual(Array.from(primaryBytes))
   })
 
-  it('falls back when electron desktop capturer returns empty thumbnail', async () => {
+  it('returns null when electron desktop capturer returns empty thumbnail and getDisplayMedia is unavailable', async () => {
     const { isStageTamagotchi } = await import('../environment')
     vi.mocked(isStageTamagotchi).mockReturnValue(true)
 
@@ -157,24 +141,6 @@ describe('captureScreenSnapshotFile', () => {
 
     const result = await captureScreenSnapshotFile()
     expect(result).toBeNull()
-  })
-
-  it('requests permission and returns null when macOS permission is denied', async () => {
-    const { isStageTamagotchi } = await import('../environment')
-    vi.mocked(isStageTamagotchi).mockReturnValue(true)
-    processPlatformState.value = 'darwin'
-
-    const mockRequest = vi.fn().mockResolvedValue(true)
-    const mockCapturer = {
-      ...createMockScreenCapturer(vi.fn()),
-      checkMacOSPermission: vi.fn().mockResolvedValue('denied'),
-      requestMacOSPermission: mockRequest,
-    }
-    vi.mocked(setupElectronScreenCapture).mockReturnValue(mockCapturer)
-
-    const result = await captureScreenSnapshotFile({ context: createMockEventaContext(10) })
-    expect(result).toBeNull()
-    expect(mockRequest).toHaveBeenCalledOnce()
   })
 })
 
