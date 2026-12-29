@@ -1728,16 +1728,15 @@ pages:
           description: 'When on, vision requests through Ollama include `think: true`. When off, they include `think: false`.'
     stickers:
       frequency: Sticker frequency
-      frequency-description: Allow stickers in this percentage of replies. The character still decides whether a sticker fits.
+      frequency-description: How often the character sends a sticker. The character still decides whether a sticker fits.
       frequency-options:
-        25: Occasionally (25%)
-        50: Sometimes (50%)
-        75: Often (75%)
-        100: Whenever appropriate (100%)
+        low: Occasionally
+        medium: Sometimes
+        high: Often
       title: Stickers
       description: Add optional image reactions to chat replies
       enable: Enable stickers
-      enable-description: Let the character choose one sticker per eligible reply based on its name and emotion tags.
+      enable-description: The character can add one sticker to a reply. It chooses the sticker by its name and emotion tags.
       local-only: Images stay on this device. Cloud chat sync currently transfers text only.
       catalog: Available stickers
       unavailable: Sticker unavailable
@@ -2891,8 +2890,15 @@ pages:
         description: OpenAI Compatible
         fields:
           field:
+            pcm-sample-rate:
+              description: Playback rate in Hz for streamed PCM audio. Leave it at 24000 for most servers. Raise it if speech sounds slow and deep, or lower it if speech sounds fast and high.
+              invalid: Enter a positive number in Hz.
+              label: PCM sample rate (Hz)
+            stream-audio:
+              description: Play audio as it arrives. Turn this off for servers or models that only support non-streaming speech.
+              label: Stream audio
             stream-pcm:
-              description: Speech starts to play as the audio arrives. The server must send pcm audio as 24 kHz, 16-bit mono samples.
+              description: Request PCM output from the server. The server must send PCM audio as 24 kHz, 16-bit mono samples.
               label: Stream PCM audio
         title: OpenAI Compatible
       nvidia:
@@ -3147,14 +3153,6 @@ pages:
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
-        conversation_compact:
-          title: Conversation compaction
-          description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.
-          mode:
-            title: When to summarize
-            description: Turning this off drops the summaries that are not ready yet.
-            synchronous: 'Synchronous: wait before the next request'
-            background: 'Background: summarize while you chat, and wait only at the size limit'
         fullscreen_workspace:
           title: Fullscreen workspace
           description: Open settings and the chat in a workspace that covers the screen, with the character on the left. Off by default.

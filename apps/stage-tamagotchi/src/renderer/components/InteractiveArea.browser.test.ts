@@ -35,7 +35,8 @@ import 'virtual:uno.css'
 const { mcpRuntimeStatusInvoke, openSettings, sessionApprovalGrantInvoke, sessionApprovalDetailsInvoke, sessionApprovalPreviewInvoke, hostApprovalListInvoke } = vi.hoisted(() => ({
   // The bundled Terminal is off, so chat has no desktop tools.
   mcpRuntimeStatusInvoke: vi.fn(async () => ({ path: '', servers: [], updatedAt: 0 })),
-  openSettings: vi.fn(),
+  // It answers each invoke without a mock of its own, and an invoke always returns a promise.
+  openSettings: vi.fn(async () => {}),
   sessionApprovalGrantInvoke: vi.fn(),
   sessionApprovalDetailsInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use' }): Promise<{ mode: 'ask' | 'auto' | 'full' }> => ({ mode: 'ask' })),
   sessionApprovalPreviewInvoke: vi.fn(async () => ({ token: 'preview-token' })),
@@ -217,17 +218,27 @@ async function expectElectronReplyBubble(screen: Awaited<ReturnType<typeof rende
     throw new Error('Expected the reply transition and cancel button.')
 
   expect(Number.parseFloat(getComputedStyle(replyTransition).transitionDuration)).toBeGreaterThan(0)
+  await Promise.all(replyTransition.getAnimations().map(animation => animation.finished))
   const expandedHeight = bubble.getBoundingClientRect().height
   cancelButton.click()
   await nextTick()
   expect(cancelButton.parentElement?.getAttribute('aria-hidden')).toBe('true')
   expect(bubble.getBoundingClientRect().height).toBeGreaterThan(collapsedHeight)
   expect(bubble.getBoundingClientRect().height).toBeCloseTo(expandedHeight, 0)
-  await vi.waitFor(() => {
-    const height = bubble.getBoundingClientRect().height
-    expect(height).toBeGreaterThan(collapsedHeight)
-    expect(height).toBeLessThan(expandedHeight)
-  })
+
+  // Hold the collapse at its midpoint. A poll for a height between the two ends finds none
+  // when the browser stalls for longer than the transition.
+  const collapse = replyTransition.getAnimations()
+    .find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'max-height')
+  if (!collapse)
+    throw new Error('Expected the reply preview to animate closed.')
+  collapse.pause()
+  collapse.currentTime = Number(collapse.effect?.getComputedTiming().duration) / 2
+  const midpointHeight = bubble.getBoundingClientRect().height
+  expect(midpointHeight).toBeGreaterThan(collapsedHeight)
+  expect(midpointHeight).toBeLessThan(expandedHeight)
+  collapse.play()
+
   await vi.waitFor(() => {
     expect(bubble.getBoundingClientRect().height).toBeCloseTo(collapsedHeight, 0)
   })

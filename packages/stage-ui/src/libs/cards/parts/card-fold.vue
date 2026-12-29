@@ -4,6 +4,7 @@ import type { VNodeChild } from 'vue'
 import { Collapsible } from '@proj-airi/ui'
 import { useId } from 'vue'
 
+import { useCardView } from '../view-state'
 import { DrawnNode } from './drawn-node'
 
 /**
@@ -11,15 +12,23 @@ import { DrawnNode } from './drawn-node'
  * button names them as its controlled element only while they are open.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   label: string
   content: VNodeChild
 }>()
 
 const id = useId()
+// NOTICE:
+// `Collapsible` writes its default into its model when it mounts. Vue casts a missing default to false.
+// The template gives `open` as the default too, so a fold that starts open stays open.
+// Source: packages/ui/src/components/layouts/collapsible.vue.
+// Remove the default when `Collapsible` keeps a model without one.
+const open = useCardView(props.place, false)
 </script>
 
 <template>
-  <Collapsible>
+  <Collapsible v-model="open" :default="open">
     <template #trigger="{ visible, setVisible }">
       <button
         type="button"

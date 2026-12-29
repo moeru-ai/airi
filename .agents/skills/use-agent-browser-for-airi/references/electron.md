@@ -20,7 +20,7 @@ curl -sS http://127.0.0.1:9250/json/list
 agent-browser --session airi-electron --cdp 9250 tab
 ```
 
-Identify the main `/#/` target, switch with its stable `tN` id, verify its URL, set onboarding storage, and close an existing `/onboarding` target.
+Identify the main `/#/` target, switch with its stable `tN` id, verify its URL, and close an existing `/onboarding` target. Do not set the onboarding keys, because the renderer already started.
 
 Expand the main controls and open settings:
 

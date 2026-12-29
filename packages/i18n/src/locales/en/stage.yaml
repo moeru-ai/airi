@@ -55,6 +55,12 @@ chat:
     allow-once: Allow once
     allow-always: Always allow
     deny: Don't allow
+  card-window:
+    take-out: Move to desktop
+    put-back: Move to chat
+    away: Moved to desktop
+    waiting: Waiting for approval
+    failed: The window did not open
   timers:
     title: Timers
     count: '{count} timer | {count} timers'

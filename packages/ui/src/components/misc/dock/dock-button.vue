@@ -6,14 +6,15 @@ import { computed } from 'vue'
 import BasicButton from '../basic-button.vue'
 import Tooltip from '../tooltip.vue'
 
-import { dockItemClasses } from './classes'
+import { dockItemClasses, dockItemColorClasses } from './classes'
 import { injectDockContext } from './context'
 
 /**
  * A round icon button of a `Dock`. Its `label` names it and shows as its tooltip.
  *
  * A toggle passes `pressed`. Only the icon of a toggle that is on takes the theme color. A hover shows the same neutral
- * background on every button and keeps the icon color, so a toggle that is off never looks on.
+ * background on every button and keeps the icon color, so a toggle that is off never looks on. Inside a dock, the dock
+ * draws that background. Outside a dock, the button draws its own.
  */
 // The root is the tooltip, which renders no element, so attributes such as `class` and listeners go to the button.
 // The trigger of a menu can therefore wrap the button.
@@ -71,6 +72,7 @@ const icon = computed(() => props.pressed && props.pressedIcon ? props.pressedIc
   >
     <BasicButton
       type="button"
+      :data-dock-item="dock ? 'icon' : undefined"
       size="unset"
       :aria-label="props.label"
       :aria-pressed="props.pressed"
@@ -80,7 +82,7 @@ const icon = computed(() => props.pressed && props.pressedIcon ? props.pressedIc
         size === 'md' ? 'size-9' : 'size-7',
         'shrink-0 rounded-full outline-none',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-        dockItemClasses(variant, props.pressed),
+        dock ? dockItemColorClasses(variant, props.pressed) : dockItemClasses(variant, props.pressed),
       ]"
     >
       <slot>
