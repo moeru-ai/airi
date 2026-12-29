@@ -66,14 +66,10 @@ export function toRealtimeUrl(baseUrl: string, model: string) {
   return url.toString()
 }
 
-/** Opens a WebSocket. Tests replace it with a mock Realtime server. */
-export type RealtimeWebSocketFactory = (url: string, protocols: string[]) => WebSocket
-
 export interface RealtimeSpeechModelOptions {
   apiKey: string
   baseUrl: string
   model: string
-  createWebSocket?: RealtimeWebSocketFactory
 }
 
 interface RealtimeErrorDetails {
@@ -142,8 +138,6 @@ function speechInstructions(style: string | undefined) {
  * - A WAV response with 24 kHz PCM16 mono audio
  */
 export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOptions): SpeechModel {
-  const createWebSocket = options.createWebSocket ?? ((url, protocols) => new WebSocket(url, protocols))
-
   return (request: SpeechModelOptions) => {
     if (!request.input)
       throw new Error('Missing input text for OpenAI speech')
@@ -160,7 +154,7 @@ export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOpti
     // The Realtime WebSocket guide authenticates browser clients with this subprotocol instead.
     // Source: https://developers.openai.com/api/docs/guides/realtime-websocket
     // Removal condition: AIRI mints short-lived Realtime client secrets for the user's key.
-    const socket = createWebSocket(url, ['realtime', `openai-insecure-api-key.${options.apiKey}`])
+    const socket = new WebSocket(url, ['realtime', `openai-insecure-api-key.${options.apiKey}`])
 
     return new Promise<Response>((resolve, reject) => {
       const chunks: Uint8Array[] = []
