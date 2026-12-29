@@ -8,12 +8,13 @@ import { buildFeatureFlagsPath, CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, c
 const feature: FeatureFlag = { key: 'test-feature', titleKey: 'test.title', descriptionKey: 'test.description', defaultEnabled: false, availability: 'local' }
 
 describe('feature flag decisions', () => {
-  it('keeps Compact Off by default and offers one scheduling variant at a time', () => {
+  it('turns Compact on in Background by default and offers one scheduling variant at a time', () => {
     expect(featureFlags).toContain(CONVERSATION_COMPACT_FLAG)
-    expect(resolveFeatureFlag(CONVERSATION_COMPACT_FLAG, undefined, undefined, false).enabled).toBe(false)
-    expect(resolveFeatureVariant(CONVERSATION_COMPACT_FLAG, undefined)).toBe('synchronous')
-    expect(resolveFeatureVariant(CONVERSATION_COMPACT_FLAG, 'background')).toBe('background')
-    expect(CONVERSATION_COMPACT_FLAG.variants?.options.map(option => option.value)).toEqual(['synchronous', 'background'])
+    expect(resolveFeatureFlag(CONVERSATION_COMPACT_FLAG, undefined, undefined, false)).toEqual({ enabled: true, source: 'default', selectable: true })
+    expect(resolveFeatureFlag(CONVERSATION_COMPACT_FLAG, false, undefined, false).enabled).toBe(false)
+    expect(resolveFeatureVariant(CONVERSATION_COMPACT_FLAG, undefined)).toBe('background')
+    expect(resolveFeatureVariant(CONVERSATION_COMPACT_FLAG, 'synchronous')).toBe('synchronous')
+    expect(CONVERSATION_COMPACT_FLAG.variants?.options.map(option => option.value)).toEqual(['background', 'synchronous'])
   })
   it('allows local choices without a cloud grant or an account', () => {
     expect(resolveFeatureFlag(feature, undefined, undefined, false)).toEqual({ enabled: false, source: 'default', selectable: true })

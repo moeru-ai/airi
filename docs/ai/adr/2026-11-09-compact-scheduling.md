@@ -1,6 +1,8 @@
 # Conversation Compact scheduling
 
-Status: experimental. Default Off.
+Status: experimental. Default On, with Background as the default variant.
+
+Off made a long chat fail at the hard byte limit, so the device switch now starts on.
 
 The existing device feature flag exposes one switch and two mutually exclusive enabled variants.
 The disabled switch selects Off. Enabled variants select Synchronous or Background.

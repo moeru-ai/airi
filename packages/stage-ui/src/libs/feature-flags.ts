@@ -87,19 +87,23 @@ export const FULLSCREEN_WORKSPACE_FLAG = {
   },
 } as const satisfies FeatureFlag
 
-/** Device opt-in selects one scheduler. Disabling the experiment leaves the request byte gate active. */
+/**
+ * A device switch that selects one scheduler. It is on by default, with Background first.
+ * Without it, a request over the hard byte limit fails, because no summary shortens the chat.
+ * Disabling the switch leaves the request byte gate active.
+ */
 export const CONVERSATION_COMPACT_FLAG: FeatureFlag = {
   key: 'conversation-compact',
   titleKey: 'settings.pages.system.experimental.features.conversation_compact.title',
   descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.description',
-  defaultEnabled: false,
+  defaultEnabled: true,
   availability: 'local',
   variants: {
     titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.title',
     descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.mode.description',
     options: [
-      { value: 'synchronous', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.synchronous' },
       { value: 'background', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.background' },
+      { value: 'synchronous', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.synchronous' },
     ],
   },
 }
