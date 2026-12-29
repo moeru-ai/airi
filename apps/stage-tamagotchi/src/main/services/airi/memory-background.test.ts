@@ -51,3 +51,57 @@ it.runIf(process.platform === 'win32' && process.arch === 'x64' && process.versi
     vi.useRealTimers()
   }
 })
+
+it.runIf(process.platform === 'win32' && process.arch === 'x64' && process.versions.node === '26.12.1')('holds reads and admissions until the background write releases authority', async () => {
+  const step = Promise.withResolvers<void>()
+  const deliver = vi.fn(async () => 'intentional-abstention')
+  const read = vi.fn(async () => ({ status: 'ok' }))
+  const admit = vi.fn(async () => ({ status: 'queued' }))
+  const scope = { user: 'local', character: 'card', session: 'session' }
+  class Owner {
+    formationStep = () => step.promise
+    deliver = deliver
+    management = read
+    ingest = admit
+    stop = vi.fn()
+  }
+  const host = openLocalMemory(Owner, {
+    root: 'runtime',
+    profile: 'isolated',
+    selection: () => ({ scope, enabled: true, formation: true, recall: true, disclosure: true }),
+    committed: () => ({ event: { scope, turn: 'one' } }),
+    count: vi.fn(),
+    active: () => true,
+    confirm: vi.fn(),
+    permits: () => true,
+    signal: new AbortController().signal,
+  })
+  vi.useFakeTimers()
+  try {
+    host.startBackground(vi.fn())
+    await vi.advanceTimersByTimeAsync(1000)
+    const route = { protocol: 'chat', endpoint: 'https://example.com/chat' }
+    const send = vi.fn(() => 'reply')
+    const request = { method: 'POST', body: '{}' }
+    const expired = host.transport({ route }, send)(route.endpoint, request)
+    await vi.advanceTimersByTimeAsync(26)
+    await expect(expired).resolves.toBe('reply')
+    expect(deliver).not.toHaveBeenCalled()
+    const waiting = host.transport({ route }, send)(route.endpoint, request)
+    const pending = host.management({ type: 'policy' }, new AbortController().signal)
+    const receipt = host.ingest('one')
+    expect(read).not.toHaveBeenCalled()
+    expect(admit).not.toHaveBeenCalled()
+    step.resolve()
+    await expect(waiting).resolves.toBe('reply')
+    expect(deliver).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledTimes(2)
+    await expect(pending).resolves.toEqual({ status: 'ok' })
+    await expect(receipt).resolves.toEqual({ status: 'queued' })
+  }
+  finally {
+    step.resolve()
+    await host.stop()
+    vi.useRealTimers()
+  }
+})

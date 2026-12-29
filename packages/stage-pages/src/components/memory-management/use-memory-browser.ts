@@ -63,7 +63,7 @@ export function useMemoryBrowser(client: MemoryManagementClient) {
     historyState.value = undefined
   }
 
-  async function load(target = 1, retry = true) {
+  async function load(target = 1) {
     clearTimeout(timer)
     listRequest?.abort()
     if (!ready.value)
@@ -81,18 +81,28 @@ export function useMemoryBrowser(client: MemoryManagementClient) {
       filters: kind.value ? { kind: kind.value } : undefined,
     }
     const text = query.value.trim()
-    const response = await request(text
-      ? { ...options, type: 'search', query: text, mode: mode.value }
-      : { ...options, type: 'list' }, controller.signal)
+    const fetchPage = (cursor?: string) => request(text
+      ? { ...options, cursor, type: 'search', query: text, mode: mode.value }
+      : { ...options, cursor, type: 'list' }, controller.signal)
+    let response = await fetchPage(options.cursor)
     if (controller.signal.aborted)
       return
 
-    if (response.status === 'stale' && retry) {
+    if (response.status === 'stale') {
       selection.value = []
       cursors = [undefined]
       dismissDetail()
-      await load(1, false)
-      return
+      // Rebuild nearby pages with fresh cursors. A deep history starts over to bound the work.
+      const destination = target <= 3 ? target : 1
+      target = 1
+      response = await fetchPage()
+      while (!controller.signal.aborted && response.status === 'ok' && response.nextCursor && target < destination) {
+        cursors.push(response.nextCursor)
+        response = await fetchPage(response.nextCursor)
+        target++
+      }
+      if (controller.signal.aborted)
+        return
     }
     listState.value = response.status
     if (response.status !== 'ok')

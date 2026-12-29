@@ -14,6 +14,7 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
   let pending
   let closed = false
   let timer
+  let background
   let busy = 0
   let ticks = 0
   const current = () => !closed && !signal.aborted && isDeepStrictEqual(initial, selection())
@@ -44,6 +45,11 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
   async function foreground(run) {
     busy++
     try {
+      // A background transaction suspends owner authority until the write finishes.
+      if (background)
+        await background
+      if (!current())
+        throw new Error('Selection expired while waiting for the worker')
       return await run()
     }
     finally {
@@ -66,7 +72,7 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
       pending = undefined
       await owner.stop()
     },
-    management: (request, signal) => foreground(() => owner.management(request, signal)),
+    management: (request, signal) => foreground(() => signal?.aborted ? { status: 'cancelled' } : owner.management(request, signal)),
     startBackground(onFailure) {
       if (timer || !current() || !initial.formation)
         return
@@ -79,9 +85,12 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
           return
         if (!pending && !busy) {
           try {
-            await owner.formationStep()
-            if (++ticks % 10 === 0 && !pending && !busy && current())
-              await owner.historyIndexStep()
+            background = owner.formationStep()
+            await background
+            if (++ticks % 10 === 0 && !pending && !busy && current()) {
+              background = owner.historyIndexStep()
+              await background
+            }
           }
           catch (error) {
             // A cancelled read can still occupy the worker until it drains.
@@ -90,6 +99,9 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
                 onFailure()
               return
             }
+          }
+          finally {
+            background = undefined
           }
         }
         schedule()
@@ -190,7 +202,20 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
         }
         pending = call
         try {
-          const result = await owner.deliver(bound)
+          if (background) {
+            // Keep the original deadline while the active write releases its authority fence.
+            let waitTimer
+            try {
+              const timeout = new Promise((resolve) => {
+                waitTimer = setTimeout(resolve, 25)
+              })
+              await Promise.race([background, timeout])
+            }
+            finally {
+              clearTimeout(waitTimer)
+            }
+          }
+          const result = !background && call.valid() ? await owner.deliver(bound) : 'overload'
           report?.(result)
         }
         catch (error) {
