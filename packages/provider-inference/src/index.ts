@@ -17,6 +17,7 @@ export function listProviders() {
 }
 
 export { portableProviderDefinitions }
+export { OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_SPEED_RANGE, resolveOpenAIRealtimeSpeechModel } from './providers/cloud/openai-audio/realtime-speech'
 export * from './generation'
 export { listDiscoveredModels } from './model-catalog'
 export type { DiscoveredModel } from './model-catalog'
