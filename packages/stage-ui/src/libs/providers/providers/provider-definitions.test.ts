@@ -5,6 +5,7 @@ import type { StageProviderId } from './registry'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { resolveProviderAttributes } from '../attributes'
 import { providerAliyunNlsTranscription } from './aliyun-nls'
 import {
   providerAppLocalAudioSpeech,
@@ -12,7 +13,7 @@ import {
   providerBrowserLocalAudioSpeech,
   providerBrowserLocalAudioTranscription,
 } from './local-audio'
-import { getDefinedProvider } from './registry'
+import { getDefinedProvider, listProviders } from './registry'
 
 import './index'
 
@@ -121,6 +122,12 @@ describe('migrated provider definitions', () => {
 
     for (const providerId of providerIds)
       expect(getDefinedProvider(providerId), providerId).toBeDefined()
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3432
+  it('lists Volcengine Agent Plan as a paid cloud chat provider (Issue #3432)', () => {
+    expect(listProviders().find(provider => provider.id === 'volcengine-agent-plan')?.tasks).toEqual(['chat'])
+    expect(resolveProviderAttributes({ id: 'volcengine-agent-plan' })).toEqual({ pricing: 'paid', deployment: 'cloud' })
   })
 
   it('creates the no-op speech provider through ProviderDefinition', async () => {
