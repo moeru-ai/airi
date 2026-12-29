@@ -22,9 +22,12 @@ const { reservesSystemControls } = useWindowControls()
 <template>
   <div
     data-testid="window-title-bar"
-    top="0"
-    fixed z-100 h-11 w-full flex select-none items-center drag-region
     :class="[
+      'fixed top-0 z-100',
+      'h-11 w-full',
+      'flex items-center',
+      'select-none',
+      'drag-region',
       reservesSystemControls ? 'pl-20' : 'pl-4',
       !transparent && 'bg-neutral-100 dark:bg-neutral-900',
     ]"
@@ -40,22 +43,54 @@ const { reservesSystemControls } = useWindowControls()
     </div>
     <div
       v-if="title || icon"
-      bg="hover:neutral-200 hover:dark:neutral-800"
-      transition="all duration-200 ease-in-out"
-      min-w-0 flex cursor-pointer select-none items-center gap-2 rounded-md px-1.5 py-0.5
-      class="[-webkit-app-region:no-drag]"
+      :class="[
+        '[-webkit-app-region:no-drag]',
+        'min-w-0',
+        'flex items-center gap-2',
+        'cursor-pointer select-none',
+        'rounded-md',
+        'px-1.5 py-0.5',
+        'transition-all duration-200 ease-in-out',
+        'hover:bg-neutral-200',
+        'hover:dark:bg-neutral-800',
+      ]"
       @click="emit('titleClick')"
     >
-      <div v-if="icon" :class="icon" shrink-0 select-none text="neutral-400 dark:neutral-500" whitespace-nowrap />
+      <div
+        v-if="icon"
+        :class="[
+          icon,
+          'shrink-0',
+          'select-none',
+          'whitespace-nowrap text-neutral-400',
+          'dark:text-neutral-500',
+        ]"
+      />
       <!-- A long title, for example the title of a chat, keeps one line and ends with an ellipsis. -->
-      <div min-w-0>
-        <span block select-none truncate text-sm :class="titleMuted ? 'text-neutral-400 dark:text-neutral-500' : ''">{{ title }}</span>
+      <div class="min-w-0">
+        <span
+          :class="[
+            'block',
+            'select-none',
+            'truncate text-sm',
+            titleMuted ? 'text-neutral-400 dark:text-neutral-500' : '',
+          ]"
+        >{{ title }}</span>
       </div>
     </div>
-    <div h-full min-w-0 flex-1 drag-region />
     <div
-      flex items-center gap-1 pr-3
-      class="[-webkit-app-region:no-drag]"
+      :class="[
+        'h-full min-w-0',
+        'flex-1',
+        'drag-region',
+      ]"
+    />
+    <div
+      :class="[
+        '[-webkit-app-region:no-drag]',
+        'flex items-center gap-1',
+        'pr-3',
+      ]"
     >
       <slot name="actions" />
     </div>

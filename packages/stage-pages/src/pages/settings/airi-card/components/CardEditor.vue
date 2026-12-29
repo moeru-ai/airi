@@ -980,7 +980,12 @@ function handleBack() {
               <!-- Chat -->
               <section :class="moduleSectionClasses">
                 <div :class="moduleSectionHeaderClasses">
-                  <div i-lucide:brain :class="['text-base text-primary-500 dark:text-primary-400']" />
+                  <div
+                    :class="[
+                      'i-lucide:brain',
+                      'text-base text-primary-500 dark:text-primary-400',
+                    ]"
+                  />
                   {{ t('settings.pages.card.creation.sections.chat') }}
                 </div>
                 <div :class="['grid grid-cols-1 gap-4', 'sm:grid-cols-2']">
@@ -1014,7 +1019,12 @@ function handleBack() {
               <!-- Vision -->
               <section :class="moduleSectionClasses">
                 <div :class="moduleSectionHeaderClasses">
-                  <div i-lucide:eye :class="['text-base text-primary-500 dark:text-primary-400']" />
+                  <div
+                    :class="[
+                      'i-lucide:eye',
+                      'text-base text-primary-500 dark:text-primary-400',
+                    ]"
+                  />
                   {{ t('settings.pages.card.creation.sections.vision') }}
                 </div>
                 <div :class="['grid grid-cols-1 gap-4', 'sm:grid-cols-2']">
@@ -1046,7 +1056,12 @@ function handleBack() {
               <!-- Speech -->
               <section :class="moduleSectionClasses">
                 <div :class="moduleSectionHeaderClasses">
-                  <div i-lucide:mic :class="['text-base text-primary-500 dark:text-primary-400']" />
+                  <div
+                    :class="[
+                      'i-lucide:mic',
+                      'text-base text-primary-500 dark:text-primary-400',
+                    ]"
+                  />
                   {{ t('settings.pages.card.creation.sections.speech') }}
                 </div>
                 <div :class="['grid grid-cols-1 gap-4', 'sm:grid-cols-2']">

@@ -1,6 +1,5 @@
 import {
   defineConfig,
-  presetAttributify,
   presetIcons,
   presetTypography,
   presetWebFonts,
@@ -12,7 +11,6 @@ import {
 export default defineConfig({
   presets: [
     presetWind3(),
-    presetAttributify(),
     presetTypography(),
     presetWebFonts({
       fonts: {

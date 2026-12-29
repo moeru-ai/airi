@@ -4,7 +4,7 @@ import type { SelectTabOption } from '@proj-airi/ui'
 
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
-import { defaultModelParameters, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
+import { defaultLive2DFocusFollowOptions, defaultModelParameters, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { Button, Checkbox, FieldCheckbox, FieldCombobox, FieldRange, SelectTab } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import MagicMotionSettings from '../../../../features/motions/live2d/components/magic-settings.vue'
 import Live2DExpressionList from './live2d-expression-list.vue'
 
+import { formatPercent } from '../../../../utils/format-percent'
 import { PropertyPoint } from '../../../data-pane'
 import { Section } from '../../../layouts'
 import { ColorPalette } from '../../../widgets'
@@ -37,6 +38,9 @@ const {
   live2dMotionDriver,
   live2dEyeTracking,
   live2dModelEyeOffset,
+  live2dFocusSmoothing,
+  live2dFocusHeadStrength,
+  live2dFocusEyeStrength,
   live2dAutoBlinkEnabled,
   live2dExpressionEnabled,
   live2dShadowEnabled,
@@ -247,10 +251,10 @@ const blinkModeOptions = computed(() => [
     size="sm"
     :expand="false"
   >
-    <p text="neutral-500 dark:neutral-400">
+    <p class="text-neutral-500 dark:text-neutral-400">
       {{ t('settings.live2d.theme-color-from-model.description') }}
     </p>
-    <ColorPalette class="mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" mx-auto />
+    <ColorPalette class="mx-auto mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" />
     <Button :disabled="!canExtractColors" @click="$emit('extractColorsFromModel')">
       {{ t('settings.live2d.theme-color-from-model.button-extract.title') }}
     </Button>
@@ -344,6 +348,41 @@ const blinkModeOptions = computed(() => [
         </template>
       </PropertyPoint>
     </div>
+    <template v-if="live2dMotionDriver === 'universal' && live2dEyeTracking">
+      <FieldRange
+        v-model="live2dFocusSmoothing"
+        as="div"
+        :min="0"
+        :max="1"
+        :step="0.05"
+        :label="t('settings.live2d.animation.focus.smoothing.title')"
+        :description="t('settings.live2d.animation.focus.smoothing.description')"
+        :format-value="value => `${value.toFixed(2)} s`"
+        :default-value="defaultLive2DFocusFollowOptions.smoothingSeconds"
+      />
+      <FieldRange
+        v-model="live2dFocusHeadStrength"
+        as="div"
+        :min="0"
+        :max="1"
+        :step="0.05"
+        :label="t('settings.live2d.animation.focus.head-strength.title')"
+        :description="t('settings.live2d.animation.focus.head-strength.description')"
+        :format-value="formatPercent"
+        :default-value="defaultLive2DFocusFollowOptions.headStrength"
+      />
+      <FieldRange
+        v-model="live2dFocusEyeStrength"
+        as="div"
+        :min="0"
+        :max="1"
+        :step="0.05"
+        :label="t('settings.live2d.animation.focus.eye-strength.title')"
+        :description="t('settings.live2d.animation.focus.eye-strength.description')"
+        :format-value="formatPercent"
+        :default-value="defaultLive2DFocusFollowOptions.eyeStrength"
+      />
+    </template>
     <FieldCheckbox
       v-model="live2dForceIdleEyeAnimation"
       :label="t('settings.live2d.animation.force-idle-eye-animation.title')"
@@ -359,7 +398,12 @@ const blinkModeOptions = computed(() => [
     />
     <label v-if="live2dAutoBlinkEnabled" class="flex flex-wrap gap-4">
       <div class="flex-1">
-        <div class="flex items-center gap-1 text-sm font-medium">
+        <div
+          :class="[
+            'flex items-center gap-1',
+            'text-sm font-medium',
+          ]"
+        >
           {{ t('settings.live2d.animation.blink-mode.title') }}
         </div>
         <div class="text-xs text-neutral-500 dark:text-neutral-400">
@@ -405,7 +449,12 @@ const blinkModeOptions = computed(() => [
 
     <label class="flex flex-wrap gap-4">
       <div class="flex-1">
-        <div class="flex items-center gap-1 text-sm font-medium">
+        <div
+          :class="[
+            'flex items-center gap-1',
+            'text-sm font-medium',
+          ]"
+        >
           <slot name="label">
             {{ t('settings.live2d.parameters.fps.title') }}
           </slot>
@@ -419,8 +468,13 @@ const blinkModeOptions = computed(() => [
       <SelectTab v-model="live2dMaxFps" :options="fpsOptions" size="sm" :class="['shrink-0']" />
     </label>
 
-    <div mt-4 flex items-center justify-between>
-      <span text-sm>{{ t('settings.live2d.parameters.shadow') }}</span>
+    <div
+      :class="[
+        'mt-4',
+        'flex items-center justify-between',
+      ]"
+    >
+      <span class="text-sm">{{ t('settings.live2d.parameters.shadow') }}</span>
       <Checkbox v-model="live2dShadowEnabled" />
     </div>
 
@@ -470,18 +524,30 @@ const blinkModeOptions = computed(() => [
     size="sm"
     :expand="false"
   >
-    <div flex items-center justify-between>
-      <span text-sm text-neutral-600 dark:text-neutral-400>{{ t('settings.live2d.expressions.override-toggle') }}</span>
+    <div class="flex items-center justify-between">
+      <span class="text-sm text-neutral-600 dark:text-neutral-400">{{ t('settings.live2d.expressions.override-toggle') }}</span>
       <Checkbox v-model="live2dExpressionEnabled" />
     </div>
-    <div v-if="!live2dExpressionEnabled" py-2 text-xs text-neutral-500 dark:text-neutral-400>
+    <div
+      v-if="!live2dExpressionEnabled" :class="[
+        'py-2',
+        'text-xs text-neutral-500',
+        'dark:text-neutral-400',
+      ]"
+    >
       {{ t('settings.live2d.expressions.sdk-preset-preserved-notice') }}
     </div>
     <div :class="['py-2 text-xs opacity-60']">
       {{ t('settings.live2d.expressions.description') }}
     </div>
     <template v-if="expressionItems.length === 0">
-      <div py-2 text-sm text-neutral-500 dark:text-neutral-400>
+      <div
+        :class="[
+          'py-2',
+          'text-sm text-neutral-500',
+          'dark:text-neutral-400',
+        ]"
+      >
         {{ t('settings.live2d.expressions.no-expression') }}
       </div>
     </template>
@@ -492,7 +558,7 @@ const blinkModeOptions = computed(() => [
         @set-available-to-airi="setExpressionAvailableToAiri"
       />
 
-      <div mt-4 flex gap-2>
+      <div class="mt-4 flex gap-2">
         <Button
           :disabled="!canActivateExpressions || !hasActiveExpressionPreview"
           @click="stopOwnedExpressionPreviews"

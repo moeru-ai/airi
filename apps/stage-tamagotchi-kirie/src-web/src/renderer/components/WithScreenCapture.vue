@@ -96,8 +96,28 @@ watch(hasPermissions, (nextHasPermissions, previousHasPermissions) => {
 
     <DialogRoot :open="showDialog">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-9999 bg-black/50 backdrop-blur-sm data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn" />
-        <DialogContent flex="~ col items-start gap-4" class="fixed left-1/2 top-1/2 z-9999 max-h-full max-w-2xl w-[92dvw] transform overflow-y-scroll rounded-2xl bg-white p-6 shadow-xl outline-none backdrop-blur-md scrollbar-none -translate-x-1/2 -translate-y-1/2 data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow dark:bg-neutral-900">
+        <DialogOverlay
+          :class="[
+            'fixed inset-0 z-9999',
+            'bg-black/50 backdrop-blur-sm',
+            'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn',
+          ]"
+        />
+        <DialogContent
+          :class="[
+            'fixed left-1/2 top-1/2 z-9999',
+            'max-h-full max-w-2xl w-[92dvw]',
+            'flex flex-col items-start gap-4',
+            'transform -translate-x-1/2 -translate-y-1/2',
+            'overflow-y-scroll',
+            'rounded-2xl outline-none',
+            'bg-white shadow-xl backdrop-blur-md',
+            'p-6',
+            'scrollbar-none data-[state=closed]:animate-contentHide',
+            'data-[state=open]:animate-contentShow',
+            'dark:bg-neutral-900',
+          ]"
+        >
           <DialogTitle class="m-0 text-lg font-semibold">
             {{ t('tamagotchi.settings.screen-capture.permissions-prompt.title') }}
           </DialogTitle>
@@ -105,8 +125,14 @@ watch(hasPermissions, (nextHasPermissions, previousHasPermissions) => {
           <DialogDescription>
             {{ t('tamagotchi.settings.screen-capture.permissions-prompt.description') }}
 
-            <ol mt-4 list-decimal pl-5 text-sm>
-              <li mb-1>
+            <ol
+              :class="[
+                'mt-4 pl-5',
+                'list-decimal',
+                'text-sm',
+              ]"
+            >
+              <li class="mb-1">
                 {{ t('tamagotchi.settings.screen-capture.permissions-prompt.instructions.step-1') }}
               </li>
               <li>
@@ -119,7 +145,13 @@ watch(hasPermissions, (nextHasPermissions, previousHasPermissions) => {
             </ol>
           </DialogDescription>
 
-          <div flex="~ row gap-2 mt-4 justify-end" w-full>
+          <div
+            :class="[
+              'mt-4',
+              'w-full',
+              'flex flex-row justify-end gap-2',
+            ]"
+          >
             <Button @click="showDialog = false">
               {{ t('tamagotchi.settings.screen-capture.permissions-prompt.dismiss') }}
             </Button>

@@ -33,9 +33,13 @@ onUnmounted(() => {
 
 <template>
   <div
-    relative z-1000 flex="~ row gap-2" items-center
-    transition="opacity duration-300 ease-in-out"
-    op="20 hover:100"
+    :class="[
+      'relative z-1000',
+      'flex flex-row items-center gap-2',
+      'op-20',
+      'transition-opacity duration-300 ease-in-out',
+      'hover:op-100',
+    ]"
   >
     <Checkbox id="barrel-distortion" v-model="barrelDistortion" class="data-[state=checked]:bg-zinc-400" />
     <label for="barrel-distortion">Barrel Distortion</label>

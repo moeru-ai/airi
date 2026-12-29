@@ -4,6 +4,7 @@ import type { TooltipContentProps } from 'reka-ui'
 
 import type { ChatFloatingState, ChatWindowPreferences } from '../../shared/eventa'
 import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
+import type { WindowDelta } from '../utils/window-arrow-keys'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
@@ -48,6 +49,7 @@ import { useChatFloatingDragRegions } from '../composables/use-chat-floating-dra
 import { useChatMagnet } from '../composables/use-chat-magnet'
 import { useChatShell } from '../composables/use-chat-shell'
 import { useControlsIslandStore } from '../stores/controls-island'
+import { handleArrowKey } from '../utils/window-arrow-keys'
 
 const panel = useTemplateRef<HTMLElement>('panel')
 const panelSurface = useTemplateRef<HTMLElement>('panel-surface')
@@ -540,11 +542,6 @@ const resizeCornerLabels = computed<Record<ResizeCorner, string>>(() => ({
   sw: t('tamagotchi.stage.chat-window.resize-corner.sw'),
 }))
 
-interface WindowDelta {
-  deltaX: number
-  deltaY: number
-}
-
 /**
  * A press on a resize handle or the drag handle, in screen pixels, which stay
  * valid while the window moves under the pointer. Pointer capture sends the
@@ -649,26 +646,6 @@ function pointerStillHeld(event: PointerEvent) {
 
 // A window that loses focus has no press left in it.
 useEventListener(window, 'blur', releasePointer)
-
-/** Keyboard step for the drag handle and the resize corners, in screen pixels. */
-const keyboardStep = 16
-
-/** Moves or resizes the window from the arrow keys, as a pointer drag would. */
-function handleArrowKey(event: KeyboardEvent, applyDelta: (delta: WindowDelta) => unknown) {
-  const step = event.shiftKey ? keyboardStep * 4 : keyboardStep
-  const deltas: Record<string, WindowDelta> = {
-    ArrowLeft: { deltaX: -step, deltaY: 0 },
-    ArrowRight: { deltaX: step, deltaY: 0 },
-    ArrowUp: { deltaX: 0, deltaY: -step },
-    ArrowDown: { deltaX: 0, deltaY: step },
-  }
-  const delta = deltas[event.key]
-  if (!delta)
-    return
-
-  event.preventDefault()
-  void applyDelta(delta)
-}
 
 /**
  * Where the arrow keys put the window. An attached window resists, so the presses add up here, and enough of them take
@@ -1009,11 +986,11 @@ const gripListeners = {
 .chat-floating-fold-right-leave-active,
 .chat-floating-fold-left-enter-active,
 .chat-floating-fold-left-leave-active {
-  --fold: 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fold: var(--window-fold);
 
   transition:
     transform var(--fold),
-    opacity 380ms ease;
+    opacity var(--window-fold-duration) ease;
 }
 
 .chat-floating-fold-right-enter-active,
@@ -1030,7 +1007,7 @@ const gripListeners = {
 .chat-floating-fold-right-leave-to,
 .chat-floating-fold-left-enter-from,
 .chat-floating-fold-left-leave-to {
-  transform: scale(0.94);
+  transform: scale(var(--window-fold-scale));
   opacity: 0;
 }
 

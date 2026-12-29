@@ -30,7 +30,7 @@ export function setupAboutWindowReusable(params: {
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

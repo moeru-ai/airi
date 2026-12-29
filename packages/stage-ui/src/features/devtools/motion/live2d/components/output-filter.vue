@@ -9,6 +9,8 @@ import { BasicButton, FieldRange } from '@proj-airi/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { formatPercent } from '../../../../../utils/format-percent'
+
 const props = defineProps<{
   options: OutputFilterOptions
   frame?: OutputFilterFrame
@@ -42,10 +44,6 @@ const status = computed(() => {
 
 function updateOptions(patch: Partial<OutputFilterOptions>) {
   emit('updateOptions', { ...props.options, ...patch })
-}
-
-function formatSmoothing(value: number): string {
-  return `${Math.round(value * 100)}%`
 }
 
 function formatCutoff(value: number): string {
@@ -92,7 +90,7 @@ function formatChange(value: number | undefined): string {
         :max="0.99"
         :step="0.01"
         :default-value="defaultOutputFilterOptions.smoothing"
-        :format-value="formatSmoothing"
+        :format-value="formatPercent"
         as="div"
       />
       <FieldRange

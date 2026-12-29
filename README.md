@@ -259,9 +259,14 @@ Capable of
   - [x] Chat in [Telegram](https://telegram.org)
   - [x] Chat in [Discord](https://discord.com)
   - [x] Chat in iMessage (with the [Photon](https://photon.codes) API)
-  - [ ] Memory
+  - [x] Memory
     - [x] Pure in-browser database support (DuckDB WASM | `pglite`)
-    - [ ] Memory Alaya (WIP)
+    - [x] Long-term memory for each character, plus shared memories across all characters
+    - [x] Memory page in Settings to view, share, and delete memories
+    - [x] Approval cards when a character asks to share a memory or change shared memories
+    - [x] Import chats and memories from ChatGPT, Claude, DeepSeek, Grok, and SillyTavern (staged rollout, off by default)
+    - [x] Memory sync between devices (staged rollout, off by default)
+    - [ ] Memory Alaya, a standalone memory planner and query engine (WIP in [#1216](https://github.com/moeru-ai/airi/pull/1216))
   - [ ] Pure in-browser local (WebGPU) inference
 - [x] Ears
   - [x] Audio input from browser

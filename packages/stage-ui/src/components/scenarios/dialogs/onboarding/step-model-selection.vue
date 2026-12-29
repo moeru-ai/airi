@@ -30,18 +30,36 @@ const {
       'min-h-0 flex min-w-0 flex-1 flex-col gap-4',
     ]"
   >
-    <div sticky top-0 z-100 flex flex-shrink-0 items-center gap-2>
-      <button outline-none @click="props.onPrevious">
-        <div i-solar:alt-arrow-left-line-duotone h-5 w-5 />
+    <div
+      :class="[
+        'sticky top-0 z-100',
+        'flex flex-shrink-0 items-center gap-2',
+      ]"
+    >
+      <button class="outline-none" @click="props.onPrevious">
+        <div class="i-solar:alt-arrow-left-line-duotone h-5 w-5" />
       </button>
-      <h2 class="flex-1 text-center text-xl text-neutral-800 font-semibold md:text-left md:text-2xl dark:text-neutral-100">
+      <h2
+        :class="[
+          'flex-1',
+          'text-center text-xl text-neutral-800 font-semibold',
+          'md:text-left md:text-2xl',
+          'dark:text-neutral-100',
+        ]"
+      >
         {{ t('settings.dialogs.onboarding.select-model') }}
       </h2>
-      <div h-5 w-5 />
+      <div class="h-5 w-5" />
     </div>
 
     <!-- Using the new RadioCardManySelect component -->
-    <div class="min-h-0 flex flex-1 flex-col gap-4 overflow-hidden">
+    <div
+      :class="[
+        'min-h-0',
+        'flex flex-1 flex-col gap-4',
+        'overflow-hidden',
+      ]"
+    >
       <Alert
         v-if="providerModels.length === 0 && !isLoadingActiveProviderModels"
         tone="danger"
@@ -55,7 +73,10 @@ const {
       <RadioCardManySelect
         v-model="activeModel"
         v-model:search-query="modelSearchQuery"
-        class="min-h-0 flex flex-1 flex-col"
+        :class="[
+          'min-h-0',
+          'flex flex-1 flex-col',
+        ]"
         fill-available-height
         :items="providerModels.toSorted((a, b) => a.id === activeModel ? -1 : b.id === activeModel ? 1 : 0)"
         :searchable="true"

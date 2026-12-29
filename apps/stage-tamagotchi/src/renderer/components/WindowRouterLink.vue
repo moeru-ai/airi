@@ -6,7 +6,7 @@ defineProps<{
 </script>
 
 <template>
-  <a cursor-pointer>
+  <a class="cursor-pointer">
     <slot />
   </a>
 </template>

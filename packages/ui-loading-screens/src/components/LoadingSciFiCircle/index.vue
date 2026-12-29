@@ -430,10 +430,32 @@ defineExpose({
 
 <template>
   <Transition name="fade-out">
-    <div v-if="!done" w="[100dvw]" h="[100dvh]" absolute inset-0 z-99 flex items-center justify-center font-retro-mono>
-      <div flex flex-col max-w="800px" w="full" p="4">
-        <div w="[min(200px,50dvw)]" h="[min(200px,50dvw)]" mx-auto flex justify-center overflow-hidden filter="blur-0.5px">
-          <canvas ref="riveCanvas" object-contain />
+    <div
+      v-if="!done"
+      :class="[
+        'absolute inset-0 z-99',
+        'h-[100dvh] w-[100dvw]',
+        'flex items-center justify-center',
+        'font-retro-mono',
+      ]"
+    >
+      <div
+        :class="[
+          'max-w-800px w-full',
+          'flex flex-col',
+          'p-4',
+        ]"
+      >
+        <div
+          :class="[
+            'mx-auto',
+            'h-[min(200px,50dvw)] w-[min(200px,50dvw)]',
+            'flex justify-center',
+            'overflow-hidden',
+            'filter-blur-0.5px',
+          ]"
+        >
+          <canvas ref="riveCanvas" class="object-contain" />
         </div>
         <CRT ref="crtRef" :barrel-distortion="barrelDistortion" class="text-base <lg:text-base <md:text-sm">
           <CRTLine v-for="entry in consoleEntries" :key="entry.id" :data-text="entry.content" :class="entry.class">

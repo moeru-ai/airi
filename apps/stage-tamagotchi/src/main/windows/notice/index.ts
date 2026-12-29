@@ -33,7 +33,7 @@ export function setupNoticeWindowManager(params: {
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
-        sandbox: false,
+        sandbox: true,
       },
     })
 

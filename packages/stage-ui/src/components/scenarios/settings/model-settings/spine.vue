@@ -121,7 +121,7 @@ function handleSkinSelect(skinName: string | number | undefined) {
     size="sm"
     :expand="false"
   >
-    <ColorPalette class="mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" mx-auto />
+    <ColorPalette class="mx-auto mb-4 mt-2" :colors="palette.map(hex => ({ hex, name: hex }))" />
     <Button :disabled="!canExtractColors" @click="$emit('extractColorsFromModel')">
       {{ t('settings.spine.theme-color-from-model.button-extract.title') }}
     </Button>

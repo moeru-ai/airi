@@ -21,6 +21,7 @@ import type {
 import { loadRulesFromDirectory } from './loader'
 import { matchEventType, matchWhere, renderMetadata, renderTemplate } from './matcher'
 import {
+  calculateSlotDelta,
   calculateWindowSlots,
   createDetectorState,
   DEFAULT_SLOT_MS,
@@ -221,10 +222,24 @@ export class RuleEngine {
     }
   }
 
-  private recordDetectorDecision(snapshot: DetectorDecisionSnapshot): void {
+  private recordDetectorDecision(
+    snapshot: DetectorDecisionSnapshot,
+    previousCount: number = 0,
+  ): void {
     this.detectorDecisions.push(snapshot)
     if (this.detectorDecisions.length > MAX_DETECTOR_DECISIONS) {
       this.detectorDecisions.splice(0, this.detectorDecisions.length - MAX_DETECTOR_DECISIONS)
+    }
+
+    if (snapshot.decision === 'ignored_out_of_order') {
+      this.deps.logger.withFields({ ...snapshot }).warn('RuleEngine: ignoring out-of-order event timestamp')
+    }
+    else if (snapshot.decision === 'fired') {
+      // Log sliding rules only on the below-to-at/above edge so steady-state plateaus do not spam logs.
+      const crossedSlidingThreshold = previousCount < snapshot.threshold && snapshot.count >= snapshot.threshold
+      if (snapshot.mode !== 'sliding' || crossedSlidingThreshold) {
+        this.deps.logger.withFields({ ...snapshot }).log('RuleEngine: temporal detector fired')
+      }
     }
   }
 
@@ -271,6 +286,10 @@ export class RuleEngine {
       return
     }
 
+    const slotDelta = calculateSlotDelta(detectorState.lastUpdateMs, nowMs, slotMs)
+    // Reset expired windows so threshold-1 sliding rules log again after an idle gap.
+    const previousCount = slotDelta >= detectorState.counts.length ? 0 : detectorState.total
+
     // Process through detector
     const [fired, newDetectorState] = processDetector(detectorState, {
       threshold: rule.detector.threshold,
@@ -292,7 +311,7 @@ export class RuleEngine {
       windowMs: rule.detector.windowMs,
       eventTs: nowMs,
       decision: fired ? 'fired' : 'matched_not_fired',
-    }))
+    }), previousCount)
 
     // If fired, emit signal
     if (fired) {

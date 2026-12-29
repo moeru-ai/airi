@@ -127,7 +127,7 @@ const richOptions = [
         >
           <template #empty>
             <div :class="['flex', 'items-center', 'gap-2', 'px-2', 'py-2', 'text-xs', 'text-neutral-500', 'dark:text-neutral-400']">
-              <span i-solar:magnifer-zoom-out-linear class="size-4" />
+              <span class="i-solar:magnifer-zoom-out-linear size-4" />
               <span>No items match your search.</span>
             </div>
           </template>

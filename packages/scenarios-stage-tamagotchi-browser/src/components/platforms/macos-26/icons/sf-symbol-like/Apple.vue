@@ -4,6 +4,6 @@
       'inline-flex items-center',
     ]"
   >
-    <div i-mdi:apple />
+    <div class="i-mdi:apple" />
   </div>
 </template>

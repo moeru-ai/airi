@@ -54,12 +54,12 @@ onMounted(refresh)
       'border border-solid border-neutral-200 dark:border-neutral-700',
     ]"
   >
-    <div flex items-center justify-between>
+    <div class="flex items-center justify-between">
       <div>
-        <h3 m-0 text-sm font-medium>
+        <h3 class="m-0 text-sm font-medium">
           Model Cache
         </h3>
-        <p m-0 text-xs text-neutral-500>
+        <p class="m-0 text-xs text-neutral-500">
           Downloaded inference models stored in browser cache
         </p>
       </div>
@@ -77,7 +77,7 @@ onMounted(refresh)
     </div>
 
     <!-- Cached models list -->
-    <div v-if="!loading" flex flex-col gap-1>
+    <div v-if="!loading" class="flex flex-col gap-1">
       <div
         v-for="model in cachedModels"
         :key="model.id"
@@ -102,13 +102,20 @@ onMounted(refresh)
     </div>
 
     <!-- Loading state -->
-    <div v-else flex items-center gap-2 py-2 text-sm text-neutral-500>
-      <div i-svg-spinners:ring-resize />
+    <div
+      v-else
+      :class="[
+        'flex items-center gap-2',
+        'py-2',
+        'text-sm text-neutral-500',
+      ]"
+    >
+      <div class="i-svg-spinners:ring-resize" />
       <span>Checking cache...</span>
     </div>
 
     <!-- Actions -->
-    <div flex items-center justify-between>
+    <div class="flex items-center justify-between">
       <GhostButton
 
         size="sm"

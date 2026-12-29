@@ -8,10 +8,13 @@ const props = withDefaults(defineProps<{
 
 <template>
   <div
-    class="skeleton"
-    :class="props.animation !== 'none' ? `skeleton-${props.animation}` : ''"
-    bg="neutral-200 dark:neutral-800"
-    overflow="hidden"
+    :class="[
+      'skeleton',
+      'overflow-hidden',
+      'bg-neutral-200',
+      'dark:bg-neutral-800',
+      props.animation !== 'none' ? `skeleton-${props.animation}` : '',
+    ]"
   >
     <slot />
   </div>

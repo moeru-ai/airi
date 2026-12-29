@@ -45,88 +45,144 @@ async function handleRemoveModel(model: { id: string }) {
     One display model: its options menu, its preview, its name, its format, and its synchronization state.
     The `details` slot adds lines below the format. The default slot holds the actions of the host.
   -->
-  <div v-auto-animate relative gap-2>
-    <div absolute left-3 top-4 z-1>
+  <div v-auto-animate class="relative gap-2">
+    <div
+      :class="[
+        'absolute',
+        'left-3 top-4 z-1',
+      ]"
+    >
       <DropdownMenuRoot>
         <DropdownMenuTrigger
           :class="[
-            'bg-neutral-900/20 hover:bg-neutral-900/45 active:bg-neutral-900/60 dark:bg-neutral-950/50 hover:dark:bg-neutral-900/65 active:dark:bg-neutral-900/90',
+            'h-7 w-7',
+            'flex items-center justify-center',
+            'rounded-lg',
+            'text-white',
+            'backdrop-blur-sm',
+            'transition-colors duration-200 ease-in-out',
+            'bg-neutral-900/20',
+            'hover:bg-neutral-900/45 active:bg-neutral-900/60',
+            'dark:bg-neutral-950/50',
+            'hover:dark:bg-neutral-900/65 active:dark:bg-neutral-900/90',
           ]"
-          text="white"
-          h-7 w-7 flex items-center justify-center rounded-lg backdrop-blur-sm
-          transition="colors duration-200 ease-in-out"
           :aria-label="t('settings.model-select.select-model.options', { name: model.name })"
         >
-          <div i-solar:menu-dots-bold />
+          <div class="i-solar:menu-dots-bold" />
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuContent
             :class="[
-              'will-change-[opacity,transform] z-10000 max-w-45 rounded-lg p-0.5 text-white shadow-md outline-none data-[side=bottom]:animate-slideUpAndFade data-[side=left]:animate-slideRightAndFade data-[side=right]:animate-slideLeftAndFade data-[side=top]:animate-slideDownAndFade dark:text-black',
+              'transition-colors',
+              'duration-200 ease-in-out',
+              'will-change-[opacity,transform] z-10000 max-w-45',
+              'rounded-lg p-0.5 text-white shadow-md',
+              'outline-none',
+              'data-[side=bottom]:animate-slideUpAndFade data-[side=left]:animate-slideRightAndFade data-[side=right]:animate-slideLeftAndFade data-[side=top]:animate-slideDownAndFade dark:text-black',
               'bg-neutral-900/30 dark:bg-neutral-950/50',
               'backdrop-blur-sm',
             ]"
-            transition="colors duration-200 ease-in-out"
             align="start"
             side="bottom"
             :side-offset="4"
           >
             <DropdownMenuItem
               :class="[
-                'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
+                'transition-colors',
+                'duration-200 ease-in-out',
+                'relative flex cursor-pointer select-none',
+                'items-center rounded-md px-3 py-2',
+                'text-base leading-none outline-none',
+                'data-[disabled]:pointer-events-none sm:text-sm',
                 'data-[highlighted]:bg-red-900/20 dark:data-[highlighted]:bg-red-100/20',
                 'text-white dark:text-white data-[highlighted]:text-red-200 dark:data-[highlighted]:text-red-200',
               ]"
-              transition="colors duration-200 ease-in-out"
             >
-              <button v-if="!model.cloudOnly" flex items-center gap-1 outline-none @click="handleRemoveModel(model)">
-                <div i-solar:trash-bin-minimalistic-bold-duotone />
+              <button
+                v-if="!model.cloudOnly" :class="[
+                  'flex items-center gap-1',
+                  'outline-none',
+                ]" @click="handleRemoveModel(model)"
+              >
+                <div class="i-solar:trash-bin-minimalistic-bold-duotone" />
                 <div>{{ t('settings.model-select.select-model.remove') }}</div>
               </button>
-              <button v-else flex items-center gap-1 outline-none @click="displayModelStore.deleteCloudDisplayModel(model.id)">
-                <div i-solar:cloud-cross-bold-duotone />
+              <button
+                v-else :class="[
+                  'flex items-center gap-1',
+                  'outline-none',
+                ]" @click="displayModelStore.deleteCloudDisplayModel(model.id)"
+              >
+                <div class="i-solar:cloud-cross-bold-duotone" />
                 <div>{{ t('settings.model-select.select-model.sync.delete-cloud') }}</div>
               </button>
             </DropdownMenuItem>
             <DropdownMenuItem
               v-if="model.cloudOnly && syncStatuses[model.id] === 'cloud-only'"
               :class="[
-                'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
+                'transition-colors',
+                'duration-200 ease-in-out',
+                'relative flex cursor-pointer select-none',
+                'items-center rounded-md px-3 py-2',
+                'text-base leading-none outline-none',
+                'data-[disabled]:pointer-events-none sm:text-sm',
                 'data-[highlighted]:bg-neutral-100/20',
                 'text-white dark:text-white',
               ]"
-              transition="colors duration-200 ease-in-out"
             >
-              <button flex items-center gap-1 outline-none @click="displayModelStore.downloadDisplayModel(model.id)">
-                <div i-solar:cloud-download-bold-duotone />
+              <button
+                :class="[
+                  'flex items-center gap-1',
+                  'outline-none',
+                ]" @click="displayModelStore.downloadDisplayModel(model.id)"
+              >
+                <div class="i-solar:cloud-download-bold-duotone" />
                 <div>{{ t('settings.model-select.select-model.sync.download') }}</div>
               </button>
             </DropdownMenuItem>
             <DropdownMenuItem
               v-if="syncStatuses[model.id] === 'local-only' || syncStatuses[model.id] === 'failed'"
               :class="[
-                'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
+                'transition-colors',
+                'duration-200 ease-in-out',
+                'relative flex cursor-pointer select-none',
+                'items-center rounded-md px-3 py-2',
+                'text-base leading-none outline-none',
+                'data-[disabled]:pointer-events-none sm:text-sm',
                 'data-[highlighted]:bg-neutral-100/20',
                 'text-white dark:text-white',
               ]"
-              transition="colors duration-200 ease-in-out"
             >
-              <button flex items-center gap-1 outline-none @click="displayModelStore.uploadDisplayModel(model.id)">
-                <div i-solar:cloud-upload-bold-duotone />
+              <button
+                :class="[
+                  'flex items-center gap-1',
+                  'outline-none',
+                ]" @click="displayModelStore.uploadDisplayModel(model.id)"
+              >
+                <div class="i-solar:cloud-upload-bold-duotone" />
                 <div>{{ t('settings.model-select.select-model.sync.upload') }}</div>
               </button>
             </DropdownMenuItem>
             <DropdownMenuItem
               v-if="syncStatuses[model.id] === 'synced' && !model.cloudOnly"
               :class="[
-                'relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 text-base leading-none outline-none data-[disabled]:pointer-events-none sm:text-sm',
+                'transition-colors',
+                'duration-200 ease-in-out',
+                'relative flex cursor-pointer select-none',
+                'items-center rounded-md px-3 py-2',
+                'text-base leading-none outline-none',
+                'data-[disabled]:pointer-events-none sm:text-sm',
                 'data-[highlighted]:bg-red-900/20 dark:data-[highlighted]:bg-red-100/20',
                 'text-white dark:text-white data-[highlighted]:text-red-200 dark:data-[highlighted]:text-red-200',
               ]"
-              transition="colors duration-200 ease-in-out"
             >
-              <button flex items-center gap-1 outline-none @click="displayModelStore.deleteCloudDisplayModel(model.id)">
-                <div i-solar:cloud-cross-bold-duotone />
+              <button
+                :class="[
+                  'flex items-center gap-1',
+                  'outline-none',
+                ]" @click="displayModelStore.deleteCloudDisplayModel(model.id)"
+              >
+                <div class="i-solar:cloud-cross-bold-duotone" />
                 <div>{{ t('settings.model-select.select-model.sync.delete-cloud') }}</div>
               </button>
             </DropdownMenuItem>
@@ -136,9 +192,11 @@ async function handleRemoveModel(model: { id: string }) {
     </div>
     <!-- Generated previews have other shapes, for example 9:16 for VRM. The zero minimum height keeps every preview at 12:16. -->
     <div
-      :class="[props.previewClass, 'min-h-0']"
-      aspect="12/16"
-      px-1 py-2
+      :class="[
+        'aspect-12/16',
+        'px-1 py-2',
+        props.previewClass, 'min-h-0',
+      ]"
     >
       <img
         v-if="model.previewImage"
@@ -162,23 +220,65 @@ async function handleRemoveModel(model: { id: string }) {
       >
         <div :class="[syncStatuses[model.id] === 'downloading' ? 'i-solar:cloud-download-bold-duotone' : 'i-solar:cloud-bold-duotone', 'text-4xl opacity-75']" />
       </div>
-      <div v-else bg="neutral-100 dark:neutral-900" relative h-full w-full flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl :class="[props.highlighted ? 'ring-3 ring-primary-400' : 'ring-0 ring-transparent']" transition="all duration-200 ease-in-out">
-        <div i-solar:question-square-bold-duotone text-4xl opacity-75 />
-        <div translate-y="100%" absolute top-0 flex flex-col translate-x--7 rotate-45 scale-250 gap-0 opacity-5>
-          <div text="sm sm:sm" translate-x-7 translate-y--2 text-nowrap>
+      <div
+        v-else :class="[
+          'relative',
+          'h-full w-full',
+          'flex flex-col items-center justify-center gap-2',
+          'overflow-hidden rounded-xl',
+          'bg-neutral-100',
+          'transition-all duration-200 ease-in-out',
+          'dark:bg-neutral-900',
+          props.highlighted ? 'ring-3 ring-primary-400' : 'ring-0 ring-transparent',
+        ]"
+      >
+        <div class="i-solar:question-square-bold-duotone text-4xl opacity-75" />
+        <div
+          :class="[
+            'absolute top-0',
+            'flex flex-col gap-0',
+            'translate-x--7 translate-y-100% rotate-45 scale-250',
+            'opacity-5',
+          ]"
+        >
+          <div
+            :class="[
+              'translate-x-7 translate-y--2',
+              'text-nowrap text-sm',
+              'sm:text-sm',
+            ]"
+          >
             {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
-          <div text="sm sm:sm" translate-x-0 translate-y--0 text-nowrap>
+          <div
+            :class="[
+              'translate-x-0 translate-y--0',
+              'text-nowrap text-sm',
+              'sm:text-sm',
+            ]"
+          >
             {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
-          <div text="sm sm:sm" translate-x--7 translate-y-2 text-nowrap>
+          <div
+            :class="[
+              'translate-x--7 translate-y-2',
+              'text-nowrap text-sm',
+              'sm:text-sm',
+            ]"
+          >
             {{ t('settings.model-select.select-model.no-preview') }} {{ t('settings.model-select.select-model.no-preview') }}
           </div>
         </div>
       </div>
     </div>
-    <div w-full flex flex-col>
-      <div w-full flex-1 px-2 py-4>
+    <div class="w-full flex flex-col">
+      <div
+        :class="[
+          'w-full',
+          'flex-1',
+          'px-2 py-4',
+        ]"
+      >
         <EditableRoot
           v-slot="{ isEditing }"
           :default-value="model.name"
@@ -187,25 +287,43 @@ async function handleRemoveModel(model: { id: string }) {
           auto-resize
         >
           <EditableArea class="w-[calc(100%-8px-1rem)] dark:text-white">
-            <EditablePreview class="line-clamp-1 w-[calc(100%-8px)] overflow-hidden text-ellipsis" />
+            <EditablePreview
+              :class="[
+                'line-clamp-1 text-ellipsis',
+                'w-[calc(100%-8px)]',
+                'overflow-hidden',
+              ]"
+            />
             <EditableInput class="w-[calc(100%-8px)]! placeholder:text-neutral-700 dark:placeholder:text-neutral-600" />
           </EditableArea>
           <EditableEditTrigger v-if="!isEditing">
-            <div i-solar:pen-2-line-duotone opacity-50 />
+            <div class="i-solar:pen-2-line-duotone opacity-50" />
           </EditableEditTrigger>
           <div v-else class="flex gap-2">
             <EditableSubmitTrigger>
-              <div i-solar:check-read-line-duotone opacity-50 />
+              <div class="i-solar:check-read-line-duotone opacity-50" />
             </EditableSubmitTrigger>
           </div>
         </EditableRoot>
-        <div flex items-center gap-1 text="neutral-400 dark:neutral-600">
-          <div i-solar:tag-horizontal-bold />
+        <div
+          :class="[
+            'flex items-center gap-1',
+            'text-neutral-400',
+            'dark:text-neutral-600',
+          ]"
+        >
+          <div class="i-solar:tag-horizontal-bold" />
           <div>{{ displayModelFormatNames[model.format] }}</div>
         </div>
         <slot name="details" />
-        <div v-if="syncStatuses[model.id]" flex items-center gap-1 text="xs neutral-400 dark:neutral-600">
-          <div i-solar:cloud-bold />
+        <div
+          v-if="syncStatuses[model.id]" :class="[
+            'flex items-center gap-1',
+            'text-xs text-neutral-400',
+            'dark:text-neutral-600',
+          ]"
+        >
+          <div class="i-solar:cloud-bold" />
           <div v-if="syncStatuses[model.id] === 'uploading' && uploadProgress[model.id] !== undefined">
             {{ t('settings.model-select.select-model.sync.upload-progress', { percent: uploadProgress[model.id] }) }}
           </div>
@@ -236,7 +354,7 @@ async function handleRemoveModel(model: { id: string }) {
           :aria-label="t('settings.model-select.select-model.sync.status.downloading')"
           class="mt-1"
         />
-        <div v-if="syncErrors[model.id]" text="xs red-500" class="line-clamp-2">
+        <div v-if="syncErrors[model.id]" class="line-clamp-2 text-xs text-red-500">
           {{ syncErrors[model.id] }}
         </div>
       </div>

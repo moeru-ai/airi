@@ -193,10 +193,17 @@ function hidePreview() {
 </script>
 
 <template>
-  <div flex flex-col gap-4>
+  <div class="flex flex-col gap-4">
     <!-- Loading state -->
-    <div v-if="loading" flex items-center justify-center gap-2 py-8 text-neutral-500>
-      <div i-svg-spinners:ring-resize text-2xl />
+    <div
+      v-if="loading"
+      :class="[
+        'flex items-center justify-center gap-2',
+        'py-8',
+        'text-neutral-500',
+      ]"
+    >
+      <div class="i-svg-spinners:ring-resize text-2xl" />
       <span>Loading model...</span>
     </div>
 
@@ -208,17 +215,26 @@ function hidePreview() {
     <!-- Main content -->
     <template v-else>
       <!-- File upload area -->
-      <InputFile v-model="imageFiles" accept="image/*" multiple w-full />
+      <InputFile v-model="imageFiles" accept="image/*" multiple class="w-full" />
 
       <!-- Controls -->
-      <div flex flex-wrap items-center justify-between gap-4>
-        <div flex items-center gap-3>
-          <label flex cursor-pointer items-center gap-2>
+      <div
+        :class="[
+          'flex flex-wrap items-center justify-between gap-4',
+        ]"
+      >
+        <div class="flex items-center gap-3">
+          <label
+            :class="[
+              'flex items-center gap-2',
+              'cursor-pointer',
+            ]"
+          >
             <Checkbox v-model="autoProcess" />
-            <span text-sm>Auto process on upload</span>
+            <span class="text-sm">Auto process on upload</span>
           </label>
         </div>
-        <div flex gap-2>
+        <div class="flex gap-2">
           <Button
             v-if="pendingCount > 0"
             :label="processing ? `Processing... ${progressPercent}%` : `Process ${pendingCount} image${pendingCount > 1 ? 's' : ''}`"
@@ -244,98 +260,153 @@ function hidePreview() {
       </div>
 
       <!-- Image Table -->
-      <div overflow-x-auto rounded-lg border="1 solid neutral-200 dark:neutral-700">
-        <table w-full text-left text-sm>
-          <thead bg="neutral-100 dark:neutral-800">
+      <div
+        :class="[
+          'overflow-x-auto',
+          'border-1 border-neutral-200 rounded-lg border-solid',
+          'dark:border-neutral-700',
+        ]"
+      >
+        <table class="w-full text-left text-sm">
+          <thead class="bg-neutral-100 dark:bg-neutral-800">
             <tr>
-              <th px-4 py-3 font-medium>
+              <th class="px-4 py-3 font-medium">
                 Original
               </th>
-              <th px-4 py-3 font-medium>
+              <th class="px-4 py-3 font-medium">
                 Processed
               </th>
-              <th px-4 py-3 font-medium>
+              <th class="px-4 py-3 font-medium">
                 Filename
               </th>
-              <th px-4 py-3 font-medium>
+              <th class="px-4 py-3 font-medium">
                 Status
               </th>
-              <th px-4 py-3 font-medium>
+              <th class="px-4 py-3 font-medium">
                 Actions
               </th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="imageItems.length === 0">
-              <td colspan="5" px-4 py-8 text-center text-neutral-400>
+              <td
+                colspan="5"
+                :class="[
+                  'px-4 py-8',
+                  'text-center text-neutral-400',
+                ]"
+              >
                 No images uploaded yet
               </td>
             </tr>
             <tr
               v-for="(item, index) in imageItems"
               :key="item.file.name"
-              border="t 1 solid neutral-200 dark:neutral-700"
-              :class="item.status === 'processing' ? 'bg-emerald-50 dark:bg-emerald-900/20' : ''"
+              :class="[
+                'border-1 border-t border-neutral-200 border-solid',
+                'dark:border-neutral-700',
+                item.status === 'processing' ? 'bg-emerald-50 dark:bg-emerald-900/20' : '',
+              ]"
             >
               <!-- Original thumbnail -->
-              <td px-4 py-3>
+              <td class="px-4 py-3">
                 <div
-                  h-16 w-16 cursor-pointer overflow-hidden rounded-lg border="1 solid neutral-200 dark:neutral-700"
+                  :class="[
+                    'h-16 w-16',
+                    'cursor-pointer',
+                    'overflow-hidden',
+                    'border-1 border-neutral-200 rounded-lg border-solid',
+                    'dark:border-neutral-700',
+                  ]"
                   @mouseenter="showPreview(item.originalUrl, $event)"
                   @mousemove="updatePreviewPosition"
                   @mouseleave="hidePreview"
                 >
-                  <img :src="item.originalUrl" h-full w-full object-cover>
+                  <img :src="item.originalUrl" class="h-full w-full object-cover">
                 </div>
               </td>
 
               <!-- Processed thumbnail -->
-              <td px-4 py-3>
+              <td class="px-4 py-3">
                 <div
-                  h-16 w-16 overflow-hidden rounded-lg border="1 solid neutral-200 dark:neutral-700"
-                  :class="item.processedUrl ? 'cursor-pointer' : ''"
-                  bg="[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3Crect%20x%3D%228%22%20y%3D%228%22%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3C%2Fsvg%3E')]"
+                  :class="[
+                    'h-16 w-16',
+                    'overflow-hidden',
+                    'border-1 border-neutral-200 rounded-lg border-solid',
+                    'dark:border-neutral-700',
+                    `bg-[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3Crect%20x%3D%228%22%20y%3D%228%22%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3C%2Fsvg%3E')]`,
+                    item.processedUrl ? 'cursor-pointer' : '',
+                  ]"
                   @mouseenter="item.processedUrl && showPreview(item.processedUrl, $event)"
                   @mousemove="updatePreviewPosition"
                   @mouseleave="hidePreview"
                 >
-                  <img v-if="item.processedUrl" :src="item.processedUrl" h-full w-full object-cover>
-                  <div v-else-if="item.status === 'processing'" h-full w-full flex items-center justify-center bg="neutral-100 dark:neutral-800">
-                    <div i-svg-spinners:ring-resize text-emerald-500 />
+                  <img v-if="item.processedUrl" :src="item.processedUrl" class="h-full w-full object-cover">
+                  <div
+                    v-else-if="item.status === 'processing'"
+                    :class="[
+                      'h-full w-full',
+                      'flex items-center justify-center',
+                      'bg-neutral-100',
+                      'dark:bg-neutral-800',
+                    ]"
+                  >
+                    <div class="i-svg-spinners:ring-resize text-emerald-500" />
                   </div>
-                  <div v-else h-full w-full flex items-center justify-center bg="neutral-100 dark:neutral-800" text-neutral-400>
+                  <div
+                    v-else
+                    :class="[
+                      'h-full w-full',
+                      'flex items-center justify-center',
+                      'bg-neutral-100',
+                      'text-neutral-400',
+                      'dark:bg-neutral-800',
+                    ]"
+                  >
                     -
                   </div>
                 </div>
               </td>
 
               <!-- Filename -->
-              <td max-w-48 truncate px-4 py-3 :title="item.file.name">
+              <td
+                :class="[
+                  'max-w-48',
+                  'truncate',
+                  'px-4 py-3',
+                ]"
+                :title="item.file.name"
+              >
                 {{ item.file.name }}
               </td>
 
               <!-- Status -->
-              <td px-4 py-3>
+              <td class="px-4 py-3">
                 <span
-                  inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium
-                  :class="{
-                    'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400': item.status === 'pending',
-                    'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-400': item.status === 'processing',
-                    'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400': item.status === 'done',
-                    'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-400': item.status === 'error',
-                  }"
+                  :class="[
+                    'inline-flex items-center gap-1',
+                    'rounded-full',
+                    'px-2 py-1',
+                    'text-xs font-medium',
+                    {
+                      'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400': item.status === 'pending',
+                      'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-400': item.status === 'processing',
+                      'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400': item.status === 'done',
+                      'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-400': item.status === 'error',
+                    },
+                  ]"
                 >
-                  <div v-if="item.status === 'processing'" i-svg-spinners:ring-resize text-xs />
-                  <div v-else-if="item.status === 'done'" i-solar:check-circle-bold text-xs />
-                  <div v-else-if="item.status === 'error'" i-solar:close-circle-bold text-xs />
-                  <div v-else i-solar:clock-circle-linear text-xs />
+                  <div v-if="item.status === 'processing'" class="i-svg-spinners:ring-resize text-xs" />
+                  <div v-else-if="item.status === 'done'" class="i-solar:check-circle-bold text-xs" />
+                  <div v-else-if="item.status === 'error'" class="i-solar:close-circle-bold text-xs" />
+                  <div v-else class="i-solar:clock-circle-linear text-xs" />
                   {{ item.status === 'pending' ? 'Pending' : item.status === 'processing' ? 'Processing' : item.status === 'done' ? 'Done' : 'Error' }}
                 </span>
               </td>
 
               <!-- Actions -->
-              <td px-4 py-3>
-                <div flex gap-2>
+              <td class="px-4 py-3">
+                <div class="flex gap-2">
                   <Button
                     v-if="item.status === 'done'"
                     size="sm"
@@ -362,10 +433,15 @@ function hidePreview() {
     <Teleport to="body">
       <div
         v-if="previewImage"
-
-        pointer-events-none fixed z-50 overflow-hidden rounded-xl shadow-2xl
-        border="1 solid neutral-200 dark:neutral-700"
-        bg="[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3Crect%20x%3D%228%22%20y%3D%228%22%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3C%2Fsvg%3E')]"
+        :class="[
+          'pointer-events-none',
+          'fixed z-50',
+          'overflow-hidden',
+          'border-1 border-neutral-200 rounded-xl border-solid',
+          'shadow-2xl',
+          `bg-[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3Crect%20x%3D%228%22%20y%3D%228%22%20width%3D%228%22%20height%3D%228%22%20fill%3D%22%23ccc%22%2F%3E%3C%2Fsvg%3E')]`,
+          'dark:border-neutral-700',
+        ]"
         :style="{
           left: `${previewPosition.x}px`,
           top: `${previewPosition.y}px`,
@@ -373,7 +449,7 @@ function hidePreview() {
           maxHeight: '400px',
         }"
       >
-        <img :src="previewImage" max-h-96 max-w-96 object-contain>
+        <img :src="previewImage" class="max-h-96 max-w-96 object-contain">
       </div>
     </Teleport>
   </div>

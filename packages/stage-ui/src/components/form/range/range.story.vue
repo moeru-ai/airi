@@ -14,15 +14,15 @@ const maxValue = ref(100)
     </template>
 
     <Variant id="default-min" title="Default (min)">
-      <Range v-model="minValue" w-full />
+      <Range v-model="minValue" class="w-full" />
     </Variant>
 
     <Variant id="default-mid" title="Default (mid)">
-      <Range v-model="midValue" w-full />
+      <Range v-model="midValue" class="w-full" />
     </Variant>
 
     <Variant id="default-max" title="Default (max)">
-      <Range v-model="maxValue" w-full />
+      <Range v-model="maxValue" class="w-full" />
     </Variant>
   </Story>
 </template>

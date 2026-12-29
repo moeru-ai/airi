@@ -3,7 +3,12 @@ import { RouterView } from 'vue-router'
 </script>
 
 <template>
-  <div h-full w-full flex="~ col gap-4">
+  <div
+    :class="[
+      'h-full w-full',
+      'flex flex-col gap-4',
+    ]"
+  >
     <RouterView />
   </div>
 </template>

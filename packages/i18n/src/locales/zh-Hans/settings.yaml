@@ -1655,16 +1655,15 @@ pages:
           description: '开启时，通过 Ollama 发送的视觉请求带有 `think: true`；关闭时带有 `think: false`。'
     stickers:
       frequency: 表情包频率
-      frequency-description: 按此比例允许回复发送表情包。角色仍会判断表情是否适合当前对话。
+      frequency-description: 角色在回复中发送表情包的频率。是否适合发送，仍由角色判断。
       frequency-options:
-        25: 偶尔（25%）
-        50: 适中（50%）
-        75: 频繁（75%）
-        100: 适合时都可发送（100%）
+        low: 偶尔
+        medium: 适中
+        high: 经常
       title: 表情包
       description: 为聊天回复添加可选的图片表情
       enable: 启用表情包
-      enable-description: 允许角色根据名称和情绪标签，为适合的回复选择一张表情。
+      enable-description: 角色可以在回复中附上一张表情，并根据名称和情绪标签选择。
       local-only: 图片保留在当前设备。云端聊天同步目前仅传输文字。
       catalog: 可用表情
       unavailable: 表情不可用

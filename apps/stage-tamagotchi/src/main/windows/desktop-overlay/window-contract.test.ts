@@ -27,7 +27,7 @@ describe('createDesktopOverlayWindowOptions', () => {
     expect(options.roundedCorners).toBe(false)
     expect(options.focusable).toBe(false)
     expect(options.webPreferences?.preload).toBe('/tmp/airi-overlay-preload.js')
-    expect(options.webPreferences?.sandbox).toBe(false)
+    expect(options.webPreferences?.sandbox).toBe(true)
     expect(options.webPreferences?.backgroundThrottling).toBe(false)
   })
 })

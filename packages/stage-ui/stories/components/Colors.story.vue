@@ -17,12 +17,24 @@ const opacities = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
     </template>
 
     <Variant title="Shades in opacities">
-      <div grid="~ cols-12 rows-12" class="transparency-grid" items-center justify-center>
+      <div
+        :class="[
+          'transparency-grid',
+          'grid grid-cols-12 grid-rows-12 items-center justify-center',
+        ]"
+      >
         <template
           v-for="(shade, c) in shades"
           :key="`primary-${shade}`"
         >
-          <div self-end p-4 text-center font-mono :style="{ gridArea: `1 / ${c + 2} / span 1 / span 1` }">
+          <div
+            :class="[
+              'self-end',
+              'p-4',
+              'text-center font-mono',
+            ]"
+            :style="{ gridArea: `1 / ${c + 2} / span 1 / span 1` }"
+          >
             {{ shade }}
           </div>
         </template>
@@ -31,23 +43,33 @@ const opacities = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
           v-for="(opacity, r) in opacities"
           :key="`primary-${opacity}`"
         >
-          <div p-4 text-right font-mono :style="{ gridArea: `${r + 2} / 1 / span 1 / span 1` }">
+          <div class="p-4 text-right font-mono" :style="{ gridArea: `${r + 2} / 1 / span 1 / span 1` }">
             /{{ opacity }}
           </div>
 
           <div
             v-for="(shade, c) in shades"
             :key="`primary-${shade}/${opacity}`"
-            class="cursor-crosshair [&_.color-label]:hover:op-100" :class="[`bg-primary-${shade}/${opacity}`]"
-            h-82px flex items-center justify-center p-4
+            :class="[
+              'h-82px',
+              'flex items-center justify-center',
+              'cursor-crosshair',
+              'p-4',
+              '[&_.color-label]:hover:op-100',
+              `bg-primary-${shade}/${opacity}`,
+            ]"
             :style="{ gridArea: `${r + 2} / ${c + 2} / span 1 / span 1` }"
           >
             <div
-
-              bg="light op-80"
-              rounded-md px-1 py-0.5 text-xs text-primary-700 font-mono op-0 dark:bg-dark dark:text-primary-300
-              transition="opacity duration-100"
-              class="color-label"
+              :class="[
+                'color-label',
+                'rounded-md',
+                'bg-light bg-op-80 op-0',
+                'px-1 py-0.5',
+                'text-xs text-primary-700 font-mono',
+                'transition-opacity duration-100',
+                'dark:bg-dark dark:text-primary-300',
+              ]"
             >
               {{ shade }}/{{ opacity }}
             </div>

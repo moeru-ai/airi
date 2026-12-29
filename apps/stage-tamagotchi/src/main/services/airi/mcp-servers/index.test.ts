@@ -1,4 +1,4 @@
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { Client, ClientOptions } from '@modelcontextprotocol/sdk/client/index.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { ElectronMainContextExtensions, ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
 
@@ -42,6 +42,7 @@ const shellMock = vi.hoisted(() => ({
 const modelAllow: AutoApprovalReviewResult = { decision: 'allow', reasonCode: 'model_allow', hasUserTranscript: true }
 const modelRefuse: AutoApprovalReviewResult = { decision: 'refuse', reasonCode: 'model_refuse', hasUserTranscript: true }
 const clientMocks = vi.hoisted(() => ({
+  options: [] as Array<ClientOptions | undefined>,
   instances: [] as Array<Pick<Client, 'onclose' | 'onerror'>>,
   callTool: vi.fn<Client['callTool']>(),
   privateRequest: vi.fn(),
@@ -77,6 +78,7 @@ vi.mock('@modelcontextprotocol/sdk/client/index.js', async (importOriginal) => {
       constructor(...args: ConstructorParameters<typeof Client>) {
         super(...args)
         clientMocks.instances.push(this)
+        clientMocks.options.push(args[1])
       }
 
       callTool = clientMocks.callTool
@@ -130,6 +132,7 @@ describe('createMcpManager', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     clientMocks.instances.length = 0
+    clientMocks.options.length = 0
     appMock.isPackaged = false
     httpTransportMock.options = undefined
     httpTransportMock.url = undefined
@@ -161,6 +164,32 @@ describe('createMcpManager', () => {
     expect((await manager.applyAndRestart()).failed).toEqual([])
     return manager
   }
+
+  // https://github.com/moeru-ai/airi/issues/3956
+  // ROOT CAUSE:
+  //
+  // The client ignored tool list notifications, so open settings kept the initial catalog.
+  // Only the active client now forwards changes to settings for a fresh read.
+  it('forwards tool changes only from the active session (Issue #3956)', async () => {
+    const manager = await startServers('memory')
+    const tools = clientMocks.options[0]?.listChanged?.tools
+    expect(tools?.autoRefresh).toBe(false)
+    const changed = vi.fn()
+    manager.onToolsChanged(changed)
+    tools?.onChanged(null, null)
+    expect(changed).toHaveBeenCalledWith('memory')
+    expect(clientMocks.listTools).not.toHaveBeenCalled()
+
+    clientMocks.close.mockImplementationOnce(async () => tools?.onChanged(null, null))
+    await manager.applyAndRestart()
+    tools?.onChanged(null, null)
+    await manager.testServer({ name: 'memory', config: { command: 'test-mcp-server' } })
+    expect(clientMocks.options[2]?.listChanged).toBeUndefined()
+    const current = clientMocks.options[1]?.listChanged?.tools
+    clientMocks.instances[1].onclose?.()
+    current?.onChanged(null, null)
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
 
   it('returns the completed Turbo result inside the same Terminal tool call', async () => {
     const actions = new PendingActionManager()
@@ -1242,6 +1271,36 @@ describe('createMcpManager', () => {
       })
     }
     expect(clientMocks.callTool).not.toHaveBeenCalled()
+  })
+
+  it('refuses a disabled external tool through the active proxy', async () => {
+    const manager = createMcpManager()
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({
+      mcpServers: { external: { command: 'test-mcp-server' } },
+      toolExposure: { 'external::write': 'disabled' },
+    }))
+    expect((await manager.applyAndRestart()).failed).toEqual([])
+    clientMocks.listTools.mockResolvedValue({ tools: ['read', 'write'].map(name => ({ name, inputSchema: { type: 'object' } })) })
+    clientMocks.callTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
+    const [list, call] = await createMcpTools({
+      listTools: manager.listTools,
+      callTool: payload => manager.callTool(payload),
+    }, { proxy: 'active', proxyServers: ['external'] })
+
+    const listed = JSON.parse(String(await list.execute({ name: null }, { callId: 'list' })))
+    expect(listed).toEqual([expect.objectContaining({ name: 'external::read' })])
+
+    const refused = await call.execute({ name: 'external::write', arguments: '{}' }, { callId: 'disabled' })
+    expect(JSON.parse(String(refused))).toEqual({
+      dispatchOutcome: 'failed_before_dispatch',
+      isError: true,
+      content: [{ type: 'text', text: 'MCP tool is disabled by the Host: external::write' }],
+    })
+    expect(clientMocks.callTool).not.toHaveBeenCalled()
+
+    await call.execute({ name: 'external::read', arguments: '{}' }, { callId: 'enabled' })
+    expect(clientMocks.callTool).toHaveBeenCalledOnce()
   })
 
   // https://github.com/moeru-ai/airi/pull/3496

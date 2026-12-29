@@ -30,18 +30,40 @@ const selectedProviderIdModel = computed({
 </script>
 
 <template>
-  <div h-full min-h-0 flex flex-col gap-4>
-    <div sticky top-0 z-100 flex flex-shrink-0 items-center gap-2>
-      <button outline-none @click="props.onPrevious">
+  <div
+    :class="[
+      'h-full min-h-0',
+      'flex flex-col gap-4',
+    ]"
+  >
+    <div
+      :class="[
+        'sticky top-0 z-100',
+        'flex flex-shrink-0 items-center gap-2',
+      ]"
+    >
+      <button class="outline-none" @click="props.onPrevious">
         <div class="i-solar:alt-arrow-left-line-duotone h-5 w-5" />
       </button>
-      <h2 class="flex-1 text-center text-xl text-neutral-800 font-semibold md:text-left md:text-2xl dark:text-neutral-100">
+      <h2
+        :class="[
+          'flex-1',
+          'text-center text-xl text-neutral-800 font-semibold',
+          'md:text-left md:text-2xl',
+          'dark:text-neutral-100',
+        ]"
+      >
         {{ t('settings.dialogs.onboarding.selectProvider') }}
       </h2>
       <div class="h-5 w-5" />
     </div>
     <ScrollableArea :class="['min-h-0 flex-1']">
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div
+        :class="[
+          'grid grid-cols-1 gap-3',
+          'sm:grid-cols-2',
+        ]"
+      >
         <RadioCardDetail
           v-for="provider in props.popularProviders"
           :id="provider.id"
