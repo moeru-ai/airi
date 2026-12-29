@@ -83,7 +83,7 @@ export function useMcpRuntime() {
   })
   onScopeDispose(() => {
     stopBeforeSend()
-    reset()
+    cancelDiscovery()
     stopToolCallRerun()
     stopToolCallRerunEnd()
     stopEnded()
@@ -92,7 +92,8 @@ export function useMcpRuntime() {
     requests.clear()
   })
 
-  function reset() {
+  /** A discovery that still runs returns nothing. */
+  function cancelDiscovery() {
     refreshGeneration++
   }
 
@@ -121,8 +122,7 @@ export function useMcpRuntime() {
   }
 
   async function discover() {
-    reset()
-    const generation = refreshGeneration
+    const generation = ++refreshGeneration
     const [status, catalog] = await Promise.all([
       getRuntimeStatus().catch(() => undefined),
       listMcpTools({}).catch(() => undefined),
@@ -145,5 +145,5 @@ export function useMcpRuntime() {
       return { tools, connected: Boolean(servers?.length || catalog?.length) }
   }
 
-  return { discover, reset }
+  return { discover, cancelDiscovery }
 }
