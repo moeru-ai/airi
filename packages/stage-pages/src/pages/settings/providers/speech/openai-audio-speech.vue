@@ -2,7 +2,6 @@
 import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_SPEED_RANGE, resolveOpenAIRealtimeSpeechModel } from '@proj-airi/provider-inference'
-
 import {
   SpeechPlayground,
   SpeechProviderSettings,

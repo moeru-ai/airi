@@ -161,7 +161,11 @@ export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOpti
       const chunks: Uint8Array[] = []
       let settled = false
 
-      const finish = (result: { error: Error } | { response: Response }) => {
+      function onAbort() {
+        finish({ error: signal?.reason instanceof Error ? signal.reason : new DOMException('Speech cancelled', 'AbortError') })
+      }
+
+      function finish(result: { error: Error } | { response: Response }) {
         if (settled)
           return
         settled = true
@@ -173,7 +177,6 @@ export function createOpenAIRealtimeSpeechModel(options: RealtimeSpeechModelOpti
           resolve(result.response)
       }
 
-      const onAbort = () => finish({ error: signal?.reason instanceof Error ? signal.reason : new DOMException('Speech cancelled', 'AbortError') })
       signal?.addEventListener('abort', onAbort, { once: true })
 
       socket.addEventListener('open', () => {

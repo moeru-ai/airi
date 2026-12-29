@@ -39,7 +39,7 @@ class MockRealtimeSocket extends EventTarget {
 
   sendAudio(...chunks: number[][]) {
     for (const chunk of chunks)
-      this.reply({ type: 'response.output_audio.delta', delta: Buffer.from(chunk).toString('base64') })
+      this.reply({ type: 'response.output_audio.delta', delta: btoa(String.fromCharCode(...chunk)) })
   }
 }
 
