@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
-import { createOpenAIRealtimeSpeechModel, OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_VOICES, resolveOpenAIRealtimeSpeechModel } from './realtime-speech'
+import { createOpenAIRealtimeSpeechModel, OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_VOICES, resolveOpenAIRealtimeSpeechModel, SHUT_DOWN_SPEECH_MODELS } from './realtime-speech'
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1/'
 
@@ -114,12 +114,13 @@ const openAISpeechModels = [
 ]
 
 // OpenAI does not provide a voice-list endpoint. This list follows the Realtime voice options.
+// A saved Speech API model resolves to the Realtime replacement, so its voices stay listed for it.
 const openAISpeechVoices = OPENAI_REALTIME_VOICES.map(id => ({
   id,
   name: `${id[0].toUpperCase()}${id.slice(1)}`,
   provider: 'openai-audio-speech',
   languages: [],
-  compatibleModels: openAISpeechModels.map(model => model.id),
+  compatibleModels: [...openAISpeechModels.map(model => model.id), ...SHUT_DOWN_SPEECH_MODELS],
 }))
 
 const openAITranscriptionModels = [

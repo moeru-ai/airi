@@ -10,7 +10,7 @@ import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 export const OPENAI_REALTIME_SPEECH_MODEL = 'gpt-realtime-2.1-mini'
 
 /** Speech API models that OpenAI shuts down on 2027-01-06. Saved selections of these use the Realtime replacement. */
-const SHUT_DOWN_SPEECH_MODELS: readonly string[] = [
+export const SHUT_DOWN_SPEECH_MODELS: readonly string[] = [
   'tts-1',
   'tts-1-hd',
   'gpt-4o-mini-tts',

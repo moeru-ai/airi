@@ -168,5 +168,7 @@ describe('openai realtime speech', () => {
     const voices = await listVoices(config, provider)
     expect(voices.map(voice => voice.id)).not.toContain('fable')
     expect(voices.map(voice => voice.id)).toContain('marin')
+    // A user who saved tts-1 still sees the voices in the speech module, which filters by the saved model.
+    expect(voices.find(voice => voice.id === 'alloy')!.compatibleModels).toContain('tts-1')
   })
 })
