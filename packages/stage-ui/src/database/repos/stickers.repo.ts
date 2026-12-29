@@ -70,6 +70,14 @@ export const stickersRepo = {
       }
     })
   },
+  /** Reads the entries alone. A send offers stickers by name and emotion tags, so it needs no image. */
+  async readEntries() {
+    return navigator.locks.request(WRITE_LOCK, async () => {
+      await migrateFromPreviousDatabase()
+      const records = await listRawItems<StickerEntry>(entries, '')
+      return records.map(([, entry]) => entry)
+    })
+  },
   async get(id: string) {
     await migrateFromPreviousDatabase()
     return entries.getItemRaw<StickerEntry>(id)

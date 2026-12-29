@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import type { ChatSlicesCard } from '../../../../types/chat'
 
+import { Tooltip } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { provide, ref } from 'vue'
+import { computed, inject, provide, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
 
 import { useAnalytics } from '../../../../composables/use-analytics'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
+import { cardActionsRowKey } from '../../../../libs/bubble-cards/card-windows'
 import { cardRepliesKey } from '../../../../libs/cards/replies'
 import { useSettingsDeveloper } from '../../../../stores/settings/developer'
+import { cardActionClasses } from './card-actions'
 
 /**
  * A card that the model drew as part of its reply. A card that no longer draws, for example after the parts of a card
@@ -27,6 +30,11 @@ const broken = ref(false)
 // The program is for developers. Only the developer setting that shows tool data as JSON offers it.
 const { showToolPayloadsAsJson } = storeToRefs(useSettingsDeveloper())
 const showProgram = ref(false)
+const programLabel = computed(() => showProgram.value ? t('stage.chat.reply-card.card') : t('stage.chat.reply-card.raw'))
+const row = inject(cardActionsRowKey, shallowRef(null))
+/** The row that takes the switch. Without one, the switch stays under the card. */
+const actionsRow = computed(() => row ? row.value : null)
+const offersProgram = computed(() => showToolPayloadsAsJson.value && row !== false)
 
 // A Suggestion or an Input of the card is an action of the reply, as the questions of a reply are. The reply locks all
 // of them while one sends.
@@ -56,23 +64,15 @@ provide(cardRepliesKey, {
       {{ props.card.text }}
     </p>
     <CardView v-else :program="props.card.program" @broken="broken = true" />
-    <div v-if="showToolPayloadsAsJson" :class="['flex justify-end']">
-      <!-- The same icon switch as on a tool call. It shows the view that it opens: the program, or the card again. -->
-      <button
-        type="button"
-        :aria-label="showProgram ? t('stage.chat.reply-card.card') : t('stage.chat.reply-card.raw')"
-        :title="showProgram ? t('stage.chat.reply-card.card') : t('stage.chat.reply-card.raw')"
-        :class="[
-          'size-6 shrink-0 inline-flex items-center justify-center rounded-lg',
-          'outline-none transition-colors duration-200',
-          'text-neutral-500 hover:bg-neutral-200/70 hover:text-primary-600',
-          'dark:text-neutral-400 dark:hover:bg-neutral-800/80 dark:hover:text-primary-300',
-          'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-        ]"
-        @click="showProgram = !showProgram"
-      >
-        <span :class="[showProgram ? 'i-mingcute:layout-4-line' : 'i-mingcute:code-line', 'text-xs']" aria-hidden="true" />
-      </button>
-    </div>
+    <Teleport :to="actionsRow" :disabled="!actionsRow">
+      <div v-if="offersProgram" :class="['flex justify-end']">
+        <!-- The same icon switch as on a tool call. It shows the view that it opens: the program, or the card again. -->
+        <Tooltip :label="programLabel">
+          <button type="button" :aria-label="programLabel" :class="cardActionClasses" @click="showProgram = !showProgram">
+            <span :class="[showProgram ? 'i-mingcute:layout-4-line' : 'i-mingcute:code-line', 'text-xs']" aria-hidden="true" />
+          </button>
+        </Tooltip>
+      </div>
+    </Teleport>
   </div>
 </template>

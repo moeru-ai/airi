@@ -41,6 +41,7 @@ minimumReleaseAgeExclude:
   - '@ergosphere-it/*'
   - injeca
   - unspeech
+  - xsai-chromium-prompt
 
 shellEmulator: true
 packages:
@@ -168,8 +169,8 @@ catalog:
   '@moeru/eslint-config': 0.1.0-beta.19
   '@moeru/eventa': 1.0.3
   '@moeru/std': 0.1.0-beta.17
-  '@moeru/three-mmd': 0.2.0-beta.3
-  '@moeru/three-mmd-physics-ammo': 0.2.0-beta.3
+  '@moeru/three-mmd': 0.2.0-beta.5
+  '@moeru/three-mmd-physics-ammo': 0.2.0-beta.5
   '@napi-rs/image': ^1.16.1
   '@nekopaw/tempora': 0.4.0-alpha.1
   '@node-macos-disclaim/darwin-arm64': ^0.0.1
@@ -488,7 +489,6 @@ catalog:
   wxt: ^0.21.5
   xast-util-to-xml: ^4.0.0
   xastscript: ^4.0.1
-  xsai-chromium-prompt: ^0.3.2
   xsschema: 1.0.0-beta.15
   yaml: ^2.9.1
   yauzl: ^3.4.0
@@ -500,6 +500,8 @@ catalogs:
     vitest: ^4.1.12
   xsai:
     unspeech: ^0.1.23
+    xsai-chromium-prompt: ~1.0.0-beta.1
+
 allowBuilds:
   '@anthropic-ai/claude-code': true
   '@ax-llm/ax': false

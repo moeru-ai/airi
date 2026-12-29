@@ -59,7 +59,7 @@
     "vue-i18n": "catalog:",
     "vue-router": "catalog:",
     "vue-sonner": "catalog:",
-    "xsai-chromium-prompt": "catalog:",
+    "xsai-chromium-prompt": "catalog:xsai",
     "xsschema": "catalog:",
     "zod": "catalog:"
   },

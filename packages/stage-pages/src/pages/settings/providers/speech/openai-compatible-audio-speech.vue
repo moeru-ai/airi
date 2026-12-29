@@ -48,7 +48,14 @@ const model = computed({
   },
 })
 
-// The speech store requests `pcm` for chat replies when this is on. The playground keeps the complete file.
+// Controls whether speech requests send `stream_format: "audio"`. Defaults to on.
+const streamAudio = computed(() => providers.value[providerId]?.streamAudio !== false)
+
+async function setStreamAudio(value: boolean) {
+  await providerStore.patchProviderConfig(providerId, { streamAudio: value })
+}
+
+// The speech store requests `pcm` for chat replies and the playground when this is on.
 const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true)
 
 /**
@@ -58,6 +65,31 @@ const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true
 async function setStreamPcm(value: boolean) {
   // The leader merges only this field, so a settings window does not overwrite newer provider data.
   await providerStore.patchProviderConfig(providerId, { streamPcm: value })
+}
+
+const defaultPcmSampleRate = 24000
+
+const pcmSampleRateInput = ref<number | undefined>(
+  typeof providers.value[providerId]?.pcmSampleRate === 'number'
+    ? providers.value[providerId].pcmSampleRate as number
+    : defaultPcmSampleRate,
+)
+
+const isPcmSampleRateInvalid = computed(() => {
+  const value = pcmSampleRateInput.value
+  return typeof value !== 'number' || !Number.isFinite(value) || value <= 0
+})
+
+async function setPcmSampleRate(value: number | string | undefined) {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== ''
+      ? Number(value)
+      : undefined
+  pcmSampleRateInput.value = parsed
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed) || parsed <= 0)
+    return
+  await providerStore.patchProviderConfig(providerId, { pcmSampleRate: Math.round(parsed) })
 }
 
 const voice = computed({
@@ -97,6 +129,7 @@ watch(
       speed.value = defaultVoiceSettings.speed
       model.value = defaultModel
       voice.value = defaultVoice
+      pcmSampleRateInput.value = defaultPcmSampleRate
     }
   },
   { deep: true, immediate: true },
@@ -194,6 +227,13 @@ const apiKeyPlaceholder = computedAsync(async () => {
         :max="2.0" :step="0.01"
       />
       <FieldCheckbox
+        :model-value="streamAudio"
+        :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-audio.label')"
+        :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-audio.description')"
+        @update:model-value="setStreamAudio"
+      />
+      <FieldCheckbox
+        v-if="streamAudio"
         :model-value="streamPcm"
         :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.label')"
         :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.description')"
@@ -212,6 +252,20 @@ const apiKeyPlaceholder = computedAsync(async () => {
 
     <!-- Validation Status -->
     <template #advanced-settings>
+      <div v-if="streamAudio && streamPcm" :class="['flex', 'flex-col', 'gap-1']">
+        <FieldInput
+          :model-value="pcmSampleRateInput"
+          type="number"
+          :label="t('settings.pages.providers.provider.openai-compatible.fields.field.pcm-sample-rate.label')"
+          :description="t('settings.pages.providers.provider.openai-compatible.fields.field.pcm-sample-rate.description')"
+          :input-class="isPcmSampleRateInvalid ? 'border-red-500! dark:border-red-400! focus:border-red-500! dark:focus:border-red-400!' : undefined"
+          placeholder="24000"
+          @update:model-value="setPcmSampleRate"
+        />
+        <p v-if="isPcmSampleRateInvalid" :class="['text-xs', 'text-red-500', 'dark:text-red-400']">
+          {{ t('settings.pages.providers.provider.openai-compatible.fields.field.pcm-sample-rate.invalid') }}
+        </p>
+      </div>
       <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
         <div :class="['whitespace-pre-wrap break-all']">
           {{ validationMessage }}

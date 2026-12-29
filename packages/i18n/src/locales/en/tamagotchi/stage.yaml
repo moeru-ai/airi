@@ -61,6 +61,12 @@ docs:
   'quit': Quit AIRI
   'sign-in': Sign in…
 
+'card-window':
+  resize-corner:
+    ne: Resize from the top-right corner
+    nw: Resize from the top-left corner
+    se: Resize from the bottom-right corner
+    sw: Resize from the bottom-left corner
 'chat-window':
   style:
     title: Chat window style

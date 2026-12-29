@@ -43,8 +43,8 @@ export function isPartNode(value: unknown): value is ElementNode {
   return node.type === 'element' && typeof node.typeName === 'string' && node.props !== null && typeof node.props === 'object'
 }
 
-/** Draws one part from its checked values. `draw` draws the parts nested in it. */
-type DrawPart = (props: Record<string, unknown>, draw: (value: unknown) => VNodeChild) => VNodeChild
+/** Draws one part from its checked values. `draw` draws the parts nested in it. `place` is its place in the card. */
+type DrawPart = (props: Record<string, unknown>, draw: (value: unknown) => VNodeChild, place: string) => VNodeChild
 
 /**
  * The data fields of each part. A field that holds nested parts holds a list of the parts that its schema names. Each
@@ -95,16 +95,16 @@ function definePart<T extends z.ZodObject>(config: {
   props: T
   /** The fields that hold nested parts. Each of them holds a list of the parts that its schema names. */
   slots?: string[]
-  render: (props: z.infer<T>, draw: (value: unknown) => VNodeChild) => VNodeChild
+  render: (props: z.infer<T>, draw: (value: unknown) => VNodeChild, place: string) => VNodeChild
 }) {
   partDataSchemas.set(config.name, z.object(Object.fromEntries(Object.entries(config.props.shape)
     .map(([key, field]) => [key, config.slots?.includes(key) ? z.array(nestedPartOf(field as z.ZodType)) : field]))))
   // A field of nested parts can hold null for a missing part, for example from a condition. It draws nothing, so the
   // drawing gets the parts only.
-  const component: DrawPart = (props, draw) => config.render({
+  const component: DrawPart = (props, draw, place) => config.render({
     ...props,
     ...Object.fromEntries((config.slots ?? []).map(slot => [slot, (props[slot] as unknown[]).filter(item => item !== null)])),
-  } as z.infer<T>, draw)
+  } as z.infer<T>, draw, place)
   const part = defineComponent({ name: config.name, description: config.description, props: config.props, component })
   partNamesOfRefs.set(part.ref, config.name)
   return part
@@ -261,7 +261,7 @@ const Table = definePart({
   description: 'Rows and columns, for several items with the same fields or for a comparison. Write it column by column. For a long table, `shown` rows show first, and a button shows the rest.',
   props: z.object({ columns: z.array(Col.ref), shown: z.number().optional() }),
   slots: ['columns'],
-  render: props => h(CardTable, { columns: props.columns.map(column => column.props), shown: props.shown }),
+  render: (props, _draw, place) => h(CardTable, { place, columns: props.columns.map(column => column.props), shown: props.shown }),
 })
 
 const Bar = definePart({
@@ -457,7 +457,8 @@ const Pages = definePart({
   props: z.object({ children: z.array(z.union([...blocks, Page.ref])) }),
   slots: ['children'],
   // The title of a Page is the head of its page, so it moves with the page.
-  render: (props, draw) => h(CardPages, {
+  render: (props, draw, place) => h(CardPages, {
+    place,
     // A child is one of several parts, so it is read as unknown and `isPage` tells a Page apart.
     pages: props.children.map((child: unknown) => isPage(child)
       ? h('div', { class: ['flex flex-col gap-2'] }, [
@@ -482,7 +483,8 @@ const Tabs = definePart({
   description: 'Views of one subject under short names, for example today, tomorrow, and this week. The owner switches between them.',
   props: z.object({ tabs: z.array(Tab.ref) }),
   slots: ['tabs'],
-  render: (props, draw) => h(CardTabs, {
+  render: (props, draw, place) => h(CardTabs, {
+    place,
     tabs: props.tabs.map(tab => ({
       label: String(tab.props.label),
       panel: h('div', { class: ['flex flex-col gap-2'] }, drawParts(partsIn(tab.props.children), draw)),
@@ -495,7 +497,8 @@ const Fold = definePart({
   description: 'Details that stay closed under a label until the owner opens them, for example the full list behind a summary.',
   props: z.object({ label: z.string(), children: z.array(z.union(blocks)) }),
   slots: ['children'],
-  render: (props, draw) => h(CardFold, {
+  render: (props, draw, place) => h(CardFold, {
+    place,
     label: props.label,
     content: h('div', { class: ['flex flex-col gap-2'] }, drawParts(props.children, draw)),
   }),
@@ -520,7 +523,7 @@ const Input = definePart({
   name: 'Input',
   description: 'A field with a send button, for something that only the owner knows, for example a date or a budget. The label says what to write. The message is the sentence that the owner sends, with {} where the words of the owner go.',
   props: z.object({ label: z.string(), message: z.string().optional() }),
-  render: props => h(CardInput, { label: props.label, message: props.message }),
+  render: (props, _draw, place) => h(CardInput, { place, label: props.label, message: props.message }),
 })
 
 /** The parts that only a reply card can use. A tool card shows the result of a call, and a tap sends nothing there. */
@@ -639,11 +642,22 @@ export const cardLibrary = createLibrary<DrawPart>({
   root: 'Card',
 })
 
-/** Draws an evaluated card. Each part trusts its values, so the caller draws only a card whose check passed. */
-export function drawCard(value: unknown): VNodeChild {
+/**
+ * Draws an evaluated card. Each part trusts its values, so the caller draws only a card whose check passed.
+ *
+ * Each part gets its place in the card, for example `Card.1.Tabs.0.Fold`. Every drawing of a program gives a part the
+ * same place, and two parts never share one, also when they show the same words.
+ *
+ * @param value The evaluated part, or a list of parts.
+ * @param within The place that holds the value.
+ * @default within the card itself
+ */
+export function drawCard(value: unknown, within = ''): VNodeChild {
   if (Array.isArray(value))
-    return value.map(drawCard)
+    return value.map((item, index) => drawCard(item, `${within}${index}.`))
   if (!isPartNode(value))
     return null
-  return cardLibrary.components[value.typeName]?.component(value.props, drawCard) ?? null
+  const place = `${within}${value.typeName}`
+  let drawn = 0
+  return cardLibrary.components[value.typeName]?.component(value.props, child => drawCard(child, `${place}.${drawn++}.`), place) ?? null
 }

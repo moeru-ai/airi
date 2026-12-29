@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, inject, shallowRef } from 'vue'
+import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardRepliesKey } from '../replies'
+import { useCardView } from '../view-state'
 
 /**
  * A sentence with a blank, for something that only the owner knows, for example a date or a budget. The sentence is the
@@ -13,6 +14,8 @@ import { cardRepliesKey } from '../replies'
  * pencil and the send button are gone.
  */
 const props = defineProps<{
+  /** Its place in the card, which names its view (see `useCardView`). */
+  place: string
   label: string
   message?: string
 }>()
@@ -20,7 +23,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const replies = inject(cardRepliesKey, undefined)
 const disabled = computed(() => !replies || replies.disabled.value)
-const value = shallowRef('')
+const value = useCardView(props.place, '')
 
 /**
  * The words around the blank, with the spacing of the message. The blank keeps the character after it, and the send

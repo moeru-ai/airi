@@ -12,6 +12,7 @@ import {
   electronAppQuit,
   electronMcpApplyAndRestart,
   electronMcpCallTool,
+  electronMcpToolsChanged,
   ioTraceRecordingChanged,
   ioTraceRecordingSetEnabled,
 } from '../../../shared/eventa'
@@ -51,6 +52,7 @@ function createMcpManagerMock() {
     ensureConfigFile: vi.fn<McpManager['ensureConfigFile']>(),
     openConfigFile: vi.fn<McpManager['openConfigFile']>(),
     applyAndRestart: vi.fn<McpManager['applyAndRestart']>(async () => ({ path: '', started: [], failed: [], skipped: [] })),
+    onToolsChanged: vi.fn<McpManager['onToolsChanged']>(() => vi.fn()),
     listTools: vi.fn<McpManager['listTools']>(),
     callTool: vi.fn<McpManager['callTool']>(async () => ({})),
     stopAll: vi.fn<McpManager['stopAll']>(),
@@ -122,6 +124,27 @@ describe('createWindowContext', () => {
 
     expect(manager.applyAndRestart).toHaveBeenCalledTimes(1)
     expect(manager.callTool).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards MCP tool changes only to live windows', async () => {
+    const manager = createMcpManagerMock()
+    const listeners = new Set<(name: string) => void>()
+    manager.onToolsChanged.mockImplementation((listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    })
+    const windows = await openWindows(context => createMcpServersService({ context, manager }))
+    const changes = windows.map(() => vi.fn())
+    windows.forEach(({ context }, index) => context.on(electronMcpToolsChanged, event => changes[index](event.body)))
+
+    windows[0].window.emit('closed')
+    expect(listeners.size).toBe(2)
+    for (const listener of listeners)
+      listener('memory')
+
+    expect(changes[0]).not.toHaveBeenCalled()
+    for (const change of changes.slice(1))
+      expect(change).toHaveBeenCalledExactlyOnceWith({ serverName: 'memory' })
   })
 
   it('changes the IO trace recording once and pushes the new state once to each window', async () => {

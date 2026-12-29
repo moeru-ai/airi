@@ -56,6 +56,7 @@ import {
   applyMMDMaterialOpacity,
   collectMMDMaterials,
   disposeMMDObject,
+  restoreMMDMaterialOpacity,
   setMMDMaterialGlow,
 } from '../../utils/mmd-materials'
 
@@ -365,8 +366,13 @@ function renderLoop() {
 
   if (animation) {
     lipSync.restoreBase()
+    if (modelGroup)
+      restoreMMDMaterialOpacity(modelGroup)
     // three-mmd preserves the required mixer → IK → grant → physics order.
     animation.update(delta)
+    // Material morphs write the opacity, so apply the user overrides after the runtime.
+    if (modelGroup)
+      applyMMDMaterialOpacity(modelGroup, materialOpacity.value)
     // Apply AIRI-owned morphs after the runtime so lip-sync/expression win
     // over any VMD mouth/expression keyframes.
     emote?.update(delta)
