@@ -36,8 +36,8 @@ type Point = [x: number, y: number]
 /** The radius of an edge that shows as a straight line. */
 const STRAIGHT = 100_000
 
-/** The inner edge at an end of the dock is a slight arc of this many button sizes. */
-const INNER_EDGE = 2
+/** The radius of the inner edge at an end of the dock, in button sizes. */
+const INNER_EDGE = 1
 
 /**
  * Draws a closed outline from four corners and the four edges between them, clockwise from the start of the top left
@@ -68,7 +68,7 @@ function pillOutline(width: number, height: number) {
 /**
  * The part of a button at an end of the dock that an item shorter than the button covers.
  *
- * The outer arc is the circle of the button, so it follows the round end of the dock. The inner edge is a slight arc,
+ * The outer arc is the circle of the button, so it follows the round end of the dock. The inner edge is a wide arc,
  * and the corners between them take a quarter of a button. Each arc runs smoothly into the next one.
  *
  * @param button The size of a button.
