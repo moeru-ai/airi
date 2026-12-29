@@ -1395,9 +1395,6 @@ catalogs:
     xastscript:
       specifier: ^4.0.1
       version: 4.0.1
-    xsai-chromium-prompt:
-      specifier: ^0.3.2
-      version: 0.3.2
     xsschema:
       specifier: 1.0.0-beta.15
       version: 1.0.0-beta.15
@@ -1424,6 +1421,9 @@ catalogs:
     unspeech:
       specifier: ^0.1.20
       version: 0.1.20
+    xsai-chromium-prompt:
+      specifier: ~1.0.0-beta.1
+      version: 1.0.0-beta.1
 
 overrides:
   '@huggingface/transformers>onnxruntime-node': 1.27.0
@@ -5084,8 +5084,8 @@ importers:
         specifier: 'catalog:'
         version: 2.1.0(@nuxt/kit@3.21.11(magicast@0.5.5))(vue@3.5.48(typescript@6.0.3))
       xsai-chromium-prompt:
-        specifier: 'catalog:'
-        version: 0.3.2
+        specifier: catalog:xsai
+        version: 1.0.0-beta.1
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.0(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -5539,8 +5539,8 @@ importers:
         specifier: 'catalog:'
         version: 4.0.1
       xsai-chromium-prompt:
-        specifier: 'catalog:'
-        version: 0.3.2
+        specifier: catalog:xsai
+        version: 1.0.0-beta.1
       xsschema:
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@valibot/to-json-schema@1.8.0(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
@@ -14247,9 +14247,6 @@ packages:
   '@xsai-ext/providers@0.5.0-beta.6':
     resolution: {integrity: sha512-DNvYbSN+/xQEYV2Kpq+4k2haZNGdQebZ06Zs87/0DHqSCyZyacFhHSriLQrkhFmDbDWI+2pVV+DRs0qjvHNa+w==}
 
-  '@xsai-ext/providers@0.5.1':
-    resolution: {integrity: sha512-OmyPnJDFh/P6Lt4t75zwZA6w1iTWxDuG4Gg/wQHVyKvB9CYCCIiOXXKDc9c89v/WgYtSHgGBzThG/EGkNtlKLQ==}
-
   '@xsai-ext/providers@1.0.0-beta.15':
     resolution: {integrity: sha512-0nfkvrHFsdfz7aoP8+S5GbXjwZc5jg1quEmQTZMAe+/58VYOIclXUEKAyqxcGARftCLKl5KAHO6iGlEF5OaDbg==}
     engines: {node: '>=26'}
@@ -21560,8 +21557,8 @@ packages:
     resolution: {integrity: sha512-TEU+nJVUUnA4CYJFLvK5X9AOeH4KvDvhIfm0vV1GaQRtchnG0hgK5p8hw/xjv8cunWYCsiPCSDzObPyhEwq3KQ==}
     engines: {node: '>=0.4.0'}
 
-  xsai-chromium-prompt@0.3.2:
-    resolution: {integrity: sha512-OL3SDl36SEe8g08xmks1J/mqYNCpD9BSfuQcmcN18yx3M2hNpR7+LzYZ++hFPJNh51M7DE8HNzP7tXrgcw8YIQ==}
+  xsai-chromium-prompt@1.0.0-beta.1:
+    resolution: {integrity: sha512-hRP4dDaJiUh5OfnJAV7Cmc29MN4ZtUwPoHDfttgJ7u18cewUhDR5OoepKWlfcvkEITpxcbliPcmPHNnJsNv4Dg==}
 
   xsschema@0.5.1:
     resolution: {integrity: sha512-nbBaA90Z2mKhD6CiVUH2B2shrRih3f7qHk49pdV/jvkiR2JgMzYq4vJ0jOWCRoZQtoyHRqN0BDK48kFKdWp1HA==}
@@ -29498,10 +29495,6 @@ snapshots:
   '@xsai-ext/providers@0.5.0-beta.6':
     dependencies:
       '@xsai/shared': 0.5.0-beta.6
-
-  '@xsai-ext/providers@0.5.1':
-    dependencies:
-      '@xsai/shared': 0.5.1
 
   '@xsai-ext/providers@1.0.0-beta.15(@xsai/audio@1.0.0-beta.15)(@xsai/embed@1.0.0-beta.15)(@xsai/model@1.0.0-beta.15)(@xsai/text-chat@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-messages@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text-responses@1.0.0-beta.15(@xsai/text@1.0.0-beta.15))(@xsai/text@1.0.0-beta.15)':
     dependencies:
@@ -38454,13 +38447,9 @@ snapshots:
 
   xmlhttprequest-ssl@2.1.2: {}
 
-  xsai-chromium-prompt@0.3.2:
+  xsai-chromium-prompt@1.0.0-beta.1:
     dependencies:
-      '@xsai-ext/providers': 0.5.1
-      '@xsai/generate-text': 0.5.1
-      '@xsai/shared': 0.5.1
-      '@xsai/shared-chat': 0.5.1
-      '@xsai/stream-text': 0.5.1
+      '@xsai/text': 1.0.0-beta.15
 
   xsschema@0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.6.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7):
     optionalDependencies:
