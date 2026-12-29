@@ -2945,14 +2945,6 @@ pages:
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
-        conversation_compact:
-          title: 对话压缩
-          description: 默认开启。对话变长时，AIRI 会把较早的回复和图片压缩成摘要。关闭后，很长的对话会发不出新消息。
-          mode:
-            title: 摘要时机
-            description: 关闭后，还没完成的摘要会被丢弃。
-            synchronous: '同步：等待摘要后再发起请求'
-            background: '后台：边聊边摘要，到大小上限时才等待'
         fullscreen_workspace:
           title: 全屏工作区
           description: 在铺满屏幕的工作区里打开设置和聊天，角色在左边。默认关闭。
