@@ -864,7 +864,8 @@ const gripListeners = {
                   :orientation="verticalDock ? 'vertical' : 'horizontal'"
                   :tooltip-side="dockTooltipSide"
                   :shadow="!verticalDock"
-                  :class="['pointer-events-auto min-w-0', !verticalDock && dockMirrored ? 'flex-row-reverse' : '']"
+                  :reverse="!verticalDock && dockMirrored"
+                  :class="['pointer-events-auto min-w-0']"
                 >
                   <DockButton v-bind="foldControl" @click="foldChat()" />
                   <ChatMoveGrip variant="dock" :vertical="verticalDock" :tooltip-side="dockTooltipSide" v-on="gripListeners" />

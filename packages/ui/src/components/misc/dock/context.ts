@@ -12,9 +12,6 @@ export type DockVariant = 'default' | 'blurry'
 /** The direction of a dock. */
 export type DockOrientation = 'horizontal' | 'vertical'
 
-/** The end of a dock that an item shows at. `start` is the top of a vertical dock, or the left of a horizontal dock. */
-export type DockItemEdge = 'start' | 'end'
-
 /** What a dock gives its buttons and separators. A button outside a dock uses the defaults of the `Dock` props. */
 export interface DockContext {
   orientation: Readonly<Ref<DockOrientation>>
