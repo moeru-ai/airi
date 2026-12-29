@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { HearingConfig, IconStatusItem, RippleGrid } from '@proj-airi/stage-ui/components'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
@@ -40,7 +41,7 @@ const pages = computed(() => [
     id: 'transcriber',
     to: '/settings/modules/hearing/transcriber',
     name: t('settings.pages.modules.hearing.transcriber.title'),
-    description: t('settings.pages.modules.hearing.transcriber.description'),
+    description: isCustomProvidersDisabled() ? t('settings.pages.modules.hearing.transcriber.description-local') : t('settings.pages.modules.hearing.transcriber.description'),
     icon: 'i-solar:soundwave-bold-duotone',
     configured: configured.value,
   },
@@ -149,7 +150,7 @@ const pages = computed(() => [
             :label="t('settings.pages.modules.hearing.sections.section.rephrase.enabled')"
             :description="t('settings.pages.modules.hearing.sections.section.rephrase.enabled-description')"
           />
-          <template v-if="rephraseEnabled">
+          <template v-if="rephraseEnabled && !isCustomProvidersDisabled()">
             <FieldCombobox
               v-model="rephraseProvider"
               :label="t('settings.pages.modules.hearing.sections.section.rephrase.provider')"

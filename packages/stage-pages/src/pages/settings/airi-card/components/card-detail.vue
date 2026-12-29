@@ -4,6 +4,7 @@ import type { AiriCard } from '@proj-airi/stage-ui/stores/modules/airi-card'
 
 import DOMPurify from 'dompurify'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
@@ -82,9 +83,8 @@ const { isAuthenticated } = storeToRefs(useAuthStore())
 const selectedCard = computed<AiriCard | undefined>(() => cardStore.getCard(props.cardId))
 const isActive = computed(() => props.cardId === activeCardId.value)
 const syncState = computed(() => cardSyncStates.value[props.cardId])
-const displayModelId = computed(() => selectedCard.value
-  ? getAiriCardEditorModuleSettings(selectedCard.value).displayModelId
-  : '')
+const moduleSettings = computed(() => getAiriCardEditorModuleSettings(selectedCard.value, cardStore.managedSpeechModels))
+const displayModelId = computed(() => moduleSettings.value.displayModelId)
 const displayModel = computed(() => displayModelsStore.displayModels.find(model => model.id === displayModelId.value))
 
 const isActivating = shallowRef(false)
@@ -165,15 +165,15 @@ function getModuleDisplayValue(value: string | undefined): string {
 }
 
 const moduleRows = computed(() => {
-  const modules = selectedCard.value?.extensions.airi.modules
+  const modules = moduleSettings.value
   return [
-    { icon: 'i-lucide:brain', label: t('settings.pages.card.chat.provider'), value: getModuleDisplayValue(modules?.consciousness.provider) },
-    { icon: 'i-lucide:ghost', label: t('settings.pages.card.consciousness.model'), value: getModuleDisplayValue(modules?.consciousness.model) },
-    { icon: 'i-lucide:eye', label: t('settings.pages.card.vision.provider'), value: getModuleDisplayValue(modules?.vision.provider) },
-    { icon: 'i-lucide:scan-eye', label: t('settings.pages.card.vision.model'), value: getModuleDisplayValue(modules?.vision.model) },
-    { icon: 'i-lucide:radio', label: t('settings.pages.card.speech.provider'), value: getModuleDisplayValue(modules?.speech.provider) },
-    { icon: 'i-lucide:mic', label: t('settings.pages.card.speech.model'), value: getModuleDisplayValue(modules?.speech.model) },
-    { icon: 'i-lucide:music', label: t('settings.pages.card.speech.voice'), value: getModuleDisplayValue(modules?.speech.voice_id) },
+    ...(isCustomProvidersDisabled() ? [] : [{ icon: 'i-lucide:brain', label: t('settings.pages.card.chat.provider'), value: getModuleDisplayValue(modules.consciousness.provider) }]),
+    { icon: 'i-lucide:ghost', label: t('settings.pages.card.consciousness.model'), value: getModuleDisplayValue(modules.consciousness.model) },
+    ...(isCustomProvidersDisabled() ? [] : [{ icon: 'i-lucide:eye', label: t('settings.pages.card.vision.provider'), value: getModuleDisplayValue(modules.vision.provider) }]),
+    { icon: 'i-lucide:scan-eye', label: t('settings.pages.card.vision.model'), value: getModuleDisplayValue(modules.vision.model) },
+    ...(isCustomProvidersDisabled() ? [] : [{ icon: 'i-lucide:radio', label: t('settings.pages.card.speech.provider'), value: getModuleDisplayValue(modules.speech.provider) }]),
+    { icon: 'i-lucide:mic', label: t('settings.pages.card.speech.model'), value: getModuleDisplayValue(modules.speech.model) },
+    { icon: 'i-lucide:music', label: t('settings.pages.card.speech.voice'), value: getModuleDisplayValue(modules.speech.voice_id) },
     { icon: 'i-solar:user-rounded-linear', label: t('settings.pages.card.body-model'), value: displayModel.value?.name || getDefaultPlaceholder() },
   ]
 })

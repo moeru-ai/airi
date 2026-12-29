@@ -44,11 +44,10 @@ const {
   trackSettingsChanged,
 } = useAnalytics()
 
-const isDisabled = computed(() => updateState.value.status === 'disabled')
 // Only an install that a store or a package manager updates reports `disabled`. Flatpak and Nix are known only at runtime, so the Steam build flag is not enough.
-const isExternallyUpdated = computed(() => import.meta.env.VITE_DISTRIBUTION === 'steam' || isDisabled.value)
+const isExternallyUpdated = computed(() => import.meta.env.VITE_DISTRIBUTION === 'steam' || updateState.value.status === 'disabled')
 const isLatestVersion = computed(() => {
-  return updateState.value.status === 'not-available' && !isDisabled.value
+  return updateState.value.status === 'not-available' && !isExternallyUpdated.value
 })
 const isError = computed(() => updateState.value.status === 'error')
 const updaterErrorMessage = computed(() => {
@@ -505,7 +504,7 @@ onMounted(() => {
             <div v-if="updateState.status === 'manual-install-required'" :class="['-mt-3 break-words text-xs text-amber-700 dark:text-amber-200']">
               {{ t('tamagotchi.stage.about.update.status.manual-install-required', { version: updateState.info?.version }) }}
             </div>
-            <div v-else-if="isDisabled" :class="['-mt-3 break-words text-xs text-neutral-500 dark:text-neutral-400']">
+            <div v-else-if="isExternallyUpdated" :class="['-mt-3 break-words text-xs text-neutral-500 dark:text-neutral-400']">
               {{ t('tamagotchi.stage.about.update.actions.managed-by-store') }}
             </div>
 
@@ -518,7 +517,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-if="!isDisabled" :class="['flex flex-wrap items-center justify-end gap-2']">
+            <div v-if="!isExternallyUpdated" :class="['flex flex-wrap items-center justify-end gap-2']">
               <Button
                 v-if="updateState.status === 'downloading'"
                 :loading="isCancelingDownload"

@@ -3,6 +3,7 @@ import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { VoiceType } from '@proj-airi/stage-ui/composables'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import {
   RadioCardManySelect,
   RadioCardSimple,
@@ -10,9 +11,11 @@ import {
   TestDummyMarker,
   VoiceCardManySelect,
 } from '@proj-airi/stage-ui/components'
+import { ChatProviderSetupCallout } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { toSpeechRequestOptions, useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
@@ -34,6 +37,7 @@ import { RouterLink } from 'vue-router'
 import { moduleModelSearchKey, moduleProviderSearchKey, speechVoiceSearchKey } from './module-model-search'
 
 const { t } = useI18n()
+const authStore = useAuthStore()
 const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
 const speechStore = useSpeechStore()
@@ -590,7 +594,9 @@ async function handleDeleteProvider(providerId: string) {
   <Alert v-if="errorMessage" tone="danger">
     <pre :class="['whitespace-pre-wrap break-all']">{{ String(errorMessage) }}</pre>
   </Alert>
+  <ChatProviderSetupCallout v-if="isCustomProvidersDisabled() && !authStore.isAuthenticated" @sign-in="authStore.requestLogin()" />
   <div
+    v-else
     :class="[
       'flex flex-col gap-6',
       'md:flex-row',
@@ -598,7 +604,7 @@ async function handleDeleteProvider(providerId: string) {
   >
     <SettingsCard class="md:w-[40%]">
       <FieldCheckbox v-model="speechStore.enabled" :label="t('settings.pages.modules.speech.title')" />
-      <div class="flex flex-col gap-4">
+      <div v-if="!isCustomProvidersDisabled()" class="flex flex-col gap-4">
         <div>
           <h2
             :class="[
@@ -738,7 +744,7 @@ async function handleDeleteProvider(providerId: string) {
                 'dark:text-neutral-400',
               ]"
             >
-              <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
+              <span v-if="!isCustomProvidersDisabled()">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
               <span
                 v-if="currentSpeechModelId" :class="[
                   'text-sm text-neutral-400 font-medium',
@@ -781,6 +787,7 @@ async function handleDeleteProvider(providerId: string) {
               </Alert>
 
               <FieldInput
+                v-if="!isCustomProvidersDisabled()"
                 :model-value="activeSpeechModel || ''"
                 :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
                 :description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.manual-model.discovery-failed')"
@@ -792,10 +799,11 @@ async function handleDeleteProvider(providerId: string) {
             <!-- No models available -->
             <template v-else-if="displayedProviderModels.length === 0 && !displayedModelsLoading">
               <Alert tone="warning" :title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models')">
-                {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models_description') }}
+                <span v-if="!isCustomProvidersDisabled()">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models_description') }}</span>
               </Alert>
 
               <FieldInput
+                v-if="!isCustomProvidersDisabled()"
                 :model-value="activeSpeechModel || ''"
                 :label="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title')"
                 :description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.manual-model.none-returned')"
@@ -932,7 +940,7 @@ async function handleDeleteProvider(providerId: string) {
               :searchable="true"
               :search-placeholder="t('settings.pages.modules.speech.sections.section.provider-voice-selection.search_voices_placeholder')"
               :search-no-results-title="t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices')"
-              :search-no-results-description="t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices_description')"
+              :search-no-results-description="isCustomProvidersDisabled() ? undefined : t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices_description')"
               :search-results-text="t('settings.pages.modules.speech.sections.section.provider-voice-selection.search_voices_results', { count: '{count}', total: '{total}' })"
               :unsupported-voice-warning-title="t('settings.pages.modules.speech.sections.section.provider-voice-selection.unsupported_voice_warning_title')"
               :unsupported-voice-warning-content="t('settings.pages.modules.speech.sections.section.provider-voice-selection.unsupported_voice_warning_content')"
@@ -962,8 +970,10 @@ async function handleDeleteProvider(providerId: string) {
             :title="t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices')"
             :class="['mb-2']"
           >
-            {{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices_description') }}.
-            {{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices_hint') }}
+            <template v-if="!isCustomProvidersDisabled()">
+              {{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices_description') }}.
+              {{ t('settings.pages.modules.speech.sections.section.provider-voice-selection.no_voices_hint') }}
+            </template>
           </Alert>
 
           <!-- Voice parameters -->
@@ -985,7 +995,7 @@ async function handleDeleteProvider(providerId: string) {
 
           <!-- Manual voice input when no voices are available or for OpenAI Compatible -->
           <div
-            v-if="activeSpeechProvider === 'openai-compatible-audio-speech' || !availableVoices[activeSpeechProvider] || availableVoices[activeSpeechProvider].length === 0"
+            v-if="!isCustomProvidersDisabled() && (activeSpeechProvider === 'openai-compatible-audio-speech' || !availableVoices[activeSpeechProvider] || availableVoices[activeSpeechProvider].length === 0)"
             class="mt-2 space-y-6"
           >
             <FieldInput

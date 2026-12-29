@@ -1,6 +1,7 @@
 import type { CardFetchRequest } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 
 /** A card waits this long for a response. Then the card gets an error, so it never waits on a request without end. */
 const FETCH_TIMEOUT_MS = 20_000
@@ -19,6 +20,8 @@ export const CARD_READ_LIMIT_BYTES = 256 * 1024
  * // => { value: { status: 200, ok: true, body: { a: 1 } } }
  */
 export async function fetchForCard(request: CardFetchRequest, signal: AbortSignal): Promise<{ value: unknown } | { error: string }> {
+  if (isCustomProvidersDisabled())
+    return { error: 'Card network access is disabled.' }
   let url: URL
   try {
     url = new URL(request.url)

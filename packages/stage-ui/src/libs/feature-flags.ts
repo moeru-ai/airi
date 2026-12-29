@@ -2,6 +2,7 @@ import type { InferOutput } from 'valibot'
 
 import type { ClientVersionProvider } from './client-version'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { array, boolean, object, picklist, record, string } from 'valibot'
 
 import { normalizeClientVersion, registerClientVersionProvider, resolveClientVersion } from './client-version'
@@ -175,7 +176,8 @@ export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: s
 
 /** The experiments that an app offers. An app other than the desktop app leaves out the desktop-only ones. */
 export function offeredFeatureFlags(desktop: boolean): readonly FeatureFlag[] {
-  return featureFlags.filter(feature => desktop || !feature.desktopOnly)
+  return featureFlags.filter(feature => (desktop || !feature.desktopOnly)
+    && (!isCustomProvidersDisabled() || feature.key !== CHAT_MIGRATION_FLAG.key))
 }
 
 /** Missing cloud grants disable features. Only local and account-granted opt-in features expose settings. */

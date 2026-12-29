@@ -485,7 +485,7 @@ const disconnectVoiceOutput = voice.connectOutput((turn) => {
     const [characterId] = chatSession.characterMembersOf(turn.sessionId)
     if (!characterId)
       throw new Error('The response session has no character')
-    return speechStore.createOutput(turn, cards.getModules(characterId).speech, output, audioContext)
+    return speechStore.createOutput(turn, () => cards.getModules(characterId).speech, output, audioContext)
   }
   catch (error) {
     // Text replies remain available when optional speech output is not configured.

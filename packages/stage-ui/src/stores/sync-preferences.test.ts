@@ -6,7 +6,7 @@ import {
   seedProfileSetting,
 } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { syncCategories, useSyncPreferencesStore } from './sync-preferences'
@@ -14,6 +14,19 @@ import { syncCategories, useSyncPreferencesStore } from './sync-preferences'
 describe('sync preferences', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+  })
+
+  it('keeps Steam settings local even when provider sync was enabled elsewhere', () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      const store = useSyncPreferencesStore()
+      store.setEnabled('settings', true)
+      expect(store.isEnabled('settings')).toBe(false)
+      expect(store.isEnabled('characters')).toBe(true)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('turns every sync on by default', () => {

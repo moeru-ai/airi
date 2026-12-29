@@ -5,6 +5,7 @@ import type { DocumentCollection } from '../libs/account-sync/document-collectio
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
@@ -41,7 +42,9 @@ export const useRecipesStore = defineStore('recipes', () => {
   const { data: changed, post } = useCrossWindowChannel<string[]>('airi:recipes')
   let pendingLoad: Promise<void> = Promise.resolve()
 
-  const recipes = computed(() => records.value.map(record => record.recipe))
+  // Keep network recipes on disk for other distributions without offering their commands, timers or permissions here.
+  const recipes = computed(() => records.value.map(record => record.recipe)
+    .filter(recipe => !isCustomProvidersDisabled() || !recipe.permissions?.some(permission => permission.kind === 'network')))
   const usable = computed(() => usableRecipes(recipes.value))
   /**
    * The usable recipes that a conversation can start (see `isStartableRecipe`). The `/` menu, the code words of a

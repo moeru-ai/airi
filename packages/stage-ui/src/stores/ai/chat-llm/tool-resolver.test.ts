@@ -46,6 +46,41 @@ describe('toolNameFrom', () => {
 })
 
 describe('resolveLlmTools', () => {
+  it('keeps local memory and wake words without loading a saved tool source on Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const integration = vi.fn(async () => [createTool('builtIn_mcpCallTool')])
+    try {
+      const tools = await resolveLlmTools({
+        builtInTools: integration,
+        webSearchTools: integration,
+        sparkCommandTools: integration,
+        activeTools: [createTool('web_search')],
+        customTools: async () => [createTool('builtIn_readMemory'), createTool('configure_wake_words'), createTool('image_journal')],
+      })
+      expect(tools.map(toolNameFrom)).toEqual(['builtIn_readMemory', 'configure_wake_words'])
+      expect(integration).not.toHaveBeenCalled()
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps saved integrations out of Steam requests', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      expect(await resolveLlmTools({
+        builtInTools: [createTool('mcp')],
+        webSearchTools: [createTool('web_search')],
+        customTools: [createTool('image_journal')],
+        activeTools: [createTool('home_assistant')],
+        sparkCommandTools: [],
+      })).toEqual([])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   // https://github.com/moeru-ai/airi/issues/2779
   // ROOT CAUSE:
   //

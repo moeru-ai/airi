@@ -8,13 +8,15 @@ import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from 
 
 import { errorMessageFrom } from '@moeru/std'
 import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead } from '@proj-airi/audio/encoding'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech, streamSpeech as streamSpeechResponse } from '@xsai/audio'
 import { XSAIError } from '@xsai/shared'
 import { isEqual } from 'es-toolkit'
+import { delay } from 'es-toolkit/promise'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, hasInjectionContext, inject, onScopeDispose, toRaw, watch } from 'vue'
+import { computed, hasInjectionContext, inject, onScopeDispose, shallowReactive, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toXml } from 'xast-util-to-xml'
 import { x } from 'xastscript'
@@ -23,6 +25,7 @@ import { injectKeyPiniaSynced } from '../../libs/pinia/synced-context'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, pickOfficialSpeechVoice, picksSpeechVoiceAutomatically } from '../../libs/providers/providers/official'
 import { streamSpeech } from '../../libs/speech/streaming-pipeline'
+import { useAuthStore } from '../auth'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 
@@ -45,6 +48,9 @@ export function toSignedPercent(value: number): string {
 
 /** The OpenAI speech API returns `pcm` audio as mono 16-bit samples at 24 kHz. */
 const OPENAI_PCM_SAMPLE_RATE = 24000
+
+type SpeechSelection = AiriExtension['modules']['speech']
+type SpeechPlayback = Pick<SpeechOutput, 'playback' | 'onPlaybackStart' | 'onPlaybackEnd' | 'onSpecial'>
 
 /** A field that a speech selection needs before it can speak. */
 export type MissingSpeechField = 'model' | 'voice'
@@ -199,6 +205,7 @@ export const useSpeechStore = defineStore('speech', () => {
   const { status: voiceCatalogStatus } = storeToRefs(catalogRequests)
   const providersStore = useProviderStore()
   const providerStore = useProviderConfigStore()
+  const auth = useAuthStore()
   const { allAudioSpeechProvidersMetadata } = storeToRefs(providersStore)
   const { locale } = useI18n()
 
@@ -280,6 +287,8 @@ export const useSpeechStore = defineStore('speech', () => {
 
   let localRequestSequence = 0
   let disposed = false
+  let managedDiscovery: Promise<void> | undefined
+  let managedSession = new AbortController()
   const localRequests = new Map<string, { sequence: number, model?: string }>()
   const cancelPending = new Set<() => void>()
 
@@ -321,6 +330,7 @@ export const useSpeechStore = defineStore('speech', () => {
 
   /** Releases local waiters and invalidates results owned by the outgoing leader. */
   function cancelCatalogRequests() {
+    endManagedSession()
     localRequests.clear()
     latestVoiceLoads.clear()
     for (const cancel of cancelPending)
@@ -371,21 +381,37 @@ export const useSpeechStore = defineStore('speech', () => {
    *
    * It is apart from `availableVoices`, which holds one catalog for each provider and belongs to the selection of
    * this store: a load for another model there discards the catalog and clears the selected voice.
-   * Each window keeps its own copy. It is not synchronized, and it does not validate a selection.
+   * Each window keeps its own copy. In a managed distribution, a completed catalog also validates the card voice.
    */
-  const characterVoices = new Map<string, VoiceInfo[]>()
+  const characterVoices = shallowReactive(new Map<string, VoiceInfo[]>())
   const latestCharacterVoiceLoads = new Map<string, number>()
   let characterVoiceLoadSequence = 0
 
-  // A reset replaces the provider sessions and settings. The voices of characters go with them.
-  watch(resetGeneration, () => {
+  function endManagedSession() {
+    managedSession.abort()
+    managedSession = new AbortController()
+    managedDiscovery = undefined
     characterVoices.clear()
     latestCharacterVoiceLoads.clear()
-  }, { flush: 'sync' })
+  }
+
+  // An account change invalidates the local catalogs and pending replies. A token refresh keeps the same owner.
+  if (isCustomProvidersDisabled())
+    watch(() => providersStore.voiceCatalogOwners[OFFICIAL_SPEECH_PROVIDER_ID], endManagedSession, { flush: 'sync' })
 
   function characterVoicesKey(provider: string, model: string | undefined) {
     return JSON.stringify([provider, model ?? ''])
   }
+
+  /** Undefined means that this window has no answer for the model yet. An empty list is a completed catalog. */
+  const voicesForModel = computed(() => (provider: string, model: string) => {
+    if (provider !== activeSpeechProvider.value || model !== activeSpeechModel.value)
+      return characterVoices.get(characterVoicesKey(provider, model))
+    const identity = voiceCatalogIdentities.value[provider]
+    if (!identity || identity.model !== model || identity.owner !== providersStore.voiceCatalogOwners[identity.definitionId])
+      return undefined
+    return availableVoices.value[provider]
+  })
 
   /**
    * Loads the voices of a character's speech selection, so that {@link createOutput} can read the metadata of its voice.
@@ -397,6 +423,8 @@ export const useSpeechStore = defineStore('speech', () => {
     if (!provider || provider === 'speech-noop' || disposed)
       return
     if (provider === activeSpeechProvider.value && (model ?? '') === activeSpeechModel.value)
+      return
+    if (isCustomProvidersDisabled() && (provider !== OFFICIAL_SPEECH_PROVIDER_ID || !providersStore.getModelsForProvider(provider).some(item => item.id === model)))
       return
 
     const key = characterVoicesKey(provider, model)
@@ -434,6 +462,15 @@ export const useSpeechStore = defineStore('speech', () => {
     if (provider === activeSpeechProvider.value) {
       ensureActiveSpeechModel()
       model ??= activeSpeechModel.value || undefined
+    }
+
+    // A restored selection can start a load before sign-in has refreshed the managed model list.
+    if (isCustomProvidersDisabled()) {
+      if (provider !== OFFICIAL_SPEECH_PROVIDER_ID || provider !== activeSpeechProvider.value)
+        return []
+      model = activeSpeechModel.value
+      if (!providersStore.getModelsForProvider(provider).some(item => item.id === model))
+        return []
     }
 
     const loadSequence = ++voiceLoadSequence
@@ -591,6 +628,64 @@ export const useSpeechStore = defineStore('speech', () => {
     clearVoiceSelection()
   }
 
+  function confirmedVoice(selection: SpeechSelection) {
+    return selection.provider === OFFICIAL_SPEECH_PROVIDER_ID
+      && providersStore.getModelsForProvider(selection.provider).some(model => model.id === selection.model)
+      && voicesForModel.value(selection.provider, selection.model)?.some(voice => voice.id === selection.voice_id)
+  }
+
+  function accountSpeech(): SpeechSelection {
+    return { provider: activeSpeechProvider.value, model: activeSpeechModel.value, voice_id: activeSpeechVoiceId.value }
+  }
+
+  /** Login and speech players share one catalog load in the leader. Only discovery retries, never speech synthesis. */
+  async function prepareManagedSpeech(refreshModels = false): Promise<void> {
+    if (!isCustomProvidersDisabled() || disposed || !auth.isAuthenticated || activeSpeechProvider.value !== OFFICIAL_SPEECH_PROVIDER_ID)
+      return
+    if (managedDiscovery)
+      return await managedDiscovery
+    if (!refreshModels && confirmedVoice(accountSpeech()))
+      return
+
+    const signal = managedSession.signal
+    const discovery = discoverManagedSpeech(signal, refreshModels)
+    managedDiscovery = discovery
+    try {
+      await discovery
+    }
+    finally {
+      if (managedDiscovery === discovery)
+        managedDiscovery = undefined
+    }
+  }
+
+  async function discoverManagedSpeech(signal: AbortSignal, refreshModels: boolean) {
+    const provider = OFFICIAL_SPEECH_PROVIDER_ID
+    const current = () => !signal.aborted && auth.isAuthenticated && activeSpeechProvider.value === provider
+    for (const waitMs of [0, 400, 1200]) {
+      if (waitMs)
+        await delay(waitMs, { signal }).catch(() => {})
+      if (!current() || (waitMs && confirmedVoice(accountSpeech())))
+        return
+      if (refreshModels || !providersStore.getModelsForProvider(provider).length) {
+        await providersStore.fetchModelsForProvider(provider)
+        refreshModels = false
+        if (!current())
+          return
+      }
+      ensureActiveSpeechModel()
+      const model = activeSpeechModel.value
+      if (!providersStore.getModelsForProvider(provider).some(item => item.id === model))
+        continue
+      await loadVoicesForProvider(provider, model)
+      if (!current() || model !== activeSpeechModel.value)
+        return
+      await ensureActiveSpeechVoice()
+      if (confirmedVoice(accountSpeech()))
+        return
+    }
+  }
+
   /** Selects a source in the leader. None disables speech, and selecting the saved source restores its model and voice. */
   async function selectSource(provider: string) {
     enabled.value = provider !== 'speech-noop'
@@ -637,6 +732,9 @@ export const useSpeechStore = defineStore('speech', () => {
     // setup, then use this store's Pinia instance, even if another app is active.
     await Promise.resolve()
     if (stale)
+      return
+    // The leader loads managed voices once. A model chosen during discovery also wakes this watcher in every window.
+    if (isCustomProvidersDisabled() && ((runtime && !runtime.isLeader()) || localRequests.get(newProvider)?.model === newModel))
       return
     await useSpeechStore(pinia).loadVoicesForProvider(newProvider, newModel || undefined)
     // Don't reset voice settings when changing providers to allow for persistence
@@ -729,6 +827,8 @@ export const useSpeechStore = defineStore('speech', () => {
       voice_type: resolveVoiceType(voice),
     },
   ): Promise<ArrayBuffer> {
+    if (isCustomProvidersDisabled() && activeSpeechProvider.value !== OFFICIAL_SPEECH_PROVIDER_ID)
+      throw new Error('Speech provider unavailable in this distribution')
     const signal = synthesis.signal
     signal.throwIfAborted()
     const requestProviderConfig = activeSpeechProvider.value === OFFICIAL_SPEECH_PROVIDER_ID
@@ -747,11 +847,64 @@ export const useSpeechStore = defineStore('speech', () => {
     return blob.arrayBuffer()
   }
 
-  /** Captures one response's provider, voice, model, and settings before any asynchronous work. */
-  function createOutput(turn: TurnRef, selection: AiriExtension['modules']['speech'], output: Pick<SpeechOutput, 'playback' | 'onPlaybackStart' | 'onPlaybackEnd' | 'onSpecial'>, audioContext: AudioContext): SpeechOutput {
-    if (!enabled.value)
+  /** Resolve the same character again after login fills its inherited model and voice. Never send an unverified ID. */
+  async function resolveManagedVoice(read: () => SpeechSelection, signal: AbortSignal) {
+    const provider = OFFICIAL_SPEECH_PROVIDER_ID
+    if (!confirmedVoice(accountSpeech()))
+      await useSpeechStore(pinia).prepareManagedSpeech()
+    signal.throwIfAborted()
+    const selection = read()
+    if (!auth.isAuthenticated || selection.provider !== provider)
+      return
+    if (selection.model !== activeSpeechModel.value && !voicesForModel.value(provider, selection.model))
+      await loadVoicesForCharacter(provider, selection.model)
+    signal.throwIfAborted()
+    if (confirmedVoice(selection))
+      return selection
+    const fallback = accountSpeech()
+    return confirmedVoice(fallback) ? fallback : undefined
+  }
+
+  /** Text can start before the login catalogs arrive. Wait only at the first speech segment, once per reply. */
+  function createOutput(turn: TurnRef, source: SpeechSelection | (() => SpeechSelection), output: SpeechPlayback, audioContext: AudioContext): SpeechOutput {
+    const read = typeof source === 'function' ? source : () => source
+    const selection = read()
+    const managed = isCustomProvidersDisabled()
+    if (!enabled.value || (managed && (selection.provider !== OFFICIAL_SPEECH_PROVIDER_ID || !auth.isAuthenticated)))
       return { ...output, synthesize: async () => null }
-    const synthesisSignal = synthesis.signal
+    const synthesisSignal = managed ? AbortSignal.any([synthesis.signal, managedSession.signal]) : synthesis.signal
+    if (!managed || confirmedVoice(selection))
+      return createSelectedOutput(turn, selection, output, audioContext, synthesisSignal)
+
+    let pending: Promise<SpeechOutput | undefined> | undefined
+    async function prepare(signal: AbortSignal) {
+      const timer = new AbortController()
+      const wait = AbortSignal.any([timer.signal, signal])
+      try {
+        const voice = await Promise.race([
+          resolveManagedVoice(read, wait),
+          delay(5000, { signal: wait }).catch(() => signal.throwIfAborted()),
+        ])
+        signal.throwIfAborted()
+        if (voice)
+          return createSelectedOutput(turn, voice, output, audioContext, synthesisSignal)
+      }
+      finally {
+        timer.abort()
+      }
+    }
+    return { ...output, synthesize: async (request, signal) => {
+      signal = AbortSignal.any([signal, synthesisSignal])
+      signal.throwIfAborted()
+      pending ??= prepare(signal)
+      const ready = await pending
+      signal.throwIfAborted()
+      return ready && 'synthesize' in ready ? ready.synthesize(request, signal) : null
+    } }
+  }
+
+  /** Captures one response's settings and keeps the same provider, model and voice for all its segments. */
+  function createSelectedOutput(turn: TurnRef, selection: SpeechSelection, output: SpeechPlayback, audioContext: AudioContext, synthesisSignal: AbortSignal): SpeechOutput {
     const providerId = selection.provider
     const config = structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
     // The catalog of the store is the current one for the selection of the store. For another selection, the voices
@@ -986,11 +1139,13 @@ export const useSpeechStore = defineStore('speech', () => {
     loadVoicesForProvider,
     loadVoicesForCharacter,
     loadVoiceCatalog,
+    prepareManagedSpeech,
     invalidateVoiceCatalogs,
     selectProviderModel,
     selectSource,
     ensureActiveSpeechVoice,
     getVoicesForProvider,
+    voicesForModel,
     ensureStreamingDefaultModel,
     ensureActiveSpeechModel,
     generateSSML,
@@ -1001,7 +1156,7 @@ export const useSpeechStore = defineStore('speech', () => {
   }
 }, {
   synced: {
-    actions: ['loadVoiceCatalog', 'invalidateVoiceCatalogs', 'selectProviderModel', 'selectSource', 'ensureActiveSpeechVoice', 'resetSettings'],
+    actions: ['loadVoiceCatalog', 'prepareManagedSpeech', 'invalidateVoiceCatalogs', 'selectProviderModel', 'selectSource', 'ensureActiveSpeechVoice', 'resetSettings'],
     state: true,
   },
 })

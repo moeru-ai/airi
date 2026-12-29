@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { translateMetadata } from '@proj-airi/i18n'
+import { isCustomProvidersDisabled, isSettingsPathAllowed } from '@proj-airi/stage-shared'
 import { IconItem, RippleGrid, SettingsNeedsAttention, SettingsSearchField, SettingsSearchResults } from '@proj-airi/stage-ui/components'
 import { useRippleGridState } from '@proj-airi/stage-ui/composables/use-ripple-grid-state'
 import { useSettingsNeedsAttention } from '@proj-airi/stage-ui/composables/use-settings-needs-attention'
@@ -15,11 +16,13 @@ const { lastClickedIndex, setLastClickedIndex } = useRippleGridState()
 const settings = computed(() => {
   return router
     .getRoutes()
-    .filter(route => route.meta?.settingsEntry)
+    .filter(route => route.meta?.settingsEntry && isSettingsPathAllowed(route.path))
     .sort((a, b) => (Number(a.meta?.order ?? 0) - Number(b.meta?.order ?? 0)))
     .map(route => ({
       title: route.meta?.titleKey ? translateMetadata(t, route.meta.titleKey as string) : (route.meta?.title as string | undefined) ?? '',
-      description: route.meta?.descriptionKey ? translateMetadata(t, route.meta.descriptionKey as string) : (route.meta?.description as string | undefined) || '',
+      description: isCustomProvidersDisabled() && route.path === '/settings/modules'
+        ? t('settings.pages.modules.description-managed')
+        : route.meta?.descriptionKey ? translateMetadata(t, route.meta.descriptionKey as string) : (route.meta?.description as string | undefined) || '',
       icon: (route.meta?.icon as string | undefined) ?? '',
       to: route.path,
     }))

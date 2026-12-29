@@ -3,6 +3,7 @@ import type { VoicePluginHandle } from '@proj-airi/core-agent'
 
 import { errorMessageFrom } from '@moeru/std'
 import { encodeWav } from '@proj-airi/audio/encoding'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { LevelMeter, MicrophonePicker, RadioCardManySelect, RadioCardSimple, ScrollRow, TestDummyMarker, ThresholdMeter, TimeSeriesChart } from '@proj-airi/stage-ui/components'
 import { useHearingPlaygroundSegments } from '@proj-airi/stage-ui/composables'
 import { useVoiceController } from '@proj-airi/stage-ui/composables/audio/voice-controller'
@@ -374,7 +375,7 @@ onUnmounted(() => {
           :request-access="settingsAudioDeviceStore.askPermission"
         />
 
-        <div :class="['flex flex-col gap-4']">
+        <div v-if="!isCustomProvidersDisabled()" :class="['flex flex-col gap-4']">
           <div>
             <h2 :class="['text-lg text-neutral-500 md:text-2xl dark:text-neutral-500']">
               {{ t('settings.pages.providers.title') }}
@@ -444,11 +445,11 @@ onUnmounted(() => {
 
         <component
           :is="activeProviderHearingView"
-          v-if="hearingStore.enabled && activeProviderHearingView"
+          v-if="!isCustomProvidersDisabled() && hearingStore.enabled && activeProviderHearingView"
         />
 
         <!-- Model selection section -->
-        <div v-if="selectedProvider">
+        <div v-if="!isCustomProvidersDisabled() && selectedProvider">
           <div :class="['flex flex-col gap-4']">
             <div>
               <h2 :class="['text-lg text-neutral-500 md:text-2xl dark:text-neutral-400']">
@@ -526,7 +527,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Confidence threshold (only for non-streaming providers) -->
-        <div v-if="hearingStore.enabled && !supportsStreamInput" :class="['border-t border-neutral-200 pt-4 dark:border-neutral-700']">
+        <div v-if="!isCustomProvidersDisabled() && hearingStore.enabled && !supportsStreamInput" :class="['border-t border-neutral-200 pt-4 dark:border-neutral-700']">
           <div :class="['mb-4']">
             <h2 :class="['text-lg text-neutral-500 md:text-2xl dark:text-neutral-500']">
               {{ t('settings.pages.modules.hearing.sections.section.confidence-threshold.title') }}

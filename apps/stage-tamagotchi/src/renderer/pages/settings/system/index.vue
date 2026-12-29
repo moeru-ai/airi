@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isSettingsPathAllowed } from '@proj-airi/stage-shared'
 import { IconItem, RippleGrid } from '@proj-airi/stage-ui/components'
 import { useRippleGridState } from '@proj-airi/stage-ui/composables/use-ripple-grid-state'
 import { computed } from 'vue'
@@ -44,7 +45,7 @@ const settings = computed(() => [
     icon: 'i-solar:test-tube-bold-duotone',
     to: '/settings/system/experimental',
   },
-])
+].filter(item => isSettingsPathAllowed(item.to)))
 </script>
 
 <template>

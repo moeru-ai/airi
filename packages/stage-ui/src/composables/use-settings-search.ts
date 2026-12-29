@@ -4,6 +4,7 @@ import type { Router } from 'vue-router'
 
 import { errorMessageFrom } from '@moeru/std'
 import { translateMetadata } from '@proj-airi/i18n'
+import { isCustomProvidersDisabled, isSettingsPathAllowed } from '@proj-airi/stage-shared'
 import { SETTINGS_SEARCH_ATTRIBUTE, settingsSearchLocation, settingsSearchTargetOf } from '@proj-airi/stage-shared/settings-search'
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -71,7 +72,7 @@ let coverageReported = false
 function settingsRoutesOf(router: Router) {
   return router.getRoutes().filter((route) => {
     const meta = route.meta as SettingsSearchRouteMeta
-    return route.path.startsWith(`${SETTINGS_ROOT}/`) && !route.path.includes(':') && Boolean(meta.titleKey || meta.title)
+    return route.path.startsWith(`${SETTINGS_ROOT}/`) && !route.path.includes(':') && isSettingsPathAllowed(route.path) && Boolean(meta.titleKey || meta.title)
   })
 }
 
@@ -130,7 +131,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
     const sources: Array<[string, SettingsSearchProvider]> = []
     for (const module of settingsSearch.modules.values()) {
       for (const route of module.routes ?? []) {
-        if (typeof route !== 'string' && route.items && settingsSearch.ownerOf(route.path)?.active)
+        if (typeof route !== 'string' && route.items && isSettingsPathAllowed(route.path) && settingsSearch.ownerOf(route.path)?.active)
           sources.push([route.path, route.items])
       }
     }
@@ -185,7 +186,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
         title,
         location: [],
         category: { title, icon: meta.icon },
-        searchKeys: meta.searchKeys ?? [],
+        searchKeys: isCustomProvidersDisabled() && /^\/settings\/(?:account|modules|data|airi-card)(?:\/|$)/.test(route.path) ? [] : meta.searchKeys ?? [],
       })
     }
 
@@ -221,7 +222,7 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
         continue
       for (const page of module.pages?.({ t }) ?? []) {
         // A page under a route of a module that is off is off too.
-        if (settingsSearch.ownerOf(page.to)?.active === false)
+        if (!isSettingsPathAllowed(page.to) || settingsSearch.ownerOf(page.to)?.active === false)
           continue
         // A page can be another name for a route that has its own result, such as a provider whose settings sit on a module page.
         // It is a result under that route, and the route keeps the settings.
@@ -257,6 +258,8 @@ export function useSettingsSearch(query: MaybeRefOrGetter<string>) {
       if (!settingsSearch.ownerOf(path)?.active)
         continue
       for (const item of pathItems) {
+        if (item.to && !isSettingsPathAllowed(item.to))
+          continue
         const itemPath = (item.to ?? '').split('?')[0]
         const listing = pages.get(path) ?? pages.get(itemPath) ?? modulePageByPath.get(itemPath)
         if (!listing)

@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -5,8 +6,20 @@ import { net, protocol } from 'electron'
 
 const modelAssetName = /^\/(?:preload-[\w-]+\.data|preload\.js-[\w-]+\.metadata)$/
 
+/** The URL names a fixed asset. Never turn a caller's path into a filesystem path. */
+async function resolveAsset(pathname: string, directory: string) {
+  if (modelAssetName.test(pathname))
+    return pathname.slice(1)
+  if (import.meta.env.VITE_DISTRIBUTION !== 'steam')
+    return
+  if (pathname === '/onnx-community/silero-vad/onnx/model.onnx')
+    return 'silero-vad.onnx'
+  if (pathname === '/ort-wasm-simd-threaded.jsep.wasm')
+    return (await readdir(directory)).find(name => /^ort-wasm-simd-threaded\.jsep-[\w-]+\.wasm$/.test(name))
+}
+
 /**
- * Serves only Sherpaw model assets from the renderer build directory.
+ * Serves only bundled speech assets from the renderer build directory.
  *
  * Triggering workflow:
  *
@@ -26,14 +39,17 @@ export function setupSherpawModelAssetsProtocol(getRendererDirectory: () => stri
   // Removal condition: the renderer uses a fetchable application protocol for local assets.
   protocol.handle('airi-sherpaw', async (request) => {
     const url = new URL(request.url)
-    if (url.host !== 'assets' || !modelAssetName.test(url.pathname))
+    const directory = join(getRendererDirectory(), 'assets')
+    const filename = url.host === 'assets' ? await resolveAsset(url.pathname, directory) : undefined
+    if (!filename)
       return new Response('Not Found', { status: 404 })
 
-    const filename = url.pathname.slice(1)
-    const fileURL = pathToFileURL(join(getRendererDirectory(), 'assets', filename))
+    const fileURL = pathToFileURL(join(directory, filename))
     const response = await net.fetch(fileURL.href, { signal: request.signal })
     const headers = new Headers(response.headers)
     headers.set('Access-Control-Allow-Origin', '*')
+    if (filename.endsWith('.wasm'))
+      headers.set('Content-Type', 'application/wasm')
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

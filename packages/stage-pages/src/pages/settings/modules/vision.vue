@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { RadioCardManySelect, RadioCardSimple, ScrollRow } from '@proj-airi/stage-ui/components'
+import { ChatProviderSetupCallout } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useVisionActivityStore, useVisionProcessingStore, useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
@@ -12,6 +15,7 @@ import { RouterLink } from 'vue-router'
 
 import { moduleModelSearchKey, moduleProviderSearchKey } from './module-model-search'
 
+const authStore = useAuthStore()
 const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
 const airiCardStore = useAiriCardStore()
@@ -104,22 +108,24 @@ function formatRelativeTime(timestamp: number | null) {
 </script>
 
 <template>
-  <div :class="['flex', 'flex-col', 'gap-6']">
+  <ChatProviderSetupCallout v-if="isCustomProvidersDisabled() && !authStore.isAuthenticated" @sign-in="authStore.requestLogin()" />
+  <div v-else :class="['flex', 'flex-col', 'gap-6']">
     <SettingsCard>
       <FieldCheckbox v-model="visionStore.enabled" :label="t('settings.pages.modules.vision.title')" />
       <FieldCheckbox
         v-model="useForChat"
         :label="t('stage.chat.images.use-vision')"
-        :description="t('stage.chat.images.use-vision-description')"
+        :description="isCustomProvidersDisabled() ? undefined : t('stage.chat.images.use-vision-description')"
       />
       <FieldCheckbox
+        v-if="!isCustomProvidersDisabled()"
         v-model="useForToolImages"
         :label="t('settings.pages.modules.vision.tool-images.label')"
         :description="t('settings.pages.modules.vision.tool-images.description')"
       />
     </SettingsCard>
 
-    <SettingsCard>
+    <SettingsCard v-if="!isCustomProvidersDisabled()">
       <div :class="['flex', 'flex-col', 'gap-4']">
         <div>
           <h2 :class="['text-lg', 'text-neutral-500', 'md:text-2xl', 'dark:text-neutral-500']">
@@ -261,7 +267,7 @@ function formatRelativeTime(timestamp: number | null) {
             {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.title') }}
           </h2>
           <div :class="['text-neutral-400', 'dark:text-neutral-400']">
-            <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
+            <span v-if="!isCustomProvidersDisabled()">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
           </div>
         </div>
 
@@ -285,7 +291,7 @@ function formatRelativeTime(timestamp: number | null) {
           tone="warning"
           :title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models')"
         >
-          {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models_description') }}
+          <span v-if="!isCustomProvidersDisabled()">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models_description') }}</span>
         </Alert>
 
         <template v-else-if="providerModels.length > 0">
@@ -309,7 +315,7 @@ function formatRelativeTime(timestamp: number | null) {
       </div>
     </SettingsCard>
 
-    <SettingsCard v-else-if="selectedProvider && !supportsModelListing">
+    <SettingsCard v-else-if="!isCustomProvidersDisabled() && selectedProvider && !supportsModelListing">
       <div :class="['flex', 'flex-col', 'gap-4']">
         <div>
           <h2 :class="['text-lg', 'text-neutral-500', 'md:text-2xl', 'dark:text-neutral-400']">
@@ -449,7 +455,7 @@ function formatRelativeTime(timestamp: number | null) {
       </div>
     </SettingsCard>
 
-    <SettingsCard v-if="isOllamaVisionProvider">
+    <SettingsCard v-if="!isCustomProvidersDisabled() && isOllamaVisionProvider">
       <div :class="['flex', 'flex-col', 'gap-4']">
         <div>
           <h2 :class="['text-lg', 'text-neutral-500', 'md:text-2xl', 'dark:text-neutral-400']">

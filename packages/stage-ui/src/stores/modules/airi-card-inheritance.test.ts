@@ -2,6 +2,8 @@ import type { Session, User } from 'better-auth'
 
 import type { AiriCard } from '../../types/airiCard'
 
+import { readFile } from 'node:fs/promises'
+
 import { PiniaColada } from '@pinia/colada'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +13,7 @@ import { DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT } from '../../constants/prompts
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/official'
 import { useAuthStore } from '../auth'
 import { useProviderStore } from '../providers/provider'
+import { useSyncPreferencesStore } from '../sync-preferences'
 import { useAiriCardStore } from './airi-card'
 import { useArtistryStore } from './artistry'
 import { useConsciousnessStore } from './consciousness'
@@ -65,6 +68,215 @@ describe('card inheritance with real module stores', () => {
   })
 
   afterEach(() => vi.unstubAllGlobals())
+
+  describe('managed Steam speech', () => {
+    const provider = OFFICIAL_SPEECH_PROVIDER_ID
+    const segment = { streamId: 'stream', intentId: 'intent', segmentId: 'part', sequence: 0, text: 'Hello', special: null, reason: 'flush', priority: 0, createdAt: 0 } as const
+    const requests: { model: string, voice: string }[] = []
+    const catalogs: string[] = []
+    let modelRequests = 0
+    let modelFailures = 0
+    let voiceFailures = 0
+    let voiceGate: Promise<void> | undefined
+
+    beforeEach(() => {
+      vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+      useSyncPreferencesStore().setEnabled('characters', false)
+      requests.length = 0
+      catalogs.length = 0
+      modelRequests = 0
+      modelFailures = 0
+      voiceFailures = 0
+      voiceGate = undefined
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.protocol === 'file:' && url.pathname.endsWith('/assets/live2d/models/hiyori_pro_zh.zip'))
+          return new Response(new Uint8Array(await readFile(new URL('../../assets/live2d/models/hiyori_pro_zh.zip', import.meta.url))))
+        if (url.pathname === '/api/v1/audio/models') {
+          modelRequests++
+          if (modelRequests <= modelFailures)
+            return Response.json({}, { status: 503 })
+          return Response.json({
+            models: [{ id: 'first', name: 'First' }, { id: 'second', name: 'Second' }, { id: 'voice-pack', name: 'Pack' }],
+            default: 'first',
+          })
+        }
+        if (url.pathname === '/api/v1/audio/voices') {
+          const model = url.searchParams.get('model') ?? ''
+          catalogs.push(model)
+          await voiceGate
+          if (catalogs.length <= voiceFailures)
+            return Response.json({}, { status: 503 })
+          const id = `${model}-voice`
+          return Response.json({ voices: [{ id, name: id, languages: [] }], recommended: { en: id } })
+        }
+        if (url.pathname === '/api/v1/audio/speech') {
+          const { model, voice } = await new Request(input, init).json()
+          requests.push({ model, voice })
+          return new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': 'audio/mpeg' } })
+        }
+        return Response.json({ flux: 0, flags: [], records: [], documents: [], data: [] })
+      }))
+    })
+
+    afterEach(() => vi.unstubAllEnvs())
+
+    async function login() {
+      const now = new Date()
+      useAuthStore().$patch({
+        user: { id: 'user', name: 'User', email: 'user@example.com', emailVerified: true, createdAt: now, updatedAt: now },
+        session: { id: 'login', token: 'session', userId: 'user', createdAt: now, updatedAt: now, expiresAt: new Date(now.getTime() + 3600000) },
+        token: 'access',
+      })
+      const cards = useAiriCardStore()
+      await cards.initialize()
+      await cards.configureForAuthentication(true)
+      return cards
+    }
+
+    function openReply(selection: AiriCard['extensions']['airi']['modules']['speech']) {
+      const output = useSpeechStore().createOutput(
+        { sessionId: 'session', turnId: 'turn' },
+        selection,
+        { playback: {} as never },
+        {} as AudioContext,
+      )
+      if (!('synthesize' in output))
+        throw new Error('Steam speech must synthesize individual segments')
+      return output
+    }
+
+    // Opening the output before the first voice arrived left the whole reply silent. Its segments now share one wait.
+    it('speaks the first reply when its voice arrives after the first text segment', async () => {
+      const gate = Promise.withResolvers<void>()
+      voiceGate = gate.promise
+      try {
+        const cards = await login()
+        await vi.waitFor(() => expect(catalogs).toEqual(['first']))
+        const output = openReply(cards.getModules(cards.activeCardId).speech)
+        const first = output.synthesize(segment, new AbortController().signal)
+        const second = output.synthesize({ ...segment, segmentId: 'part-2', sequence: 1, text: 'World' }, new AbortController().signal)
+        expect(requests).toHaveLength(0)
+        gate.resolve()
+        await expect(first).resolves.toBeInstanceOf(Blob)
+        await expect(second).resolves.toBeInstanceOf(Blob)
+        expect(requests).toEqual([{ model: 'first', voice: 'first-voice' }, { model: 'first', voice: 'first-voice' }])
+        expect(catalogs).toEqual(['first'])
+      }
+      finally {
+        gate.resolve()
+      }
+    })
+
+    // The first failed lookup used to leave speech empty until the settings page requested both catalogs again.
+    it.each(['models', 'voices'])('recovers after a single 503 from the %s endpoint without opening settings', async (endpoint) => {
+      modelFailures = Number(endpoint === 'models')
+      voiceFailures = Number(endpoint === 'voices')
+      const cards = await login()
+      await vi.waitFor(() => expect(cards.getModules(cards.activeCardId).speech.voice_id).toBe('first-voice'), { timeout: 3500 })
+      expect(modelRequests).toBe(1 + modelFailures)
+      expect(catalogs).toHaveLength(1 + voiceFailures)
+      expect(requests).toHaveLength(0)
+    })
+
+    it('limits catalog retries during an outage and recovers on a later turn', async () => {
+      modelFailures = Number.POSITIVE_INFINITY
+      const cards = await login()
+      await useSpeechStore().prepareManagedSpeech()
+      expect(modelRequests).toBe(3)
+      expect(catalogs).toHaveLength(0)
+      modelFailures = 0
+      const output = openReply(cards.getModules(cards.activeCardId).speech)
+      await output.synthesize(segment, new AbortController().signal)
+      expect(modelRequests).toBe(4)
+      expect(requests).toEqual([{ model: 'first', voice: 'first-voice' }])
+    })
+
+    it('stops waiting for this reply without cancelling discovery for the next one', async () => {
+      const gate = Promise.withResolvers<void>()
+      voiceGate = gate.promise
+      try {
+        const cards = await login()
+        await vi.waitFor(() => expect(catalogs).toEqual(['first']))
+        const output = openReply(cards.getModules(cards.activeCardId).speech)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const first = output.synthesize(segment, new AbortController().signal)
+        await vi.advanceTimersByTimeAsync(6000)
+        await expect(first).resolves.toBeNull()
+        vi.useRealTimers()
+        gate.resolve()
+        await vi.waitFor(() => expect(useSpeechStore().activeSpeechVoiceId).toBe('first-voice'))
+        expect(requests).toHaveLength(0)
+        const next = openReply(cards.getModules(cards.activeCardId).speech)
+        await next.synthesize(segment, new AbortController().signal)
+        expect(requests).toEqual([{ model: 'first', voice: 'first-voice' }])
+      }
+      finally {
+        vi.useRealTimers()
+        gate.resolve()
+      }
+    })
+
+    it('checks an unvisited character model before sending its first speech request', async () => {
+      const cards = await login()
+      await vi.waitFor(() => expect(useSpeechStore().activeSpeechVoiceId).toBe('first-voice'))
+      const imported = card()
+      imported.extensions.airi.modules.speech = { provider, model: 'second', voice_id: 'removed' }
+      const id = await cards.addCard(imported, 'import')
+      const output = openReply(cards.getModules(id).speech)
+      await output.synthesize(segment, new AbortController().signal)
+      expect(catalogs).toEqual(['first', 'second'])
+      expect(requests).toEqual([{ model: 'first', voice: 'first-voice' }])
+    })
+
+    it.each(['cancel', 'disable', 'logout'])('discards a pending reply on %s', async (reason) => {
+      const gate = Promise.withResolvers<void>()
+      voiceGate = gate.promise
+      try {
+        const cards = await login()
+        await vi.waitFor(() => expect(catalogs).toEqual(['first']))
+        const output = openReply(cards.getModules(cards.activeCardId).speech)
+        const cancel = new AbortController()
+        const pending = output.synthesize(segment, cancel.signal)
+        if (reason === 'cancel')
+          cancel.abort()
+        else if (reason === 'disable')
+          useSpeechStore().enabled = false
+        else
+          useAuthStore().$patch({ user: null, session: null, token: null })
+        await expect(pending).rejects.toHaveProperty('name', 'AbortError')
+        gate.resolve()
+        if (reason !== 'logout')
+          await vi.waitFor(() => expect(useSpeechStore().activeSpeechVoiceId).toBe('first-voice'))
+        expect(requests).toHaveLength(0)
+      }
+      finally {
+        gate.resolve()
+      }
+    })
+
+    // A voice on another listed model bypassed validation. Its own catalog decides whether the card inherits the default.
+    it.each([
+      ['second', 'removed', 'first', 'first-voice'],
+      ['second', 'second-voice', 'second', 'second-voice'],
+      ['voice-pack', 'voice-pack-voice', 'voice-pack', 'voice-pack-voice'],
+    ])('checks the card voice %s/%s against its own catalog without changing the card', async (model, voice, expectedModel, expectedVoice) => {
+      const cards = await login()
+      const speech = useSpeechStore()
+      await vi.waitFor(() => expect(speech.activeSpeechVoiceId).toBe('first-voice'))
+      const imported = card()
+      imported.extensions.airi.modules.speech = { provider, model, voice_id: voice }
+      const id = await cards.addCard(imported, 'import')
+      await speech.loadVoicesForCharacter(provider, model)
+      const resolved = cards.getModules(id).speech
+      const output = openReply(resolved)
+      await output.synthesize(segment, new AbortController().signal)
+      expect(requests).toEqual([{ model: expectedModel, voice: expectedVoice }])
+      expect(resolved).toEqual({ provider, model: expectedModel, voice_id: expectedVoice })
+      expect(cards.getCard(id)?.extensions.airi.modules.speech.voice_id).toBe(voice)
+      expect(speech.activeSpeechVoiceId).toBe('first-voice')
+    })
+  })
 
   // https://github.com/moeru-ai/airi/pull/2332
   // ROOT CAUSE:

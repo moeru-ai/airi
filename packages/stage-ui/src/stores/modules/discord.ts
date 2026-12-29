@@ -1,3 +1,4 @@
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
@@ -23,7 +24,7 @@ export const useDiscordStore = defineStore('discord', () => {
   }
 
   const configured = computed(() => {
-    return !!token.value.trim()
+    return !isCustomProvidersDisabled() && !!token.value.trim()
   })
 
   function resetState() {

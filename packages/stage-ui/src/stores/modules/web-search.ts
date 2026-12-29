@@ -1,5 +1,6 @@
 import type { WebSearchProvider } from '../../tools/web-search'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
@@ -40,7 +41,7 @@ export const useWebSearchStore = defineStore('web-search', () => {
         apiKey.value = value
     },
   })
-  const configured = computed(() => enabled.value && activeApiKey.value.trim().length > 0)
+  const configured = computed(() => !isCustomProvidersDisabled() && enabled.value && activeApiKey.value.trim().length > 0)
 
   // Keep the safety/when-to-search guidance mounted iff the tool is mounted.
   // Clauses must key off the same `configured` gate the tool does, never a raw

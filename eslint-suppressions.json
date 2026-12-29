@@ -651,7 +651,7 @@
   },
   "packages/stage-ui/src/workers/vad/vad.ts": {
     "ts/no-explicit-any": {
-      "count": 3
+      "count": 2
     }
   },
   "services/computer-use-mcp/src/bin/e2e-airi-chat-observable.ts": {

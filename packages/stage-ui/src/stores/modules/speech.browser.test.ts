@@ -169,7 +169,46 @@ describe('speech synchronization', () => {
     }
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     localStorage.clear()
+  })
+
+  it('shares Steam speech recovery across windows without follower state proposals', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const provider = OFFICIAL_SPEECH_PROVIDER_ID
+    let models = 0
+    let voices = 0
+    stubCatalogFetch(async (input) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.includes('/audio/models')) {
+        models++
+        return Response.json({ models: [{ id: 'model', name: 'Model' }], default: 'model' })
+      }
+      if (url.includes('/audio/voices')) {
+        voices++
+        return Response.json({ voices: [{ id: 'voice', name: 'Voice', languages: [] }] })
+      }
+      return Response.json({ flux: 0, capacitorPercent: null, capacitorRechargesAt: null, fallbackToFlux: false })
+    })
+    const { leader, follower } = await createSyncedPair()
+    const now = new Date()
+    useAuthStore(leader.pinia).$patch({
+      token: 'access-token',
+      user: { id: 'owner', name: 'Owner', email: 'owner@example.com', emailVerified: true, createdAt: now, updatedAt: now },
+      session: { id: 'session', userId: 'owner', token: 'session-token', createdAt: now, updatedAt: now, expiresAt: new Date(now.getTime() + 60000) },
+    })
+    const providers = useProviderStore(leader.pinia)
+    await providers.initializeProvider(provider)
+    await providers.forceProviderConfigured(provider)
+    await leader.speechStore.selectProviderModel(provider, 'auto')
+    await vi.waitFor(() => expect(follower.speechStore.activeSpeechModel).toBe('auto'))
+    const traffic = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
+    await Promise.all([leader.speechStore.prepareManagedSpeech(), follower.speechStore.prepareManagedSpeech()])
+    await vi.waitFor(() => expect(follower.speechStore.activeSpeechVoiceId).toBe('voice'))
+    expect(leader.speechStore.activeSpeechVoiceId).toBe('voice')
+    expect(models).toBe(1)
+    expect(voices).toBe(1)
+    expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
   })
 
   it('passes inline WASM requests through the browser fetch', async () => {

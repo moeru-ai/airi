@@ -23,7 +23,7 @@ import { FileModelAssetStorage } from './model-asset-storage'
 // The renderer gets mirror URLs from the Vite plugin, but main owns desktop downloads.
 // The build defines the same endpoint for main, so both processes resolve one source.
 // The wake word and voiceprint packs are not here, because every desktop build bundles them.
-const models: ModelAsset[] = Object.values(sherpawModels).map(model => ({
+const remoteModels: ModelAsset[] = Object.values(sherpawModels).map(model => ({
   id: model.id,
   revision: model.revision,
   source: 'remote',
@@ -38,6 +38,8 @@ const models: ModelAsset[] = Object.values(sherpawModels).map(model => ({
  * changes the installed models only through these handlers.
  */
 export function setupSherpawModelAssets(context: ReturnType<typeof createContext>['context']): void {
+  // Steam reads the bundled recognizer through airi-sherpaw and has no downloadable models.
+  const models = import.meta.env.VITE_DISTRIBUTION === 'steam' ? [] : remoteModels
   const storage = new FileModelAssetStorage(join(app.getPath('userData'), 'model-assets'))
   const repository = new ModelAssetRepository(models, storage)
   // Download progress has no call sender, so it goes to every open window.

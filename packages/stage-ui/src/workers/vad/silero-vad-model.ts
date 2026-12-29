@@ -1,6 +1,8 @@
 import type { PreTrainedModel } from '@huggingface/transformers'
 
-import { AutoModel, PretrainedConfig, Tensor } from '@huggingface/transformers'
+import { Tensor } from '@huggingface/transformers'
+
+import { loadSilero } from './load-silero'
 
 /**
  * Owns the Silero VAD model and its recurrent state. The Silero VAD Worker runs it.
@@ -15,7 +17,7 @@ export class SileroVadModel {
   private closed = false
 
   constructor() {
-    this.model = AutoModel.from_pretrained('onnx-community/silero-vad', { config: new PretrainedConfig({ model_type: 'custom' }), dtype: 'fp32' })
+    this.model = loadSilero()
     void this.model.catch(() => {})
   }
 

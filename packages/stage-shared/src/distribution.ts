@@ -63,6 +63,46 @@ export function isCustomProvidersDisabled(): boolean {
   return !getDistributionCapabilities().customProviders
 }
 
+const steamSettings = new Set([
+  'account',
+  'airi-card',
+  'memory',
+  'models',
+  'model-library',
+  'scene',
+  'usage',
+])
+const steamModules = new Set([
+  'consciousness',
+  'speech',
+  'vision',
+  'hearing',
+  'stickers',
+  'beat-sync',
+  'memory-long-term-memories',
+  'memory-long-term-recipes',
+])
+const steamSystemPages = new Set(['general', 'permissions', 'color-scheme', 'window-shortcuts'])
+
+/** Steam menus and navigation share this list so a new integration needs an explicit review. */
+export function isSettingsPathAllowed(path: string): boolean {
+  if (!isCustomProvidersDisabled())
+    return true
+
+  const [root, area, page] = path.toLowerCase().split(/[?#]/, 1)[0].split('/').filter(Boolean)
+  if (root === 'devtools' || root === 'v2')
+    return false
+  if (root !== 'settings' || !area)
+    return true
+  if (area === 'data')
+    return !page
+  if (area === 'modules')
+    return !page || steamModules.has(page)
+  if (area === 'system')
+    return !page || steamSystemPages.has(page)
+  return steamSettings.has(area)
+}
+
 /** A build can sell a Capacitor subscription when its store allows outside checkout. */
 export function isCapacitorAvailable(): boolean {
   return getDistributionCapabilities().outsideCheckout

@@ -34,7 +34,7 @@ const description = computed(() => {
 </script>
 
 <template>
-  <Alert tone="warning" :title="title">
+  <Alert v-if="suggestSignIn || customProvidersEnabled" tone="warning" :title="title">
     {{ description }}
     <template #actions>
       <template v-if="suggestSignIn">

@@ -2,6 +2,7 @@
 import type { LinkedAccountsClient } from '@proj-airi/stage-ui/composables'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defaultSignInProviders } from '@proj-airi/stage-ui/components/auth/providers'
 import { FluxUsagePanel } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { resolveLinkedAccountOAuthErrorMessageKey, useAnalytics, useLinkedAccounts } from '@proj-airi/stage-ui/composables'
@@ -505,7 +506,7 @@ async function handleConfirmDelete(event: Event) {
              section like Profile / Security / Danger. -->
         <aside :class="['hidden md:flex flex-col gap-1 md:sticky md:top-2']">
           <button
-            v-for="section in ['usage', 'profile', 'security', 'connections', 'sync', 'danger'] as SectionId[]"
+            v-for="section in (['usage', 'profile', 'security', 'connections', 'sync', 'danger'] as SectionId[]).filter(id => id !== 'connections' || !isCustomProvidersDisabled())"
             :key="section"
             type="button"
             :class="[
@@ -565,7 +566,7 @@ async function handleConfirmDelete(event: Event) {
                   {{ userEmail }}
                 </p>
                 <p
-                  v-if="usingGravatarFallback"
+                  v-if="usingGravatarFallback && !isCustomProvidersDisabled()"
                   :class="['text-xs text-neutral-500 dark:text-neutral-400 mt-1']"
                 >
                   <span>{{ t('settings.pages.account.profile.avatar.gravatarNotice') }}</span>
@@ -761,6 +762,7 @@ async function handleConfirmDelete(event: Event) {
                you) and reversible — unlinking and re-linking is a routine
                account hygiene task, not a destructive one. -->
           <section
+            v-if="!isCustomProvidersDisabled()"
             ref="connectionsSectionRef"
             :class="['flex flex-col gap-4 py-8 border-b border-neutral-200/70 dark:border-neutral-800/60']"
           >

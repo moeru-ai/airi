@@ -9,6 +9,7 @@ import type { ChatDraftHandover } from '../../shared/eventa'
 
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
@@ -752,7 +753,7 @@ defineExpose({
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
           </GhostButton>
-          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : (approval.consent.value = undefined)">
+          <DropdownMenu v-if="!isCustomProvidersDisabled()" side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : (approval.consent.value = undefined)">
             <template #trigger>
               <GhostButton
                 size="unset"

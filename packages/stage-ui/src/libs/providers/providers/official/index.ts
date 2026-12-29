@@ -3,13 +3,14 @@ import type { TranscriptionModel } from '@xsai/audio'
 import type { ModelInfo, ProviderModelCatalog, VoiceInfo } from '../../types'
 
 import { generationProtocolOptions, openAIProtocols } from '@proj-airi/provider-inference'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { array, object, parse, string } from 'valibot'
 import { z } from 'zod'
 
 import { authedFetch } from '../../../../libs/auth-fetch'
 import { SERVER_URL } from '../../../../libs/server'
 import { defineProvider } from '../registry'
-import { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from './constants'
+import { OFFICIAL_CHAT_MODEL_ID, OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from './constants'
 import { createOfficialAudioProvider, createOfficialOpenAIProvider, OFFICIAL_ICON, withCredentials } from './shared'
 
 export { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from './constants'
@@ -89,28 +90,33 @@ export const providerOfficialChat = defineProvider<OfficialChatConfig, typeof OF
     const protocol = config.api ?? openAIProtocols.defaultProtocol
     return createOfficialOpenAIProvider({
       protocol,
-      webSearch: () => protocol === 'responses',
+      webSearch: () => !isCustomProvidersDisabled() && protocol === 'responses',
     })
   },
 
   validationRequiredWhen: () => false,
 
   extraMethods: {
-    // Each id is a client alias on the server. Hearing selects `asr-rewrite` to rewrite transcripts with a small model.
-    listModels: async (_config, _provider, context) => [
-      {
-        id: 'auto',
+    listModels: async (_config, _provider, context) => {
+      const automatic = {
+        id: OFFICIAL_CHAT_MODEL_ID,
         name: 'Auto',
         provider: OFFICIAL_CHAT_PROVIDER_ID,
         description: 'Automatically routed by AI Gateway',
-      },
-      {
-        id: 'asr-rewrite',
-        name: context?.t('settings.pages.providers.provider.official.models.asr-rewrite') ?? 'Transcript rewrite',
-        provider: OFFICIAL_CHAT_PROVIDER_ID,
-        description: 'Rewrites voice transcripts. Routed by AI Gateway',
-      },
-    ],
+      }
+      // Steam transcribes locally. Its chat and vision pages share this list.
+      if (isCustomProvidersDisabled())
+        return [automatic]
+      return [
+        automatic,
+        {
+          id: 'asr-rewrite',
+          name: context?.t('settings.pages.providers.provider.official.models.asr-rewrite') ?? 'Transcript rewrite',
+          provider: OFFICIAL_CHAT_PROVIDER_ID,
+          description: 'Rewrites voice transcripts. Routed by AI Gateway',
+        },
+      ]
+    },
   },
 })
 

@@ -27,6 +27,89 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('official provider module defaults', () => {
+  it('retains local hearing without external selections after sign-out in Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const hearing = useHearingStore()
+    hearing.activeTranscriptionProvider = 'browser-web-speech-api'
+    hearing.rephraseProvider = 'openai'
+    useConsciousnessStore().activeProvider = 'openai'
+    useSpeechStore().activeSpeechProvider = 'elevenlabs'
+    useVisionStore().activeProvider = 'vision-ollama'
+    await unconfigureAuthenticationProviders()
+    expect(hearing.activeTranscriptionProvider).toBe('sherpaw-transcription')
+    expect(hearing.rephraseProvider).toBe('')
+    expect(useConsciousnessStore().activeProvider).toBe('')
+    expect(useSpeechStore().activeSpeechProvider).toBe('speech-noop')
+    expect(useVisionStore().activeProvider).toBe('')
+    expect(await unconfigureAuthenticationProviders()).toBe(false)
+  })
+
+  it('replaces saved external selections and uses the bundled model in Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const hearing = useHearingStore()
+    hearing.activeTranscriptionProvider = OFFICIAL_TRANSCRIPTION_PROVIDER_ID
+    hearing.activeTranscriptionModel = 'auto'
+    useConsciousnessStore().activeProvider = 'openai'
+    useSpeechStore().activeSpeechProvider = 'elevenlabs'
+    useVisionStore().activeProvider = 'vision-ollama'
+    await configureAsDefaultsIfEmpty()
+    expect(hearing.activeTranscriptionProvider).toBe('sherpaw-transcription')
+    expect(hearing.activeTranscriptionModel).toBe('sherpaw')
+    expect(useProviderConfigStore().configs['sherpaw-transcription'].model).toBe('x-asr-zh-en-480ms-int8')
+    expect(useConsciousnessStore().activeProvider).toBe('official-provider')
+    expect(useSpeechStore().activeSpeechProvider).toBe(OFFICIAL_SPEECH_PROVIDER_ID)
+    expect(useVisionStore().activeProvider).toBe('vision-official-provider')
+    expect(await refreshOfficialTranscriptionCatalog()).toBe(false)
+    expect(await configureAsDefaultsIfEmpty()).toBe(false)
+  })
+
+  it('repairs stale aliases on the official Steam providers', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const chat = useConsciousnessStore()
+    const vision = useVisionStore()
+    chat.activeProvider = 'official-provider'
+    chat.activeModel = 'unlisted'
+    chat.customModelName = 'unlisted'
+    vision.activeProvider = 'vision-official-provider'
+    vision.activeModel = 'asr-rewrite'
+    vision.customModelName = 'unlisted'
+
+    await configureAsDefaultsIfEmpty()
+    expect(chat.activeModel).toBe('auto')
+    expect(vision.activeModel).toBe('auto')
+    expect(chat.customModelName).toBe('')
+    expect(vision.customModelName).toBe('')
+    expect(await configureAsDefaultsIfEmpty()).toBe(false)
+  })
+
+  it('can re-enable speech after signing in with speech muted on Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const speech = useSpeechStore()
+    speech.enabled = false
+    speech.activeSpeechProvider = 'speech-noop'
+    await configureAsDefaultsIfEmpty()
+    expect(speech.enabled).toBe(false)
+    speech.enabled = true
+    expect(speech.activeSpeechProvider).toBe(OFFICIAL_SPEECH_PROVIDER_ID)
+    expect(speech.activeSpeechModel).toBe('auto')
+  })
+
+  it('isolates stored custom instances and repairs an invalid managed identity in Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const config = useProviderConfigStore()
+    for (const id of ['external', 'official-provider']) {
+      config.providers[id] = { id, definitionId: 'openai', config: { apiKey: 'example' }, configuredBy: 'user', status: 'configured' }
+    }
+    expect(config.getProvider('external')).toBeUndefined()
+    expect(config.getProviderConfig('external')).toBeUndefined()
+    expect(await config.patchProviderConfig('external', { apiKey: 'other' })).toBe(false)
+    await expect(useProviderStore().getProviderInstance('external')).rejects.toThrow()
+    await configureAsDefaultsIfEmpty()
+    expect(config.getProvider('official-provider')?.definitionId).toBe('official-provider')
+    expect(config.getProviderConfig('official-provider')?.apiKey).not.toBe('example')
+    expect(config.providers.external?.config.apiKey).toBe('example')
+  })
+
   it('keeps explicit None selections disabled when authentication applies defaults', async () => {
     const hearing = useHearingStore()
     const vision = useVisionStore()
@@ -57,6 +140,7 @@ describe('official provider module defaults', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   // ROOT CAUSE:

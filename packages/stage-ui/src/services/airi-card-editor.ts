@@ -1,7 +1,9 @@
 import type { Card } from '@proj-airi/ccc'
 
 import type { AiriExtension } from '../types/airiCard'
+import type { CardProviderModule, CardSpeechModels } from './airi-card-modules'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import {
   check,
   nonEmpty,
@@ -17,6 +19,7 @@ import {
 } from 'valibot'
 
 import { normalizeContextWindow } from '../types/airiCard'
+import { canUseCardSelection } from './airi-card-modules'
 
 export type AiriCardDraftValidationError = 'name' | 'version' | 'invalid_artistry_json'
 
@@ -46,9 +49,16 @@ interface AiriCardEditorModules {
  */
 export function getAiriCardEditorModuleSettings(
   card: Card | undefined,
+  speechModels: CardSpeechModels = [],
 ): Pick<AiriCardEditorModules, 'contextWindow' | 'consciousness' | 'vision' | 'speech'> & { displayModelId: string } {
   const extension = isAiriExtension(card?.extensions?.airi) ? card.extensions.airi : undefined
-  const modules = getAiriCardModules(extension)
+  const modules = { ...getAiriCardModules(extension) }
+  for (const key of ['consciousness', 'vision', 'speech'] as const) {
+    const provider = getModuleString(modules[key], 'provider')
+    const model = getModuleString(modules[key], 'model')
+    if (!canUseCardSelection(key, { provider, model }, speechModels))
+      delete modules[key]
+  }
 
   return {
     contextWindow: normalizeContextWindow(extension?.contextWindow),
@@ -156,12 +166,20 @@ export function safeParseAiriCardDraft(card: Card, artistryOptionsJson: string):
 export function applyAiriCardEditorModules(
   card: Card,
   edited: AiriCardEditorModules,
+  speechModels: CardSpeechModels = [],
 ): CardWithAiriExtension {
   const existing = isAiriExtension(card.extensions?.airi)
     ? card.extensions.airi
     : undefined
   const existingModules = { ...existing?.modules }
   Reflect.deleteProperty(existingModules, 'displayModelId')
+  // Editing the name or appearance must not erase a different distribution's hidden choices.
+  function keepHidden(key: CardProviderModule) {
+    const original = existing?.modules[key]
+    const selection = edited[key]
+    return original && !canUseCardSelection(key, original, speechModels)
+      && !selection.provider && !selection.model && (key !== 'speech' || !edited.speech.voice_id)
+  }
 
   return {
     ...card,
@@ -173,16 +191,12 @@ export function applyAiriCardEditorModules(
         avatarModels: existing?.avatarModels ?? [],
         modules: {
           ...existingModules,
-          consciousness: edited.consciousness,
-          vision: edited.vision,
-          speech: {
-            ...existing?.modules.speech,
-            ...edited.speech,
-          },
-          artistry: {
-            ...existing?.modules.artistry,
-            ...edited.artistry,
-          },
+          consciousness: existing && keepHidden('consciousness') ? existing.modules.consciousness : edited.consciousness,
+          vision: existing && keepHidden('vision') ? existing.modules.vision : edited.vision,
+          speech: existing && keepHidden('speech')
+            ? existing.modules.speech
+            : { ...existing?.modules.speech, ...edited.speech },
+          ...(isCustomProvidersDisabled() ? {} : { artistry: { ...existing?.modules.artistry, ...edited.artistry } }),
         },
         agents: existing?.agents ?? {},
       },

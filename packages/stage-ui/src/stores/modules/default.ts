@@ -1,4 +1,7 @@
-import { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID } from '../../libs/providers/providers/official/constants'
+import { SHERPAW_TRANSCRIPTION_PROVIDER_ID, xAsrBilingualZhEnInt8 } from '@proj-airi/provider-inference'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
+
+import { OFFICIAL_CHAT_MODEL_ID, OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID } from '../../libs/providers/providers/official/constants'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 import { useConsciousnessStore } from './consciousness'
@@ -8,11 +11,45 @@ import { useVisionStore } from './vision'
 
 // Vision provider instances use a category prefix but share the official chat definition.
 const officialModuleDefaults = {
-  consciousness: { provider: OFFICIAL_CHAT_PROVIDER_ID, model: 'auto' },
+  consciousness: { provider: OFFICIAL_CHAT_PROVIDER_ID, model: OFFICIAL_CHAT_MODEL_ID },
   hearing: { provider: OFFICIAL_TRANSCRIPTION_PROVIDER_ID, model: 'auto' },
   speech: { provider: OFFICIAL_SPEECH_PROVIDER_ID, model: 'auto' },
-  vision: { provider: OFFICIAL_VISION_PROVIDER_ID, model: 'auto' },
+  vision: { provider: OFFICIAL_VISION_PROVIDER_ID, model: OFFICIAL_CHAT_MODEL_ID },
 } as const
+
+function needsOfficialModel(model: string, customName: string, managed: boolean) {
+  return !model || (managed && (model !== OFFICIAL_CHAT_MODEL_ID || !!customName))
+}
+
+/** Both session transitions keep hearing on the model packaged with the Steam build. */
+async function configureBundledHearing() {
+  const providerStore = useProviderStore()
+  const providerConfigStore = useProviderConfigStore()
+  const hearingStore = useHearingStore()
+  let changed = false
+  const local = SHERPAW_TRANSCRIPTION_PROVIDER_ID
+  if (!providerConfigStore.configuredProviders[local] || !providerConfigStore.addedProviders[local]) {
+    await providerStore.initializeProvider(local)
+    await providerStore.forceProviderConfigured(local)
+    changed = true
+  }
+  if (providerConfigStore.getProviderConfig(local)?.model !== xAsrBilingualZhEnInt8.id) {
+    await providerConfigStore.patchProviderConfig(local, { model: xAsrBilingualZhEnInt8.id, modelLanguageFilter: 'all' })
+    changed = true
+  }
+  if (hearingStore.activeTranscriptionProvider !== local || hearingStore.activeTranscriptionModel !== 'sherpaw' || hearingStore.activeCustomModelName) {
+    hearingStore.activeTranscriptionProvider = local
+    hearingStore.activeTranscriptionModel = 'sherpaw'
+    hearingStore.activeCustomModelName = ''
+    changed = true
+  }
+  if (hearingStore.rephraseProvider || hearingStore.rephraseModel) {
+    hearingStore.rephraseProvider = ''
+    hearingStore.rephraseModel = ''
+    changed = true
+  }
+  return changed
+}
 
 /**
  * Reads the last known official transcription catalog.
@@ -50,6 +87,8 @@ function readOfficialTranscriptionListing(): { listed: boolean, defaultModel: st
  */
 export async function refreshOfficialTranscriptionCatalog(): Promise<boolean> {
   const providerStore = useProviderStore()
+  if (isCustomProvidersDisabled())
+    return false
   const catalog = await providerStore.fetchModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
   if (catalog.available === undefined)
     return false
@@ -75,19 +114,22 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
   const speechStore = useSpeechStore()
   const visionStore = useVisionStore()
 
-  const needsConsciousnessDefault = !consciousnessStore.activeProvider
+  const managed = isCustomProvidersDisabled()
+  const needsConsciousnessDefault = !consciousnessStore.activeProvider || (managed && consciousnessStore.activeProvider !== OFFICIAL_CHAT_PROVIDER_ID)
   const usesOfficialConsciousness = consciousnessStore.activeProvider === officialModuleDefaults.consciousness.provider
   const needsHearingDefault = !hearingStore.activeTranscriptionProvider
   const usesOfficialHearing = hearingStore.activeTranscriptionProvider === officialModuleDefaults.hearing.provider
-  const needsSpeechDefault = speechStore.enabled && (!speechStore.activeSpeechProvider || speechStore.activeSpeechProvider === 'speech-noop')
+  const needsSpeechDefault = managed
+    ? speechStore.activeSpeechProvider !== OFFICIAL_SPEECH_PROVIDER_ID
+    : speechStore.enabled && (!speechStore.activeSpeechProvider || speechStore.activeSpeechProvider === 'speech-noop')
   const usesOfficialSpeech = speechStore.activeSpeechProvider === officialModuleDefaults.speech.provider
-  const needsVisionDefault = !visionStore.activeProvider
+  const needsVisionDefault = !visionStore.activeProvider || (managed && visionStore.activeProvider !== OFFICIAL_VISION_PROVIDER_ID)
   const usesOfficialVision = visionStore.activeProvider === officialModuleDefaults.vision.provider
 
   const providerStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
   const managedOfficialProviders = new Set<string>(Object.values(officialModuleDefaults).map(module => module.provider))
-  const officialTranscription = readOfficialTranscriptionListing()
+  const officialTranscription = managed ? { listed: false, defaultModel: null, modelIds: null } : readOfficialTranscriptionListing()
   const hearingDefaultModel = officialTranscription.defaultModel ?? officialModuleDefaults.hearing.model
 
   let changed = false
@@ -115,13 +157,16 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
     changed = true
   }
 
+  if (managed && await configureBundledHearing())
+    changed = true
+
   if (needsConsciousnessDefault) {
     consciousnessStore.customModelName = ''
     consciousnessStore.activeProvider = officialModuleDefaults.consciousness.provider
     consciousnessStore.activeModel = officialModuleDefaults.consciousness.model
     changed = true
   }
-  else if (usesOfficialConsciousness && !consciousnessStore.activeModel) {
+  else if (usesOfficialConsciousness && needsOfficialModel(consciousnessStore.activeModel, consciousnessStore.customModelName, managed)) {
     consciousnessStore.customModelName = ''
     consciousnessStore.activeModel = officialModuleDefaults.consciousness.model
     changed = true
@@ -163,7 +208,7 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
     visionStore.activeModel = officialModuleDefaults.vision.model
     changed = true
   }
-  else if (usesOfficialVision && !visionStore.activeModel) {
+  else if (usesOfficialVision && needsOfficialModel(visionStore.activeModel, visionStore.customModelName, managed)) {
     visionStore.customModelName = ''
     visionStore.activeModel = officialModuleDefaults.vision.model
     changed = true
@@ -188,9 +233,10 @@ export async function unconfigureAuthenticationProviders(): Promise<boolean> {
   const visionStore = useVisionStore()
   const providerStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
-  let changed = false
+  const managed = isCustomProvidersDisabled()
+  let changed = managed && await configureBundledHearing()
 
-  if (providerConfigStore.providers[consciousnessStore.activeProvider]?.configuredBy === 'authentication') {
+  if ((managed && consciousnessStore.activeProvider) || providerConfigStore.providers[consciousnessStore.activeProvider]?.configuredBy === 'authentication') {
     consciousnessStore.activeProvider = ''
     consciousnessStore.activeModel = ''
     consciousnessStore.customModelName = ''
@@ -204,7 +250,7 @@ export async function unconfigureAuthenticationProviders(): Promise<boolean> {
     changed = true
   }
 
-  if (providerConfigStore.providers[speechStore.activeSpeechProvider]?.configuredBy === 'authentication') {
+  if ((managed && speechStore.activeSpeechProvider !== 'speech-noop') || providerConfigStore.providers[speechStore.activeSpeechProvider]?.configuredBy === 'authentication') {
     speechStore.activeSpeechProvider = 'speech-noop'
     speechStore.activeSpeechModel = ''
     speechStore.activeSpeechVoiceId = ''
@@ -212,7 +258,7 @@ export async function unconfigureAuthenticationProviders(): Promise<boolean> {
     changed = true
   }
 
-  if (providerConfigStore.providers[visionStore.activeProvider]?.configuredBy === 'authentication') {
+  if ((managed && visionStore.activeProvider) || providerConfigStore.providers[visionStore.activeProvider]?.configuredBy === 'authentication') {
     visionStore.activeProvider = ''
     visionStore.activeModel = ''
     visionStore.customModelName = ''

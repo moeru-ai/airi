@@ -8,6 +8,17 @@ import { buildFeatureFlagsPath, CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, c
 const feature: FeatureFlag = { key: 'test-feature', titleKey: 'test.title', descriptionKey: 'test.description', defaultEnabled: false, availability: 'local' }
 
 describe('feature flag decisions', () => {
+  it('omits the third-party migration feature in Steam even when it is enabled by default', () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      expect(offeredFeatureFlags(true)).not.toContain(CHAT_MIGRATION_FLAG)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+    expect(offeredFeatureFlags(true)).toContain(CHAT_MIGRATION_FLAG)
+  })
+
   it('keeps Compact Off by default and offers one scheduling variant at a time', () => {
     expect(featureFlags).toContain(CONVERSATION_COMPACT_FLAG)
     expect(resolveFeatureFlag(CONVERSATION_COMPACT_FLAG, undefined, undefined, false).enabled).toBe(false)

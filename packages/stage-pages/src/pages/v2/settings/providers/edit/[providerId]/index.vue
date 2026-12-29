@@ -31,12 +31,11 @@ const router = useRouter()
 const route = useRoute('/v2/settings/providers/edit/[providerId]/')
 
 const providerStore = useProviderConfigStore()
-const emptyProviderConfig = Object.freeze({})
 const emptyProviderConfigValues = Object.freeze({})
 
 const providerId = computed(() => route.params.providerId as string)
-const providerConfig = computed(() => providerStore.getProvider(providerId.value) ?? emptyProviderConfig)
-const providerDefinition = computed(() => getDefinedProvider(providerConfig.value.definitionId))
+const providerConfig = computed(() => providerStore.getProvider(providerId.value))
+const providerDefinition = computed(() => getDefinedProvider(providerConfig.value?.definitionId ?? ''))
 
 // NOTICE: useCloned handles deep cloning and state isolation for the draft.
 // It provides a 'cloned' ref that we use for editing without affecting the original store state.
@@ -96,7 +95,7 @@ const isEdited = computed(() => {
 })
 
 const canSkipValidation = computed(() => {
-  return !isEdited.value && ['configured', 'bypassed'].includes(providerConfig.value?.status)
+  return !isEdited.value && ['configured', 'bypassed'].includes(providerConfig.value?.status ?? '')
 })
 
 const isValidating = ref(false)
@@ -222,7 +221,7 @@ function normalizeHeaderRows(headers: Record<string, string>) {
 }
 
 watch(providerConfigEdit, (config) => {
-  if (!('headers' in config))
+  if (!config || !('headers' in config))
     return
 
   isSyncingHeaders.value = true
@@ -333,7 +332,7 @@ watch([providerConfigEdit, providerDefinition, providerSchema], async () => {
 
 let initializedSchemaProviderId: string | undefined
 watch([providerId, providerSchema], ([nextProviderId, schema]) => {
-  if (!schema || initializedSchemaProviderId === nextProviderId)
+  if (!schema || !providerConfig.value || !providerConfigEdit.value || initializedSchemaProviderId === nextProviderId)
     return
 
   initializedSchemaProviderId = nextProviderId

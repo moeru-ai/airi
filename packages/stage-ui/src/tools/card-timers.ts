@@ -14,7 +14,7 @@ import { timerRepeats } from '../stores/chat/card-runtime'
 import { CARD_EVENT_TOOL_NAME } from './card-event'
 
 export const LIST_TIMERS_TOOL_NAME = 'builtIn_listTimers'
-const STOP_TIMER_TOOL_NAME = 'builtIn_stopTimer'
+export const STOP_TIMER_TOOL_NAME = 'builtIn_stopTimer'
 
 /** The kind of the official card that lists the timers. It reads the timers as they are now, so its data is empty. */
 export const TIMERS_PART_KIND = 'timers'

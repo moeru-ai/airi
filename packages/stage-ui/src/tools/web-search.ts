@@ -1,6 +1,7 @@
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { InferOutput } from 'valibot'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { tool } from '@xsai/text'
 import { toJsonSchema } from 'xsschema'
 import { z } from 'zod/v4'
@@ -308,6 +309,8 @@ export function parseWebSearchResults(text: string): { query: string, links: Web
  * @param options.timeoutMs - Request timeout in milliseconds. Defaults to 15000.
  */
 export async function createWebSearchTools(options: { provider: WebSearchProvider, apiKey: string, timeoutMs?: number }): Promise<ExecutableTool[]> {
+  if (isCustomProvidersDisabled())
+    return []
   const { provider, apiKey, timeoutMs = DEFAULT_TIMEOUT_MS } = options
 
   // NOTICE:

@@ -11,7 +11,7 @@ import type {
 
 import { errorMessageFrom } from '@moeru/std'
 import { Client, createTextProtocolConnector, WebSocketEventSource } from '@proj-airi/server-sdk'
-import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
+import { isCustomProvidersDisabled, isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
 import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
@@ -110,13 +110,14 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
     possibleEvents?: Array<keyof WebSocketEvents>
     connector?: TextConnectorFactory
   }) {
-    if (options?.connector) {
+    const localOnly = isCustomProvidersDisabled()
+    if (!localOnly && options?.connector) {
       textConnectorFactory.value = options.connector
     }
 
     const requestedConnection: ChannelConnectionIdentity = {
-      token: options?.token ?? (websocketAuthToken.value || undefined),
-      url: websocketUrl.value || defaultWebSocketUrl,
+      token: options?.token ?? (localOnly ? connectionIdentity?.token : websocketAuthToken.value || undefined),
+      url: localOnly ? 'ws://127.0.0.1:6121/ws' : websocketUrl.value || defaultWebSocketUrl,
     }
     const isSameConnection = connectionIdentity?.url === requestedConnection.url
       && connectionIdentity.token === requestedConnection.token
@@ -389,7 +390,7 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
   }
 
   watch([websocketUrl, websocketAuthToken], ([newUrl, newToken], [oldUrl, oldToken]) => {
-    if (newUrl === oldUrl && newToken === oldToken)
+    if (isCustomProvidersDisabled() || (newUrl === oldUrl && newToken === oldToken))
       return
 
     if (!hasReconnectableWebSocketScheme(newUrl))

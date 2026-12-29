@@ -1,3 +1,4 @@
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineDeviceSetting, defineProfileSetting, getDeviceSettingValue, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { boolean, parse, record, string } from 'valibot'
@@ -14,9 +15,10 @@ defineDeviceSetting('telemetry', 'feature-flags')
  * - `settings`: the settings of the app, the provider connections with their API keys, and the recipes. The account
  *   stores keys sealed.
  */
-export const syncCategories = ['characters', 'settings'] as const
+export type SyncCategory = 'characters' | 'settings'
 
-export type SyncCategory = typeof syncCategories[number]
+/** Provider credentials and module selections share the settings document. Keep it local on Steam. */
+export const syncCategories: readonly SyncCategory[] = isCustomProvidersDisabled() ? ['characters'] : ['characters', 'settings']
 
 /**
  * The switches that `characters` replaced. A device that turned one of them off keeps `characters` off.
@@ -79,6 +81,8 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
   })
 
   function isEnabled(category: SyncCategory): boolean {
+    if (category === 'settings' && isCustomProvidersDisabled())
+      return false
     const choice = preferences.value[category]
     if (choice !== undefined)
       return choice

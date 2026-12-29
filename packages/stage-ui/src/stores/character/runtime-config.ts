@@ -3,13 +3,14 @@ import type { ArtistryGlobals } from '@proj-airi/stage-shared'
 import type { CardModuleDefaults } from '../../services/airi-card-modules'
 import type { AiriCard } from '../modules/airi-card'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { cloneDeep } from 'es-toolkit'
 import { getActivePinia } from 'pinia'
 
 import { resolveModuleSelection } from '../../services/airi-card-modules'
 import { useChatSessionStore } from '../chat/session-store'
 import { useAiriCardStore } from '../modules/airi-card'
-import { useArtistryStore } from '../modules/artistry'
+import { disabledArtistryConfig, useArtistryStore } from '../modules/artistry'
 import { useConsciousnessStore } from '../modules/consciousness'
 import { useConsciousnessSettingsStore } from '../modules/consciousness-settings'
 import { useSpeechStore } from '../modules/speech'
@@ -91,6 +92,15 @@ export function useCharacterRuntimeConfig() {
   }
 
   function resolveArtistryForCard(card?: AiriCard): ResolvedCharacterArtistryConfig {
+    if (isCustomProvidersDisabled()) {
+      return {
+        ...disabledArtistryConfig(),
+        autonomousEnabled: false,
+        autonomousTarget: 'user',
+        autonomousThreshold: 70,
+        spawnMode: 'inline',
+      }
+    }
     const artistryStore = useArtistryStore(pinia)
     const cardArtistry = card?.extensions?.airi?.modules?.artistry
     // Resolve against the global defaults, never against transient `active*` fields

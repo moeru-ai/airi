@@ -2,7 +2,7 @@ import type { Card } from '@proj-airi/ccc'
 
 import type { AiriExtension } from '../types/airiCard'
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { applyAiriCardEditorModules, getAiriCardEditorModuleSettings, safeParseAiriCardDraft } from './airi-card-editor'
 
@@ -119,6 +119,60 @@ describe('airi card editor validation', () => {
     expect(savedCard.extensions.airi.modules.speech).toMatchObject({ provider: '', model: '', voice_id: '' })
     expect(savedCard.extensions.airi.avatarModels).toEqual([])
     expect(savedCard.extensions.airi.modules).not.toHaveProperty('displayModelId')
+  })
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('keeps unlisted model-only overrides out of the Steam editor without erasing them', () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const modules = {
+      consciousness: { provider: '', model: 'legacy-chat' },
+      vision: { provider: 'vision-official-provider', model: 'legacy-vision' },
+      speech: { provider: '', model: 'legacy-speech', voice_id: 'old' },
+    }
+    const card = { ...createCard(), extensions: { airi: { modules, agents: {}, avatarModels: [] } } }
+    const visible = getAiriCardEditorModuleSettings(card)
+    expect(visible.consciousness).toEqual({ provider: '', model: '' })
+    expect(visible.vision).toEqual({ provider: '', model: '' })
+    expect(visible.speech).toEqual({ provider: '', model: '', voice_id: '' })
+    const saved = applyAiriCardEditorModules(card, { ...visible, contextWindow: 33, artistry: { provider: '', model: '' } })
+    expect(saved.extensions.airi.modules).toEqual(modules)
+    expect(saved.extensions.airi.contextWindow).toBe(33)
+  })
+
+  it('keeps listed speech overrides editable and lets the Steam user restore inheritance', () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const modules = {
+      consciousness: { provider: '', model: 'auto' },
+      vision: { provider: '', model: 'auto' },
+      speech: { provider: '', model: 'listed', voice_id: 'voice' },
+    }
+    const card = { ...createCard(), extensions: { airi: { modules, agents: {}, avatarModels: [] } } }
+    const models = [{ id: 'listed' }]
+    const visible = getAiriCardEditorModuleSettings(card, models)
+    expect(visible.speech).toEqual(modules.speech)
+    const inherited = { provider: '', model: '', voice_id: '' }
+    const result = applyAiriCardEditorModules(card, { ...visible, speech: inherited, artistry: { provider: '', model: '' } }, models)
+    expect(result.extensions.airi.modules.speech).toEqual(inherited)
+  })
+
+  it('keeps hidden provider overrides off the Steam form and preserves them on unrelated edits', () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const modules = {
+      consciousness: { provider: 'openai', model: 'other' },
+      vision: { provider: 'vision-ollama', model: 'other' },
+      speech: { provider: 'elevenlabs', model: 'other', voice_id: 'external' },
+      artistry: { provider: 'comfyui', model: 'other' },
+    }
+    const card = { ...createCard(), extensions: { airi: { modules, agents: {}, avatarModels: [] } } }
+    const visible = getAiriCardEditorModuleSettings(card)
+    expect(visible.consciousness).toEqual({ provider: '', model: '' })
+    expect(visible.vision).toEqual({ provider: '', model: '' })
+    expect(visible.speech).toEqual({ provider: '', model: '', voice_id: '' })
+    const saved = applyAiriCardEditorModules(card, { ...visible, contextWindow: 22, artistry: { provider: 'none', model: '' } })
+    expect(saved.extensions.airi.modules).toEqual(modules)
+    const override = applyAiriCardEditorModules(card, { ...visible, consciousness: { provider: '', model: 'auto' }, artistry: { provider: 'none', model: '' } })
+    expect(override.extensions.airi.modules.consciousness).toEqual({ provider: '', model: 'auto' })
   })
 
   it('preserves AIRI extension fields that are not editable in the form', () => {

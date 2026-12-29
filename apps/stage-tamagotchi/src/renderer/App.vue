@@ -4,7 +4,7 @@ import type { ArtistrySyncPayload } from '@proj-airi/stage-shared'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
-import { artistrySyncConfig } from '@proj-airi/stage-shared'
+import { artistrySyncConfig, isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { ToasterRoot } from '@proj-airi/stage-ui/components'
 import { updateModelAssetStatus, useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
@@ -157,7 +157,7 @@ async function refreshPluginRuntimeTools() {
 // Every renderer creates the runtime tool stores for synchronized state. Only
 // the main Stage renderer discovers tools and keeps executors.
 const stopLeadershipListener = syncedPinia.onLeadershipChange((isLeader) => {
-  if (!isLeader)
+  if (!isLeader || isCustomProvidersDisabled())
     return
 
   void builtinToolsStore.refresh().catch((error) => {
@@ -285,6 +285,8 @@ function createFullStageRuntime() {
 
   let lastSyncedArtistryConfig: ArtistrySyncPayload | undefined
   watch([activeProvider, artistryGlobals, activeModel, defaultPromptPrefix, providerOptions], () => {
+    if (isCustomProvidersDisabled())
+      return
     if (!activeProvider.value)
       return
 
@@ -367,9 +369,10 @@ function createFullStageRuntime() {
         characterOrchestratorStore.initialize(syncedPinia)
       }
 
-      defineInvokeHandler(context.value, pluginProtocolListProviders, async () => listProvidersForPluginHost())
+      if (!isCustomProvidersDisabled())
+        defineInvokeHandler(context.value, pluginProtocolListProviders, async () => listProvidersForPluginHost())
 
-      if (shouldPublishPluginHostCapabilities()) {
+      if (!isCustomProvidersDisabled() && shouldPublishPluginHostCapabilities()) {
         await reportPluginCapability({
           key: pluginProtocolListProvidersEventName,
           state: 'ready',

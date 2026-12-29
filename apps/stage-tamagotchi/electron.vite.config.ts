@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { env } from 'node:process'
 
@@ -30,9 +32,18 @@ import { defineConfig } from 'electron-vite'
 const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'assets'))
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
 const settingsSearch = createSettingsSearch()
-const sherpawModels = [paraformerBilingualZhEn, zipformerMultilingual, xAsrBilingualZhEnInt8]
+const steam = env.VITE_DISTRIBUTION === 'steam'
+const sherpawModels = steam ? [xAsrBilingualZhEnInt8] : [paraformerBilingualZhEn, zipformerMultilingual, xAsrBilingualZhEnInt8]
 /** Main downloads remote Sherpaw models. It must use the endpoint that the renderer plugin uses. */
 const sherpawModelEndpoint = resolveModelEndpoint()
+
+// Speech recognition starts after voice detection. Both must work without a model download on first use.
+const vadRevision = 'e71cae966052b992a7eca6b17738916ce0eca4ec'
+const vadDir = `silero-vad/${vadRevision}`
+const vadFiles = [
+  { remote: 'onnx/model.onnx', source: 'model.onnx', target: 'silero-vad.onnx', sha256: 'a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808' },
+  { remote: 'LICENSE', source: 'LICENSE', target: 'silero-vad.LICENSE.txt', sha256: '2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b' },
+]
 
 /**
  * The time that `~build/time` reports.
@@ -81,6 +92,7 @@ function electronSourceMaps(build: 'main' | 'preload' | 'renderer') {
 export default defineConfig({
   main: {
     define: {
+      'import.meta.env.VITE_DISTRIBUTION': JSON.stringify(env.VITE_DISTRIBUTION ?? 'direct'),
       'import.meta.env.SHERPAW_MODEL_ENDPOINT': JSON.stringify(sherpawModelEndpoint),
     },
     build: {
@@ -343,7 +355,21 @@ export default defineConfig({
           },
           resolve(import.meta.dirname, 'src', 'renderer', 'pages'),
         ],
-        exclude: ['**/components/**'],
+        exclude: [
+          '**/components/**',
+          ...(steam
+            ? [
+                '**/devtools/**',
+                '**/v2/**',
+                '**/settings/providers/**',
+                '**/settings/connection/**',
+                '**/settings/flux.vue',
+                '**/settings/data/migrate.vue',
+                '**/settings/system/{developer,experimental}.vue',
+                '**/settings/modules/{artistry,web-search,home-assistant,mcp,tool-cards,messaging-*,gaming-*}.vue',
+              ]
+            : []),
+        ],
         extendRoute: settingsSearch.extendRoute,
       }),
 
@@ -386,11 +412,30 @@ export default defineConfig({
       Sherpaw({
         models: [...sherpawModels, kwsModel, speakerModel],
         developmentModels: [kwsModel, speakerModel],
-        bundledModels: env.SHERPAW_BUNDLE_MODELS === 'true' ? [xAsrBilingualZhEnInt8, kwsModel, speakerModel] : [kwsModel, speakerModel],
+        bundledModels: steam || env.SHERPAW_BUNDLE_MODELS === 'true' ? [xAsrBilingualZhEnInt8, kwsModel, speakerModel] : [kwsModel, speakerModel],
         cacheDir: sharedCacheDir,
         endpoint: sherpawModelEndpoint,
       }),
       DownloadLive2DSDK(),
+      ...(steam
+        ? vadFiles.map(file => Download(
+            `${sherpawModelEndpoint.replace(/\/+$/, '')}/onnx-community/silero-vad/resolve/${vadRevision}/${file.remote}`,
+            file.source,
+            vadDir,
+            { cacheDir: sharedCacheDir, parentDir: sharedCacheDir },
+          ))
+        : []),
+      steam && {
+        name: 'proj-airi:bundled-voice-detector',
+        async buildStart() {
+          for (const file of vadFiles) {
+            const bytes = await readFile(join(sharedCacheDir, vadDir, file.source))
+            if (createHash('sha256').update(bytes).digest('hex') !== file.sha256)
+              throw new Error(`Unexpected checksum for ${file.source} in ${vadDir}`)
+            this.emitFile({ type: 'asset', fileName: `assets/${file.target}`, source: bytes })
+          }
+        },
+      },
       Download('https://dist.ayaka.moe/live2d-models/hiyori_free_zh.zip', 'hiyori_free_zh.zip', 'live2d/models', { parentDir: stageUIAssetsRoot, cacheDir: sharedCacheDir }),
       Download('https://dist.ayaka.moe/live2d-models/hiyori_pro_zh.zip', 'hiyori_pro_zh.zip', 'live2d/models', { parentDir: stageUIAssetsRoot, cacheDir: sharedCacheDir }),
       Download('https://dist.ayaka.moe/vrm-models/VRoid-Hub/AvatarSample-A/AvatarSample_A.vrm', 'AvatarSample_A.vrm', 'vrm/models/AvatarSample-A', { parentDir: stageUIAssetsRoot, cacheDir: sharedCacheDir }),

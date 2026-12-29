@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AboutBuildInfo, AboutLink } from './types'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -90,7 +91,7 @@ const hasBuildInfo = computed(() => {
 
     <slot name="after-build-info" />
 
-    <div :class="['my-10']">
+    <div v-if="!isCustomProvidersDisabled()" :class="['my-10']">
       <div :class="['text-neutral-500 dark:text-neutral-400']">
         {{ t('stage.about.links') }}
       </div>

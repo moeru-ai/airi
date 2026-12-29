@@ -913,6 +913,7 @@ pages:
       all:
         title: Delete all data
         description: Wipe every local setting, provider config, and model.
+        description-local: Delete all local data, settings, and models on this device.
         delete: Delete all data
       desktop-folder:
         title: Open app data folder
@@ -1186,6 +1187,7 @@ pages:
                 max: Max
       title: Consciousness
     description: Thinking, vision, speech synthesis, gaming, etc.
+    description-managed: Set up chat, speech, hearing, and vision.
     gaming-factorio:
       description: Playing Factorio!
       title: Factorio
@@ -1241,6 +1243,7 @@ pages:
       transcriber:
         title: Speech recognition
         description: Choose the transcription provider and model, and test your microphone.
+        description-local: Test your microphone. The built-in model recognizes Chinese and English on this device.
       wake-words:
         title: Wake words
         description: See the wake words of each character, and choose who answers a shared pronunciation.

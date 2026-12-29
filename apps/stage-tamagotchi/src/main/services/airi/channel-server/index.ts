@@ -14,6 +14,7 @@ import { defineInvokeHandler } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { errorMessageFrom } from '@moeru/std'
 import { createServer, getLocalIPs } from '@proj-airi/server-runtime/server'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { createServerChannelQrPayload } from '@proj-airi/stage-shared/server-channel-qr'
 import { Mutex } from 'async-mutex'
 import { app, ipcMain, session } from 'electron'
@@ -75,6 +76,8 @@ interface ServerChannelCertificateVerifyRequest {
 }
 
 function getServerChannelPort() {
+  if (isCustomProvidersDisabled())
+    return 6121
   return env.SERVER_CHANNEL_PORT ? Number.parseInt(env.SERVER_CHANNEL_PORT) : 6121
 }
 
@@ -122,7 +125,11 @@ function getServerChannelQrPayload(config: ElectronServerChannelConfig, serverCh
   })
 }
 
+const localChannelToken = randomUUID()
+
 async function getChannelServerConfig(): Promise<ElectronServerChannelConfig> {
+  if (isCustomProvidersDisabled())
+    return { hostname: '127.0.0.1', authToken: localChannelToken, tlsConfig: null }
   const config = channelServerConfigStore.get() || { hostname: '127.0.0.1', authToken: '', tlsConfig: null }
 
   return {
@@ -459,6 +466,9 @@ export async function createServerChannelService(params: { serverChannel: Server
   defineInvokeHandler(context, electronGetServerChannelConfig, async () => {
     return await getChannelServerConfig()
   })
+
+  if (isCustomProvidersDisabled())
+    return
 
   defineInvokeHandler(context, electronGetServerChannelQrPayload, async () => {
     const config = await getChannelServerConfig()

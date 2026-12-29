@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { ChatReasoningChoice } from '@proj-airi/provider-inference'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { RadioCardManySelect, RadioCardSimple, ScrollRow } from '@proj-airi/stage-ui/components'
+import { ChatProviderSetupCallout } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useConsciousnessSettingsStore } from '@proj-airi/stage-ui/stores/modules/consciousness-settings'
@@ -16,6 +19,7 @@ import { RouterLink } from 'vue-router'
 
 import { moduleModelSearchKey, moduleProviderSearchKey } from './module-model-search'
 
+const authStore = useAuthStore()
 const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
 const airiCardStore = useAiriCardStore()
@@ -114,8 +118,9 @@ async function updateTopPEnabled(value: boolean) {
 </script>
 
 <template>
-  <SettingsCard>
-    <div>
+  <ChatProviderSetupCallout v-if="isCustomProvidersDisabled() && !authStore.isAuthenticated" @sign-in="authStore.requestLogin()" />
+  <SettingsCard v-else>
+    <div v-if="!isCustomProvidersDisabled()">
       <div class="flex flex-col gap-4">
         <div>
           <h2
@@ -271,7 +276,7 @@ async function updateTopPEnabled(value: boolean) {
               'dark:text-neutral-400',
             ]"
           >
-            <span>{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
+            <span v-if="!isCustomProvidersDisabled()">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.subtitle') }}</span>
             <span
               v-if="activeModel" :class="[
                 'text-sm text-neutral-400 font-medium',
@@ -300,7 +305,7 @@ async function updateTopPEnabled(value: boolean) {
             <pre :class="['whitespace-pre-wrap break-all']">{{ String(activeProviderModelError) }}</pre>
           </Alert>
           <!-- Manual model input fallback when model list fails to load -->
-          <div class="mt-2">
+          <div v-if="!isCustomProvidersDisabled()" class="mt-2">
             <label
               :class="[
                 'mb-1',
@@ -328,7 +333,7 @@ async function updateTopPEnabled(value: boolean) {
         <!-- Only show when there are truly no models (not when fetch error occurred) to avoid competing UIs -->
         <template v-else-if="providerModels.length === 0 && !isLoadingActiveProviderModels && !activeProviderModelError">
           <Alert tone="warning" :title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models')">
-            {{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models_description') }}
+            <span v-if="!isCustomProvidersDisabled()">{{ t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_models_description') }}</span>
           </Alert>
 
           <!-- Using the new RadioCardManySelect component - works with empty list for custom input -->
@@ -337,7 +342,7 @@ async function updateTopPEnabled(value: boolean) {
             :model-value="activeModel"
             :items="[]"
             :searchable="true"
-            :allow-custom="true"
+            :allow-custom="!isCustomProvidersDisabled()"
             :search-placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.search_placeholder')"
             :search-no-results-title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_search_results')"
             :search-no-results-description="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_search_results_description', { query: modelSearchQuery })"
@@ -358,7 +363,7 @@ async function updateTopPEnabled(value: boolean) {
             :items="providerModels"
             :search-key-of="model => moduleModelSearchKey('consciousness', activeProvider, model.id)"
             :searchable="true"
-            :allow-custom="true"
+            :allow-custom="!isCustomProvidersDisabled()"
             :search-placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.search_placeholder')"
             :search-no-results-title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_search_results')"
             :search-no-results-description="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_search_results_description', { query: modelSearchQuery })"
@@ -375,7 +380,7 @@ async function updateTopPEnabled(value: boolean) {
     </div>
 
     <!-- Provider doesn't support model listing -->
-    <div v-else-if="activeProvider && !supportsModelListing">
+    <div v-else-if="!isCustomProvidersDisabled() && activeProvider && !supportsModelListing">
       <div class="flex flex-col gap-4">
         <div>
           <h2
@@ -398,7 +403,7 @@ async function updateTopPEnabled(value: boolean) {
         </Alert>
 
         <!-- Manual model input for providers without model listing -->
-        <div class="mt-2">
+        <div v-if="!isCustomProvidersDisabled()" class="mt-2">
           <label
             :class="[
               'mb-1',

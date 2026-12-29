@@ -285,6 +285,36 @@ describe('speech store helpers', () => {
     expect(speechStore.activeSpeechModel).toBe('volcengine/seed-tts-2.0')
   })
 
+  it('waits for the official Steam catalog and never asks for voices of a stale model', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      const providers = useProviderStore()
+      const speech = useSpeechStore()
+      const id = OFFICIAL_SPEECH_PROVIDER_ID
+      await providers.initializeProvider(id)
+      const voices = vi.spyOn(providers, 'listProviderVoices').mockResolvedValue([])
+      speech.activeSpeechProvider = id
+      speech.activeSpeechModel = 'legacy'
+      const configuration = providers.getVoiceCatalogConfiguration(id)
+      await speech.loadVoiceCatalog(id, 'legacy', configuration)
+      expect(voices).not.toHaveBeenCalled()
+      providers.providerRuntimeState[id] = {
+        models: [{ id: 'listed', name: 'Listed', provider: id }],
+        defaultModel: 'listed',
+        modelStatus: 'ready',
+        modelError: null,
+      }
+      await speech.loadVoiceCatalog(id, 'legacy', configuration)
+      expect(speech.activeSpeechModel).toBe('listed')
+      // Selecting the listed model starts a new voice load that takes ownership from the first.
+      await vi.waitFor(() => expect(voices).toHaveBeenCalled())
+      expect(voices.mock.calls.every(([, model]) => model === 'listed')).toBe(true)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   // https://github.com/moeru-ai/airi/pull/2490#discussion_r3967949224
   // ROOT CAUSE: The consumer read a realm-local default instead of the received snapshot.
   it('selects the HTTP default from a provider snapshot', async () => {

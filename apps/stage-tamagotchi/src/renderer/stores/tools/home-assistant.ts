@@ -4,6 +4,7 @@ import type { HomeAssistantEntitySummary } from '@proj-airi/stage-ui/libs/home-a
 import type { ExecutableTool } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { createHomeAssistantClient } from '@proj-airi/stage-ui/libs/home-assistant/client'
 import { summarizeEntities } from '@proj-airi/stage-ui/libs/home-assistant/presentation'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
@@ -69,6 +70,8 @@ export const useTamagotchiHomeAssistantStore = defineStore('tamagotchi-home-assi
    * belong to one feature, and neither replaces the other.
    */
   async function refresh() {
+    if (isCustomProvidersDisabled())
+      return
     const generation = ++refreshGeneration
 
     const config = await getConfig()

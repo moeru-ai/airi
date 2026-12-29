@@ -3,6 +3,7 @@ import type { SettingsSearchRouteMeta } from '@proj-airi/stage-shared/settings-s
 import type { HearingInputMode } from '../stores/modules/hearing'
 import type { MissingSpeechField } from '../stores/modules/speech'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { SETTINGS_SEARCH_QUERY } from '@proj-airi/stage-shared/settings-search'
 import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { computed, shallowRef } from 'vue'
@@ -584,8 +585,8 @@ export function useSettingsNeedsAttention() {
   })
 
   const problems = computed(() => [
-    ...providerProblems.value,
-    ...unavailableProviderProblems.value,
+    ...(isCustomProvidersDisabled() ? [] : providerProblems.value),
+    ...(isCustomProvidersDisabled() ? [] : unavailableProviderProblems.value),
     ...speechProblems.value,
     ...hearingProblems.value,
   ])

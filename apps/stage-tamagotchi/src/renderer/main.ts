@@ -7,6 +7,7 @@ import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { PiniaColada } from '@pinia/colada'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
+import { isCustomProvidersDisabled, isSettingsPathAllowed } from '@proj-airi/stage-shared'
 import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
@@ -76,10 +77,15 @@ registerFeatureFlagClientVersionProvider(() => getDesktopAppVersion())
 // The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
 for (const [name, source] of Object.entries({
   ...settingsSearchModules,
-  'modules:home-assistant': () => import('./pages/settings/modules/home-assistant.search'),
-  'modules:mcp': () => import('./pages/settings/modules/mcp.search'),
-}))
+  ...(import.meta.env.VITE_DISTRIBUTION === 'steam'
+    ? {}
+    : {
+        'modules:home-assistant': () => import('./pages/settings/modules/home-assistant.search'),
+        'modules:mcp': () => import('./pages/settings/modules/mcp.search'),
+      }),
+})) {
   settingsSearch.provide(name, source)
+}
 
 const windowContext = resolveRendererWindowContext()
 const pinia = createPinia()
@@ -88,7 +94,7 @@ if (import.meta.env.DEV)
 
 /** The app routes with layouts. A window that hosts the fullscreen mode also routes the surfaces under its own page. */
 function windowRoutes(appRoutes: RouteRecordRaw[]) {
-  const withLayouts = setupLayouts(appRoutes)
+  const withLayouts = setupLayouts(appRoutes.filter(route => isSettingsPathAllowed(route.path)))
   return windowContext.fullscreenHost ? nestFullscreenSurfaces(withLayouts, windowContext.fullscreenHost) : withLayouts
 }
 
@@ -96,6 +102,11 @@ const router = createRouter({
   history: createWebHashHistory(),
   // TODO: vite-plugin-vue-layouts is long deprecated, replace with another layout solution
   routes: windowRoutes(routes as RouteRecordRaw[]),
+})
+
+router.beforeEach((to) => {
+  if (!isSettingsPathAllowed(to.path))
+    return '/settings'
 })
 
 if (import.meta.hot) {
@@ -130,7 +141,7 @@ async function bootstrap() {
     },
   )
 
-  const legacyDesktopArtistry = await getLegacyArtistryConfig().catch(() => null)
+  const legacyDesktopArtistry = isCustomProvidersDisabled() ? null : await getLegacyArtistryConfig().catch(() => null)
   let profile: Awaited<ReturnType<typeof bootstrapClientStorage>>['profile']
   try {
     ({ profile } = await bootstrapClientStorage({ legacyDesktopArtistry }))

@@ -24,6 +24,8 @@ import type { providerSherpawTranscription } from './sherpaw'
 
 import { orderBy } from 'es-toolkit'
 
+import { allowsProviderDefinition } from '../distribution'
+
 const providerRegistry = new Map<string, ProviderDefinition>()
 
 type StageOnlyProviderId
@@ -56,19 +58,19 @@ export function registerProviders(definitions: readonly ProviderDefinition[]): v
 }
 
 export function listProviders(): ProviderDefinition[] {
-  const providerDefs = Array.from(providerRegistry.values()).map(def => ({ order: 99999, ...def }))
+  const providerDefs = Array.from(providerRegistry.values()).filter(def => allowsProviderDefinition(def.id)).map(def => ({ order: 99999, ...def }))
   const sorted = orderBy(providerDefs, [p => p.order, 'name'], ['asc', 'asc'])
   return sorted
 }
 
 /** Narrows a runtime provider ID to a definition registered by stage-ui. */
 export function isProviderId(id: string): id is StageProviderId {
-  return providerRegistry.has(id)
+  return allowsProviderDefinition(id) && providerRegistry.has(id)
 }
 
 /** Returns a registered definition for a literal or runtime provider ID. */
 export function getDefinedProvider(id: string): ProviderDefinition | undefined {
-  if (!providerRegistry.has(id))
+  if (!isProviderId(id))
     return undefined
 
   return providerRegistry.get(id)

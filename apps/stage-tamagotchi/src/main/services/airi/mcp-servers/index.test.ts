@@ -155,6 +155,14 @@ describe('createMcpManager', () => {
     vi.unstubAllEnvs()
   })
 
+  it('does not start saved servers or accept a new connection in Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const manager = await startServers('memory')
+    expect(clientMocks.options).toHaveLength(0)
+    await expect(manager.testServer({ name: 'memory', config: { command: 'test-mcp-server' } })).rejects.toThrow()
+    await expect(manager.writeConfigText('{}')).rejects.toThrow()
+  })
+
   async function startServers(...serverNames: string[]) {
     await writeFile(join(userDataPath, 'mcp.json'), JSON.stringify({
       mcpServers: Object.fromEntries(serverNames.map(name => [name, { command: 'test-mcp-server' }])),

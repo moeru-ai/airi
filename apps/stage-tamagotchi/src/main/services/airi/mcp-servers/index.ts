@@ -29,6 +29,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
 import { bundledTerminalServerName, computerUseApprovalExecuteMethod, computerUseApprovalRejectMethod, computerUseControlEnabledEnv, computerUseControlNonceEnv, terminalControlEnabledEnv, terminalControlNonceEnv, terminalOriginMetaKey } from '@proj-airi/stage-shared/terminal-approval'
 import { app, shell } from 'electron'
@@ -279,6 +280,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   }
 
   const ensureConfigFile = async () => {
+    if (isCustomProvidersDisabled())
+      throw new Error('MCP unavailable in this distribution')
     const path = getConfigPath()
     await mkdir(app.getPath('userData'), { recursive: true })
 
@@ -384,6 +387,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   }
 
   const applyAndRestart = async (): Promise<ElectronMcpApplyResult> => {
+    if (isCustomProvidersDisabled())
+      return { path: getConfigPath(), started: [], failed: [], skipped: [] }
     const { path } = await ensureConfigFile()
     const config = await readConfigFile(path)
     toolExposureOverrides = { ...config.toolExposure }
@@ -831,6 +836,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   }
 
   const testServer = async (payload: ElectronMcpTestPayload): Promise<ElectronMcpTestResult> => {
+    if (isCustomProvidersDisabled())
+      throw new Error('MCP unavailable in this distribution')
     const startedAt = Date.now()
     let transport: McpTransport | null = null
     let client: Client | null = null
@@ -1026,6 +1033,9 @@ export async function setupMcpManager(terminalApproval?: TerminalApprovalOptions
   onAppBeforeQuit(async () => {
     await manager.stopAll()
   })
+
+  if (isCustomProvidersDisabled())
+    return manager
 
   await manager.ensureConfigFile()
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useModsServerChannelStore } from '@proj-airi/stage-ui/stores/mods/api/channel-server'
 import { DockButton, lampFlickerAnimationClass } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
@@ -37,7 +38,7 @@ const tooltipLabel = computed(() => {
 </script>
 
 <template>
-  <DockButton :label="tooltipLabel" @click="openSettings({ route: '/settings/connection' })">
+  <DockButton v-if="!isCustomProvidersDisabled()" :label="tooltipLabel" @click="openSettings({ route: '/settings/connection' })">
     <span :class="iconClasses" />
   </DockButton>
 </template>

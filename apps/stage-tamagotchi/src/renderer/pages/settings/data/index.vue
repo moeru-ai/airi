@@ -9,6 +9,7 @@ import DownloadedModelsSection from '@proj-airi/stage-pages/pages/settings/data/
 import ModelsModulesSection from '@proj-airi/stage-pages/pages/settings/data/components/models-modules-section.vue'
 
 import { createDataSettingsStatusState } from '@proj-airi/stage-pages/pages/settings/data/status'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { Alert } from '@proj-airi/ui'
 import { computed } from 'vue'
@@ -38,7 +39,7 @@ async function syncImportedChats(payload: ChatSessionsExport) {
     </Alert>
     <DesktopFolderSection @status="handleStatus" />
     <ChatsSection :sync-imported-chats="syncImportedChats" @status="handleStatus" />
-    <DownloadedModelsSection @status="handleStatus" />
+    <DownloadedModelsSection v-if="!isCustomProvidersDisabled()" @status="handleStatus" />
     <ModelsModulesSection @status="handleStatus" />
     <DesktopResetSection @status="handleStatus" />
     <DangerSection @status="handleStatus" />

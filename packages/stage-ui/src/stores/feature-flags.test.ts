@@ -19,7 +19,8 @@ const authState = vi.hoisted(() => ({
   hasCredentials: false,
 }))
 
-vi.mock('@proj-airi/stage-shared', () => ({
+vi.mock('@proj-airi/stage-shared', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/stage-shared')>(),
   isStageTamagotchi: () => envState.desktop,
   isStageCapacitor: () => envState.capacitor,
 }))

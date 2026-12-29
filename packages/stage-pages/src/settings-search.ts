@@ -14,11 +14,19 @@ import type { SettingsSearchModuleSource } from '@proj-airi/stage-ui/libs/settin
  * - An app that replaces a shared page with a different page puts its own module under the same name, such as `settings:data`.
  */
 export const settingsSearchModules: Readonly<Record<string, SettingsSearchModuleSource>> = {
+  ...(import.meta.env.VITE_DISTRIBUTION === 'steam'
+    ? {}
+    : {
+        'settings:connection': { routes: ['/settings/connection'] },
+        'settings:flux': { routes: ['/settings/flux'] },
+        'modules:tool-cards': () => import('./pages/settings/modules/tool-cards.search'),
+        'settings:providers': () => import('./pages/settings/providers/index.search'),
+        'providers:comfyui': () => import('./pages/settings/providers/artistry/comfyui.search'),
+        'system:experimental': () => import('./pages/settings/system/experimental.search'),
+      }),
   'settings:account': () => import('./pages/settings/account/index.search'),
   'settings:airi-card': () => import('./pages/settings/airi-card/index.search'),
-  'settings:connection': { routes: ['/settings/connection'] },
   'settings:data': () => import('./pages/settings/data/index.search'),
-  'settings:flux': { routes: ['/settings/flux'] },
   'settings:usage': { routes: ['/settings/usage'] },
   'settings:memory': { routes: ['/settings/memory'] },
   'settings:model-library': { routes: ['/settings/model-library'] },
@@ -26,16 +34,12 @@ export const settingsSearchModules: Readonly<Record<string, SettingsSearchModule
   'settings:modules': { routes: ['/settings/modules'] },
   'modules:consciousness': () => import('./pages/settings/modules/consciousness.search'),
   'modules:speech': () => import('./pages/settings/modules/speech.search'),
-  'modules:transcriber': () => import('./pages/settings/modules/hearing/transcriber.search'),
+  'modules:transcriber': import.meta.env.VITE_DISTRIBUTION === 'steam' ? { routes: ['/settings/modules/hearing/transcriber'] } : () => import('./pages/settings/modules/hearing/transcriber.search'),
   'modules:wake-words': () => import('./pages/settings/modules/hearing/wake-words.search'),
   'modules:vision': () => import('./pages/settings/modules/vision.search'),
   'modules:stickers': () => import('./pages/settings/modules/stickers.search'),
-  'modules:tool-cards': () => import('./pages/settings/modules/tool-cards.search'),
   'modules:memories': () => import('./pages/settings/modules/memory-long-term-memories.search'),
   'modules:recipes': () => import('./pages/settings/modules/memory-long-term-recipes.search'),
-  'settings:providers': () => import('./pages/settings/providers/index.search'),
-  'providers:comfyui': () => import('./pages/settings/providers/artistry/comfyui.search'),
   'settings:scene': () => import('./pages/settings/scene/index.search'),
   'settings:system': { routes: ['/settings/system'] },
-  'system:experimental': () => import('./pages/settings/system/experimental.search'),
 }

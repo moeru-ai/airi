@@ -15,6 +15,7 @@ import type { CharacterAvatarModelReference } from '../../types/avatar-model'
 import localeMessages from '@proj-airi/i18n/locales'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, readDeletedCharacterIds, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
@@ -41,10 +42,11 @@ import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/ch
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
 import { ACCOUNT_SYNC_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
+import { OFFICIAL_SPEECH_PROVIDER_ID } from '../../libs/providers/providers/official/constants'
 import { getCloudUrl, SERVER_URL } from '../../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../../libs/sync-runner'
 import { wakeWordSchema } from '../../libs/voice/wake-words'
-import { clearModuleSelections, normalizeCardSpeech, resolveModuleSelection } from '../../services/airi-card-modules'
+import { canUseCardSelection, clearModuleSelections, normalizeCardSpeech, resolveModuleSelection } from '../../services/airi-card-modules'
 import { createAvatarModelReference } from '../../services/avatar-model'
 import { normalizeContextWindow } from '../../types/airiCard'
 import { useAuthStore } from '../auth'
@@ -188,7 +190,7 @@ function resolveSystemPrompt(
     card.description,
     card.personality,
     card.scenario,
-    card.extensions.airi.modules.artistry?.widgetInstruction,
+    isCustomProvidersDisabled() ? undefined : card.extensions.airi.modules.artistry?.widgetInstruction,
     formatLive2DActPrompt(expressions, motions),
   ].filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
 
@@ -426,6 +428,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (provider?.configuredBy !== 'authentication')
       return
 
+    if (isCustomProvidersDisabled())
+      return await speech.prepareManagedSpeech(true)
     speech.ensureActiveSpeechModel()
     await speech.loadVoicesForProvider(
       speech.activeSpeechProvider,
@@ -997,17 +1001,22 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * for this language. Offline, without a cloud template, or when Cloud only has another language, it is the
    * bundled template, which follows the locale.
    */
-  async function resolveCharacterTemplate() {
+  async function resolveCharacterTemplate(language = locale.value) {
     // The market template rolls out behind a Cloud flag. Without it, no request leaves the device.
-    if (!useFeatureFlagsStore(pinia).isEnabled(MARKET_CHARACTER_TEMPLATE_FLAG.key))
-      return builtInCard.value
-    const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), locale.value)
-    if (cloud && servesDeviceLanguage(cloud.locale, locale.value)) {
-      const parsed = safeParse(synchronizedCardSchema, cloud.card)
-      if (parsed.success)
-        return newAiriCard(parsed.output)
+    if (useFeatureFlagsStore(pinia).isEnabled(MARKET_CHARACTER_TEMPLATE_FLAG.key)) {
+      const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), language)
+      if (cloud && servesDeviceLanguage(cloud.locale, language)) {
+        const parsed = safeParse(synchronizedCardSchema, cloud.card)
+        if (parsed.success)
+          return newAiriCard(parsed.output)
+      }
     }
-    return builtInCard.value
+
+    // On desktop, the welcome window can request a refresh before the leader receives the locale change.
+    const bundled = builtInCard.value
+    if (language === locale.value)
+      return bundled
+    return { ...bundled, description: t('base.prompt.prefix', {}, { locale: language }) }
   }
 
   /**
@@ -1019,13 +1028,13 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    *
    * @returns `true` when the content of the starter card changed.
    */
-  async function refreshStarterCard() {
+  async function refreshStarterCard(language = locale.value) {
     if (!uneditedStarterSeed())
       return false
 
     // A language change during a request starts another refresh. Only the latest one writes the card.
     const generation = ++starterRefreshGeneration
-    const template = await resolveCharacterTemplate()
+    const template = await resolveCharacterTemplate(language)
     if (generation !== starterRefreshGeneration)
       return false
 
@@ -1682,11 +1691,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return {
       get consciousness() {
         const store = useConsciousnessStore(pinia)
-        return resolveChatModule(modules.consciousness, { provider: store.activeProvider, model: store.activeModel })
+        return resolveChatModule('consciousness', modules.consciousness, { provider: store.activeProvider, model: store.activeModel })
       },
       get vision() {
         const store = useVisionStore(pinia)
-        return resolveChatModule(modules.vision, { provider: store.activeProvider, model: store.activeModel })
+        return resolveChatModule('vision', modules.vision, { provider: store.activeProvider, model: store.activeModel })
       },
       get speech() {
         const store = useSpeechStore(pinia)
@@ -1701,12 +1710,33 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return provider?.configuredBy === 'authentication' && provider.status === 'unconfigured'
   }
 
-  function resolveChatModule(own: CardModuleDefaults['consciousness'], fallback: CardModuleDefaults['consciousness']): CardModuleDefaults['consciousness'] {
+  const managedSpeechModels = computed(() => isCustomProvidersDisabled()
+    ? useProviderStore(pinia).getModelsForProvider(OFFICIAL_SPEECH_PROVIDER_ID)
+    : [])
+
+  function resolveChatModule(module: 'consciousness' | 'vision', own: CardModuleDefaults['consciousness'], fallback: CardModuleDefaults['consciousness']): CardModuleDefaults['consciousness'] {
+    if (isCustomProvidersDisabled() && (!fallback.provider || !canUseCardSelection(module, own)))
+      return fallback
     const selection = resolveModuleSelection(own, fallback)
     return isSignedOutProvider(selection.provider) ? { provider: '', model: '' } : selection
   }
 
   function resolveSpeechModule(own: AiriExtension['modules']['speech'], fallback: CardModuleDefaults['speech']): CardModuleDefaults['speech'] {
+    if (isCustomProvidersDisabled()) {
+      if (fallback.provider !== OFFICIAL_SPEECH_PROVIDER_ID || !canUseCardSelection('speech', own, managedSpeechModels.value))
+        return fallback
+      const model = own.model || fallback.model
+      if (model !== fallback.model && !own.voice_id)
+        return fallback
+      if (own.voice_id) {
+        // The account model inherits its voice during discovery. Other models must stay visible so the stage can load them.
+        const voices = useSpeechStore(pinia).voicesForModel(fallback.provider, model)
+        if (!voices && model === fallback.model)
+          return fallback
+        if (voices && !voices.some(voice => voice.id === own.voice_id))
+          return fallback
+      }
+    }
     const selection = resolveModuleSelection(own, fallback)
     if (isSignedOutProvider(selection.provider))
       return { provider: 'speech-noop', model: '', voice_id: '' }
@@ -1718,8 +1748,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
   function resolveModules(modules: AiriExtension['modules'], defaults: CardModuleDefaults): CardModuleDefaults {
     return {
-      consciousness: resolveChatModule(modules.consciousness, defaults.consciousness),
-      vision: resolveChatModule(modules.vision, defaults.vision),
+      consciousness: resolveChatModule('consciousness', modules.consciousness, defaults.consciousness),
+      vision: resolveChatModule('vision', modules.vision, defaults.vision),
       speech: resolveSpeechModule(modules.speech, defaults.speech),
     }
   }
@@ -1784,7 +1814,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     await applyActiveAvatarModel()
 
-    if (extension.modules?.artistry) {
+    if (!isCustomProvidersDisabled() && extension.modules?.artistry) {
       const selection = resolveModuleSelection({
         provider: extension.modules.artistry.provider ?? '',
         model: extension.modules.artistry.model ?? '',
@@ -1821,6 +1851,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     cards,
     /** The global defaults of the modules, read from the module stores. */
     moduleDefaults: computed(readModuleDefaults),
+    managedSpeechModels,
     characterModules,
     activeCard,
     activeCardId,

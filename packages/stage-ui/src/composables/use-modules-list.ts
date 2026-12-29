@@ -1,5 +1,6 @@
 import type { BeatSyncDetectorState } from '@proj-airi/stage-shared/beat-sync'
 
+import { isCustomProvidersDisabled, isSettingsPathAllowed } from '@proj-airi/stage-shared'
 import { getBeatSyncState, isBeatSyncSupported, listenBeatSyncStateChange } from '@proj-airi/stage-shared/beat-sync'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -54,7 +55,8 @@ export function useModulesList() {
   const beatSyncState = ref<BeatSyncDetectorState>()
   const beatSyncSupported = isBeatSyncSupported()
 
-  minecraftStore.initialize()
+  if (!isCustomProvidersDisabled())
+    minecraftStore.initialize()
 
   const modulesList = computed<Module[]>(() => [
     {
@@ -203,7 +205,7 @@ export function useModulesList() {
           category: 'essential',
         }]
       : []),
-  ])
+  ].filter(item => isSettingsPathAllowed(item.to)))
 
   const categorizedModules = computed(() => {
     return modulesList.value.reduce((categories, module) => {

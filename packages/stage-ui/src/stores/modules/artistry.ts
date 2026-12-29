@@ -1,8 +1,10 @@
 import type { ArtistryGlobals, ComfyUIWorkflowTemplate } from '@proj-airi/stage-shared'
 import type {} from 'pinia-plugin-synced'
 
+import { artistryGlobalsSchema, isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
+import { parse } from 'valibot'
 import { computed, isRef, ref, watch } from 'vue'
 
 // The settings that this module reads and writes.
@@ -27,6 +29,16 @@ export interface ResolvedArtistryConfig {
   promptPrefix?: string
   options?: Record<string, any>
   globals: ArtistryGlobals
+}
+
+/** A disabled renderer must not pass saved workflows or keys to a generation request. */
+export function disabledArtistryConfig() {
+  return {
+    provider: 'none',
+    model: '',
+    promptPrefix: '',
+    globals: parse(artistryGlobalsSchema, { comfyuiServerUrl: '' }),
+  } satisfies ResolvedArtistryConfig
 }
 
 export const useArtistryStore = defineStore('artistry', () => {
@@ -140,7 +152,7 @@ export const useArtistryStore = defineStore('artistry', () => {
   watch(globalPromptPrefix, val => defaultPromptPrefix.value = val)
 
   const configured = computed(() => {
-    if (!activeProvider.value)
+    if (isCustomProvidersDisabled() || !activeProvider.value)
       return false
 
     if (activeProvider.value === 'none')
@@ -161,18 +173,20 @@ export const useArtistryStore = defineStore('artistry', () => {
     return true
   })
 
-  const artistryGlobals = computed(() => ({
-    comfyuiServerUrl: comfyuiServerUrl.value,
-    comfyuiSavedWorkflows: comfyuiSavedWorkflows.value,
-    comfyuiActiveWorkflow: comfyuiActiveWorkflow.value,
-    replicateApiKey: replicateApiKey.value,
-    replicateDefaultModel: replicateDefaultModel.value,
-    replicateAspectRatio: replicateAspectRatio.value,
-    replicateInferenceSteps: replicateInferenceSteps.value,
-    nanobananaApiKey: nanobananaApiKey.value,
-    nanobananaModel: nanobananaModel.value,
-    nanobananaResolution: nanobananaResolution.value,
-  }))
+  const artistryGlobals = computed(() => isCustomProvidersDisabled()
+    ? disabledArtistryConfig().globals
+    : ({
+        comfyuiServerUrl: comfyuiServerUrl.value,
+        comfyuiSavedWorkflows: comfyuiSavedWorkflows.value,
+        comfyuiActiveWorkflow: comfyuiActiveWorkflow.value,
+        replicateApiKey: replicateApiKey.value,
+        replicateDefaultModel: replicateDefaultModel.value,
+        replicateAspectRatio: replicateAspectRatio.value,
+        replicateInferenceSteps: replicateInferenceSteps.value,
+        nanobananaApiKey: nanobananaApiKey.value,
+        nanobananaModel: nanobananaModel.value,
+        nanobananaResolution: nanobananaResolution.value,
+      }))
 
   return {
     configured,
@@ -223,6 +237,9 @@ export const useArtistryStore = defineStore('artistry', () => {
  * @param store - The artistry store instance (from useArtistryStore())
  */
 export function resolveArtistryConfigFromStore(store: any): ResolvedArtistryConfig {
+  if (isCustomProvidersDisabled())
+    return disabledArtistryConfig()
+
   const unwrap = (val: any) => {
     if (isRef(val))
       return val.value

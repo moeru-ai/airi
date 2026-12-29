@@ -2,6 +2,7 @@
 import type { OnboardingStepNextHandler } from './types'
 
 import { all } from '@proj-airi/i18n'
+import { isCustomProvidersDisabled, isFluxPurchaseDisabled } from '@proj-airi/stage-shared'
 import { Button, DropdownMenu } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuItem } from 'reka-ui'
@@ -21,7 +22,7 @@ interface Props {
 }
 
 const props = defineProps<Props>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const authStore = useAuthStore()
 const settingsStore = useSettingsGeneral()
 const { language } = storeToRefs(settingsStore)
@@ -33,9 +34,9 @@ const languages = computed(() => {
 
 // A new device starts with the bundled starter template. While the user has not edited that card, it takes the
 // template in the language that the user chooses here.
-watch(() => [cardStore.ready, cardStore.builtInCard.description] as const, async ([ready]) => {
+watch([() => cardStore.ready, locale], async ([ready, selectedLanguage]) => {
   if (ready)
-    await cardStore.refreshStarterCard()
+    await cardStore.refreshStarterCard(selectedLanguage)
 }, { immediate: true })
 
 // The dialog stays open during sign-in. A canceled sign-in returns to it. A finished sign-in
@@ -132,7 +133,7 @@ function handleLocalSetup() {
         :delay="100"
         :class="['text-sm', 'text-neutral-600', 'md:text-lg', 'dark:text-neutral-400']"
       >
-        {{ t('settings.dialogs.onboarding.description') }}
+        {{ isCustomProvidersDisabled() ? t('stage.chat.provider-configuration.sign-in-description-official-only') : t('settings.dialogs.onboarding.description') }}
       </p>
     </div>
     <div :class="['mx-2 flex flex-col items-stretch gap-2']">
@@ -150,7 +151,7 @@ function handleLocalSetup() {
         @click="handleLogin"
       />
       <Button
-        v-if="props.customProviderSetupEnabled"
+        v-if="!isCustomProvidersDisabled() && props.customProviderSetupEnabled"
         v-motion="{
           initial: { opacity: 0 },
           enter: { opacity: 1 },
@@ -178,6 +179,7 @@ function handleLocalSetup() {
       ]"
     >
       <a
+        v-if="!isFluxPurchaseDisabled()"
         :href="AIRI_FLUX_URL"
         target="_blank"
         rel="noopener noreferrer"
@@ -185,7 +187,7 @@ function handleLocalSetup() {
       >
         {{ t('settings.dialogs.onboarding.pricingLink') }}
       </a>
-      <span aria-hidden="true" :class="['size-0.5 rounded-full bg-current']" />
+      <span v-if="!isFluxPurchaseDisabled()" aria-hidden="true" :class="['size-0.5 rounded-full bg-current']" />
       <a
         :href="AIRI_TERMS_URL"
         target="_blank"

@@ -6,14 +6,47 @@ import type { ToolAttributionContext } from '../../../types/chat'
 import type { DescribeToolImage } from './tool-images'
 
 import { createSparkCommandTool } from '@proj-airi/core-agent/agents/spark-command'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { uniqBy } from 'es-toolkit'
 
 import { createWebSearchTools, mcp } from '../../../tools'
+import { ASK_QUESTIONS_TOOL_NAME } from '../../../tools/ask-questions'
+import { CARD_EVENT_TOOL_NAME } from '../../../tools/card-event'
+import { LIST_TIMERS_TOOL_NAME, STOP_TIMER_TOOL_NAME } from '../../../tools/card-timers'
+import { DRAW_CARD_TOOL_NAME } from '../../../tools/draw-card'
+import { JUDGE_RECIPE_TOOL_NAME } from '../../../tools/judge-recipe'
+import { CHANGE_GENERAL_MEMORY_TOOL_NAME, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from '../../../tools/memory'
+import { PROPOSE_RECIPE_TOOL_NAME, READ_RECIPE_TOOL_NAME } from '../../../tools/propose-recipe'
+import { SEARCH_ICONS_TOOL_NAME } from '../../../tools/search-icons'
+import { SHOW_PART_TOOL_NAME } from '../../../tools/show-part'
+import { USE_RECIPE_TOOL_NAME } from '../../../tools/use-recipe'
+import { WAKE_WORDS_TOOL_NAME } from '../../../tools/wake-words'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useWebSearchStore } from '../../modules/web-search'
 import { withCallSummary } from './tool-call-summary'
 import { withDescribedImages } from './tool-images'
 import { useLlmToolsStore } from './tools'
+
+// The chat adds these to a turn itself. Never load runtime registrations, MCP or search to build this list.
+const localTools = new Set<string>([
+  READ_MEMORY_TOOL_NAME,
+  WRITE_MEMORY_TOOL_NAME,
+  FORGET_MEMORY_TOOL_NAME,
+  SHARE_MEMORY_TOOL_NAME,
+  CHANGE_GENERAL_MEMORY_TOOL_NAME,
+  WAKE_WORDS_TOOL_NAME,
+  ASK_QUESTIONS_TOOL_NAME,
+  DRAW_CARD_TOOL_NAME,
+  SEARCH_ICONS_TOOL_NAME,
+  PROPOSE_RECIPE_TOOL_NAME,
+  READ_RECIPE_TOOL_NAME,
+  USE_RECIPE_TOOL_NAME,
+  JUDGE_RECIPE_TOOL_NAME,
+  SHOW_PART_TOOL_NAME,
+  CARD_EVENT_TOOL_NAME,
+  LIST_TIMERS_TOOL_NAME,
+  STOP_TIMER_TOOL_NAME,
+])
 
 type ToolSource = Tool[] | (() => Promise<Tool[]>)
 
@@ -179,16 +212,17 @@ function withToolAttribution(tool: Tool, attribution?: ToolAttributionContext): 
  * Every tool asks the model for a summary of each call. See {@link withCallSummary}.
  */
 export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Promise<ExecutableTool[]> {
-  const activeTools = await resolveActiveTools(options.activeTools)
+  const localOnly = isCustomProvidersDisabled()
+  const activeTools = localOnly ? [] : await resolveActiveTools(options.activeTools)
   const [
     builtInTools,
     sparkCommandTools,
     webSearchTools,
     customTools,
   ] = await Promise.all([
-    resolveToolSource(options.builtInTools ?? mcp),
-    resolveSparkCommandTools(options.sparkCommandTools),
-    resolveWebSearchTools(options.webSearchTools),
+    localOnly ? [] : resolveToolSource(options.builtInTools ?? mcp),
+    localOnly ? [] : resolveSparkCommandTools(options.sparkCommandTools),
+    localOnly ? [] : resolveWebSearchTools(options.webSearchTools),
     resolveCustomTools(options.customTools),
   ])
 
@@ -197,7 +231,12 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
       ...builtInTools,
       ...sparkCommandTools,
       ...webSearchTools,
-      ...customTools,
+      ...customTools.filter((tool) => {
+        if (!localOnly)
+          return true
+        const name = toolNameFrom(tool)
+        return name && (localTools.has(name) || name.startsWith('recipe_'))
+      }),
       ...activeTools,
     ].toReversed(),
     tool => toolNameFrom(tool) ?? tool,

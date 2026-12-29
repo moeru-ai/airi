@@ -1,5 +1,6 @@
 import type { HomeAssistantExposure, HomeAssistantExposureMode } from '../../libs/home-assistant/exposure'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
@@ -55,7 +56,7 @@ export const useHomeAssistantStore = defineStore('home-assistant', () => {
       deniedEntities.reset()
   }, { flush: 'sync', immediate: true })
 
-  const configured = computed(() => enabled.value && hasCredentials.value)
+  const configured = computed(() => !isCustomProvidersDisabled() && enabled.value && hasCredentials.value)
 
   /**
    * The access mode the settings page edits.

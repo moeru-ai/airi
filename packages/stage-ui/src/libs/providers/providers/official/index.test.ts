@@ -21,6 +21,21 @@ function stubSpeechFetch(bodies: unknown[]) {
 }
 
 describe('official chat provider', () => {
+  it('offers only the managed alias and no native search in Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      const provider = await providerOfficialChat.createProvider({})
+      if (!isGenerationProvider(provider))
+        throw new Error('Expected generation')
+      const models = await providerOfficialChat.extraMethods?.listModels?.({}, provider)
+      expect(models?.map(model => model.id)).toEqual(['auto'])
+      expect(provider.generation('auto')).toMatchObject({ protocol: 'responses', webSearch: false })
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('defaults a new configuration to Responses with native Web Search', async () => {
     const schema = await providerOfficialChat.createProviderConfig({ t: key => key })
     expect(z.parse(schema, {})).toEqual({ api: 'responses' })

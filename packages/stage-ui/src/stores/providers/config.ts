@@ -7,6 +7,7 @@ import type { ProviderSyncRow, ProviderSyncSnapshot } from './merge'
 
 import { errorMessageFrom } from '@moeru/std'
 import { ProviderConnectionSchema } from '@proj-airi/server-sdk-shared/v2'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, settingsRuntime, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { isEqual, isPlainObject } from 'es-toolkit'
@@ -17,6 +18,7 @@ import { computed, onScopeDispose, shallowRef, toRaw, watch } from 'vue'
 
 import { client } from '../../composables/api'
 import { getDefinedProvider } from '../../libs/providers'
+import { allowsProviderInstance } from '../../libs/providers/distribution'
 import { inferenceServiceProvidersService as service } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
 import { useProfilesStore } from '../profiles'
@@ -110,7 +112,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   }
   /** The signed-in account of this profile takes the provider changes of this device. */
   function canReachAccount() {
-    return authStore.isAuthenticated
+    return !isCustomProvidersDisabled() && authStore.isAuthenticated
       && authStore.isSessionVerified
       && profilesStore.canSyncAccount(authStore.userId)
       && syncPreferences.isEnabled('settings')
@@ -247,14 +249,16 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     void schedulePush()
   })
 
+  const permittedEntries = computed(() => Object.entries(providers.value)
+    .filter(([id, provider]) => allowsProviderInstance(id, provider.definitionId)))
   const configs = computed(() => Object.fromEntries(
-    Object.entries(providers.value).map(([providerId, provider]) => [providerId, provider.config]),
+    permittedEntries.value.map(([providerId, provider]) => [providerId, provider.config]),
   ))
   const listedProviders = computed(() => Object.fromEntries(
-    Object.entries(providers.value).filter(([providerId]) => addedProviders.value[providerId]),
+    permittedEntries.value.filter(([providerId]) => addedProviders.value[providerId]),
   ))
   const configuredProviders = computed(() => Object.fromEntries(
-    Object.entries(providers.value).map(([providerId, provider]) => [providerId, provider.status === 'configured']),
+    permittedEntries.value.map(([providerId, provider]) => [providerId, provider.status === 'configured']),
   ))
 
   /** The local changes that wait for the account: configured providers that differ from it, and deletions. */
@@ -284,11 +288,12 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   })
 
   function getProvider(providerId: string) {
-    return providers.value[providerId]
+    const provider = providers.value[providerId]
+    return provider && allowsProviderInstance(providerId, provider.definitionId) ? provider : undefined
   }
 
   function getProviderConfig(providerId: string) {
-    return providers.value[providerId]?.config
+    return configs.value[providerId]
   }
 
   /**
@@ -298,12 +303,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * A stored proxy fails `structuredClone` when the config leaves this store.
    */
   function getRawProvider(providerId: string) {
-    const provider = providers.value[providerId]
+    const provider = getProvider(providerId)
     return provider ? toRaw(provider) : undefined
   }
 
   function ensureProvider(providerId: string, definitionId: string, config: Record<string, unknown> = {}) {
-    const current = providers.value[providerId]
+    if (!allowsProviderInstance(providerId, definitionId))
+      throw new Error('Provider unavailable in this distribution')
+    const current = getProvider(providerId)
     if (current)
       return current
 
@@ -332,7 +339,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   }
 
   function setProviderStatus(providerId: string, status: ProviderValidationStatus) {
-    const provider = providers.value[providerId]
+    const provider = getProvider(providerId)
     if (!provider)
       return
 
@@ -689,7 +696,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   }
 
   async function updateProviderConfig(providerId: string, config: Record<string, unknown>, status: ProviderValidationStatus) {
-    const provider = providers.value[providerId]
+    const provider = getProvider(providerId)
     if (!provider)
       return
 

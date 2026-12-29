@@ -35,6 +35,7 @@ describe('card detail history', () => {
     cleanup()
     disposePinia(pinia)
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     localStorage.clear()
   })
 
@@ -55,6 +56,19 @@ describe('card detail history', () => {
     await expect.poll(() => useDisplayModelsStore(pinia).displayModels.length).toBeGreaterThan(0)
     return { screen, cardId }
   }
+
+  it('omits stale models and provider labels from the Steam card details', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const { screen, cardId } = await renderDetail()
+    const modules = useAiriCardStore(pinia).cards.get(cardId)!.extensions.airi.modules
+    modules.consciousness = { provider: '', model: 'legacy-chat' }
+    modules.vision = { provider: 'vision-ollama', model: 'legacy-vision' }
+    modules.speech = { provider: '', model: 'legacy-speech', voice_id: 'old-voice' }
+    await screen.rerender({ initialTab: 'modules' })
+    const details = screen.container.querySelector('#card-detail-modules')
+    expect(details).not.toBeNull()
+    expect(details?.textContent).not.toMatch(/legacy-|ollama|old-voice|provider/i)
+  })
 
   it('offers the model editor only for the active character', async () => {
     const { screen, cardId } = await renderDetail()

@@ -3,7 +3,7 @@ import type { Message } from '@proj-airi/core-agent'
 import { defineInvoke, defineInvokeEventa } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/renderer'
 import { chatMessagesToTurns, streamFrom } from '@proj-airi/core-agent'
-import { artistryGenerateHeadless } from '@proj-airi/stage-shared'
+import { artistryGenerateHeadless, isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { cloneDeep } from 'es-toolkit'
 import { defineStore } from 'pinia'
 import { ref, toRaw } from 'vue'
@@ -47,6 +47,8 @@ export const useAutonomousArtistryStore = defineStore('artistry-autonomous', () 
    * Analyzes the context in parallel and triggers a visual if threshold is met.
    */
   async function runArtistTask(inputText: string, history: Message[] = [], targetOverride?: 'user' | 'assistant', targetSessionId = chatSessionStore.activeSessionId) {
+    if (isCustomProvidersDisabled())
+      return
     if (isProcessing.value) {
       artistLog('Skipping task: Already processing another task.')
       return

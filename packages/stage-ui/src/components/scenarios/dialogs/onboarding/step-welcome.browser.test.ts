@@ -12,6 +12,7 @@ import StepWelcome from './step-welcome.vue'
 
 import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-links'
 import { useAuthStore } from '../../../../stores/auth'
+import { useFeatureFlagsStore } from '../../../../stores/feature-flags'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 
 const { cloudDefault } = vi.hoisted(() => ({
@@ -21,22 +22,13 @@ const { cloudDefault } = vi.hoisted(() => ({
   }),
 }))
 
-// The market template rolls out behind a Cloud flag. These tests run with it on.
-// NOTICE:
-// A factory that awaits importOriginal for this store never resolves in browser mode, and the whole file hangs.
-// Only useFeatureFlagsStore is imported from this module by the stores that onboarding loads.
-// Seen in rc with vitest 4.1.12 browser mode on 2026-12-06.
-// Remove when the factory can load the original module, or when the test sets the flag through the real store.
-vi.mock('../../../../stores/feature-flags', () => ({
-  useFeatureFlagsStore: () => ({ isEnabled: (key: string) => key === 'market-character-template' }),
-}))
-
 vi.mock('@proj-airi/cloud-client', async importOriginal => ({
   ...await importOriginal<typeof import('@proj-airi/cloud-client')>(),
   marketServiceGetMarketDefault: cloudDefault,
 }))
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   // The card store keeps its cards in the local storage.
   localStorage.clear()
@@ -124,6 +116,14 @@ describe('desktop onboarding sign-in', () => {
 })
 
 describe('onboarding public links', () => {
+  it('keeps the terms and omits the pricing link in Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const screen = await renderWelcomeStep(true)
+    expect(document.body.textContent).not.toContain('Setup with your provider')
+    expect(screen.getByRole('link', { name: 'Pricing' }).query()).toBeNull()
+    await expect.element(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', AIRI_TERMS_URL)
+  })
+
   it('links to public pricing and terms without requiring sign-in', async () => {
     const screen = await renderWelcomeStep(true)
 
@@ -134,8 +134,10 @@ describe('onboarding public links', () => {
 
 describe('onboarding language choice', () => {
   /** Renders the welcome step in English, in an app that creates the starter card as a first start does. */
-  async function renderWithStarterCard() {
+  async function renderWithStarterCard(useCloud = true) {
     const pinia = createPinia()
+    // The storage setup can load feature flags before browser module mocks. Set the flag on this app's store.
+    vi.spyOn(useFeatureFlagsStore(pinia), 'isEnabled').mockImplementation(key => useCloud && key === 'market-character-template')
     const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-Hans': zhHans }, ...createFallbackOptions(console.warn) })
     const App = defineComponent({
       setup() {
@@ -151,6 +153,7 @@ describe('onboarding language choice', () => {
       },
     })
     const cardStore = useAiriCardStore(pinia)
+    await expect.poll(() => cardStore.ready).toBe(true)
     await expect.poll(() => cardStore.activeCard).toBeDefined()
     return { cardStore, i18n }
   }
@@ -160,10 +163,26 @@ describe('onboarding language choice', () => {
     const english = cardStore.builtInCard.description
     expect(cardStore.activeCard?.description).toBe(english)
 
+    const request = vi.spyOn(cardStore, 'refreshStarterCard')
     i18n.global.locale.value = 'zh-Hans'
 
+    await expect.poll(() => request.mock.calls.some(([locale]) => locale === 'zh-Hans')).toBe(true)
     await expect.poll(() => cardStore.activeCard?.description).not.toBe(english)
     expect(cardStore.activeCard?.description).toBe(cardStore.builtInCard.description)
+  })
+
+  it('applies the language requested by the welcome window before the leader changes locale', async () => {
+    const { cardStore, i18n } = await renderWithStarterCard(false)
+    const originalId = cardStore.activeCardId
+    const english = cardStore.builtInCard.description
+    const chinese = createI18n({ legacy: false, locale: 'zh-Hans', messages: { 'zh-Hans': zhHans } })
+
+    await expect(cardStore.refreshStarterCard('zh-Hans')).resolves.toBe(true)
+
+    expect(i18n.global.locale.value).toBe('en')
+    expect(cardStore.activeCardId).toBe(originalId)
+    expect(cardStore.activeCard?.description).toBe(chinese.global.t('base.prompt.prefix'))
+    expect(cardStore.builtInCard.description).toBe(english)
   })
 
   it('gives the unedited starter card the cloud template of the chosen language', async () => {

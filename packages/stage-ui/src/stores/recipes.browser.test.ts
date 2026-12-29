@@ -4,6 +4,7 @@ import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { storage } from '../database/storage'
+import { capabilityOf } from '../libs/recipe-content'
 import { useRecipesStore } from './recipes'
 
 const records = prefixStorage(storage, 'recipes')
@@ -27,6 +28,29 @@ describe('recipes store', () => {
       disposePinia(pinia)
     localStorage.removeItem('recipes/custom')
     await records.clear()
+  })
+
+  it('leaves offline recipes available and ignores prior network grants on Steam', async () => {
+    const direct = createStore()
+    const fields = { description: 'A list.', instructions: 'Make a list.', keywords: [], enabled: true }
+    await direct.add({ ...fields, name: 'Notes' })
+    await direct.add({ ...fields, name: 'Remote', permissions: [{ kind: 'network', purpose: 'Load a list.', allowed: true }] })
+    const saved = direct.recipes.find(recipe => recipe.name === 'Remote')!
+    expect(capabilityOf(saved, 'network', direct.recipes)).toBe('allowed')
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      const steam = createStore()
+      await steam.ready()
+      expect(steam.recipes.map(recipe => recipe.name)).toEqual(['Notes'])
+      expect(steam.usable.map(recipe => recipe.name)).toEqual(['Notes'])
+      expect(capabilityOf(saved, 'network', steam.recipes)).toBe('missing')
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+    const reopened = createStore()
+    await reopened.ready()
+    expect(reopened.recipes.map(recipe => recipe.name)).toContain('Remote')
   })
 
   // A model proposal waits for the owner. After one approval it runs without asking again.

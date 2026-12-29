@@ -1,6 +1,7 @@
 import type { JSONSchema7, Tool, ExecutableTool as XsaiExecutableTool } from '@xsai/text'
 import type {} from 'pinia-plugin-synced'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
@@ -92,6 +93,8 @@ export const useLlmToolsStore = defineStore('llm-tools', () => {
 
   /** Resolves registered tools in the requested model-facing name order. */
   function getToolsByNames(...names: string[]): XsaiExecutableTool[] {
+    if (isCustomProvidersDisabled())
+      return []
     return names.flatMap((name) => {
       const definition = tools.value.findLast(tool => toolNameOf(tool) === name)
       return definition ? [executableToolFrom(definition)] : []

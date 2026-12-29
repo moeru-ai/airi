@@ -27,6 +27,18 @@ describe('useLlmToolsStore', () => {
     setActivePinia(createPinia())
   })
 
+  it('cannot restore a runtime tool under the name of a local tool in Steam', () => {
+    const store = useLlmToolsStore()
+    store.addTools(createExecutableTool('plugin:extra:memory', 'builtIn_readMemory'))
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    try {
+      expect(store.getToolsByNames('builtIn_readMemory')).toEqual([])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('stores serializable definitions and keeps executors outside Pinia state', async () => {
     const store = useLlmToolsStore()
     const executableTool = createExecutableTool('plugin:chess:play', 'play_chess')

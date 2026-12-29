@@ -168,7 +168,7 @@ chat:
     action: Open provider settings
     sign-in-title: Sign in to start chatting
     sign-in-description: Sign in to use the official AIRI provider, or set up your own provider in Settings.
-    sign-in-description-official-only: Sign in to use the official AIRI provider.
+    sign-in-description-official-only: Sign in to AIRI to chat with your character, hear their voice, and share images.
     sign-in-action: Sign in
   archived-session:
     description: This chat is archived. Restore it to continue.

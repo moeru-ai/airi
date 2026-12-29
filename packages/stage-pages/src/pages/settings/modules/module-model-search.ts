@@ -4,6 +4,7 @@ import type { ProviderViews } from '@proj-airi/stage-ui/libs/providers/views'
 import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
 
 import { translateMetadata } from '@proj-airi/i18n'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
@@ -56,11 +57,11 @@ export async function moduleModelItems(module: ModelSearchModule, providers: rea
     const card = providers.find(candidate => candidate.id === cardOf(provider.id)) ?? provider
     const cardKey = moduleProviderSearchKey(module, card.id)
     return [
-      ...(card.id === provider.id ? [{ title: provider.localizedName, key: cardKey }] : []),
+      ...(!isCustomProvidersDisabled() && card.id === provider.id ? [{ title: provider.localizedName, key: cardKey }] : []),
       ...providerStore.getModelsForProvider(provider.id).map(model => ({
         title: model.name || model.id,
         key: moduleModelSearchKey(module, provider.id, model.id),
-        gates: [cardKey],
+        gates: isCustomProvidersDisabled() ? [] : [cardKey],
         section: card.localizedName,
       })),
     ]
@@ -111,7 +112,7 @@ export async function speechVoiceItems(providers: readonly ProviderMetadata[], c
       key: speechVoiceSearchKey(provider.id, voice.id),
       gates: [
         ...(listedBy.length ? listedBy : voice.compatibleModels ?? []).map(model => moduleModelSearchKey('speech', provider.id, model)),
-        moduleProviderSearchKey('speech', card.id),
+        ...(isCustomProvidersDisabled() ? [] : [moduleProviderSearchKey('speech', card.id)]),
       ],
       section: card.localizedName,
     }))

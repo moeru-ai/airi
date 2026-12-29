@@ -5,6 +5,7 @@ import type { Tool } from '@xsai/text'
 import type { DescribeToolImage } from './tool-images'
 
 import { streamFrom as coreStreamFrom, isContentArrayRelatedError, isToolRelatedError, modelKey } from '@proj-airi/core-agent'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { models as createModelCatalog, listModels } from '@xsai/model'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
@@ -55,7 +56,7 @@ export const useLLM = defineStore('llm', () => {
       conversation: context,
       options: {
         ...streamOptions,
-        ...(taskTools ? { providerTools: false } : {}),
+        ...(taskTools || isCustomProvidersDisabled() ? { providerTools: false } : {}),
         // Core uses only the tools of a resolved step, so each step carries the complete tool list.
         resolveStep: resolveStep
           ? async () => {

@@ -23,7 +23,7 @@ import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { hasSelectedScreenCaptureSource, initScreenCaptureForMain } from '@proj-airi/electron-screen-capture/main'
 import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { ExtensionHost } from '@proj-airi/plugin-sdk/plugin-host'
-import { getAppDeployment } from '@proj-airi/stage-shared'
+import { getAppDeployment, isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { app, ipcMain, protocol, session } from 'electron'
 import { createLoggLogger, injeca } from 'injeca'
 import { isLinux } from 'std-env'
@@ -463,6 +463,8 @@ app.whenReady().then(async () => {
   const pluginHost = injeca.provide('modules:plugin-host', {
     dependsOn: { serverChannel, host: extensionHost, kits: builtInExtensionKits },
     build: async ({ dependsOn, on }) => {
+      if (isCustomProvidersDisabled())
+        return
       const service = await setupExtensionHost({
         ...dependsOn,
         getExtensionManagementWebContentsId: () => extensionManagementWebContentsId,
@@ -635,6 +637,8 @@ app.whenReady().then(async () => {
   injeca.invoke({
     dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
     callback: async (deps) => {
+      if (isCustomProvidersDisabled())
+        return
       const { context } = createContext(ipcMain)
       setupHomeAssistant(context)
       await setupArtistryBridge({

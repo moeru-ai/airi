@@ -24,7 +24,9 @@ import {
   listProviders as listDefinedProviders,
   validateProvider as runProviderValidation,
 } from '../../libs/providers'
+import { allowsProviderInstance } from '../../libs/providers/distribution'
 import { selectProviderMetadata, selectProvidersMetadata } from '../../libs/providers/metadata'
+import { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID } from '../../libs/providers/providers/official/constants'
 import { getSchemaDefault } from '../../libs/zod'
 import { useAuthStore } from '../auth'
 import { useProviderConfigStore } from './config'
@@ -126,7 +128,9 @@ export const useProviderStore = defineStore('provider', () => {
   const VISION_PROVIDER_ID_PREFIX = 'vision-'
 
   function getProviderDefinitionId(providerId: string) {
-    const configuredProvider = providerConfigStore.providers[providerId]
+    if (isCustomProvidersDisabled())
+      return providerId === OFFICIAL_VISION_PROVIDER_ID ? OFFICIAL_CHAT_PROVIDER_ID : providerId
+    const configuredProvider = providerConfigStore.getProvider(providerId)
     if (configuredProvider)
       return configuredProvider.definitionId
 
@@ -246,7 +250,8 @@ export const useProviderStore = defineStore('provider', () => {
   function findProviderDefinition(providerId: string) {
     if (!providerId)
       return undefined
-    return providerDefinitions[getProviderDefinitionId(providerId)]
+    const id = getProviderDefinitionId(providerId)
+    return allowsProviderInstance(providerId, id) && Object.hasOwn(providerDefinitions, id) ? providerDefinitions[id] : undefined
   }
 
   function getProviderDefinition(providerId: string) {
@@ -460,7 +465,7 @@ export const useProviderStore = defineStore('provider', () => {
     initializeProviderRuntimeState(providerId)
     const configString = JSON.stringify(config || {})
     const runtimeState = providerRuntimeState.value[providerId]
-    const configuredProvider = providerConfigStore.providers[providerId]
+    const configuredProvider = providerConfigStore.getProvider(providerId)
     const cacheKey = `${providerId}:${configString}`
     const forceValidation = options.force === true
 
@@ -630,7 +635,7 @@ export const useProviderStore = defineStore('provider', () => {
 
   // Available providers (only those that are properly configured)
   const availableProviders = computed(() => Object.values(providerConfigStore.providers)
-    .filter(provider => provider.status === 'configured')
+    .filter(provider => provider.status === 'configured' && allowsProviderInstance(provider.id, provider.definitionId))
     .map(provider => provider.id))
 
   const isLoadingModels = computed(() => {
@@ -993,14 +998,16 @@ export const useProviderStore = defineStore('provider', () => {
       await disposeProviderInstance(providerId)
 
       // If the provider is configured and has the capability, refetch its models
-      if (providerConfigStore.providers[providerId]?.status === 'configured' && supportsModelListing(providerId)) {
+      if (providerConfigStore.getProvider(providerId)?.status === 'configured' && supportsModelListing(providerId)) {
         await fetchModelsForProvider(providerId)
       }
     }
   }
 
   function projectProvider(providerId: string): ProviderMetadata | undefined {
-    const configuredProvider = providerConfigStore.providers[providerId]
+    const configuredProvider = providerConfigStore.getProvider(providerId)
+    if (!allowsProviderInstance(providerId, getProviderDefinitionId(providerId)))
+      return undefined
     const metadata = providerMetadata.value[providerId]
       ?? providerMetadata.value[configuredProvider?.definitionId ?? '']
 
@@ -1133,9 +1140,6 @@ export const useProviderStore = defineStore('provider', () => {
       if (overrides[provider.id] === false)
         continue
 
-      if (isCustomProvidersDisabled() && definition.requiresCredentials !== false)
-        continue
-
       const isAvailableBy = definition.isAvailableBy || (() => true)
 
       const isAvailable = await isAvailableBy()
@@ -1201,7 +1205,7 @@ export const useProviderStore = defineStore('provider', () => {
   }
 
   function providerConfiguredBy(providerId: string) {
-    const configuredProvider = providerConfigStore.providers[providerId]
+    const configuredProvider = providerConfigStore.getProvider(providerId)
     if (configuredProvider)
       return configuredProvider.configuredBy
 
@@ -1210,6 +1214,8 @@ export const useProviderStore = defineStore('provider', () => {
 
   /** Returns whether this session can start a voice-catalog request. */
   function hasProviderVoiceCatalogAccess(providerId: string): boolean {
+    if (isCustomProvidersDisabled() && !findProviderDefinition(providerId))
+      return false
     if (providerConfiguredBy(providerId) !== 'authentication')
       return true
 

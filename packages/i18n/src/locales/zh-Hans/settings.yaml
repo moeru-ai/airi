@@ -865,6 +865,7 @@ pages:
       all:
         title: 删除所有数据
         description: 清除每个本地设置、提供商配置和模型。
+        description-local: 删除这台设备上的全部本地数据、设置和模型。
         delete: 删除所有数据
       desktop-folder:
         title: 打开应用数据文件夹
@@ -1140,6 +1141,7 @@ pages:
                 max: 最高
       title: 意识
     description: 思维，视觉，言语综合，游戏等
+    description-managed: 设置角色的对话、发声、听觉和视觉。
     gaming-factorio:
       description: 一起玩 Factorio！
       title: 异星工厂 Factorio
@@ -1191,6 +1193,7 @@ pages:
       transcriber:
         title: 语音识别
         description: 选择转写服务和模型，并测试麦克风。
+        description-local: 测试麦克风。内置模型可以在本机识别中文和英文。
       wake-words:
         title: 唤醒词
         description: 查看每个角色的唤醒词，并选择由谁回应共享的发音。

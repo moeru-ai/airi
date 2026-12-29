@@ -138,7 +138,10 @@ beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
 })
-afterEach(() => disposePinia(pinia))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  disposePinia(pinia)
+})
 
 describe('chat history', () => {
   beforeEach(() => {
@@ -718,6 +721,56 @@ describe('chat history', () => {
 
     await screen.getByRole('button', { name: 'Details' }).click()
     await vi.waitFor(() => expect(screen.container.querySelector('pre')?.textContent).toBe(content))
+  })
+
+  it('keeps Steam chat errors free of provider setup and outside checkout actions', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:path(.*)*', component: { render: () => null } }] })
+    const screen = await render(ChatHistory, {
+      props: {
+        messages: [
+          { role: 'user', content: 'one' },
+          { role: 'error', content: 'missing model', failure: { origin: 'setup' } },
+          { role: 'user', content: 'two' },
+          { role: 'error', content: 'expired key', failure: { origin: 'upstream', status: 401 } },
+          { role: 'user', content: 'three' },
+          { role: 'error', content: 'missing model', failure: { origin: 'upstream', status: 404 } },
+          { role: 'user', content: 'four' },
+          { role: 'error', content: 'no credit', failure: { origin: 'upstream', status: 402, official: true } },
+          { role: 'user', content: 'five' },
+          { role: 'error', content: 'login expired', failure: { origin: 'upstream', status: 401, official: true } },
+        ],
+        style: 'height: 1200px; width: 480px; overflow-y: auto;',
+      },
+      global: { plugins: [createEnglishI18n(), router] },
+    })
+
+    await expect.element(screen.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    expect(screen.container.textContent).toContain('Out of Flux for this request')
+    expect(screen.container.textContent).toContain('Chat is not set up yet')
+    expect(screen.container.textContent).toContain('The model or the address was not found')
+    expect(screen.container.textContent).not.toMatch(/provider|API key|base URL|subscription|top up/i)
+    expect(screen.container.querySelector('a[href]')).toBeNull()
+  })
+
+  it.each(['steam', 'direct'])('renders links from legacy service errors according to the %s distribution', async (distribution) => {
+    vi.stubEnv('VITE_DISTRIBUTION', distribution)
+    const screen = await render(ChatHistory, {
+      props: {
+        messages: [
+          { role: 'user', content: 'hello' },
+          { role: 'error', content: 'Request failed. [Details](https://example.com/account)' },
+        ],
+        style: 'height: 480px; width: 480px; overflow-y: auto;',
+      },
+      global: { plugins: [createEnglishI18n()] },
+    })
+
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Request failed.'))
+    if (distribution === 'steam')
+      expect(screen.container.querySelector('a[href]')).toBeNull()
+    else
+      expect(screen.container.querySelector('a[href]')?.getAttribute('href')).toBe('https://example.com/account')
   })
 
   it('links missing Flux on the AIRI service to the Subscription page', async () => {

@@ -1,5 +1,9 @@
 import type { AiriExtension } from '../types/airiCard'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
+
+import { OFFICIAL_CHAT_MODEL_ID, OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID } from '../libs/providers/providers/official/constants'
+
 /** Persisted defaults, separate from the selections applied by the active card. */
 export type CardModuleDefaults = Pick<AiriExtension['modules'], 'consciousness' | 'vision' | 'speech'>
 
@@ -21,6 +25,32 @@ export function resolveModuleSelection(
 }
 
 export type CardProviderModule = keyof CardModuleDefaults
+
+/** Only the server can list speech models. A card can inherit a provider while still naming a stale model. */
+export type CardSpeechModels = readonly { id: string }[]
+
+const managedProviders = {
+  consciousness: OFFICIAL_CHAT_PROVIDER_ID,
+  vision: OFFICIAL_VISION_PROVIDER_ID,
+  speech: OFFICIAL_SPEECH_PROVIDER_ID,
+} as const
+
+/** Checks a stored model before the editor or a conversation uses it. */
+export function canUseCardSelection(
+  module: CardProviderModule,
+  selection: { provider: string, model: string },
+  speechModels: CardSpeechModels = [],
+): boolean {
+  if (!isCustomProvidersDisabled())
+    return true
+  if (selection.provider && selection.provider !== managedProviders[module])
+    return false
+  if (!selection.model)
+    return true
+  return module === 'speech'
+    ? speechModels.some(model => model.id === selection.model)
+    : selection.model === OFFICIAL_CHAT_MODEL_ID
+}
 
 /**
  * Clears the selections whose provider, set or inherited, matches `shouldClear`.

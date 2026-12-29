@@ -1065,6 +1065,17 @@ describe('airi-card store', () => {
       cloudDefault.mockResolvedValue({ data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
     }
 
+    it('asks Cloud for the language chosen in the other window while the leader still uses English', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('zh-Hans', 'Template selected by the welcome window')
+
+      await expect(cardStore.refreshStarterCard('zh-Hans')).resolves.toBe(true)
+
+      expect(cloudDefault).toHaveBeenCalledWith(expect.objectContaining({ query: { locale: 'zh-Hans' } }))
+      expect(cardStore.activeCard?.description).toBe('Template selected by the welcome window')
+    })
+
     it('gives the unedited starter card the cloud template of its language', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()

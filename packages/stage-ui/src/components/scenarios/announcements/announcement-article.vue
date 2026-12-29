@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementContent } from '../../../composables/announcements'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { Button } from '@proj-airi/ui'
 import { intlFormat, parseISO } from 'date-fns'
 import { computed } from 'vue'
@@ -31,11 +32,13 @@ const { locale, t } = useI18n()
 
 const hasCover = computed(() => Boolean(props.item.coverUrl) && !props.coverFailed)
 const sideCover = computed(() => props.item.layout === 'portrait' && hasCover.value)
-const hasAction = computed(() => Boolean(props.item.actionUrl && props.item.actionLabel))
+const hasAction = computed(() => !isCustomProvidersDisabled() && Boolean(props.item.actionUrl && props.item.actionLabel))
 const date = computed(() => intlFormat(parseISO(props.item.startsAt), { year: 'numeric', month: '2-digit', day: '2-digit' }, { locale: locale.value }))
 
 // The action is an external HTTPS link. A new browsing context opens it: the system browser on Desktop and Pocket.
 function openAction() {
+  if (!hasAction.value)
+    return
   window.open(props.item.actionUrl, '_blank', 'noopener,noreferrer')
   emit('actionClick', props.item)
 }

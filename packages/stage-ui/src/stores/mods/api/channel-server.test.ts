@@ -112,7 +112,8 @@ vi.mock('@proj-airi/server-sdk', () => ({
   },
 }))
 
-vi.mock('@proj-airi/stage-shared', () => ({
+vi.mock('@proj-airi/stage-shared', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/stage-shared')>(),
   isStageTamagotchi: () => true,
   isStageWeb: () => false,
 }))
@@ -140,6 +141,7 @@ describe('channel-server store reconnect', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.clearAllMocks()
   })
 
@@ -492,6 +494,22 @@ describe('channel-server store reconnect', () => {
         data: expect.objectContaining({ event: 'input:text' }),
       }),
     ])
+  })
+
+  it('uses only the desktop loopback and its current token on Steam', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    const store = useModsServerChannelStore()
+    store.websocketUrl = 'wss://example.com/ws'
+    store.websocketAuthToken = 'other'
+    const ready = store.initialize({ token: 'session' })
+    const client = serverSdkMocks.MockClient.instances[0]
+    client.simulateAuthenticated()
+    await ready
+    expect(client.options).toMatchObject({ url: 'ws://127.0.0.1:6121/ws', token: 'session' })
+    store.websocketUrl = 'wss://example.com/other'
+    store.websocketAuthToken = 'changed'
+    await nextTick()
+    expect(serverSdkMocks.MockClient.instances).toHaveLength(1)
   })
 
   it('does not reconnect while the url scheme is not valid', async () => {

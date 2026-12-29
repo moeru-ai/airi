@@ -3,6 +3,7 @@ import type { ControlsMenuAction } from '../../../../shared/eventa'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useStopSpeakingButton } from '@proj-airi/stage-layouts/composables/useStopSpeakingButton'
+import { isFluxPurchaseDisabled } from '@proj-airi/stage-shared'
 import { InboxPanel } from '@proj-airi/stage-ui/components'
 import { DailyCheckInSection } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
@@ -268,13 +269,13 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     </MenuItem>
     <!-- The way to the Subscription page. The account row above already shows the Flux value. -->
     <MenuItem
-      v-if="isAuthenticated"
+      v-if="isAuthenticated && !isFluxPurchaseDisabled()"
       data-testid="controls-island-subscription"
       @select="openSettingsAt(AIRI_FLUX_URL)"
     >
       {{ t('settings.pages.flux.title') }}
     </MenuItem>
-    <MenuItem v-else data-testid="controls-island-sign-in" :disabled="props.signingIn" @select="emit('action', 'sign-in')">
+    <MenuItem v-if="!isAuthenticated" data-testid="controls-island-sign-in" :disabled="props.signingIn" @select="emit('action', 'sign-in')">
       <span v-if="props.signingIn" aria-hidden="true" :class="['i-svg-spinners:ring-resize size-4 shrink-0 text-primary-500']" />
       {{ props.signingIn ? t('tamagotchi.stage.controls-island.logging-in') : t('tamagotchi.stage.controls-island.sign-in') }}
     </MenuItem>

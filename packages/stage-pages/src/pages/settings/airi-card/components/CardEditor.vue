@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 角色卡编辑页的核心表单，路由壳只负责把卡片 ID 和当前分区传进来。
 import type { Card } from '@proj-airi/ccc'
+import type { CardSpeechModels } from '@proj-airi/stage-ui/services/airi-card-modules'
 import type { AiriExtension } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
 import type { Ref } from 'vue'
@@ -149,6 +150,8 @@ const selectedArtistryAutonomousThreshold = ref<number>(70)
 const selectedArtistryConfigStr = ref<string>('{\n  \n}')
 let isInitializingModuleSelections = false
 let hasLoadedModuleOptions = false
+// A catalog refresh during editing must not erase an override the form never showed.
+let initialSpeechModels: CardSpeechModels = []
 
 interface ModuleSelectOption {
   value: string
@@ -369,7 +372,7 @@ const sections = computed<EditorSection[]>(() => [
   { id: 'identity', label: t('settings.pages.card.creation.identity'), icon: 'i-solar:emoji-funny-square-bold-duotone' },
   { id: 'behavior', label: t('settings.pages.card.creation.behavior'), icon: 'i-solar:chat-round-line-bold-duotone' },
   { id: 'modules', label: t('settings.pages.card.modules'), icon: 'i-solar:widget-4-bold-duotone' },
-  { id: 'artistry', label: t('settings.pages.modules.artistry.title'), icon: 'i-solar:gallery-bold-duotone' },
+  ...(isCustomProvidersDisabled() ? [] : [{ id: 'artistry', label: t('settings.pages.modules.artistry.title'), icon: 'i-solar:gallery-bold-duotone' }]),
   { id: 'settings', label: t('settings.pages.card.creation.settings'), icon: 'i-solar:settings-bold-duotone' },
 ])
 
@@ -482,7 +485,8 @@ function initializeCard(): Card {
   const existingCard = (isEditMode.value && props.cardId) ? cardStore.getCard(props.cardId) : undefined
   const airiExt = existingCard?.extensions?.airi as AiriExtensionWithLegacyArtistry | undefined
 
-  const moduleSettings = getAiriCardEditorModuleSettings(existingCard)
+  initialSpeechModels = cardStore.managedSpeechModels
+  const moduleSettings = getAiriCardEditorModuleSettings(existingCard, initialSpeechModels)
   selectedConsciousnessProvider.value = moduleSettings.consciousness.provider
   selectedConsciousnessModel.value = moduleSettings.consciousness.model
   selectedVisionProvider.value = moduleSettings.vision.provider
@@ -494,7 +498,7 @@ function initializeCard(): Card {
   selectedContextWindow.value = moduleSettings.contextWindow
 
   // NOTICE: keep legacy `extensions.airi.artistry` fallback so existing cards continue to load.
-  const artistrySettings = airiExt?.modules?.artistry || airiExt?.artistry
+  const artistrySettings = isCustomProvidersDisabled() ? undefined : airiExt?.modules?.artistry || airiExt?.artistry
   selectedArtistryProvider.value = artistrySettings?.provider ?? ''
   selectedArtistryModel.value = artistrySettings?.model || ''
   selectedArtistryPromptPrefix.value = artistrySettings?.promptPrefix || ''
@@ -718,7 +722,7 @@ async function handleSave(activate: boolean) {
         autonomousEnabled: selectedArtistryAutonomousEnabled.value,
         autonomousThreshold: selectedArtistryAutonomousThreshold.value,
       },
-    })
+    }, initialSpeechModels)
 
     let savedCardId: string
     if (isEditMode.value && props.cardId) {
@@ -988,8 +992,8 @@ function handleBack() {
                   />
                   {{ t('settings.pages.card.creation.sections.chat') }}
                 </div>
-                <div :class="['grid grid-cols-1 gap-4', 'sm:grid-cols-2']">
-                  <div :class="['flex flex-col gap-1.5']">
+                <div :class="['grid grid-cols-1 gap-4', !isCustomProvidersDisabled() && 'sm:grid-cols-2']">
+                  <div v-if="!isCustomProvidersDisabled()" :class="['flex flex-col gap-1.5']">
                     <label :class="moduleFieldLabelClasses">
                       {{ t('settings.pages.card.chat.provider') }}
                     </label>
@@ -1005,7 +1009,7 @@ function handleBack() {
                       {{ t('settings.pages.card.consciousness.model') }}
                     </label>
                     <ComboboxSelect
-                      v-if="consciousnessOffersModelList"
+                      v-if="isCustomProvidersDisabled() || consciousnessOffersModelList"
                       v-model="consciousnessModelSelection"
                       :options="consciousnessModelOptions"
                       :placeholder="getDefaultPlaceholder()"
@@ -1027,8 +1031,8 @@ function handleBack() {
                   />
                   {{ t('settings.pages.card.creation.sections.vision') }}
                 </div>
-                <div :class="['grid grid-cols-1 gap-4', 'sm:grid-cols-2']">
-                  <div :class="['flex flex-col gap-1.5']">
+                <div :class="['grid grid-cols-1 gap-4', !isCustomProvidersDisabled() && 'sm:grid-cols-2']">
+                  <div v-if="!isCustomProvidersDisabled()" :class="['flex flex-col gap-1.5']">
                     <label :class="moduleFieldLabelClasses">
                       {{ t('settings.pages.card.vision.provider') }}
                     </label>
@@ -1064,8 +1068,8 @@ function handleBack() {
                   />
                   {{ t('settings.pages.card.creation.sections.speech') }}
                 </div>
-                <div :class="['grid grid-cols-1 gap-4', 'sm:grid-cols-2']">
-                  <div :class="['flex flex-col gap-1.5']">
+                <div :class="['grid grid-cols-1 gap-4', !isCustomProvidersDisabled() && 'sm:grid-cols-2']">
+                  <div v-if="!isCustomProvidersDisabled()" :class="['flex flex-col gap-1.5']">
                     <label :class="moduleFieldLabelClasses">
                       {{ t('settings.pages.card.speech.provider') }}
                     </label>
@@ -1087,7 +1091,7 @@ function handleBack() {
                       class="w-full"
                     />
                   </div>
-                  <div :class="['flex flex-col gap-1.5', 'sm:col-span-2']">
+                  <div :class="['flex flex-col gap-1.5', !isCustomProvidersDisabled() && 'sm:col-span-2']">
                     <label :class="moduleFieldLabelClasses">
                       {{ t('settings.pages.card.speech.voice') }}
                     </label>
@@ -1117,7 +1121,7 @@ function handleBack() {
             </div>
             <!-- Artistry -->
             <CardCreationTabArtistry
-              v-else-if="activeSection === 'artistry'"
+              v-else-if="!isCustomProvidersDisabled() && activeSection === 'artistry'"
               v-model:selected-artistry-provider="artistryProviderSelection"
               v-model:selected-artistry-model="selectedArtistryModel"
               v-model:selected-artistry-prompt-prefix="selectedArtistryPromptPrefix"

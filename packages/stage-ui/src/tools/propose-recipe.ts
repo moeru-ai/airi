@@ -6,6 +6,7 @@ import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
 import { bareCommandWordOf, calledRecipeOf, commandWordsOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { tool } from '@xsai/text'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
@@ -33,7 +34,8 @@ const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
   timers: 'a card sets a timer that comes again: a wake with `every`, or a wake that the event of a timer sets',
 }
 
-const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISSION_USES[kind]}`).join('. ')
+const permissionKinds = RECIPE_PERMISSION_KINDS.filter(kind => kind !== 'network' || !isCustomProvidersDisabled())
+const permissionUses = permissionKinds.map(kind => `"${kind}": ${PERMISSION_USES[kind]}`).join('. ')
 
 /** How to propose a recipe. The tool's description carries it, with the elements of card scripts at the end. */
 const PROPOSE_RECIPE_DESCRIPTION = [
@@ -109,7 +111,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '  - A timer goes on while the card is off the screen, after a restart, and after its chat is archived or deleted. When the card is gone, a new card of the same kind shows in the chat that you use now, with the same `data`, state, and text, and takes the event.',
   '  - When a timer comes more than a minute late, because the app was closed or the device slept, its event carries `event.missed`, the time that it missed. Only `event.missed` tells a miss. A missed time is not made up: that event makes no ask, fetch, or report and shows no emotion, and its ask or fetch comes back as `{ refused: true, reason: "missed" }`. Use it to update the card and set the next time.',
   '  - Every timer belongs to a card, so a reminder is a small card too, for example its time and a button that stops it. When the owner stops a timer outside the card, the card gets the event `{ name, value: { stopped: true } }`. To show time that passes, use `redraw` and no wake on each second.',
-  '  - `fetch: { url, name, method, body, type }` loads from the network. `method` is "GET", the default, or "POST". `body` is text that only a POST sends, for example `JSON.stringify(value)` with `type: "application/json"`. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A response over 256 KB comes back cut, as text, with `truncated: true`. A fetch needs the capability "network".',
+  ...(isCustomProvidersDisabled() ? [] : ['  - `fetch: { url, name, method, body, type }` loads from the network. `method` is "GET", the default, or "POST". `body` is text that only a POST sends, for example `JSON.stringify(value)` with `type: "application/json"`. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A response over 256 KB comes back cut, as text, with `truncated: true`. A fetch needs the capability "network".']),
   '  - `open: { name, accept }` lets the owner pick a file. Its text comes back as the event `{ name, value: { name, type, text } }`. `save: { fileName, text, type, name }` gives the owner a file to save, and with `name` the event `{ name, value: { fileName } }` comes back after it. Both need the capability "files".',
   '  - `send: text` sends a message as if the owner wrote it. Use it only when the owner wants to say that text.',
   `  - \`act: { emotion }\` shows your feeling on you, the character beside the chat. \`emotion\` is one of ${EMOTION_VALUES.join(', ')}.`,
@@ -188,7 +190,7 @@ const cardSchema = strictObject({
 })
 
 const permissionSchema = strictObject({
-  kind: pipe(picklist(RECIPE_PERMISSION_KINDS), description(`${permissionUses}.`)),
+  kind: pipe(picklist(permissionKinds), description(`${permissionUses}.`)),
   purpose: pipe(string(), minLength(1), maxLength(200), description('What the recipe uses it for, in one sentence for the owner.')),
 })
 

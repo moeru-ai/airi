@@ -4,6 +4,7 @@ import type { DisplayModelFile } from '@proj-airi/stage-ui/stores/display-models
 
 import type { DataSettingsStatusEmits } from '../status'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDataMaintenance } from '@proj-airi/stage-ui/composables/use-data-maintenance'
 import { exportData, importData } from '@proj-airi/stage-ui/libs/data-transfer'
@@ -126,7 +127,7 @@ async function resetModules() {
         </div>
       </div>
 
-      <div :class="['mt-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+      <div v-if="!isCustomProvidersDisabled()" :class="['mt-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
         <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
           <div :class="['text-lg font-medium']">
             {{ t('settings.pages.data.sections.modules.title') }}

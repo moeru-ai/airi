@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatHistoryItem, ErrorMessage } from '../../../../types/chat'
 
-import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
+import { isCustomProvidersDisabled, isFluxPurchaseDisabled, isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
 import { BasicButton, IconButton } from '@proj-airi/ui'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -87,6 +87,12 @@ const hint = computed(() => {
     return t('stage.chat.actions.retry-busy')
   if (!known.value)
     return ''
+  if (isCustomProvidersDisabled()) {
+    if (known.value === 'auth')
+      return t('stage.chat.error-kinds.auth.hint-signed-out')
+    if (known.value === 'no-credit' || known.value === 'setup' || known.value === 'not-found')
+      return ''
+  }
   // The AIRI service refuses an expired sign-in. A service with the owner's own key refuses the key.
   if (known.value === 'auth' && official.value)
     return t('stage.chat.error-kinds.auth.hint-signed-out')
@@ -102,11 +108,11 @@ const hint = computed(() => {
  * - A chat that is not set up: the provider settings.
  */
 const action = computed<{ label: string, to: string } | { label: string, run: () => void } | undefined>(() => {
-  if (known.value === 'no-credit' && official.value)
+  if (!isFluxPurchaseDisabled() && known.value === 'no-credit' && official.value)
     return { label: t('stage.chat.error-kinds.no-credit.action'), to: AIRI_FLUX_URL }
   if (known.value === 'auth' && official.value)
     return { label: t('stage.chat.error-kinds.auth.action-sign-in'), run: () => void authStore.requestLogin() }
-  if (known.value === 'auth' || known.value === 'setup')
+  if (!isCustomProvidersDisabled() && (known.value === 'auth' || known.value === 'setup'))
     return { label: t('stage.chat.error-kinds.auth.action-providers'), to: '/settings/providers' }
   return undefined
 })
@@ -173,13 +179,13 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
               </p>
             </template>
             <MarkdownRenderer
-              v-else-if="!hasDetails"
+              v-else-if="!hasDetails && !isCustomProvidersDisabled()"
               :content="message.content"
               :class="['break-anywhere', 'text-sm text-neutral-800 font-medium dark:text-neutral-100']"
             />
             <template v-else>
               <p :class="['mt-1 mb-0 break-anywhere text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
-                {{ summary }}
+                {{ hasDetails ? summary : message.content }}
               </p>
             </template>
             <p v-if="!showPlaceholder && hint" :class="['mt-1 mb-0 break-anywhere text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">

@@ -1,5 +1,6 @@
 import type { Recipe, RecipeContent, RecipeDecision, RecipePermission } from '@proj-airi/core-agent'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { isEqual } from 'es-toolkit'
 
 /**
@@ -62,6 +63,8 @@ export function declaredPermissions(permissions: readonly RecipePermission[] | u
  * purpose. A recipe that does not declare the capability answers `missing`.
  */
 export function capabilityOf(recipe: Recipe, kind: RecipePermission['kind'], recipes: readonly Recipe[]): 'missing' | 'allowed' | 'ask' {
+  if (isCustomProvidersDisabled() && kind === 'network')
+    return 'missing'
   const declared = recipe.permissions?.find(entry => entry.kind === kind)
   if (!declared)
     return 'missing'

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DataSettingsStatusEmits } from '../status'
 
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDataMaintenance } from '@proj-airi/stage-ui/composables/use-data-maintenance'
 import { DoubleCheckButton } from '@proj-airi/ui'
@@ -51,7 +52,7 @@ async function deleteAll() {
 
       <div :class="['flex flex-col gap-5']">
         <div :class="['grid gap-5']">
-          <div :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
+          <div v-if="!isCustomProvidersDisabled()" :class="['flex flex-wrap items-start justify-between gap-x-4 gap-y-3']">
             <div :class="['min-w-0 flex flex-1 basis-48 flex-col gap-1']">
               <div :class="['text-sm text-red-700 font-medium dark:text-red-200']">
                 {{ t('settings.pages.data.sections.providers.title') }}
@@ -79,7 +80,7 @@ async function deleteAll() {
                 {{ t('settings.pages.data.sections.all.title') }}
               </div>
               <p :class="['text-xs text-red-700/80 dark:text-red-200/80']">
-                {{ t('settings.pages.data.sections.all.description') }}
+                {{ isCustomProvidersDisabled() ? t('settings.pages.data.sections.all.description-local') : t('settings.pages.data.sections.all.description') }}
               </p>
             </div>
             <div :class="['ml-auto flex flex-col items-end gap-2']">

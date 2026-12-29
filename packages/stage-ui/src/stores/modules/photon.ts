@@ -1,3 +1,4 @@
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
@@ -29,7 +30,7 @@ export const usePhotonStore = defineStore('photon', () => {
   })
 
   /** True while the integration is on and both values are present. It does not tell whether Photon accepts the key. */
-  const configured = computed(() => enabled.value && hasCredentials.value)
+  const configured = computed(() => !isCustomProvidersDisabled() && enabled.value && hasCredentials.value)
 
   /**
    * Turns the integration on or off at once, with the values that the fields hold.

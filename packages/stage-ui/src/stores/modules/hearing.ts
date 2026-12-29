@@ -10,6 +10,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { toMediaStream } from '@proj-airi/audio/browser'
 import { encodeWav, Pcm16Encoder } from '@proj-airi/audio/encoding'
 import { streamWebSpeechAPITranscription } from '@proj-airi/provider-inference'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateTranscription } from '@xsai/audio'
@@ -494,6 +495,8 @@ export const useHearingStore = defineStore('hearing-store', () => {
     format?: 'json' | 'verbose_json',
     options?: HearingTranscriptionInvokeOptions,
   ): Promise<HearingTranscriptionResult> {
+    if (isCustomProvidersDisabled() && providerId !== SHERPAW_TRANSCRIPTION_PROVIDER_ID)
+      throw new Error('Transcription provider unavailable in this distribution')
     const signal = AbortSignal.any([recognition.signal, ...(options?.signal ? [options.signal] : [])])
     signal.throwIfAborted()
     const normalizedInput = (input instanceof File ? { file: input } : input ?? {}) as {
