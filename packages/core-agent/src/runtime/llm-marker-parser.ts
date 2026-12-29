@@ -74,8 +74,11 @@ async function readStream<T>(stream: ReadableStream<T>, handler: (value: T) => P
   }
 }
 
-/** The end of the JSON object that starts at `start`, after its `}`, or -1 while the object is still open. */
-function jsonObjectEnd(text: string, start: number) {
+/**
+ * The end of the JSON object or array that starts at `start`, after its `}` or `]`, or -1 while it is still open. `ACT`
+ * takes an object, and `CALL` takes an array, for example `<|CALL ["wave"]|>`.
+ */
+function jsonPayloadEnd(text: string, start: number) {
   let depth = 0
   let inString = false
   for (let index = start; index < text.length; index++) {
@@ -89,9 +92,9 @@ function jsonObjectEnd(text: string, start: number) {
     }
     if (char === '"')
       inString = true
-    else if (char === '{')
+    else if (char === '{' || char === '[')
       depth++
-    else if (char === '}' && --depth === 0)
+    else if ((char === '}' || char === ']') && --depth === 0)
       return index + 1
   }
   return -1
@@ -102,10 +105,11 @@ type MarkerRead
     | { type: 'wait' }
     | { type: 'unknown' }
 
-const MARKER_HEAD = /^<\|[A-Z]+[ \t]*(?=\{)/
+const MARKER_HEAD = /^<\|[A-Z]+[ \t]*(?=[{[])/
 
 /**
- * Reads a marker with a JSON payload, for example `<|ACT {"emotion":"happy"}|>`, at the start of `text`.
+ * Reads a marker with a JSON payload, for example `<|ACT {"emotion":"happy"}|>` or `<|CALL ["wave"]|>`, at the start of
+ * `text`.
  *
  * Models sometimes leave out the `>` or the whole `|>`, for example `<|ACT {"emotion":"happy"}|Hello`. The payload ends
  * where its braces close, so such a marker still ends there. The special gets the `|>` back, and the text after it stays
@@ -117,7 +121,7 @@ function readJsonMarker(text: string, ended: boolean): MarkerRead {
   const head = MARKER_HEAD.exec(text)
   if (!head)
     return { type: 'unknown' }
-  const payloadEnd = jsonObjectEnd(text, head[0].length)
+  const payloadEnd = jsonPayloadEnd(text, head[0].length)
   if (payloadEnd < 0)
     return { type: 'wait' }
 

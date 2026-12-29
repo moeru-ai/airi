@@ -88,7 +88,7 @@ describe('useLlmmarkerParser', () => {
     await parser.end()
     expect(collectedLiterals.join('')).toBe('查曼谷和上海未来三天的天气。第 1/3 步完成。')
   })
-  // A search reply through OpenRouter came back as `<|ACT {...}|SK hynix…`, and the whole reply was lost.
+  // Some replies through hosted web search left out the `>`, and the parser dropped the whole reply.
   describe('a marker that the model did not close', () => {
     async function parse(chunks: string[]) {
       const literals: string[] = []
@@ -104,10 +104,10 @@ describe('useLlmmarkerParser', () => {
     }
 
     it('ends the marker where its JSON ends when `>` is missing, and keeps the reply', async () => {
-      const result = await parse(['<|ACT {"emotion":"curious"}|SK hynix（SK海力士）是一家**韩国半导体公司**。', '\n\n可以简单理解成内存公司。'])
+      const result = await parse(['<|ACT {"emotion":"curious"}|月亮每年离地球**远一点**。', '\n\n大约是 3.8 厘米。'])
 
       expect(result.specials).toEqual(['<|ACT {"emotion":"curious"}|>'])
-      expect(result.text).toBe('SK hynix（SK海力士）是一家**韩国半导体公司**。\n\n可以简单理解成内存公司。')
+      expect(result.text).toBe('月亮每年离地球**远一点**。\n\n大约是 3.8 厘米。')
     })
 
     it('ends the marker where its JSON ends when the whole `|>` is missing', async () => {
@@ -122,6 +122,13 @@ describe('useLlmmarkerParser', () => {
 
       expect(result.specials).toEqual(['<|ACT {"motion":"a}b"}|>'])
       expect(result.text).toBe(' Hi')
+    })
+
+    it('ends a CALL marker where its JSON array ends', async () => {
+      const result = await parse(['<|CALL ["wave",{"times":2}]|Hello'])
+
+      expect(result.specials).toEqual(['<|CALL ["wave",{"times":2}]|>'])
+      expect(result.text).toBe('Hello')
     })
 
     it('keeps a marker that ends with the reply', async () => {
