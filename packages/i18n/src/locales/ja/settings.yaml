@@ -1006,16 +1006,15 @@ pages:
       configured: X / Twitterは適切に設定されています！
     stickers:
       frequency: スタンプの頻度
-      frequency-description: 指定した割合の応答でスタンプを許可します。場面に合うかどうかはキャラクターが判断します。
+      frequency-description: キャラクターがスタンプを送る頻度です。場面に合うかどうかはキャラクターが判断します。
       frequency-options:
-        25: たまに（25%）
-        50: ときどき（50%）
-        75: よく（75%）
-        100: 適した場面では毎回（100%）
+        low: たまに
+        medium: ときどき
+        high: よく
       title: スタンプ
       description: チャットの応答に画像でのリアクションを追加
       enable: スタンプを有効にする
-      enable-description: 名前と感情タグをもとに、使用可能な応答ごとにキャラクターがスタンプを 1 つ選びます。
+      enable-description: キャラクターは応答にスタンプを 1 つ添えられます。スタンプは名前と感情タグをもとに選びます。
       local-only: 画像はこのデバイスに保存されます。現在、クラウドのチャット同期ではテキストだけを転送します。
       catalog: 利用可能なスタンプ
       unavailable: スタンプを利用できません
