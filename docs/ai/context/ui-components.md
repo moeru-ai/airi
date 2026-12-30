@@ -413,11 +413,11 @@ accessible name. Use it inside a Reka UI `TooltipProvider`. Attributes such as
 A pill that holds icon buttons, such as the dock of the floating chat and the
 fullscreen island. Its `DockButton` and `DockSeparator` children take their
 size, tooltip side, and tooltip surface from it. The buttons sit with no gap.
-Two round items side by side overlap by 4 px in a `sm` dock, and by 6 px in a `md`
-dock. The items of a `lg` dock do not overlap. Their icons sit closer than their hover circles.
+Two items with an icon side by side overlap by 4 px in a `sm` dock, and by 6 px in a `md`
+dock. The items of a `lg` dock do not overlap. Their icons sit closer than their hover shapes.
 
 The dock draws one hover background. It moves to the item under the pointer and
-takes the size of that item. It slides between items, fades in and out in
+takes the shape of that item. It slides between items, fades in and out in
 place, and stays on an item whose menu is open (`aria-expanded="true"`). With
 reduced motion, it moves at once.
 
@@ -436,9 +436,12 @@ reduced motion, it moves at once.
 **Slots**: `default` (`DockButton`, `DockSeparator`, or custom items in a `Tooltip`).
 
 A custom item inside a dock, such as a drag handle or a name, takes `data-dock-item` and
-`dockItemColorClasses(variant, pressed)`. Use `data-dock-item="icon"` for a round item, such as a grip capsule. It
-overlaps the round items beside it. Use `data-dock-item="wide"` for an item with text. It does not overlap. The item
+`dockItemColorClasses(variant, pressed)`. Use `data-dock-item="icon"` for an item with an icon, such as a grip. It
+overlaps the items with an icon beside it. Use `data-dock-item="wide"` for an item with text. It does not overlap. The item
 draws no hover background of its own, because the dock draws it.
+
+An item at an end of the dock can be shorter than a button. Give it the size of a button across the dock, and along the
+dock half a button plus 6 px. Its hover background follows the round end of the dock.
 
 An item outside a dock, for example a button of an island with its own surface, takes
 `dockItemClasses(variant, pressed)`. It returns the hover background and the icon color of `DockButton`.

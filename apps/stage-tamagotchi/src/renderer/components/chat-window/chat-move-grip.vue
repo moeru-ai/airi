@@ -12,11 +12,10 @@ defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   /**
-   * - `island`: a circle at the end of the window island, a large `Dock`, as big as its buttons. Only a circle follows
-   *   the round end of the island.
-   * - `dock`: a narrow capsule of a small `Dock`.
+   * - `island`: the end of the window island, a large `Dock`. It is as wide as the buttons and shorter.
+   * - `dock`: the end of a small `Dock`, shorter than its buttons.
    *
-   * Both sit in a `Dock`, which draws their hover background and overlaps them with the buttons beside them.
+   * Both sit in a `Dock`. It draws their hover background, which follows its round end.
    */
   variant: 'island' | 'dock'
   /** Lies across a `Dock` that stands up. */
@@ -38,7 +37,7 @@ const { t } = useI18n()
         'shrink-0 cursor-grab touch-none flex items-center justify-center rounded-full outline-none transition-colors',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-300',
         'focus-visible:outline-offset-2',
-        props.variant === 'island' ? 'size-10' : props.vertical ? 'h-5 w-7' : 'h-7 w-5',
+        props.variant === 'island' ? 'h-6.5 w-10' : props.vertical ? 'h-5 w-7' : 'h-7 w-5',
         dockItemColorClasses('blurry'),
       ]"
     >

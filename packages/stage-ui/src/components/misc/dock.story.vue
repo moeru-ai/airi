@@ -190,12 +190,12 @@ const states = [
         <div :class="['flex flex-col gap-3']">
           <span :class="['text-sm font-medium']">Controls Island: vertical, medium, blurry, with a grip</span>
           <Dock orientation="vertical" size="md" variant="blurry">
-            <!-- A round custom item, such as a grip, takes `data-dock-item="icon"`, so it overlaps the button beside it. -->
+            <!-- A custom item with an icon, such as a grip, takes `data-dock-item="icon"`, so it overlaps the button beside it. -->
             <Tooltip label="Drag to move the window" side="right" variant="blurry">
               <div
                 data-dock-item="icon"
                 :class="[
-                  'h-6 w-7 flex cursor-move items-center justify-center rounded-full',
+                  'h-6 w-9 flex cursor-move items-center justify-center rounded-full',
                   dockItemColorClasses('blurry'),
                 ]"
               >
