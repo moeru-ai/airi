@@ -13,7 +13,8 @@ import { drizzle } from 'drizzle-orm/pglite'
 import { Hono } from 'hono'
 import { expect, it } from 'vitest'
 
-import { createFeedbackService } from '../services/domain/feedback'
+import { createFeedbackService, feedbackScreenshotPurpose } from '../services/domain/feedback'
+import { createUploadSessionService } from '../services/domain/upload-sessions'
 import { createFeedbackRoutes } from './feedback'
 
 it('stores a report once per owner, rejects invalid requests and removes reports with the account', async () => {
@@ -40,7 +41,10 @@ it('stores a report once per owner, rejects invalid requests and removes reports
     }
     // Use the same SQL executor surface with PGlite and a deterministic object store.
     const db = drizzle(client)
-    const service = createFeedbackService(db as typeof db & Database, store as typeof store & ObjectStore)
+    const database = db as typeof db & Database
+    const storage = store as typeof store & ObjectStore
+    const service = createFeedbackService(database, storage)
+    const cleanup = createUploadSessionService(storage)
     let owner = ''
     const app = new Hono<HonoEnv>()
       .onError(createErrorHandler(useLogger('feedback-test')))
@@ -126,7 +130,7 @@ it('stores a report once per owner, rejects invalid requests and removes reports
     await client.exec(`DELETE FROM "user" WHERE id = 'three'`)
     const completedKey = `feedback/${target.uploadId}.jpg`
     const lateKey = `feedback/${renewed.uploadId}.jpg`
-    await service.reclaimExpired()
+    await cleanup.reclaimExpired(database, feedbackScreenshotPurpose)
     expect(removed).not.toContain(completedKey)
     expect(removed).not.toContain(lateKey)
     expect((await client.query('SELECT status FROM upload_sessions')).rows).toEqual(Array.from({ length: 3 }, () => ({ status: 'aborted' })))
@@ -139,13 +143,11 @@ it('stores a report once per owner, rejects invalid requests and removes reports
     // A delayed PUT may land after account deletion. Retain its key across a failed sweep.
     await client.exec(`UPDATE upload_sessions SET expires_at = now() - interval '1 day'`)
     failingKey = lateKey
-    const sweep = service.reclaimExpired()
-    expect(service.reclaimExpired()).toBe(sweep)
-    await expect(sweep).rejects.toThrow()
+    await expect(cleanup.reclaimExpired(database, feedbackScreenshotPurpose)).rejects.toThrow()
     expect(removed).toContain(completedKey)
     expect((await client.query('SELECT object_key FROM upload_sessions WHERE status = \'aborted\'')).rows).toEqual([{ object_key: lateKey }])
     failingKey = ''
-    await service.reclaimExpired()
+    await cleanup.reclaimExpired(database, feedbackScreenshotPurpose)
     expect(removed).toContain(lateKey)
     expect(removed).not.toContain(otherKey)
     expect((await client.query('SELECT object_key FROM upload_sessions')).rows).toEqual([{ object_key: otherKey }])

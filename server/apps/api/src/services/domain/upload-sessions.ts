@@ -5,7 +5,7 @@ import type { ObjectStore } from '../adapters/object-store'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
-import { addHours, addSeconds, isBefore } from 'date-fns'
+import { addHours, addSeconds, isAfter, isBefore } from 'date-fns'
 import { and, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 
 import { uploadSessions } from '../../schemas/upload-sessions'
@@ -83,6 +83,7 @@ export function createUploadSessionService(objectStore: ObjectStore) {
 
     /** Keep the object key until issued PUTs expire, even after the owner is gone. */
     async abandonOwner(executor: DatabaseExecutor, ownerId: string, purpose: string) {
+      await this.lockOwner(executor, ownerId)
       await executor.update(uploadSessions).set({ status: 'aborted' }).where(and(
         eq(uploadSessions.ownerId, ownerId),
         eq(uploadSessions.purpose, purpose),
@@ -214,3 +215,75 @@ export function createUploadSessionService(objectStore: ObjectStore) {
 }
 
 export type UploadSessionService = ReturnType<typeof createUploadSessionService>
+
+/** Keep JPEG reservation, verification and completion under the same owner lock as the caller's write. */
+export function createScreenshotUploads(db: Database, store: ObjectStore, options: {
+  purpose: string
+  maxPendingBytes: number
+  keyFor: ReserveUploadInput['keyFor']
+}) {
+  const uploads = createUploadSessionService(store)
+  const { purpose } = options
+
+  return {
+    /** Reissue a target only for a matching, still usable reservation. */
+    async reserve(ownerId: string, input: Pick<ReserveUploadInput, 'requestId' | 'size' | 'sha256'>) {
+      await uploads.reclaimExpired(db, purpose, ownerId)
+      const { session, isNew } = await db.transaction(async (tx) => {
+        await uploads.lockOwner(tx, ownerId)
+        const prior = await uploads.findByRequest(tx, ownerId, purpose, input.requestId)
+        if (prior) {
+          if (prior.expectedSize !== input.size || prior.expectedSha256 !== input.sha256)
+            throw createConflictError('Screenshot differs from the existing reservation')
+          if (prior.status === 'aborted')
+            throw new ApiError(410, 'UPLOAD_EXPIRED', 'Start a new upload')
+          return { session: prior, isNew: false }
+        }
+        const quota = await uploads.reservedBytes(tx, ownerId, purpose, input.requestId)
+        if (quota.total + input.size > options.maxPendingBytes)
+          throw new ApiError(429, 'UPLOAD_LIMIT', 'Too many pending screenshots')
+        const session = await uploads.reserve(tx, {
+          ...input,
+          ownerId,
+          purpose,
+          subjectId: input.requestId,
+          contentType: 'image/jpeg',
+          keyFor: options.keyFor,
+        })
+        return { session, isNew: true }
+      })
+      const upload = session.status === 'completed' ? null : await uploads.createTarget(session)
+      return { isNew, reservation: { uploadId: session.id, upload } }
+    },
+
+    /** Verify outside the transaction. A replay must not complete the original upload twice. */
+    async persist<T extends { isNew: boolean }>(
+      ownerId: string,
+      requestId: string,
+      screenshotUploadId: string | undefined,
+      write: (tx: DatabaseExecutor, image?: Pick<UploadSession, 'objectKey' | 'expectedSize' | 'expectedSha256' | 'contentType'>) => Promise<T>,
+    ) {
+      const session = screenshotUploadId ? await uploads.findOwned(db, ownerId, screenshotUploadId) : undefined
+      if (screenshotUploadId && (!session || session.purpose !== purpose || session.subjectId !== requestId || session.status === 'aborted'))
+        throw createConflictError('Invalid screenshot reservation')
+      if (session?.status === 'pending')
+        await uploads.verify(db, session, { signature: Buffer.from([0xFF, 0xD8, 0xFF]) })
+
+      return db.transaction(async (tx) => {
+        await uploads.lockOwner(tx, ownerId)
+        const result = await write(tx, session)
+        if (result.isNew && session && (!isAfter(session.expiresAt, new Date()) || !await uploads.markCompleted(tx, session.id)))
+          throw createConflictError('Screenshot no longer pending')
+        return result
+      })
+    },
+
+    /** Retire the owner's links atomically with deletion of the referencing records. */
+    async retire(ownerId: string, remove: (tx: Pick<Database, 'delete'>) => Promise<void>) {
+      await db.transaction(async (tx) => {
+        await uploads.abandonOwner(tx, ownerId, purpose)
+        await remove(tx)
+      })
+    },
+  }
+}

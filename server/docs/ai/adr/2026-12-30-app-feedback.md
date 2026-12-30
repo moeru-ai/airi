@@ -20,8 +20,12 @@ return 200 with the same resource shape.
 On account removal the API removes reports and marks every screenshot
 session aborted in one transaction. These rows survive deletion of the user.
 Keep objects and markers until the reservation expires because signed PUTs
-cannot be revoked. Every five minutes the API reclaims a bounded batch of
-expired incomplete or aborted screenshots, including those of deleted users.
+cannot be revoked. Before enabling the routes, schedule one external job every five minutes
+with the API database and private bucket configuration:
+`pnpm -F @proj-airi/api-server exec tsx src/scripts/reclaim-feedback.ts`.
+Each invocation reclaims at most 100 expired incomplete or aborted screenshots,
+including those of deleted users. Alert on nonzero exit and retry the next run.
+The API replicas do not poll.
 Remove a marker only after object deletion succeeds. Completed screenshots
 of live reports are excluded.
 
@@ -33,6 +37,7 @@ The client does not submit anything until the user confirms.
 ## Module dependencies
 
 ```text
+external job → upload sessions → PostgreSQL + object store
 app → feedback route → auth guard + rate limiter
                      → feedback service → Drizzle → PostgreSQL
                                         → upload sessions → object store
@@ -45,6 +50,7 @@ server/apps/api/
   drizzle/0045_app_feedback.sql and meta/
   src/
     app.ts
+    scripts/reclaim-feedback.ts
     routes/feedback.ts and feedback.test.ts
     services/domain/feedback.ts and upload-sessions.ts
     schemas/feedback.ts and index.ts
@@ -66,12 +72,12 @@ sequenceDiagram
   end
   API->>Postgres: Insert once per account and request ID
   Postgres-->>API: New row or existing payload
+  API-->>Client: Receipt or conflict
   opt Account removed
     API->>Postgres: Abort screenshot sessions and delete reports
-    API->>Store: Delete expired objects on a later sweep
-    API->>Postgres: Remove successfully reclaimed markers
+    Job->>Store: Delete expired objects on a later sweep
+    Job->>Postgres: Remove successfully reclaimed markers
   end
-  API-->>Client: Receipt or conflict
 ```
 
 ## Test plan

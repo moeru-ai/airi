@@ -1,18 +1,15 @@
 import type { Database } from '../../libs/db'
 import type { ObjectStore } from '../adapters/object-store'
 
-import { Buffer } from 'node:buffer'
-
-import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
-import { isAfter } from 'date-fns'
+import { createConflictError } from '@proj-airi/backend-shared/http'
 import { and, eq, isNull } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
 import { appFeedback } from '../../schemas/feedback'
-import { createUploadSessionService } from './upload-sessions'
+import { createScreenshotUploads } from './upload-sessions'
 
-const purpose = 'feedback-screenshot'
+export const feedbackScreenshotPurpose = 'feedback-screenshot'
 const requestId = v.pipe(v.string(), v.uuid(), v.toLowerCase())
 const maxSize = 2 * 1024 * 1024
 
@@ -31,59 +28,19 @@ export const FeedbackSchema = v.strictObject({
 
 /** Bind private, write-once screenshots to a single report, outside the account sync feed. */
 export function createFeedbackService(db: Database, store: ObjectStore) {
-  const uploads = createUploadSessionService(store)
-  let sweep: Promise<void> | undefined
+  const uploads = createScreenshotUploads(db, store, {
+    purpose: feedbackScreenshotPurpose,
+    maxPendingBytes: 5 * maxSize,
+    keyFor: id => `feedback/${id}.jpg`,
+  })
 
   return {
-    /** Share a slow cross-account sweep across timer ticks and release it even on failure. */
-    reclaimExpired() {
-      sweep ??= uploads.reclaimExpired(db, purpose).finally(() => {
-        sweep = undefined
-      })
-      return sweep
-    },
+    reserve: uploads.reserve,
 
-    /** Reserve at most one screenshot per report and reissue the same target for a retry. */
-    async reserve(ownerId: string, input: v.InferOutput<typeof ScreenshotSchema>) {
-      await uploads.reclaimExpired(db, purpose, ownerId)
-      const { session, isNew } = await db.transaction(async (tx) => {
-        await uploads.lockOwner(tx, ownerId)
-        const prior = await uploads.findByRequest(tx, ownerId, purpose, input.requestId)
-        if (prior) {
-          if (prior.expectedSize !== input.size || prior.expectedSha256 !== input.sha256)
-            throw createConflictError('Screenshot differs from the existing reservation')
-          if (prior.status === 'aborted')
-            throw new ApiError(410, 'UPLOAD_EXPIRED', 'Start a new upload')
-          return { session: prior, isNew: false }
-        }
-        const quota = await uploads.reservedBytes(tx, ownerId, purpose, input.requestId)
-        if (quota.total + input.size > 5 * maxSize)
-          throw new ApiError(429, 'UPLOAD_LIMIT', 'Too many pending screenshots')
-        const session = await uploads.reserve(tx, {
-          ...input,
-          ownerId,
-          purpose,
-          subjectId: input.requestId,
-          contentType: 'image/jpeg',
-          keyFor: id => `feedback/${id}.jpg`,
-        })
-        return { session, isNew: true }
-      })
-      const upload = session.status === 'completed' ? null : await uploads.createTarget(session)
-      return { isNew, reservation: { uploadId: session.id, upload } }
-    },
-
-    /** Verify bytes before the transaction and commit the report and upload state atomically. */
+    /** Accept a replay only when the report and attachment match the first submission. */
     async submit(ownerId: string, input: v.InferOutput<typeof FeedbackSchema>) {
       const { screenshotUploadId, ...report } = input
-      const session = screenshotUploadId ? await uploads.findOwned(db, ownerId, screenshotUploadId) : undefined
-      if (screenshotUploadId && (!session || session.purpose !== purpose || session.subjectId !== report.requestId || session.status === 'aborted'))
-        throw createConflictError('Invalid screenshot reservation')
-      if (session?.status === 'pending')
-        await uploads.verify(db, session, { signature: Buffer.from([0xFF, 0xD8, 0xFF]) })
-
-      return db.transaction(async (tx) => {
-        await uploads.lockOwner(tx, ownerId)
+      return uploads.persist(ownerId, report.requestId, screenshotUploadId, async (tx, session) => {
         const [inserted] = await tx.insert(appFeedback).values({
           ownerId,
           ...report,
@@ -92,11 +49,8 @@ export function createFeedbackService(db: Database, store: ObjectStore) {
           screenshotSha256: session?.expectedSha256,
           screenshotType: session?.contentType,
         }).onConflictDoNothing().returning({ requestId: appFeedback.requestId })
-        if (inserted) {
-          if (session && (!isAfter(session.expiresAt, new Date()) || !await uploads.markCompleted(tx, session.id)))
-            throw createConflictError('Screenshot no longer pending')
+        if (inserted)
           return { receipt: inserted, isNew: true }
-        }
         const [existing] = await tx.select({ requestId: appFeedback.requestId }).from(appFeedback).where(and(
           eq(appFeedback.ownerId, ownerId),
           eq(appFeedback.requestId, report.requestId),
@@ -110,11 +64,9 @@ export function createFeedbackService(db: Database, store: ObjectStore) {
       })
     },
 
-    /** Serialize with submission so completed objects also receive a durable deletion marker. */
+    /** Keep the deletion markers independent of the user foreign key cascade. */
     async deleteAllForUser(ownerId: string) {
-      await db.transaction(async (tx) => {
-        await uploads.lockOwner(tx, ownerId)
-        await uploads.abandonOwner(tx, ownerId, purpose)
+      await uploads.retire(ownerId, async (tx) => {
         await tx.delete(appFeedback).where(eq(appFeedback.ownerId, ownerId))
       })
     },
