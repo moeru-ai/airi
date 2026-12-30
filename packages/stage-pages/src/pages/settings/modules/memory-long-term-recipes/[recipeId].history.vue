@@ -30,7 +30,10 @@ interface HistoryRow {
   at: number
   source: RecipeHistoryEntry['source']
   restored?: number
+  /** What the row compares with. Without it, there is nothing to compare, and the row does not open. */
   before?: RecipeFields
+  /** The oldest entry has no entry before it, so it compares with what the recipe does now. */
+  comparesWithCurrent?: boolean
   after: RecipeFields
   state: 'waiting' | 'current' | 'past'
   /** Set on a rejected change while its row folds away. */
@@ -60,16 +63,21 @@ const approvedKeys = new Map<number, string>()
 let approvingKey: string | undefined
 
 function rowsOf({ entries, waiting }: RecipeHistory): HistoryRow[] {
-  const past = entries.map<HistoryRow>((entry, index) => ({
-    key: approvedKeys.get(entry.at) ?? `entry:${entry.at}`,
-    at: entry.at,
-    source: entry.source,
-    restored: entry.restored,
-    before: entries[index + 1]?.content,
-    after: entry.content,
-    state: index === 0 ? 'current' : 'past',
-  }))
   const current = entries[0]?.content
+  const past = entries.map<HistoryRow>((entry, index) => {
+    const comparesWithCurrent = index === entries.length - 1
+    const before = comparesWithCurrent ? current : entries[index + 1]!.content
+    return {
+      key: approvedKeys.get(entry.at) ?? `entry:${entry.at}`,
+      at: entry.at,
+      source: entry.source,
+      restored: entry.restored,
+      before: before && changedKeys(before, entry.content).length > 0 ? before : undefined,
+      comparesWithCurrent,
+      after: entry.content,
+      state: index === 0 ? 'current' : 'past',
+    }
+  })
   if (!waiting || !current)
     return past
   // An approval moves only the fields that the change changed, so the row shows what the recipe becomes.
@@ -136,7 +144,7 @@ function toggle(row: HistoryRow) {
   void checkStorage(row)
 }
 
-/** The edit page keeps its unsaved fields. A new content under them would show as a conflict, so it waits. */
+/** The edit page keeps its unsaved fields. Restore and Approve wait for them, because a new content under them shows as a conflict. */
 const hasDraft = (row: HistoryRow) => recipeDrafts.has(row.state === 'waiting' ? history.value.waiting?.id ?? '' : recipeId.value)
 function noteOf(row: HistoryRow) {
   if (hasDraft(row))
@@ -223,15 +231,16 @@ const DOT_CLASSES = {
             <span v-if="index < rows.length - 1" :class="['mt-1 w-px flex-1 -mb-2', 'bg-neutral-200 dark:bg-neutral-700']" />
           </div>
           <div :class="['min-w-0 flex-1 pb-2']">
-            <button
-              type="button"
-              :aria-expanded="opened.has(row.key)"
+            <component
+              :is="row.before ? 'button' : 'div'"
+              :type="row.before ? 'button' : undefined"
+              :aria-expanded="row.before ? opened.has(row.key) : undefined"
               :class="[
                 'w-full flex items-start gap-3', 'rounded-lg px-2 py-1.5', 'text-left',
-                'hover:bg-neutral-100 dark:hover:bg-neutral-900/60',
+                row.before ? 'hover:bg-neutral-100 dark:hover:bg-neutral-900/60' : '',
                 'focus-visible:outline-2 focus-visible:outline-primary-400',
               ]"
-              @click="toggle(row)"
+              @click="row.before && toggle(row)"
             >
               <span :class="['min-w-0 flex flex-1 flex-col gap-1.5']">
                 <span :class="['flex flex-wrap items-center gap-2']">
@@ -240,16 +249,19 @@ const DOT_CLASSES = {
                   <span v-if="row.state === 'waiting'" :class="['text-xs font-medium', 'text-red-600 dark:text-red-400']">{{ t('settings.pages.modules.memory-long-term.recipes.history.waiting') }}</span>
                   <span v-else-if="row.state === 'current'" :class="['rounded-full px-2 py-0.5', 'text-xs font-medium', 'bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400']">{{ t('settings.pages.modules.memory-long-term.recipes.history.current') }}</span>
                 </span>
-                <span v-if="row.before" :class="['flex flex-wrap items-center gap-1.5']">
+                <span v-if="row.before && !row.comparesWithCurrent" :class="['flex flex-wrap items-center gap-1.5']">
                   <span v-for="key in changedKeys(row.before, row.after)" :key="key" :class="['rounded-md px-1.5 py-0.5', 'text-xs', 'bg-primary-500/10 text-primary-600 dark:text-primary-400']">{{ fieldLabels[key] }}</span>
                 </span>
               </span>
-              <span :class="['i-mingcute:down-line', 'mt-0.5 shrink-0 text-base', 'text-neutral-400 dark:text-neutral-500', 'transition-transform duration-250 motion-reduce:transition-none', opened.has(row.key) ? 'rotate-180' : '']" aria-hidden="true" />
-            </button>
+              <span v-if="row.before" :class="['i-mingcute:down-line', 'mt-0.5 shrink-0 text-base', 'text-neutral-400 dark:text-neutral-500', 'transition-transform duration-250 motion-reduce:transition-none', opened.has(row.key) ? 'rotate-180' : '']" aria-hidden="true" />
+            </component>
             <TransitionVertical :duration="edgeDuration">
-              <div v-if="opened.has(row.key)">
+              <div v-if="row.before && opened.has(row.key)">
                 <div :class="['px-2 pb-3 pt-2']">
-                  <RecipeChanges :before="row.before" :after="row.after" :recipes="recipes" />
+                  <p v-if="row.comparesWithCurrent" :class="['pb-2', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
+                    {{ t('settings.pages.modules.memory-long-term.recipes.history.compares_with_current') }}
+                  </p>
+                  <RecipeChanges :before="row.before" :after="row.after" :recipes="recipes" :labelled="row.comparesWithCurrent" />
                   <TransitionVertical :duration="edgeDuration">
                     <div v-if="row.state !== 'current'">
                       <div :class="['flex flex-wrap items-center justify-end gap-x-3 gap-y-2', 'pt-3']">

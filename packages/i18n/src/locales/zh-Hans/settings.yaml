@@ -1424,6 +1424,7 @@ pages:
             device: 其他设备同步
             backup: 备份恢复
             restore: 恢复到 {time}
+          compares_with_current: 与当前内容对比
           unchanged: 展开未改动的 {count} 行
           'on': 开启
           'off': 关闭

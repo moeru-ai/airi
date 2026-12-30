@@ -83,14 +83,14 @@ function rowsOfRun(removed: string[], added: string[], code: boolean): DiffRow[]
 }
 
 /**
- * The lines of two texts, with the changes marked. Without `before`, the text shows as it is.
+ * The lines of two texts, with the changes marked.
  *
  * Prose shows a changed line once, with its old and new words. With `code`, the old line and the new line show apart.
  */
-export function diffBlocksOf(before: string | undefined, after: string, code = false): DiffBlock[] {
+export function diffBlocksOf(before: string, after: string, code = false): DiffBlock[] {
   const rows: DiffRow[] = []
   const linesOf = (text: string) => text ? text.split('\n') : []
-  const parts = diffArrays(linesOf(before ?? after), linesOf(after))
+  const parts = diffArrays(linesOf(before), linesOf(after))
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!
     if (!part.added && !part.removed) {
@@ -109,7 +109,7 @@ export function diffBlocksOf(before: string | undefined, after: string, code = f
   const hiddenAt = rows.map((row, index) => hides(index) || (isBlank(row) && (hides(index - 1) || hides(index + 1))))
   const blocks: DiffBlock[] = []
   rows.forEach((row, index) => {
-    const hidden = before !== undefined && hiddenAt[index]!
+    const hidden = hiddenAt[index]!
     const last = blocks.at(-1)
     if (last?.hidden === hidden)
       last.rows.push(row)

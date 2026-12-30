@@ -30,7 +30,7 @@ A recipe holds steps that the character can use again.
 - A change writes only its own fields onto the stored record, so it keeps the other fields and never brings back a removed recipe. A send waits until the window has read the recipes, so its command finds them.
 - The history of an approved recipe keeps what the recipe did over time. Each entry holds the complete content, its time, and where it came from: the owner, the character, a recipe file, another device, a backup, or a return to an earlier entry. A switch, a grant, and a place in the list add no entry. A recipe keeps its last 50 entries.
 - A return to an entry adds its content as a new entry, so the later entries stay. A capability keeps its grant while its kind and purpose stay the same.
-- The history page compares each entry with the one before it. The change of the character that waits for approval shows there first, compared with the recipe of now.
+- The history page compares each entry with the one before it, and the oldest entry with the recipe of now. It shows only the parts that differ. The change of the character that waits for approval shows there first, compared with the recipe of now.
 - The history stays on the device. The field history of the account also counts switches and grants, and an owner without an account has none.
 
 ### Decisions

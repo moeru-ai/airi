@@ -1479,6 +1479,7 @@ pages:
             device: Synced from another device
             backup: Restored from a backup
             restore: Restored to {time}
+          compares_with_current: Compared with the current content
           unchanged: Show {count} unchanged lines
           'on': 'On'
           'off': 'Off'

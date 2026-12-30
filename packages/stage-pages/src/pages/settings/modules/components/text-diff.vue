@@ -9,8 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { diffBlocksOf } from './text-diff'
 
 const props = defineProps<{
-  /** Without it, `after` shows as it is. */
-  before?: string
+  before: string
   after: string
   code?: boolean
 }>()
@@ -19,7 +18,6 @@ const { t } = useI18n()
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 const blocks = computed(() => diffBlocksOf(props.before, props.after, props.code))
-const plain = computed(() => props.before === undefined)
 /** The indexes of the runs of unchanged rows that the owner opened. */
 const opened = ref(new Set<number>())
 
@@ -61,12 +59,12 @@ function hangOf(row: DiffRow) {
             :key="index"
             :class="[
               'flex min-h-[1.625em] px-3', 'whitespace-pre-wrap break-words',
-              row.kind === 'same' && !plain ? 'text-neutral-500 dark:text-neutral-400' : 'text-neutral-800 dark:text-neutral-100',
+              row.kind === 'same' ? 'text-neutral-500 dark:text-neutral-400' : 'text-neutral-800 dark:text-neutral-100',
               code && row.kind === 'added' ? 'bg-primary-500/10 dark:bg-primary-400/12' : '',
               code && row.kind === 'removed' ? 'bg-neutral-200/70 text-neutral-500! dark:bg-neutral-800/60 dark:text-neutral-400!' : '',
             ]"
           >
-            <span v-if="code && !plain" :class="['w-4 shrink-0 select-none', row.kind === 'added' ? 'text-primary-600 dark:text-primary-300' : 'text-neutral-400 dark:text-neutral-500']" aria-hidden="true">{{ row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : '' }}</span>
+            <span v-if="code" :class="['w-4 shrink-0 select-none', row.kind === 'added' ? 'text-primary-600 dark:text-primary-300' : 'text-neutral-400 dark:text-neutral-500']" aria-hidden="true">{{ row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : '' }}</span>
             <!-- The template puts no white space between the marks, because the text keeps every space. -->
             <span :style="hangOf(row)" :class="['min-w-0 flex-1', '[overflow-wrap:anywhere]']"><component :is="MARK_TAGS[mark.kind]" v-for="(mark, markIndex) in marksOf(row)" :key="markIndex" :class="(code ? CODE_MARK_CLASSES : MARK_CLASSES)[mark.kind]">{{ mark.text }}</component></span>
           </div>

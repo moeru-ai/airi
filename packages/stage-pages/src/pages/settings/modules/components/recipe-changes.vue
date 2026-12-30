@@ -14,33 +14,32 @@ import { useRecipeFieldLabels } from './recipe-field-labels'
 import { RECIPE_PERMISSION_ICONS, useRecipePermissionLabels } from './recipe-permissions'
 
 const props = defineProps<{
-  /** Without it, `after` shows as it is. */
-  before?: RecipeFields
+  before: RecipeFields
   after: RecipeFields
   /** The recipes that an answer of a decision can lead to. */
   recipes: readonly Recipe[]
+  /** Names the field also when only one changed. Without it, the page names a single changed field itself. */
+  labelled?: boolean
 }>()
 
 const { t } = useI18n()
 const fieldLabels = useRecipeFieldLabels()
 const permissionLabels = useRecipePermissionLabels()
 
-/** An empty content, so a comparison with it finds the fields that a recipe has. */
-const NOTHING: RecipeFields = Object.freeze({ name: '', description: '', instructions: '', keywords: [] })
-const keys = computed(() => changedKeys(props.before ?? NOTHING, props.after))
+const keys = computed(() => changedKeys(props.before, props.after))
 
 /** The items of both sides, the removed ones first. */
 function itemsOf<T>(before: readonly T[] | undefined, after: readonly T[] | undefined) {
   const has = (list: readonly T[] | undefined, item: T) => list?.some(entry => isEqual(entry, item)) ?? false
   return [
     ...(before?.filter(item => !has(after, item)).map(item => ({ item, kind: 'removed' as const })) ?? []),
-    ...(after?.map(item => ({ item, kind: before && !has(before, item) ? 'added' as const : 'same' as const })) ?? []),
+    ...(after?.map(item => ({ item, kind: has(before, item) ? 'same' as const : 'added' as const })) ?? []),
   ]
 }
-const keywords = computed(() => itemsOf(props.before && commandWordsOf(props.before.keywords), commandWordsOf(props.after.keywords)))
+const keywords = computed(() => itemsOf(commandWordsOf(props.before.keywords), commandWordsOf(props.after.keywords)))
 /** The grants of the owner are no content, so only the capability and its purpose compare. */
-const declared = (fields: RecipeFields | undefined) => fields?.permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
-const permissions = computed(() => itemsOf(props.before && (declared(props.before) ?? []), declared(props.after)))
+const declared = (fields: RecipeFields) => fields.permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
+const permissions = computed(() => itemsOf(declared(props.before), declared(props.after)))
 
 function actionText(action: DecisionAction | undefined) {
   if (action?.kind === 'stay-quiet')
@@ -84,8 +83,7 @@ const ITEM_CLASSES = {
 <template>
   <dl :class="['m-0 flex flex-col gap-3']">
     <div v-for="key in keys" :key="key" :class="['min-w-0 flex flex-col gap-1.5']">
-      <!-- The row of the entry names its one changed field already. -->
-      <dt v-if="keys.length > 1" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+      <dt v-if="labelled || keys.length > 1" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
         {{ fieldLabels[key] }}
       </dt>
       <dd :class="['m-0 min-w-0']">
@@ -101,7 +99,7 @@ const ITEM_CLASSES = {
             </span>
           </div>
         </div>
-        <TextDiff v-else :before="before && textOf(key, before)" :after="textOf(key, after)" :code="key === 'module' || key === 'cards'" />
+        <TextDiff v-else :before="textOf(key, before)" :after="textOf(key, after)" :code="key === 'module' || key === 'cards'" />
       </dd>
     </div>
   </dl>
