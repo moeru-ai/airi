@@ -11,6 +11,7 @@ import { computed, getCurrentScope, ref, watch } from 'vue'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { downloadVerified } from '../libs/file-transfer/transfer'
 import { requestDisplayModelDownload, requestDisplayModelPreviewDownload } from '../services/display-model-sync'
+import { useAuthStore } from './auth'
 import { resolveCloudOwnerId, useDisplayModelCloudStore } from './display-model-cloud'
 
 export enum DisplayModelFormat {
@@ -255,6 +256,8 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
 
   /** A downloaded file can have an ID assigned by another client, without the desktop prefix. */
   async function renameDisplayModel(id: string, name: string) {
+    const auth = useAuthStore(pinia)
+    const account = auth.verifiedSession?.userId
     const owner = cloud.ownerId
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     if (owner !== cloud.ownerId)
@@ -271,10 +274,11 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
       return
 
     if (displayModel.type === 'file') {
-      if (displayModel.cloudOwnerId && (displayModel.cloudOwnerId !== owner || resolveCloudOwnerId(pinia) !== owner))
+      // Turning off sync keeps the file editable for its owner.
+      if (displayModel.cloudOwnerId && (displayModel.cloudOwnerId !== account || account !== auth.verifiedSession?.userId))
         return
       await displayModelsRepo.save({ ...displayModel, name })
-      if (owner !== cloud.ownerId)
+      if (owner !== cloud.ownerId || account !== auth.verifiedSession?.userId)
         return
     }
 
@@ -289,7 +293,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
 
     await announceLocalChange()
     // The run sends the new name. A failure stays visible in `syncErrors`, and the next run sends it again.
-    if (displayModel.cloudOwnerId)
+    if (displayModel.cloudOwnerId && resolveCloudOwnerId(pinia) === displayModel.cloudOwnerId)
       await refreshCloudModels()
   }
 

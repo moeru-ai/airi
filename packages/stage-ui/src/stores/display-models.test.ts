@@ -464,6 +464,50 @@ describe('display models store', () => {
       expect(store.cloudOnlyModels.some(item => item.name === 'changed')).toBe(false)
     })
 
+    it('keeps local edits for the signed-in owner when character sync is off', async () => {
+      const store = await startWithModel({ syncedName: 'x.vrm', cloudOwnerId: 'owner-a' }, [directoryEntry()])
+      useSyncPreferencesStore().setEnabled('characters', false)
+      await useDisplayModelCloudStore().synchronize()
+      await store.renameDisplayModel(modelId, 'offline')
+      expect(records.get(modelId)).toMatchObject({ name: 'offline', syncedName: 'x.vrm' })
+
+      signIn('owner-b')
+      await store.renameDisplayModel(modelId, 'another account')
+      expect(records.get(modelId)).toMatchObject({ name: 'offline' })
+      expect(renameCloudDisplayModel).not.toHaveBeenCalled()
+    })
+
+    it('keeps a cloud rename when an earlier directory read finishes last', async () => {
+      const original = directoryEntry({ id: 'mobile-only' })
+      const store = await startWithModel({}, [original])
+      const cloud = useDisplayModelCloudStore()
+      let release!: () => void
+      vi.mocked(listCloudDisplayModels).mockImplementationOnce(() => new Promise((resolve) => {
+        release = () => resolve([original])
+      }))
+      const refresh = cloud.synchronize()
+      await vi.waitFor(() => expect(release).toBeDefined())
+      const renamed = { ...original, name: 'new', revision: 2 }
+      vi.mocked(renameCloudDisplayModel).mockResolvedValueOnce(renamed)
+      await store.renameDisplayModel(original.id, renamed.name)
+      release()
+      await refresh
+      expect(store.cloudOnlyModels).toContainEqual(renamed)
+    })
+
+    it('ignores a downloaded model rename that returns after an account switch', async () => {
+      await startWithModel({ syncedName: 'x.vrm', cloudOwnerId: 'owner-a' }, [directoryEntry()])
+      records.set(modelId, record({ name: 'local', syncedName: 'x.vrm', cloudOwnerId: 'owner-a' }))
+      vi.mocked(renameCloudDisplayModel).mockImplementationOnce(async () => {
+        vi.mocked(listCloudDisplayModels).mockResolvedValue([])
+        signIn('owner-b')
+        return directoryEntry({ name: 'local', revision: 2 })
+      })
+      await useDisplayModelCloudStore().synchronize()
+      expect(renameCloudDisplayModel).toHaveBeenCalledOnce()
+      expect(records.get(modelId)).toMatchObject({ name: 'local', syncedName: 'x.vrm' })
+    })
+
     it('applies a rename from another device to the local copy', async () => {
       const store = await startWithModel({ name: 'old', syncedName: 'old', cloudOwnerId: 'owner-a' }, [directoryEntry({ name: 'new' })])
 
