@@ -187,12 +187,37 @@ describe('m3 intent and revision retrieval', () => {
     }
   })
 
-  it('counts and binds registered evidence on chat and responses captures', async () => {
+  it('counts and binds registered evidence on chat, responses and native Gemini captures', async () => {
     const store = new Store(slot().directory, 1, 'development')
     try {
       await store.write(scope, episode('begin', 'I started Cedar Review by checking the draft.', 100))
       await store.write(scope, episode('end', 'I finished Cedar Review and filed the draft.', 200))
       const tokenizer = loadProfile()
+      const native = request(store, 'What happened during Cedar Review?')
+      const route = native.authority.route
+      route.protocol = 'gemini'
+      route.endpoint = `https://example.com/v1beta/models/${route.model}:streamGenerateContent?alt=sse`
+      const turn = { role: 'user', parts: [{ text: native.query }] }
+      const generationConfig = { temperature: 0.3 }
+      const original = JSON.stringify({ contents: [turn], generationConfig })
+      native.v5!.captureBody = original
+      const evidence = store.registeredEpisodeRecall(native, 'Cedar Review', check)
+      const capture = () => captureFormation(native, evidence!, tokenizer, check, true, 'episode')
+      const reply = capture()
+      expect(reply.status).toBe('attachable')
+      if (reply.status === 'attachable') {
+        const body = JSON.parse(reply.capture!.body)
+        expect(body.generationConfig).toEqual(generationConfig)
+        expect(body).not.toHaveProperty('model')
+        expect(body.contents).toHaveLength(1)
+        expect(body.contents[0].parts[0].text).toContain('checking the draft')
+        expect(body.contents[0].parts.slice(1)).toEqual(turn.parts)
+        native.v5!.captureBody = reply.capture!.body
+        expect(capture).toThrow('counting_failed')
+        native.v5!.captureBody = original
+        route.model = 'different'
+        expect(capture).toThrow('counting_failed')
+      }
       for (const protocol of ['chat', 'responses'] as const) {
         const input = request(store, 'What happened during Cedar Review?', 300, protocol)
         const field = protocol === 'chat' ? 'messages' : 'input'
