@@ -3,7 +3,7 @@ import type { Scope } from './contracts'
 export const dimensions = 384
 
 /** Durable profile identity includes tokenizer and quantizer revisions. */
-export const vectorProfile = 'e5-small-int8/4d24e2bc/compact-unigram/06d49a51/tok128/i8-cosine-v1'
+export const vectorProfile = 'e5-small-int8/786836c2/71194d3c/compact-unigram/06d49a51/tok512/i8-cosine-v1'
 
 export interface Embedder {
   embed: (text: string, role: 'query' | 'passage') => Promise<Float32Array>

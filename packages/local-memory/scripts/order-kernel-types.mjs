@@ -3,21 +3,18 @@ import { createHash } from 'node:crypto'
 
 // ORT 1.27 writes the kernel type resolver in hash table iteration order.
 // Only the pinned CPU graph has this layout. Never accept an alternative graph.
-const graphStart = 2604
-const graphHash = 'e5c4c700d284281ea799b09491d7691edb4149dc4f2339f45c172a99290fe94f'
+const graphStart = 2220
+const graphHash = '92ea8423a7970fb37ac7fc17f30e1a0804e6ec8041ebb5cd4a5de6fa899c5783'
 // The vectors use sorted keys. These indices specify physical storage order
 // for this release, including shared type strings and deduplicated vtables.
-const operatorOrder = [11, 8, 2, 0, 14, 4, 1, 10, 15, 6, 13, 3, 7, 19, 12, 5, 9, 17, 16, 18]
+const operatorOrder = [6, 11, 8, 16, 10, 9, 3, 12, 1, 15, 2, 13, 4, 5, 17, 7, 14, 0]
 const typeOrder = new Map([
-  [3, [2, 0, 1]],
-  [4, [1, 0]],
-  [5, [1, 0, 2]],
-  [8, [1, 0]],
+  [2, [1, 2, 0]],
+  [3, [1, 0]],
   [9, [1, 0]],
-  [10, [1, 0]],
+  [14, [1, 0]],
   [15, [1, 0]],
-  [18, [1, 0, 2]],
-  [19, [1, 0]],
+  [17, [1, 2, 0]],
 ])
 
 function check(ok) {
@@ -58,19 +55,20 @@ function readResolver(bytes) {
 export function orderKernelTypes(bytes) {
   // Resolver vtable sharing changes the prefix size. Only normalize observed layouts
   // of the pinned graph, then require the exact approved full digest below.
-  const padding = bytes.length - 118090752
-  check((padding === 0 || padding === 8) && bytes.toString('ascii', 4, 8) === 'ORTM')
+  const padding = bytes.length - 119695848
+  check(([-24, -16, -8, 0, 8].includes(padding)) && bytes.toString('ascii', 4, 8) === 'ORTM')
   const sourceGraph = graphStart + padding
   check(createHash('sha256').update(bytes.subarray(sourceGraph)).digest('hex') === graphHash)
   const operators = readResolver(bytes)
   if (padding) {
-    // Model and version point forward into the graph. The resolver table
-    // uses a signed displacement to its shared vtable.
-    bytes.writeUInt32LE(bytes.readUInt32LE(28) - padding, 28)
-    bytes.writeUInt32LE(bytes.readUInt32LE(32) - padding, 32)
-    bytes.writeInt32LE(bytes.readInt32LE(36) + padding, 36)
-    bytes.copyWithin(graphStart, sourceGraph)
-    bytes = bytes.subarray(0, 118090752)
+    // Reserve space for private resolver vtables. Keep the graph aligned on eight bytes.
+    const target = Buffer.allocUnsafe(119695848)
+    bytes.copy(target, 0, 0, 44)
+    bytes.copy(target, graphStart, sourceGraph)
+    target.writeUInt32LE(bytes.readUInt32LE(28) - padding, 28)
+    target.writeUInt32LE(bytes.readUInt32LE(32) - padding, 32)
+    target.writeInt32LE(bytes.readInt32LE(36) + padding, 36)
+    bytes = target
   }
   check(operators.length === operatorOrder.length)
   const out = Buffer.alloc(graphStart)
@@ -124,7 +122,7 @@ export function orderKernelTypes(bytes) {
     relative(items)
     relative(label)
     // The graph already contains the shared two-field FlatBuffers table layout.
-    return push(cursor - 4 - 118090240)
+    return push(cursor - 4 - 225544)
   }
   const offsets = []
   for (const i of operatorOrder.toReversed()) {
@@ -141,6 +139,6 @@ export function orderKernelTypes(bytes) {
   }
   check(vector(offsets) === 44)
   out.copy(bytes, 44, 44)
-  check(createHash('sha256').update(bytes).digest('hex') === '18abd12fa1c84f01909ee1b00a8d2c6abaf370a992f1b0e97b7bf515d9d365e0')
+  check(createHash('sha256').update(bytes).digest('hex') === '71194d3cbe5b9f0f555d55ad0dee259ad97192d08b12a07f31153182fa0eaa7a')
   return bytes
 }

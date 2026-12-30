@@ -117,6 +117,35 @@ describe('m3 intent and revision retrieval', () => {
     }
   })
 
+  it('retires incompatible vectors and rebuilds current evidence before history without reviving forgotten items', async () => {
+    const directory = slot().directory
+    let store = new Store(directory, 1, 'development')
+    try {
+      await store.write(scope, fact('color', 'I prefer cobalt.'), embedder)
+      await store.write(scope, fact('color', 'I prefer amber.', { at: 200, expected: 1 }), embedder)
+      await store.write(scope, fact('other', 'I prefer tea.'), embedder)
+      store.forget(scope, 'other')
+      store.close()
+      const db = new DatabaseSync(join(directory, 'memory.sqlite'))
+      const old = 'e5-small-int8/4d24e2bc/compact-unigram/06d49a51/tok128/i8-cosine-v1'
+      db.prepare('INSERT INTO vector_profile VALUES (?, 384)').run(old)
+      db.prepare('UPDATE vectors SET profile = ?').run(old)
+      db.close()
+      store = new Store(directory, 2, 'development')
+      expect(store.audit().vectors).toBe(0)
+      expect(await store.historyIndexStep(scope, embedder, check)).toBe(true)
+      const input = request(store, 'amber')
+      const matches = await store.catalog(input, embedder, check).search('dense', { lane: 'active', text: input.query, asOf: 300, topK: 3 }, undefined, check)
+      expect(matches).toEqual([expect.objectContaining({ id: 'color', revision: 2 })])
+      expect(await store.historyIndexStep(scope, embedder, check)).toBe(true)
+      expect(await store.historyIndexStep(scope, embedder, check)).toBe(false)
+      expect(store.audit().vectors).toBe(2)
+    }
+    finally {
+      store.close()
+    }
+  })
+
   it('retrieves retained historical dense revisions across correction, restart and forget', async () => {
     const directory = slot().directory
     let store = new Store(directory, 1, 'development')

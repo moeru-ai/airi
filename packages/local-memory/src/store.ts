@@ -809,7 +809,7 @@ export class Store {
     return this.formationStatus(operation)
   }
 
-  /** Rebuild one missing historical embedding from retained eligible evidence during idle time. */
+  /** Rebuild one missing embedding from retained eligible evidence during idle time. */
   async historyIndexStep(scope: Scope, embedder: Embedder | undefined, check: () => void): Promise<boolean> {
     if (!isMemoryScope(scope) || scope.character === '*' || !embedder || this.#formationControlPending())
       return false
@@ -820,25 +820,34 @@ export class Store {
     const row = this.#statement(`SELECT r.*, e.source FROM revisions r
       JOIN items i USING(user, character, item) JOIN events e USING(user, character, event)
       LEFT JOIN vectors v ON v.revision_id = r.id
-      WHERE r.user = ? AND r.character = ? AND r.valid_to IS NOT NULL
+      WHERE r.user = ? AND r.character = ?
       AND i.classification = 'ordinary' AND v.revision_id IS NULL
-      ORDER BY r.id LIMIT 1`).get(...fields(scope))
+      ORDER BY r.valid_to IS NOT NULL, r.id LIMIT 1`).get(...fields(scope))
     if (!row)
       return false
     const record = parse(revisionSchema, JSON.parse(String(row.payload)))
     validateRevision(record)
+    if (record.item !== row.item || record.source.text !== row.source || record.source.event !== row.event
+      || record.classification !== 'ordinary' || record.quote[0] !== row.span_begin || record.quote[1] !== row.span_end) {
+      return false
+    }
     const proof = evidenceFrom(row, undefined, record)
     if (!proof || this.#ledger.denies(scope, proof.item, this.#quoteKey(scope.user, proof.quote)))
       return false
     const text = this.#profile === vectorProfile ? canonical(proof.quote) : proof.quote
+    const catalog = this.state().catalog
     const vector = quantize(await embedder.embed(text, 'passage'))
     check()
+    if (this.state().catalog !== catalog || this.#formationControlPending()
+      || this.#ledger.denies(scope, proof.item, this.#quoteKey(scope.user, proof.quote))) {
+      return false
+    }
     transaction(this.#db, () => {
       this.#statement('INSERT INTO vectors VALUES (?, ?, ?, ?)').run(row.id, this.#profile, vector.value, vector.norm)
       this.#db.exec('UPDATE state SET catalog = catalog + 1')
       check()
     })
-    this.#dense.add([{ ...vector, id: Number(row.id), scope, from: Number(row.valid_from), until: Number(row.valid_to) }])
+    this.#dense.add([{ ...vector, id: Number(row.id), scope, from: Number(row.valid_from), until: row.valid_to === null ? undefined : Number(row.valid_to) }])
     return true
   }
 
@@ -1933,7 +1942,9 @@ export class Store {
 
   #initialize(db: DatabaseSync): void {
     migrate(db)
-    if (db.prepare('SELECT 1 FROM vectors WHERE profile <> ? LIMIT 1').get(this.#profile))
+    const previous = 'e5-small-int8/4d24e2bc/compact-unigram/06d49a51/tok128/i8-cosine-v1'
+    const retired = this.#profile === vectorProfile ? previous : `${previous}/original-text`
+    if (db.prepare('SELECT 1 FROM vectors WHERE profile NOT IN (?, ?) LIMIT 1').get(this.#profile, retired))
       throw new Error('vector-profile-mismatch')
     if (db.prepare(`SELECT 1 FROM vectors v JOIN revisions r ON r.id = v.revision_id
       JOIN items i USING(user, character, item) WHERE i.classification <> 'ordinary' LIMIT 1`).get()) {
@@ -1941,6 +1952,11 @@ export class Store {
     }
     db.prepare('INSERT OR IGNORE INTO vector_profile VALUES (?, 384)').run(this.#profile)
     this.#replay(db)
+    // Drop only derived data after replaying deletions. The idle worker rebuilds current revisions first.
+    transaction(db, () => {
+      if (db.prepare('DELETE FROM vectors WHERE profile = ?').run(retired).changes)
+        db.exec('UPDATE state SET catalog = catalog + 1')
+    })
   }
 
   #replay(db: DatabaseSync): void {

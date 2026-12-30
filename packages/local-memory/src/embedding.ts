@@ -37,8 +37,8 @@ interface Ort {
   InferenceSession: { create: (model: Buffer, options: object) => Promise<Session> }
 }
 
-const derivedSize = 118_090_752
-const derivedSha = '18abd12fa1c84f01909ee1b00a8d2c6abaf370a992f1b0e97b7bf515d9d365e0'
+const derivedSize = 119_695_848
+const derivedSha = '71194d3cbe5b9f0f555d55ad0dee259ad97192d08b12a07f31153182fa0eaa7a'
 const tokenizerSha = '06d49a51b3b55021334248a9ba26a2c3f35e41c4820827899e84ce1bdd0fb337'
 
 /** Load the verified v5 direct ORT derivative with one CPU thread per pool. */
@@ -90,7 +90,7 @@ export async function openEmbedder(assets: Assets, phase: (name: string) => void
   return {
     async embed(text, role) {
       phase('tokenize')
-      const batch = tokenizer.encodeBatch([`${role}: ${text}`], { maxLength: 128 })
+      const batch = tokenizer.encodeBatch([`${role}: ${text}`], { maxLength: 512 })
       const feeds: Record<string, { dispose: () => void }> = {}
       for (const name of session.inputNames) {
         const input = batch[name as keyof typeof batch]
