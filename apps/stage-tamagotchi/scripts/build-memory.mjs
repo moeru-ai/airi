@@ -3,7 +3,7 @@ import process from 'node:process'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 import pins from './memory-inputs.json' with { type: 'json' }
 
@@ -156,11 +156,13 @@ if (!['stage', 'private', 'demo'].includes(mode) || !directory)
 const { root, digest } = await stage(resolve(directory))
 process.stdout.write(`${JSON.stringify({ root, digest })}\n`)
 if (mode !== 'stage') {
+  // Electron resolves and verifies its platform download on first import.
+  const { default: electron } = await import('electron')
   const output = join(root, '..', `installer-${digest}`)
   const env = { ...process.env, AIRI_MEMORY_BUNDLE: root, MAIN_VITE_MEMORY_SHA256: digest }
   const run = args => execFileSync(process.execPath, args, { cwd: app, env, stdio: 'inherit' })
   run(['node_modules/electron-vite/bin/electron-vite.js', 'build'])
-  run(['node_modules/electron-builder/cli.js', '--win', 'nsis', '--x64', '--publish', 'never', `--config.directories.output=${output}`, '--config.electronDist=node_modules/electron/dist', '--config.win.signAndEditExecutable=false'])
+  run(['node_modules/electron-builder/cli.js', '--win', 'nsis', '--x64', '--publish', 'never', `--config.directories.output=${output}`, `--config.electronDist=${dirname(electron)}`, '--config.win.signAndEditExecutable=false'])
 }
 if (mode === 'demo')
   execFileSync(process.execPath, [join(import.meta.dirname, 'memory-demo.mjs')], { stdio: 'inherit' })
