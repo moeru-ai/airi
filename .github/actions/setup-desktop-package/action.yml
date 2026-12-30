@@ -119,7 +119,8 @@ runs:
             arch=${TARGET_ARCH/x64/x86_64}
             binary=out/mac/godot-stage.app/Contents/MacOS/stage-tamagotchi-godot
             lipo "$binary" -thin "$arch" -output "$binary"
-            lipo -verify_arch "$arch" "$binary"
+            # lipo reads every argument after -verify_arch as an architecture, so the file goes first.
+            lipo "$binary" -verify_arch "$arch"
             ;;
           Linux)
             mkdir -p out/linux
