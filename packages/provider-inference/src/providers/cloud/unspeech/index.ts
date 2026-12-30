@@ -224,7 +224,8 @@ export const providerAlibabaCloudModelStudio = defineProvider<AlibabaSpeechConfi
     // Every speech request carries the configured region.
     return {
       ...provider,
-      speech: (model: string, options?: UnAlibabaCloudOptions) => provider.speech(model, { ...options, region }),
+      // The SDK types models as `cosyvoice-*`, and listModels returns only such ids.
+      speech: (model: string, options?: UnAlibabaCloudOptions) => provider.speech(model as Parameters<typeof provider.speech>[0], { ...options, region }),
     } satisfies SpeechProvider<UnAlibabaCloudOptions>
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
