@@ -28,11 +28,11 @@ The package ships source. Build checks its TypeScript. The worker runs directly 
 
 ### Optional offline assets
 
-Obtain approval before downloading model files. Supply a verified CPU installation of onnxruntime-node 1.27.0 and the following exact inputs.
+Use the pinned Microsoft CPU runtime and the upstream weights. The application does not download models.
 
 | Input | Revision | SHA-256 |
 | --- | --- | --- |
-| [ONNX model](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx) model_int8.onnx | 761b726dd34fb83930e26aab4e9ac3899aa1fa78 | 4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c |
+| [Original FP32 weights](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3) model.safetensors | 614241f622f53c4eeff9890bdc4f31cfecc418b3 | 1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477 |
 | [Unigram tokenizer](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3) tokenizer.json | 614241f622f53c4eeff9890bdc4f31cfecc418b3 | 0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39 |
 
 ### Prepare a private test installation
@@ -40,12 +40,12 @@ Obtain approval before downloading model files. Supply a verified CPU installati
 Use Node 26.12.1 on Windows x64. Start with an empty private directory outside the checkout.
 Run the commands from the repository root. Keep the directory on a local drive that only you can write.
 
-Read the [base model terms](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/README.md) and [export description](https://huggingface.co/Xenova/multilingual-e5-small/blob/761b726dd34fb83930e26aab4e9ac3899aa1fa78/README.md).
-The base card lists MIT. The export does not state a separate license.
-Check your permission to use the export, vocabulary and normalization data before downloading.
-Keep the originals and derivatives out of Git and application bundles.
+The [publisher](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/README.md) lists MIT for multilingual E5 small by Liang Wang and collaborators.
+Keep the model, vocabulary, Unicode and runtime notices with the distribution.
+The [input manifest](scripts/e5-source.json) pins all seven files, including pooling and tokenizer settings.
+Keep weights, exported graphs and model caches out of Git.
 
-Set the path to your private directory. If you have both inputs, put them in its inputs subdirectory and skip the download.
+Set the path to your private directory. If you have all inputs, use the manifest filenames under `inputs` and skip the download.
 Otherwise, run the download command once. It contacts Hugging Face without credentials and requires a new inputs directory.
 
 ```powershell
@@ -54,7 +54,7 @@ node packages/local-memory/scripts/e5-inputs.ts --download "$tool/inputs"
 if ($LASTEXITCODE) { throw 'Discard the incomplete download' }
 ```
 
-Verify both files offline. The command checks the exact sizes and SHA-256 hashes.
+Verify the files offline. The command checks the exact sizes and SHA-256 hashes.
 After an interruption, use a fresh directory. Never install partial output.
 
 ```powershell
@@ -71,10 +71,27 @@ npm install --prefix "$tool" --ignore-scripts --no-audit --no-fund --save-exact 
 if ($LASTEXITCODE) { throw 'Check the runtime installation' }
 ```
 
-Run conversion offline. The assets directory must be new.
+Install uv 0.12.23 on the build machine. Use a new assets directory.
+The first export uses uv to provision CPython 3.11.9 and install [hash-locked wheels](scripts/e5-requirements.txt) in a temporary environment.
+Only the builder needs these tools. A verified ORT cache skips Python.
+
+The [exporter](scripts/export-e5.py) reads the original FP32 checkpoint directly.
+It emits an opset 20 encoder with dynamic batch and token axes.
+Each embedding row has its own signed INT8 scale.
+Each dense output channel uses reduced-range INT8 weights to avoid saturation on CPUs without VNNI.
+Activations use dynamic unsigned quantization. Attention scores and layer normalization stay in floating point.
+Use `--fp32` on the Python exporter to build the same encoder without quantization.
+
+The worker prefixes queries with `query: ` and documents with `passage: `.
+The compact tokenizer keeps EOS within 512 tokens.
+The worker sums unmasked hidden states and normalizes to unit length. This gives the same vector as normalizing their mean.
+The search index separately quantizes these 384 values.
+After a profile change, the worker replays deletions and discards the previous vectors.
+Idle indexing rebuilds eligible current evidence before retained history.
+
 
 ```powershell
-node packages/local-memory/scripts/prepare-assets.mjs "$tool/inputs/model_int8.onnx" "$tool/inputs/tokenizer.json" "$tool/node_modules/onnxruntime-node" "$tool/assets"
+node packages/local-memory/scripts/prepare-assets.mjs "$tool/inputs/model.safetensors" "$tool/inputs/tokenizer.json" "$tool/node_modules/onnxruntime-node" "$tool/assets"
 if ($LASTEXITCODE) { throw 'Reject incomplete or different output' }
 $env:LOCAL_MEMORY_ASSETS = $tool
 pnpm -F @proj-airi/local-memory exec vitest run --no-file-parallelism
@@ -87,7 +104,9 @@ ORT can serialize the same kernel type mappings in different orders. The prepara
 
 | Required output | SHA-256 |
 | --- | --- |
-| e5-small.ort | 18abd12fa1c84f01909ee1b00a8d2c6abaf370a992f1b0e97b7bf515d9d365e0 |
+| Reference FP32 ONNX | cee933db0381d263ef9a4f0ed9e0dbcb625db643a8c9a09b001d9ff55d69665a |
+| CPU INT8 ONNX | 786836c297712527af4ca77f3166297f24f82b63a8250c1af7e88c0c06effe98 |
+| e5-small.ort | 71194d3cbe5b9f0f555d55ad0dee259ad97192d08b12a07f31153182fa0eaa7a |
 | e5-small.utok | 06d49a51b3b55021334248a9ba26a2c3f35e41c4820827899e84ce1bdd0fb337 |
 
 If you already have the verified ORT file, you can supply it as the first argument. The same final hashes apply. Never install partial output.

@@ -1,9 +1,11 @@
 import process from 'node:process'
 
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, createReadStream, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 
 // eslint-disable-next-line no-restricted-syntax -- Node strips TypeScript in this standalone script.
 import { inputs } from './e5-inputs.ts'
@@ -18,12 +20,31 @@ async function verify(path, expected) {
     throw new Error('memory-asset-mismatch')
 }
 
+async function exportEncoder(source, graph) {
+  const python = join(dirname(graph), 'builder', 'Scripts', 'python.exe')
+  const requirements = join(import.meta.dirname, 'e5-requirements.txt')
+  const options = { stdio: 'inherit' }
+  execFileSync('uv', ['venv', '--no-project', '--python', '3.11.9', dirname(dirname(python))], options)
+  execFileSync('uv', [
+    'pip',
+    'sync',
+    '--python',
+    python,
+    '--require-hashes',
+    '--only-binary',
+    ':all:',
+    requirements,
+  ], options)
+  execFileSync(python, ['-I', join(import.meta.dirname, 'export-e5.py'), dirname(source), graph], options)
+  await verify(graph, '786836c297712527af4ca77f3166297f24f82b63a8250c1af7e88c0c06effe98')
+}
+
 async function prepare() {
   if (process.argv.length !== 6 || process.versions.node !== '26.12.1' || process.platform !== 'win32' || process.arch !== 'x64')
     throw new Error('expected-windows-node-26-and-four-paths')
   const [model, tokenizer, runtime, destination] = process.argv.slice(2).map(value => resolve(value))
   const approved = model.endsWith('.ort')
-  const expected = '18abd12fa1c84f01909ee1b00a8d2c6abaf370a992f1b0e97b7bf515d9d365e0'
+  const expected = '71194d3cbe5b9f0f555d55ad0dee259ad97192d08b12a07f31153182fa0eaa7a'
   await verify(model, approved ? expected : inputs.model.sha)
   await verify(tokenizer, inputs.tokenizer.sha)
   const manifest = JSON.parse(readFileSync(join(runtime, 'package.json'), 'utf8'))
@@ -41,18 +62,26 @@ async function prepare() {
     copyFileSync(model, binary)
   }
   else {
-    const session = await ort.InferenceSession.create(model, {
-      executionProviders: [{ name: 'cpu', useArena: false }],
-      enableCpuMemArena: false,
-      enableMemPattern: false,
-      intraOpNumThreads: 4,
-      interOpNumThreads: 1,
-      executionMode: 'sequential',
-      graphOptimizationLevel: 'all',
-      optimizedModelFilePath: binary,
-      extra: { session: { save_model_format: 'ORT' } },
-    })
-    await session.release()
+    const scratch = mkdtempSync(join(tmpdir(), 'airi-e5-'))
+    try {
+      const graph = join(scratch, 'encoder.onnx')
+      await exportEncoder(model, graph)
+      const session = await ort.InferenceSession.create(graph, {
+        executionProviders: [{ name: 'cpu', useArena: false }],
+        enableCpuMemArena: false,
+        enableMemPattern: false,
+        intraOpNumThreads: 4,
+        interOpNumThreads: 1,
+        executionMode: 'sequential',
+        graphOptimizationLevel: 'extended',
+        optimizedModelFilePath: binary,
+        extra: { session: { save_model_format: 'ORT' } },
+      })
+      await session.release()
+    }
+    finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
     writeFileSync(binary, orderKernelTypes(readFileSync(binary)))
   }
   await verify(binary, expected)

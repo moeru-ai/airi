@@ -6,20 +6,9 @@ import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export const inputs = {
-  model: {
-    name: 'model_int8.onnx',
-    size: 118054593,
-    sha: '4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c',
-    url: 'https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx/model_int8.onnx',
-  },
-  tokenizer: {
-    name: 'tokenizer.json',
-    size: 17082730,
-    sha: '0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39',
-    url: 'https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json',
-  },
-} as const
+import inputs from './e5-source.json' with { type: 'json' }
+
+export { inputs }
 
 type Input = typeof inputs[keyof typeof inputs]
 
@@ -118,7 +107,7 @@ if (import.meta.main) {
     if (process.argv.length !== 4)
       throw new Error('invalid-arguments')
     await stageInputs(process.argv[2], process.argv[3])
-    process.stdout.write('Verified both E5 inputs. No runtime was installed.\n')
+    process.stdout.write('Verified pinned E5 inputs. No runtime was installed.\n')
   }
   catch {
     process.stderr.write('E5 staging failed. Discard partial downloads. Check permissions, network access and file hashes.\n')

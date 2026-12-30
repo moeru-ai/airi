@@ -22,7 +22,7 @@ afterEach(() => {
 })
 
 it('never overwrites an existing directory or contacts the network for verification', async () => {
-  const model = join(root, 'model_int8.onnx')
+  const model = join(root, 'model.safetensors')
   writeFileSync(model, 'tampered')
   await expect(stageInputs('--download', root)).rejects.toThrow()
   await expect(stageInputs('--verify', root)).rejects.toThrow('invalid-input')
@@ -52,7 +52,7 @@ it('caps redirect loops and omits credentials', async () => {
 })
 
 it('rejects excess bytes before writing', async () => {
-  request.mockResolvedValueOnce(new Response('short', { headers: { 'content-length': '118054594' } }))
+  request.mockResolvedValueOnce(new Response('short', { headers: { 'content-length': '470641601' } }))
   await expect(stageInputs('--download', target)).rejects.toThrow('invalid-size')
   expect(existsSync(target)).toBe(false)
 })
@@ -74,15 +74,15 @@ it('discards an interrupted transfer', async () => {
 })
 
 it('rejects a same-size replacement without downloading anything', async () => {
-  const path = join(root, 'model_int8.onnx')
+  const path = join(root, 'model.safetensors')
   writeFileSync(path, 'invalid')
-  truncateSync(path, 118054593)
+  truncateSync(path, 470641600)
   await expect(stageInputs('--verify', root)).rejects.toThrow('digest-mismatch')
   expect(request).not.toHaveBeenCalled()
 })
 
 it('limits chunked transfers without a length header', async () => {
-  const chunk = new Uint8Array(1024 * 1024)
+  const chunk = new Uint8Array(4 * 1024 * 1024)
   let pulls = 0
   request.mockResolvedValueOnce(new Response(new ReadableStream({
     pull(controller) {
