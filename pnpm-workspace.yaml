@@ -41,7 +41,7 @@ minimumReleaseAgeExclude:
   - '@ergosphere-it/*'
   - injeca
   - unspeech
-  - xsai-chromium-prompt
+  - xsai-chromium-prompt@1.0.0-beta.1
 
 shellEmulator: true
 packages:
@@ -499,7 +499,7 @@ catalogs:
     '@vitest/coverage-v8': ^4.1.12
     vitest: ^4.1.12
   xsai:
-    unspeech: ^0.1.23
+    unspeech: ^0.1.24
     xsai-chromium-prompt: ~1.0.0-beta.1
 
 allowBuilds:
