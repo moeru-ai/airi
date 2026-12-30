@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 export const inputs = {
   model: {
@@ -75,8 +76,24 @@ export async function stageInputs(mode: string, directory: string) {
       throw new Error('invalid-directory')
     for (const input of Object.values(inputs)) {
       const path = join(root, input.name)
-      if (mode === '--download')
-        await download(input, path, created)
+      if (mode === '--download') {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await download(input, path, created)
+            break
+          }
+          catch (error) {
+            // Fetch reports connection loss and interrupted response streams as TypeError.
+            if (!(error instanceof TypeError) || attempt >= 2)
+              throw error
+            if (created.at(-1) === path) {
+              await unlink(path)
+              created.pop()
+            }
+            await delay(250 * 2 ** attempt)
+          }
+        }
+      }
       const stat = await lstat(path)
       if (!stat.isFile() || stat.size !== input.size)
         throw new Error('invalid-input')

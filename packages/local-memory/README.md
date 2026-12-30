@@ -6,7 +6,9 @@ Use this workspace for private, session-specific conversation evidence. Keep sha
 
 ## Install and verify
 
-Use the repository toolchain and frozen lock. Run these commands at the repository root.
+After the frozen workspace install, run `pnpm -F @proj-airi/local-memory test:run --no-file-parallelism` at the repository root. This smoke test needs no model or API key. Tests that need native assets run when you set `LOCAL_MEMORY_ASSETS` to the verified runtime directory.
+
+For the full package checks, run these commands at the repository root.
 
 ```sh
 pnpm -F @proj-airi/local-memory typecheck
