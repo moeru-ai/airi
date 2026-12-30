@@ -41,7 +41,27 @@ describe('useVisionInference', () => {
   afterEach(() => {
     disposePinia(pinia)
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
     vi.useRealTimers()
+  })
+
+  it('locks Steam screen reads to Auto and keeps their descriptions out of the activity log', async () => {
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
+    stream.mockImplementationOnce(async (_model, _provider, _messages, options) => {
+      await options?.onStreamEvent?.({ type: 'text-delta', text: 'Private description' })
+    })
+    const { runVisionInference } = useVisionInference()
+    const result = await runVisionInference({
+      imageDataUrl: 'data:image/jpeg;base64,Zm9v',
+      workloadId: 'screen:interpret',
+      selection: { provider: 'vision-ollama', model: 'old-model' },
+    })
+    expect(result).toBe('Private description')
+    expect(useProviderStore().getChatProviderInstance).toHaveBeenCalledExactlyOnceWith('vision-official-provider')
+    expect(stream.mock.calls[0][0]).toBe('auto')
+    expect(stream.mock.calls[0][3]?.supportsTools).toBe(false)
+    expect(useVisionActivityStore().lastInference?.text).toBeUndefined()
+    expect(useVisionActivityStore().inferenceCount).toBe(1)
   })
 
   // https://github.com/moeru-ai/airi/pull/2477

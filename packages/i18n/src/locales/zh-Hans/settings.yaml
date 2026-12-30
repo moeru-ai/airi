@@ -1633,6 +1633,36 @@ pages:
       tool-images:
         label: 使用视觉模型理解工具图片
         description: 工具返回的图片（例如“使用电脑”的截图）会先由视觉模型读取，再由当前聊天模型回复。聊天模型的服务来源声明支持图片输入时，直接交给它。文字描述不包含像素坐标。
+      screen:
+        title: 屏幕感知
+        privacy: 选择窗口或显示器后，点击下方按钮开始识别。AIRI 会将画面发送给官方云端模型，只有最近选中的对话能使用最新的画面描述。每次识别都会消耗 Flux。
+        choose: 查看可选窗口和显示器
+        refresh: 刷新列表
+        source: 窗口或显示器
+        placeholder: 选择允许 AIRI 查看哪些画面
+        empty: 没有找到可用的窗口或显示器。请打开窗口后刷新列表。
+        focus: 识别场景
+        general: 通用
+        minecraft: 我的世界
+        factorio: 异星工厂
+        game-note: AIRI 可以看游戏画面、回答问题，无法加入服务器或操作游戏。
+        cadence: 持续感知时，每次收到回复后等待这段时间再识别下一帧。
+        seconds: '{count} 秒'
+        once: 看一次
+        start: 开始持续感知
+        stop: 停止感知
+        cancel: 取消
+        clear: 清除描述
+        reading: 正在识别画面…
+        live: 正在持续感知
+        ready: 已识别画面
+        expiry: 已停止截取画面。两分钟内可在当前对话中提问。
+        ongoing: 可以在当前对话中询问画面内容。隐藏此窗口或切换对话会停止感知。
+        unavailable: 请先开启视觉并打开一个对话。
+        permission: 请在系统设置中允许录屏，重启 AIRI 后刷新列表。
+        permissions: 打开系统设置
+        source-error: 无法读取画面。请确认录屏权限，刷新列表并选择已打开的窗口。
+        read-error: 模型没有完成识别，已停止感知。请检查网络和 Flux 余额后重试。
       capture:
         title: 视觉捕获频率
         description: 调整视觉定时器捕获画面的频率。

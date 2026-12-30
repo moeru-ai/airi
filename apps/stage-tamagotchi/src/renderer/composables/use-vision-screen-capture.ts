@@ -7,6 +7,7 @@ import { getElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { createObjectUrlFromBytes } from '../utils/create-object-url-from-bytes'
+import { screenSource } from './screen-awareness'
 
 interface ScreenCaptureSource extends SerializableDesktopCapturerSource {
   appIconURL?: string
@@ -27,13 +28,14 @@ interface ScreenCaptureSource extends SerializableDesktopCapturerSource {
  * Returns:
  * - Reactive source lists, active stream state, and helpers for refetching, starting, stopping, and capturing frames
  */
-export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesOptions>) {
+export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesOptions>, requireSelection = false) {
   const sources = ref<ScreenCaptureSource[]>([])
   const isRefetching = ref(false)
   const hasFetchedOnce = ref(false)
   const activeSourceId = ref('')
   const activeStream = shallowRef<MediaStream | null>(null)
   const activeStreamSourceId = ref('')
+  let disposed = false
 
   watch(activeSourceId, (nextId) => {
     if (activeStreamSourceId.value && activeStreamSourceId.value !== nextId) {
@@ -44,6 +46,8 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
   const {
     getSources,
     selectWithSource,
+    checkMacOSPermission,
+    requestMacOSPermission,
   } = useElectronScreenCapture(getElectronEventaContext(), sourcesOptions)
 
   const activeSource = computed(() => sources.value.find(source => source.id === activeSourceId.value) || null)
@@ -100,6 +104,8 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
           return a.name.localeCompare(b.name)
         })
 
+      if (disposed)
+        return
       revokeSourceObjectUrls(sources.value)
 
       sources.value = nextSources.map(source => ({
@@ -108,9 +114,12 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
         thumbnailURL: source.thumbnail && source.thumbnail.length > 0 ? createObjectUrlFromBytes(source.thumbnail, 'image/jpeg') : undefined,
       }))
 
-      const hasActiveSource = sources.value.some(source => source.id === activeSourceId.value)
-      const nextActiveSourceId = hasActiveSource ? activeSourceId.value : sources.value[0]?.id || ''
-      activeSourceId.value = nextActiveSourceId
+      if (requireSelection) {
+        activeSourceId.value = screenSource(sources.value, activeSourceId.value)
+      }
+      else if (!sources.value.some(source => source.id === activeSourceId.value)) {
+        activeSourceId.value = sources.value[0]?.id || ''
+      }
     }
     finally {
       isRefetching.value = false
@@ -118,7 +127,8 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
     }
   }
 
-  async function startStream() {
+  async function startStream(signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const sourceId = activeSourceId.value
     if (!sourceId)
       throw new Error('No active source selected')
@@ -129,11 +139,17 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
     clearActiveStream()
 
     const stream = await selectWithSource(
-      () => sourceId,
+      (available) => {
+        signal?.throwIfAborted()
+        if (requireSelection && !screenSource(available, sourceId))
+          throw new Error('Selected source is no longer available')
+        return sourceId
+      },
       async () => await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
     )
-    if (!isActiveStream(stream)) {
+    if (disposed || signal?.aborted || activeSourceId.value !== sourceId || !isActiveStream(stream)) {
       stream.getTracks().forEach(track => track.stop())
+      signal?.throwIfAborted()
       throw new Error('Selected source did not provide a live video track')
     }
 
@@ -149,6 +165,7 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
   }
 
   function cleanup() {
+    disposed = true
     stopStream()
     revokeSourceObjectUrls(sources.value)
   }
@@ -177,6 +194,8 @@ export function useVisionScreenCapture(sourcesOptions: MaybeRefOrGetter<SourcesO
 
   return {
     sources,
+    checkMacOSPermission,
+    requestMacOSPermission,
     activeSourceId,
     activeSource,
     activeStream,

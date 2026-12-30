@@ -5,9 +5,11 @@ import type { VisionWorkloadId } from './use-vision-workloads'
 
 import { errorMessageFrom } from '@moeru/std'
 import { DEFAULT_CONCURRENT_VISION_READS } from '@proj-airi/provider-inference'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { storeToRefs } from 'pinia'
 import { ref, watch } from 'vue'
 
+import { OFFICIAL_CHAT_MODEL_ID, OFFICIAL_VISION_PROVIDER_ID } from '../../libs/providers/providers/official/constants'
 import { useLLM } from '../../stores/ai/chat-llm/llm'
 import { reportActivity, useVisionActivityStore, useVisionStore } from '../../stores/modules/vision'
 import { useProviderStore } from '../../stores/providers/provider'
@@ -131,8 +133,9 @@ export function useVisionInference() {
   }
 
   async function readImage(input: VisionInferenceInput) {
-    const providerId = input.selection?.provider ?? activeProvider.value
-    const modelId = input.selection?.model ?? activeModel.value
+    const managed = isCustomProvidersDisabled()
+    const providerId = managed ? OFFICIAL_VISION_PROVIDER_ID : input.selection?.provider ?? activeProvider.value
+    const modelId = managed ? OFFICIAL_CHAT_MODEL_ID : input.selection?.model ?? activeModel.value
     if (!providerId || !modelId)
       throw new Error('Vision provider/model not configured')
 
@@ -147,7 +150,10 @@ export function useVisionInference() {
         provider: providerId,
         model: modelId,
         durationMs: Date.now() - startedAt,
-        ...result,
+        // A screen share ends independently of the activity log. Keep only counts and timing there.
+        ...(managed && input.workloadId.startsWith('screen:')
+          ? ('error' in result ? { error: 'Screen read failed' } : {})
+          : result),
       }))
     }
 

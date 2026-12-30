@@ -25,7 +25,7 @@ import { useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
-import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
+import { screenPanelKey, useScreenContextStore, useVisionStore, watchScreenWindow } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { usePerfTracerBridgeStore } from '@proj-airi/stage-ui/stores/perf-tracer-bridge'
 import { listProvidersForPluginHost, shouldPublishPluginHostCapabilities } from '@proj-airi/stage-ui/stores/plugin-host-capabilities'
@@ -35,7 +35,7 @@ import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage
 import { useTheme } from '@proj-airi/ui'
 import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { onMounted, onUnmounted, watch } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { toast, Toaster } from 'vue-sonner'
 
@@ -91,6 +91,15 @@ const { language, themeColorsHue, themeColorsHueDynamic } = storeToRefs(settings
 const router = useRouter()
 const route = useRoute()
 const context = useElectronEventaContext()
+// Settings and Chat can share a window. Keep the stop control visible across route changes.
+const ScreenAwareness = defineAsyncComponent(() => import('./components/screen-awareness.vue'))
+const screenPanel = shallowRef<HTMLElement | null>(null)
+const sharingScreen = ref(false)
+if (isCustomProvidersDisabled()) {
+  provide(screenPanelKey, (element) => {
+    screenPanel.value = element instanceof HTMLElement ? element : null
+  })
+}
 // Each window registers the same list. The stage window decides onboarding at startup, and the
 // onboarding and settings windows show the permissions.
 useDevicePermissionsStore().register(useDevicePermissions())
@@ -130,6 +139,8 @@ const homeAssistantStore = useTamagotchiHomeAssistantStore()
 const mcpToolsStore = useTamagotchiMcpToolsStore()
 const pluginToolsStore = useTamagotchiPluginToolsStore()
 const syncedPinia = usePiniaSynced()
+if (isCustomProvidersDisabled())
+  watchScreenWindow(useScreenContextStore(), syncedPinia)
 const isSpotlightWindow = initialRoutePath === '/spotlight'
 // The floating chat resizes from its own edges, which keep the edges beside the character in place.
 const isFloatingChatWindow = initialRoutePath === '/chat-floating'
@@ -477,6 +488,11 @@ onUnmounted(() => {
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>
+  <ScreenAwareness
+    v-if="screenPanel || sharingScreen"
+    v-model:active="sharingScreen"
+    :panel="screenPanel"
+  />
 </template>
 
 <style>

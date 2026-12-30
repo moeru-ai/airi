@@ -1706,6 +1706,36 @@ pages:
       tool-images:
         label: Use the vision model for tool images
         description: The vision model reads the images that tools return, such as screenshots from Use computer, before your chat model replies. The chat model gets them directly when its provider reports image input. A description has no pixel positions.
+      screen:
+        title: Screen awareness
+        privacy: Choose a window or display, then start a read. AIRI sends images to its cloud model. Only the last chat you selected gets the latest description. Each read uses Flux.
+        choose: List windows and displays
+        refresh: Refresh list
+        source: Window or display
+        placeholder: Choose what AIRI can see
+        empty: No windows or displays found. Open a window and refresh the list.
+        focus: Focus
+        general: General
+        minecraft: Minecraft
+        factorio: Factorio
+        game-note: AIRI can describe the game and answer questions. It cannot join a server or control the game.
+        cadence: Continuous mode waits this long after each response.
+        seconds: '{count} s'
+        once: Read once
+        start: Start sharing
+        stop: Stop sharing
+        cancel: Cancel
+        clear: Clear description
+        reading: Reading the screen…
+        live: Sharing screen
+        ready: Description ready
+        expiry: Ask in this chat within two minutes. The video stream has stopped.
+        ongoing: Ask about the screen in this chat. Hiding this window or switching chats stops sharing.
+        unavailable: Enable Vision and open a chat before sharing.
+        permission: Allow screen recording in System Settings, then restart AIRI and refresh the list.
+        permissions: Open System Settings
+        source-error: AIRI cannot read this source. Check screen permissions, refresh the list and choose an open window.
+        read-error: AIRI stopped sharing because the model could not read the image. Check your connection and Flux before trying again.
       capture:
         title: Vision capture cadence
         description: Tune how often the vision ticker captures a frame.

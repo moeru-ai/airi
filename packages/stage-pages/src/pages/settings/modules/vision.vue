@@ -4,18 +4,20 @@ import { RadioCardManySelect, RadioCardSimple, ScrollRow } from '@proj-airi/stag
 import { ChatProviderSetupCallout } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { useVisionActivityStore, useVisionProcessingStore, useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
+import { screenPanelKey, useVisionActivityStore, useVisionProcessingStore, useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { Alert, FieldCheckbox, FieldRange, SettingsCard } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, watch } from 'vue'
+import { computed, inject, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import { moduleModelSearchKey, moduleProviderSearchKey } from './module-model-search'
+import { screenSearchKey } from './vision.search'
 
 const authStore = useAuthStore()
+const screenPanel = inject(screenPanelKey, null)
 const providersStore = useProviderStore()
 const providerStore = useProviderConfigStore()
 const airiCardStore = useAiriCardStore()
@@ -124,6 +126,8 @@ function formatRelativeTime(timestamp: number | null) {
         :description="t('settings.pages.modules.vision.tool-images.description')"
       />
     </SettingsCard>
+
+    <div v-if="screenPanel" :ref="screenPanel" :data-settings-search="screenSearchKey" />
 
     <SettingsCard v-if="!isCustomProvidersDisabled()">
       <div :class="['flex', 'flex-col', 'gap-4']">
@@ -300,7 +304,7 @@ function formatRelativeTime(timestamp: number | null) {
             v-model:search-query="modelSearchQuery"
             :items="providerModels.sort((a, b) => a.id === activeModel ? -1 : b.id === activeModel ? 1 : 0)"
             :search-key-of="model => moduleModelSearchKey('vision', activeProvider, model.id)"
-            :searchable="true"
+            :searchable="!screenPanel"
             :search-placeholder="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.search_placeholder')"
             :search-no-results-title="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_search_results')"
             :search-no-results-description="t('settings.pages.modules.consciousness.sections.section.provider-model-selection.no_search_results_description', { query: modelSearchQuery })"
@@ -356,7 +360,7 @@ function formatRelativeTime(timestamp: number | null) {
 
     <SettingsCard>
       <div :class="['flex', 'flex-col', 'gap-4']">
-        <div>
+        <div v-if="!screenPanel">
           <h2 :class="['text-lg', 'text-neutral-500', 'md:text-2xl', 'dark:text-neutral-400']">
             {{ t('settings.pages.modules.vision.capture.title') }}
           </h2>
@@ -366,6 +370,7 @@ function formatRelativeTime(timestamp: number | null) {
         </div>
 
         <FieldRange
+          v-if="!screenPanel"
           v-model="captureIntervalMs"
           :label="t('settings.pages.modules.vision.capture.interval.label')"
           :description="t('settings.pages.modules.vision.capture.interval.description')"
@@ -431,11 +436,11 @@ function formatRelativeTime(timestamp: number | null) {
             <div :class="['text-sm', 'font-medium', 'text-neutral-600', 'dark:text-neutral-200']">
               {{ formattedLastInference }}
             </div>
-            <div v-if="lastInference" :class="['text-xs', 'text-neutral-400']">
+            <div v-if="lastInference && !screenPanel" :class="['text-xs', 'text-neutral-400']">
               {{ lastInferenceProviderName }} / {{ lastInference.model }} · {{ formattedLastInferenceDuration }}
             </div>
             <div
-              v-if="lastInference?.error"
+              v-if="lastInference?.error && !screenPanel"
               :class="['mt-1', 'flex', 'items-start', 'gap-1', 'text-xs', 'text-red-500']"
             >
               <div :class="['mt-0.5', 'shrink-0', 'i-solar:danger-triangle-bold-duotone']" />
@@ -445,7 +450,7 @@ function formatRelativeTime(timestamp: number | null) {
               </span>
             </div>
             <div
-              v-else-if="lastInference"
+              v-else-if="lastInference && !screenPanel"
               :class="['mt-1', 'max-h-40', 'overflow-y-auto', 'whitespace-pre-wrap', 'text-xs', 'text-neutral-500']"
             >
               {{ lastInference.text }}

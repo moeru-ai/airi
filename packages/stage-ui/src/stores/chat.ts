@@ -19,6 +19,7 @@ import { fileSource } from '@proj-airi/audio/encoding'
 import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
+import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
@@ -101,6 +102,8 @@ import { useAutonomousArtistryStore } from './modules/artistry-autonomous'
 import { useConsciousnessStore } from './modules/consciousness'
 import { useHearingStore } from './modules/hearing'
 import { useStickersStore } from './modules/stickers'
+import { reportActivity } from './modules/vision/activity'
+import { projectScreenContext, useScreenContextStore } from './modules/vision/screen-context'
 import { useWebSearchStore } from './modules/web-search'
 import { useRecipeStorageStore } from './recipe-storage'
 import { useRecipesStore } from './recipes'
@@ -330,6 +333,7 @@ export const useChatStore = defineStore('chat', () => {
   useWebSearchStore()
   const consciousnessStore = useConsciousnessStore()
   const chatVision = useChatVision()
+  const screenContext = isCustomProvidersDisabled() ? useScreenContextStore() : undefined
   const artistryAutonomousStore = useAutonomousArtistryStore()
   const { activeProvider } = storeToRefs(consciousnessStore)
   const chatSession = useChatSessionStore()
@@ -377,6 +381,19 @@ export const useChatStore = defineStore('chat', () => {
   const contextObservability = useContextObservabilityStore()
   const { activeSessionId } = storeToRefs(chatSession)
   const { streamingMessage } = storeToRefs(chatStream)
+
+  if (screenContext) {
+    // A newly opened window hydrates its own selection. Only a subsequent switch changes the next screen destination.
+    watch(activeSessionId, (sessionId, previous) => {
+      const userId = authStore.verifiedSession?.userId
+      if (userId && previous)
+        reportActivity(screenContext.selectSession(userId, sessionId))
+    }, { flush: 'sync' })
+    watch(() => authStore.verifiedSession?.userId, (_, previous) => {
+      if (previous)
+        reportActivity(screenContext.forgetUser(previous))
+    }, { flush: 'sync' })
+  }
 
   const activeTurns = shallowRef<readonly { sessionId: string, turnId: string }[]>([])
   const sending = shallowRef(false)
@@ -1318,7 +1335,15 @@ export const useChatStore = defineStore('chat', () => {
                 protocol: target.request.protocol,
               })
             : projectMcpCatalogHistory(mediaProjected)
-          const projected = projectApprovalHistory(taskProjected)
+          const approved = projectApprovalHistory(taskProjected)
+          // The speech player can run this turn for a different window. Match the request's session, not its own tab.
+          const projected = !task && screenContext?.current && authStore.verifiedSession && sessionId && isOwnerTurn(sessionId, chatSession.getSessionMessages(sessionId))
+            ? projectScreenContext(approved, screenContext.current, {
+                userId: authStore.verifiedSession.userId,
+                sessionId,
+                providerId: target.providerId,
+              })
+            : approved
           const tokenBudget = resolveContextTokenBudget({
             contextWindowTokens: target.contextWindowTokens,
             modelMaxOutputTokens: target.modelMaxOutputTokens,

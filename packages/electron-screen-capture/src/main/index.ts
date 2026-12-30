@@ -235,16 +235,35 @@ export function initScreenCaptureForWindow(window: BrowserWindow, options?: Init
     screenCaptureSourceMutexHandle = handle
 
     try {
-      session.setDisplayMediaRequestHandler(async (_request, callback) => {
-        const sources = await desktopCapturer.getSources(request.options)
-        const source = sources.find(source => source.id === request.sourceId)
-        if (!source) {
-          throw new Error(`Source with id ${request.sourceId} not found.`)
+      const owner = window.webContents.mainFrame
+      session.setDisplayMediaRequestHandler(async (media, callback) => {
+        function deny() {
+          try {
+            callback({})
+          }
+          catch (error) {
+            // Electron 43 rejects the renderer request and also throws in the main process when video is absent.
+            log.withError(error).debug('Display capture denied')
+          }
         }
+        if (media.frame !== owner || screenCaptureSourceMutexHandle !== handle)
+          return deny()
+
+        // The selected window may have closed before the request reached the main process.
+        let source: DesktopCapturerSource | undefined
+        try {
+          const sources = await desktopCapturer.getSources(request.options)
+          source = sources.find(source => source.id === request.sourceId)
+        }
+        catch {
+          return deny()
+        }
+        if (!source || media.frame !== owner || screenCaptureSourceMutexHandle !== handle)
+          return deny()
 
         callback({
           video: source,
-          audio: options?.loopbackWithMute ? LoopbackAudioTypes.LoopbackWithMute : LoopbackAudioTypes.Loopback,
+          ...(media.audioRequested && { audio: options?.loopbackWithMute ? LoopbackAudioTypes.LoopbackWithMute : LoopbackAudioTypes.Loopback }),
         })
       })
 
