@@ -423,6 +423,17 @@ describe('card synchronization across windows', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
+  it('reads legacy iOS cards without replacing explicit desktop versions', async () => {
+    const { leader, follower, onError } = await createWindows()
+    server.seed('legacy', { '/name': 'Legacy', '/systemPrompt': 'Keep me' })
+    server.seed('versioned', { '/name': 'Desktop', '/version': '2.7' })
+    signIn(leader.auth, accountId())
+    await expect.poll(() => follower.cards.cards.get('legacy')?.version).toBe('1.0.0')
+    expect(leader.cards.cards.get('legacy')?.systemPrompt).toBe('Keep me')
+    expect(leader.cards.cards.get('versioned')?.version).toBe('2.7')
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   // A follower that ran the action itself would write the remote card into its own
   // state and send the plugin a replaceState proposal. The leader must write it.
   it('runs the synchronization that a follower requests in the leader', async () => {
