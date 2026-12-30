@@ -16,6 +16,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
 
   return {
     db: { query: { user: { findFirst: vi.fn() } } } as never,
+    feedbackService: {} as never,
     attachmentService: {} as never,
     documentStores: Object.fromEntries(documentSyncCategories.map(category => [category, { onSyncPush: vi.fn() }])) as never,
     characterService: {} as never,

@@ -77,6 +77,7 @@ import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
 import { createDisplayModelRoutes } from './routes/display-models'
+import { createFeedbackRoutes } from './routes/feedback'
 import { createFieldSyncRoutes } from './routes/field-sync'
 import { createFluxRoutes } from './routes/flux'
 import { createLlmRequestRoutes } from './routes/llm-requests'
@@ -103,6 +104,7 @@ import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
 import { createDocumentStores, documentKinds } from './services/domain/document-stores'
+import { createFeedbackService } from './services/domain/feedback'
 import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
@@ -123,6 +125,7 @@ import { getTrustedOrigin } from './utils/origin'
 
 interface AppDeps {
   db: Database
+  feedbackService: ReturnType<typeof createFeedbackService>
   attachmentService: AttachmentService
   documentStores: DocumentStores
   characterService: CharacterService
@@ -466,6 +469,7 @@ export async function buildApp(deps: AppDeps) {
       })
     })
 
+    .route('/api/v1/feedback', createFeedbackRoutes(deps.feedbackService))
     .route('/api/v1/account', createAccountRoutes({
       revenuecatSubscriber: deps.revenuecatSubscriber,
       authInternalClient: deps.authInternalClient,
@@ -729,6 +733,11 @@ export async function createApp() {
     build: ({ dependsOn }) => createProductEventService(dependsOn.posthogSink),
   })
 
+  const feedbackService = injeca.provide('services:feedback', {
+    dependsOn: { db, objectStore },
+    build: ({ dependsOn }) => createFeedbackService(dependsOn.db, dependsOn.objectStore),
+  })
+
   const attachmentService = injeca.provide('services:attachments', {
     dependsOn: { db, objectStore },
     build: ({ dependsOn }) => createAttachmentService(dependsOn.db, dependsOn.objectStore),
@@ -918,7 +927,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService, feedbackService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -931,6 +940,7 @@ export async function createApp() {
         service.register({ name: `documents:${category}`, priority: 30, softDelete: ({ userId }) => store.deleteAllForUser(userId) })
       service.register({ name: 'files', priority: 30, softDelete: ({ userId }) => dependsOn.accountFileService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
+      service.register({ name: 'feedback', priority: 30, softDelete: ({ userId }) => dependsOn.feedbackService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
     },
@@ -978,6 +988,7 @@ export async function createApp() {
   const resolved = await injeca.resolve({
     objectStore,
     db,
+    feedbackService,
     attachmentService,
     documentStores,
     characterService,
@@ -1020,6 +1031,7 @@ export async function createApp() {
 
   const appDeps = {
     db: resolved.db,
+    feedbackService: resolved.feedbackService,
     attachmentService: resolved.attachmentService,
     documentStores: resolved.documentStores,
     characterService: resolved.characterService,
