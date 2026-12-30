@@ -75,8 +75,11 @@ const playgroundVoices = computed<VoiceInfo[]>(() => {
 
 // The field keeps a draft, because each part of a typed ID is not a voice. The `change` event commits it.
 const voiceIdDraft = ref(voice.value)
-watch(voice, (value) => {
-  voiceIdDraft.value = value
+watch(voice, (value, previous) => {
+  // The playground selects the first voice when the catalog arrives. That selection must not replace an ID that
+  // the user still types.
+  if (voiceIdDraft.value === previous)
+    voiceIdDraft.value = value
 })
 
 async function commitVoiceId() {
