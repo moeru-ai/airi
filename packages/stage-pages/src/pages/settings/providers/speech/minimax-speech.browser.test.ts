@@ -223,4 +223,25 @@ describe('minimax speech settings page', () => {
 
     await expect.poll(() => storedConfig()?.voice, { timeout: 5000 }).toBe('Spanish_WiseScholar')
   }, 30_000)
+
+  // ROOT CAUSE:
+  //
+  // The combobox reports no update when the picked entry equals its value. The
+  // preview fallback was that value, so the voice on screen could not be saved.
+  it('saves the previewed fallback when the user picks that same voice', async () => {
+    storeConfiguredProvider({ ...savedCredentials, voice: 'Spanish_Serene_Woman' })
+
+    const loaded = pageCatalogLoad(pinia)
+    await renderPage(pinia)
+
+    await expect.poll(() => voiceLabel(voiceSelector()), { timeout: 5000 }).toContain('Graceful Lady')
+    await loaded
+    expect(storedConfig()?.voice).toBe('Spanish_Serene_Woman')
+
+    await voiceSelector().click()
+    await page.getByRole('option', { name: /Graceful Lady/ }).click()
+
+    await expect.poll(() => storedConfig()?.voice, { timeout: 5000 }).toBe('English_Graceful_Lady')
+    await expect.poll(() => voiceLabel(voiceSelector()), { timeout: 5000 }).toContain('Graceful Lady')
+  }, 30_000)
 })

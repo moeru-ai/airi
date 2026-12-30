@@ -68,6 +68,11 @@ watch(() => props.voice, (value) => {
     selectedVoice.value = value
 })
 
+// The combobox does not report a pick that equals its own value. A bound
+// fallback is therefore shown as the placeholder and not as the selection, so
+// the user can pick that same entry and save it.
+const voiceIsFallback = computed(() => props.voice !== undefined && selectedVoice.value !== props.voice)
+
 function pickVoice(value = '') {
   selectedVoice.value = value
   if (props.voice !== undefined)
@@ -94,6 +99,8 @@ const voiceOptions = computed(() => {
     }
   })
 })
+
+const selectedVoiceLabel = computed(() => voiceOptions.value.find(option => option.value === selectedVoice.value)?.label)
 
 // Function to generate speech
 async function handleGenerateTestSpeech() {
@@ -229,8 +236,9 @@ defineExpose({
       </template>
 
       <FieldCombobox
-        :model-value="selectedVoice"
+        :model-value="voiceIsFallback ? '' : selectedVoice"
         :options="voiceOptions"
+        :placeholder="voiceIsFallback ? selectedVoiceLabel : undefined"
         :label="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.label')"
         :description="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.voice.description')"
         layout="horizontal"
