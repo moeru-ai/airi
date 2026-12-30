@@ -139,7 +139,9 @@ it('stores a report once per owner, rejects invalid requests and removes reports
     // A delayed PUT may land after account deletion. Retain its key across a failed sweep.
     await client.exec(`UPDATE upload_sessions SET expires_at = now() - interval '1 day'`)
     failingKey = lateKey
-    await expect(service.reclaimExpired()).rejects.toThrow()
+    const sweep = service.reclaimExpired()
+    expect(service.reclaimExpired()).toBe(sweep)
+    await expect(sweep).rejects.toThrow()
     expect(removed).toContain(completedKey)
     expect((await client.query('SELECT object_key FROM upload_sessions WHERE status = \'aborted\'')).rows).toEqual([{ object_key: lateKey }])
     failingKey = ''

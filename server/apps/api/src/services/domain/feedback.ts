@@ -32,10 +32,16 @@ export const FeedbackSchema = v.strictObject({
 /** Bind private, write-once screenshots to a single report, outside the account sync feed. */
 export function createFeedbackService(db: Database, store: ObjectStore) {
   const uploads = createUploadSessionService(store)
+  let sweep: Promise<void> | undefined
 
   return {
-    /** Deleted accounts never reserve again, so sweep across owners as well. */
-    reclaimExpired: () => uploads.reclaimExpired(db, purpose),
+    /** Share a slow cross-account sweep across timer ticks and release it even on failure. */
+    reclaimExpired() {
+      sweep ??= uploads.reclaimExpired(db, purpose).finally(() => {
+        sweep = undefined
+      })
+      return sweep
+    },
 
     /** Reserve at most one screenshot per report and reissue the same target for a retry. */
     async reserve(ownerId: string, input: v.InferOutput<typeof ScreenshotSchema>) {
