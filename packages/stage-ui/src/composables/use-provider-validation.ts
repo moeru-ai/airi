@@ -84,6 +84,9 @@ export function useProviderValidation(providerId: string) {
   const isValid = ref(false)
   // True when `isValid` comes from the user's override and not from a passed check.
   const isForcedValid = ref(false)
+  // True from an edit until its debounced check starts. `isValid` still describes the old config.
+  const isCheckPending = ref(false)
+  const isCheckPassed = computed(() => isValid.value && !isForcedValid.value && !isCheckPending.value && isValidating.value === 0)
   const validationMessage = ref('')
 
   // Manual chat ping check state (settings pages only)
@@ -125,6 +128,7 @@ export function useProviderValidation(providerId: string) {
 
     isValidating.value++
     isForcedValid.value = false
+    isCheckPending.value = false
     validationMessage.value = ''
     const startValidationTimestamp = performance.now()
     let finalValidationMessage = ''
@@ -216,6 +220,7 @@ export function useProviderValidation(providerId: string) {
   const debouncedValidateConfiguration = useDebounceFn(async () => {
     if (!await shouldValidateConfiguration()) {
       isValid.value = false
+      isCheckPending.value = false
       await providersStore.recordUnfinishedConfig(providerId)
       validationMessage.value = ''
       isValidating.value = 0
@@ -238,6 +243,7 @@ export function useProviderValidation(providerId: string) {
   const credentialsSignature = computed(() => JSON.stringify(credentials.value))
 
   watch(credentialsSignature, () => {
+    isCheckPending.value = true
     debouncedValidateConfiguration()
     // Reset manual test state when credentials actually change
     manualTestPassed.value = false
@@ -272,7 +278,7 @@ export function useProviderValidation(providerId: string) {
     accountId,
     isValidating,
     isValid,
-    isForcedValid,
+    isCheckPassed,
     validationMessage,
     handleResetSettings,
     forceValid,

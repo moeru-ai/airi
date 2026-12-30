@@ -122,7 +122,7 @@ watch(model, async () => {
 const {
   isValidating,
   isValid,
-  isForcedValid,
+  isCheckPassed,
   validationMessage,
   forceValid,
 } = useProviderValidation(providerId)
@@ -146,7 +146,7 @@ const {
           </Button>
         </template>
       </Alert>
-      <Alert v-if="isValid && !isForcedValid && isValidating === 0" tone="success" :title="t('settings.dialogs.onboarding.validationSuccess')" />
+      <Alert v-if="isCheckPassed" tone="success" :title="t('settings.dialogs.onboarding.validationSuccess')" />
     </template>
 
     <!-- Voice settings specific to OpenAI -->
