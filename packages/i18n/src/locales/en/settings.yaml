@@ -3163,14 +3163,6 @@ pages:
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
-        conversation_compact:
-          title: Conversation compaction
-          description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.
-          mode:
-            title: When to summarize
-            description: Turning this off drops the summaries that are not ready yet.
-            synchronous: 'Synchronous: wait before the next request'
-            background: 'Background: summarize while you chat, and wait only at the size limit'
         fullscreen_workspace:
           title: Fullscreen workspace
           description: Open settings and the chat in a workspace that covers the screen, with the character on the left. Off by default.

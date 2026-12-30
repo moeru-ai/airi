@@ -352,6 +352,8 @@ chat:
     'no': 'No'
   home-assistant-tool-call:
     shown: 'Showing {count} of {total} devices'
+  response-citations:
+    sources: '1 source | {count} sources'
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
   export-recovery-preview:

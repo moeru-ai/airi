@@ -413,18 +413,18 @@ accessible name. Use it inside a Reka UI `TooltipProvider`. Attributes such as
 A pill that holds icon buttons, such as the dock of the floating chat and the
 fullscreen island. Its `DockButton` and `DockSeparator` children take their
 size, tooltip side, and tooltip surface from it. The buttons sit with no gap.
-Two round items side by side overlap by 6 px, or 4 px in a `sm` dock, so their
-icons sit closer than their hover circles. Their icons sit closer than their hover circles.
+Two items with an icon side by side overlap by 4 px in a `sm` dock, and by 6 px in a `md`
+dock. The items of a `lg` dock do not overlap. Their icons sit closer than their hover shapes.
 
 The dock draws one hover background. It moves to the item under the pointer and
-takes the size of that item. It slides between items, fades in and out in
+takes the shape of that item. It slides between items, fades in and out in
 place, and stays on an item whose menu is open (`aria-expanded="true"`). With
 reduced motion, it moves at once.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `orientation` | `'horizontal' \| 'vertical'?` | `'horizontal'` | Direction of the buttons |
-| `size` | `'sm' \| 'md'?` | `'sm'` | Button size: 28 px or 36 px |
+| `size` | `'sm' \| 'md' \| 'lg'?` | `'sm'` | Button size: 28 px, 36 px, or 40 px. `lg` buttons sit 4 px inside the dock, as the avatars of `CharacterRail` |
 | `reverse` | `boolean?` | `false` | Lays the items out from the end. Use it instead of a reversed flex class, because the overlap follows it |
 | `variant` | `'default' \| 'blurry'?` | `'default'` | Opaque or translucent surface. `blurry` is optional. It lets the background show through, for a dock over the stage |
 | `opacity` | `number?` | `0.8` | Opacity of a `blurry` dock and its tooltips, from 0 to 1. Dark mode uses 0.1 less, as `OverlayButton` does |
@@ -436,9 +436,12 @@ reduced motion, it moves at once.
 **Slots**: `default` (`DockButton`, `DockSeparator`, or custom items in a `Tooltip`).
 
 A custom item inside a dock, such as a drag handle or a name, takes `data-dock-item` and
-`dockItemColorClasses(variant, pressed)`. Use `data-dock-item="icon"` for a round item, such as a grip capsule. It
-overlaps the round items beside it. Use `data-dock-item="wide"` for an item with text. It does not overlap. The item
+`dockItemColorClasses(variant, pressed)`. Use `data-dock-item="icon"` for an item with an icon, such as a grip. It
+overlaps the items with an icon beside it. Use `data-dock-item="wide"` for an item with text. It does not overlap. The item
 draws no hover background of its own, because the dock draws it.
+
+An item at an end of the dock can be shorter than a button. Give it the size of a button across the dock, and along the
+dock half a button plus 6 px. Its hover background follows the round end of the dock.
 
 An item outside a dock, for example a button of an island with its own surface, takes
 `dockItemClasses(variant, pressed)`. It returns the hover background and the icon color of `DockButton`.
