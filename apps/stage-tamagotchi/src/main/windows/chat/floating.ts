@@ -37,7 +37,7 @@ import { defaultAttachedOffset, followingOffset, keepChatOnDisplay, wholePixels 
 type EventaContext = ReturnType<typeof createContext>['context']
 
 /**
- * Smallest floating chat that still shows the composer above one short bubble, with the 56px column of the window
+ * Smallest floating chat that still shows the composer above one short bubble, with the 48px column of the window
  * buttons and the characters beside the panel. A smaller size that the config saved grows to it.
  */
 const minimumSize = { width: 440, height: 360 }

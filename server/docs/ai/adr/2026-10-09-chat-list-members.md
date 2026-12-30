@@ -20,6 +20,7 @@ A second device then cannot tell which character a chat belongs to. It puts ever
 - The client reads the character of a chat from the member with the `memberType` of `character`.
 - A chat with no character member, or with many, has no single character. The client keeps it under `default`.
 - The tables do not change. `chat_members` already holds many members for one chat, which a group chat needs.
+- `POST /api/v1/chats` with a taken id returns `409 CONFLICT` and writes nothing. A client that retries with its own id then reads the chat with `GET /api/v1/chats/:id`. Added on 2026-12-30.
 
 ## Scope
 
@@ -80,6 +81,7 @@ sequenceDiagram
 ## Test plan
 
 - `chats.test.ts`: the list returns the character member of each chat, and no chats of another user.
+- `chats.test.ts`: a create with a taken id returns 409, and the first chat keeps its title and members.
 - `cloud-mapper.test.ts`: a response without `members` fails the parse.
 - `cloud-mapper.test.ts`: the plan reassigns a session only when its remote chat has one other character.
 - `session-store-lifecycle.browser.test.ts`: a received chat goes under the character of its member.

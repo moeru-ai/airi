@@ -254,9 +254,9 @@ const iconClass = computed(() => dockSize.value === 'sm' ? 'size-4' : 'size-5')
 // The tooltips open into the window, away from the screen corner that the Island docks to.
 const tooltipSide = computed(() => isLeft.value ? 'right' : 'left')
 
-// The grip is a capsule at the end of the dock that faces into the window. It is 8px narrower than a button, so its
-// hover fill stays inside the round end of the dock.
-const gripClasses = computed(() => dockSize.value === 'sm' ? 'h-5 w-6' : 'h-6 w-7')
+// The grip sits at the end of the dock that faces into the window. It is as wide as a button and shorter, and the dock
+// draws its hover fill along the round end.
+const gripClasses = computed(() => dockSize.value === 'sm' ? 'h-5 w-7' : 'h-6 w-9')
 
 const islandPositionClasses = computed(() => [
   isTop.value ? 'top-2' : 'bottom-2',

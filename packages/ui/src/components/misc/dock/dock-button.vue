@@ -57,6 +57,9 @@ const dock = injectDockContext(null)
 const size = computed(() => dock?.size.value ?? 'sm')
 const variant = computed(() => dock?.variant.value ?? 'default')
 const icon = computed(() => props.pressed && props.pressedIcon ? props.pressedIcon : props.icon)
+const sizeClasses = { sm: 'size-7', md: 'size-9', lg: 'size-10' } as const
+// The large button keeps the icon of the medium button.
+const iconSizeClasses = { sm: 'size-4', md: 'size-5', lg: 'size-5' } as const
 </script>
 
 <template>
@@ -79,14 +82,14 @@ const icon = computed(() => props.pressed && props.pressedIcon ? props.pressedIc
       :disabled="props.disabled"
       :loading="props.loading"
       :class="[
-        size === 'md' ? 'size-9' : 'size-7',
+        sizeClasses[size],
         'shrink-0 rounded-full outline-none',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
         dock ? dockItemColorClasses(variant, props.pressed) : dockItemClasses(variant, props.pressed),
       ]"
     >
       <slot>
-        <span v-if="!props.loading && icon" :class="[icon, size === 'md' ? 'size-5' : 'size-4']" />
+        <span v-if="!props.loading && icon" :class="[icon, iconSizeClasses[size]]" />
       </slot>
     </BasicButton>
   </Tooltip>

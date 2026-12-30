@@ -14,13 +14,18 @@ import { useDockHighlight } from './use-dock-highlight'
  * tooltips, and the surface of their tooltips from it.
  *
  * The dock draws one hover background, which moves to the item under the pointer. An item takes part when it has
- * `data-dock-item`: `icon` for a round item, such as a `DockButton` or a grip, and `wide` for an item with text. Two
- * `icon` items side by side overlap a little, so their icons sit closer than their hover circles.
+ * `data-dock-item`: `icon` for an item with an icon, such as a `DockButton` or a grip, and `wide` for an item with text.
+ * Two `icon` items side by side overlap a little, so their icons sit closer than their hover shapes. An item at an end
+ * can be shorter than a button. Its background follows the round end of the dock.
  */
 const props = withDefaults(defineProps<{
   /** @default 'horizontal' */
   orientation?: 'horizontal' | 'vertical'
-  /** @default 'sm' */
+  /**
+   * `sm` and `md` buttons sit 2px inside the dock. `lg` buttons are 40px and sit 4px inside it, as the avatars of the
+   * character rail, so the two can stand side by side.
+   * @default 'sm'
+   */
   size?: DockSize
   /**
    * Lays the items out from the end, for example so that a grip faces into the window. Use it instead of a reversed
@@ -80,7 +85,7 @@ provideDockContext({
 
 const root = useTemplateRef<HTMLElement>('root')
 const highlight = useTemplateRef<HTMLElement>('highlight')
-useDockHighlight(root, highlight)
+useDockHighlight(root, highlight, () => props.orientation)
 
 const directionClasses = computed(() => {
   if (props.orientation === 'vertical')
@@ -106,7 +111,8 @@ const surfaceStyle = computed(() => props.variant === 'blurry'
       // The dock wraps its buttons, also in a parent that stretches its children, and stays inside its parent, so an
       // item with `min-w-0`, such as a long name, can shrink. The buttons sit with no gap, and round buttons overlap.
       // The dock is its own stacking context, so the hover background lies over its fill and under its items.
-      'relative isolate w-fit max-w-full flex items-center rounded-full p-0.5',
+      'relative isolate w-fit max-w-full flex items-center rounded-full',
+      props.size === 'lg' ? 'p-1' : 'p-0.5',
       directionClasses,
       dockIconOverlapClasses(props.orientation, props.size, props.reverse),
       // The items keep their transitions of color, fill, opacity, and press scale, but not of their overlap margins.
@@ -124,14 +130,14 @@ const surfaceStyle = computed(() => props.variant === 'blurry'
   >
     <!--
       The one hover background. It fades on linear time and slides on an ease-out curve, at the speed of the hover
-      fill that it replaces. `useDockHighlight` places it.
+      fill that it replaces. `useDockHighlight` places it and gives it its shape.
     -->
     <span
       ref="highlight"
       aria-hidden="true"
       :class="[
-        'pointer-events-none absolute left-0 top-0 -z-1 rounded-full opacity-0',
-        '[transition:opacity_150ms_linear,transform_150ms_ease-out,width_150ms_ease-out,height_150ms_ease-out]',
+        'pointer-events-none absolute left-0 top-0 -z-1 opacity-0',
+        '[transition:opacity_150ms_linear,transform_150ms_ease-out,width_150ms_ease-out,height_150ms_ease-out,clip-path_150ms_ease-out]',
         'motion-reduce:transition-none',
         dockHighlightClasses(props.variant),
       ]"

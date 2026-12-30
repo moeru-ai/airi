@@ -74,6 +74,74 @@ async function readStream<T>(stream: ReadableStream<T>, handler: (value: T) => P
   }
 }
 
+/**
+ * The end of the JSON object or array that starts at `start`, after its `}` or `]`, or -1 while it is still open. `ACT`
+ * takes an object, and `CALL` takes an array, for example `<|CALL ["wave"]|>`.
+ */
+function jsonPayloadEnd(text: string, start: number) {
+  let depth = 0
+  let inString = false
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]
+    if (inString) {
+      if (char === '\\')
+        index++
+      else if (char === '"')
+        inString = false
+      continue
+    }
+    if (char === '"')
+      inString = true
+    else if (char === '{' || char === '[')
+      depth++
+    else if ((char === '}' || char === ']') && --depth === 0)
+      return index + 1
+  }
+  return -1
+}
+
+type MarkerRead
+  = | { type: 'marker', special: string, length: number }
+    | { type: 'wait' }
+    | { type: 'unknown' }
+
+const MARKER_HEAD = /^<\|[A-Z]+[ \t]*(?=[{[])/
+const JSON_WHITESPACE = new Set([' ', '\t', '\n', '\r'])
+
+/**
+ * Reads a marker with a JSON payload, for example `<|ACT {"emotion":"happy"}|>` or `<|CALL ["wave"]|>`, at the start of
+ * `text`.
+ *
+ * Models sometimes leave out the `>` or the whole `|>`, for example `<|ACT {"emotion":"happy"}|Hello`. The payload ends
+ * where its braces close, so such a marker still ends there. The special gets the `|>` back, and the text after it stays
+ * a literal. Without this, the parser waits for a `|>` that never comes and drops the rest of the reply.
+ *
+ * `ended` is true when no more text comes. Then a marker that stops after its payload also counts as complete.
+ */
+function readJsonMarker(text: string, ended: boolean): MarkerRead {
+  const head = MARKER_HEAD.exec(text)
+  if (!head)
+    return { type: 'unknown' }
+  const payloadEnd = jsonPayloadEnd(text, head[0].length)
+  if (payloadEnd < 0)
+    return { type: 'wait' }
+
+  const special = `${text.slice(0, payloadEnd).trimEnd()}${TAG_CLOSE}`
+  let next = payloadEnd
+  while (next < text.length && JSON_WHITESPACE.has(text[next]))
+    next++
+
+  if (text.startsWith(TAG_CLOSE, next))
+    return { type: 'marker', special, length: next + TAG_CLOSE.length }
+  // The next chunk can complete `|>`, or an escaped `{'|'}>` that `consume` replaces once it is whole.
+  const rest = text.slice(next)
+  if (!ended && (TAG_CLOSE.startsWith(rest) || ESCAPED_TAG_CLOSE.startsWith(rest)))
+    return { type: 'wait' }
+  if (text[next] === '|')
+    return { type: 'marker', special, length: next + 1 }
+  return { type: 'marker', special, length: payloadEnd }
+}
+
 function createLlmMarkerParser(options?: MarkerParserOptions) {
   const minLiteralEmitLength = Math.max(1, options?.minLiteralEmitLength ?? 1)
   const tailLength = Math.max(TAG_OPEN.length - 1, ESCAPED_TAG_OPEN.length - 1)
@@ -107,6 +175,16 @@ function createLlmMarkerParser(options?: MarkerParserOptions) {
           inTag = true
         }
         else {
+          const marker = readJsonMarker(buffer, false)
+          if (marker.type === 'wait')
+            break
+          if (marker.type === 'marker') {
+            buffer = buffer.slice(marker.length)
+            await onSpecial(marker.special)
+            inTag = false
+            continue
+          }
+
           const closeTagIndex = buffer.indexOf(TAG_CLOSE)
           if (closeTagIndex < 0)
             break
@@ -119,8 +197,18 @@ function createLlmMarkerParser(options?: MarkerParserOptions) {
       }
     },
 
-    /** Emits the text held back to find a marker, unless a marker is still open. */
-    async flush(onLiteral: (value: string) => Promise<void> | void) {
+    /**
+     * Pass `onSpecial` only at the end of the stream. In the middle of the stream, an open marker can still get more text.
+     */
+    async flush(onLiteral: (value: string) => Promise<void> | void, onSpecial?: (value: string) => Promise<void> | void) {
+      if (inTag && onSpecial) {
+        const marker = readJsonMarker(buffer, true)
+        if (marker.type === 'marker') {
+          buffer = buffer.slice(marker.length)
+          inTag = false
+          await onSpecial(marker.special)
+        }
+      }
       if (!inTag && buffer.length > 0) {
         await onLiteral(buffer)
         buffer = ''
@@ -158,6 +246,8 @@ function createLlmMarkerStream(input: ReadableStream<string | MarkerFlush>, opti
         if (!literal)
           return
         write({ type: 'literal', value: literal })
+      }, async (special) => {
+        write({ type: 'special', value: special })
       })
       close()
     })
