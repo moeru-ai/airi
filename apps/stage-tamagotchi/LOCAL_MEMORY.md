@@ -1,12 +1,16 @@
 # Local memory on Windows
 
 Local memory starts off. The private Windows x64 installer includes the CPU runtime, model and tokenizer.
-The standard build excludes them. Keep the installer private while the model export awaits redistribution review.
+The standard build excludes them. Keep the installer private until the release checks pass.
 
 ## Build and try it
 
 Use the official Windows x64 Node 26.12.1 distribution with npm, a frozen workspace install and the desktop Electron dependency.
-Build the workspace dependencies as for the desktop app. From the repository root, run this PowerShell command.
+For a clean Windows checkout use `pnpm install --frozen-lockfile --config.side-effects-cache=false`.
+This prevents pnpm from restoring an empty patched keyboard hook. The build checks the x64 hook before and after packaging.
+It checks the elevation helper after NSIS finishes, when electron-builder has copied it to the unpacked application.
+
+Install uv 0.12.23 for the first CPU export. Build the workspace dependencies as for the desktop app. From the repository root, run this PowerShell command.
 
 ```powershell
 node apps/stage-tamagotchi/scripts/build-memory.mjs demo "$env:TEMP/airi-memory-build"
@@ -34,10 +38,15 @@ Guests use an unbound profile. A bound profile needs its matching verified accou
 The host matches a completed provider response to the saved user and assistant messages before admitting a turn.
 It records pending source removals on disk and reconciles them before restarting recall.
 
-The supported routes are streaming Chat Completions and Responses on the OpenAI API and direct IPv4 loopback servers.
-Custom transports and native Gemini use ordinary chat without local memory.
-Requests with provider-managed tools or previous response state cannot receive excerpts.
-When the host adds a quote, it removes function tools from that request.
+In Settings, choose **OpenAI Compatible** and enter the base URL, including any path prefix.
+Supply a key if the server requires one. Select Chat Completions or Responses and choose a model.
+Use HTTPS for remote providers. Local servers can use HTTP on loopback or private IPv4 addresses.
+AIRI checks the selected model and final destination before sharing. Changing credentials requires new approval.
+Google Gemini defaults to Chat Completions. Select **Gemini GenerateContent** in the same preset for native streaming.
+Keep the default base URL for Google model discovery. Native generation uses the API root above the final `/openai/` path.
+Custom transports without a request hook skip recall.
+Requests with provider-managed tools or previous response state skip recall.
+Local functions stay available. After sharing a quote, AIRI asks before running a local tool.
 The host checks the route and memory policy again before sending. A missed deadline leaves the request unchanged.
 
 Pausing automatic memory also pauses recall. Pausing recall keeps stored entries.
@@ -47,8 +56,8 @@ A local deletion cannot remove information already sent to a provider.
 ## Runtime
 
 [Multilingual E5 small](../../packages/local-memory/README.md#optional-offline-assets) embeds text locally for semantic search.
-The MIT base model comes from intfloat. The pinned Xenova int8 export has a separate provenance review.
-The linked table gives both immutable revisions and SHA-256 digests. The build includes [attribution](scripts/memory-attribution.txt) and license notices.
+The builder exports and quantizes the original MIT-designated intfloat weights. The installed app needs neither Python nor uv.
+The linked table gives the immutable source revision and SHA-256 digests. The build includes [attribution](scripts/memory-attribution.txt) and license notices.
 
 The worker runs with bundled Node and ONNX Runtime on CPU. The desktop host verifies the installed manifest and its files.
 The build checks cached inputs and reuses the approved graph. After an interrupted download, rerun the same command.

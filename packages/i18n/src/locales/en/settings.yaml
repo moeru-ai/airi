@@ -1439,7 +1439,8 @@ pages:
         gemini-provider: The test adapter sends your messages to Google Gemini. With recall on, it can also send relevant memories.
         conversation: Test profile · Local chat only
         local-provider: Only the local test provider can receive relevant memories.
-        direct: Recall uses text-only replies on supported providers. Tools are unavailable when memories are shared.
+        direct: AIRI asks before running a local tool after sharing memories. Requests with provider-managed tools skip recall.
+        allow-tool: This reply used local memories. Allow the following tool to run with these arguments?
         sample: Sample conversations only
         allow-provider: Share relevant memories with this provider and model until you switch conversations, change memory settings or quit AIRI?
         confirm-local: Apply this change to local memory for the current conversation?

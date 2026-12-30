@@ -2,63 +2,108 @@ import type { MemoryDelivery } from '../../../shared/eventa/memory'
 import type { ProviderRoute } from './memory-host'
 
 import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
+
+import { useLlmmarkerParser } from '@proj-airi/core-agent'
 
 import * as v from 'valibot'
 
 const tokens = v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(32768)))
 const wire = v.object({
-  model: v.pipe(v.string(), v.regex(/^[\w.:/-]{1,160}$/iu)),
-  stream: v.literal(true),
+  model: v.pipe(v.string(), v.minLength(1), v.maxLength(160), v.regex(/^\S+$/u)),
+  stream: v.optional(v.boolean()),
   max_tokens: tokens,
   max_completion_tokens: tokens,
   max_output_tokens: tokens,
 })
 
-/** Authorize only direct streaming requests. Prepare a separate text-only request for recall. */
+function destination(input: MemoryDelivery) {
+  const { base, model, provider, protocol } = input.selection
+  const url = new URL(input.endpoint)
+  const root = new URL(base)
+  if (!['chat', 'responses', 'gemini'].includes(protocol) || typeof provider !== 'string' || !provider || provider.length > 256
+    || url.username || url.password || url.hash || url.href !== input.endpoint || url.href.length > 512
+    || root.username || root.password || root.hash || root.origin !== url.origin) {
+    return
+  }
+  const local = /^(?:localhost|\[::1\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/u.test(url.hostname)
+  if (url.protocol !== 'https:' && (url.protocol !== 'http:' || !local))
+    return
+  for (const [key, value] of url.searchParams) {
+    if (key === 'alt' && value === 'sse' && protocol === 'gemini')
+      continue
+    if (key !== 'api-version' || !/^[\w.-]{1,64}$/u.test(value))
+      return
+  }
+  const prefix = root.pathname.replace(/\/?$/u, '/')
+  if (protocol === 'gemini') {
+    const path = `${prefix}models/${encodeURIComponent(model)}`
+    if (url.pathname !== `${path}:generateContent` && url.pathname !== `${path}:streamGenerateContent`)
+      return
+  }
+  else if (url.pathname !== prefix + (protocol === 'responses' ? 'responses' : 'chat/completions')) {
+    return
+  }
+  return url
+}
+
+/** Match the final wire request to the configured provider before asking for consent. */
 export function providerRoute(input: MemoryDelivery) {
   try {
-    const url = new URL(input.endpoint)
-    if (url.username || url.password || url.search || url.hash || url.href !== input.endpoint
-      || !['/v1/chat/completions', '/v1/responses'].includes(url.pathname)
-      || typeof input.body !== 'string' || Buffer.byteLength(input.body) > 131072
+    const url = destination(input)
+    if (!url || typeof input.body !== 'string' || Buffer.byteLength(input.body) > 131072
       || typeof input.text !== 'string' || !input.text.trim() || Buffer.byteLength(input.text) > 4096) {
       return
     }
-    const local = url.protocol === 'http:' && url.hostname === '127.0.0.1' && Number(url.port) >= 1024
-    if (!local && url.origin !== 'https://api.openai.com')
-      return
+    const { protocol, model, provider } = input.selection
+    const native = protocol === 'gemini'
     const body = JSON.parse(input.body)
-    const request = v.parse(wire, body)
-    const entries = url.pathname === '/v1/responses' ? body.input : body.messages
+    const request = v.parse(wire, native ? { model, max_output_tokens: body.generationConfig?.maxOutputTokens } : body)
+    if (request.model !== model || (native && 'model' in body))
+      return
+    const fields = { chat: 'messages', responses: 'input', gemini: 'contents' } as const
+    const entries = body[fields[protocol]]
     const last = Array.isArray(entries) ? entries.at(-1) : undefined
-    const text = typeof last?.content === 'string'
-      ? last.content
-      : Array.isArray(last?.content)
-        ? last.content.map((part: { type: string, text: string }) => ['input_text', 'text'].includes(part.type) ? part.text : '').join('')
+    const content = native ? last?.parts : last?.content
+    const text = typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.filter(part => native ? !part.thought : ['input_text', 'text'].includes(part.type)).map(part => part.text).join('')
         : ''
     const projected = text.replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] /u, '')
     if (last?.role !== 'user' || (projected !== input.text && !projected.startsWith(`${input.text}\n[Context]\n- system:airi-runtime-prompt: `)))
       return
-    // The ordinary chat advertises built-ins on every request. Never give a
-    // memory-bearing request tool authority, even when the model supports it.
     const defaults = v.array(v.object({
       type: v.literal('function'),
       function: v.object({ name: v.pipe(v.string(), v.nonEmpty()) }),
     }))
     const responseTools = v.array(v.object({ type: v.literal('function'), name: v.pipe(v.string(), v.nonEmpty()) }))
-    const supported = url.pathname === '/v1/responses' ? responseTools : defaults
-    const disclose = (!body.tools || v.is(supported, body.tools)) && !body.tool_choice && !body.functions && !body.function_call && !body.previous_response_id && !body.conversation
+    const declarations = v.array(v.strictObject({
+      functionDeclarations: v.array(v.object({ name: v.pipe(v.string(), v.nonEmpty()) })),
+    }))
+    const supported = native ? declarations : protocol === 'responses' ? responseTools : defaults
+    const disclose = (body.tools === undefined || (Array.isArray(body.tools) && (!body.tools.length || v.is(supported, body.tools))))
+      && (!body.tool_choice || ['auto', 'none'].includes(body.tool_choice)) && !body.functions && !body.function_call
+      && !body.previous_response_id && !body.conversation && !body.cachedContent && !body.toolConfig
       && !body.background && !body.web_search_options && body.store !== true
+    const headers = new Headers(input.headers)
+    const account: string[][] = []
+    for (const [name, value] of headers) {
+      if (/^(?:host|cookie|connection|content-length|transfer-encoding|upgrade|origin|referer|proxy-.*|sec-.*|forwarded|x-forwarded-.*)$/u.test(name))
+        return
+      if (!/^(?:traceparent|tracestate|x-request-id|x-airi-.*)$/u.test(name))
+        account.push([name, value])
+    }
+    const identity = createHash('sha256').update(JSON.stringify([provider, protocol, url.href, model, account])).digest('hex')
     const route: ProviderRoute = {
       endpoint: url.href,
-      model: request.model,
-      provider: local ? 'openai-compatible' : 'openai',
-      protocol: url.pathname === '/v1/responses' ? 'responses' : 'chat',
+      model,
+      provider: createHash('sha256').update(provider).digest('hex'),
+      protocol,
       tokenizer: 'bytes',
     }
     const reserve = Math.max(request.max_tokens ?? 0, request.max_completion_tokens ?? 0, request.max_output_tokens ?? 0) || 8192
-    const candidate = JSON.stringify({ ...body, tools: undefined, parallel_tool_calls: undefined })
-    return { route, reserve, disclose, candidate }
+    return { route, reserve, disclose, candidate: input.body, headers, identity }
   }
   catch {
     return undefined
@@ -76,17 +121,21 @@ export class ProviderCompletion {
       this.#chunks.push(chunk)
   }
 
-  finish(protocol: ProviderRoute['protocol'], cancelled = false) {
+  async finish(protocol: ProviderRoute['protocol'], cancelled = false) {
     if (this.#size > 262144)
       return
     let text = ''
     let complete = false
     let terminal = false
     try {
-      for (const line of Buffer.concat(this.#chunks).toString('utf8').split(/\r?\n/u)) {
-        if (!line.startsWith('data:'))
+      const raw = Buffer.concat(this.#chunks).toString('utf8')
+      const json = raw.trimStart().startsWith('{')
+      if (json && cancelled)
+        return
+      for (const line of json ? [raw] : raw.split(/\r?\n/u)) {
+        if (!json && !line.startsWith('data:'))
           continue
-        const data = line.slice(5).trim()
+        const data = json ? line : line.slice(5).trim()
         if (data === '[DONE]') {
           terminal = true
           break
@@ -98,23 +147,64 @@ export class ProviderCompletion {
           const choice = event.choices?.[0]
           if (!choice)
             continue
-          if (choice.delta?.tool_calls || choice.delta?.function_call || choice.index !== 0 || complete)
+          const message = json ? choice.message : choice.delta
+          if (event.choices.length !== 1 || message?.tool_calls || message?.function_call || choice.index !== 0 || complete)
             return
-          if (typeof choice.delta?.content === 'string')
-            text += choice.delta.content
+          if (typeof message?.content === 'string')
+            text += message.content
           complete = choice.finish_reason === 'stop'
+        }
+        else if (protocol === 'gemini') {
+          const candidate = event.candidates?.[0]
+          if (!candidate)
+            continue
+          if (complete || event.candidates.length !== 1 || candidate.index > 0)
+            return
+          for (const part of candidate.content?.parts ?? []) {
+            if (part.functionCall || part.functionResponse)
+              return
+            if (!part.thought && typeof part.text === 'string')
+              text += part.text
+          }
+          if (candidate.finishReason && candidate.finishReason !== 'STOP')
+            return
+          complete = candidate.finishReason === 'STOP'
+          terminal = complete
         }
         else {
           if (event.type === 'response.output_text.delta' && typeof event.delta === 'string')
             text += event.delta
-          if (event.type === 'response.completed') {
+          if (json || event.type === 'response.completed') {
+            const response = json ? event : event.response
             terminal = true
-            complete = event.response?.status === 'completed' && event.response.output?.every((item: { type: string }) => item.type === 'message')
+            complete = response?.status === 'completed' && response.output?.every((item: { type: string }) => ['message', 'reasoning'].includes(item.type))
+            if (json && complete) {
+              for (const item of response.output) {
+                if (item.type === 'message') {
+                  for (const part of item.content) {
+                    if (part.type === 'output_text' && typeof part.text === 'string')
+                      text += part.text
+                  }
+                }
+              }
+            }
           }
         }
       }
-      if (complete && (!cancelled || terminal) && text.trim())
-        return text
+      if (!complete || (cancelled && !terminal) || !text.trim())
+        return
+
+      // Chat saves literal text. ACT and other AIRI markers go to separate hooks.
+      // Parse only after verifying the provider's final event, without executing hooks.
+      let literal = ''
+      const parser = useLlmmarkerParser({
+        onLiteral(part) {
+          literal += part
+        },
+      })
+      await parser.consume(text)
+      await parser.end()
+      return literal.trim() ? literal : undefined
     }
     catch {
       return undefined

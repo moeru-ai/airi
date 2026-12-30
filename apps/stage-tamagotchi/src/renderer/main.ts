@@ -40,7 +40,7 @@ import {
   electronAppReloadWindows,
   electronWindowBackdropUpdate,
 } from '../shared/eventa'
-import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryRead, memoryRetire, memoryRoute } from '../shared/eventa/memory'
+import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryRead, memoryRetire, memoryRoute, memoryTool } from '../shared/eventa/memory'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
 import { useLocalMemory } from './composables/local-memory'
 import { createWindowBackdropHost } from './composables/window-backdrop'
@@ -82,18 +82,25 @@ const invalidate = defineInvoke(getElectronEventaContext(), memoryInvalidate)
 const exchange = defineInvoke(getElectronEventaContext(), memoryExchange)
 const deliver = defineInvoke(getElectronEventaContext(), memoryDelivery)
 const readMemoryStream = defineInvoke(getElectronEventaContext(), memoryRead)
+const approveTool = defineInvoke(getElectronEventaContext(), memoryTool)
 registerConversationMemory({
-  async deliver(generation, user, text, request) {
+  async approveTool(generation, name, input) {
+    const action = JSON.stringify({ name, input })
+    return action.length <= 2048 && await approveTool({ generation, action })
+  },
+  async deliver(generation, user, text, request, selection, shared) {
     if (request.method !== 'POST' || !request.headers.get('content-type')?.startsWith('application/json'))
-      return fetch(request)
+      return fetch(request, { redirect: 'error' })
     const body = await request.clone().text()
     if (body.length > 131072)
-      return fetch(request)
+      return fetch(request, { redirect: 'error' })
     const { signal } = request
-    const result = await deliver({ generation, user, text, endpoint: request.url, body, headers: Object.fromEntries(request.headers) }, { signal })
+    const result = await deliver({ generation, user, text, selection, endpoint: request.url, body, headers: Object.fromEntries(request.headers) }, { signal })
     if (!result)
-      return fetch(request)
-    const { stream, status, contentType } = result
+      return fetch(request, { redirect: 'error' })
+    const { stream, status, contentType, retryAfter } = result
+    if (result.shared)
+      shared()
     const response = new ReadableStream<Uint8Array>({
       async pull(controller) {
         const chunk = await readMemoryStream({ stream }, { signal })
@@ -106,7 +113,10 @@ registerConversationMemory({
         await readMemoryStream({ stream, cancel: true })
       },
     })
-    return new Response(response, { status, headers: { 'Content-Type': contentType } })
+    const headers = new Headers({ 'Content-Type': contentType })
+    if (retryAfter)
+      headers.set('Retry-After', retryAfter)
+    return new Response(response, { status, headers })
   },
   retire: (scope, ids, whole) => retire({ scope, ids, whole }),
   invalidate: (session, next) => invalidate({ session, next }),

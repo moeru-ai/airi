@@ -2,12 +2,14 @@ import type { LocalClient, LocalStatus } from '@proj-airi/stage-shared/memory-po
 
 import { defineInvoke } from '@moeru/eventa'
 import { getElectronEventaContext } from '@proj-airi/electron-vueuse'
+import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useIntervalFn } from '@vueuse/core'
 import { onScopeDispose, shallowRef } from 'vue'
 
 import { memoryManagement, memoryPolicy, memoryStatus } from '../../shared/eventa/memory'
 
 export function useLocalMemory(): LocalClient {
+  const sessions = useChatSessionStore()
   const context = getElectronEventaContext()
   const read = defineInvoke(context, memoryStatus)
   const write = defineInvoke(context, memoryPolicy)
@@ -25,7 +27,7 @@ export function useLocalMemory(): LocalClient {
     const attempt = serial
     reading = true
     try {
-      const next = await read(undefined, { signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(1500)]) })
+      const next = await read(sessions.activeSessionId || undefined, { signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(1500)]) })
       if (attempt === serial)
         status.value = next
     }

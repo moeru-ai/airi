@@ -6,10 +6,13 @@ MIT, initialized from Microsoft Multilingual MiniLM L12 H384
 6e8c1ec6b4ec4e3fc6eb7d2cd834fcd582b61daf. See e5-repo-license.txt
 for the Microsoft UniLM MIT notice.
 
-Xenova published the Transformers.js ONNX int8 conversion at
-https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78
-AIRI optimized and serialized this graph with ONNX Runtime 1.27.0
-and ordered kernel type metadata for deterministic output.
+AIRI exported the original model.safetensors checkpoint to ONNX,
+quantized the vocabulary and dense layers for CPU inference and
+serialized the encoder with ONNX Runtime 1.27.0.
+The build normalizes kernel type metadata for deterministic output.
+Original SHA-256 1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477
+CPU INT8 ONNX SHA-256 786836c297712527af4ca77f3166297f24f82b63a8250c1af7e88c0c06effe98
+Runtime ORT SHA-256 71194d3cbe5b9f0f555d55ad0dee259ad97192d08b12a07f31153182fa0eaa7a
 
 AIRI converted the intfloat tokenizer JSON into compact UTOK data
 with vocabulary, scores, special tokens and normalization rules.

@@ -380,7 +380,13 @@ export const useChatStore = defineStore('chat', () => {
   const stickersStore = useStickersStore()
   const contextObservability = useContextObservabilityStore()
   const { activeSessionId } = storeToRefs(chatSession)
-  watch([activeSessionId, () => runtimeConfig.resolveForSession(activeSessionId.value)?.characterId, () => authStore.userId], (_, [previous]) => {
+  watch([
+    activeSessionId,
+    () => runtimeConfig.resolveForSession(activeSessionId.value)?.characterId,
+    () => runtimeConfig.resolveForSession(activeSessionId.value)?.consciousness?.provider,
+    () => runtimeConfig.resolveForSession(activeSessionId.value)?.consciousness?.model,
+    () => authStore.userId,
+  ] as const, (_, [previous]) => {
     if (previous)
       void nativeMemory.invalidate(previous, activeSessionId.value || undefined)
   }, { flush: 'sync' })
@@ -1280,6 +1286,7 @@ export const useChatStore = defineStore('chat', () => {
     try {
       await llmStore.stream(model, chatProvider, providerContext, {
         ...options,
+        approveLocalTool: correlation ? nativeMemory.toolGuard(correlation.conversationId, correlation.turnId) : undefined,
         tools: task ? options?.tools : withRunTools(options?.tools, options?.requestCorrelation),
         prepareStringContent: task ? undefined : prepareTextOnlyAudioContext,
         headers: requestHeaders(options?.providerId),
@@ -2203,13 +2210,20 @@ export const useChatStore = defineStore('chat', () => {
         return { generation: () => ({ protocol: 'chat-completions', config: { model, baseURL }, model: chatCompletions({ model, baseURL, fetch }) }) }
       }
       const resolved = await consciousnessStore.getChatProviderInstance(provider, model)
-      const deliver = nativeMemory.delivery(payload.sessionId, payload.messageId, payload.text)
-      if (!deliver)
-        return resolved
+      if (!resolved)
+        throw new ChatSetupError(`Failed to resolve chat provider "${provider}"`)
       return {
         generation(name, options) {
           const request = resolved.generation(name, options)
-          return request.withFetch ? { ...request, model: request.withFetch(deliver) } : request
+          if (!request.withFetch || request.protocol === 'messages')
+            return request
+          const deliver = nativeMemory.delivery(payload.sessionId, payload.messageId, payload.text, {
+            provider,
+            model: request.config.model,
+            base: String(request.config.baseURL),
+            protocol: request.protocol === 'chat-completions' ? 'chat' : request.protocol,
+          })
+          return deliver ? { ...request, model: request.withFetch(deliver) } : request
         },
       }
     }

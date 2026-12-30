@@ -74,6 +74,34 @@ describe('native conversation routing', () => {
     ])
   })
 
+  it('checks each tool only after a quote and rejects late calls after a switch', async () => {
+    const chat = createConversationMemory()
+    const approveTool = vi.fn(async () => true)
+    registerConversationMemory({
+      route: async () => 'generation',
+      committed: vi.fn(),
+      approveTool,
+      async deliver(_generation, _user, _text, _request, _selection, shared) {
+        shared()
+        return new Response()
+      },
+    })
+    await chat.begin(key, scope, 'turn')
+    const guard = chat.toolGuard(scope.session, 'turn')!
+    expect(await guard('lookup', {})).toBe(true)
+    expect(approveTool).not.toHaveBeenCalled()
+    const base = 'https://example.com/lab/'
+    const send = chat.delivery(scope.session, 'turn', 'question', { provider: 'configured', base, model: 'test', protocol: 'chat' })!
+    await send(new Request(base))
+    expect(await guard('lookup', {})).toBe(true)
+    expect(approveTool).toHaveBeenCalledWith('generation', 'lookup', {})
+    approveTool.mockResolvedValue(false)
+    expect(await guard('update', {})).toBe(false)
+    await chat.invalidate(scope.session)
+    expect(await guard('late', {})).toBe(false)
+    expect(approveTool).toHaveBeenCalledTimes(2)
+  })
+
   it('does not revive a completed request on late route approval', async () => {
     const chat = createConversationMemory()
     const gate = Promise.withResolvers<string>()

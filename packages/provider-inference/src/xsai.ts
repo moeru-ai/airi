@@ -40,7 +40,7 @@ export interface CatalogProviderOptions {
   extraBody?: Record<string, unknown>
   fetch?: HttpOptions['fetch']
   headers?: Record<string, string>
-  protocol?: GenerationRequest['protocol']
+  protocol?: Exclude<GenerationRequest['protocol'], 'gemini'>
   /** The thinking controls of the provider. Without them, a requested choice has no effect. */
   reasoning?: ChatReasoningCapability
   /** The fields of a request that names no choice, for a provider with a thinking setting of its own. */

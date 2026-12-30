@@ -81,7 +81,7 @@ async function stage(cache) {
   const root = mkdtempSync(join(cache, 'runtime-'))
   dependencies(cache, root)
   copyFileSync(process.execPath, join(root, 'node.exe'))
-  const inputs = join(cache, 'inputs')
+  const inputs = join(cache, 'e5-614241f6-inputs')
   if (existsSync(inputs)) {
     await stageInputs('--verify', inputs)
   }
@@ -91,20 +91,23 @@ async function stage(cache) {
     renameSync(pending, inputs)
   }
   const runtime = 'node_modules/onnxruntime-node'
-  const cached = join(cache, 'e5-small.ort')
+  const cached = join(cache, 'e5-71194d3c.ort')
   const reuse = existsSync(cached)
   if (reuse && !lstatSync(cached).isFile())
     throw new Error('Invalid cached memory model')
   execFileSync(process.execPath, [
     join(engine, 'scripts/prepare-assets.mjs'),
-    reuse ? cached : join(inputs, 'model_int8.onnx'),
+    reuse ? cached : join(inputs, 'model.safetensors'),
     join(inputs, 'tokenizer.json'),
     join(root, runtime),
     join(root, 'assets'),
   ], { stdio: 'inherit' })
   // The converter checks the approved output hash on both paths.
-  if (!reuse)
-    copyFileSync(join(root, 'assets', 'e5-small.ort'), cached, constants.COPYFILE_EXCL)
+  if (!reuse) {
+    const pending = join(mkdtempSync(join(cache, 'export-')), 'model.ort')
+    copyFileSync(join(root, 'assets', 'e5-small.ort'), pending, constants.COPYFILE_EXCL)
+    renameSync(pending, cached)
+  }
   const notices = join(root, 'notices')
   mkdirSync(notices)
   copyFileSync(join(import.meta.dirname, 'memory-attribution.txt'), join(notices, 'attribution.txt'))
@@ -150,9 +153,22 @@ async function stage(cache) {
   return { root, digest }
 }
 
+const hookPath = 'uiohook-napi/prebuilds/win32-x64/uiohook-napi.node'
+const hookHash = 'ee68f046628d2e4406d8aa85c6489ad06578b64a0e19ed64822bd22e7c473b85'
+
+function checkBinary(file, expected) {
+  if (!existsSync(file) || hash(readFileSync(file)) !== expected)
+    throw new Error(`Missing or unexpected ${file}. Use a clean pnpm install --frozen-lockfile --config.side-effects-cache=false before packaging.`)
+}
+
 const [mode, directory] = process.argv.slice(2)
 if (!['stage', 'private', 'demo'].includes(mode) || !directory)
   throw new Error('Expected stage, private or demo and a build cache directory')
+if (mode !== 'stage') {
+  // A stale pnpm side-effects entry can leave the patched dependency empty.
+  checkBinary(join(app, 'node_modules', hookPath), hookHash)
+  checkBinary(join(app, 'node_modules/uiohook-napi/dist/index.js'), 'b927f8baf1180d79592900cd3a5eb5bd8ce2c2b0dcfe8a7da58fd37891d64b6c')
+}
 const { root, digest } = await stage(resolve(directory))
 process.stdout.write(`${JSON.stringify({ root, digest })}\n`)
 if (mode !== 'stage') {
@@ -163,6 +179,11 @@ if (mode !== 'stage') {
   const run = args => execFileSync(process.execPath, args, { cwd: app, env, stdio: 'inherit' })
   run(['node_modules/electron-vite/bin/electron-vite.js', 'build'])
   run(['node_modules/electron-builder/cli.js', '--win', 'nsis', '--x64', '--publish', 'never', `--config.directories.output=${output}`, `--config.electronDist=${dirname(electron)}`, '--config.win.signAndEditExecutable=false'])
+  // electron-builder defers the unpacked elevation helper until the NSIS archive is complete.
+  const resources = join(output, 'win-unpacked/resources')
+  checkBinary(join(resources, 'app.asar.unpacked/node_modules', hookPath), hookHash)
+  checkBinary(join(resources, 'elevate.exe'), '9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37')
+  await verifyMemoryRelease(join(resources, 'memory-runtime'), digest)
 }
 if (mode === 'demo')
   execFileSync(process.execPath, [join(import.meta.dirname, 'memory-demo.mjs')], { stdio: 'inherit' })

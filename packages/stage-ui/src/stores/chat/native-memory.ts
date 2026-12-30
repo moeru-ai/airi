@@ -1,4 +1,5 @@
 import type { FormationScope } from '@proj-airi/stage-shared/formation-contract-v1'
+import type { MemoryProviderSelection } from '@proj-airi/stage-shared/memory-policy'
 
 import type { ChatSessionRecord } from '../../types/chat-session'
 
@@ -7,7 +8,8 @@ import { persistedTurnOf } from './persisted-turn'
 interface ConversationPort {
   retire?: (scope: FormationScope, ids: string[], whole?: boolean) => Promise<void>
   invalidate?: (session: string, next?: string) => Promise<void>
-  deliver?: (generation: string, user: string, text: string, request: Request) => Promise<Response>
+  deliver?: (generation: string, user: string, text: string, request: Request, selection: MemoryProviderSelection, shared: () => void) => Promise<Response>
+  approveTool?: (generation: string, name: string, input: unknown) => Promise<boolean>
   exchange?: (generation: string, user: string, text: string, request: Request) => Promise<Response>
   route: (scope: FormationScope, signal: AbortSignal, user: string) => Promise<string | undefined>
   committed: (generation: string, user: string, assistant: string, reply?: string) => Promise<boolean>
@@ -34,12 +36,12 @@ export async function retireConversationSources(meta: ChatSessionRecord['meta'] 
 }
 
 export function createConversationMemory() {
-  const turns = new Map<string, { session: string, generation?: string }>()
+  const turns = new Map<string, { session: string, generation?: string, shared?: boolean }>()
 
   async function begin(key: string, scope: FormationScope, user: string) {
     if (!desktop)
       return
-    const lease: { session: string, generation?: string } = { session: scope.session }
+    const lease: { session: string, generation?: string, shared?: boolean } = { session: scope.session }
     turns.set(key, lease)
     try {
       const generation = await desktop.route(scope, AbortSignal.timeout(100), user)
@@ -68,12 +70,33 @@ export function createConversationMemory() {
     return desktop?.invalidate?.(session, next).catch(() => {})
   }
 
-  function delivery(session: string, user: string, text: string) {
+  function delivery(session: string, user: string, text: string, selection: MemoryProviderSelection) {
     const port = desktop?.deliver
     const lease = turns.get(JSON.stringify([session, user]))
     if (!port || !lease?.generation)
       return
-    return (request: Request) => lease.generation ? port(lease.generation, user, text, request) : fetch(request)
+    return (request: Request) => {
+      if (!lease.generation || turns.get(JSON.stringify([session, user])) !== lease)
+        return fetch(request, { redirect: 'error' })
+      return port(lease.generation, user, text, request, selection, () => {
+        lease.shared = true
+      })
+    }
+  }
+
+  function toolGuard(session: string, user: string) {
+    const key = JSON.stringify([session, user])
+    const lease = turns.get(key)
+    if (!lease?.generation)
+      return
+    const generation = lease.generation
+    return async (name: string, input: unknown) => {
+      if (!lease.shared)
+        return true
+      if (turns.get(key) !== lease || !await desktop?.approveTool?.(generation, name, input))
+        return false
+      return turns.get(key) === lease && lease.generation === generation
+    }
   }
 
   function transport(session: string, user: string, text: string) {
@@ -108,5 +131,5 @@ export function createConversationMemory() {
       void port.committed(generation, user, assistant).catch(() => {})
   }
 
-  return { begin, claimed, committed, delivery, invalidate, transport, finish: (key: string) => turns.delete(key) }
+  return { begin, claimed, committed, delivery, toolGuard, invalidate, transport, finish: (key: string) => turns.delete(key) }
 }

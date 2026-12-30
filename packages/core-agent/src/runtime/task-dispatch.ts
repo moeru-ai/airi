@@ -9,7 +9,7 @@ function isExecutable(tool: Tool): tool is ExecutableTool {
 /** Track the actual local executor, not a tool offer or the provider's early cancellation result. */
 export function trackLocalToolExecutors(tools: Tool[] | undefined, options: StreamOptions | undefined) {
   const guard = options?.contextDispatch
-  if (!guard && !options?.onLocalToolStart)
+  if (!guard && !options?.onLocalToolStart && !options?.approveLocalTool)
     return tools
   return tools?.map((tool) => {
     if (!isExecutable(tool))
@@ -19,6 +19,12 @@ export function trackLocalToolExecutors(tools: Tool[] | undefined, options: Stre
       execute: async (value, invocation) => {
         options?.abortSignal?.throwIfAborted()
         guard?.assertCurrent()
+        if (options?.approveLocalTool) {
+          if (!await options.approveLocalTool(tool.name, value))
+            throw new Error('Local tool execution declined')
+          options.abortSignal?.throwIfAborted()
+          guard?.assertCurrent()
+        }
         const settled = guard ? guard.onEffectPossible?.() : options?.onLocalToolStart?.()
         try {
           return await tool.execute(value, invocation)

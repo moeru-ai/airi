@@ -1,6 +1,6 @@
 import type { FormationAdmission, FormationReceipt, FormationScope } from '@proj-airi/stage-shared/formation-contract-v1'
 import type { ManagementAction, ManagementReply, ManagementRequest } from '@proj-airi/stage-shared/memory-management'
-import type { LocalPolicy, LocalStatus } from '@proj-airi/stage-shared/memory-policy'
+import type { LocalPolicy, LocalStatus, MemoryProviderSelection } from '@proj-airi/stage-shared/memory-policy'
 
 import type { ChatAttempt, ConversationJournal } from './memory-conversation'
 
@@ -15,7 +15,7 @@ import { safeParse } from 'valibot'
 
 export interface ProviderRoute {
   endpoint: string
-  protocol: 'chat' | 'responses'
+  protocol: MemoryProviderSelection['protocol']
   model: string
   provider: string
   tokenizer: 'bytes'

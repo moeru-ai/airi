@@ -1,8 +1,11 @@
+import type { WebContents } from 'electron'
+
 import type { ElectronAuthSessionSnapshot } from '../../../shared/eventa'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { verifiedProfile } from './memory-profile'
+import { MemoryHost } from './memory-host'
+import { MemoryProfile, verifiedProfile } from './memory-profile'
 
 vi.mock('electron', () => ({ app: {}, dialog: {} }))
 
@@ -29,6 +32,17 @@ const selection = {
 }
 
 describe('desktop memory identity', () => {
+  it('recovers the window selection after a character switch clears the binding', async () => {
+    const profile = new MemoryProfile(new MemoryHost(), '', {} as ConstructorParameters<typeof MemoryProfile>[2], () => guest)
+    const sender = {} as WebContents
+    const read = vi.spyOn(profile, 'read').mockResolvedValue(undefined)
+    await profile.clear()
+    await profile.selectForStatus(sender, 'window-session')
+    expect(read).toHaveBeenCalledWith(sender, undefined, undefined, undefined, 'window-session')
+    await expect(profile.selectForStatus(sender, 'invalid session')).rejects.toThrow('Invalid conversation selection')
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
   it('requires the current verified account and its session', () => {
     expect(verifiedProfile(selection, active)).toBeDefined()
     expect(verifiedProfile(selection, guest)).toBeUndefined()

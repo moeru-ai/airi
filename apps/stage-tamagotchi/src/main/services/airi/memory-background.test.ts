@@ -105,3 +105,37 @@ it.runIf(process.platform === 'win32' && process.arch === 'x64' && process.versi
     vi.useRealTimers()
   }
 })
+
+it.runIf(process.platform === 'win32' && process.arch === 'x64' && process.versions.node === '26.12.1')('offers only supported protocols to the memory owner', async () => {
+  const deliver = vi.fn(async () => 'intentional-abstention')
+  class Owner {
+    deliver = deliver
+    stop = vi.fn()
+  }
+  const scope = { user: 'local', character: 'card', session: 'session' }
+  const host = openLocalMemory(Owner, {
+    root: 'runtime',
+    profile: 'isolated',
+    selection: () => ({ scope, enabled: true, formation: true, recall: true, disclosure: true }),
+    committed: vi.fn(),
+    count: vi.fn(),
+    active: () => true,
+    confirm: vi.fn(),
+    permits: () => true,
+    signal: new AbortController().signal,
+  })
+  try {
+    for (const protocol of ['chat', 'responses', 'unknown', 'gemini']) {
+      deliver.mockClear()
+      const route = { protocol, endpoint: 'https://example.com/generate' }
+      const send = vi.fn(() => 'reply')
+      const request = { method: 'POST', body: '{}' }
+      await expect(host.transport({ route }, send)(route.endpoint, request)).resolves.toBe('reply')
+      expect(deliver, protocol).toHaveBeenCalledTimes(protocol === 'unknown' ? 0 : 1)
+      expect(send).toHaveBeenCalledOnce()
+    }
+  }
+  finally {
+    await host.stop()
+  }
+})

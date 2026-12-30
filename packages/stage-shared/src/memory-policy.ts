@@ -12,6 +12,13 @@ export const policySchema = v.strictObject({
 
 export type LocalPolicy = v.InferOutput<typeof policySchema>
 
+export interface MemoryProviderSelection {
+  provider: string
+  base: string
+  model: string
+  protocol: 'chat' | 'responses' | 'gemini'
+}
+
 export interface LocalStatus extends LocalPolicy {
   state: 'unsupported' | 'unavailable' | 'disabled' | 'starting' | 'ready' | 'recovering'
   generation: string

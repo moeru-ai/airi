@@ -144,7 +144,7 @@ export function openLocalMemory(LocalMemory, { root, profile, selection, count, 
         const cancellation = init?.signal ?? resource?.signal
         cancellation?.throwIfAborted()
         if (used || pending || !permitted() || url !== binding.route.endpoint
-          || !['chat', 'responses'].includes(binding.route.protocol)
+          || !['chat', 'responses', 'gemini'].includes(binding.route.protocol)
           || (init?.method ?? resource?.method) !== 'POST') {
           return send(resource, init)
         }

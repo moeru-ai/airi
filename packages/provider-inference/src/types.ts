@@ -24,6 +24,7 @@ export type GenerationRequest
   = { withFetch?: (send: (request: Request) => Promise<Response>) => LanguageModel } & (
     | { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
     | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
+    | { protocol: 'gemini', model: LanguageModel, config: GenerationRequestConfig }
     | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
   )
 

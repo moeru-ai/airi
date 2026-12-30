@@ -92,9 +92,15 @@ async function readConversation(user?: string, assistant?: string, retirement?: 
       return
     }
     const selection = { profile: profile.id, account: profile.boundAccountId, scope: { user: index.userId, character, session } }
-    if (!user || !assistant)
+    if (!user)
       return selection
     const messages = record?.messages ?? []
+    if (!assistant) {
+      const last = messages.at(-1)
+      if (last?.id !== user || last.role !== 'user' || last.notice || last.sentByCard || typeof last.content !== 'string')
+        return
+      return { ...selection, query: last.content }
+    }
     const question = messages.at(-2)
     const answer = messages.at(-1)
     if (question?.id !== user || question.role !== 'user' || question.notice || question.sentByCard
@@ -121,6 +127,7 @@ const snapshot = v.object({
   scope: formationScope,
   turn: v.optional(persistedTurnSchema),
   reply: v.optional(v.string()),
+  query: v.optional(v.string()),
 })
 
 export function verifiedProfile(value: unknown, auth: ElectronAuthSessionSnapshot) {
@@ -142,6 +149,7 @@ export function verifiedProfile(value: unknown, auth: ElectronAuthSessionSnapsho
 
 /** Recheck the active device profile and chat before each operation, including the commit hint. */
 export class MemoryProfile {
+  #approvalVersion = 0
   #approval?: { key: string, allowed: boolean }
   #selected?: string
   #session?: string
@@ -150,10 +158,17 @@ export class MemoryProfile {
 
   constructor(private host: MemoryHost, private digest: string, private i18n: I18n, private auth: () => ElectronAuthSessionSnapshot) {}
 
-  async approve(generation: string, endpoint: string, model: string) {
-    const key = JSON.stringify([generation, endpoint, model])
+  resetApproval() {
+    this.#approvalVersion++
+    this.#approval = undefined
+  }
+
+  async approve(generation: string, endpoint: string, model: string, identity: string) {
+    const key = JSON.stringify([generation, endpoint, model, identity])
     if (this.#approval?.key === key)
       return this.#approval.allowed
+    this.resetApproval()
+    const version = this.#approvalVersion
     const result = await dialog.showMessageBox({
       type: 'question',
       message: this.i18n.t('settings.pages.modules.memory-long-term.local.allow-provider'),
@@ -162,11 +177,32 @@ export class MemoryProfile {
       defaultId: 0,
       cancelId: 0,
     })
+    if (version !== this.#approvalVersion)
+      return false
     this.#approval = { key, allowed: result.response === 1 }
     return this.#approval.allowed
   }
 
+  async approveTool(action: string) {
+    const version = this.#approvalVersion
+    const result = await dialog.showMessageBox({
+      type: 'question',
+      message: this.i18n.t('settings.pages.modules.memory-long-term.local.allow-tool'),
+      detail: action,
+      buttons: [this.i18n.t('settings.pages.modules.memory-long-term.management.cancel'), this.i18n.t('settings.pages.modules.memory-long-term.local.apply')],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    return result.response === 1 && version === this.#approvalVersion
+  }
+
+  async matchesTurn(sender: WebContents, user: string, query: string) {
+    const record = await this.read(sender, user).catch(() => undefined)
+    return !!record && record.id === this.#selected && record.query === query
+  }
+
   clear() {
+    this.resetApproval()
     this.#epoch++
     this.#session = undefined
     this.#selected = undefined
@@ -206,6 +242,12 @@ export class MemoryProfile {
     const value: unknown = await sender.executeJavaScriptInIsolatedWorld(822, [{ code }])
     if (epoch === this.#epoch)
       return verifiedProfile(value, this.auth())
+  }
+
+  async selectForStatus(sender: WebContents, windowSession?: string) {
+    // A character change can clear the host before the card is persisted. Recover
+    // from the window selection without replacing a conversation already in use.
+    await this.select(sender, this.#session ?? windowSession)
   }
 
   async select(sender: WebContents, session?: string) {
