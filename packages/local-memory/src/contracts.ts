@@ -74,7 +74,7 @@ export const revisionSchema = v.strictObject({
 })
 
 const routeSchema = v.strictObject({
-  protocol: v.picklist(['chat', 'responses']),
+  protocol: v.picklist(['chat', 'responses', 'gemini']),
   provider: id,
   model: term,
   endpoint: v.pipe(v.string(), v.maxLength(512)),

@@ -133,6 +133,17 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     expect(await memory.ingest(input)).toMatchObject({ reason: 'formation-paused' })
     expect(await recall('paused')).toBe('attached')
     expect(sent[2]).toContain('mint tea')
+    const chat = request.route
+    request.route = { ...chat, protocol: 'responses', endpoint: 'https://example.com/tenant/responses' }
+    request.body = JSON.stringify({ model: chat.model, input: [{ role: 'user', content: query }], store: false })
+    expect(await recall('responses')).toBe('attached')
+    expect(JSON.parse(sent[3]).input[0].content[0].text).toContain('mint tea')
+    request.route = { ...chat, protocol: 'gemini', endpoint: 'https://example.com/v1beta/models/test:generateContent' }
+    request.body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: query }] }] })
+    expect(await recall('gemini')).toBe('attached')
+    expect(JSON.parse(sent[4]).contents[0].parts[0].text).toContain('mint tea')
+    request.route = chat
+    request.body = originalBody
     await memory.stop()
     policy.formation = true
     policy.epoch++
@@ -171,7 +182,7 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     expect((await memory.management({ ...common, version: 'memory-management/1', type: 'forget', operation: 'erase', confirmed: true, selection: [{ item: item.item, expectedRevision: item.revision }] })).status).toBe('forgotten')
     expect((await memory.management(list)).items).toHaveLength(0)
     expect(await recall('erased')).not.toBe('attached')
-    expect(sent).toHaveLength(3)
+    expect(sent).toHaveLength(5)
     expect(await memory.reconcile({ ...common, version: 'airi-formation/1', operation: 'pause', type: 'pause' })).toMatchObject({ status: 'committed' })
   }
   finally {

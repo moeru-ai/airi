@@ -4,6 +4,14 @@ This private workspace provides opt-in memory for a trusted desktop host. The ho
 
 Use this workspace for private, session-specific conversation evidence. Keep shared character notes in the existing memory store. Browser, mobile and hosted API processes cannot load this workspace. Application mode requires the pinned Windows x64 Node runtime. Production activation needs a verified host integration.
 
+## Provider requests
+
+The host supplies a consented route and the serialized request without credentials. Keep keys in the transport headers.
+Chat Completions, Responses and native Gemini share retrieval and revision checks.
+The engine adds quoted evidence before the last user message or as the first text part of that Gemini turn.
+For native Gemini, the model in the request URL must match the approved model.
+The host checks consent again before sending the request.
+
 ## Install and verify
 
 After the frozen workspace install, run `pnpm -F @proj-airi/local-memory test:run --no-file-parallelism` at the repository root. This smoke test needs no model or API key. Tests that need native assets run when you set `LOCAL_MEMORY_ASSETS` to the verified runtime directory.
