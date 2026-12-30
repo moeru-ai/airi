@@ -45,6 +45,7 @@ import { providerOpenRouterAudioSpeech } from './cloud/openrouter-audio-speech'
 import { providerPerplexityAI } from './cloud/perplexity-ai'
 import { providerRuncrate } from './cloud/runcrate'
 import { providerTogetherAI } from './cloud/together-ai'
+import { providerTokenDance } from './cloud/tokendance'
 import {
   providerAlibabaCloudModelStudio,
   providerDeepgramTts,
@@ -136,6 +137,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerPerplexityAI,
   providerRuncrate,
   providerTogetherAI,
+  providerTokenDance,
   providerAlibabaCloudModelStudio,
   providerDeepgramTts,
   providerMicrosoftSpeech,

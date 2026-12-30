@@ -104,6 +104,7 @@ const providerAttributesById = {
   'runcrate': paidCloud,
   'speech-noop': false,
   'together-ai': paidCloud,
+  'tokendance': paidCloud,
   'voicevox': freeLocal,
   'volcengine': paidCloud,
   'volcengine-coding-plan': paidCloud,
