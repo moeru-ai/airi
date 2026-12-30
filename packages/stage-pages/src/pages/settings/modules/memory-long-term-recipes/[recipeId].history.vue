@@ -1,17 +1,18 @@
 <script setup lang="ts">
+import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeFields, RecipeHistory, RecipeHistoryEntry } from '@proj-airi/stage-ui/stores/recipes'
 
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { readsStorage } from '@proj-airi/stage-ui/libs/bubble-cards/card-storage'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
-import { changedKeys, recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
+import { approvedContentOf, changedKeys, recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { momentLabel, scrollParentOf } from '@proj-airi/stage-ui/utils'
-import { Button, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
+import { Alert, Button, Skeleton, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { intlFormat } from 'date-fns'
-import { pick } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -50,6 +51,7 @@ const approveRecipe = useRecipeApproval()
 const fieldLabels = useRecipeFieldLabels()
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
+const skeletonAnimation = computed(() => reducedMotion.value === 'reduce' ? 'none' : 'pulse')
 
 const recipeId = computed(() => String((route.params as { recipeId?: string }).recipeId ?? ''))
 const root = useTemplateRef<HTMLElement>('root')
@@ -80,9 +82,7 @@ function rowsOf({ entries, waiting }: RecipeHistory): HistoryRow[] {
   })
   if (!waiting || !current)
     return past
-  // An approval moves only the fields that the change changed, so the row shows what the recipe becomes.
-  const moved = changedKeys(waiting.recipe.base ?? current, waiting.recipe)
-  return [{ key: `waiting:${waiting.id}`, at: waiting.updatedAt, source: waiting.recipe.source, before: current, after: { ...current, ...pick(recipeContentOf(waiting.recipe), moved) }, state: 'waiting' }, ...past]
+  return [{ key: `waiting:${waiting.id}`, at: waiting.updatedAt, source: waiting.recipe.source, before: current, after: approvedContentOf(current, waiting.recipe), state: 'waiting' }, ...past]
 }
 
 /** Reads the history again. A later read replaces the rows, so an earlier one that ends late does nothing. */
@@ -126,22 +126,33 @@ watch(watched, async () => {
     opened.value.add(waiting.key)
 }, { immediate: true })
 
-/** The rows whose code cannot read what the cards stored, by key. A row takes its answer when it opens. */
-const losesStorage = ref(new Set<string>())
-async function checkStorage(row: HistoryRow) {
+/** The storage that the code of each opened row declares, by code. */
+const declarations = ref(new Map<string, CardStorageDeclaration | undefined>())
+watch(() => rows.value.filter(row => opened.value.has(row.key)).map(row => row.after.module ?? ''), async (modules) => {
+  for (const module of modules) {
+    if (!declarations.value.has(module))
+      declarations.value.set(module, await storageOf(module))
+  }
+})
+
+/** Why the cards no longer read what they stored after an approval or a restore of the row. */
+function storageNoteOf(row: HistoryRow) {
+  const module = row.after.module ?? ''
   const stored = recipeStorage.recordOf(recipeId.value, PROFILE_CHAT_SCOPE_ID)
-  if (row.state !== 'past' || !stored || row.after.module === history.value.entries[0]?.content.module)
-    return
-  const declared = await storageOf(row.after.module)
-  if (!declared || (declared.version !== stored.version && !declared.migrates))
-    losesStorage.value.add(row.key)
+  // Code that stays reads the data as it does now, and code that is not read yet has no answer.
+  if (!stored || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? '') || !declarations.value.has(module))
+    return undefined
+  const declared = declarations.value.get(module)
+  if (readsStorage(declared, stored.version))
+    return undefined
+  if (row.state === 'past')
+    return t('settings.pages.modules.memory-long-term.recipes.history.storage_lost')
+  return declared ? t('settings.pages.modules.memory-long-term.recipes.code.storage.change_old_version') : t('settings.pages.modules.memory-long-term.recipes.code.storage.change_not_declared')
 }
 
 function toggle(row: HistoryRow) {
-  if (opened.value.delete(row.key))
-    return
-  opened.value.add(row.key)
-  void checkStorage(row)
+  if (!opened.value.delete(row.key))
+    opened.value.add(row.key)
 }
 
 /** The edit page keeps its unsaved fields. Restore and Approve wait for them, because a new content under them shows as a conflict. */
@@ -149,13 +160,27 @@ const hasDraft = (row: HistoryRow) => recipeDrafts.has(row.state === 'waiting' ?
 function noteOf(row: HistoryRow) {
   if (hasDraft(row))
     return row.state === 'waiting' ? t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') : t('settings.pages.modules.memory-long-term.recipes.history.restore_unsaved')
-  return losesStorage.value.has(row.key) ? t('settings.pages.modules.memory-long-term.recipes.history.storage_lost') : undefined
+  return storageNoteOf(row)
 }
 
 const busy = ref(false)
-async function restore(row: HistoryRow) {
+/** Runs one change of the recipe. A second press waits, and a write that fails tells the owner. */
+async function run(change: () => Promise<void>) {
   busy.value = true
   try {
+    await change()
+  }
+  catch (error) {
+    console.warn('[recipes] Failed to change a recipe from its history:', error)
+    toast.error(t('settings.pages.modules.memory-long-term.recipes.save_failed'))
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+function restore(row: HistoryRow) {
+  return run(async () => {
     const result = await recipesStore.restore(recipeId.value, row.at)
     if (result === 'name-taken')
       toast.error(t('settings.pages.modules.memory-long-term.recipes.history.restore_name_taken', { name: row.after.name }))
@@ -165,30 +190,31 @@ async function restore(row: HistoryRow) {
     opened.value.clear()
     await nextTick()
     scrollParentOf(root.value)?.scrollTo({ top: 0, behavior: reducedMotion.value === 'reduce' ? 'auto' : 'smooth' })
-  }
-  finally {
-    busy.value = false
-  }
+  })
 }
 
-async function approve(row: HistoryRow) {
-  const waiting = history.value.waiting
-  if (!waiting)
-    return
-  busy.value = true
-  approvingKey = row.key
-  try {
-    if (await approveRecipe(waiting.recipe, recipeContentOf(waiting.recipe)) !== 'accepted')
-      approvingKey = undefined
-  }
-  finally {
-    busy.value = false
-  }
+function approve(row: HistoryRow) {
+  return run(async () => {
+    const waiting = history.value.waiting
+    if (!waiting)
+      return
+    approvingKey = row.key
+    let accepted = false
+    try {
+      accepted = await approveRecipe(waiting.recipe, recipeContentOf(waiting.recipe)) === 'accepted'
+    }
+    finally {
+      if (!accepted)
+        approvingKey = undefined
+    }
+  })
 }
 
-async function reject() {
-  if (history.value.waiting)
-    await recipesStore.remove(history.value.waiting.id)
+function reject() {
+  return run(async () => {
+    if (history.value.waiting)
+      await recipesStore.remove(history.value.waiting.id)
+  })
 }
 
 const timeOf = (at: number) => momentLabel(at, now.value, locale.value)
@@ -213,11 +239,21 @@ const DOT_CLASSES = {
 
 <template>
   <div ref="root" :class="['pb-8']">
-    <div v-if="status === 'failed'" :class="['flex flex-wrap items-center gap-3', 'rounded-xl px-3 py-2.5', 'bg-neutral-100 dark:bg-neutral-900/60']">
-      <p :class="['min-w-0 flex-1', 'text-sm', 'text-neutral-600 dark:text-neutral-300']">
-        {{ t('settings.pages.modules.memory-long-term.recipes.history.load_failed') }}
-      </p>
-      <Button size="sm" icon="i-mingcute:refresh-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.retry')" @click="read" />
+    <Alert v-if="status === 'failed'" tone="danger">
+      {{ t('settings.pages.modules.memory-long-term.recipes.history.load_failed') }}
+      <template #actions>
+        <Button size="sm" icon="i-mingcute:refresh-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.retry')" @click="read" />
+      </template>
+    </Alert>
+    <!-- The first read waits for the writes of the other windows. The bars have the places of a dot, a time, and a field. -->
+    <div v-else-if="status === 'loading'" :class="['flex flex-col']" aria-busy="true">
+      <div v-for="index in 3" :key="index" :class="['flex gap-3 pb-2']">
+        <Skeleton :animation="skeletonAnimation" :class="['mt-3 size-2.5 shrink-0 rounded-full']" />
+        <div :class="['flex flex-col gap-1.5', 'px-2 py-1.5']">
+          <Skeleton :animation="skeletonAnimation" :class="['h-5 w-40 rounded-md']" />
+          <Skeleton :animation="skeletonAnimation" :class="['h-5 w-20 rounded-md']" />
+        </div>
+      </div>
     </div>
     <p v-else-if="status === 'ready' && !rows.length" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t('settings.pages.modules.memory-long-term.recipes.missing') }}

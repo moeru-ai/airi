@@ -1,11 +1,12 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeHistoryEntry } from './recipe-history.repo'
+import type { RecipeHistoryChanges, RecipeHistoryEntry } from './recipe-history.repo'
 
+import { getBootProfileId, isIndexedDbAvailable, profileDatabase } from '@proj-airi/stage-shared/storage'
 import { isEqual } from 'es-toolkit'
-import { prefixStorage } from 'unstorage'
+import { normalizeKey, prefixStorage } from 'unstorage'
 
-import { changedKeys, declaredPermissions, RECIPE_CONTENT_KEYS, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { approvedContentOf, changedKeys, declaredPermissions, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
 
@@ -64,8 +65,8 @@ export interface RecipeHistory {
 }
 
 /**
- * What a return to an entry of the history did: the recipe does what the entry says, the recipe or the entry is gone, or
- * another recipe has the name of the entry and nothing changed.
+ * What a return to an entry of the history did. `restored`: the recipe does what the entry says. `gone`: the recipe or
+ * the entry is gone. `name-taken`: another recipe has the name of the entry, and nothing changed.
  */
 export type RecipeRestoreResult = 'restored' | 'gone' | 'name-taken'
 
@@ -115,12 +116,12 @@ function withLanes(recipe: Recipe, lanes: Recipe['keepsSessionMode']) {
 }
 
 /**
- * The capabilities that a recipe declares now, each with the grant of the owner while its kind and purpose are the ones
- * that `before` had.
+ * The capabilities that a recipe declares, with the grants that the owner gave on `holders`. A grant holds only for the
+ * kind and the purpose that the owner saw.
  */
-function permissionsWithGrants(permissions: readonly RecipePermission[] | undefined, before: Recipe): Recipe['permissions'] {
-  const granted = new Set(before.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))
-  return permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))
+function permissionsWithGrants(permissions: readonly RecipePermission[] | undefined, holders: readonly Recipe[]): Recipe['permissions'] {
+  const granted = holders.flatMap(holder => holder.permissions?.filter(permission => permission.allowed) ?? [])
+  return permissions?.map(({ kind, purpose }) => ({ kind, purpose, ...(granted.some(grant => grant.kind === kind && grant.purpose === purpose) ? { allowed: true } : {}) }))
 }
 
 /** What a recipe does, as a new version starts from it. The version keeps the capabilities, and the grants stay on the recipe. */
@@ -130,46 +131,86 @@ function contentOf(recipe: Recipe): RecipeContent {
 }
 
 const records = prefixStorage(storage, 'recipes')
-
-/**
- * Runs one write. Every write of every window takes this lock, so a write that reads the stored records sees every
- * write before it, and no other write lands between its read and its save.
- */
-function write<T>(run: () => Promise<T>) {
-  return navigator.locks.request('airi:recipes', run)
-}
+const historyRecords = prefixStorage(storage, 'recipe-history')
 
 /** A recipe from the editor can hold reactive arrays that IndexedDB cannot clone, so each record goes in as a JSON copy. */
 function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
 }
 
-/** Who changed a recipe, as its history shows it. See `RecipeHistoryEntry`. */
-type RecipeChangeOrigin = Pick<RecipeHistoryEntry, 'source' | 'restored'>
+/** What one write changes: records of recipes by id, and entries of their history. */
+interface RecipeBatch {
+  recipes: Map<string, StoredRecipe>
+  history: RecipeHistoryChanges
+}
 
-/** Keeps in the history what an approved recipe does. A recipe that waits for approval never ran, so it has no history. */
-async function remember({ id, recipe, updatedAt }: RecipeRecord, origin: RecipeChangeOrigin = {}) {
-  if (recipe.approved)
-    await recipeHistoryRepo.append({ recipeId: id, at: updatedAt, ...origin, content: contentOf(recipe) })
+/** Stores a batch. Both tables change in one transaction, so a write that fails changes neither. */
+async function commit({ recipes, history }: RecipeBatch) {
+  if (!isIndexedDbAvailable()) {
+    for (const [id, record] of recipes)
+      await records.setItemRaw(id, plain(record))
+    for (const [key, entry] of history.added)
+      await historyRecords.setItemRaw(key, plain(entry))
+    for (const key of history.removed)
+      await historyRecords.removeItem(key)
+    return
+  }
+  // The rows have the shape that the client storage gives them. A transaction ends when a call of unstorage waits
+  // inside it, so it uses the tables themselves.
+  const database = profileDatabase(getBootProfileId())
+  await database.transaction('rw', database.recipes, database.recipe_history, async () => {
+    await database.recipes.bulkPut([...recipes].map(([id, record]) => ({ id: normalizeKey(id), value: plain(record) })))
+    await database.recipe_history.bulkPut([...history.added].map(([key, entry]) => ({ key, value: plain(entry) })))
+    await database.recipe_history.bulkDelete(history.removed)
+  })
 }
 
 /**
- * Stores a live record, and its content in the history. Every write of a recipe goes through it, inside `write`.
+ * Runs one write. Every write of every window takes this lock, so a write that reads the stored records sees every
+ * write before it, and no other write lands between its read and its save. `run` puts its changes into the batch, and
+ * they are stored together when it ends. A `run` that throws stores nothing.
+ */
+function write<T>(run: (batch: RecipeBatch) => Promise<T>): Promise<T> {
+  return navigator.locks.request('airi:recipes', async () => {
+    const batch: RecipeBatch = { recipes: new Map(), history: { added: new Map(), removed: [] } }
+    const result = await run(batch)
+    if (batch.recipes.size || batch.history.added.size || batch.history.removed.length)
+      await commit(batch)
+    return result
+  })
+}
+
+/** Who changed a recipe, as its history shows it. See `RecipeHistoryEntry`. */
+type RecipeChangeOrigin = Pick<RecipeHistoryEntry, 'source' | 'restored'>
+
+/** What a record says for the history. A recipe that waits for approval never ran, so it says nothing. */
+function entriesOf(record: RecipeRecord | undefined, origin?: RecipeChangeOrigin): RecipeHistoryEntry[] {
+  return record?.recipe.approved ? [{ recipeId: record.id, at: record.updatedAt, ...origin, content: contentOf(record.recipe) }] : []
+}
+
+/** Puts the entries of one recipe into a batch, and returns the new ones. */
+async function remember({ history }: RecipeBatch, recipeId: string, entries: readonly RecipeHistoryEntry[]) {
+  const { added, removed } = await recipeHistoryRepo.additions(recipeId, entries)
+  added.forEach((entry, key) => history.added.set(key, entry))
+  history.removed.push(...removed)
+  return [...added.values()]
+}
+
+/**
+ * Puts a live record into a batch, and its content into the history. Every write of a recipe goes through it.
  *
- * `before` is the record that the write replaces. The history takes its content first, because a recipe can be older than
+ * `before` is the record that the write replaces. Its content goes into the history first. A recipe can be older than
  * its history, and an earlier version of the app changes a recipe without it.
  */
-async function save(record: RecipeRecord, before?: RecipeRecord, origin?: RecipeChangeOrigin) {
-  if (before)
-    await remember(before)
-  await records.setItemRaw<RecipeRecord>(record.id, plain(record))
-  await remember(record, origin)
+async function save(batch: RecipeBatch, record: RecipeRecord, before?: RecipeRecord, origin?: RecipeChangeOrigin) {
+  batch.recipes.set(record.id, record)
+  await remember(batch, record.id, [...entriesOf(before), ...entriesOf(record, origin)])
 }
 
 /** Replaces a record with its tombstone. The history of a recipe goes with it. */
-async function bury(id: string, updatedAt: number) {
-  await records.setItemRaw<RecipeTombstone>(id, { id, updatedAt, deleted: true })
-  await recipeHistoryRepo.removeRecipe(id)
+async function bury(batch: RecipeBatch, id: string, updatedAt: number) {
+  batch.recipes.set(id, { id, updatedAt, deleted: true })
+  batch.history.removed.push(...await recipeHistoryRepo.keys(id))
 }
 
 async function storedRecipes() {
@@ -213,9 +254,9 @@ export const recipesRepo = {
   async renameSharedNames(read: readonly StoredRecipe[], updatedAt: number) {
     if (!sharedNamesOf(read).length)
       return false
-    await write(async () => {
+    await write(async (batch) => {
       const renames = sharedNamesOf(await storedRecipes())
-      await Promise.all(renames.map(({ record, name }) => save({ ...record, recipe: { ...record.recipe, name }, updatedAt }, record)))
+      await Promise.all(renames.map(({ record, name }) => save(batch, { ...record, recipe: { ...record.recipe, name }, updatedAt }, record)))
     })
     return true
   },
@@ -234,7 +275,7 @@ export const recipesRepo = {
    * so the next run compares it again.
    */
   async applySynced(changes: SyncedRecipeChanges, seen: ReadonlyMap<string, number>, updatedAt: number): Promise<string[]> {
-    return write(async () => {
+    return write(async (batch) => {
       const rejected: string[] = []
       const stored = new Map((await storedRecipes()).map(record => [record.id, record]))
       const unchanged = (id: string) => {
@@ -246,15 +287,15 @@ export const recipesRepo = {
       for (const record of changes.upserts) {
         const before = stored.get(record.id)
         if (unchanged(record.id))
-          await save({ ...record, updatedAt }, before && !('deleted' in before) ? before : undefined, { source: 'device' })
+          await save(batch, { ...record, updatedAt }, before && !('deleted' in before) ? before : undefined, { source: 'device' })
       }
       for (const id of changes.removals) {
         if (unchanged(id))
-          await bury(id, updatedAt)
+          await bury(batch, id, updatedAt)
       }
       // A recipe that stays as it is keeps its local content, so it needs no copy.
       const copies = changes.copies.filter(copy => !rejected.includes(copy.of))
-      await Promise.all(copies.map(({ record }) => save({ ...record, updatedAt })))
+      await Promise.all(copies.map(({ record }) => save(batch, { ...record, updatedAt })))
       return rejected
     })
   },
@@ -265,7 +306,7 @@ export const recipesRepo = {
    * file does. Resolves to the recipes as stored.
    */
   async add(recipes: Recipe[], createdAt: number, options: { freeNames?: boolean } = {}): Promise<Recipe[] | 'name-taken'> {
-    return write(async () => {
+    return write(async (batch) => {
       const stored = await storedRecipes()
       const taken = recipeNamesOf(stored.flatMap(record => 'deleted' in record ? [] : [record.recipe]))
       const named: Recipe[] = []
@@ -277,7 +318,7 @@ export const recipesRepo = {
         named.push({ ...recipe, name })
       }
       const last = stored.reduce((max, record) => 'deleted' in record ? max : Math.max(max, record.order), 0)
-      await Promise.all(named.map((recipe, index) => save({ id: recipe.id, recipe, order: last + 1 + index, createdAt, updatedAt: createdAt }, undefined, { source: recipe.source })))
+      await Promise.all(named.map((recipe, index) => save(batch, { id: recipe.id, recipe, order: last + 1 + index, createdAt, updatedAt: createdAt }, undefined, { source: recipe.source })))
       return named
     })
   },
@@ -287,11 +328,11 @@ export const recipesRepo = {
    * Resolves to whether the recipe changed.
    */
   async change(id: string, fields: Partial<Recipe>, updatedAt: number) {
-    return write(async () => {
+    return write(async (batch) => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored)
         return false
-      await save({ ...stored, recipe: { ...stored.recipe, ...fields }, updatedAt }, stored, { source: stored.recipe.source })
+      await save(batch, { ...stored, recipe: { ...stored.recipe, ...fields }, updatedAt }, stored, { source: stored.recipe.source })
       return true
     })
   },
@@ -304,7 +345,7 @@ export const recipesRepo = {
    * `name-taken`.
    */
   async edit(id: string, fields: Partial<Omit<Recipe, 'permissions'>>, shownModule: string | undefined, grants: readonly RecipeGrant[], updatedAt: number): Promise<RecipeEditResult> {
-    return write(async () => {
+    return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
       if (!stored || 'deleted' in stored)
@@ -318,7 +359,7 @@ export const recipesRepo = {
       const sets = 'keepsSessionMode' in fields
       const holds = sets && sameCode(shownModule, next.module)
       withLanes(next, holds ? keepsSessionMode : lanesFor(stored.recipe, next.module))
-      await save({ ...stored, recipe: next, updatedAt }, stored, { source: 'user' })
+      await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: 'user' })
       return sets && !holds ? 'lanes-left' : 'saved'
     })
   },
@@ -327,14 +368,14 @@ export const recipesRepo = {
    * and purpose, nothing changes, and the result says `stale`, so the page shows the purpose of now.
    */
   async grant(id: string, grants: readonly RecipeGrant[], updatedAt: number): Promise<RecipeGrantResult> {
-    return write(async () => {
+    return write(async (batch) => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored)
         return 'gone'
       const next: Recipe = { ...stored.recipe }
       if (!withGrants(next, grants))
         return 'stale'
-      await save({ ...stored, recipe: next, updatedAt }, stored)
+      await save(batch, { ...stored, recipe: next, updatedAt }, stored)
       return 'granted'
     })
   },
@@ -348,7 +389,7 @@ export const recipesRepo = {
    * recipe has, and then nothing changes.
    */
   async proposeChange(targetId: string, fields: Partial<RecipeContent>, id: string, updatedAt: number): Promise<RecipeRecord | undefined | 'name-taken'> {
-    return write(async () => {
+    return write(async (batch) => {
       const live = (await storedRecipes()).filter((record): record is RecipeRecord => !('deleted' in record))
       const target = live.find(record => record.id === targetId)
       if (!target)
@@ -360,13 +401,13 @@ export const recipesRepo = {
         // change of an approved recipe carries the name of that recipe, and its approval checks the name.
         if (!next.recipe.replaces && next.recipe.name !== waiting.recipe.name && nameHolderOf(live, next.recipe.name, waiting.id))
           return 'name-taken'
-        await save(next, waiting)
+        await save(batch, next, waiting)
         return next
       }
       const recipe: Recipe = { ...contentOf(target.recipe), ...fields, id, source: 'model', approved: false, enabled: false, replaces: targetId, base: contentOf(target.recipe) }
       const order = live.reduce((max, record) => Math.max(max, record.order), 0) + 1
       const record = plain<RecipeRecord>({ id, recipe, order, createdAt: updatedAt, updatedAt })
-      await save(record)
+      await save(batch, record)
       return record
     })
   },
@@ -380,7 +421,7 @@ export const recipesRepo = {
    * name meanwhile, for example on the edit page, the record also stays as it is, and the result says `name-taken`.
    */
   async accept(id: string, shown: RecipeContent, updatedAt: number): Promise<RecipeAcceptResult> {
-    return write(async () => {
+    return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
       if (!stored || 'deleted' in stored)
@@ -393,19 +434,17 @@ export const recipesRepo = {
         if (nameHolderOf(all, stored.recipe.name, id))
           return 'name-taken'
         const { replaces: _replaces, base: _base, ...recipe } = stored.recipe
-        await save({ ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }, stored, { source: recipe.source })
+        await save(batch, { ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }, stored, { source: recipe.source })
         return 'accepted'
       }
-      const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
-      const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, stored.recipe[key]])) }
+      const content = approvedContentOf(target.recipe, stored.recipe)
+      const next: Recipe = { ...target.recipe, ...content, permissions: permissionsWithGrants(content.permissions, [target.recipe, stored.recipe]) }
       // A change that keeps the name keeps a name that the recipe has, so only a new name can be taken.
       if (next.name !== target.recipe.name && nameHolderOf(all, next.name, target.id))
         return 'name-taken'
       withLanes(next, lanesFor(target.recipe, next.module))
-      if (moved.includes('permissions'))
-        next.permissions = permissionsWithGrants(stored.recipe.permissions, target.recipe)
-      await save({ ...target, recipe: next, updatedAt }, target, { source: stored.recipe.source })
-      await bury(id, updatedAt)
+      await save(batch, { ...target, recipe: next, updatedAt }, target, { source: stored.recipe.source })
+      await bury(batch, id, updatedAt)
       return 'accepted'
     })
   },
@@ -415,11 +454,11 @@ export const recipesRepo = {
    * stays as it is. Resolves to whether it removed the record.
    */
   async discard(id: string, updatedAt: number) {
-    return write(async () => {
+    return write(async (batch) => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored || stored.recipe.approved)
         return false
-      await bury(id, updatedAt)
+      await bury(batch, id, updatedAt)
       return true
     })
   },
@@ -428,12 +467,11 @@ export const recipesRepo = {
    * than its history takes its first entry here.
    */
   async history(id: string): Promise<RecipeHistory> {
-    return write(async () => {
+    return write(async (batch) => {
       const live = (await storedRecipes()).filter((record): record is RecipeRecord => !('deleted' in record))
       const stored = live.find(record => record.id === id)
-      if (stored)
-        await remember(stored)
-      return { entries: await recipeHistoryRepo.list(id), waiting: live.find(record => record.recipe.replaces === id) }
+      const added = await remember(batch, id, entriesOf(stored))
+      return { entries: [...added.reverse(), ...await recipeHistoryRepo.list(id)], waiting: live.find(record => record.recipe.replaces === id) }
     })
   },
   /**
@@ -441,7 +479,7 @@ export const recipesRepo = {
    * the owner while its kind and purpose stay the same, and the session lanes hold while the code stays.
    */
   async restore(id: string, at: number, updatedAt: number): Promise<RecipeRestoreResult> {
-    return write(async () => {
+    return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
       const entry = (await recipeHistoryRepo.list(id)).find(item => item.at === at)
@@ -451,35 +489,45 @@ export const recipesRepo = {
       const content = recipeContentOf(entry.content)
       if (content.name !== stored.recipe.name && nameHolderOf(all, content.name, id))
         return 'name-taken'
-      const next: Recipe = { ...stored.recipe, ...content, permissions: permissionsWithGrants(content.permissions, stored.recipe) }
+      const next: Recipe = { ...stored.recipe, ...content, permissions: permissionsWithGrants(content.permissions, [stored.recipe]) }
       withLanes(next, lanesFor(stored.recipe, next.module))
-      await save({ ...stored, recipe: next, updatedAt }, stored, { source: 'restore', restored: at })
+      await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: 'restore', restored: at })
       return 'restored'
     })
   },
   /**
-   * Replaces the recipes of this device with the ones of a backup, in one write and in the order of the backup. A recipe
-   * that the backup lacks goes, with its history. Resolves to the ids of the recipes that went.
+   * Puts the recipes of a backup back, in one write. Each one takes the place of the recipe with its id, or comes back
+   * when that recipe is gone. The recipes that the backup lacks stay. A change that waits is no part of a backup.
+   *
+   * A file cannot tell what the owner of this device allowed. The grants and the session lanes hold as this device has
+   * them, by the rules of an approval.
    */
-  async replace(recipes: readonly Recipe[], updatedAt: number): Promise<string[]> {
-    return write(async () => {
-      const before = new Map((await storedRecipes()).flatMap(record => 'deleted' in record ? [] : [[record.id, record] as const]))
-      const gone = [...before.keys()].filter(id => !recipes.some(recipe => recipe.id === id))
-      await records.clear()
-      await Promise.all(gone.map(id => recipeHistoryRepo.removeRecipe(id)))
-      await Promise.all(recipes.map((recipe, index) => save({ id: recipe.id, recipe, order: index + 1, createdAt: before.get(recipe.id)?.createdAt ?? updatedAt, updatedAt }, before.get(recipe.id), { source: 'backup' })))
-      return gone
+  async restoreBackup(backup: readonly Recipe[], updatedAt: number) {
+    await write(async (batch) => {
+      const live = new Map((await storedRecipes()).flatMap(record => 'deleted' in record ? [] : [[record.id, record] as const]))
+      let order = Math.max(0, ...[...live.values()].map(record => record.order))
+      for (const recipe of backup.filter(item => !item.replaces)) {
+        const before = live.get(recipe.id)
+        const next: Recipe = { ...recipe, permissions: permissionsWithGrants(recipe.permissions, before ? [before.recipe] : []) }
+        // The timers of the cards belong to a turn of the switch, so a switch that stays keeps its turn.
+        if (before?.recipe.enabled === recipe.enabled)
+          next.enabledId = before.recipe.enabledId
+        withLanes(next, before && lanesFor(before.recipe, next.module))
+        if (before && isEqual(plain(next), plain(before.recipe)))
+          continue
+        await save(batch, { id: recipe.id, recipe: next, order: before?.order ?? ++order, createdAt: before?.createdAt ?? updatedAt, updatedAt }, before, { source: 'backup' })
+      }
     })
   },
   /** Replaces each recipe with a tombstone. */
   async remove(ids: string[], updatedAt: number) {
-    await write(() => Promise.all(ids.map(id => bury(id, updatedAt))))
+    await write(batch => Promise.all(ids.map(id => bury(batch, id, updatedAt))))
   },
-  /** Deletes every record, tombstones too. Only deleting all data uses it. */
+  /** Deletes every record, tombstones and the history too. Only deleting all data uses it. */
   async clear() {
-    await write(async () => {
+    await navigator.locks.request('airi:recipes', async () => {
       await records.clear()
-      await recipeHistoryRepo.clear()
+      await historyRecords.clear()
     })
   },
 }

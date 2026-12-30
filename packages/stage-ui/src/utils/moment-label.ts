@@ -1,8 +1,8 @@
 import { differenceInCalendarDays, intlFormat, intlFormatDistance, isSameYear } from 'date-fns'
 
 /**
- * The time of a past moment as short as `now` allows: the time alone for today, a day word for the last two days, and a
- * date before them.
+ * The time of a past moment, as short as `now` allows. Today has the time alone. The last two days have a day word, and
+ * the days before them have a date.
  *
  * @example
  * momentLabel(new Date(2026, 4, 3, 21, 40).getTime(), new Date(2026, 4, 4, 9, 0).getTime(), 'en')

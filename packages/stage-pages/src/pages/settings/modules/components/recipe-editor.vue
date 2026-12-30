@@ -13,6 +13,7 @@ import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
 import { CardTimerList, ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/card-ledger'
+import { readsStorage } from '@proj-airi/stage-ui/libs/bubble-cards/card-storage'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
 import { recipeContentOf, recipeWithName } from '@proj-airi/stage-ui/libs/recipe-content'
@@ -291,7 +292,7 @@ const storageUnread = computed(() => {
   const change = Boolean(props.recipe?.replaces)
   if (!declared)
     return change ? t('settings.pages.modules.memory-long-term.recipes.code.storage.change_not_declared') : t('settings.pages.modules.memory-long-term.recipes.code.storage.not_declared')
-  if (record.version === declared.version || declared.migrates)
+  if (readsStorage(declared, record.version))
     return undefined
   return change ? t('settings.pages.modules.memory-long-term.recipes.code.storage.change_old_version') : t('settings.pages.modules.memory-long-term.recipes.code.storage.old_version')
 })

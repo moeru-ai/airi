@@ -1,9 +1,17 @@
-import type { CardScript } from './script'
+import type { CardScript, CardStorageDeclaration } from './script'
 
 /** A stored value with the version of the module that wrote it. */
 export interface StoredRecipeValue {
   value: unknown
   version: number
+}
+
+/**
+ * Whether the cards of a module read a stored value. `declared` is the storage that the module declares, and `version`
+ * is the one that wrote the value.
+ */
+export function readsStorage(declared: CardStorageDeclaration | undefined, version: number): boolean {
+  return Boolean(declared && (declared.version === version || declared.migrates))
 }
 
 /**

@@ -4,7 +4,7 @@ import type { Recipe, RecipeFields, RecipeGrant } from '@proj-airi/stage-ui/stor
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -30,6 +30,11 @@ onMounted(async () => {
   await recipesStore.ready()
   loaded.value = true
 })
+
+watch(() => loaded.value && !recipe.value && recipes.value.some(item => item.id === route.query.of), (decided) => {
+  if (decided)
+    void router.replace(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(String(route.query.of))}`)
+}, { immediate: true })
 
 /**
  * Approves the stored version. A new version moves into its recipe and leaves no record of its own, so the page goes
@@ -68,8 +73,11 @@ async function save(fields: Partial<Omit<RecipeFields, 'permissions'>> & Pick<Re
 }
 
 /** Opens the history of the recipe. The history of a new version is the one of the recipe that it changes. */
-function openHistory(on?: 'change') {
+async function openHistory(on?: 'change') {
   const id = recipe.value?.replaces ?? recipeId.value
+  // A decision on the history page removes the new version. The way back then leads from it to its recipe.
+  if (recipe.value?.replaces)
+    await router.replace({ query: { of: recipe.value.replaces } })
   void router.push({ path: `/settings/modules/memory-long-term-recipes/${encodeURIComponent(id)}/history`, query: on ? { open: 'waiting' } : {} })
 }
 </script>

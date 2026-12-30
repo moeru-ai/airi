@@ -15,6 +15,7 @@ import * as v from 'valibot'
 import { useLive2DMotionMagicSettings } from '../features/motions/live2d'
 import { createJsonDataExportAdapter, decodeJsonFile } from '../libs/data-transfer'
 import { clearSherpawModelAssets } from '../libs/providers/providers/sherpaw/model-assets'
+import { declaredPermissions } from '../libs/recipe-content'
 import { useChatStore } from '../stores/chat'
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { useDisplayModelsStore } from '../stores/display-models'
@@ -234,18 +235,20 @@ export function useDataMaintenance() {
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
-    // An old file also carries `proposalsEnabled`, which nothing reads. See `recipesStateSchema`.
-    recipes: {
-      state: () => ({ recipes: recipesStore.recipes }),
-      restore: (state) => {
-        const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
-        return recipesStore.restoreState(recipes)
-      },
-    },
     memory: {
       ...bindStoreFromSchema(memoryStore, moduleSettingsSchemas.memory),
       restore: (state) => {
         memoryStore.restoreState(state as v.InferOutput<typeof moduleSettingsSchemas.memory>)
+      },
+    },
+    // The recipes come last. They go back in one write, so a module that fails before them leaves them as they are.
+    // An old file also carries `proposalsEnabled`, which nothing reads. See `recipesStateSchema`.
+    recipes: {
+      // The grants and the session lanes stay on this device. A change that waits is no part of a backup.
+      state: () => ({ recipes: recipesStore.recipes.filter(recipe => !recipe.replaces).map(({ keepsSessionMode: _lanes, ...recipe }) => ({ ...recipe, permissions: declaredPermissions(recipe.permissions) })) }),
+      restore: (state) => {
+        const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
+        return recipesStore.restoreBackup(recipes)
       },
     },
   } satisfies Record<keyof typeof moduleSettingsSchemas, StoreStateOwner>

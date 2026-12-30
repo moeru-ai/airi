@@ -249,13 +249,10 @@ export const useRecipesStore = defineStore('recipes', () => {
     announce(id, false)
   }
 
-  /** Replaces the recipes on this device with a backup. Like a reset, it keeps the copies in the account. */
-  async function restoreState(backup: readonly Recipe[]) {
-    await ready()
-    const gone = await recipesRepo.replace(backup, Date.now())
-    await documentSyncRepo.removeStates(RECIPES_FEED.name)
-    await Promise.all(gone.map(id => useRecipeStorageStore().removeRecipe(id)))
-    await publish([...gone, ...backup.map(recipe => recipe.id)])
+  /** Puts the recipes of a backup back. See `recipesRepo.restoreBackup`. The account sync carries them like an edit. */
+  async function restoreBackup(backup: readonly Recipe[]) {
+    await recipesRepo.restoreBackup(backup, Date.now())
+    await publish(backup.map(recipe => recipe.id))
   }
 
   async function resetState() {
@@ -341,7 +338,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     restore,
     remove,
     discard,
-    restoreState,
+    restoreBackup,
     resetState,
     accountSyncCollection,
   }

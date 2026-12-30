@@ -51,12 +51,21 @@ function actionText(action: DecisionAction | undefined) {
   return t('settings.pages.modules.memory-long-term.recipes.decision.action.reply')
 }
 
-/** The question, and under it each answer with what it does, one per line. */
+/** What the edit page calls the meaning of an answer. */
+function answerLabel(type: 'noul' | 'choice', key: string) {
+  if (type === 'choice')
+    return t('settings.pages.modules.memory-long-term.recipes.decision.option')
+  return key === 'true' ? t('settings.pages.modules.memory-long-term.recipes.decision.yes_means') : t('settings.pages.modules.memory-long-term.recipes.decision.no_means')
+}
+
+/** The question and its way to answer, and under them each answer with what it does, one per line. */
 function decisionText(fields: RecipeFields) {
   if (!fields.decision)
     return ''
   const { question, actions } = fields.decision
-  return [question.instructions, ...Object.entries(question.criteria).map(([key, meaning]) => `\n${meaning}\n${actionText(actions[key])}`)].join('\n')
+  const type = question.type === 'choice' ? t('settings.pages.modules.memory-long-term.recipes.decision.type.choice') : t('settings.pages.modules.memory-long-term.recipes.decision.type.noul')
+  const answers = Object.entries(question.criteria).map(([key, meaning]) => `\n${answerLabel(question.type, key)}\n${meaning}\n${actionText(actions[key])}`)
+  return [question.instructions, type, ...answers].join('\n')
 }
 
 /** A field that shows as text. Code and JSON show in the font of the code. */
