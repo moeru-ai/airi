@@ -250,16 +250,33 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     return newDisplayModel
   }
 
-  async function renameDisplayModel(id: string, name: string) {
-    await until(displayModelsFromIndexedDBLoading).toBe(false)
-    const displayModel = id.startsWith('display-model-')
-      ? await displayModelsRepo.get(id)
-      : displayModels.value.find(m => m.id === id)
+  /** Models that exist only in the account directory and have no local file on this device. */
+  const cloudOnlyModels = computed(() => cloud.models.filter(item => !displayModels.value.some(model => model.id === item.id)))
 
-    if (!displayModel)
+  /** A downloaded file can have an ID assigned by another client, without the desktop prefix. */
+  async function renameDisplayModel(id: string, name: string) {
+    const owner = cloud.ownerId
+    await until(displayModelsFromIndexedDBLoading).toBe(false)
+    if (owner !== cloud.ownerId)
+      return
+    const remote = cloudOnlyModels.value.find(model => model.id === id)
+    if (remote && owner) {
+      await cloud.renameRemoteModel(owner, id, name, remote.revision)
+      return
+    }
+
+    const local = displayModels.value.find(model => model.id === id)
+    const displayModel = local?.type === 'file' || !local ? await displayModelsRepo.get(id) : local
+    if (!displayModel || owner !== cloud.ownerId || displayModel.name === name)
       return
 
-    displayModel.name = name
+    if (displayModel.type === 'file') {
+      if (displayModel.cloudOwnerId && (displayModel.cloudOwnerId !== owner || resolveCloudOwnerId(pinia) !== owner))
+        return
+      await displayModelsRepo.save({ ...displayModel, name })
+      if (owner !== cloud.ownerId)
+        return
+    }
 
     // Update reactive state
     const index = displayModels.value.findIndex(m => m.id === id)
@@ -270,7 +287,6 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     if (displayModel.type !== 'file')
       return
 
-    await displayModelsRepo.save(displayModel)
     await announceLocalChange()
     // The run sends the new name. A failure stays visible in `syncErrors`, and the next run sends it again.
     if (displayModel.cloudOwnerId)
@@ -319,9 +335,6 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     if (deleted.length > 0)
       await displayModelsDeleted.trigger(deleted)
   }
-
-  /** Models that exist only in the account directory and have no local file on this device. */
-  const cloudOnlyModels = computed(() => cloud.models.filter(item => !displayModels.value.some(model => model.id === item.id)))
 
   /**
    * Signed links to the preview images of cloud-only models, by `owner/model id`. They live in memory only, because a

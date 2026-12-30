@@ -213,6 +213,28 @@ describe('display model sync across windows', () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
   })
 
+  it('renames a cloud-only model once from settings without downloading it', async () => {
+    const server = createFakeServer()
+    server.directory = [directoryEntry('original')]
+    const leader = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+    const follower = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'follower-only' }))
+    await vi.waitFor(() => expect(follower.cloudOnlyModels[0]?.name).toBe('original'))
+
+    const fetchMock = vi.mocked(globalThis.fetch)
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        server.directory = [{ ...directoryEntry('from settings'), revision: 2 }]
+        return Response.json(server.directory[0])
+      }
+      return String(input).includes('/display-models') ? Response.json({ models: server.directory }) : Response.json({})
+    })
+    await follower.renameDisplayModel(modelId, 'from settings')
+    await vi.waitFor(() => expect(leader.cloudOnlyModels[0]?.name).toBe('from settings'))
+    await vi.waitFor(() => expect(follower.cloudOnlyModels[0]?.name).toBe('from settings'))
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
+    expect(await device.hasItem(modelId)).toBe(false)
+  })
+
   it('writes a deletion only into the mirror of the account that sent it', async () => {
     const server = createFakeServer()
     server.directory = [directoryEntry('x.vrm')]

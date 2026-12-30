@@ -513,6 +513,28 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     await transferQueue.cancel(id)
   }
 
+  /** Rename without downloading the file. Reject stale revisions and replies for a previous account. */
+  async function renameRemoteModel(owner: string, id: string, name: string, revision: number) {
+    // The replicated directory can still belong to the old session during an account switch.
+    const isCurrent = () => !disposed && owner === ownerId.value && owner === resolveCloudOwnerId(pinia)
+    if (!isCurrent() || !models.value.some(model => model.id === id && model.revision === revision))
+      return
+    try {
+      const renamed = await renameCloudDisplayModel(id, name, revision, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      if (!isCurrent() || !models.value.some(model => model.id === id && model.revision <= renamed.revision))
+        return
+      await mirrorOf(owner)?.put([renamed])
+      if (!isCurrent())
+        return
+      models.value = models.value.map(model => model.id === id && model.revision <= renamed.revision ? renamed : model)
+      clearError(id)
+    }
+    catch (error) {
+      if (isCurrent())
+        setError(id, errorMessageFrom(error) ?? 'Rename failed')
+    }
+  }
+
   /** Deletes the model from the account. Other devices drop their copy on their next run. */
   async function deleteModel(id: string) {
     // Another device can have renamed the model. A stale revision is refused.
@@ -589,6 +611,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     synchronize,
     queueUpload,
     cancelUpload,
+    renameRemoteModel,
     deleteModel,
     announceLocalChange,
     attachAccountSync,
@@ -596,7 +619,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   }
 }, {
   synced: {
-    actions: ['synchronize', 'queueUpload', 'cancelUpload', 'deleteModel', 'announceLocalChange'],
+    actions: ['synchronize', 'queueUpload', 'cancelUpload', 'renameRemoteModel', 'deleteModel', 'announceLocalChange'],
     state: true,
   },
 })

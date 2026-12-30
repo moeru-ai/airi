@@ -456,6 +456,14 @@ describe('display models store', () => {
       await vi.waitFor(() => expect(store.displayModels.find(model => model.id === modelId)?.name).toBe('renamed'))
     })
 
+    it('refuses a rename from the previous account before its directory clears', async () => {
+      const store = await startWithModel({}, [directoryEntry({ id: 'mobile-only' })])
+      signIn('owner-b')
+      await useDisplayModelCloudStore().renameRemoteModel('owner-a', 'mobile-only', 'changed', 1)
+      expect(renameCloudDisplayModel).not.toHaveBeenCalled()
+      expect(store.cloudOnlyModels.some(item => item.name === 'changed')).toBe(false)
+    })
+
     it('applies a rename from another device to the local copy', async () => {
       const store = await startWithModel({ name: 'old', syncedName: 'old', cloudOwnerId: 'owner-a' }, [directoryEntry({ name: 'new' })])
 
