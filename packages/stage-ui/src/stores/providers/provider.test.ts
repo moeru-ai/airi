@@ -663,7 +663,7 @@ describe('openai speech provider setup', () => {
 
     expect(useProviderConfigStore().getProviderConfig(providerId)?.apiKey).toBeUndefined()
     expect(store.modelLoadError[providerId]).toBeNull()
-    expect(store.getModelsForProvider(providerId).map(model => model.name)).toEqual(expect.arrayContaining(['TTS-1-HD', 'GPT-4o Mini TTS']))
+    expect(store.getModelsForProvider(providerId).map(model => model.name)).toEqual(expect.arrayContaining(['GPT Realtime 2.1 Mini', 'GPT Realtime 2.1']))
     expect(speechStore.availableVoices[providerId].map(voice => voice.name)).toContain('Alloy')
   })
 

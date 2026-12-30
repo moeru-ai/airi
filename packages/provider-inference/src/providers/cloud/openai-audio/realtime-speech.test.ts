@@ -43,10 +43,10 @@ class MockRealtimeSocket extends EventTarget {
   }
 }
 
-async function createSpeechModel(model: string) {
+async function createSpeechModel(model: string, baseUrl = 'https://api.openai.com/v1/') {
   const provider = await providerOpenAIAudioSpeech.createProvider({
     apiKey: ' sk-test ',
-    baseUrl: 'https://api.openai.com/v1/',
+    baseUrl,
   }) as SpeechProvider
   return provider.speech(model)
 }
@@ -102,6 +102,32 @@ describe('openai realtime speech', () => {
         input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'The blue circle is on the left.' }] }],
       },
     })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3973
+  //
+  // ROOT CAUSE:
+  //
+  // `toRealtimeUrl` resolved `realtime` against the base URL. This drops the
+  // query of the base URL, so the connection had no `api-version`.
+  //
+  // We fixed this by copying the query of the base URL to the Realtime URL.
+  it.each([
+    ['https://api.example.com/v1?api-version=2024', `wss://api.example.com/v1/realtime?api-version=2024&model=${OPENAI_REALTIME_SPEECH_MODEL}`],
+    ['https://api.example.com/v1/?api-version=2024', `wss://api.example.com/v1/realtime?api-version=2024&model=${OPENAI_REALTIME_SPEECH_MODEL}`],
+    ['http://localhost:8000/v1', `ws://localhost:8000/v1/realtime?model=${OPENAI_REALTIME_SPEECH_MODEL}`],
+    ['http://localhost:8000/v1/', `ws://localhost:8000/v1/realtime?model=${OPENAI_REALTIME_SPEECH_MODEL}`],
+  ])('connects for the base URL %j to %j', async (baseUrl, expectedURL) => {
+    vi.stubGlobal('WebSocket', MockRealtimeSocket)
+    MockRealtimeSocket.script = (socket) => {
+      socket.sendAudio([1, 2])
+      socket.reply({ type: 'response.done', response: { status: 'completed' } })
+    }
+
+    const speechModel = await createSpeechModel(OPENAI_REALTIME_SPEECH_MODEL, baseUrl)
+    await speechModel({ input: 'Hello', voice: 'alloy' })
+
+    expect(MockRealtimeSocket.instances.map(socket => socket.url)).toEqual([expectedURL])
   })
 
   it('rejects a Realtime error event with its details', async () => {

@@ -38,11 +38,14 @@ describe('openai-audio-speech provider', () => {
   // the catalog load, so the settings page got no models and no voices.
   //
   // We fixed this by reading a missing key as an empty string.
-  it('creates a provider before an API key is saved (Issue #2447)', async () => {
+  it.each([
+    providerOpenAIAudioSpeech,
+    providerOpenAICompatibleAudioSpeech,
+  ])('creates the $id provider before an API key is saved (Issue #2447)', async (definition) => {
     // The settings store passes the persisted record, which can lack the key.
     const config: Partial<OpenAIAudioConfig> = { apiKey: undefined }
 
-    const provider = await providerOpenAIAudioSpeech.createProvider(config as OpenAIAudioConfig)
+    const provider = await definition.createProvider(config as OpenAIAudioConfig)
 
     expect(provider).toHaveProperty('speech')
   })
@@ -130,7 +133,9 @@ describe('openai-audio-speech provider', () => {
       BASE_URL_REQUIRED_ERROR_KEY,
     ])
   })
+})
 
+describe('openai-compatible-audio-speech provider', () => {
   // https://github.com/moeru-ai/airi/pull/3973#discussion_r5066681420
   //
   // ROOT CAUSE:
@@ -147,7 +152,7 @@ describe('openai-audio-speech provider', () => {
     ['http://localhost:8000/v1/', 'http://localhost:8000/v1/audio/speech'],
   ])('sends a speech request for the base URL %j to %j', async (baseUrl, expectedURL) => {
     const requestURLs = stubFetch(new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
-    const provider = await providerOpenAIAudioSpeech.createProvider({ apiKey: 'sk-test', baseUrl })
+    const provider = await providerOpenAICompatibleAudioSpeech.createProvider({ apiKey: 'sk-test', baseUrl })
     if (!('speech' in provider))
       throw new Error('The provider has no speech method')
 
@@ -155,9 +160,7 @@ describe('openai-audio-speech provider', () => {
 
     expect(requestURLs).toEqual([expectedURL])
   })
-})
 
-describe('openai-compatible-audio-speech provider', () => {
   it('keeps the query of the base URL in a model list request', async () => {
     const requestURLs = stubFetch(Response.json({ data: [{ id: 'example-tts' }] }))
     const config = { apiKey: 'sk-test', baseUrl: 'https://api.example.com/v1?api-version=2024' }

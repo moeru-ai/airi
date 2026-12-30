@@ -82,6 +82,8 @@ export function useProviderValidation(providerId: string) {
   const debounceTime = 500
   const isValidating = ref(0)
   const isValid = ref(false)
+  // True when `isValid` comes from the user's override and not from a passed check.
+  const isForcedValid = ref(false)
   const validationMessage = ref('')
 
   // Manual chat ping check state (settings pages only)
@@ -122,6 +124,7 @@ export function useProviderValidation(providerId: string) {
       return
 
     isValidating.value++
+    isForcedValid.value = false
     validationMessage.value = ''
     const startValidationTimestamp = performance.now()
     let finalValidationMessage = ''
@@ -253,6 +256,7 @@ export function useProviderValidation(providerId: string) {
 
   function forceValid() {
     isValid.value = true
+    isForcedValid.value = true
     validationMessage.value = ''
     manualTestPassed.value = true
     manualTestMessage.value = ''
@@ -268,6 +272,7 @@ export function useProviderValidation(providerId: string) {
     accountId,
     isValidating,
     isValid,
+    isForcedValid,
     validationMessage,
     handleResetSettings,
     forceValid,
