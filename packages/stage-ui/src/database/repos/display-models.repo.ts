@@ -20,11 +20,13 @@ function fromStored(id: string, value: StoredDisplayModel): DisplayModelFile {
 
 /**
  * Device storage for imported display models and their pending uploads.
- * Models keep the keys that earlier releases wrote, so existing imports stay in place.
+ * Bare IDs are a permanent storage format for downloaded models. Read, edit and remove them in place.
+ * New downloads use cloud-model: for external IDs so they cannot overwrite unrelated device files.
+ * Neither key format changes the model ID stored in cards or sent to the account.
  */
 export function createDisplayModelsRepo(store: Storage) {
-  /** Recognize legacy downloads by their payload, since bare keys also store unrelated device assets. */
-  async function legacyDownload(id: string) {
+  /** Identify downloads by their payload, since bare keys also store unrelated device assets. */
+  async function downloadAtBareKey(id: string) {
     if (!/^[\w-]{1,128}$/.test(id))
       return
     const value = await store.getItemRaw<DisplayModelFile>(id)
@@ -33,7 +35,7 @@ export function createDisplayModelsRepo(store: Storage) {
 
   /** Keep existing keys in place and isolate new external IDs from other device files. */
   async function modelKey(id: string) {
-    return id.startsWith(modelPrefix) || await legacyDownload(id) ? id : externalPrefix + id
+    return id.startsWith(modelPrefix) || await downloadAtBareKey(id) ? id : externalPrefix + id
   }
 
   return {
@@ -47,7 +49,7 @@ export function createDisplayModelsRepo(store: Storage) {
           return value ? fromStored(id, value) : undefined
         }
         if (!key.startsWith(uploadPrefix))
-          return legacyDownload(key)
+          return downloadAtBareKey(key)
       }))
       return models.filter(model => model !== undefined)
     },
