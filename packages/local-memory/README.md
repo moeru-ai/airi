@@ -55,6 +55,8 @@ if ($LASTEXITCODE) { throw 'Discard the incomplete download' }
 ```
 
 Verify the files offline. The command checks the exact sizes and SHA-256 hashes.
+The downloader retries a connection twice if no bytes arrive for two minutes.
+A slow transfer can continue while bytes arrive.
 After an interruption, use a fresh directory. Never install partial output.
 
 ```powershell
