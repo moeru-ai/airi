@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -17,7 +17,8 @@ import { RECIPES_FEED } from '../libs/account-sync/document-feed'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
+export type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
+export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeHistory } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -216,6 +217,18 @@ export const useRecipesStore = defineStore('recipes', () => {
     return result
   }
 
+  /** What an approved recipe did over time. See `recipesRepo.history`. */
+  function historyOf(id: string) {
+    return recipesRepo.history(id)
+  }
+
+  /** Gives a recipe the content that it had at `at`, the time of an entry of its history. See `recipesRepo.restore`. */
+  async function restore(id: string, at: number): Promise<RecipeRestoreResult> {
+    const result = await recipesRepo.restore(id, at, Date.now())
+    await publish([id])
+    return result
+  }
+
   /** Removes a recipe, with what its cards stored for every account. */
   async function remove(id: string) {
     await recipesRepo.remove([id], Date.now())
@@ -234,6 +247,15 @@ export const useRecipesStore = defineStore('recipes', () => {
     await useRecipeStorageStore().removeRecipe(id)
     await publish([id])
     announce(id, false)
+  }
+
+  /** Replaces the recipes on this device with a backup. Like a reset, it keeps the copies in the account. */
+  async function restoreState(backup: readonly Recipe[]) {
+    await ready()
+    const gone = await recipesRepo.replace(backup, Date.now())
+    await documentSyncRepo.removeStates(RECIPES_FEED.name)
+    await Promise.all(gone.map(id => useRecipeStorageStore().removeRecipe(id)))
+    await publish([...gone, ...backup.map(recipe => recipe.id)])
   }
 
   async function resetState() {
@@ -315,8 +337,11 @@ export const useRecipesStore = defineStore('recipes', () => {
     onDecided,
     update,
     setPermissionAllowed,
+    historyOf,
+    restore,
     remove,
     discard,
+    restoreState,
     resetState,
     accountSyncCollection,
   }

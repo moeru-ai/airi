@@ -239,7 +239,7 @@ export function useDataMaintenance() {
       state: () => ({ recipes: recipesStore.recipes }),
       restore: (state) => {
         const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
-        recipesStore.$patch((current: object) => Object.assign(current, { recipes }))
+        return recipesStore.restoreState(recipes)
       },
     },
     memory: {
@@ -256,7 +256,8 @@ export function useDataMaintenance() {
     containsSensitiveInformation?: (bundle: ExportStoreBundle) => boolean,
   ): DataExportAdapter<ExportStoreBundle> {
     const read = async () => {
-      await memoryStore.ready()
+      // Both stores read IndexedDB after they start, and a backup of an unread store holds nothing.
+      await Promise.all([memoryStore.ready(), recipesStore.ready()])
       return Object.fromEntries(Object.entries(owners).map(([key, owner]) => [key, v.parse(serializedStoreStateSchema, owner.state())]))
     }
     const format = schema.entries.format.literal

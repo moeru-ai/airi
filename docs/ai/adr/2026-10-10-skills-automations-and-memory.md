@@ -28,6 +28,10 @@ A recipe holds steps that the character can use again.
 - Every recipe run can use every registered tool, computer use included. The owner approved the recipe, or asked for the run.
 - IndexedDB keeps the recipes on the device, one record for each recipe, in the order of addition. A removal leaves a tombstone. After a change, the other windows read the recipes again.
 - A change writes only its own fields onto the stored record, so it keeps the other fields and never brings back a removed recipe. A send waits until the window has read the recipes, so its command finds them.
+- The history of an approved recipe keeps what the recipe did over time. Each entry holds the complete content, its time, and where it came from: the owner, the character, a recipe file, another device, a backup, or a return to an earlier entry. A switch, a grant, and a place in the list add no entry. A recipe keeps its last 50 entries.
+- A return to an entry adds its content as a new entry, so the later entries stay. A capability keeps its grant while its kind and purpose stay the same.
+- The history page compares each entry with the one before it. The change of the character that waits for approval shows there first, compared with the recipe of now.
+- The history stays on the device. The field history of the account also counts switches and grants, and an owner without an account has none.
 
 ### Decisions
 

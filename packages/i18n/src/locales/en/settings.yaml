@@ -1467,6 +1467,27 @@ pages:
         discard: Discard changes
         edit_title: Edit recipe
         new_title: New recipe
+        history:
+          title: History
+          view_changes: View changes
+          current: Current
+          waiting: Waiting for approval
+          sources:
+            user: Manual edit
+            model: Proposed by the character
+            imported: Imported from a file
+            device: Synced from another device
+            backup: Restored from a backup
+            restore: Restored to {time}
+          unchanged: Show {count} unchanged lines
+          'on': 'On'
+          'off': 'Off'
+          restore: Restore
+          restore_unsaved: Save or discard your edits first, then restore.
+          restore_name_taken: Another recipe is also named {name}. Rename that one, then restore.
+          storage_lost: After you restore it, the cards cannot read the saved data.
+          load_failed: Could not load the history. Try again.
+          retry: Retry
         repeating_timers: Repeating timers
         timers:
           title: Timers

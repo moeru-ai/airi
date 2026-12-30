@@ -3,7 +3,7 @@ import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { RecipeContentKey } from '@proj-airi/stage-ui/libs/recipe-content'
 import type { CardTimerView } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import type { DecisionAction, Recipe, RecipeAddResult, RecipeEditResult, RecipeFields, RecipeGrant, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+import type { DecisionAction, Recipe, RecipeAddResult, RecipeEditResult, RecipeFields, RecipeGrant } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
@@ -28,6 +28,7 @@ import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
+import { RECIPE_PERMISSION_ICONS, useRecipePermissionLabels } from './recipe-permissions'
 
 /** The fields of what a recipe does that a save changes, with the session lanes. The switches go apart (see `grantsOf`). */
 type RecipeChanges = Partial<Omit<RecipeFields, 'permissions'>> & Pick<Recipe, 'keepsSessionMode'>
@@ -55,6 +56,8 @@ const emit = defineEmits<{
   (e: 'approve', shown: RecipeFields): void
   /** The owner rejects the proposal or the new version, which then goes. */
   (e: 'reject'): void
+  /** The owner opens the history of the recipe, or of the recipe that a new version changes. `change` opens it on the new version. */
+  (e: 'history', on?: 'change'): void
 }>()
 
 /** The timers of a new recipe, which has none, as one value, so the list sees no new array. */
@@ -73,12 +76,7 @@ const laneLabels = computed(() => ({
   terminal: t('settings.pages.modules.memory-long-term.recipes.session_mode.lanes.terminal'),
   computer_use: t('settings.pages.modules.memory-long-term.recipes.session_mode.lanes.computer_use'),
 }))
-const permissionLabels = computed(() => ({
-  network: t('settings.pages.modules.memory-long-term.recipes.permissions.kinds.network'),
-  files: t('settings.pages.modules.memory-long-term.recipes.permissions.kinds.files'),
-  model: t('settings.pages.modules.memory-long-term.recipes.permissions.kinds.model'),
-  timers: t('settings.pages.modules.memory-long-term.recipes.permissions.kinds.timers'),
-}))
+const permissionLabels = useRecipePermissionLabels()
 
 /** The cards preview waits this long after the last keystroke before it loads the code again. */
 const PREVIEW_DEBOUNCE_MS = 400
@@ -91,13 +89,6 @@ const LANES: readonly RecipeHostLane[] = HOST_LANES
 const HOST_LANE_ICONS: Record<RecipeHostLane, string> = {
   terminal: 'i-mingcute:terminal-box-line',
   computer_use: 'i-mingcute:computer-line',
-}
-
-const PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
-  network: 'i-mingcute:world-2-line',
-  files: 'i-mingcute:folder-open-line',
-  model: 'i-mingcute:ai-line',
-  timers: 'i-mingcute:alarm-2-line',
 }
 
 function emptyRow(): AnswerRow {
@@ -548,15 +539,16 @@ function discard() {
         :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
         aria-hidden="true"
       />
-      <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
-        <p :class="['text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
+      <div :class="['min-w-0 flex-1 basis-40', 'flex flex-col', 'gap-0.5']">
+        <p :class="['text-balance text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
           {{ waiting === 'version' ? t('settings.pages.modules.memory-long-term.recipes.new_version_note') : t('settings.pages.modules.memory-long-term.recipes.pending_short') }}
         </p>
         <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
           {{ t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') }}
         </p>
       </div>
-      <div :class="['flex items-center', 'gap-2']">
+      <div :class="['ms-auto flex items-center', 'gap-2']">
+        <Button v-if="waiting === 'version'" size="sm" icon="i-mingcute:history-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.view_changes')" @click="emit('history', 'change')" />
         <Button size="sm" icon="i-mingcute:close-line" :label="t('settings.pages.modules.memory-long-term.recipes.reject')" @click="emit('reject')" />
         <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
       </div>
@@ -635,7 +627,7 @@ function discard() {
           </div>
           <div :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-1.5']">
             <div v-for="(permission, index) in form.permissions" :key="index" :class="['flex items-center', 'gap-3', 'px-2 py-1.5']">
-              <span :class="[PERMISSION_ICONS[permission.kind], 'shrink-0 text-lg', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+              <span :class="[RECIPE_PERMISSION_ICONS[permission.kind], 'shrink-0 text-lg', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
               <div :class="['min-w-0 flex-1']">
                 <div :class="['text-sm font-medium']">
                   {{ permissionLabels[permission.kind] }}
@@ -806,6 +798,8 @@ function discard() {
         'bg-white/90 dark:bg-neutral-950/90 backdrop-blur',
       ]"
     >
+      <!-- A recipe that waits for its first approval never ran, so it has no history. -->
+      <Button v-if="recipe && waiting !== 'proposal'" size="sm" icon="i-mingcute:history-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.title')" :class="['shrink-0', conflicts.length ? '' : 'mr-auto']" @click="emit('history')" />
       <p v-if="conflicts.length" :class="['mr-auto', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
         {{ t('settings.pages.modules.memory-long-term.recipes.edit_conflict') }}
       </p>

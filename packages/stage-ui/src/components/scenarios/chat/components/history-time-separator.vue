@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { BasicButton } from '@proj-airi/ui'
-import { differenceInCalendarDays, intlFormat, intlFormatDistance, isSameYear } from 'date-fns'
+import { intlFormat } from 'date-fns'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+import { momentLabel } from '../../../../utils/moment-label'
 
 const props = defineProps<{
   timestamp: number
@@ -17,25 +19,7 @@ const fullLabel = computed(() => intlFormat(date.value, {
   timeStyle: 'short',
 }, { locale: locale.value }))
 
-const readableLabel = computed(() => {
-  const today = new Date(props.now)
-  const time = intlFormat(date.value, { hour: '2-digit', minute: '2-digit' }, { locale: locale.value })
-  const daysAgo = differenceInCalendarDays(today, date.value)
-  if (daysAgo === 0)
-    return time
-
-  if (daysAgo === 1 || daysAgo === 2) {
-    const day = intlFormatDistance(date.value, today, { locale: locale.value, unit: 'day', numeric: 'auto' })
-    return `${day} ${time}`
-  }
-
-  const day = intlFormat(date.value, {
-    year: isSameYear(date.value, today) ? undefined : 'numeric',
-    month: 'short',
-    day: 'numeric',
-  }, { locale: locale.value })
-  return `${day} ${time}`
-})
+const readableLabel = computed(() => momentLabel(props.timestamp, props.now, locale.value))
 </script>
 
 <template>
