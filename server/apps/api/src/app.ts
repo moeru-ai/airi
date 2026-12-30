@@ -735,7 +735,21 @@ export async function createApp() {
 
   const feedbackService = injeca.provide('services:feedback', {
     dependsOn: { db, objectStore },
-    build: ({ dependsOn }) => createFeedbackService(dependsOn.db, dependsOn.objectStore),
+    build: ({ dependsOn, on }) => {
+      const service = createFeedbackService(dependsOn.db, dependsOn.objectStore)
+      let running: Promise<void> | undefined
+      const timer = setInterval(() => {
+        running ??= service.reclaimExpired()
+          .catch(() => { logger.error('Failed to reclaim expired feedback screenshots') })
+          .finally(() => { running = undefined })
+      }, 5 * 60 * 1000)
+      timer.unref()
+      on('stop', async () => {
+        clearInterval(timer)
+        await running
+      })
+      return service
+    },
   })
 
   const attachmentService = injeca.provide('services:attachments', {

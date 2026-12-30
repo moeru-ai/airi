@@ -4,12 +4,12 @@ import type { ObjectStore } from '../adapters/object-store'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
-import { and, eq, isNull, lt, ne } from 'drizzle-orm'
+import { isAfter } from 'date-fns'
+import { and, eq, isNull } from 'drizzle-orm'
 
 import * as v from 'valibot'
 
 import { appFeedback } from '../../schemas/feedback'
-import { uploadSessions } from '../../schemas/upload-sessions'
 import { createUploadSessionService } from './upload-sessions'
 
 const purpose = 'feedback-screenshot'
@@ -33,21 +33,14 @@ export const FeedbackSchema = v.strictObject({
 export function createFeedbackService(db: Database, store: ObjectStore) {
   const uploads = createUploadSessionService(store)
 
-  /** Reclaim abandoned reservations after their signed URLs expire, or all objects on account removal. */
-  async function clean(ownerId: string, all = false) {
-    const filter = and(eq(uploadSessions.ownerId, ownerId), eq(uploadSessions.purpose, purpose), all ? undefined : and(ne(uploadSessions.status, 'completed'), lt(uploadSessions.expiresAt, new Date())))
-    const rows = await db.update(uploadSessions).set({ status: 'aborted' }).where(filter).returning()
-    for (const row of rows) {
-      await store.deleteObject(row.objectKey)
-      await db.delete(uploadSessions).where(eq(uploadSessions.id, row.id))
-    }
-  }
-
   return {
+    /** Deleted accounts never reserve again, so sweep across owners as well. */
+    reclaimExpired: () => uploads.reclaimExpired(db, purpose),
+
     /** Reserve at most one screenshot per report and reissue the same target for a retry. */
     async reserve(ownerId: string, input: v.InferOutput<typeof ScreenshotSchema>) {
-      await clean(ownerId)
-      const session = await db.transaction(async (tx) => {
+      await uploads.reclaimExpired(db, purpose, ownerId)
+      const { session, isNew } = await db.transaction(async (tx) => {
         await uploads.lockOwner(tx, ownerId)
         const prior = await uploads.findByRequest(tx, ownerId, purpose, input.requestId)
         if (prior) {
@@ -55,12 +48,12 @@ export function createFeedbackService(db: Database, store: ObjectStore) {
             throw createConflictError('Screenshot differs from the existing reservation')
           if (prior.status === 'aborted')
             throw new ApiError(410, 'UPLOAD_EXPIRED', 'Start a new upload')
-          return prior
+          return { session: prior, isNew: false }
         }
         const quota = await uploads.reservedBytes(tx, ownerId, purpose, input.requestId)
         if (quota.total + input.size > 5 * maxSize)
           throw new ApiError(429, 'UPLOAD_LIMIT', 'Too many pending screenshots')
-        return uploads.reserve(tx, {
+        const session = await uploads.reserve(tx, {
           ...input,
           ownerId,
           purpose,
@@ -68,8 +61,10 @@ export function createFeedbackService(db: Database, store: ObjectStore) {
           contentType: 'image/jpeg',
           keyFor: id => `feedback/${id}.jpg`,
         })
+        return { session, isNew: true }
       })
-      return { uploadId: session.id, upload: session.status === 'completed' ? null : await uploads.createTarget(session) }
+      const upload = session.status === 'completed' ? null : await uploads.createTarget(session)
+      return { isNew, reservation: { uploadId: session.id, upload } }
     },
 
     /** Verify bytes before the transaction and commit the report and upload state atomically. */
@@ -92,7 +87,7 @@ export function createFeedbackService(db: Database, store: ObjectStore) {
           screenshotType: session?.contentType,
         }).onConflictDoNothing().returning({ requestId: appFeedback.requestId })
         if (inserted) {
-          if (session && (session.expiresAt <= new Date() || !await uploads.markCompleted(tx, session.id)))
+          if (session && (!isAfter(session.expiresAt, new Date()) || !await uploads.markCompleted(tx, session.id)))
             throw createConflictError('Screenshot no longer pending')
           return { receipt: inserted, isNew: true }
         }
@@ -109,10 +104,13 @@ export function createFeedbackService(db: Database, store: ObjectStore) {
       })
     },
 
-    /** Remove signed-upload metadata and private files during account deletion. */
+    /** Serialize with submission so completed objects also receive a durable deletion marker. */
     async deleteAllForUser(ownerId: string) {
-      await clean(ownerId, true)
-      await db.delete(appFeedback).where(eq(appFeedback.ownerId, ownerId))
+      await db.transaction(async (tx) => {
+        await uploads.lockOwner(tx, ownerId)
+        await uploads.abandonOwner(tx, ownerId, purpose)
+        await tx.delete(appFeedback).where(eq(appFeedback.ownerId, ownerId))
+      })
     },
   }
 }

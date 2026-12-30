@@ -27,11 +27,16 @@ it('stores a report once per owner, rejects invalid requests and removes reports
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     let signature = bytes
     const removed: string[] = []
+    let failingKey = ''
     const store = {
       async createUploadTarget() { return { url: 'https://store.test/upload', headers: {} } },
       async inspectObject() { return { ContentLength: bytes.length, ChecksumSHA256: Buffer.from(sha256, 'hex').toString('base64') } },
       async getObject() { return { Body: { transformToByteArray: async () => signature } } },
-      async deleteObject(key: string) { removed.push(key) },
+      async deleteObject(key: string) {
+        if (key === failingKey)
+          throw new Error('Storage unavailable')
+        removed.push(key)
+      },
     }
     // Use the same SQL executor surface with PGlite and a deterministic object store.
     const db = drizzle(client)
@@ -86,7 +91,12 @@ it('stores a report once per owner, rejects invalid requests and removes reports
       body: JSON.stringify({ requestId: id, size, sha256 }),
     })
     expect((await reserve(shotId, 2097153)).status).toBe(400)
-    const target = await (await reserve(shotId)).json() as { uploadId: string }
+    const first = await reserve(shotId)
+    expect(first.status).toBe(201)
+    const target = await first.json() as { uploadId: string }
+    const retry = await reserve(shotId)
+    expect(retry.status).toBe(200)
+    expect(await retry.json()).toMatchObject({ uploadId: target.uploadId })
     expect(target.uploadId).toBeTruthy()
     const withImage = { ...report, requestId: shotId, screenshotUploadId: target.uploadId }
     owner = 'two'
@@ -94,25 +104,51 @@ it('stores a report once per owner, rejects invalid requests and removes reports
     owner = 'three'
     expect((await submit({ ...withImage, requestId })).status).toBe(409)
     expect((await submit(withImage)).status).toBe(201)
-    expect(await (await reserve(shotId)).json()).toEqual({ uploadId: target.uploadId, upload: null })
+    const completed = await reserve(shotId)
+    expect(completed.status).toBe(200)
+    expect(await completed.json()).toEqual({ uploadId: target.uploadId, upload: null })
     expect((await submit(withImage)).status).toBe(200)
     expect((await client.query('SELECT screenshot_size FROM app_feedback WHERE screenshot_key IS NOT NULL')).rows).toEqual([{ screenshot_size: bytes.length }])
     const expiredId = shotId.replace('192f', '392f')
-    const expired = await service.reserve(owner, { requestId: expiredId, size: bytes.length, sha256 })
+    const { reservation: expired } = await service.reserve(owner, { requestId: expiredId, size: bytes.length, sha256 })
     await client.query('UPDATE upload_sessions SET expires_at = now() - interval \'1 day\' WHERE id = $1', [expired.uploadId])
-    const renewed = await service.reserve(owner, { requestId: expiredId, size: bytes.length, sha256 })
+    const { reservation: renewed } = await service.reserve(owner, { requestId: expiredId, size: bytes.length, sha256 })
     expect(renewed.uploadId).not.toBe(expired.uploadId)
     expect(removed).toContain(`feedback/${expired.uploadId}.jpg`)
     expect(removed).not.toContain(`feedback/${target.uploadId}.jpg`)
     const invalidId = shotId.replace('192f', '292f')
-    const invalid = await service.reserve(owner, { requestId: invalidId, size: bytes.length, sha256 })
+    const { reservation: invalid } = await service.reserve(owner, { requestId: invalidId, size: bytes.length, sha256 })
     signature = Buffer.from('bad')
     await expect(service.submit(owner, { ...report, requestId: invalidId, screenshotUploadId: invalid.uploadId })).rejects.toThrow()
     expect(removed).toContain(`feedback/${invalid.uploadId}.jpg`)
     await service.deleteAllForUser(owner)
-    expect(removed).toContain(`feedback/${target.uploadId}.jpg`)
+    await service.deleteAllForUser(owner)
+    await client.exec(`DELETE FROM "user" WHERE id = 'three'`)
+    const completedKey = `feedback/${target.uploadId}.jpg`
+    const lateKey = `feedback/${renewed.uploadId}.jpg`
+    await service.reclaimExpired()
+    expect(removed).not.toContain(completedKey)
+    expect(removed).not.toContain(lateKey)
+    expect((await client.query('SELECT status FROM upload_sessions')).rows).toEqual(Array.from({ length: 3 }, () => ({ status: 'aborted' })))
+
+    signature = bytes
+    const other = await service.reserve('one', { requestId: shotId, size: bytes.length, sha256 })
+    await service.submit('one', { ...withImage, screenshotUploadId: other.reservation.uploadId })
+    const otherKey = `feedback/${other.reservation.uploadId}.jpg`
+
+    // A delayed PUT may land after account deletion. Retain its key across a failed sweep.
+    await client.exec(`UPDATE upload_sessions SET expires_at = now() - interval '1 day'`)
+    failingKey = lateKey
+    await expect(service.reclaimExpired()).rejects.toThrow()
+    expect(removed).toContain(completedKey)
+    expect((await client.query('SELECT object_key FROM upload_sessions WHERE status = \'aborted\'')).rows).toEqual([{ object_key: lateKey }])
+    failingKey = ''
+    await service.reclaimExpired()
+    expect(removed).toContain(lateKey)
+    expect(removed).not.toContain(otherKey)
+    expect((await client.query('SELECT object_key FROM upload_sessions')).rows).toEqual([{ object_key: otherKey }])
     await client.exec(`DELETE FROM "user" WHERE id = 'two'`)
-    expect((await client.query('SELECT owner_id, message FROM app_feedback')).rows).toEqual([{ owner_id: 'one', message: 'Keyboard' }])
+    expect((await client.query('SELECT owner_id, message FROM app_feedback WHERE request_id = $1', [requestId])).rows).toEqual([{ owner_id: 'one', message: 'Keyboard' }])
   }
   finally {
     await client.close()

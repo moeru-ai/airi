@@ -14,9 +14,16 @@ look up a report by its request ID in `app_feedback`.
 A user may select one JPEG (up to 2 MiB) per report. The API binds its
 upload session to the owner, feedback purpose and request UUID. Only object
 metadata lives on the report. A repeated reservation for a completed upload
-returns its ID without a new PUT. Account removal cleans up objects and
-reservations. Later reservations reclaim expired incomplete uploads for the
-same owner.
+returns its ID without a new PUT. New reservations return 201 and replays
+return 200 with the same resource shape.
+
+On account removal the API removes reports and marks every screenshot
+session aborted in one transaction. These rows survive deletion of the user.
+Keep objects and markers until the reservation expires because signed PUTs
+cannot be revoked. Every five minutes the API reclaims a bounded batch of
+expired incomplete or aborted screenshots, including those of deleted users.
+Remove a marker only after object deletion succeeds. Completed screenshots
+of live reports are excluded.
 
 ## Non-goals
 
@@ -39,7 +46,7 @@ server/apps/api/
   src/
     app.ts
     routes/feedback.ts and feedback.test.ts
-    services/domain/feedback.ts
+    services/domain/feedback.ts and upload-sessions.ts
     schemas/feedback.ts and index.ts
 ```
 
@@ -59,6 +66,11 @@ sequenceDiagram
   end
   API->>Postgres: Insert once per account and request ID
   Postgres-->>API: New row or existing payload
+  opt Account removed
+    API->>Postgres: Abort screenshot sessions and delete reports
+    API->>Store: Delete expired objects on a later sweep
+    API->>Postgres: Remove successfully reclaimed markers
+  end
   API-->>Client: Receipt or conflict
 ```
 

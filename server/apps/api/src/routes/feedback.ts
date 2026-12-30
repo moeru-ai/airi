@@ -18,7 +18,8 @@ export function createFeedbackRoutes(service: ReturnType<typeof createFeedbackSe
       const parsed = safeParse(ScreenshotSchema, await c.req.json().catch(() => null))
       if (!parsed.success)
         throw createBadRequestError('Invalid screenshot metadata')
-      return ok(c, await service.reserve(c.get('user')!.id, parsed.output))
+      const result = await service.reserve(c.get('user')!.id, parsed.output)
+      return result.isNew ? created(c, result.reservation) : ok(c, result.reservation)
     })
     .post('/', authGuard, rateLimiter({ max: 5, windowSec: 60, routeLabel: 'feedback' }), async (c) => {
       if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json')

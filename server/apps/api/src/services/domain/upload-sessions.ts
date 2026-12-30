@@ -6,7 +6,7 @@ import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
 import { addHours, addSeconds, isBefore } from 'date-fns'
-import { and, eq, gt, ne, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 
 import { uploadSessions } from '../../schemas/upload-sessions'
 import { nanoid } from '../../utils/id'
@@ -79,6 +79,40 @@ export function createUploadSessionService(objectStore: ObjectStore) {
         eq(uploadSessions.id, uploadId),
       ))
       return session
+    },
+
+    /** Keep the object key until issued PUTs expire, even after the owner is gone. */
+    async abandonOwner(executor: DatabaseExecutor, ownerId: string, purpose: string) {
+      await executor.update(uploadSessions).set({ status: 'aborted' }).where(and(
+        eq(uploadSessions.ownerId, ownerId),
+        eq(uploadSessions.purpose, purpose),
+        ne(uploadSessions.status, 'aborted'),
+      ))
+    },
+
+    /** Recheck eligibility on update so a concurrent completion cannot lose its object. */
+    async reclaimExpired(db: Database, purpose: string, ownerId?: string) {
+      const expired = and(
+        eq(uploadSessions.purpose, purpose),
+        ownerId === undefined ? undefined : eq(uploadSessions.ownerId, ownerId),
+        ne(uploadSessions.status, 'completed'),
+        lte(uploadSessions.expiresAt, new Date()),
+      )
+      const batch = db.select({ id: uploadSessions.id }).from(uploadSessions).where(expired).orderBy(uploadSessions.expiresAt, uploadSessions.id).limit(100)
+      const rows = await db.update(uploadSessions).set({ status: 'aborted' }).where(and(expired, inArray(uploadSessions.id, batch))).returning({ id: uploadSessions.id, key: uploadSessions.objectKey })
+      let failures = 0
+      for (const row of rows) {
+        try {
+          await objectStore.deleteObject(row.key)
+          await db.delete(uploadSessions).where(eq(uploadSessions.id, row.id))
+        }
+        catch {
+          // Leave the marker for retry without blocking other objects in the batch.
+          failures++
+        }
+      }
+      if (failures)
+        throw new Error('Could not reclaim all expired upload sessions')
     },
 
     /** Issued URLs stay usable after abort. Count them until their reservation expires. */
