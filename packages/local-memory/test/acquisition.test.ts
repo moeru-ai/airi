@@ -17,6 +17,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   rmSync(root, { recursive: true, force: true })
 })
@@ -42,6 +43,40 @@ it('bounds retries for an interrupted connection', async () => {
   await expect(stageInputs('--download', target)).rejects.toThrow('fetch failed')
   expect(request).toHaveBeenCalledTimes(3)
   expect(existsSync(target)).toBe(false)
+})
+
+it('retries a stalled download with a new signal and removes incomplete files', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  request.mockImplementation(async (_, init) => {
+    const signal = init!.signal!
+    expect(signal.aborted).toBe(false)
+    vi.advanceTimersByTime(120_001)
+    signal.throwIfAborted()
+    return new Response(null, { status: 503 })
+  })
+  await expect(stageInputs('--download', target)).rejects.toThrow('download-stalled')
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(existsSync(target)).toBe(false)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('allows a transfer longer than ten minutes while bytes keep arriving', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let chunks = 0
+  request.mockImplementationOnce(async (_, init) => new Response(new ReadableStream({
+    pull(controller) {
+      vi.advanceTimersByTime(100_000)
+      init!.signal!.throwIfAborted()
+      if (chunks === 8)
+        controller.close()
+      else
+        controller.enqueue(Uint8Array.of(++chunks))
+    },
+  }, { highWaterMark: 0 })))
+  await expect(stageInputs('--download', target)).rejects.toThrow('invalid-input')
+  expect(chunks).toBe(8)
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 it('caps redirect loops and omits credentials', async () => {

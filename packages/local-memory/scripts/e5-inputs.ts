@@ -13,43 +13,57 @@ export { inputs }
 type Input = typeof inputs[keyof typeof inputs]
 
 async function download(input: Input, path: string, created: string[]) {
-  const signal = AbortSignal.timeout(600000)
-  let url = new URL(input.url)
-  for (let redirects = 0; redirects <= 5; redirects++) {
-    if (url.protocol !== 'https:' || url.port || url.username || url.password
-      || !['huggingface.co', 'cas-bridge.xethub.hf.co', 'us.aws.cdn.hf.co'].includes(url.hostname)) {
-      throw new Error('unapproved-redirect')
-    }
-    const response = await fetch(url, { signal, redirect: 'manual', credentials: 'omit' })
-    if (response.status === 200 && response.body) {
-      const length = response.headers.get('content-length')
-      if (length !== null && Number(length) !== input.size) {
-        await response.body.cancel()
-        throw new Error('invalid-size')
+  const controller = new AbortController()
+  const { signal } = controller
+  const idle = setTimeout(() => controller.abort(new DOMException('download-stalled', 'TimeoutError')), 120_000)
+  try {
+    let url = new URL(input.url)
+    for (let redirects = 0; redirects <= 5; redirects++) {
+      if (url.protocol !== 'https:' || url.port || url.username || url.password
+        || !['huggingface.co', 'cas-bridge.xethub.hf.co', 'us.aws.cdn.hf.co'].includes(url.hostname)) {
+        throw new Error('unapproved-redirect')
       }
-      let received = 0
-      const file = await open(path, 'wx', 0o600)
-      created.push(path)
-      try {
-        for await (const chunk of response.body) {
-          received += chunk.byteLength
-          if (received > input.size)
-            throw new Error('invalid-size')
-          await file.writeFile(chunk)
+      const response = await fetch(url, { signal, redirect: 'manual', credentials: 'omit' })
+      idle.refresh()
+      if (response.status === 200 && response.body) {
+        const length = response.headers.get('content-length')
+        if (length !== null && Number(length) !== input.size) {
+          await response.body.cancel()
+          throw new Error('invalid-size')
         }
+        let received = 0
+        const file = await open(path, 'wx', 0o600)
+        created.push(path)
+        try {
+          for await (const chunk of response.body) {
+            if (chunk.byteLength)
+              idle.refresh()
+            received += chunk.byteLength
+            if (received > input.size)
+              throw new Error('invalid-size')
+            await file.writeFile(chunk)
+          }
+        }
+        finally {
+          await file.close()
+        }
+        return
       }
-      finally {
-        await file.close()
-      }
-      return
+      await response.body?.cancel()
+      const location = response.headers.get('location')
+      if (![301, 302, 303, 307, 308].includes(response.status) || !location)
+        throw new Error('unexpected-response')
+      url = new URL(location, url)
     }
-    await response.body?.cancel()
-    const location = response.headers.get('location')
-    if (![301, 302, 303, 307, 308].includes(response.status) || !location)
-      throw new Error('unexpected-response')
-    url = new URL(location, url)
+    throw new Error('redirect-limit')
   }
-  throw new Error('redirect-limit')
+  catch (error) {
+    signal.throwIfAborted()
+    throw error
+  }
+  finally {
+    clearTimeout(idle)
+  }
 }
 
 /** Stage pinned files under a trusted private parent. Only --download can create files or contact the Hub. */
@@ -73,7 +87,8 @@ export async function stageInputs(mode: string, directory: string) {
           }
           catch (error) {
             // Fetch reports connection loss and interrupted response streams as TypeError.
-            if (!(error instanceof TypeError) || attempt >= 2)
+            const stalled = error instanceof DOMException && error.name === 'TimeoutError'
+            if (attempt >= 2 || (!stalled && !(error instanceof TypeError)))
               throw error
             if (created.at(-1) === path) {
               await unlink(path)
