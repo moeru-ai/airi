@@ -14,7 +14,7 @@ import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-sur
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
-import { Dock, DockButton, dockItemClasses, DockSeparator, Tooltip, TransitionBud } from '@proj-airi/ui'
+import { Dock, DockButton, DockSeparator, TransitionBud } from '@proj-airi/ui'
 import { refDebounced, useElementSize, useEventListener, useFocusWithin, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
 import { storeToRefs } from 'pinia'
@@ -54,7 +54,8 @@ import { handleArrowKey } from '../utils/window-arrow-keys'
 const panel = useTemplateRef<HTMLElement>('panel')
 const panelSurface = useTemplateRef<HTMLElement>('panel-surface')
 const column = useTemplateRef<HTMLElement>('column')
-const windowIsland = useTemplateRef<HTMLElement>('window-island')
+const windowIslandInstance = useTemplateRef<InstanceType<typeof Dock>>('window-island')
+const windowIsland = computed<HTMLElement | undefined>(() => windowIslandInstance.value?.$el)
 
 const { t } = useI18n()
 /**
@@ -292,15 +293,6 @@ const dockTooltipSide = computed<TooltipContentProps['side']>(() => {
 function openCharacterPage(route: string) {
   void openSettings({ route })
 }
-
-/**
- * The buttons of the island of the window: 52px squares 2px inside it, 2px less round than the island. The island meets
- * the window edge, which would cut a focus ring around a button, so the ring lies inside the button.
- */
-const windowButtonClasses = [
-  'size-13 shrink-0 flex items-center justify-center rounded-[18px] outline-none transition-colors',
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary-300',
-]
 
 /** A button of the window. The window island and the dock of the message feed show the same definition. */
 interface WindowControl {
@@ -706,16 +698,16 @@ const gripListeners = {
         @keydown.esc="listOpen = false"
       >
         <!--
-          The islands of the column are as wide as the rail of the characters. The window buttons are icons, so they fill
-          their island as the buttons of a `Dock` do: 52px squares 2px inside it. The rail holds avatars, which are
-          heavier, so it leaves them room. Both islands are rounded rectangles with 20px corners.
+          The two islands of the column share one shape: 40px circles 4px inside a column with round ends. The window
+          buttons are a large `Dock`, and the rail holds the avatars. A circle at an end of an island shares its center with
+          the round end, and the hover fill of the grip follows that end.
         -->
         <div
           ref="panel-surface"
           :class="[
             'chat-panel',
-            'absolute inset-y-0 left-16 right-0 rounded-[28px]',
-            characterOnLeft ? '-translate-x-16' : '',
+            'absolute inset-y-0 left-14 right-0 rounded-[28px]',
+            characterOnLeft ? '-translate-x-14' : '',
             columnSlideClasses,
             // macOS draws native glass behind this fill. Other platforms have no glass, so the same 80% fill shows the desktop.
             nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
@@ -727,34 +719,32 @@ const gripListeners = {
           ref="column"
           :class="[
             'chat-column',
-            'absolute inset-y-0 z-1 w-14 flex flex-col gap-2',
-            characterOnLeft ? 'left-[calc(100%-3.5rem)]' : 'left-0',
+            'absolute inset-y-0 z-1 w-12 flex flex-col gap-2',
+            characterOnLeft ? 'left-[calc(100%-3rem)]' : 'left-0',
             columnSlideClasses,
           ]"
         >
-          <div
+          <!-- It meets the window edge, which would cut a shadow, so it has none, as the panel. -->
+          <Dock
             ref="window-island"
-            :class="[
-              'flex shrink-0 flex-col items-center rounded-[20px] p-0.5',
-              // The surface of a blurry `Dock`. It meets the window edge, which would cut a shadow, so it has none, as the panel.
-              'bg-neutral-50/80 backdrop-blur-[12px] dark:bg-neutral-800/70',
-            ]"
+            orientation="vertical"
+            size="lg"
+            variant="blurry"
+            :shadow="false"
+            :tooltip-side="columnTooltipSide"
+            :class="['shrink-0']"
           >
-            <Tooltip v-for="item in islandControls" :key="item.key" :label="item.control.label" :side="columnTooltipSide" variant="blurry">
-              <button
-                type="button"
-                :aria-label="item.control.label"
-                :aria-pressed="item.control.pressed"
-                :class="[windowButtonClasses, dockItemClasses('blurry', item.control.pressed)]"
-                @click="item.run"
-              >
-                <ChatPinIcon v-if="item.key === 'pin'" :together="attached" :pressed="item.control.pressed" :class="['size-5']" />
-                <div v-else :class="[item.control.icon, 'size-5']" />
-              </button>
-            </Tooltip>
+            <DockButton
+              v-for="item in islandControls"
+              :key="item.key"
+              v-bind="item.control"
+              @click="item.run"
+            >
+              <ChatPinIcon v-if="item.key === 'pin'" :together="attached" :pressed="item.control.pressed" :class="['size-5']" />
+            </DockButton>
             <!-- The grip sits at the end of the island that faces into the window, as the grip of the Controls Island. -->
             <ChatMoveGrip variant="island" :tooltip-side="columnTooltipSide" v-on="gripListeners" />
-          </div>
+          </Dock>
           <!-- A pick puts the character on the stage at once, and the list shows its conversations. -->
           <CharacterRail
             variant="island"
@@ -773,8 +763,8 @@ const gripListeners = {
           :class="[
             'chat-panel',
             'absolute inset-y-0 right-0 overflow-hidden rounded-[28px]',
-            panelShown ? 'left-16' : 'left-0',
-            panelShown && characterOnLeft ? '-translate-x-16' : '',
+            panelShown ? 'left-14' : 'left-0',
+            panelShown && characterOnLeft ? '-translate-x-14' : '',
             columnSlideClasses,
           ]"
         >
@@ -864,7 +854,8 @@ const gripListeners = {
                   :orientation="verticalDock ? 'vertical' : 'horizontal'"
                   :tooltip-side="dockTooltipSide"
                   :shadow="!verticalDock"
-                  :class="['pointer-events-auto min-w-0', !verticalDock && dockMirrored ? 'flex-row-reverse' : '']"
+                  :reverse="!verticalDock && dockMirrored"
+                  :class="['pointer-events-auto min-w-0']"
                 >
                   <DockButton v-bind="foldControl" @click="foldChat()" />
                   <ChatMoveGrip variant="dock" :vertical="verticalDock" :tooltip-side="dockTooltipSide" v-on="gripListeners" />
@@ -1053,14 +1044,14 @@ const gripListeners = {
 
 .chat-floating-fold-right-enter-from .chat-column,
 .chat-floating-fold-right-leave-to .chat-column {
-  translate: calc(100vw - 4rem) 0;
+  translate: calc(100vw - 3.5rem) 0;
   clip-path: inset(100% 0 0 0);
   opacity: 0;
 }
 
 .chat-floating-fold-left-enter-from .chat-column,
 .chat-floating-fold-left-leave-to .chat-column {
-  translate: calc(4rem - 100vw) 0;
+  translate: calc(3.5rem - 100vw) 0;
   clip-path: inset(100% 0 0 0);
   opacity: 0;
 }

@@ -672,6 +672,19 @@ describe('change records of the socket and chat routes', () => {
     expect(members.map(member => member.userId).sort()).toEqual(['guest', 'owner'])
   })
 
+  it('answers a create with a taken id as a conflict and keeps the first chat', async () => {
+    const service = createChatService(db)
+    await service.createChat('owner', { id: 'retried', type: 'bot', title: 'First' })
+
+    await expect(service.createChat('owner', { id: 'retried', type: 'bot', title: 'Again' })).rejects.toMatchObject({ statusCode: 409 })
+    await expect(service.createChat('guest', { id: 'retried', type: 'bot' })).rejects.toMatchObject({ statusCode: 409 })
+
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'retried'))
+    expect(chat.title).toBe('First')
+    const members = await db.select().from(schema.chatMembers).where(eq(schema.chatMembers.chatId, 'retried'))
+    expect(members.map(member => member.userId)).toEqual(['owner'])
+  })
+
   it('refuses a write that records more changes over the members than the limit, and stores nothing of it', async () => {
     const service = createChatService(db, null, { maxChangeRowsPerWrite: async () => 10 })
     await service.createChat('owner', { id: 'shared', type: 'group', members: [{ type: 'user', userId: 'guest' }] })
