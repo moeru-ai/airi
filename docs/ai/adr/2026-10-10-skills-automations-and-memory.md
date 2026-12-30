@@ -32,6 +32,7 @@ A recipe holds steps that the character can use again.
 - A return to an entry adds its content as a new entry, so the later entries stay. A capability keeps its grant while its kind and purpose stay the same.
 - The history page compares each entry with the one before it, and the oldest entry with the recipe of now. It shows only the parts that differ. The change of the character that waits for approval shows there first, compared with the recipe of now.
 - A backup of the module settings puts its recipes back and keeps the recipes that it lacks. The grants of capabilities and the session lanes stay on the device, so a backup carries none.
+- A recipe that a backup turns on starts a new turn of its cards, as a press of the switch does. A proposal in a backup never takes the place of a recipe that the owner approved since.
 - The history stays on the device. The field history of the account also counts switches and grants, and an owner without an account has none.
 
 ### Decisions

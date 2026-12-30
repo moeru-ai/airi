@@ -4,6 +4,7 @@ import type { DecisionAction, Recipe, RecipeFields } from '@proj-airi/stage-ui/s
 
 import { commandWordsOf } from '@proj-airi/core-agent'
 import { changedKeys } from '@proj-airi/stage-ui/libs/recipe-content'
+import { diffArrays } from 'diff'
 import { isEqual } from 'es-toolkit'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -22,19 +23,18 @@ const props = defineProps<{
   labelled?: boolean
 }>()
 
+/** The items of a recipe without the field. */
+const NONE: readonly never[] = Object.freeze([])
+
 const { t } = useI18n()
 const fieldLabels = useRecipeFieldLabels()
 const permissionLabels = useRecipePermissionLabels()
 
 const keys = computed(() => changedKeys(props.before, props.after))
 
-/** The items of both sides, the removed ones first. */
-function itemsOf<T>(before: readonly T[] | undefined, after: readonly T[] | undefined) {
-  const has = (list: readonly T[] | undefined, item: T) => list?.some(entry => isEqual(entry, item)) ?? false
-  return [
-    ...(before?.filter(item => !has(after, item)).map(item => ({ item, kind: 'removed' as const })) ?? []),
-    ...(after?.map(item => ({ item, kind: has(before, item) ? 'same' as const : 'added' as const })) ?? []),
-  ]
+/** The items of both sides in their order. An item that moved shows at its old and at its new place. */
+function itemsOf<T>(before: readonly T[] = NONE, after: readonly T[] = NONE) {
+  return diffArrays([...before], [...after], { comparator: isEqual }).flatMap(part => part.value.map(item => ({ item, kind: part.added ? 'added' as const : part.removed ? 'removed' as const : 'same' as const })))
 }
 const keywords = computed(() => itemsOf(commandWordsOf(props.before.keywords), commandWordsOf(props.after.keywords)))
 /** The grants of the owner are no content, so only the capability and its purpose compare. */
@@ -97,7 +97,7 @@ const ITEM_CLASSES = {
       </dt>
       <dd :class="['m-0 min-w-0']">
         <div v-if="key === 'keywords'" :class="['flex flex-wrap gap-1.5']">
-          <span v-for="{ item, kind } in keywords" :key="item" :class="['rounded-md px-2 py-1 text-xs', ITEM_CLASSES[kind]]">{{ item }}</span>
+          <span v-for="{ item, kind } in keywords" :key="`${kind}:${item}`" :class="['rounded-md px-2 py-1 text-xs', ITEM_CLASSES[kind]]">{{ item }}</span>
         </div>
         <div v-else-if="key === 'permissions'" :class="['flex flex-col gap-1.5']">
           <div v-for="{ item, kind } in permissions" :key="`${kind}:${item.kind}`" :class="['flex items-start gap-2.5', 'rounded-lg px-3 py-2', 'text-sm', ITEM_CLASSES[kind]]">

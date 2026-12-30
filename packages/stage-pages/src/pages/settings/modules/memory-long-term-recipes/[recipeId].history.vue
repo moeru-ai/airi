@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
+import type { StorageReading } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import type { RecipeFields, RecipeHistory, RecipeHistoryEntry } from '@proj-airi/stage-ui/stores/recipes'
 
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
-import { readsStorage } from '@proj-airi/stage-ui/libs/bubble-cards/card-storage'
-import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
+import { storageReadingOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { approvedContentOf, changedKeys, recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
@@ -59,6 +58,8 @@ const status = ref<'loading' | 'ready' | 'failed'>('loading')
 const history = shallowRef<RecipeHistory>({ entries: [] })
 const rows = shallowRef<HistoryRow[]>([])
 const now = ref(Date.now())
+/** Set after the rows of the first read are drawn. Rows that come later grow in. */
+const drawn = ref(false)
 const opened = ref(new Set<string>())
 /** The key of an approved change, by the time of its entry. The entry takes over the row, so an open row stays open. */
 const approvedKeys = new Map<number, string>()
@@ -106,6 +107,8 @@ async function read() {
     const leaving = rows.value.filter(row => row.state === 'waiting' && !row.gone && !live.some(item => item.key === row.key))
     rows.value = [...leaving.map(row => ({ ...row, gone: true })), ...live]
     status.value = 'ready'
+    await nextTick()
+    drawn.value = true
   }
   catch (error) {
     if (turn !== reads)
@@ -126,28 +129,31 @@ watch(watched, async () => {
     opened.value.add(waiting.key)
 }, { immediate: true })
 
-/** The storage that the code of each opened row declares, by code. */
-const declarations = ref(new Map<string, CardStorageDeclaration | undefined>())
-watch(() => rows.value.filter(row => opened.value.has(row.key)).map(row => row.after.module ?? ''), async (modules) => {
-  for (const module of modules) {
-    if (!declarations.value.has(module))
-      declarations.value.set(module, await storageOf(module))
+/** What the code of an opened row has to read, when that differs from what the cards read now. */
+function storageCheckOf(row: HistoryRow) {
+  const module = row.after.module ?? ''
+  const stored = recipeStorage.recordOf(recipeId.value, PROFILE_CHAT_SCOPE_ID)
+  if (!stored || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? ''))
+    return undefined
+  return { key: `${stored.updatedAt}\n${module}`, module, stored }
+}
+/** What the code of each opened row gets from the stored data, by the key of its check. */
+const readings = ref(new Map<string, StorageReading>())
+watch(() => rows.value.filter(row => opened.value.has(row.key)).flatMap(row => storageCheckOf(row) ?? []), async (checks) => {
+  for (const { key, module, stored } of checks) {
+    if (!readings.value.has(key))
+      readings.value.set(key, await storageReadingOf(module, stored))
   }
 })
 
 /** Why the cards no longer read what they stored after an approval or a restore of the row. */
 function storageNoteOf(row: HistoryRow) {
-  const module = row.after.module ?? ''
-  const stored = recipeStorage.recordOf(recipeId.value, PROFILE_CHAT_SCOPE_ID)
-  // Code that stays reads the data as it does now, and code that is not read yet has no answer.
-  if (!stored || row.state === 'current' || module === (history.value.entries[0]?.content.module ?? '') || !declarations.value.has(module))
-    return undefined
-  const declared = declarations.value.get(module)
-  if (readsStorage(declared, stored.version))
+  const reading = readings.value.get(storageCheckOf(row)?.key ?? '')
+  if (!reading || reading === 'read')
     return undefined
   if (row.state === 'past')
     return t('settings.pages.modules.memory-long-term.recipes.history.storage_lost')
-  return declared ? t('settings.pages.modules.memory-long-term.recipes.code.storage.change_old_version') : t('settings.pages.modules.memory-long-term.recipes.code.storage.change_not_declared')
+  return reading === 'undeclared' ? t('settings.pages.modules.memory-long-term.recipes.code.storage.change_not_declared') : t('settings.pages.modules.memory-long-term.recipes.code.storage.change_old_version')
 }
 
 function toggle(row: HistoryRow) {
@@ -259,8 +265,7 @@ const DOT_CLASSES = {
       {{ t('settings.pages.modules.memory-long-term.recipes.missing') }}
     </p>
     <ol v-else :class="['m-0 list-none p-0']">
-      <!-- The rows of the first read are there at once. A later one grows in. -->
-      <TransitionVertical v-for="(row, index) in rows" :key="row.key" :appear="status === 'ready'" :duration="edgeDuration">
+      <TransitionVertical v-for="(row, index) in rows" :key="row.key" :appear="drawn" :duration="edgeDuration">
         <li v-if="!row.gone" :class="['relative flex gap-3']">
           <div :class="['flex flex-col items-center']" aria-hidden="true">
             <span :class="['mt-3 size-2.5 shrink-0 rounded-full', 'transition-colors duration-250', DOT_CLASSES[row.state]]" />

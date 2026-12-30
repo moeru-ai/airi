@@ -4,6 +4,7 @@ import type { RecipeHistoryChanges, RecipeHistoryEntry } from './recipe-history.
 
 import { getBootProfileId, isIndexedDbAvailable, profileDatabase } from '@proj-airi/stage-shared/storage'
 import { isEqual } from 'es-toolkit'
+import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
 import { approvedContentOf, changedKeys, declaredPermissions, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
@@ -105,6 +106,14 @@ function withGrants(recipe: Recipe, grants: readonly RecipeGrant[]) {
     return grant ? { kind: permission.kind, purpose: permission.purpose, ...(grant.allowed ? { allowed: true } : {}) } : permission
   })
   return grants.every(grant => recipe.permissions?.some(sameAs(grant)))
+}
+
+/**
+ * The `enabledId` of a recipe after a write that sets its switch to `enabled`. A recipe that turns on starts a new turn
+ * of its cards, so the timers of an earlier turn leave, on every device. A switch that stays keeps its turn.
+ */
+function turnOf(before: Recipe | undefined, enabled: boolean): Recipe['enabledId'] {
+  return enabled && !before?.enabled ? nanoid() : before?.enabledId
 }
 
 /** Sets the session lanes of `recipe`. A recipe without lanes keeps no field for them. */
@@ -332,7 +341,9 @@ export const recipesRepo = {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored)
         return false
-      await save(batch, { ...stored, recipe: { ...stored.recipe, ...fields }, updatedAt }, stored, { source: stored.recipe.source })
+      const next: Recipe = { ...stored.recipe, ...fields }
+      next.enabledId = turnOf(stored.recipe, next.enabled)
+      await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: stored.recipe.source })
       return true
     })
   },
@@ -500,7 +511,7 @@ export const recipesRepo = {
    * when that recipe is gone. The recipes that the backup lacks stay. A change that waits is no part of a backup.
    *
    * A file cannot tell what the owner of this device allowed. The grants and the session lanes hold as this device has
-   * them, by the rules of an approval.
+   * them, by the rules of an approval. The switch follows the rules of the owner who presses it.
    */
   async restoreBackup(backup: readonly Recipe[], updatedAt: number) {
     await write(async (batch) => {
@@ -508,10 +519,11 @@ export const recipesRepo = {
       let order = Math.max(0, ...[...live.values()].map(record => record.order))
       for (const recipe of backup.filter(item => !item.replaces)) {
         const before = live.get(recipe.id)
+        // The backup is older than the first approval of this recipe, so it holds only the proposal of then.
+        if (before?.recipe.approved && !recipe.approved)
+          continue
         const next: Recipe = { ...recipe, permissions: permissionsWithGrants(recipe.permissions, before ? [before.recipe] : []) }
-        // The timers of the cards belong to a turn of the switch, so a switch that stays keeps its turn.
-        if (before?.recipe.enabled === recipe.enabled)
-          next.enabledId = before.recipe.enabledId
+        next.enabledId = turnOf(before?.recipe, next.enabled)
         withLanes(next, before && lanesFor(before.recipe, next.module))
         if (before && isEqual(plain(next), plain(before.recipe)))
           continue
