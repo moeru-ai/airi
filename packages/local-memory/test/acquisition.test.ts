@@ -37,6 +37,13 @@ it.each(['http://huggingface.co/file', 'https://hf.co.example.com/', 'https://us
   expect(existsSync(target)).toBe(false)
 })
 
+it('bounds retries for an interrupted connection', async () => {
+  request.mockRejectedValue(new TypeError('fetch failed'))
+  await expect(stageInputs('--download', target)).rejects.toThrow('fetch failed')
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(existsSync(target)).toBe(false)
+})
+
 it('caps redirect loops and omits credentials', async () => {
   request.mockImplementation(async () => new Response(null, { status: 307, headers: { location: '/next' } }))
   await expect(stageInputs('--download', target)).rejects.toThrow('redirect-limit')

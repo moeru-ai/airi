@@ -56,9 +56,22 @@ function readResolver(bytes) {
 }
 
 export function orderKernelTypes(bytes) {
-  check(bytes.length === 118090752 && bytes.toString('ascii', 4, 8) === 'ORTM')
-  check(createHash('sha256').update(bytes.subarray(graphStart)).digest('hex') === graphHash)
+  // Resolver vtable sharing changes the prefix size. Only normalize observed layouts
+  // of the pinned graph, then require the exact approved full digest below.
+  const padding = bytes.length - 118090752
+  check((padding === 0 || padding === 8) && bytes.toString('ascii', 4, 8) === 'ORTM')
+  const sourceGraph = graphStart + padding
+  check(createHash('sha256').update(bytes.subarray(sourceGraph)).digest('hex') === graphHash)
   const operators = readResolver(bytes)
+  if (padding) {
+    // Model and version point forward into the graph. The resolver table
+    // uses a signed displacement to its shared vtable.
+    bytes.writeUInt32LE(bytes.readUInt32LE(28) - padding, 28)
+    bytes.writeUInt32LE(bytes.readUInt32LE(32) - padding, 32)
+    bytes.writeInt32LE(bytes.readInt32LE(36) + padding, 36)
+    bytes.copyWithin(graphStart, sourceGraph)
+    bytes = bytes.subarray(0, 118090752)
+  }
   check(operators.length === operatorOrder.length)
   const out = Buffer.alloc(graphStart)
   const layouts = new Map()
