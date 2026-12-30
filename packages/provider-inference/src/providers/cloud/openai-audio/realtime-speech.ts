@@ -58,7 +58,7 @@ export function resolveOpenAIRealtimeSpeechModel(model: string | undefined) {
   return model
 }
 
-/** Converts the provider base URL, for example `https://api.openai.com/v1/`, to its Realtime WebSocket URL. Keeps the query. */
+/** `baseUrl` must end in `/`, for example `https://api.openai.com/v1/`. */
 export function toRealtimeUrl(baseUrl: string, model: string) {
   const url = new URL('realtime', baseUrl)
   // A relative reference drops the query of its base, for example `api-version`.
