@@ -382,7 +382,7 @@ export const useChatStore = defineStore('chat', () => {
   const { activeSessionId } = storeToRefs(chatSession)
   watch([activeSessionId, () => runtimeConfig.resolveForSession(activeSessionId.value)?.characterId, () => authStore.userId], (_, [previous]) => {
     if (previous)
-      void nativeMemory.invalidate(previous)
+      void nativeMemory.invalidate(previous, activeSessionId.value || undefined)
   }, { flush: 'sync' })
   const { streamingMessage } = storeToRefs(chatStream)
 
@@ -1725,7 +1725,7 @@ export const useChatStore = defineStore('chat', () => {
     onAssistantMessageAppended: ({ sessionId, message, roundId }) => {
       // The parts of the reply are stored now, so the events that the model sent them in this turn run.
       if (message.id && nativeMemory.claimed(sessionId) && activeSessionId.value === sessionId
-        && authStore.userId === 'local' && chatSession.sessionMetas[sessionId]?.characterId === runtimeConfig.resolveForSession(activeSessionId.value)?.characterId) {
+        && chatSession.sessionMetas[sessionId]?.characterId === runtimeConfig.resolveForSession(activeSessionId.value)?.characterId) {
         nativeMemory.committed(sessionId, roundId, message.id, chatSession.getSessionMessages(sessionId), () => chatSession.persistSessionMessages(sessionId))
       }
       void cardRuntime.settleReply(sessionId, roundId)
@@ -2051,9 +2051,6 @@ export const useChatStore = defineStore('chat', () => {
   /** Deletes one message for the user. The session store also deletes messages for the chat itself, without this check. */
   async function deleteMessage(payload: DeleteChatMessagePayload) {
     assertSessionOpen(payload.sessionId)
-    const removed = chatSession.getSessionMessages(payload.sessionId).filter((message, index) =>
-      payload.messageId ? message.id === payload.messageId : index === payload.index)
-    await retireConversationSources(chatSession.sessionMetas[payload.sessionId], removed)
     await chatSession.deleteMessage(payload)
   }
 
@@ -2205,7 +2202,16 @@ export const useChatStore = defineStore('chat', () => {
         const baseURL = 'https://chat.example.invalid/v1/'
         return { generation: () => ({ protocol: 'chat-completions', config: { model, baseURL }, model: chatCompletions({ model, baseURL, fetch }) }) }
       }
-      return consciousnessStore.getChatProviderInstance(provider, model)
+      const resolved = await consciousnessStore.getChatProviderInstance(provider, model)
+      const deliver = nativeMemory.delivery(payload.sessionId, payload.messageId, payload.text)
+      if (!deliver)
+        return resolved
+      return {
+        generation(name, options) {
+          const request = resolved.generation(name, options)
+          return request.withFetch ? { ...request, model: request.withFetch(deliver) } : request
+        },
+      }
     }
     const chatProvider = await resolveProvider(providerId, modelId)
     signal.throwIfAborted()
@@ -2354,9 +2360,9 @@ export const useChatStore = defineStore('chat', () => {
       if (!task) {
         const meta = chatSession.sessionMetas[payload.sessionId]
         const target = runtimeConfig.resolveForSession(payload.sessionId)
-        const route = meta && target?.consciousness.provider === 'openai-compatible' && target.consciousness.model === 'local-byte-chat'
+        const route = meta && target && !meta.hidden && !meta.imported && !meta.parentSessionId
           && !retryHistoryWrites.has(payload.sessionId) && payload.sessionId === activeSessionId.value && target.characterId === meta.characterId
-          && authStore.userId === 'local' && isOwnerSend(payload, cardSend) && !cardSend.sentByCard && !payload.attachments?.length && !meta.task && !meta.recipeId && !meta.bindings?.length
+          && isOwnerSend(payload, cardSend) && !cardSend.sentByCard && !payload.attachments?.length && !meta.task && !meta.recipeId && !meta.bindings?.length
           ? nativeMemory.begin(key, { user: meta.userId, character: meta.characterId, session: payload.sessionId }, messageId)
           : undefined
         await Promise.all([recipes.ready(), memory.ready(), route])
@@ -2673,7 +2679,7 @@ export const useChatStore = defineStore('chat', () => {
       conversationCompacts.get(sessionId)?.reset()
       conversationCompacts.delete(sessionId)
       await cancelPendingSends(sessionId)
-      await retireConversationSources(chatSession.sessionMetas[sessionId], chatSession.getSessionMessages(sessionId))
+      await nativeMemory.invalidate(sessionId)
     }
     return chatSession.deleteSessions(sessionIds)
   }

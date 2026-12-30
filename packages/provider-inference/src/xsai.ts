@@ -76,15 +76,17 @@ export function createCatalogProvider(
 ): ChatProvider & EmbedProvider & ModelProvider & SpeechProvider & TranscriptionProvider & {
   generation: (model: string, chatOptions?: ChatRequestOptions) => GenerationRequest
 } {
-  const bound = createProvider(input, {
+  const bind = (fetch: HttpOptions['fetch']) => createProvider(input, {
     apiKey: options.apiKey,
     baseURL: options.baseURL,
     extraBody: options.extraBody,
-    fetch: options.fetch,
+    fetch,
     headers: options.headers,
     protocols: xsaiProtocols,
     variables: options.variables,
   })
+
+  const bound = bind(options.fetch)
 
   const resolveBaseURL = (protocol: 'chat' | 'messages' | 'responses', model: string): string | URL => {
     if (options.baseURL)
@@ -106,6 +108,10 @@ export function createCatalogProvider(
     const baseURL = resolveBaseURL(wireProtocol, model)
     const { extraBody, reasoningEffort } = fieldsOf(options, model, chatOptions)
     const languageModel = bound.text(model, { protocol: wireProtocol, extraBody })
+    const withFetch = options.fetch || protocol === 'messages'
+      ? undefined
+      : (send: NonNullable<HttpOptions['fetch']>) =>
+          bind(send).text(model, { protocol: wireProtocol, extraBody })
     const config = {
       apiKey: options.apiKey,
       baseURL,
@@ -118,6 +124,7 @@ export function createCatalogProvider(
       return {
         config,
         model: languageModel,
+        withFetch,
         protocol: 'responses',
         webSearch: options.webSearch?.(baseURL) ?? false,
       }
@@ -126,6 +133,7 @@ export function createCatalogProvider(
     return {
       config,
       model: languageModel,
+      withFetch,
       protocol,
     }
   }
@@ -186,6 +194,7 @@ export function createOpenAICompatibleProvider(
       return {
         config,
         model: responses(httpOptions),
+        withFetch: options.fetch ? undefined : send => responses({ ...httpOptions, fetch: send }),
         protocol: 'responses',
         webSearch: options.webSearch?.(options.baseURL) ?? false,
       }
@@ -194,6 +203,7 @@ export function createOpenAICompatibleProvider(
     return {
       config,
       model: chat(httpOptions),
+      withFetch: options.fetch ? undefined : send => chat({ ...httpOptions, fetch: send }),
       protocol: 'chat-completions',
     }
   }

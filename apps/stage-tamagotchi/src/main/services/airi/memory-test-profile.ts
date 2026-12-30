@@ -9,9 +9,10 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
 import { formationScope } from '@proj-airi/stage-shared/formation-contract-v1'
-import { app, dialog } from 'electron'
+import { app } from 'electron'
 import { parse } from 'valibot'
 
+import { memoryConfirmation } from './memory-confirm'
 import { ConversationJournal, localChatProvider } from './memory-conversation'
 import { memoryPartition } from './memory-process'
 
@@ -36,41 +37,7 @@ export async function bindTestProfile(host: MemoryHost, digest: string, i18n: I1
   const send = selected ? localChatProvider(Number(process.env.AIRI_MEMORY_TEST_PORT), adapter) : undefined
   const id = adapter ? 'gemini' : selected ? 'conversation' : 'sample'
   const profile = join(data, adapter ? 'gemini-test-profile' : selected ? 'conversation-test-profile' : 'memory-test-profile')
-  const { partition, settings } = memoryPartition({ root, digest, service, profile, port: selected ? Number(process.env.AIRI_MEMORY_TEST_PORT) : undefined }, scope, id, async (action) => {
-    const reference = ({ item, expectedRevision }: { item: string, expectedRevision: number }) =>
-      i18n.t('settings.pages.modules.memory-long-term.local.reference', { item, revision: expectedRevision })
-    let detail: string
-    if (!('type' in action)) {
-      detail = action.enabled
-        ? [
-            i18n.t(adapter ? 'settings.pages.modules.memory-long-term.local.gemini' : selected ? 'settings.pages.modules.memory-long-term.local.conversation' : 'settings.pages.modules.memory-long-term.local.sample'),
-            i18n.t(action.formation ? 'settings.pages.modules.memory-long-term.local.learning-on' : 'settings.pages.modules.memory-long-term.local.learning-off'),
-            action.recall && !action.formation
-              ? i18n.t('settings.pages.modules.memory-long-term.management.recall-paused')
-              : i18n.t(action.recall ? 'settings.pages.modules.memory-long-term.management.recall-on' : 'settings.pages.modules.memory-long-term.management.recall-off'),
-            i18n.t(adapter ? 'settings.pages.modules.memory-long-term.local.gemini-provider' : selected ? 'settings.pages.modules.memory-long-term.local.local-provider' : 'settings.pages.modules.memory-long-term.local.no-delivery'),
-          ].join('\n')
-        : i18n.t('settings.pages.modules.memory-long-term.local.withdraw')
-    }
-    else if (action.type === 'correct') {
-      detail = [i18n.t('settings.pages.modules.memory-long-term.management.correction-scope'), reference(action), action.text].join('\n')
-    }
-    else if (action.type === 'forget') {
-      detail = [i18n.t('settings.pages.modules.memory-long-term.management.confirm-title', action.selection.length), i18n.t('settings.pages.modules.memory-long-term.management.confirm-scope'), ...action.selection.map(reference)].join('\n')
-    }
-    else {
-      return false
-    }
-    const result = await dialog.showMessageBox({
-      type: 'question',
-      message: i18n.t('settings.pages.modules.memory-long-term.local.confirm'),
-      detail,
-      buttons: [i18n.t('settings.pages.modules.memory-long-term.management.cancel'), i18n.t('settings.pages.modules.memory-long-term.local.apply')],
-      defaultId: 0,
-      cancelId: 0,
-    })
-    return result.response === 1
-  })
+  const { partition, settings } = memoryPartition({ root, digest, service, profile, port: selected ? Number(process.env.AIRI_MEMORY_TEST_PORT) : undefined }, scope, id, memoryConfirmation(i18n, id))
   if (send) {
     const prior = await settings.read()
     if (prior && (prior.scope.session !== scope.session || prior.scope.character !== scope.character || prior.scope.user !== scope.user))

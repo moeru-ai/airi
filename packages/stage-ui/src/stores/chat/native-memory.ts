@@ -5,8 +5,9 @@ import type { ChatSessionRecord } from '../../types/chat-session'
 import { persistedTurnOf } from './persisted-turn'
 
 interface ConversationPort {
-  retire?: (scope: FormationScope, ids: string[]) => Promise<void>
-  invalidate?: (session: string) => Promise<void>
+  retire?: (scope: FormationScope, ids: string[], whole?: boolean) => Promise<void>
+  invalidate?: (session: string, next?: string) => Promise<void>
+  deliver?: (generation: string, user: string, text: string, request: Request) => Promise<Response>
   exchange?: (generation: string, user: string, text: string, request: Request) => Promise<Response>
   route: (scope: FormationScope, signal: AbortSignal, user: string) => Promise<string | undefined>
   committed: (generation: string, user: string, assistant: string, reply?: string) => Promise<boolean>
@@ -17,6 +18,10 @@ let desktop: ConversationPort | undefined
 /** Registered once by the desktop renderer. Web and pocket retain account memory. */
 export function registerConversationMemory(port: ConversationPort) {
   desktop = port
+}
+
+export async function retireConversation(owner: Pick<ChatSessionRecord['meta'], 'userId' | 'characterId'>, session: string) {
+  await desktop?.retire?.({ user: owner.userId, character: owner.characterId, session }, [], true)
 }
 
 export async function retireConversationSources(meta: ChatSessionRecord['meta'] | undefined, removed: ChatSessionRecord['messages']) {
@@ -55,12 +60,20 @@ export function createConversationMemory() {
     return Array.from(turns.values()).some(turn => turn.session === session)
   }
 
-  function invalidate(session: string) {
+  function invalidate(session: string, next?: string) {
     for (const [key, lease] of turns) {
       if (lease.session === session)
         turns.delete(key)
     }
-    return desktop?.invalidate?.(session).catch(() => {})
+    return desktop?.invalidate?.(session, next).catch(() => {})
+  }
+
+  function delivery(session: string, user: string, text: string) {
+    const port = desktop?.deliver
+    const lease = turns.get(JSON.stringify([session, user]))
+    if (!port || !lease?.generation)
+      return
+    return (request: Request) => lease.generation ? port(lease.generation, user, text, request) : fetch(request)
   }
 
   function transport(session: string, user: string, text: string) {
@@ -88,8 +101,12 @@ export function createConversationMemory() {
       }
       return
     }
-    void desktop.committed(generation, user, assistant).catch(() => {})
+    const port = desktop
+    if (persist)
+      void persist().then(() => port.committed(generation, user, assistant)).catch(() => {})
+    else
+      void port.committed(generation, user, assistant).catch(() => {})
   }
 
-  return { begin, claimed, committed, invalidate, transport, finish: (key: string) => turns.delete(key) }
+  return { begin, claimed, committed, delivery, invalidate, transport, finish: (key: string) => turns.delete(key) }
 }

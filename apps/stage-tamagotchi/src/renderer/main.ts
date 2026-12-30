@@ -40,7 +40,7 @@ import {
   electronAppReloadWindows,
   electronWindowBackdropUpdate,
 } from '../shared/eventa'
-import { memoryCommitted, memoryExchange, memoryInvalidate, memoryRetire, memoryRoute } from '../shared/eventa/memory'
+import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryRead, memoryRetire, memoryRoute } from '../shared/eventa/memory'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
 import { useLocalMemory } from './composables/local-memory'
 import { createWindowBackdropHost } from './composables/window-backdrop'
@@ -80,9 +80,36 @@ const committedMemory = defineInvoke(getElectronEventaContext(), memoryCommitted
 const retire = defineInvoke(getElectronEventaContext(), memoryRetire)
 const invalidate = defineInvoke(getElectronEventaContext(), memoryInvalidate)
 const exchange = defineInvoke(getElectronEventaContext(), memoryExchange)
+const deliver = defineInvoke(getElectronEventaContext(), memoryDelivery)
+const readMemoryStream = defineInvoke(getElectronEventaContext(), memoryRead)
 registerConversationMemory({
-  retire: import.meta.env.MODE === 'memory-test' ? (scope, ids) => retire({ scope, ids }) : undefined,
-  invalidate: import.meta.env.MODE === 'memory-test' ? session => invalidate(session) : undefined,
+  async deliver(generation, user, text, request) {
+    if (request.method !== 'POST' || !request.headers.get('content-type')?.startsWith('application/json'))
+      return fetch(request)
+    const body = await request.clone().text()
+    if (body.length > 131072)
+      return fetch(request)
+    const { signal } = request
+    const result = await deliver({ generation, user, text, endpoint: request.url, body, headers: Object.fromEntries(request.headers) }, { signal })
+    if (!result)
+      return fetch(request)
+    const { stream, status, contentType } = result
+    const response = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const chunk = await readMemoryStream({ stream }, { signal })
+        if (chunk === undefined)
+          controller.close()
+        else
+          controller.enqueue(Uint8Array.from(atob(chunk), char => char.charCodeAt(0)))
+      },
+      async cancel() {
+        await readMemoryStream({ stream, cancel: true })
+      },
+    })
+    return new Response(response, { status, headers: { 'Content-Type': contentType } })
+  },
+  retire: (scope, ids, whole) => retire({ scope, ids, whole }),
+  invalidate: (session, next) => invalidate({ session, next }),
   exchange: import.meta.env.MODE === 'memory-test'
     ? async (generation, user, text, request) => {
       if (request.method !== 'POST' || request.url !== 'https://chat.example.invalid/v1/chat/completions')

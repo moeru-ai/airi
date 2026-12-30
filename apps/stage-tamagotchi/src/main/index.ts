@@ -67,7 +67,7 @@ import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-clie
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { MemoryHost } from './services/airi/memory-host'
 import { registerMemoryHostHandlers } from './services/airi/memory-ipc'
-import { verifyMemoryRelease } from './services/airi/memory-release'
+import { MemoryProfile } from './services/airi/memory-profile'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
@@ -293,7 +293,7 @@ app.whenReady().then(async () => {
 
   setupSherpawModelAssetsProtocol(getRendererRoot)
   setupSherpawModelAssets(createContext(ipcMain).context)
-  setupElectronAuthManager(createContext(ipcMain).context)
+  const memoryAuth = setupElectronAuthManager(createContext(ipcMain).context)
   defineInvokeHandler(createContext(ipcMain).context, electronErrorReportingSet, enabled => errorReporting.setEnabled(Boolean(enabled)))
   setupPermissionHandlers(session.defaultSession, hasSelectedScreenCaptureSource)
 
@@ -341,15 +341,15 @@ app.whenReady().then(async () => {
     dependsOn: { i18n },
     build: async ({ on, dependsOn }) => {
       const host = new MemoryHost()
+      let profile: MemoryProfile | undefined
+      let unsubscribe: (() => void) | undefined
       if (import.meta.env.MODE === 'memory-test') {
         const { bindTestProfile } = await import('./services/airi/memory-test-profile')
         await bindTestProfile(host, import.meta.env.MAIN_VITE_MEMORY_TEST_SHA256 ?? '', dependsOn.i18n)
       }
       else if (app.isPackaged && import.meta.env.MAIN_VITE_MEMORY_SHA256) {
-        const root = join(process.resourcesPath, 'memory-runtime')
-        void verifyMemoryRelease(root, import.meta.env.MAIN_VITE_MEMORY_SHA256).catch(() => {
-          console.warn('Local memory release verification failed')
-        })
+        profile = new MemoryProfile(host, import.meta.env.MAIN_VITE_MEMORY_SHA256, dependsOn.i18n, () => memoryAuth.getSnapshot())
+        unsubscribe = memoryAuth.subscribe(() => profile?.clear())
       }
       const transport = createContext(ipcMain)
       registerMemoryHostHandlers(transport.context, host, (options) => {
@@ -360,9 +360,10 @@ app.whenReady().then(async () => {
           : !app.isPackaged && isLocalAppURL(url.href)
         if (!trusted)
           throw new Error('Memory requires a local AIRI surface')
-        return sender.id
-      })
+        return sender
+      }, profile)
       on('stop', async () => {
+        unsubscribe?.()
         transport.dispose()
         await host.stop()
       })

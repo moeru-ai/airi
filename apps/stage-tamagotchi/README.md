@@ -3,6 +3,10 @@
 The Electron desktop app runs AIRI characters, chat, voice, and desktop tools.
 Shared character behavior belongs in `packages/stage-ui`. Use `stage-web` for browser-only features.
 
+## Local memory
+
+See [Local memory on Windows](LOCAL_MEMORY.md) for the private build, supported providers and offline demo.
+
 ## Development
 
 From the repository root, run `pnpm install`, then `pnpm dev:tamagotchi`.

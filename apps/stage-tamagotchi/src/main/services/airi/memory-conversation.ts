@@ -2,7 +2,7 @@ import type { FormationAdmission, FormationScope } from '@proj-airi/stage-shared
 
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { request as post } from 'node:http'
 import { join } from 'node:path'
 
@@ -140,6 +140,34 @@ export class ConversationJournal {
     return reply
   }
 
+  /** The worker may be down. Keep the operation until it acknowledges suppression. */
+  async retire(ids: string[]) {
+    this.invalidate()
+    const messages = await this.sources(ids)
+    if (!messages.length)
+      return
+    const file = join(this.#directory, `pending-${randomUUID()}`)
+    await writeFile(file, JSON.stringify(messages), { flag: 'wx', flush: true, mode: 0o600 })
+  }
+
+  async reconcile(remove: (messages: string[]) => Promise<void>) {
+    let files
+    try {
+      files = await readdir(this.#directory)
+    }
+    catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+        return
+      throw error
+    }
+    for (const name of files.filter(name => name.startsWith('pending-'))) {
+      const file = join(this.#directory, name)
+      const messages = v.parse(v.pipe(v.array(id), v.minLength(1), v.maxLength(64)), JSON.parse(await readFile(file, 'utf8')))
+      await remove(messages)
+      await unlink(file)
+    }
+  }
+
   async sources(ids: string[]) {
     const messages = new Set<string>()
     for (const id of ids) {
@@ -158,11 +186,15 @@ export class ConversationJournal {
 
   async commit(user: string, assistant: string, reply: string): Promise<FormationAdmission | undefined> {
     const turn = this.#completion
-    const epoch = this.#epoch
     if (!turn || turn.user !== user || turn.reply !== reply || !v.is(id, assistant) || assistant === user)
       return
     this.#completion = undefined
-    const { content, at, completed } = turn
+    return this.record(user, assistant, turn)
+  }
+
+  async record(user: string, assistant: string, turn: Completion) {
+    const epoch = this.#epoch
+    const { content, at, completed, reply } = turn
     const event: FormationAdmission['event'] = {
       scope: this.#scope,
       authorizationEpoch: 1,

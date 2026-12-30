@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { createConversationMemory, registerConversationMemory } from './native-memory'
+import { createConversationMemory, registerConversationMemory, retireConversation, retireConversationSources } from './native-memory'
 
 const scope = { user: 'account', character: 'character', session: 'session' }
 const key = JSON.stringify([scope.session, 'turn'])
@@ -29,6 +29,49 @@ describe('native conversation routing', () => {
     expect(committed.mock.calls).toEqual([['generation', 'turn', 'reply']])
     chat.finish(key)
     expect(chat.claimed(scope.session)).toBe(false)
+  })
+
+  it('only announces a durable turn after the repository confirms the write', async () => {
+    const chat = createConversationMemory()
+    const committed = vi.fn(async () => true)
+    registerConversationMemory({ route: async () => 'generation', committed })
+    const messages = [
+      { role: 'user', id: 'turn', content: 'I prefer tea.', createdAt: 100 },
+      { role: 'assistant', id: 'reply', content: 'OK', createdAt: 101, completedAt: 102, slices: [], tool_results: [] },
+    ] satisfies Parameters<typeof chat.committed>[3]
+    const write = Promise.withResolvers<void>()
+    await chat.begin(key, scope, 'turn')
+    chat.committed(scope.session, 'turn', 'reply', messages, () => write.promise)
+    expect(committed).not.toHaveBeenCalled()
+    write.resolve()
+    await write.promise
+    expect(committed.mock.calls).toEqual([['generation', 'turn', 'reply']])
+
+    const failed = Promise.withResolvers<void>()
+    await chat.begin(key, scope, 'turn')
+    chat.committed(scope.session, 'turn', 'reply', messages, () => failed.promise)
+    failed.reject(new Error('Write failed'))
+    await expect(failed.promise).rejects.toThrow('Write failed')
+    expect(committed).toHaveBeenCalledTimes(1)
+  })
+
+  it('retires removed messages in bounded batches and marks the whole deleted session separately', async () => {
+    const retire = vi.fn(async () => {})
+    registerConversationMemory({ route: async () => undefined, committed: vi.fn(), retire })
+    const meta = { sessionId: scope.session, userId: scope.user, characterId: scope.character, title: '', createdAt: 1, updatedAt: 2 }
+    const messages = Array.from({ length: 65 }, (_, index) => ({
+      role: 'user' as const,
+      id: `turn-${index}`,
+      content: 'Test',
+      createdAt: index,
+    }))
+    await retireConversationSources(meta, messages)
+    await retireConversation(meta, scope.session)
+    expect(retire.mock.calls).toEqual([
+      [scope, messages.slice(0, 64).map(message => message.id)],
+      [scope, ['turn-64']],
+      [scope, [], true],
+    ])
   })
 
   it('does not revive a completed request on late route approval', async () => {

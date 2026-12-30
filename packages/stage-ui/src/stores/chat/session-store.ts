@@ -42,6 +42,7 @@ import { useFeatureFlagsStore } from '../feature-flags'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
+import { retireConversation, retireConversationSources } from './native-memory'
 import { staysLocal, staysOnDevice } from './session-locality'
 import { characterMembersOfMeta } from './session-members'
 import { mergeLoadedSessionMessages } from './session-message-merge'
@@ -614,6 +615,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return true
     })
 
+    await retireConversationSources(sessionMetas.value[payload.sessionId], currentMessages.filter(message => !nextMessages.includes(message)))
     recordMessageDeletions(payload.sessionId, currentMessages, nextMessages)
     setSessionMessages(payload.sessionId, nextMessages)
     await releaseRemovedAssets(payload.sessionId, currentMessages, nextMessages)
@@ -1151,6 +1153,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     for (const owner of removed) {
       const { sessionId } = owner
       await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId, owner))
+      await retireConversation(owner, sessionId)
       // Drop any pending outbox sends for this session. Pushing messages to a
       // deleted chat is wasted work and can surface as a server-side 404/410
       // next time we drain.
@@ -2236,6 +2239,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           // A new session of another device. Its messages are complete in this write, so it counts as loaded.
           loadedSessions.add(sessionId)
         }
+        if (current) {
+          const kept = new Map(next.messages.map(message => [message.id, message]))
+          const removed = current.messages.filter(message => !kept.has(message.id) || kept.get(message.id)?.content !== message.content)
+          await retireConversationSources(current.meta, removed)
+        }
         await chatSessionsRepo.saveSession(sessionId, { meta: nextMeta, messages: snapshotMessages(next.messages) })
         if (index.value)
           await chatSessionsRepo.saveIndex(cloneDeep(index.value))
@@ -2464,6 +2472,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureGeneration(sessionId)
     sessionGenerations.value[sessionId] += 1
     const previous = sessionMessages.value[sessionId] ?? []
+    await retireConversationSources(sessionMetas.value[sessionId], previous)
     recordMessageDeletions(sessionId, previous, [])
     replaceSessionMessages(sessionId, [], { persist: false })
     await persistSession(sessionId)
@@ -2490,8 +2499,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       }
     }
 
-    for (const [sessionId, owner] of sessions)
+    for (const [sessionId, owner] of sessions) {
       await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId, owner))
+      await retireConversation(owner, sessionId)
+    }
 
     sessionMessages.value = {}
     sessionMetas.value = {}

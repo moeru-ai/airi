@@ -17,11 +17,14 @@ let selected
 let starting
 let stopping
 const sources = new Map()
-const route = { protocol: 'chat', provider: 'local', model: 'local-byte-chat', tokenizer: 'bytes', endpoint: '' }
+let route = { protocol: 'chat', provider: 'local', model: 'local-byte-chat', tokenizer: 'bytes', endpoint: '' }
 let attempt
 
-async function start({ release, profile, selection, port }) {
-  if (selection.disclosure) {
+let application = false
+
+async function start({ release, profile, selection, port, application: ordinary }) {
+  application = ordinary === true
+  if (selection.disclosure && !application) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535)
       throw new Error('Missing provider binding')
     route.endpoint = `http://127.0.0.1:${port}/v1/chat/completions`
@@ -82,6 +85,11 @@ async function run({ type, id, value }, report) {
     reads.set(id, controller)
     attempt = randomUUID()
     try {
+      if (application) {
+        if (!value.route)
+          return value.body
+        route = value.route
+      }
       const delivery = {
         route,
         turn: value.turn,

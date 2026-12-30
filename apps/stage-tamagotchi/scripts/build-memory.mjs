@@ -2,7 +2,7 @@ import process from 'node:process'
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import pins from './memory-inputs.json' with { type: 'json' }
@@ -35,14 +35,31 @@ function dependencies(cache, root) {
   const modules = join(cache, 'node_modules')
   if (!existsSync(modules)) {
     const npm = join(process.execPath, '../node_modules/npm/bin/npm-cli.js')
-    writeFileSync(join(cache, 'package.json'), JSON.stringify({ private: true, dependencies: pins.dependencies }), { flag: 'wx' })
-    execFileSync(process.execPath, [npm, 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org'], { cwd: cache, stdio: 'inherit' })
+    // A stopped install must never become the dependency cache.
+    const pending = mkdtempSync(join(cache, 'npm-'))
+    writeFileSync(join(pending, 'package.json'), JSON.stringify({ private: true, dependencies: pins.dependencies }), { flag: 'wx' })
+    execFileSync(process.execPath, [
+      npm,
+      'install',
+      '--ignore-scripts',
+      '--no-audit',
+      '--no-fund',
+      '--registry=https://registry.npmjs.org',
+      '--fetch-retries=2',
+      '--fetch-retry-mintimeout=1000',
+      '--fetch-retry-maxtimeout=5000',
+      '--fetch-timeout=60000',
+    ], { cwd: pending, stdio: 'inherit' })
+    renameSync(join(pending, 'node_modules'), modules)
   }
   for (const name of Object.keys(pins.dependencies)) {
     const source = join(modules, name)
     const target = join(root, 'node_modules', name)
     for (const part of readdirSync(source)) {
       if (['node_modules', 'script', 'scripts', 'test', 'tests', 'docs', '.github', 'bin'].includes(part))
+        continue
+      // The published binding also includes TypeScript sources and a README.
+      if (name === 'onnxruntime-node' && (part === 'lib' || part === 'README.md'))
         continue
       cpSync(join(source, part), join(target, part), { recursive: true })
     }
@@ -65,7 +82,14 @@ async function stage(cache) {
   dependencies(cache, root)
   copyFileSync(process.execPath, join(root, 'node.exe'))
   const inputs = join(cache, 'inputs')
-  await stageInputs(existsSync(inputs) ? '--verify' : '--download', inputs)
+  if (existsSync(inputs)) {
+    await stageInputs('--verify', inputs)
+  }
+  else {
+    const pending = join(mkdtempSync(join(cache, 'download-')), 'inputs')
+    await stageInputs('--download', pending)
+    renameSync(pending, inputs)
+  }
   const runtime = 'node_modules/onnxruntime-node'
   const cached = join(cache, 'e5-small.ort')
   const reuse = existsSync(cached)
@@ -127,14 +151,16 @@ async function stage(cache) {
 }
 
 const [mode, directory] = process.argv.slice(2)
-if (!['stage', 'private'].includes(mode) || !directory)
-  throw new Error('Expected stage or private and a build cache directory')
+if (!['stage', 'private', 'demo'].includes(mode) || !directory)
+  throw new Error('Expected stage, private or demo and a build cache directory')
 const { root, digest } = await stage(resolve(directory))
 process.stdout.write(`${JSON.stringify({ root, digest })}\n`)
-if (mode === 'private') {
+if (mode !== 'stage') {
   const output = join(root, '..', `installer-${digest}`)
   const env = { ...process.env, AIRI_MEMORY_BUNDLE: root, MAIN_VITE_MEMORY_SHA256: digest }
   const run = args => execFileSync(process.execPath, args, { cwd: app, env, stdio: 'inherit' })
   run(['node_modules/electron-vite/bin/electron-vite.js', 'build'])
   run(['node_modules/electron-builder/cli.js', '--win', 'nsis', '--x64', '--publish', 'never', `--config.directories.output=${output}`, '--config.electronDist=node_modules/electron/dist', '--config.win.signAndEditExecutable=false'])
 }
+if (mode === 'demo')
+  execFileSync(process.execPath, [join(import.meta.dirname, 'memory-demo.mjs')], { stdio: 'inherit' })

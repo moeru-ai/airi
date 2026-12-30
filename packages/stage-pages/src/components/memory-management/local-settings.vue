@@ -13,6 +13,8 @@ const status = computed(() => client?.status.value)
 const profile = computed(() => {
   if (status.value?.partition === 'gemini')
     return t('settings.pages.modules.memory-long-term.local.gemini')
+  if (status.value?.partition && /^[a-f0-9]{64}$/u.test(status.value.partition))
+    return t('settings.pages.modules.memory-long-term.local.direct')
   return t(status.value?.partition === 'conversation' ? `${key}.conversation` : `${key}.sample`)
 })
 const saving = ref(false)

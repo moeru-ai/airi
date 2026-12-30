@@ -10,6 +10,27 @@ const scope = { user: 'profile', character: 'first', session: 'chat' }
 const body = JSON.stringify({ model: 'local-byte-chat', stream: true, messages: [{ role: 'user', content: 'I prefer jasmine tea.' }] })
 const input = { generation: 'active', user: 'turn', body, text: 'I prefer jasmine tea.' }
 
+it('replays an interrupted retirement before accepting more reads', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'retirement-'))
+  try {
+    const journal = new ConversationJournal(scope, dir)
+    await journal.exchange(input, new AbortController().signal, async () => body, () => 'reply')
+    await journal.commit('turn', 'message', 'reply')
+    await journal.retire(['message'])
+    await expect(journal.reconcile(async () => {
+      throw new Error('offline')
+    })).rejects.toThrow('offline')
+    const restarted = new ConversationJournal(scope, dir)
+    const remove = vi.fn(async () => {})
+    await restarted.reconcile(remove)
+    await restarted.reconcile(remove)
+    expect(remove).toHaveBeenCalledExactlyOnceWith(['turn'])
+  }
+  finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 it('requires a completed exchange and consumes its durable receipt once', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'conversation-'))
   try {

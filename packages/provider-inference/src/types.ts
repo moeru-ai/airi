@@ -21,9 +21,11 @@ export type ResponsesConfig = GenerationRequestConfig
 
 /** A resolved request selects exactly one wire protocol before context projection. */
 export type GenerationRequest
-  = { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
+  = { withFetch?: (send: (request: Request) => Promise<Response>) => LanguageModel } & (
+    | { protocol: 'chat-completions', model: LanguageModel, config: GenerationRequestConfig }
     | { protocol: 'responses', model: LanguageModel, config: GenerationRequestConfig, webSearch: boolean }
     | { protocol: 'messages', model: LanguageModel, config: GenerationRequestConfig }
+  )
 
 /** A provider that owns protocol selection and model capabilities. */
 export interface GenerationProvider {

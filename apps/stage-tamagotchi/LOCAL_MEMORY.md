@@ -1,77 +1,55 @@
-# Local memory on desktop
+# Local memory on Windows
 
-Local processing starts disabled. Normal builds have no authorized local profile. Account memory uses the existing account controls and storage. Enabling account memory cannot start this worker.
+Local memory starts off. The private Windows x64 installer includes the CPU runtime, model and tokenizer.
+The standard build excludes them. Keep the installer private while the model export awaits redistribution review.
 
-## Build a private Windows package
+## Build and try it
 
-The standard build excludes the runtime. For a private x64 package, use a clean Git checkout and install workspace dependencies with the frozen lock.
-Use the official Windows x64 Node 26.12.1 distribution with npm. Install the desktop Electron dependency first.
-Review the [model terms and pins](../../packages/local-memory/README.md#prepare-a-private-test-installation) before running either command.
-Run these commands from this application directory. Choose a dedicated writable cache outside the repository.
+Use the official Windows x64 Node 26.12.1 distribution with npm, a frozen workspace install and the desktop Electron dependency.
+Build the workspace dependencies as for the desktop app. From the repository root, run this PowerShell command.
 
-```sh
-node scripts/build-memory.mjs stage <cache-directory>
-node scripts/build-memory.mjs private <cache-directory>
+```powershell
+node apps/stage-tamagotchi/scripts/build-memory.mjs demo "$env:TEMP/airi-memory-build"
 ```
 
-Both commands stage the runtime. The second also builds a private unsigned NSIS installer under the cache directory.
-The build installs pinned CPU dependencies without lifecycle scripts. It checks the sorted file inventory before conversion.
-It verifies cached inputs or fetches the pinned files, prepares the model and tokenizer, and adds license notices.
-The first successful conversion saves the approved graph as `e5-small.ort` in the cache.
-Later builds verify its hash and regenerate the tokenizer. A damaged cache stops the build.
-The worker uses the bundled Node executable. The main process contains the expected manifest hash.
-The packager checks the staged and copied inventories. An unexpected hash stops the build.
-For a failed or partial download, use a new empty cache. Never change a digest to accept an unknown file.
+The command fetches pinned inputs, verifies their hashes, builds an unsigned installer and starts a loopback demonstration provider.
+Find the setup executable under the cache directory in the printed installer folder.
+For the installer alone, replace `demo` with `private`. Neither command publishes anything.
 
-The private build verifies installed files. It has no trusted conversation binding and keeps local memory unavailable.
-It never downloads runtime files at startup. Do not distribute the installer. The model export still needs redistribution review.
+1. Install AIRI on a disposable Windows account and open it.
+2. For the demo, select OpenAI compatible, Chat Completions, `http://127.0.0.1:39472/v1/`, model `memory-demo` and key `demo`.
+3. Open Settings, then Memory. Enable Local memory and Automatic memory for the current conversation.
+4. To share matching excerpts, enable Memory recall and confirm the provider and model when prompted.
+5. Send "I prefer hibiscus tea." Wait for the reply and check the local entry in Memories.
+6. Ask "What do I prefer?" The demo checks only the quoted memory section. It ignores chat history.
+7. Correct or forget the entry in Memories. Repeat the question to check that the original excerpt stays absent.
 
-## Testing the isolated catalog
+Stop the demonstration provider with Ctrl+C. Installed AIRI needs no build tools or separate model download.
+The demonstration provider only checks this fictional preference. For normal chat, use a supported streaming provider.
 
-Use Windows x64, a frozen dependency install and a verified local-memory test release containing its own Node runtime. In a disposable environment set AIRI_MEMORY_TEST_ROOT to the release directory. Set AIRI_MEMORY_TEST_SHA256 and MAIN_VITE_MEMORY_TEST_SHA256 to the independently verified release manifest SHA-256. From this application directory run
+## Scope and privacy
 
-```sh
-node node_modules/electron-vite/bin/electron-vite.js build --mode memory-test
-```
+The desktop host checks the device profile, account session, character and saved conversation.
+Guests use an unbound profile. A bound profile needs its matching verified account.
+The host matches a completed provider response to the saved user and assistant messages before admitting a turn.
+It records pending source removals on disk and reconciles them before restarting recall.
 
-Keep the test build separate from distribution builds. Launch only with disposable application and Chromium data directories, fake media, network isolation and a fresh test home. The sample profile supplies a fixed synthetic source. Open the memory settings, enable local memory, confirm the native dialog and enable formation. Search for mint in Memories after the worker commits the sample. Turning off recall preserves stored facts. Test correction against the displayed revision and inspect forget receipts before treating a deletion as complete.
+The supported routes are streaming Chat Completions and Responses on the OpenAI API and direct IPv4 loopback servers.
+Custom transports and native Gemini use ordinary chat without local memory.
+Requests with provider-managed tools or previous response state cannot receive excerpts.
+When the host adds a quote, it removes function tools from that request.
+The host checks the route and memory policy again before sending. A missed deadline leaves the request unchanged.
 
-Run the node Vitest project for memory-host, memory-settings and memory-process under src/main/services/airi with the same release variables. Verify the runtime outside asar after packaging. No Companion service is required.
+Pausing automatic memory also pauses recall. Pausing recall keeps stored entries.
+Disabling local memory requests deletion for this conversation. Account memory has separate controls.
+A local deletion cannot remove information already sent to a provider.
 
-## Testing a completed chat
+## Runtime
 
-Use a fresh, offline guest profile. Create a character session and close the app.
-Pin its user, character and session identifiers as a JSON object in AIRI_MEMORY_TEST_SCOPE before launch.
-Set AIRI_MEMORY_TEST_PORT to the port of the approved loopback fixture.
-The desktop host requires the same scope on restart. The conversation profile starts empty.
+[Multilingual E5 small](../../packages/local-memory/README.md#optional-offline-assets) embeds text locally for semantic search.
+The MIT base model comes from intfloat. The pinned Xenova int8 export has a separate provenance review.
+The linked table gives both immutable revisions and SHA-256 digests. The build includes [attribution](scripts/memory-attribution.txt) and license notices.
 
-Select the OpenAI-compatible provider and the local-byte-chat model in the isolated test harness.
-The local fixture accepts Chat Completions and emits one complete stop frame followed by the done marker.
-Each UTF-8 byte of the final request costs one token for this fixture. It accepts 131072 tokens including the output reserve.
-This rule does not apply to other models.
-
-Enable local memory, automatic memory and recall. Send a synthetic preference through chat.
-Wait for formation, then ask about the preference. Inspect the separate quoted excerpt at the local provider.
-Restart and renew consent. Correct the preference and verify the new revision. Forget it and check the next request.
-
-## Trust boundary
-
-Main pins the offline scope and provider port. One turn grant binds the sending window, policy generation and message.
-The host checks the submitted text against the serialized user message and waits for the provider completion and chat persistence.
-Its journal stores message identifiers and digests. The engine stores the admitted content.
-Policy changes invalidate pending work. Deleting a source retires its linked records on the active host.
-
-The test launcher owns the local fixture. It must keep the port bound for the entire session.
-Normal distribution stays disabled. Signed-in identity, other tokenizers, multi-frame responses and offline source reconciliation remain unqualified.
-Never use a personal profile or external provider for these checks.
-
-## Separate provider qualification
-
-A live test requires a separate, trusted loopback adapter and a fresh disposable guest.
-Only the launcher can select this mode. It sets AIRI_MEMORY_TEST_GEMINI_ADAPTER to a fresh random 32-byte lowercase hexadecimal challenge.
-The adapter must verify the X-Memory-Test header before each request.
-Use a dedicated port. Keep it bound until the app exits.
-Keep provider credentials outside Electron. Never put a provider key in the challenge.
-The Gemini test profile has separate storage and consent. Its adapter must limit the destination, content, token budget and request count.
-It must exclude history and tools, validate each allowed synthetic message and excerpt, and reject retries.
-The app includes no external adapter or provider credentials. Without the test launcher, normal builds stay disabled.
+The worker runs with bundled Node and ONNX Runtime on CPU. The desktop host verifies the installed manifest and its files.
+The build checks cached inputs and reuses the approved graph. After an interrupted download, rerun the same command.
+If verification fails, use a new cache or reinstall the verified package. Keep all digest checks enabled.

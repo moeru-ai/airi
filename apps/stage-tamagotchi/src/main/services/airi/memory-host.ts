@@ -13,11 +13,19 @@ import { managementRequestSchema, managementVersion } from '@proj-airi/stage-sha
 import { policySchema } from '@proj-airi/stage-shared/memory-policy'
 import { safeParse } from 'valibot'
 
+export interface ProviderRoute {
+  endpoint: string
+  protocol: 'chat' | 'responses'
+  model: string
+  provider: string
+  tokenizer: 'bytes'
+}
+
 interface Owner {
   start: () => Promise<void>
   stop: () => Promise<void>
   retire?: (messages: string[]) => Promise<void>
-  prepare?: (body: string, query: string, turn: string, reserve: number, signal: AbortSignal) => Promise<string>
+  prepare?: (body: string, query: string, turn: string, reserve: number, signal: AbortSignal, route?: ProviderRoute) => Promise<string>
   ingest?: (admission: FormationAdmission) => Promise<FormationReceipt>
   startBackground?: (onFailure: () => void) => void
   health?: () => { ready: boolean } | undefined
@@ -28,7 +36,8 @@ export interface NativePartition {
   id: string
   scope: FormationScope
   conversation?: { journal: ConversationJournal, send: (body: string, signal?: AbortSignal) => string | Promise<string> }
-  committed?: (user: string, assistant: string) => Promise<FormationAdmission | undefined>
+  journal?: ConversationJournal
+  committed?: (user: string, assistant: string, proof?: { text: string, reply: string }) => Promise<FormationAdmission | undefined>
   confirm: (action: LocalPolicy | ManagementAction) => Promise<boolean>
   save: (policy: LocalPolicy, withdrawalPending?: string) => Promise<void>
   withdraw: (operation: string) => Promise<void>
@@ -44,7 +53,14 @@ export class MemoryHost {
   #generation = new AbortController()
   #queue = Promise.resolve()
   #closed = false
+  #revision = 0
+
+  get revision() {
+    return this.#revision
+  }
+
   #retiring = 0
+  #removals = Promise.resolve()
   #pending = new Map<string, string>()
   #status: LocalStatus = { ...disabled, generation: randomUUID(), state: process.platform === 'win32' && process.arch === 'x64' ? 'unavailable' : 'unsupported' }
 
@@ -63,24 +79,32 @@ export class MemoryHost {
   }
 
   invalidate(session: string) {
-    if (session === this.#partition?.scope.session)
-      this.#partition?.conversation?.journal.invalidate()
+    if (session === this.#partition?.scope.session) {
+      this.#revision++
+      this.#partition.journal?.invalidate()
+      this.#partition.conversation?.journal.invalidate()
+    }
   }
 
   async retire(scope: FormationScope, ids: string[]) {
     const partition = this.#partition
-    const journal = partition?.conversation?.journal
+    const journal = partition?.journal ?? partition?.conversation?.journal
     const owner = this.#owner
-    if (!journal || !owner?.retire || !this.route(scope) || !Array.isArray(ids) || !ids.length || ids.length > 64
+    if (!journal || scope?.session !== partition?.scope.session || scope?.user !== partition?.scope.user || scope?.character !== partition?.scope.character || !Array.isArray(ids) || !ids.length || ids.length > 64
       || ids.some(id => typeof id !== 'string' || !/^[\w-]{1,96}$/u.test(id))) {
       return
     }
     journal.invalidate()
+    this.#revision++
     this.#retiring++
     try {
-      const messages = await journal.sources(ids)
-      if (messages.length && owner === this.#owner)
-        await owner.retire(messages)
+      const removal = this.#removals.then(async () => {
+        await journal.retire(ids)
+        if (owner?.retire && owner === this.#owner && partition === this.#partition)
+          await journal.reconcile(owner.retire.bind(owner))
+      })
+      this.#removals = removal.catch(() => {})
+      await removal
     }
     catch {
       if (owner === this.#owner)
@@ -89,6 +113,18 @@ export class MemoryHost {
     finally {
       this.#retiring--
     }
+  }
+
+  async prepare(generation: string, route: ProviderRoute, body: string, query: string, user: string, reserve: number) {
+    const owner = this.#owner
+    const active = () => !this.#retiring && this.#status.state === 'ready' && this.#status.recall && this.#status.formation
+      && this.#status.generation === generation && this.#owner === owner
+    if (!active() || !owner?.prepare)
+      return
+    const signal = this.#generation.signal
+    const result = await owner.prepare(body, query, user, reserve, signal, route).catch(() => undefined)
+    if (active() && result && result !== body)
+      return { body: result, signal }
   }
 
   async exchange(input: ChatAttempt, cancellation?: AbortSignal) {
@@ -114,17 +150,18 @@ export class MemoryHost {
     })
   }
 
-  async committed(generation: string, user: string, assistant: string, reply = '') {
+  async committed(generation: string, user: string, assistant: string, reply = '', proof?: { text: string, reply: string }) {
     const partition = this.#partition
     const owner = this.#owner
     if (typeof user !== 'string' || typeof assistant !== 'string' || !/^[\w-]{1,96}$/u.test(user) || !/^[\w-]{1,96}$/u.test(assistant))
       return false
     if ((!partition?.committed && !partition?.conversation) || !owner?.ingest || !this.#status.formation || generation !== this.#status.generation)
       return false
+    const revision = this.#revision
     const admission = partition.conversation
       ? await partition.conversation.journal.commit(user, assistant, reply)
-      : await partition.committed?.(user, assistant)
-    if (!admission || this.route(admission.event.scope) !== generation || owner !== this.#owner
+      : await partition.committed?.(user, assistant, proof)
+    if (!admission || revision !== this.#revision || this.#retiring || this.route(admission.event.scope) !== generation || owner !== this.#owner
       || admission.event.turn !== user || admission.event.userMessage.id !== user || admission.event.assistantMessage.id !== assistant) {
       return false
     }
@@ -144,13 +181,13 @@ export class MemoryHost {
     this.#status = { ...disabled, generation: randomUUID(), state: 'recovering' }
   }
 
-  bind(partition?: NativePartition, withdrawalPending?: string) {
+  bind(partition?: NativePartition, withdrawalPending?: string, initial?: LocalPolicy) {
     if (this.#closed || this.#status.state === 'unsupported')
       return this.#queue
     if (partition && withdrawalPending)
       this.#pending.set(partition.id, withdrawalPending)
     this.#partition = partition
-    return this.#replace(disabled, false)
+    return this.#replace(withdrawalPending ? disabled : initial ?? disabled, false)
   }
 
   async update(generation: string, input: LocalPolicy) {
@@ -199,6 +236,9 @@ export class MemoryHost {
       }
       this.#owner = partition.open(policy, signal)
       await this.#owner.start()
+      await this.#removals
+      if (partition.journal && this.#owner.retire && !signal.aborted)
+        await partition.journal.reconcile(this.#owner.retire.bind(this.#owner))
       if (!signal.aborted) {
         this.#status = { ...this.#status, ...policy, state: 'ready' }
         if (policy.formation) {
@@ -245,8 +285,11 @@ export class MemoryHost {
       return { status: 'rejected' }
     if (signal.aborted)
       return { status: 'cancelled' }
-    if (mutation)
+    if (mutation) {
+      this.#revision++
+      partition.journal?.invalidate()
       partition.conversation?.journal.invalidate()
+    }
     let result = await owner.management(parsed.output, signal)
     // A background step can occupy the worker briefly. Never replay a confirmed mutation.
     for (const wait of [25, 75, 150]) {
@@ -257,8 +300,11 @@ export class MemoryHost {
         return { status: 'cancelled' }
       result = await owner.management(parsed.output, signal)
     }
-    if (mutation)
+    if (mutation) {
+      this.#revision++
+      partition.journal?.invalidate()
       partition.conversation?.journal.invalidate()
+    }
     return signal.aborted ? { status: 'cancelled' } : result
   }
 

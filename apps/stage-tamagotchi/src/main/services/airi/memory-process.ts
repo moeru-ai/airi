@@ -4,7 +4,7 @@ import type { FormationAdmission, FormationReceipt, FormationScope } from '@proj
 import type { ManagementReply, ManagementRequest } from '@proj-airi/stage-shared/memory-management'
 import type { LocalPolicy } from '@proj-airi/stage-shared/memory-policy'
 
-import type { NativePartition } from './memory-host'
+import type { NativePartition, ProviderRoute } from './memory-host'
 
 import process from 'node:process'
 
@@ -20,6 +20,7 @@ interface Installation {
   root: string
   digest: string
   service: string
+  application?: boolean
   port?: number
   profile: string
 }
@@ -79,8 +80,8 @@ export class MemoryProcess {
     })
     try {
       const { scope, epoch, policy } = this.#session
-      const selection = { scope, epoch, ...policy, disclosure: !!this.#installation.port && policy.recall }
-      const started = await this.#request('start', { release, profile, selection, port: this.#installation.port }, 20000)
+      const selection = { scope, epoch, ...policy, disclosure: (!!this.#installation.port || !!this.#installation.application) && policy.recall }
+      const started = await this.#request('start', { release, profile, selection, application: this.#installation.application, port: this.#installation.port }, 20000)
       this.#signal.throwIfAborted()
       if (started !== true || !child.connected)
         throw new Error('Memory runtime unavailable')
@@ -149,8 +150,8 @@ export class MemoryProcess {
     return this.#request<ManagementReply>('management', input, 5000, signal)
   }
 
-  prepare(body: string, query: string, turn: string, reserve: number, signal: AbortSignal) {
-    return this.#request<string>('prepare', { body, query, turn, reserve }, 125, signal)
+  prepare(body: string, query: string, turn: string, reserve: number, signal: AbortSignal, route?: ProviderRoute) {
+    return this.#request<string>('prepare', { body, query, turn, reserve, route }, 110, signal)
   }
 
   ingest(admission: FormationAdmission) {
