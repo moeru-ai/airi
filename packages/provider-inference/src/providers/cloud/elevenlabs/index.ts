@@ -17,6 +17,9 @@ export interface ElevenLabsSpeechOptions {
 /** The ElevenLabs API root. The adapter calls it directly, without the unspeech proxy. */
 const ELEVENLABS_API_BASE_URL = 'https://api.elevenlabs.io/v1/'
 
+/** Former default unspeech proxy root saved in older local configurations. */
+const UNSPEECH_PROXY_BASE_URL = 'https://unspeech.hyp3r.link/v1'
+
 /** ElevenLabs applies these values when a request names no voice settings. */
 const DEFAULT_ELEVENLABS_VOICE_SETTINGS = {
   similarityBoost: 0.75,
@@ -33,15 +36,28 @@ interface ElevenLabsVoiceEntry {
   verified_languages?: Array<{ language?: string | null, locale?: string | null }> | null
 }
 
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/$/, '')
+/**
+ * Resolves the ElevenLabs API base URL without a trailing slash.
+ *
+ * @example
+ * resolveElevenLabsBaseUrl('https://unspeech.hyp3r.link/v1/')
+ * // => 'https://api.elevenlabs.io/v1'
+ */
+function resolveElevenLabsBaseUrl(baseUrl?: string): string {
+  const normalized = baseUrl?.trim().replace(/\/+$/, '')
+
+  // NOTICE:
+  // Older local configurations saved `https://unspeech.hyp3r.link/v1/` as the default base URL.
+  // Native `/text-to-speech/{voice_id}` and `/voices` paths fail on the unspeech proxy.
+  // Remap that previous default to `ELEVENLABS_API_BASE_URL` while custom endpoints stay unchanged.
+  // Remove after persisted ElevenLabs configurations migrate off `unspeech.hyp3r.link`.
+  if (!normalized || normalized.toLowerCase() === UNSPEECH_PROXY_BASE_URL)
+    return ELEVENLABS_API_BASE_URL.replace(/\/$/, '')
+
+  return normalized
 }
 
-function isVoiceSettings(value: unknown): value is ElevenLabsVoiceSettings {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** Reads a readable language name, for example `American English` for `en-US`. */
+/** Falls back to the raw code when `Intl.DisplayNames` rejects it. */
 function languageTitle(code: string): string {
   try {
     return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code
@@ -81,17 +97,26 @@ function resolveVoiceLanguages(entry: ElevenLabsVoiceEntry): VoiceInfo['language
  */
 function createNativeElevenLabsProvider(
   apiKey: string,
-  baseUrl: string,
+  baseUrl?: string,
   baseVoiceSettings?: ElevenLabsVoiceSettings,
 ): SpeechProvider<ElevenLabsSpeechOptions | Record<string, unknown>> {
-  const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+  const normalizedBaseUrl = resolveElevenLabsBaseUrl(baseUrl)
 
   return {
     speech: (model: string, options?: ElevenLabsSpeechOptions | Record<string, unknown>): SpeechModel => async (request) => {
-      const requestVoiceSettings = isVoiceSettings(options?.voiceSettings) ? options.voiceSettings : undefined
+      const rawVoiceSettings = options?.voiceSettings
+      const requestVoiceSettings: ElevenLabsVoiceSettings | undefined
+        = typeof rawVoiceSettings === 'object' && rawVoiceSettings !== null && !Array.isArray(rawVoiceSettings)
+          ? rawVoiceSettings as ElevenLabsVoiceSettings
+          : undefined
 
-      // Priority: per-request options > provider-level config > defaults
-      const voiceSettings: ElevenLabsVoiceSettings = requestVoiceSettings ?? baseVoiceSettings ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS
+      // Priority: per-request options > provider settings > defaults.
+      const voiceSettings = {
+        stability: requestVoiceSettings?.stability ?? baseVoiceSettings?.stability ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.stability,
+        similarity_boost: requestVoiceSettings?.similarityBoost ?? baseVoiceSettings?.similarityBoost ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.similarityBoost,
+        style: requestVoiceSettings?.style ?? baseVoiceSettings?.style,
+        use_speaker_boost: requestVoiceSettings?.useSpeakerBoost ?? baseVoiceSettings?.useSpeakerBoost,
+      }
 
       const response = await globalThis.fetch(`${normalizedBaseUrl}/text-to-speech/${encodeURIComponent(request.voice ?? '')}`, {
         method: 'POST',
@@ -103,12 +128,7 @@ function createNativeElevenLabsProvider(
         body: JSON.stringify({
           text: request.input ?? '',
           model_id: model,
-          voice_settings: {
-            stability: voiceSettings.stability ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.stability,
-            similarity_boost: voiceSettings.similarityBoost ?? DEFAULT_ELEVENLABS_VOICE_SETTINGS.similarityBoost,
-            style: voiceSettings.style,
-            use_speaker_boost: voiceSettings.useSpeakerBoost,
-          },
+          voice_settings: voiceSettings,
         }),
         // The caller aborts the signal when it interrupts the speech segment.
         signal: request.signal,
@@ -122,9 +142,8 @@ function createNativeElevenLabsProvider(
   }
 }
 
-/** Reads the voices of the account from `GET /v1/voices`. */
-async function listNativeElevenLabsVoices(apiKey: string, baseUrl: string, signal?: AbortSignal): Promise<VoiceInfo[]> {
-  const response = await globalThis.fetch(`${normalizeBaseUrl(baseUrl)}/voices`, {
+async function listNativeElevenLabsVoices(apiKey: string, baseUrl?: string, signal?: AbortSignal): Promise<VoiceInfo[]> {
+  const response = await globalThis.fetch(`${resolveElevenLabsBaseUrl(baseUrl)}/voices`, {
     headers: { 'xi-api-key': apiKey },
     signal,
   })
@@ -220,7 +239,7 @@ export const providerElevenLabs = defineProvider<ElevenLabsConfig, 'elevenlabs'>
   }),
   createProvider(config) {
     // NOTICE: Calls the ElevenLabs API directly instead of the unspeech proxy. See `createNativeElevenLabsProvider`.
-    return createNativeElevenLabsProvider(config.apiKey.trim(), config.baseUrl?.trim() || ELEVENLABS_API_BASE_URL, config.voiceSettings)
+    return createNativeElevenLabsProvider(config.apiKey.trim(), config.baseUrl, config.voiceSettings)
   },
 
   validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
@@ -236,7 +255,7 @@ export const providerElevenLabs = defineProvider<ElevenLabsConfig, 'elevenlabs'>
     })),
     voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey, baseUrl }),
     listVoices: async (config, _provider, _model, signal) => {
-      const voices = await listNativeElevenLabsVoices(config.apiKey.trim(), config.baseUrl?.trim() || ELEVENLABS_API_BASE_URL, signal)
+      const voices = await listNativeElevenLabsVoices(config.apiKey.trim(), config.baseUrl, signal)
 
       // Keep the default ElevenLabs voices together at the end of the list.
       const ariaIndex = voices.findIndex(voice => voice.name.includes('Aria'))

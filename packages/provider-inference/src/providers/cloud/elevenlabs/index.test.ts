@@ -25,14 +25,18 @@ function voicesResponse(voices: unknown[]) {
  * Drives the adapter the way xsai's `generateSpeech` does: it invokes the
  * returned `SpeechModel` directly with the speech request options.
  */
-async function synthesize(options?: ElevenLabsSpeechOptions, signal?: AbortSignal) {
+async function synthesize(
+  options?: ElevenLabsSpeechOptions,
+  signal?: AbortSignal,
+  configOverride?: Partial<typeof config>,
+) {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([0x49, 0x44, 0x33]), {
     status: 200,
     headers: { 'Content-Type': 'audio/mpeg' },
   }))
   vi.stubGlobal('fetch', fetchMock)
 
-  const provider = await providerElevenLabs.createProvider(config) as SpeechProvider<ElevenLabsSpeechOptions>
+  const provider = await providerElevenLabs.createProvider({ ...config, ...configOverride }) as SpeechProvider<ElevenLabsSpeechOptions>
   const speechModel = provider.speech('eleven_multilingual_v2', options)
 
   const response = await speechModel({
@@ -87,6 +91,33 @@ describe('providerElevenLabs speech', () => {
       style: 0.3,
       use_speaker_boost: true,
     })
+  })
+
+  it('merges partial per-request voice settings with provider defaults', async () => {
+    const { sent } = await synthesize({
+      voiceSettings: { style: 0.3 },
+    })
+
+    expect(sent.voice_settings).toEqual({
+      stability: 0.4,
+      similarity_boost: 0.6,
+      style: 0.3,
+    })
+  })
+
+  it.each([
+    'https://unspeech.hyp3r.link/v1/',
+    'https://unspeech.hyp3r.link/v1',
+  ])('remaps saved unspeech proxy baseUrl %s to the native ElevenLabs API for speech', async (savedBaseUrl) => {
+    const { url } = await synthesize(undefined, undefined, { baseUrl: savedBaseUrl })
+
+    expect(url).toBe('https://api.elevenlabs.io/v1/text-to-speech/voice%20id%2F1')
+  })
+
+  it('keeps custom baseUrl endpoints unchanged for speech', async () => {
+    const { url } = await synthesize(undefined, undefined, { baseUrl: 'https://proxy.example.com/elevenlabs/v1/' })
+
+    expect(url).toBe('https://proxy.example.com/elevenlabs/v1/text-to-speech/voice%20id%2F1')
   })
 
   it('passes the abort signal to the native request', async () => {
@@ -164,5 +195,30 @@ describe('providerElevenLabs voice catalog', () => {
     const provider = await providerElevenLabs.createProvider(config)
 
     await expect(listVoices(config, provider)).rejects.toThrow(/401.*detected_unusual_activity/)
+  })
+
+  it.each([
+    'https://unspeech.hyp3r.link/v1/',
+    'https://unspeech.hyp3r.link/v1',
+  ])('remaps saved unspeech proxy baseUrl %s to the native ElevenLabs API for voice listing', async (savedBaseUrl) => {
+    const fetchMock = vi.fn<typeof fetch>(async () => voicesResponse([]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const savedConfig = { ...config, baseUrl: savedBaseUrl }
+    const provider = await providerElevenLabs.createProvider(savedConfig)
+    await listVoices(savedConfig, provider)
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.elevenlabs.io/v1/voices')
+  })
+
+  it('keeps custom baseUrl endpoints unchanged for voice listing', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => voicesResponse([]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const customConfig = { ...config, baseUrl: 'https://proxy.example.com/elevenlabs/v1/' }
+    const provider = await providerElevenLabs.createProvider(customConfig)
+    await listVoices(customConfig, provider)
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://proxy.example.com/elevenlabs/v1/voices')
   })
 })
