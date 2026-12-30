@@ -67,6 +67,7 @@ const providerAttributesById = {
   'elevenlabs': paidCloud,
   'featherless-ai': paidCloud,
   'fireworks-ai': paidCloud,
+  'fish-audio-speech': paidCloud,
   'google-gemini-transcription': paidCloud,
   'google-generative-ai': paidCloud,
   'groq': paidCloud,

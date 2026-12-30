@@ -48,6 +48,7 @@ import { providerTogetherAI } from './cloud/together-ai'
 import {
   providerAlibabaCloudModelStudio,
   providerDeepgramTts,
+  providerFishAudioSpeech,
   providerMicrosoftSpeech,
   providerVolcengineSpeech,
 } from './cloud/unspeech'
@@ -138,6 +139,7 @@ export const portableProviderDefinitions = eraseProviderDefinitions(
   providerTogetherAI,
   providerAlibabaCloudModelStudio,
   providerDeepgramTts,
+  providerFishAudioSpeech,
   providerMicrosoftSpeech,
   providerVolcengineSpeech,
   providerVolcengineCodingPlan,

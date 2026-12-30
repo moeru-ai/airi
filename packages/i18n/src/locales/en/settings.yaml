@@ -2784,6 +2784,32 @@ pages:
       fireworks:
         description: fireworks.ai
         title: Fireworks.ai
+      fish-audio-speech:
+        description: fish.audio
+        errors:
+          provider-initialization-failed: Failed to initialize the Fish Audio provider.
+        fields:
+          field:
+            latency:
+              description: Select how soon speech starts. Lower latency can reduce stability.
+              label: Latency
+              options:
+                balanced: Balanced
+                low: Low
+                normal: Normal (best quality)
+              placeholder: Select a latency...
+            model:
+              description: Replies use this model when Fish Audio is the provider in the Speech module.
+            voice-id:
+              description: >-
+                Replies use this voice when Fish Audio is the provider in the Speech module.
+                Your own voices are in the list of the Voice Playground. To use a public voice,
+                paste its ID from the address of its page on fish.audio.
+              label: Voice ID
+              placeholder: Paste a Fish Audio voice ID...
+        playground:
+          default-text: Hello! This is a test of Fish Audio speech synthesis.
+        title: Fish Audio
       google-gemini-audio-speech:
         description: aistudio.google.com
         title: Google Gemini

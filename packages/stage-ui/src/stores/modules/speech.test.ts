@@ -713,6 +713,26 @@ describe('vOICEVOX provider defaults', () => {
     expect(speech.configured).toBe(true)
   })
 
+  it('keeps a Fish Audio voice ID that the account catalog does not list', async () => {
+    const provider = 'fish-audio-speech'
+    const providers = useProviderStore()
+    const accountVoice = { id: 'cloned-voice', name: 'My clone', languages: [], provider }
+    vi.spyOn(providers, 'listProviderVoices').mockResolvedValue([accountVoice])
+    await providers.initializeProvider(provider)
+    const speech = useSpeechStore()
+    await speech.selectProviderModel(provider, 's2.1-pro', 'public-voice-id')
+    await speech.loadVoicesForProvider(provider, 's2.1-pro')
+    await speech.ensureActiveSpeechVoice()
+
+    expect(speech.activeSpeechVoiceId).toBe('public-voice-id')
+    expect(speech.activeSpeechVoice).toMatchObject({ id: 'public-voice-id', languages: [], provider })
+
+    speech.activeSpeechVoiceId = 'cloned-voice'
+    await speech.ensureActiveSpeechVoice()
+
+    expect(speech.activeSpeechVoice).toEqual(accountVoice)
+  })
+
   it('invalidates cached voices when configuration changes or the provider session expires', async () => {
     const providers = useProviderStore()
     const voices = [{ id: 'cached', name: 'Cached', languages: [], provider: 'microsoft-speech' }]

@@ -101,6 +101,7 @@ describe('migrated provider definitions', () => {
       'browser-web-speech-api',
       'elevenlabs',
       'deepgram-tts',
+      'fish-audio-speech',
       'microsoft-speech',
       'index-tts-vllm',
       'alibaba-cloud-model-studio',

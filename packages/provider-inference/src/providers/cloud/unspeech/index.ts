@@ -18,7 +18,7 @@ import {
 } from 'unspeech'
 import { z } from 'zod'
 
-import { adaptLegacySpeechProvider } from '../../../xsai'
+import { adaptLegacySpeechProvider, createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const unspeechConfigSchema = z.object({
@@ -34,7 +34,14 @@ const volcengineSpeechConfigSchema = unspeechConfigSchema.extend({
   app: z.object({ appId: z.string() }),
 })
 
+const fishAudioLatencySchema = z.enum(['low', 'balanced', 'normal'])
+
+const fishAudioSpeechConfigSchema = unspeechConfigSchema.extend({
+  latency: fishAudioLatencySchema.default('balanced'),
+})
+
 type UnspeechConfig = z.input<typeof unspeechConfigSchema>
+type FishAudioSpeechConfig = z.input<typeof fishAudioSpeechConfigSchema>
 type MicrosoftSpeechConfig = z.input<typeof microsoftSpeechConfigSchema>
 type VolcengineSpeechConfig = z.input<typeof volcengineSpeechConfigSchema>
 
@@ -144,6 +151,80 @@ export const providerDeepgramTts = defineProvider<UnspeechConfig, 'deepgram-tts'
         provider: 'deepgram-tts',
         description: voice.description,
         languages: voice.languages,
+        gender: voice.labels?.gender,
+      }))
+    },
+  },
+})
+
+export const providerFishAudioSpeech = defineProvider<FishAudioSpeechConfig, 'fish-audio-speech'>({
+  id: 'fish-audio-speech',
+  name: 'Fish Audio',
+  nameLocalize: ({ t }) => t('settings.pages.providers.provider.fish-audio-speech.title'),
+  description: 'fish.audio',
+  descriptionLocalize: ({ t }) => t('settings.pages.providers.provider.fish-audio-speech.description'),
+  tasks: ['text-to-speech'],
+  icon: 'i-lobe-icons:fishaudio',
+  createProviderConfig: ({ t }) => createUnspeechConfigSchema(unspeechConfigSchema, t).extend({
+    latency: fishAudioSpeechConfigSchema.shape.latency.meta({
+      labelLocalized: t('settings.pages.providers.provider.fish-audio-speech.fields.field.latency.label'),
+      descriptionLocalized: t('settings.pages.providers.provider.fish-audio-speech.fields.field.latency.description'),
+      type: 'select',
+      options: [
+        { label: t('settings.pages.providers.provider.fish-audio-speech.fields.field.latency.options.low'), value: 'low' },
+        { label: t('settings.pages.providers.provider.fish-audio-speech.fields.field.latency.options.balanced'), value: 'balanced' },
+        { label: t('settings.pages.providers.provider.fish-audio-speech.fields.field.latency.options.normal'), value: 'normal' },
+      ],
+    }),
+  }),
+  createProvider(config) {
+    // `unspeech` declares `createUnFishAudio` in its types, but 0.1.20 and 0.1.23 do not export it at runtime.
+    const client = createOpenAICompatibleProvider({
+      apiKey: config.apiKey.trim(),
+      baseURL: config.baseUrl?.trim() ?? '',
+    })
+
+    return {
+      // The speech store passes the saved provider config as options. Only the latency belongs in the request.
+      // It takes precedence, because a cached instance keeps the config that it was created with.
+      speech: (model: string, options?: Record<string, unknown>) => client.speech(`fishaudio/${model}`, {
+        extra_body: { latency: fishAudioLatencySchema.catch('balanced').parse(options?.latency ?? config.latency) },
+      }),
+    }
+  },
+  validationRequiredWhen: config => Boolean(config.apiKey?.trim() && config.baseUrl?.trim()),
+  validators: createUnspeechValidators('fish-audio-speech'),
+  extraMethods: {
+    // Fish Audio retires `s1` on 2026-12-31, so the list leaves it out.
+    listModelCatalog: async () => ({
+      models: [
+        { id: 's2.1-pro', name: 'S2.1 Pro', provider: 'fish-audio-speech', description: '', deprecated: false },
+        { id: 's2-pro', name: 'S2 Pro', provider: 'fish-audio-speech', description: '', deprecated: false },
+        { id: 'drama-3', name: 'Drama 3', provider: 'fish-audio-speech', description: '', deprecated: false },
+      ],
+      defaultModel: 's2.1-pro',
+    }),
+    voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey, baseUrl }),
+    // The public library is too large for a selector. `self=true` lists the voices of the account.
+    // The user enters the ID of any other voice.
+    listVoices: async (config, _provider, _model, signal) => {
+      const voices = await listVoices({
+        abortSignal: signal,
+        apiKey: config.apiKey.trim(),
+        baseURL: (config.baseUrl?.trim() ?? '').replace(/v1\/$/, ''),
+        query: 'provider=fishaudio&self=true',
+      })
+      // `voices` can be null for an account without its own voices.
+      if (!Array.isArray(voices))
+        return []
+
+      return voices.map(voice => ({
+        id: voice.id,
+        name: voice.name,
+        provider: 'fish-audio-speech',
+        description: voice.description,
+        previewURL: voice.preview_audio_url,
+        languages: voice.languages ?? [],
         gender: voice.labels?.gender,
       }))
     },

@@ -96,6 +96,22 @@ Messages requests of Anthropic and Anthropic Compatible use [prompt caching](htt
 The request-level `cache_control` covers the steps of the current turn.
 The current turn gets no breakpoint of its own, because its runtime context and its thinking change in the next turn.
 
+## Fish Audio speech
+
+`fish-audio-speech` uses the Fish Audio key of the user through an [unspeech](https://github.com/moeru-ai/unspeech) endpoint with the `fishaudio` backend.
+A request sends the model as `fishaudio/<model>` and the voice as a Fish Audio voice ID. `extra_body.latency` is `low`, `balanced`, or `normal`.
+
+The voice catalog lists only the voices of the account, including cloned voices. The public library is too large for a selector.
+
+To use a public voice:
+
+1. Open Settings → Providers → Fish Audio.
+2. Paste the ID from the voice page on fish.audio into Voice ID.
+3. Open Settings → Modules → Speech, and select Fish Audio.
+
+Replies use the model and the voice of the provider page until the Speech module selects others.
+While Fish Audio is the selected speech provider, a change on the provider page also changes the Speech module.
+
 ## OpenRouter speech
 
 The speech provider discovers dedicated speech and supported chat-audio models with one request to `models?output_modalities=speech,audio`.

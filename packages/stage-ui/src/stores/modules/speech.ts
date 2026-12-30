@@ -696,24 +696,27 @@ export const useSpeechStore = defineStore('speech', () => {
     if (!voiceId)
       return
 
-    // The manual control persists only the ID. Rebuild its runtime voice after discovery confirms an empty catalog for this model.
-    const customOpenRouterVoice = providerStore.getProvider(activeSpeechProvider.value)?.definitionId === 'openrouter-audio-speech'
-      && voiceCatalogIdentities.value[activeSpeechProvider.value]?.model === activeSpeechModel.value
-      && voices[activeSpeechProvider.value]?.length === 0
+    // The manual control persists only the ID. Rebuild its runtime voice after discovery for this model.
+    // OpenRouter allows it for an empty catalog. Fish Audio lists only the voices of the account, but any public ID is valid.
+    const definitionId = providerStore.getProvider(activeSpeechProvider.value)?.definitionId
+    const catalogVoices = voices[activeSpeechProvider.value]
+    const customVoice = voiceCatalogIdentities.value[activeSpeechProvider.value]?.model === activeSpeechModel.value
+      && ((definitionId === 'openrouter-audio-speech' && catalogVoices?.length === 0)
+        || (definitionId === 'fish-audio-speech' && catalogVoices?.every(voice => voice.id !== voiceId)))
     let nextVoice: VoiceInfo | undefined
-    if (activeSpeechProvider.value === 'openai-compatible-audio-speech' || customOpenRouterVoice) {
+    if (activeSpeechProvider.value === 'openai-compatible-audio-speech' || customVoice) {
       nextVoice = {
         id: voiceId,
         name: voiceId,
         description: voiceId,
         previewURL: '',
-        languages: customOpenRouterVoice ? [] : [{ code: 'en', title: 'English' }],
+        languages: customVoice ? [] : [{ code: 'en', title: 'English' }],
         provider: activeSpeechProvider.value,
         gender: 'neutral',
       }
     }
     else {
-      nextVoice = voices[activeSpeechProvider.value]?.find(voice => voice.id === voiceId)
+      nextVoice = catalogVoices?.find(voice => voice.id === voiceId)
     }
 
     if (!nextVoice || isEqual(activeSpeechVoice.value, nextVoice))
