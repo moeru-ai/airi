@@ -219,7 +219,8 @@ function approve(row: HistoryRow) {
 function reject() {
   return run(async () => {
     if (history.value.waiting)
-      await recipesStore.remove(history.value.waiting.id)
+      // Another window can approve the change meanwhile. `discard` leaves an approved recipe as it is.
+      await recipesStore.discard(history.value.waiting.id)
   })
 }
 

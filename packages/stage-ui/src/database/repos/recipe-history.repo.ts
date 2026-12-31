@@ -35,7 +35,6 @@ const records = prefixStorage(storage, 'recipe-history')
 const keyOf = (recipeId: string, at: number) => normalizeKey(`${recipeId}:${at}`)
 const timeOf = (key: string) => Number(key.slice(key.lastIndexOf(':') + 1))
 
-/** The entries that a write of the recipes adds and removes, by key. */
 export interface RecipeHistoryChanges {
   added: Map<string, RecipeHistoryEntry>
   removed: string[]

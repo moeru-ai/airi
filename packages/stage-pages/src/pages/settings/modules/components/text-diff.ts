@@ -89,8 +89,8 @@ function rowsOfRun(removed: string[], added: string[], code: boolean): DiffRow[]
  */
 export function diffBlocksOf(before: string, after: string, code = false): DiffBlock[] {
   const rows: DiffRow[] = []
-  const linesOf = (text: string) => text ? text.split('\n') : []
-  const parts = diffArrays(linesOf(before), linesOf(after))
+  // An empty text has no lines. A split gives it one.
+  const parts = diffArrays(before ? before.split('\n') : [], after ? after.split('\n') : [])
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!
     if (!part.added && !part.removed) {
@@ -102,14 +102,12 @@ export function diffBlocksOf(before: string, after: string, code = false): DiffB
     index += run.length - 1
   }
 
-  const near = (index: number) => rows.slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1).some(row => row.kind !== 'same')
-  // A blank line beside the hidden lines gives no context, so it hides with them.
-  const isBlank = (row: DiffRow) => row.kind === 'same' && !row.text.trim()
-  const hides = (index: number) => index < 0 || index >= rows.length || (rows[index]!.kind === 'same' && !near(index))
-  const hiddenAt = rows.map((row, index) => hides(index) || (isBlank(row) && (hides(index - 1) || hides(index + 1))))
+  const isFar = rows.map((row, index) => row.kind === 'same' && rows.slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1).every(item => item.kind === 'same'))
+  // A blank line beside the hidden lines, or at an end of the text, gives no context, so it hides too.
+  const isHidden = rows.map((row, index) => isFar[index] || (row.kind === 'same' && !row.text.trim() && ((isFar[index - 1] ?? true) || (isFar[index + 1] ?? true))))
   const blocks: DiffBlock[] = []
   rows.forEach((row, index) => {
-    const hidden = hiddenAt[index]!
+    const hidden = isHidden[index]!
     const last = blocks.at(-1)
     if (last?.hidden === hidden)
       last.rows.push(row)
