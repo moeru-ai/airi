@@ -1,4 +1,5 @@
 import type { CardNode } from './card-node'
+import type { StoredRecipeValue } from './card-storage'
 import type { CardAction, CardEvent, CardScript, CardStorageDeclaration } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -7,6 +8,7 @@ import { recipeToolName, recipeToolPrefix, TOOL_NAME_MAX } from '../../tools/rec
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
 import { readCardNode } from './card-node'
+import { readStored } from './card-storage'
 import { actionEvent, wakeTimeOf } from './script'
 
 /** Whether an effect gives a new value: a value that it sets, other than the one before. */
@@ -301,4 +303,23 @@ export async function storageOf(module: string | undefined): Promise<CardStorage
   if (!module)
     return undefined
   return withModule<CardStorageDeclaration | undefined>(module, script => script.storage(), () => undefined)
+}
+
+/**
+ * What the cards of a module get from a stored value:
+ * - `read`: the value, as it is or converted.
+ * - `undeclared`: nothing, because the module declares no storage or does not load.
+ * - `unconverted`: nothing, because the module cannot convert the value of another version.
+ */
+export type StorageReading = 'read' | 'undeclared' | 'unconverted'
+
+/** Tries `module` on a copy of the stored value. Nothing is stored. */
+export async function storageReadingOf(module: string | undefined, record: StoredRecipeValue): Promise<StorageReading> {
+  if (!module)
+    return 'undeclared'
+  return withModule<StorageReading>(module, (script) => {
+    if (!script.storage())
+      return 'undeclared'
+    return readStored(script, record) ? 'read' : 'unconverted'
+  }, () => 'undeclared')
 }

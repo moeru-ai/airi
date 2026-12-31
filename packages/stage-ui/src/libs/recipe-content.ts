@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipeDecision, RecipePermission } from '@proj-airi/core-agent'
 
-import { isEqual } from 'es-toolkit'
+import { isEqual, pick } from 'es-toolkit'
 
 /**
  * The keys of the fields that say what a recipe does. A change that the character proposes moves some of them, and the
@@ -46,6 +46,15 @@ export function changedKeys(before: Partial<RecipeContent>, after: Partial<Recip
 export function recipeContentOf(recipe: RecipeContent): RecipeContent {
   const { name, description, instructions, decision, keywords, background, module, cards, permissions } = recipe
   return { name, description, instructions, decision, keywords, background, module, cards, permissions }
+}
+
+/**
+ * What a recipe does after an approval of `change`. Only the fields that the change changed since its `base` move, so a
+ * field that the owner changed meanwhile stays. A field that the change emptied empties.
+ */
+export function approvedContentOf(current: RecipeContent, change: RecipeContent & Pick<Recipe, 'base'>): RecipeContent {
+  const moved = change.base ? changedKeys(change.base, change) : RECIPE_CONTENT_KEYS
+  return { ...recipeContentOf(current), ...pick(recipeContentOf(change), [...moved]) }
 }
 
 /**

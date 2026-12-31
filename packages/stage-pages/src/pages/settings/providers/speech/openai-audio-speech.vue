@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SpeechProvider } from '@proj-airi/provider-inference'
 
+import { OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_SPEED_RANGE, resolveOpenAIRealtimeSpeechModel } from '@proj-airi/provider-inference'
 import {
   SpeechPlayground,
   SpeechProviderSettings,
@@ -25,13 +26,14 @@ const defaultVoiceSettings = {
 
 // Get provider metadata
 const providerId = 'openai-audio-speech'
-const defaultModel = 'gpt-4o-mini-tts'
+const defaultModel = OPENAI_REALTIME_SPEECH_MODEL
 
 const speed = ref<number>(1.0)
 
 // Model selection
 const model = computed({
-  get: () => providers.value[providerId]?.model as string | undefined || defaultModel,
+  // A saved Speech API model, such as tts-1, uses its Realtime replacement.
+  get: () => resolveOpenAIRealtimeSpeechModel(providers.value[providerId]?.model as string | undefined),
   set: (value) => {
     if (!providers.value[providerId])
       providers.value[providerId] = {}
@@ -110,8 +112,7 @@ watch(speed, async () => {
 watch(model, async () => {
   const providerConfig = providerStore.getProviderConfig(providerId)
   providerConfig.model = model.value
-  // Reload voices when model changes to ensure compatibility filtering is applied
-  // Note: Voice compatibility varies by model - some voices (ballad, verse, marin, cedar) are only compatible with gpt-4o-mini-tts models
+  // Reload voices when the model changes so that compatibility filtering applies.
   await speechStore.loadVoicesForProvider(providerId)
 })
 </script>
@@ -138,8 +139,8 @@ watch(model, async () => {
         v-model="speed"
         :label="t('settings.pages.providers.provider.common.fields.field.speed.label')"
         :description="t('settings.pages.providers.provider.common.fields.field.speed.description')"
-        :min="0.5"
-        :max="2.0" :step="0.01"
+        :min="OPENAI_REALTIME_SPEED_RANGE.min"
+        :max="OPENAI_REALTIME_SPEED_RANGE.max" :step="0.01"
       />
     </template>
 

@@ -24,7 +24,6 @@ import * as v from 'valibot'
 
 import { diagnoseBrowserActionError } from '../browser-dom/browser-repair-contract'
 import { getUnsupportedBrowserDomActions, isBrowserDomActionSupported } from '../browser-dom/capabilities'
-import { projectTraceEvent } from '../contracts/trace-evidence'
 import { getRuntimePreflight } from '../preflight'
 import { summarizeRunState } from '../transparency'
 import {
@@ -1087,10 +1086,7 @@ export function registerComputerUseTools(params: RegisterComputerUseToolsOptions
       limit: z.number().int().min(1).max(200).optional().describe('How many recent trace entries to return'),
     },
     async ({ limit }) => {
-      const trace = runtime.session.getRecentTrace(limit).map(entry => ({
-        ...entry,
-        atEvent: projectTraceEvent(entry),
-      }))
+      const trace = runtime.session.getRecentTrace(limit)
       return {
         content: [
           textContent(`Trace entries returned: ${trace.length}`),

@@ -6,14 +6,15 @@ import { computed } from 'vue'
 import BasicButton from '../basic-button.vue'
 import Tooltip from '../tooltip.vue'
 
-import { dockItemClasses } from './classes'
+import { dockItemClasses, dockItemColorClasses } from './classes'
 import { injectDockContext } from './context'
 
 /**
  * A round icon button of a `Dock`. Its `label` names it and shows as its tooltip.
  *
  * A toggle passes `pressed`. Only the icon of a toggle that is on takes the theme color. A hover shows the same neutral
- * background on every button and keeps the icon color, so a toggle that is off never looks on.
+ * background on every button and keeps the icon color, so a toggle that is off never looks on. Inside a dock, the dock
+ * draws that background. Outside a dock, the button draws its own.
  */
 // The root is the tooltip, which renders no element, so attributes such as `class` and listeners go to the button.
 // The trigger of a menu can therefore wrap the button.
@@ -56,6 +57,9 @@ const dock = injectDockContext(null)
 const size = computed(() => dock?.size.value ?? 'sm')
 const variant = computed(() => dock?.variant.value ?? 'default')
 const icon = computed(() => props.pressed && props.pressedIcon ? props.pressedIcon : props.icon)
+const sizeClasses = { sm: 'size-7', md: 'size-9', lg: 'size-10' } as const
+// The large button keeps the icon of the medium button.
+const iconSizeClasses = { sm: 'size-4', md: 'size-5', lg: 'size-5' } as const
 </script>
 
 <template>
@@ -71,20 +75,21 @@ const icon = computed(() => props.pressed && props.pressedIcon ? props.pressedIc
   >
     <BasicButton
       type="button"
+      :data-dock-item="dock ? 'icon' : undefined"
       size="unset"
       :aria-label="props.label"
       :aria-pressed="props.pressed"
       :disabled="props.disabled"
       :loading="props.loading"
       :class="[
-        size === 'md' ? 'size-9' : 'size-7',
+        sizeClasses[size],
         'shrink-0 rounded-full outline-none',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-        dockItemClasses(variant, props.pressed),
+        dock ? dockItemColorClasses(variant, props.pressed) : dockItemClasses(variant, props.pressed),
       ]"
     >
       <slot>
-        <span v-if="!props.loading && icon" :class="[icon, size === 'md' ? 'size-5' : 'size-4']" />
+        <span v-if="!props.loading && icon" :class="[icon, iconSizeClasses[size]]" />
       </slot>
     </BasicButton>
   </Tooltip>
