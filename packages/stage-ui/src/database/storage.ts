@@ -17,7 +17,7 @@ import { createStorage } from 'unstorage'
 
 type ValueRow = KeyValueRow | IdValueRow
 /** The tables of `profile-<id>` that hold `{ key | id, value }` records. */
-type ProfileValueStore = 'sync_meta' | 'memories' | 'recipes' | 'recipe_state' | 'assets_index' | 'trash'
+type ProfileValueStore = 'sync_meta' | 'memories' | 'recipes' | 'recipe_state' | 'recipe_history' | 'assets_index' | 'trash'
 
 interface ClientDbDriverOptions {
   /** The table of the mount. The getter runs on each call, so the mount follows the active profile. */
@@ -149,6 +149,7 @@ function mountClientStorage(target: Storage, resolveProfileId: () => string): St
   target.mount('memory', createClientDbDriver({ table: profileTable('memories'), memoryScope: profileScope, keyField: 'id' }, 'memories'))
   target.mount('recipes', createClientDbDriver({ table: profileTable('recipes'), memoryScope: profileScope, keyField: 'id' }, 'recipes'))
   target.mount('recipe-storage', createClientDbDriver({ table: profileTable('recipe_state'), memoryScope: profileScope, keyField: 'key' }, 'recipe_state'))
+  target.mount('recipe-history', createClientDbDriver({ table: profileTable('recipe_history'), memoryScope: profileScope, keyField: 'key' }, 'recipe_history'))
   target.mount('stickers', createClientDbDriver({ table: profileTable('assets_index'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'stickers:' }, 'assets_index'))
   target.mount('trash', createClientDbDriver({ table: profileTable('trash'), memoryScope: profileScope, keyField: 'key' }, 'trash'))
 
