@@ -152,11 +152,10 @@ export class LocalMemory {
       return { status: 'rejected' as const, reason: 'confirmation-required' }
     this.#assert(input.scope)
     this.#priority++
-    const epochs = this.#epochs!
     const result = await owner.formationReconcile({
       ...input,
-      authorizationEpoch: epochs.authorizationEpoch + Number(input.type === 'pause' || input.type === 'withdraw'),
-      consentEpoch: epochs.consentEpoch + Number(input.type === 'withdraw'),
+      authorizationEpoch: this.#epochs!.authorizationEpoch + Number(input.type === 'pause' || input.type === 'withdraw'),
+      consentEpoch: this.#epochs!.consentEpoch + Number(input.type === 'withdraw'),
     })
     if (input.type === 'withdraw' || input.type === 'pause' || input.type === 'delete-session')
       await this.stop()

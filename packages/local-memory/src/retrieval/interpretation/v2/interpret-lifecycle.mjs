@@ -1,14 +1,12 @@
-import { clauses, hits, lex, relationHits, span, syntax } from '../../classification-r1/language'
-import { qualifiersFor, scopedClauses } from '../../classification-r2/qualifiers'
 import { coreference, matchKey, terms } from '../../classification/evidence'
-import { nameHits } from '../v5/language-v4'
+import { clauses, hits, lex, nameHits, relationHits, span, syntax } from '../v5/language-v4'
+import { qualifiersFor, scopedClauses } from '../v5/qualifiers-compound-v4'
 
-export const interpretationContract = 'classification-r2/1.0.0'
 export const bounds = Object.freeze({ textUnits: 1024, contextTurns: 4, aliases: 64, clauses: 12 })
 const participantParticles = /^(?:[はがをのに]|को|ने|কে)/u
 const simpleValue = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._+/#'’:-]{0,79}$/u
 const clauseConnective = /\b(?:and|or|because|when|that|though|unless|whether|neither|nor)\b|そして|または/u
-const hasConnective = text => clauseConnective.test(text) || hits(text, ['और', 'या', 'এবং', 'অথবা']).length > 0
+export const hasConnective = text => clauseConnective.test(text) || hits(text, ['और', 'या', 'এবং', 'অথবা']).length > 0
 const explicitYear = /\bin\s+((?:19|20)\d{2})(?!\p{N})|(?<!\p{N})((?:19|20)\d{2})(?:年|\s+में|\s+সালে)/giu
 const obviousStem = /^[a-z][a-z-]{2,23}$/iu
 
@@ -55,15 +53,14 @@ function temporal(text, now, observedAt) {
 }
 
 function markers(text) {
-  const scan = kind => hits(text, syntax[kind])
-  const negatives = scan('negate')
-  const modalities = ['report', 'hypothetical', 'possible', 'plan'].filter(kind => scan(kind).length)
+  const negatives = hits(text, syntax.negate)
+  const modalities = ['report', 'hypothetical', 'possible', 'plan'].filter(kind => hits(text, syntax[kind]).length)
   return {
     polarity: negatives.length > 1 ? 'unknown' : negatives.length ? 'negative' : 'positive',
     modality: modalities[0] ?? 'asserted',
     nestedModality: modalities.length > 1,
     negation: negatives,
-    correction: scan('correction').length > 0,
+    correction: hits(text, syntax.correction).length > 0,
   }
 }
 
@@ -116,14 +113,15 @@ function openRelation(clause, subject, query) {
   return { key: `lex:${token.key}`, start, end: start + token.end, form: token.key, open: true, query }
 }
 
-function parseClause(source, original, env, query, predicateScript = false) {
+export function parseClause(source, original, env, query, predicateScript = false) {
   const oldAux = hits(original.text, ['used to'])
   const relationsIn = text => relationHits(text).filter(hit => !oldAux.some(aux => hit.start === aux.start && hit.end < aux.end))
-  const baseRelation = relationsIn(original.text)[0]
-  const { core: clause, items: scoped } = qualifiersFor(source, original, baseRelation, env.aliases)
+  const originalRelations = relationsIn(original.text)
+  const baseRelation = originalRelations[0]
+  const { core: clause, items: scoped } = qualifiersFor(source, original, baseRelation, env.aliases, query)
   const people = mentions(clause, env.aliases, source.roles ?? {})
   const subject = people[0]
-  const frame = relationsIn(clause.text)
+  const frame = clause.text === original.text ? originalRelations : relationsIn(clause.text)
   const relation = frame[0] ?? openRelation(clause, subject, query)
   const qualifiers = markers(clause.text)
   const scriptProbe = predicateScript ? relation?.form ?? '' : clause.text
@@ -174,7 +172,10 @@ function parseClause(source, original, env, query, predicateScript = false) {
     issues.push('subject_predicate_scope')
   if (qualifiers.polarity === 'unknown')
     issues.push('negation_scope')
-  if (isJapanese && relation && !/^(?:です|[かのねよ]|のか|ない|なかった|予定)*$/u.test(clause.text.slice(relation.end).trim()))
+  const tail = relation && clause.text.slice(relation.end).trim()
+  const historicalCopula = !query && time.mode === 'historical'
+    && ['closed', 'superseded'].includes(source.state) && /^(?:でした|だった)$/u.test(tail)
+  if (isJapanese && relation && !historicalCopula && !/^(?:です|[かのねよ]|のか|ない|なかった|予定)*$/u.test(tail))
     issues.push('predicate_scope')
   if (qualifiers.nestedModality || hits(clause.text, ['not only', 'no longer', 'not sure', 'never without', 'not necessarily']).length)
     issues.push('modality_scope')
@@ -216,7 +217,7 @@ function parseClause(source, original, env, query, predicateScript = false) {
   }
 }
 
-function guard(source, env) {
+export function validInterpretationInput(source, env) {
   return typeof source?.text === 'string' && source.text.length <= bounds.textUnits
     && Array.isArray(env.aliases) && env.aliases.length <= bounds.aliases
     && Array.isArray(env.context) && env.context.length <= bounds.contextTurns
@@ -224,7 +225,7 @@ function guard(source, env) {
 }
 
 export function interpretQuery(source, env, predicateScript = false) {
-  if (!guard(source, env))
+  if (!validInterpretationInput(source, env))
     return { intent: 'unsupported', reason: 'input_bound', frames: [] }
   const parsed = scopedClauses(source)
   if (parsed.length > bounds.clauses)
@@ -272,39 +273,4 @@ export function interpretQuery(source, env, predicateScript = false) {
     return { ...fields, intent: 'unsupported', reason: issue }
   }
   return { ...fields, intent: 'claim' }
-}
-
-export function interpretMemory(source, env) {
-  if (!guard(source, env))
-    return { status: 'input_bound', frames: [] }
-  const pieces = scopedClauses(source)
-  if (pieces.length > bounds.clauses)
-    return { status: 'input_bound', frames: [] }
-  const frames = pieces.map((piece) => {
-    const parsed = parseClause(source, piece, env, false)
-    const episodic = /^i\s{1,32}(?:was at|attended)\s{1,32}(.{1,160}?)[,、]\s{0,32}(\S.*)$/iu.exec(piece.text)
-    if (episodic && !piece.detachedModifier && !piece.hasQuote && parsed.modality === 'asserted' && parsed.polarity === 'positive') {
-      const setting = parsed.mentions.find(item => item.kind === 'name'
-        && matchKey(item.span.text) === matchKey(episodic[1]))
-      if (setting?.candidates.length === 1 && parsed.mentions.length === 2) {
-        const bodyStart = piece.start + piece.text.lastIndexOf(episodic[2])
-        return { ...parsed, kind: 'episode', confidence: 'supported-pattern', episode: { participant: setting.candidates[0], eventRole: 'setting', mode: 'experienced', evidenceSpan: episodic[2], sourceSpan: span(source, bodyStart, piece.end) } }
-      }
-    }
-    const hasQuestion = piece.question || hits(piece.text, syntax.objectQuestion).some(hit => hit.start === 0)
-    const supported = !hasQuestion && !parsed.issues.length && !['report', 'hypothetical', 'possible'].includes(parsed.modality)
-    if (!supported)
-      return { ...parsed, kind: 'fragment', confidence: 'uncertain', issues: hasQuestion ? [...parsed.issues, 'question'] : parsed.issues }
-    const lifecycle = parsed.correction
-      ? 'correction'
-      : parsed.time.mode === 'historical'
-        ? 'historical'
-        : parsed.modality === 'plan'
-          ? 'plan'
-          : parsed.relation === 'prefer'
-            ? 'preference'
-            : /^(?:visited|watched|गया|गई|देखा|গিয়েছিল|দেখেছিল|gaya|dekha|訪れた|見た)$/u.test(parsed.relationSpan.text) ? 'completed' : 'assertion'
-    return { ...parsed, kind: 'provisional-claim', lifecycle }
-  })
-  return { status: 'interpreted', frames }
 }

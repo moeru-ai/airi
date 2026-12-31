@@ -83,10 +83,11 @@ function item(source, clause, cue, start, end, type, aliases) {
   }
 }
 
-export function qualifiersFor(source, clause, relation, aliases) {
+export function qualifiersFor(source, clause, relation, aliases, query) {
   if (clause.hasQuote)
     return { core: clause, items: [] }
-  const compounds = [...clause.text.matchAll(accessCompound)]
+  // Only stored statements exempt access modes such as 'read-only' from the qualifier grammar.
+  const compounds = query ? [] : [...clause.text.matchAll(accessCompound)]
   const cues = hits(clause.text, cueForms).filter(cue => cue.form !== 'only'
     || !compounds.some(match => cue.start === match.index + match[0].length - 4))
   const items = []

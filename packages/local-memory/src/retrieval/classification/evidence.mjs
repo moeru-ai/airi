@@ -11,15 +11,6 @@ export function terms(text, locale = 'und') {
     .map(part => part.segment))
 }
 
-export function verifiedAlias(name, aliases, { scope, kind }) {
-  const exact = aliases.filter(alias => alias.verified && alias.scope === scope
-    && alias.kind === kind && matchKey(alias.form) === matchKey(name))
-  const ids = [...new Set(exact.map(alias => alias.id))]
-  if (ids.length === 1)
-    return { state: 'resolved', id: ids[0] }
-  return { state: ids.length > 1 ? 'ambiguous' : 'ungrounded' }
-}
-
 export function coreference(antecedents) {
   const bestById = new Map()
   for (const { id, binding, compatible, grounded } of antecedents) {
@@ -139,20 +130,4 @@ export function validate(query, eligibleCandidates, eligibleEdges = []) {
   }
   proofs.sort((a, b) => b.utility - a.utility || (a.id < b.id ? -1 : Number(a.id > b.id)))
   return { reason: proofs.length ? 'supported' : 'no_evidence', ranked: proofs, rejected }
-}
-
-export function packEvidence(ranked, { budget, shadowPrice, workingEvidenceKeys }) {
-  const seen = new Set(workingEvidenceKeys)
-  const selected = []
-  let remaining = Math.min(4096, budget)
-  for (const proof of ranked) {
-    if (!Number.isInteger(proof.tokenCost) || proof.tokenCost <= 0 || proof.tokenCost > remaining
-      || proof.utility <= proof.tokenCost * shadowPrice || seen.has(proof.evidenceKey)) {
-      continue
-    }
-    seen.add(proof.evidenceKey)
-    selected.push(proof)
-    remaining -= proof.tokenCost
-  }
-  return selected
 }

@@ -258,10 +258,6 @@ export type OperationResult = RecallResult | MutationResult | Audit | { local: R
   | { state: State, epochs: { authorizationEpoch: number, consentEpoch: number, enabled: boolean, paused: boolean } }
   | { state: State, historyIndexed: boolean } | { state: State, management: ManagementResult }
 
-export function isMemoryScope(scope: Scope): boolean {
-  return v.is(scopeSchema, scope)
-}
-
 export function authorityFailure(authority: Authority, state: State): EmptyReason | undefined {
   if (authority.generation !== state.generation)
     return 'worker-unavailable'

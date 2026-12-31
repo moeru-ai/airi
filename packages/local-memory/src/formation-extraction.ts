@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 
 import { is, isoDate, pipe, string } from 'valibot'
 
-import { canonical, validateRevision } from './evidence'
+import { canonical, containsProtectedDetails, validateRevision } from './evidence'
 
 interface Assertion {
   category: string
@@ -24,12 +24,10 @@ const eventDateSchema = pipe(string(), isoDate())
 
 // The grammar accepts one direct user assertion. Unsupported utterances remain unformed.
 export function extractAssertion(content: string): Assertion | undefined {
-  if (/[\r\n?"\u201C\u201D<>@\\/:;=]|\b(?:password|secret|token|credential|pin|private|address|maybe|perhaps|if|not|never|would|could|today|temporarily)\b/iu.test(content))
-    return
-  if (/पासवर्ड|गोपनीय|पिन|পাসওয়ার্ড|গোপন|パスワード|秘密|暗証/u.test(content))
+  if (containsProtectedDetails(content) || /[\r\n?"\u201C\u201D<>@\\/:;=]|\b(?:maybe|perhaps|if|not|never|would|could|today|temporarily)\b/iu.test(content))
     return
   const registered = /^During ([\p{L}\p{M}][\p{L}\p{M}\p{N} -]{1,60} on (\d{4}-\d{2}-\d{2})), (I (started|continued|checked|recorded|completed|finished) [\p{L}\p{M}\p{N} -]{1,80})[.!]?$/iu.exec(content)
-  if (registered && is(eventDateSchema, registered[2]) && !/\d{4,}/u.test(content.replace(registered[2], ''))
+  if (registered && is(eventDateSchema, registered[2]) && !/\p{N}{4,}/u.test(content.replace(registered[2], ''))
     && !/\b(?:and|or|but|because|said|says)\b/iu.test(registered[3])) {
     return {
       category: 'experience',
@@ -41,7 +39,7 @@ export function extractAssertion(content: string): Assertion | undefined {
       registeredEpisode: { identity: registered[1], date: registered[2], action: registered[3], completed: /^(?:completed|finished)$/iu.test(registered[4]) },
     }
   }
-  if (/\d{4,}/u.test(content))
+  if (/\p{N}{4,}/u.test(content))
     return
   const clarification = /^I only prefer ([\p{L}\p{M}\p{N} -]{1,80}) for ([\p{L}\p{M}][\p{L}\p{M} ]{0,39}(?: \d{1,3})?)[.!]?$/iu.exec(content)
   if (clarification) {

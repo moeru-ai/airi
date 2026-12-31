@@ -1,13 +1,12 @@
 import { Buffer } from 'node:buffer'
 
-import { allowsQuery, historyPolicy, normalizeQuery, normalizeRoute } from '../system/protocol'
+import { allowsQuery, historyPolicy, normalizeQuery } from '../system/protocol'
 
 export const runtimeContract = 'local-memory-retrieval/1'
 export const lowestTime = -8640000000000000
 export const highestTime = 8640000000000000
 export const channels = ['dense', 'lexical', 'alias']
 export const terminalStatuses = ['ok', 'deadline', 'cancelled', 'overload', 'unavailable', 'stale', 'unauthorized', 'error']
-export { normalizeRoute }
 
 export const sameRoute = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 export const recordKey = ({ id, scope, revision }) => JSON.stringify([scope.userId, scope.characterId, id, revision])
@@ -18,18 +17,17 @@ export function inScope(scope, query) {
 
 export function wireQuery(input, raw, typed, route, history, topK) {
   const scopeMode = input.scopeMode ?? (route.characterId === null ? 'global' : 'exact')
-  const time = typed.time
+  const { time } = typed
   const base = { id: raw.id, text: raw.text, userId: route.userId, characterId: scopeMode === 'global' ? null : route.characterId, scopeMode, topK }
   const states = historyPolicy(input.history?.states ?? history.filter(state => route.historicalStates.includes(state)))
-  const point = input.history?.asOf
   if (time.mode === 'current' && input.history !== undefined)
     return null
-  if (point !== undefined && (!Number.isSafeInteger(point) || point < time.start || point >= time.end))
+  if (input.history?.asOf !== undefined && (!Number.isSafeInteger(input.history.asOf) || input.history.asOf < time.start || input.history.asOf >= time.end))
     return null
   const request = time.mode === 'current'
     ? { lane: 'active', asOf: time.asOf }
-    : point !== undefined
-      ? { lane: 'historical', states, asOf: point }
+    : input.history?.asOf !== undefined
+      ? { lane: 'historical', states, asOf: input.history.asOf }
       : { lane: 'historical', states, after: time.start, before: time.end }
   const query = normalizeQuery({ ...base, ...request }, history)
   return allowsQuery(route, query) ? query : null
@@ -90,4 +88,29 @@ export function replyMatches(reply, expected, query, route) {
     keys.add(key)
   }
   return true
+}
+
+export const reasons = {
+  no_recall_intent: 'intentional-abstention',
+  ambiguous_reference: 'ambiguous',
+  ambiguous_association: 'ambiguous',
+  invalid_input: 'invalid-scope',
+  invalid_request_identity: 'invalid-scope',
+  unauthorized: 'restricted',
+  unauthorized_view: 'restricted',
+  query_ineligible: 'restricted',
+  unavailable: 'worker-unavailable',
+  invalid_runtime_reply: 'internal-failure',
+  hydration_unavailable: 'stale-revision',
+  stale: 'stale-revision',
+  source_invalidated: 'stale-revision',
+  route_changed: 'route-invalidation',
+  tokenizer_unavailable: 'token-authority-unavailable',
+  tokenizer_changed: 'token-authority-unavailable',
+  counting_failed: 'token-authority-unavailable',
+  serialization_denied: 'final-egress-unavailable',
+  deadline: 'deadline',
+  overload: 'overload',
+  cancelled: 'cancelled',
+  error: 'internal-failure',
 }

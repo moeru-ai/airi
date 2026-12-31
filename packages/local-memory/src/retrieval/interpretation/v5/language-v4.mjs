@@ -126,7 +126,7 @@ export function nameHits(text, form) {
 const quoteEnd = new Map([['"', '"'], ['“', '”'], ['「', '」'], ['『', '』'], ['‘', '’']])
 
 export function clauses(source) {
-  const text = source.text
+  const { text } = source
   const contrasts = new Map(hits(text, syntax.contrast).map(hit => [hit.start, hit]))
   const result = []
   let start = 0

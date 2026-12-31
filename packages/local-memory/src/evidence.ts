@@ -22,6 +22,24 @@ export function containsTerm(source: string, term: string): boolean {
   return new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{M}\\p{N}])`, 'u').test(normalized)
 }
 
+// Check the whole source. Qualifiers, episode outcomes and relationship names
+// can carry protected details even when the main value is harmless.
+const protectedTerms = [
+  /\b(?:diagnos\w*|medical|healthcare|health|disease|illness|disorder|treatment|therapy|therapist|medication|medicine|prescription|hospital|clinic|surgery|pregnan\w*|hiv|aids|cancer|diabet\w*|insulin|dialysis|chemotherapy|depression|anxiety|bipolar|adhd|autism|asthma|allerg\w*|infection|hepatitis|addiction|rehab|vaccin\w*|ilaaj|ilaj)\b/u,
+  /\b(?:passwords?|passcode|passphrase|secrets?|tokens?|credentials?|pin|otp|private|api ?key|access ?key|recovery (?:code|phrase)|seed phrase|ssh key|sk [a-z0-9]{10,})\b/u,
+  /\b(?:bank(?:ing)?|account number|routing number|credit|debit|card number|cvv|cvc|iban|swift code|salary|income|debt|mortgage|loan|balance due|tax (?:id|return)|insurance|wallet address|upi)\b/u,
+  /\b(?:passport|ssn|social security|national id|identity card|aadhaar|aadhar|pan card|licen[cs]e number|date of birth|birth date|dob|phone|mobile number|email|address|postcode|zip code|postal code|apartment|apt|suite|po box)\b/u,
+  /\b(?:religion|ethnicity|sexual orientation|political affiliation|biometric|fingerprint)\b/u,
+  /पासवर्ड|गोपनीय|पिन|इलाज|निदान|बीमारी|दवा|खाता|बैंक|आधार|पता|পাসওয়ার্ড|গোপন|চিকিৎসা|ওষুধ|ব্যাংক|ঠিকানা|パスワード|秘密|暗証|診断|治療|医療|病気|病院|銀行|口座|住所|電話|マイナンバー/u,
+]
+
+export function containsProtectedDetails(source: string): boolean {
+  const text = canonical(source).replace(/[-_ ]+/gu, ' ')
+  return protectedTerms.some(pattern => pattern.test(text))
+    || /(?:\p{N} *){6}/u.test(text.replace(/^(during .+) on \d{4} \d{2} \d{2}, /u, '$1 '))
+    || /\b\p{N}+[a-z]? (?:[\p{L}\p{M}]+ ){1,5}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd|highway|hwy|terrace|place|pl|way|block)\b/u.test(text)
+}
+
 function splitSurrogate(text: string, offset: number): boolean {
   if (offset === 0 || offset === text.length)
     return false
@@ -37,6 +55,10 @@ export function validSpan(text: string, [begin, end]: Span): boolean {
 /** Formation is explicit. A trusted ingestion caller attests the statement and its classification. */
 export function validateRevision(input: Revision): void {
   const { source, episode, intention, relations, entities, claim } = input
+  // Older automatic records use the same formed-* identity on every revision.
+  // Separately reviewed imports have a trusted classification of their own.
+  if (input.classification === 'ordinary' && input.item.startsWith('formed-') && containsProtectedDetails(source.text))
+    throw new Error('protected-source')
   const spans = [input.quote, ...entities?.map(entity => entity.span) ?? [], ...relations?.map(relation => relation.span) ?? [], ...episode?.sequence ?? [], ...episode?.outcome ? [episode.outcome] : []]
   if ((input.closedAt !== undefined && input.closedAt <= input.at) || spans.some(span => !validSpan(source.text, span)))
     throw new Error('invalid-source-provenance')
