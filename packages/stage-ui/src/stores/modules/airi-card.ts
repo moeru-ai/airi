@@ -975,7 +975,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (await isCardUsed(seed.cardId))
       return
     const cardId = uneditedStarterSeed()?.cardId
-    return cardId && { cardId, heldByAccount }
+    return cardId ? { cardId, heldByAccount } : undefined
   }
 
   /** Removes the starter card that the cards of the account replace. The card never reached the server. */
