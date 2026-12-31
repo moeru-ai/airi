@@ -49,15 +49,7 @@ function mountProviderValidation(config: Record<string, unknown>) {
 }
 
 describe('useProviderValidation', () => {
-  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5098499776
-  //
-  // ROOT CAUSE:
-  //
-  // The check of an edit starts after a debounce. `isValid` kept the result of
-  // the old config, so the page showed "Configuration check passed" for the
-  // value that the user typed.
-  //
-  // We fixed this by clearing `isCheckPassed` until the check of the edit ends.
+  // `isCheckPassed` clears as soon as credentials change and stays false until revalidation passes.
   it('does not report a passed check while an edit waits for its check', async () => {
     const { validation, unmount } = mountProviderValidation({ apiKey: 'test-key', baseUrl: 'http://localhost:8000/v1' })
 
@@ -78,14 +70,7 @@ describe('useProviderValidation', () => {
     }
   })
 
-  // https://github.com/moeru-ai/airi/pull/3973
-  //
-  // ROOT CAUSE:
-  //
-  // `forceValid` sets `isValid` without a check. The OpenAI speech page showed
-  // "Configuration check passed" for a base URL that the check rejected.
-  //
-  // We fixed this by keeping `isCheckPassed` false for an override.
+  // `forceValid` marks the provider usable without reporting a passed check.
   it('does not report a passed check for a forced override', async () => {
     const { validation, configStore, unmount } = mountProviderValidation({ apiKey: 'test-key', baseUrl: 'localhost:8000/v1' })
 
@@ -109,15 +94,7 @@ describe('useProviderValidation', () => {
     }
   })
 
-  // https://github.com/moeru-ai/airi/pull/3973
-  //
-  // ROOT CAUSE:
-  //
-  // After a failed check, `isValid` and `validationMessage` kept the old error
-  // while the next edit waited for its debounce.
-  //
-  // We fixed this by reporting failures through `isCheckFailed`, which clears
-  // while an edit is pending.
+  // `isCheckFailed` clears as soon as credentials change so stale errors hide while revalidating.
   it('does not report a failed check while an edit waits for its check', async () => {
     const { validation, unmount } = mountProviderValidation({ apiKey: 'test-key', baseUrl: 'localhost:8000/v1' })
 

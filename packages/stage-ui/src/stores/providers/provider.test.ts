@@ -644,15 +644,8 @@ describe('openai speech provider setup', () => {
     setActivePinia(createPinia())
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  //
-  // ROOT CAUSE:
-  //
-  // A new provider record has no API key, and the provider threw on the missing
-  // key. The settings page got no models and no voices.
-  //
-  // We fixed this by creating the record first and accepting a missing key.
-  it('loads the built-in models and voices on a fresh profile (Issue #2447)', async () => {
+  // Initializing on a fresh profile loads the built-in Realtime models and voices without an API key.
+  it('loads the built-in models and voices on a fresh profile', async () => {
     const store = useProviderStore()
     const speechStore = useSpeechStore()
     expect(useProviderConfigStore().getProvider(providerId)).toBeUndefined()
@@ -667,16 +660,8 @@ describe('openai speech provider setup', () => {
     expect(speechStore.availableVoices[providerId].map(voice => voice.name)).toContain('Alloy')
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  //
-  // ROOT CAUSE:
-  //
-  // The config check rejected a base URL without a trailing slash, although the
-  // provider adds the slash itself. The provider stayed `invalid`, and the
-  // speech module did not list it.
-  //
-  // We fixed this by removing the slash rule from the check.
-  it('lists a local base URL without a trailing slash in the speech module (Issue #2447)', async () => {
+  // A valid local base URL without a trailing slash validates and appears in the speech module list.
+  it('lists a local base URL without a trailing slash in the speech module', async () => {
     const store = useProviderStore()
     const configStore = useProviderConfigStore()
     const config = { apiKey: 'test-key', baseUrl: 'http://localhost:8000/v1' }
@@ -692,8 +677,7 @@ describe('openai speech provider setup', () => {
     })
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  it('gives the reason for a base URL without http or https and does not list it in the speech module (Issue #2447)', async () => {
+  it('gives the reason for a base URL without http or https and does not list it in the speech module', async () => {
     const store = useProviderStore()
     const configStore = useProviderConfigStore()
     const config = { apiKey: 'test-key', baseUrl: 'localhost:8000/v1' }

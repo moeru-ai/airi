@@ -68,16 +68,8 @@ describe('provider record creation across synchronized renderers', () => {
     vi.restoreAllMocks()
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  //
-  // ROOT CAUSE:
-  //
-  // The page, its form, and its validation each create the record on mount.
-  // Later calls returned the reactive proxy (`return current`), which the
-  // plugin cannot clone.
-  //
-  // We fixed this by returning a plain copy.
-  it('initializes a new provider from concurrent callers in both renderers (Issue #2447)', async () => {
+  // Concurrent initialization calls across leader and follower return cloneable plain records.
+  it('initializes a new provider from concurrent callers in both renderers', async () => {
     const results = await Promise.allSettled([
       leader.provider.initializeProvider(providerId),
       leader.provider.initializeProvider(providerId),
@@ -91,8 +83,7 @@ describe('provider record creation across synchronized renderers', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  it('returns the existing record without a state proposal from the follower (Issue #2447)', async () => {
+  it('returns the existing record without a state proposal from the follower', async () => {
     const config = { apiKey: 'sk-test', voiceSettings: { speed: 1.2 } }
     await leader.config.ensureProvider(providerId, providerId, config)
     await expect.poll(() => follower.config.getProviderConfig(providerId)).toEqual(config)
@@ -115,8 +106,7 @@ describe('provider record creation across synchronized renderers', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  it('stores a plain copy of a config that contains reactive objects (Issue #2447)', async () => {
+  it('stores a plain copy of a config that contains reactive objects', async () => {
     const voiceSettings = reactive({ speed: 1.2 })
 
     const created = await leader.config.ensureProvider(providerId, providerId, { voiceSettings })

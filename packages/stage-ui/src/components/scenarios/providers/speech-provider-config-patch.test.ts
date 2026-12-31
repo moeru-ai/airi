@@ -17,14 +17,7 @@ describe('useSpeechProviderConfigPatchQueue', () => {
     vi.useRealTimers()
   })
 
-  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5105066060
-  //
-  // ROOT CAUSE:
-  //
-  // Credential inputs wait 1 second before writing to the store, so the parent
-  // page kept showing the old passed-check alert during typing.
-  //
-  // We fixed this by exposing `hasPendingConfigUpdate` from the patch queue.
+  // Pending state flips on immediately during the save debounce and clears once persisted.
   it('marks edits pending before the debounced save and clears them once persisted', async () => {
     vi.useFakeTimers()
     const persistGate = createDeferred()

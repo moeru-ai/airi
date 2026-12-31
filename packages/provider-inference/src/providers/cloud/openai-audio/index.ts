@@ -56,7 +56,13 @@ function isValidHttpBaseUrl(baseUrl: string) {
   }
 }
 
-// Parses the value so that the slash goes on the path, not into the query or the fragment.
+/**
+ * Appends a trailing slash to the URL path so queries and fragments stay intact.
+ *
+ * @example
+ * normalizeBaseUrl('https://api.example.com/v1?api-version=2024')
+ * // => 'https://api.example.com/v1/?api-version=2024'
+ */
 function normalizeBaseUrl(baseUrl: string | undefined) {
   const value = baseUrl?.trim() ?? ''
   if (!isValidHttpBaseUrl(value))

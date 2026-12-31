@@ -104,14 +104,7 @@ describe('openai realtime speech', () => {
     })
   })
 
-  // https://github.com/moeru-ai/airi/pull/3973
-  //
-  // ROOT CAUSE:
-  //
-  // `toRealtimeUrl` resolved `realtime` against the base URL. This drops the
-  // query of the base URL, so the connection had no `api-version`.
-  //
-  // We fixed this by copying the query of the base URL to the Realtime URL.
+  // The Realtime WebSocket URL keeps any query parameters from the base URL.
   it.each([
     ['https://api.example.com/v1?api-version=2024', `wss://api.example.com/v1/realtime?api-version=2024&model=${OPENAI_REALTIME_SPEECH_MODEL}`],
     ['https://api.example.com/v1/?api-version=2024', `wss://api.example.com/v1/realtime?api-version=2024&model=${OPENAI_REALTIME_SPEECH_MODEL}`],

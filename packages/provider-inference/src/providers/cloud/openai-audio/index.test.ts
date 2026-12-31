@@ -30,18 +30,11 @@ afterEach(() => {
 })
 
 describe('openai-audio-speech provider', () => {
-  // https://github.com/moeru-ai/airi/issues/2447
-  //
-  // ROOT CAUSE:
-  //
-  // A new provider record has no `apiKey`. `config.apiKey.trim()` threw during
-  // the catalog load, so the settings page got no models and no voices.
-  //
-  // We fixed this by reading a missing key as an empty string.
+  // Fresh provider records lack an `apiKey`, so creating a speech handle must accept `undefined`.
   it.each([
     providerOpenAIAudioSpeech,
     providerOpenAICompatibleAudioSpeech,
-  ])('creates the $id provider before an API key is saved (Issue #2447)', async (definition) => {
+  ])('creates the $id provider before an API key is saved', async (definition) => {
     // The settings store passes the persisted record, which can lack the key.
     const config: Partial<OpenAIAudioConfig> = { apiKey: undefined }
 
@@ -52,34 +45,20 @@ describe('openai-audio-speech provider', () => {
     expect(provider.speech('gpt-realtime-2.1-mini')).toBeDefined()
   })
 
-  // https://github.com/moeru-ai/airi/issues/2447
-  //
-  // ROOT CAUSE:
-  //
-  // `createAudioProvider` added a missing trailing slash, but the config check
-  // rejected the same URL. Test Voice worked while the provider stayed invalid.
-  //
-  // We fixed this by removing the slash rule from the check.
+  // Config validation accepts absolute HTTP(S) base URLs with or without a trailing slash.
   it.each([
     'http://localhost:8000/v1',
     'http://localhost:8000/v1/',
     'https://api.example.com/v1',
     '  https://api.example.com/v1  ',
-  ])('accepts the absolute base URL %j (Issue #2447)', async (baseUrl) => {
+  ])('accepts the absolute base URL %j', async (baseUrl) => {
     const result = await checkConfig({ apiKey: 'sk-test', baseUrl })
 
     expect(result.reason).toBe('')
     expect(result.valid).toBe(true)
   })
 
-  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5105066069
-  //
-  // ROOT CAUSE:
-  //
-  // WHATWG `new URL` parses `http:/v1` and `http:///v1` as `http://v1/`, so
-  // checking only `url.protocol` accepted missing-authority URLs.
-  //
-  // We fixed this by requiring an explicit `http(s)://` authority and host.
+  // Validation requires an explicit `http://` or `https://` authority and a host.
   it.each([
     'localhost:8000/v1',
     '/v1',
@@ -115,16 +94,7 @@ describe('openai-audio-speech provider', () => {
     expect(result.reasonKey).toBe(BASE_URL_REQUIRED_ERROR_KEY)
   })
 
-  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5078518649
-  //
-  // ROOT CAUSE:
-  //
-  // `createAudioValidators` built error messages from fixed English strings
-  // and returned an empty `reasonKey`. A non-English locale showed English
-  // text in the Basic section alert.
-  //
-  // We fixed this by reading each validation message through `t` with keys
-  // in `packages/i18n` and setting `errorKey` and `reasonKey`.
+  // Validation messages resolve through `t` and populate `errorKey` and `reasonKey`.
   it('translates validation errors with the supplied translator', async () => {
     const messages: Record<string, string> = {
       [API_KEY_REQUIRED_ERROR_KEY]: 'Translated API key error',
@@ -151,15 +121,7 @@ describe('openai-audio-speech provider', () => {
 })
 
 describe('openai-compatible-audio-speech provider', () => {
-  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5066681420
-  //
-  // ROOT CAUSE:
-  //
-  // `normalizeBaseUrl` added the trailing slash to the end of the raw string.
-  // For `/v1?api-version=2024`, the slash went into the query value, so each
-  // request sent `api-version=2024/`.
-  //
-  // We fixed this by adding the slash to the path of the parsed URL.
+  // Trailing-slash normalization appends to the URL path so query parameters stay intact.
   it.each([
     ['https://api.example.com/v1?api-version=2024', 'https://api.example.com/v1/audio/speech?api-version=2024'],
     ['https://api.example.com/v1/?api-version=2024', 'https://api.example.com/v1/audio/speech?api-version=2024'],
