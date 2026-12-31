@@ -1625,6 +1625,38 @@ describe('airi-card store', () => {
     })
   })
 
+  describe('addMarketCharacter', () => {
+    it('adds the market character once, as a card of its own', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      expect(await cardStore.addMarketCharacter('item-1', { name: 'Mika', version: '1.0.0', description: 'Market' })).toBe(true)
+      expect(await cardStore.addMarketCharacter('item-1', { name: 'Mika', version: '2.0.0' })).toBe(false)
+
+      expect(cardStore.cards.get('market-item-1')).toMatchObject({ name: 'Mika', version: '1.0.0', description: 'Market' })
+    })
+
+    it('ignores a card without a name', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      expect(await cardStore.addMarketCharacter('item-2', { version: '1.0.0' })).toBe(false)
+      expect(cardStore.cards.has('market-item-2')).toBe(false)
+    })
+
+    it('brings a deleted copy back from the recycle bin', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      await cardStore.addMarketCharacter('item-3', { name: 'Rin', version: '1.0.0', description: 'Edited' })
+      await cardStore.removeCard('market-item-3')
+
+      expect(await cardStore.addMarketCharacter('item-3', { name: 'Rin', version: '1.0.0' })).toBe(true)
+
+      expect(cardStore.cards.get('market-item-3')).toMatchObject({ description: 'Edited' })
+      expect(await trashRepo.get('character', 'market-item-3')).toBeUndefined()
+    })
+  })
+
   describe('recycle bin', () => {
     /** Gives the card a chat and a memory, the way the chat and the memory stores keep them on a device without an account. */
     async function useCard(cardId: string, sessionId: string, memoryId: string) {

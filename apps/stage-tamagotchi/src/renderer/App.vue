@@ -21,6 +21,7 @@ import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models
 import { useModsServerChannelStore } from '@proj-airi/stage-ui/stores/mods/api/channel-server'
 import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/context-bridge'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useMarketAcquisitionsStore } from '@proj-airi/stage-ui/stores/market-acquisitions'
 import { useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
@@ -193,6 +194,9 @@ function createFullStageRuntime() {
   useVisionStore()
   if (windowContext.leadership === 'leader-only')
     useCardViewsStore().keep()
+  // One window delivers the characters that the account got on the market website.
+  if (windowContext.leadership === 'leader-only')
+    useMarketAcquisitionsStore()
 
   let stopAuthenticatedSetup: (() => void) | undefined
   let stopLoggedOutSetup: (() => void) | undefined

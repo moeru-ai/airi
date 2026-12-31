@@ -462,6 +462,33 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /**
+   * Adds a character that the user got on the market website, as the user's own copy. The card ID comes from the
+   * market item ID, so two devices that deliver the same item at once add one card.
+   *
+   * @returns `true` when a card was added or restored. A copy that exists, or a card in an unknown shape, adds nothing.
+   */
+  async function addMarketCharacter(itemId: string, card: unknown) {
+    const cardId = `market-${itemId}`
+    const parsed = safeParse(synchronizedCardSchema, card)
+    if (cards.value.has(cardId) || !parsed.success)
+      return false
+    // Getting the item again after a delete brings the deleted copy back, with its chats and memories.
+    if (await trashRepo.get('character', cardId))
+      return await restoreCardFromTrash(cardId)
+    if (cards.value.has(cardId))
+      return false
+    cards.value.set(cardId, newAiriCard(parsed.output))
+    if (!cards.value.has(activeCardId.value))
+      await activateCard(cardId)
+    trackCharacterCreated({
+      character_id: cardId,
+      character_type: 'card',
+      source: 'market',
+    })
+    return true
+  }
+
+  /**
    * Deletes a card. By default the card goes to the recycle bin of this device, and its chats and memories stay
    * hidden until the owner restores it or the recycle bin purges it. With `permanent`, nothing is kept. The undo of
    * a chat import uses it, because it removes the chats and memories of the card itself.
@@ -1837,6 +1864,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     selectedAvatarModelId,
     activeLive2DModelControls,
     addCard,
+    addMarketCharacter,
     removeCard,
     updateCard,
     restoreCardVersion,
