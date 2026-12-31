@@ -1,11 +1,16 @@
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { accountEventsStream, authEventsStream, cloudEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { readStreamFields } from '../libs/tests/redis'
 import { createStreamGroupTestRedis } from '../libs/tests/redis-stream-groups'
-import { API_USER_DELETION_DLQ, createApiStreamConsumers } from './index'
+import { API_CLOUD_EVENTS_DLQ, API_USER_DELETION_DLQ, createApiStreamConsumers } from './index'
 
 const stops: (() => Promise<void>)[] = []
+
+function unusedMarketCardService() {
+  return { receiveAcquisition: vi.fn(async () => true), receiveUpdate: vi.fn(async () => {}) }
+}
 
 afterEach(async () => {
   await Promise.all(stops.splice(0).map(stop => stop()))
@@ -20,6 +25,7 @@ describe('createApiStreamConsumers', () => {
       redis,
       userDeletionService: { softDeleteAll },
       productEventService: { track },
+      marketCardService: unusedMarketCardService(),
       consumerName: 'api-test-1',
       timing: { blockMs: 50, claimMinIdleMs: 20 },
     })
@@ -59,6 +65,7 @@ describe('createApiStreamConsumers', () => {
       redis,
       userDeletionService: { softDeleteAll },
       productEventService: { track: vi.fn(async () => {}) },
+      marketCardService: unusedMarketCardService(),
       consumerName: 'api-test-2',
       timing: { blockMs: 50, claimMinIdleMs: 50 },
     })
@@ -83,6 +90,7 @@ describe('createApiStreamConsumers', () => {
       redis,
       userDeletionService: { softDeleteAll },
       productEventService: { track },
+      marketCardService: unusedMarketCardService(),
       consumerName: 'api-test-3',
       timing: { blockMs: 50, claimMinIdleMs: 20 },
     })
@@ -118,6 +126,7 @@ describe('createApiStreamConsumers', () => {
       redis,
       userDeletionService: { softDeleteAll },
       productEventService: { track },
+      marketCardService: unusedMarketCardService(),
       consumerName: 'api-test-4',
       timing: { blockMs: 50, claimMinIdleMs: 20 },
     })
@@ -160,6 +169,7 @@ describe('createApiStreamConsumers', () => {
       redis,
       userDeletionService: { softDeleteAll },
       productEventService: { track },
+      marketCardService: unusedMarketCardService(),
       consumerName: 'api-test-5',
       timing: { blockMs: 50, claimMinIdleMs: 20 },
     })
@@ -199,5 +209,72 @@ describe('createApiStreamConsumers', () => {
         client: 'desktop',
       },
     })
+  })
+
+  it('writes a market character into the account and tells cards about a new version', async () => {
+    const redis = createStreamGroupTestRedis()
+    const marketCardService = unusedMarketCardService()
+    const consumers = createApiStreamConsumers({
+      redis,
+      userDeletionService: { softDeleteAll: vi.fn(async () => {}) },
+      productEventService: { track: vi.fn(async () => {}) },
+      marketCardService,
+      consumerName: 'api-test-6',
+      timing: { blockMs: 50, claimMinIdleMs: 20 },
+    })
+
+    await consumers.start()
+    stops.push(() => consumers.stop())
+
+    const cloudEvents = createStreamPublisher(redis, cloudEventsStream)
+    await cloudEvents.publish('market.item_acquired', {
+      id: 'market-acquire-1',
+      payload: { userId: 'user-6', itemId: 'item-1', kind: 'character', version: 2, content: { card: { name: 'Iru' } } },
+    })
+    await cloudEvents.publish('market.item_acquired', {
+      id: 'market-acquire-2',
+      payload: { userId: 'user-6', itemId: 'item-2', kind: 'background', version: 1, content: { url: 'https://example.com/a.png' } },
+    })
+    await cloudEvents.publish('market.item_updated', {
+      id: 'market-item-updated:item-1:3',
+      payload: { itemId: 'item-1', version: 3 },
+    })
+
+    await vi.waitFor(() => expect(marketCardService.receiveUpdate).toHaveBeenCalledTimes(1))
+    expect(marketCardService.receiveAcquisition).toHaveBeenCalledTimes(1)
+    expect(marketCardService.receiveAcquisition).toHaveBeenCalledWith({
+      eventId: 'market-acquire-1',
+      userId: 'user-6',
+      itemId: 'item-1',
+      version: 2,
+      content: { card: { name: 'Iru' } },
+    })
+    expect(marketCardService.receiveUpdate).toHaveBeenCalledWith({ itemId: 'item-1', version: 3 })
+    expect(await readStreamFields(redis, API_CLOUD_EVENTS_DLQ)).toEqual([])
+  })
+
+  it('dead-letters a market character that the card rules reject instead of retrying it', async () => {
+    const redis = createStreamGroupTestRedis()
+    const marketCardService = unusedMarketCardService()
+    marketCardService.receiveAcquisition.mockRejectedValue(new ApiError(400, 'INVALID_REQUEST', 'Invalid card field'))
+    const consumers = createApiStreamConsumers({
+      redis,
+      userDeletionService: { softDeleteAll: vi.fn(async () => {}) },
+      productEventService: { track: vi.fn(async () => {}) },
+      marketCardService,
+      consumerName: 'api-test-7',
+      timing: { blockMs: 50, claimMinIdleMs: 20 },
+    })
+
+    await consumers.start()
+    stops.push(() => consumers.stop())
+
+    await createStreamPublisher(redis, cloudEventsStream).publish('market.item_acquired', {
+      id: 'market-acquire-3',
+      payload: { userId: 'user-7', itemId: 'item-3', kind: 'character', version: 1, content: { card: { name: 7 } } },
+    })
+
+    await vi.waitFor(async () => expect(await readStreamFields(redis, API_CLOUD_EVENTS_DLQ)).toHaveLength(1))
+    expect(marketCardService.receiveAcquisition).toHaveBeenCalledTimes(1)
   })
 })

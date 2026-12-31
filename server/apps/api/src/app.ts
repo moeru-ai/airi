@@ -106,6 +106,7 @@ import { createDocumentStores, documentKinds } from './services/domain/document-
 import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
+import { createMarketCardService } from './services/domain/market-cards'
 import { createPaymentService } from './services/domain/payment'
 import { createPaymentReceiptService } from './services/domain/payment/receipt'
 import { createProductEventService } from './services/domain/product-events'
@@ -937,13 +938,15 @@ export async function createApp() {
   })
 
   const streamConsumers = injeca.provide('consumers:streams', {
-    dependsOn: { env: parsedEnv, redis, userDeletionService, productEventService },
+    dependsOn: { env: parsedEnv, db, redis, userDeletionService, productEventService, documentStores },
     build: ({ dependsOn, on }) => {
       const consumerName = dependsOn.env.RAILWAY_REPLICA_ID ?? `${dependsOn.env.OTEL_SERVICE_NAME}-${nanoid(8)}`
       const consumers = createApiStreamConsumers({
         redis: dependsOn.redis,
         userDeletionService: dependsOn.userDeletionService,
         productEventService: dependsOn.productEventService,
+        // The store of the account sync, so the devices of the account receive each card that the market writes.
+        marketCardService: createMarketCardService(dependsOn.db, dependsOn.documentStores['character-card']),
         consumerName,
       })
       on('start', () => consumers.start())
