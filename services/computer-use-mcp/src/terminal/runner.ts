@@ -12,6 +12,7 @@ import type {
 } from '../types'
 
 import { spawn } from 'node:child_process'
+import { statSync } from 'node:fs'
 import { resolve, win32 } from 'node:path'
 import { env, kill as killProcess, pid, platform, cwd as processCwd } from 'node:process'
 
@@ -194,6 +195,19 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
     const { promise: lifecycle, resolve: settleLifecycle } = Promise.withResolvers<'closed' | 'unknown'>()
     const startedAt = Date.now()
     const execution = new Promise<TerminalCommandResult>((resolve, reject) => {
+      // Fail before spawn when cwd is missing: on Windows, Node reports a nonexistent cwd as a misleading `spawn powershell.exe ENOENT`.
+      let cwdIsDirectory = false
+      try {
+        cwdIsDirectory = statSync(effectiveCwd).isDirectory()
+      }
+      catch {
+        cwdIsDirectory = false
+      }
+      if (!cwdIsDirectory) {
+        settleLifecycle('closed')
+        reject(new Error(`Terminal working directory does not exist or is not a directory: ${effectiveCwd}`))
+        return
+      }
       let child: ReturnType<typeof spawn>
       try {
         child = spawn(input.shell, input.argv, {

@@ -3,7 +3,7 @@ import type { TerminalSnapshot, TerminalSpawnInput } from '@proj-airi/stage-shar
 import type { AgentExecutionContracts } from './contracts/agent-execution'
 
 export type ApprovalMode = 'never' | 'actions' | 'all'
-export type ExecutorKind = 'auv' | 'auv-wayland' | 'dry-run' | 'macos-local' | 'linux-x11'
+export type ExecutorKind = 'auv' | 'auv-wayland' | 'dry-run' | 'macos-local' | 'linux-x11' | 'windows-native'
 export type ExecutionMode = 'dry-run' | 'local-windowed' | 'remote'
 export type ExecutionTransport = 'local' | 'ssh-stdio'
 export type RiskLevel = 'low' | 'medium' | 'high'
@@ -195,6 +195,11 @@ export interface ScreenshotArtifact {
   capturedAt?: string
   placeholder?: boolean
   note?: string
+  unchanged?: boolean
+  backend?: string
+  dirtyRects?: Bounds[]
+  dirtyAreaRatio?: number
+  digest?: string
   executionTargetMode?: ExecutionMode
   sourceHostName?: string
   sourceDisplayId?: string
@@ -278,6 +283,8 @@ export interface ClipboardWriteTextActionInput {
 
 export interface DesktopObserveInput {
   includeChrome?: boolean
+  deltaOnly?: boolean
+  roiBounds?: Bounds
 }
 
 export interface DesktopClickTargetInput {
@@ -294,6 +301,8 @@ export interface DesktopEnsureChromeApprovalInput {
 export interface ScreenshotRequest {
   label?: string
   preserveRunnerTaint?: boolean
+  deltaOnly?: boolean
+  roiBounds?: Bounds
 }
 
 export interface TerminalExecActionInput {
@@ -694,6 +703,10 @@ export interface ComputerUseConfig {
     startupTimeoutMs: number
     shutdownTimeoutMs: number
   }
+  windowsNative?: {
+    binaryPath?: string
+    startupTimeoutMs: number
+  }
   browserDomBridge: BrowserDomBridgeConfig
   binaries: {
     swift: string
@@ -741,6 +754,7 @@ export interface DesktopExecutor {
   pressKeys: (input: PressKeysActionInput, options?: ExecutorCallOptions) => Promise<ExecutorActionResult>
   scroll: (input: ScrollActionInput, options?: ExecutorCallOptions) => Promise<ExecutorActionResult>
   wait: (input: WaitActionInput, options?: ExecutorCallOptions) => Promise<ExecutorActionResult>
+  captureAXTree?: (request?: { pid?: number, maxDepth?: number, maxNodes?: number }) => Promise<import('./accessibility/types').AXSnapshot>
   openTestTarget?: () => Promise<TestTargetLaunchResult>
   close?: () => Promise<void>
 }

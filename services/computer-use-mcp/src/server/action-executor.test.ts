@@ -469,6 +469,11 @@ describe('createExecuteAction', () => {
 
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
+    expect(result.structuredContent).toMatchObject({
+      status: 'failed',
+      noNewDispatch: true,
+      execution: { status: 'failed', dispatch: 'not_started', doNotReplay: false },
+    })
     expect(executor.click).not.toHaveBeenCalled()
   })
 
@@ -1286,12 +1291,110 @@ describe('createExecuteAction', () => {
 
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('No computer_observe snapshot available')
+    expect(result.structuredContent).toMatchObject({
+      status: 'failed',
+      noNewDispatch: true,
+      execution: { status: 'failed', dispatch: 'not_started', doNotReplay: false },
+    })
     expect(executor.click).not.toHaveBeenCalled()
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
       action: { kind: 'desktop_click_target', input: { candidateId: 't_missing' } },
+      result: expect.objectContaining({ noNewDispatch: true }),
     }))
+  })
+
+  it('denies desktop_click_target with not_started contract during approval prep when observe snapshot is missing or target is unknown', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({ approvalMode: 'actions' })
+    const executeAction = createExecuteAction(runtime)
+
+    const missingSnapshot = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_missing' } }, 'desktop_click_target')
+    expect(missingSnapshot.isError).toBe(true)
+    expect(missingSnapshot.content.find(item => item.type === 'text')?.text).toContain('No computer_observe snapshot available')
+    expect(missingSnapshot.structuredContent).toMatchObject({
+      status: 'denied',
+      execution: { status: 'not_started', dispatch: 'not_started', doNotReplay: false },
+    })
+    expect(session.createPendingAction).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_prep',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Submit',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+
+    const unknownCandidate = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_unknown' } }, 'desktop_click_target')
+    expect(unknownCandidate.isError).toBe(true)
+    expect(unknownCandidate.content.find(item => item.type === 'text')?.text).toContain('not found in snapshot')
+    expect(unknownCandidate.structuredContent).toMatchObject({
+      status: 'denied',
+      execution: { status: 'not_started', dispatch: 'not_started', doNotReplay: false },
+    })
+    expect(session.createPendingAction).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('keeps unknown and doNotReplay when desktop_click_target fails after reserving the operation', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest()
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_post',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Submit',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    executor.click.mockRejectedValueOnce(new Error('SendInput failed mid-flight'))
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target')
+
+    expect(result.isError).toBe(true)
+    expect(executor.click).toHaveBeenCalledOnce()
+    expect(result.structuredContent).toMatchObject({
+      status: 'failed',
+      execution: { status: 'unknown', dispatch: 'unknown', doNotReplay: true },
+    })
+    expect(result.structuredContent?.noNewDispatch).toBeUndefined()
   })
 
   it('refreshes browser surface availability for direct actions before evaluating strategy', async () => {

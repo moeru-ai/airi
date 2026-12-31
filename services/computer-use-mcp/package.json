@@ -36,6 +36,8 @@
     "e2e:airi-discord": "tsx ./src/bin/e2e-airi-discord-observable.ts",
     "e2e:airi-discord-agentic": "tsx ./src/bin/e2e-airi-discord-agentic.ts",
     "e2e:developer-workflow": "tsx ./src/bin/e2e-developer-workflow.ts",
+    "e2e:dual-path-live": "tsx ./src/bin/e2e-dual-path-live.ts",
+    "e2e:browser-multistep": "tsx ./src/bin/e2e-browser-multistep.ts",
     "e2e:browser-reroute": "tsx ./src/bin/e2e-browser-reroute.ts",
     "e2e:terminal-exec": "tsx ./src/bin/e2e-terminal-exec.ts",
     "e2e:terminal-pty": "tsx ./src/bin/e2e-terminal-pty.ts",
