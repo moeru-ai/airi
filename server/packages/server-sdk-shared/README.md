@@ -1,6 +1,6 @@
 # @proj-airi/server-sdk-shared
 
-Contracts between the AIRI API and its clients: the Eventa contracts of the hosted chat WebSocket, and the inference request size.
+Contracts between the hosted AIRI services and their clients: the Eventa contracts of the chat WebSocket, the inference request size, and the signed statements about recipes.
 
 ## Usage
 
@@ -27,6 +27,14 @@ authenticates after the WebSocket opens with `chat:authenticate`.
 
 ```typescript
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
+```
+
+## Signed recipes
+
+AIRI Cloud signs a recipe for the account of its author. The schemas in `src/recipe-signatures.ts` describe the token in a recipe file and the payloads that Cloud signs. The rules for a client are in the [ADR](../../../docs/ai/adr/2026-12-31-recipe-signatures.md).
+
+```typescript
+import { RecipeReleaseSchema, recipeTokenTypes } from '@proj-airi/server-sdk-shared'
 ```
 
 ## License
