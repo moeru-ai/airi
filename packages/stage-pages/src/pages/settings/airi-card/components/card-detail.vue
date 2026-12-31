@@ -6,12 +6,14 @@ import DOMPurify from 'dompurify'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
+import { MARKET_CARD_UPDATES_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { acquireMarketItem, marketSourceOf } from '@proj-airi/stage-ui/libs/market-cards'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { exportAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Button, GhostButton, IconButton, Select } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
@@ -88,7 +90,10 @@ const displayModelId = computed(() => selectedCard.value
   : '')
 const displayModel = computed(() => displayModelsStore.displayModels.find(model => model.id === displayModelId.value))
 
+const featureFlags = useFeatureFlagsStore()
 const marketSource = computed(() => selectedCard.value && marketSourceOf(selectedCard.value))
+// The update reaches Cloud, so it rolls out behind a flag. The source of the card shows without it.
+const hasMarketUpdate = computed(() => !!marketSource.value?.hasUpdate && featureFlags.isEnabled(MARKET_CARD_UPDATES_FLAG.key))
 const isUpdatingFromMarket = shallowRef(false)
 
 const isActivating = shallowRef(false)
@@ -436,7 +441,7 @@ const proseClasses = [
               {{ t('settings.pages.card.created_by') }} {{ selectedCard.creator }}
             </span>
             <span v-if="marketSource" data-market-source>
-              {{ marketSource.hasUpdate ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
+              {{ hasMarketUpdate ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
             </span>
             <!-- A quiet state shows nothing. Only a card that the account refused gets a mark. -->
             <span
@@ -464,7 +469,7 @@ const proseClasses = [
             />
             <!-- The author published a newer version. The card changes only when the user asks for it. -->
             <Button
-              v-if="marketSource?.hasUpdate && isAuthenticated"
+              v-if="hasMarketUpdate && isAuthenticated"
               icon="i-solar:refresh-linear"
               :label="t('settings.pages.card.market.update')"
               :disabled="isUpdatingFromMarket"

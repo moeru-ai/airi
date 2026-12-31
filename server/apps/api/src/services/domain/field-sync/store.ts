@@ -518,24 +518,20 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       documentId: string,
       change: (current: { fields: Record<string, unknown>, exists: boolean, deleted: boolean }) => { set: Record<string, unknown>, replace?: boolean } | undefined,
     ) {
-      // The same lock order as a push: the account, then the document.
+      // The same lock order as a push: the account, then the document. A new document gets its row in `writeFields`,
+      // after the usage before the write is measured, so a new document counts against the limit.
       if (options.limits)
         await lockAccount(tx, ownerId)
-      await tx.insert(documents).values({ ownerId, documentId }).onConflictDoNothing()
-      const document = (await lockDocument(tx, ownerId, documentId))!
-      const stored = (await currentFieldsOfDocument(tx, ownerId, documentId)).filter(row => row.value !== null)
+      const document = await lockDocument(tx, ownerId, documentId)
+      const stored = document ? (await currentFieldsOfDocument(tx, ownerId, documentId)).filter(row => row.value !== null) : []
 
       const next = change({
         fields: Object.fromEntries(stored.map(row => [row.key, openValue(ownerId, documentId, row)])),
-        // The insert above makes a row with revision zero for a document that no write reached yet.
-        exists: document.revision > 0,
-        deleted: document.deletedAt !== null,
+        exists: !!document && document.revision > 0,
+        deleted: !!document?.deletedAt,
       })
-      if (!next) {
-        if (document.revision === 0)
-          await tx.delete(documents).where(documentFilter(ownerId, documentId))
+      if (!next)
         return undefined
-      }
 
       const revisions = new Map(stored.map(row => [row.key, row.revision]))
       const pushed: PushedField[] = Object.entries(next.set).map(([key, value]) => ({ key, baseRevision: revisions.get(key) ?? 0, value }))

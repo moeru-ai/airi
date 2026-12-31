@@ -1,5 +1,6 @@
 import type { Database } from '../../libs/db'
 
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
@@ -129,6 +130,43 @@ describe('marketCardService', () => {
     const last = await cardOf(owners.at(-1)!, 'iru')
     expect(last?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
   }, 60_000)
+
+  it('ignores a late redelivery of an older version', async () => {
+    await acquire('event-1', 1, { name: 'Iru', scenario: 'Old' })
+    await acquire('event-2', 2, { name: 'Iru', description: 'New' })
+
+    await acquire('event-1', 1, { name: 'Iru', scenario: 'Old' })
+
+    expect(await cardOf('user-1', 'iru')).toEqual({
+      deleted: false,
+      fields: { '/name': 'Iru', '/description': 'New', '/extensions/airi/market': { itemId: 'iru', version: 2 } },
+    })
+  })
+
+  it('refuses a new card for an account at its card limit', async () => {
+    for (let index = 0; index < 200; index++)
+      await cards.push('user-1', `card-${index}`, [{ key: '/name', baseRevision: 0, value: `Card ${index}` }])
+
+    await expect(acquire('event-1', 1, { name: 'Iru' })).rejects.toMatchObject({ errorCode: 'STORAGE_LIMIT_EXCEEDED' })
+    expect(await cardOf('user-1', 'iru')).toBeUndefined()
+  }, 60_000)
+
+  it('tells the other accounts about a new version when one account cannot take it', async () => {
+    await acquire('event-1', 1, { name: 'Iru' }, 'user-a')
+    await acquire('event-2', 1, { name: 'Iru' }, 'user-b')
+    const failing = createMarketCardService(db, {
+      ...cards,
+      changeInTransaction: async (tx, ownerId, documentId, change) => {
+        if (ownerId === 'user-a')
+          throw new ApiError(413, 'STORAGE_LIMIT_EXCEEDED', 'Storage limit reached')
+        return cards.changeInTransaction(tx, ownerId, documentId, change)
+      },
+    })
+
+    await failing.receiveUpdate({ itemId: 'iru', version: 2 })
+
+    expect((await cardOf('user-b', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
+  })
 
   it('returns false for content without a card', async () => {
     expect(await market.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', itemId: 'iru', version: 1, content: {} })).toBe(false)

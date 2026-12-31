@@ -19,8 +19,9 @@ The Resource API already syncs character cards to every device of an account. On
    - Getting the item again writes the same card. It restores a deleted card and replaces an edited one, so an update is a new acquisition.
    - A `latestVersion` that is newer than the acquired version stays, so a late event does not hide a notice.
    - `character_cards.market_item_id` holds the item ID, with an index. `market_event_id` holds the event that last wrote the card, so a second delivery changes nothing.
-4. `market.item_updated` finds every card of the item through the index, page by page, and sets `latestVersion` in `/extensions/airi/market`. It changes no other part of the card. A deleted card stays deleted.
-5. The client shows "From the market" on such a card. When `latestVersion` is newer than `version`, it shows that the author published a new version and offers an update. The update calls Cloud `acquire` again.
+   - An entry with an older version than the card is a late redelivery and changes nothing, because `acquire` always takes the latest version.
+4. `market.item_updated` finds every card of the item through the index, page by page, and sets `latestVersion` in `/extensions/airi/market`. It changes no other part of the card. A deleted card stays deleted. A card that one account cannot take, for example at its storage limit, is skipped, so the other accounts still get the notice.
+5. The client shows "From the market" on such a card. When `latestVersion` is newer than `version`, it shows that the author published a new version and offers an update. The update calls Cloud `acquire` again. The notice and the update roll out behind the Cloud flag `market-card-updates`. The source shows without it.
 6. `/extensions/airi/market` is one sync field. A client that does not know the field keeps it as it is.
 7. A card that breaks a card rule, or an account at its card limit, sends the event to the dead letter stream. A retry cannot change the result.
 
