@@ -138,10 +138,16 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     request.body = JSON.stringify({ model: chat.model, input: [{ role: 'user', content: query }], store: false })
     expect(await recall('responses')).toBe('attached')
     expect(JSON.parse(sent[3]).input[0].content[0].text).toContain('mint tea')
+    request.body = JSON.stringify({ model: chat.model, input: query, store: false })
+    expect(await recall('responses-string')).toBe('attached')
+    const response = JSON.parse(sent[4])
+    expect(response.store).toBe(false)
+    expect(response.input[0].content[0].text).toContain('mint tea')
+    expect(response.input[1]).toEqual({ role: 'user', content: query })
     request.route = { ...chat, protocol: 'gemini', endpoint: 'https://example.com/v1beta/models/test:generateContent' }
     request.body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: query }] }] })
     expect(await recall('gemini')).toBe('attached')
-    expect(JSON.parse(sent[4]).contents[0].parts[0].text).toContain('mint tea')
+    expect(JSON.parse(sent[5]).contents[0].parts[0].text).toContain('mint tea')
     request.route = chat
     request.body = originalBody
     await memory.stop()
@@ -182,7 +188,7 @@ it.runIf(available() && process.env.LOCAL_MEMORY_ASSETS)('protects committed evi
     expect((await memory.management({ ...common, version: 'memory-management/1', type: 'forget', operation: 'erase', confirmed: true, selection: [{ item: item.item, expectedRevision: item.revision }] })).status).toBe('forgotten')
     expect((await memory.management(list)).items).toHaveLength(0)
     expect(await recall('erased')).not.toBe('attached')
-    expect(sent).toHaveLength(5)
+    expect(sent).toHaveLength(6)
     expect(await memory.reconcile({ ...common, version: 'airi-formation/1', operation: 'pause', type: 'pause' })).toMatchObject({ status: 'committed' })
   }
   finally {
