@@ -1182,6 +1182,21 @@ describe('airi-card store', () => {
       expect(second).toBe(first)
     })
 
+    // Found in the review of https://github.com/moeru-ai/airi/pull/4022
+    it('brings a deleted market character back from the recycle bin when it is created again', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('en', 'The template of the market')
+      const cardId = await cardStore.createCharacterFromTemplate()
+      await cardStore.removeCard(cardId)
+      expect(cardStore.cards.has(cardId)).toBe(false)
+
+      await expect(cardStore.createCharacterFromTemplate()).resolves.toBe(cardId)
+
+      expect(cardStore.cards.has(cardId)).toBe(true)
+      expect(await cardStore.restoreCardFromTrash(cardId)).toBe(false)
+    })
+
     it('applies the refreshed starter template default Avatar Model even when the bundled ID remains (Issue #2855)', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()

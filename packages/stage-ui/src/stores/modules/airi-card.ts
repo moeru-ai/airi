@@ -1087,8 +1087,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    */
   async function createCharacterFromTemplate() {
     const { card: template, marketCardId } = await resolveCharacterTemplate()
-    // A market template is one card per item. A device that still holds it, for example in its list, activates it.
-    if (marketCardId && cards.value.has(marketCardId)) {
+    // A market template is one card per item. A device that still holds it activates it. A copy in the recycle bin
+    // comes back with its chats and memories, which stayed keyed by the same id.
+    if (marketCardId && (cards.value.has(marketCardId) || await restoreCardFromTrash(marketCardId))) {
       if (!cards.value.has(activeCardId.value))
         await activateCard(marketCardId)
       return marketCardId
@@ -1268,8 +1269,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       // The new account starts its own run from the `userId` watcher.
       isCurrent,
       saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
-      // A starter card that the account replaces does not leave this device.
-      readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
+      // A starter card that the account replaces does not leave this device. The user can edit it while the run waits
+      // for the server: an edited card is an ordinary card again and goes up, so no edit is overwritten.
+      readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId || uneditedStarterSeed()?.cardId !== id).map(([id, card]) => [id, splitCardForSync(id, card)])),
       // A card that the user deleted keeps a record with `deletedAt`. Only these cards send a deletion.
       readDeleted: () => readDeletedCharacterIds(),
       async applyLocal(changes) {
