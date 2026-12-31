@@ -14,6 +14,7 @@ import type {
   ElectronMcpTestResult,
   ElectronMcpToolDescriptor,
 } from '../../../../shared/eventa'
+import type { McpResourceReceipt, McpResourceUpdate } from '../../../../shared/eventa/mcp-resources'
 import type { InvocationAttribution } from '../computer-use/attribution'
 import type { GroundingSnapshotLike } from '../computer-use/auto-policy'
 import type { TerminalApprovalOptions } from './terminal-approval'
@@ -26,11 +27,12 @@ import { env, execPath, platform } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolResultSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
 import { bundledTerminalServerName, computerUseApprovalExecuteMethod, computerUseApprovalRejectMethod, computerUseControlEnabledEnv, computerUseControlNonceEnv, terminalControlEnabledEnv, terminalControlNonceEnv, terminalOriginMetaKey } from '@proj-airi/stage-shared/terminal-approval'
+import { Mutex } from 'async-mutex'
 import { app, shell } from 'electron'
 
 import {
@@ -44,6 +46,15 @@ import {
   electronMcpToolsChanged,
   electronMcpWriteConfigText,
 } from '../../../../shared/eventa'
+import {
+  electronMcpResourceReleaseSessions,
+  electronMcpResourcesList,
+  electronMcpResourceStageReady,
+  electronMcpResourceSubscribe,
+  electronMcpResourceSubscriptionEnded,
+  electronMcpResourceSubscriptionsList,
+  electronMcpResourceUnsubscribe,
+} from '../../../../shared/eventa/mcp-resources'
 import { isHttpServerConfig, parseElectronMcpConfigText } from '../../../../shared/mcp-config'
 import { onAppBeforeQuit } from '../../../libs/bootkit/lifecycle'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
@@ -52,6 +63,7 @@ import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesC
 import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
 import { forRenderer, markBundledAction } from './renderer-receipt'
+import { McpResourceSubscriptions } from './resource-subscriptions'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
@@ -114,11 +126,14 @@ interface ComputerUseApprovalOwner {
   actionKind: string
 }
 
+type DeliverResource = (update: McpResourceUpdate) => Promise<McpResourceReceipt>
+
 export interface McpManager {
   ensureConfigFile: () => Promise<{ path: string }>
   openConfigFile: () => Promise<{ path: string }>
   applyAndRestart: () => Promise<ElectronMcpApplyResult>
   onToolsChanged: (listener: (serverName: string) => void) => () => void
+  resources: McpResourceSubscriptions
   /** Returns the current catalog, or a descriptor from only the named server for an exact tool name. */
   listTools: (name?: string) => Promise<ElectronMcpToolDescriptor[]>
   /** Dispatches the exact tool name once. A failed reply does not prove the absence of effects. */
@@ -262,8 +277,12 @@ function describeRuntime(
  * `applyAndRestart` replaces the sessions from disk. `stopAll` closes them.
  * Discovery returns a complete catalog or rejects with all server failures.
  */
-export function createMcpManager(terminalApproval?: TerminalApprovalOptions): McpManager {
+export function createMcpManager(
+  terminalApproval?: TerminalApprovalOptions,
+  deliverResource: DeliverResource = async () => { throw new Error('No Stage receives resource updates.') },
+): McpManager {
   const log = useLogg('main/mcp').useGlobalConfig()
+  const resources = new McpResourceSubscriptions(deliverResource)
   const toolsChangedListeners = new Set<(serverName: string) => void>()
   const sessions = new Map<string, McpServerSession>()
   const computerUseApprovals = new Map<string, ComputerUseApprovalOwner>()
@@ -310,6 +329,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     const entries = [...sessions.entries()]
     for (const [name, session] of entries) {
       session.lifetime.abort(new Error('The MCP connection was replaced.'))
+      resources.disconnect(name, session.client)
       for (const [actionId, owner] of computerUseApprovals) {
         if (owner.session === session)
           computerUseApprovals.delete(actionId)
@@ -346,6 +366,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       },
     })
 
+    client.setNotificationHandler(ResourceUpdatedNotificationSchema, ({ params }) => resources.markUpdated(name, client, params.uri))
+
     try {
       await client.connect(transport)
       if (transport instanceof StdioClientTransport) {
@@ -362,6 +384,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         if (sessions.get(name) !== session)
           return
         lifetime.abort(new Error('The MCP connection closed.'))
+        resources.disconnect(name, client)
         for (const [actionId, owner] of computerUseApprovals) {
           if (owner.session === session)
             computerUseApprovals.delete(actionId)
@@ -376,6 +399,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       setRuntimeStatus(describeRuntime(name, config, 'running', {
         pid: transport instanceof StdioClientTransport ? transport.pid : null,
       }))
+      resources.connect(name, client, config)
     }
     catch (error) {
       await transport.close().catch(() => {})
@@ -383,7 +407,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     }
   }
 
-  const applyAndRestart = async (): Promise<ElectronMcpApplyResult> => {
+  const restartMutex = new Mutex()
+  const restart = async (): Promise<ElectronMcpApplyResult> => {
     const { path } = await ensureConfigFile()
     const config = await readConfigFile(path)
     toolExposureOverrides = { ...config.toolExposure }
@@ -411,6 +436,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     }
 
     await stopAll()
+    resources.retainServers(servers)
     runtimeStatuses.clear()
 
     const result: ElectronMcpApplyResult = {
@@ -1001,11 +1027,12 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   return {
     ensureConfigFile,
     openConfigFile,
-    applyAndRestart,
+    applyAndRestart: () => restartMutex.runExclusive(restart),
     onToolsChanged(listener) {
       toolsChangedListeners.add(listener)
       return () => toolsChangedListeners.delete(listener)
     },
+    resources,
     listTools,
     callTool,
     stopAll,
@@ -1019,9 +1046,9 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   }
 }
 
-export async function setupMcpManager(terminalApproval?: TerminalApprovalOptions) {
+export async function setupMcpManager(terminalApproval?: TerminalApprovalOptions, deliverResource?: DeliverResource) {
   const log = useLogg('main/mcp').useGlobalConfig()
-  const manager = createMcpManager(terminalApproval)
+  const manager = createMcpManager(terminalApproval, deliverResource)
 
   onAppBeforeQuit(async () => {
     await manager.stopAll()
@@ -1077,4 +1104,19 @@ export function createMcpServersService(params: { context: ReturnType<typeof cre
   defineInvokeHandler(params.context, electronMcpTestServer, async (payload) => {
     return params.manager.testServer(payload)
   })
+
+  defineInvokeHandler(params.context, electronMcpResourcesList, ({ serverName }) => params.manager.resources.listResources(serverName))
+  defineInvokeHandler(params.context, electronMcpResourceSubscribe, target => params.manager.resources.subscribe(target))
+  defineInvokeHandler(params.context, electronMcpResourceUnsubscribe, target => params.manager.resources.unsubscribe(target))
+  defineInvokeHandler(params.context, electronMcpResourceSubscriptionsList, () => params.manager.resources.list())
+}
+
+/** Serves the Stage that receives the resource updates. Register it only for the main window. */
+export function createMcpResourceStageService(params: { context: ReturnType<typeof createContext>['context'], manager: McpManager }) {
+  const unsubscribe = params.manager.resources.onSubscriptionEnded((target) => {
+    void params.context.emit(electronMcpResourceSubscriptionEnded, target)
+  })
+  params.context.signal.addEventListener('abort', unsubscribe, { once: true })
+  defineInvokeHandler(params.context, electronMcpResourceStageReady, () => params.manager.resources.stageReady())
+  defineInvokeHandler(params.context, electronMcpResourceReleaseSessions, ({ sessionIds }) => params.manager.resources.releaseSessions(sessionIds))
 }

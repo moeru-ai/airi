@@ -1,4 +1,4 @@
-import type { Client, ClientOptions } from '@modelcontextprotocol/sdk/client/index.js'
+import type { ClientOptions } from '@modelcontextprotocol/sdk/client/index.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { ElectronMainContextExtensions, ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
 
@@ -9,14 +9,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { platform } from 'node:process'
 
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { createContext, defineInvoke } from '@moeru/eventa'
 import { resolveLlmTools } from '@proj-airi/stage-ui/stores/ai/chat-llm/tool-resolver'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { electronMcpCallTool, electronMcpListTools } from '../../../../shared/eventa'
+import { electronMcpResourceSubscriptionEnded, electronMcpResourceUnsubscribe } from '../../../../shared/eventa/mcp-resources'
 import { PendingActionManager } from '../computer-use/action-manager'
-import { createMcpManager, createMcpServersService } from './index'
+import { createMcpManager, createMcpResourceStageService, createMcpServersService } from './index'
 
 const testPlatform = vi.hoisted(() => ({ current: undefined as NodeJS.Platform | undefined }))
 
@@ -189,6 +191,58 @@ describe('createMcpManager', () => {
     clientMocks.instances[1].onclose?.()
     current?.onChanged(null, null)
     expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes each connection before starting the next overlapping restart', async () => {
+    const manager = await startServers('build')
+    const connecting = Promise.withResolvers<void>()
+    clientMocks.connect.mockReturnValueOnce(connecting.promise)
+
+    const first = manager.applyAndRestart()
+    const second = manager.applyAndRestart()
+    await vi.waitFor(() => expect(clientMocks.connect.mock.calls.length).toBeGreaterThanOrEqual(2))
+    connecting.resolve()
+    await Promise.all([first, second])
+
+    expect(clientMocks.connect).toHaveBeenCalledTimes(3)
+    expect(clientMocks.close).toHaveBeenCalledTimes(2)
+  })
+
+  it('resumes a resource subscription once after a restart, and ends it when the server config changes', async () => {
+    const capabilities = vi.spyOn(Client.prototype, 'getServerCapabilities').mockReturnValue({ resources: { subscribe: true } })
+    onTestFinished(() => capabilities.mockRestore())
+    clientMocks.privateRequest.mockImplementation(async ({ method }: { method: string }) =>
+      method === 'resources/read' ? { contents: [{ uri: 'build://status', text: 'passed' }] } : {})
+    const subscribeCount = () => clientMocks.privateRequest.mock.calls.filter(([request]) => request.method === 'resources/subscribe').length
+
+    const manager = await startServers('build')
+    await manager.resources.subscribe({ serverName: 'build', uri: 'build://status', sessionId: 'session-a' })
+    const stage = createContext<ElectronMainContextExtensions, ElectronMainEmitOptions>()
+    const settings = createContext<ElectronMainContextExtensions, ElectronMainEmitOptions>()
+    createMcpResourceStageService({ context: stage, manager })
+    createMcpServersService({ context: settings, manager })
+    const ended = vi.fn()
+    stage.on(electronMcpResourceSubscriptionEnded, event => ended(event.body))
+    const target = { serverName: 'build', uri: 'build://status', sessionId: 'session-b' }
+    await manager.resources.subscribe(target)
+    await defineInvoke(settings, electronMcpResourceUnsubscribe)(target)
+    expect(ended).toHaveBeenCalledExactlyOnceWith(target)
+
+    expect(subscribeCount()).toBe(1)
+
+    await manager.applyAndRestart()
+    await vi.waitFor(() => expect(manager.resources.list()).toMatchObject([{ state: 'active', sessionIds: ['session-a'] }]))
+    expect(subscribeCount()).toBe(2)
+
+    clientMocks.instances.at(-1)?.onclose?.()
+    expect(manager.resources.list()).toMatchObject([{ state: 'suspended' }])
+
+    await manager.writeConfigText(JSON.stringify({ mcpServers: { build: { command: 'another-mcp-server' } } }))
+    await manager.applyAndRestart()
+    expect(manager.resources.list()).toEqual([])
+    expect(ended).toHaveBeenCalledTimes(2)
+    expect(ended).toHaveBeenLastCalledWith({ ...target, sessionId: 'session-a' })
+    expect(subscribeCount()).toBe(2)
   })
 
   it('returns the completed Turbo result inside the same Terminal tool call', async () => {

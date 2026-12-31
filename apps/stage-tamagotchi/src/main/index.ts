@@ -62,6 +62,7 @@ import { IOTraceRecordingService } from './services/airi/io-trace-recording'
 import { recordHubRecords } from './services/airi/io-trace-recording/hub'
 import { setupMcpManager } from './services/airi/mcp-servers'
 import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-client'
+import { deliverResourceUpdate } from './services/airi/mcp-servers/resource-delivery'
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
@@ -381,7 +382,7 @@ app.whenReady().then(async () => {
         executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
         notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
         reviewAuto: reviewAutoApproval(() => userFacingMainWindow?.webContents),
-      })
+      }, deliverResourceUpdate(() => userFacingMainWindow?.webContents))
       return manager
     },
   })

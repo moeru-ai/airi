@@ -19,6 +19,7 @@ import {
 import { IOTraceRecordingService } from '../../services/airi/io-trace-recording'
 import { registerIOTraceRecording } from '../../services/airi/io-trace-recording/register'
 import { createMcpServersService } from '../../services/airi/mcp-servers'
+import { McpResourceSubscriptions } from '../../services/airi/mcp-servers/resource-subscriptions'
 import { createAppService } from '../../services/electron/app'
 import { createWindowIpc } from './testing/window-ipc'
 import { createWindowContext } from './window-context'
@@ -53,6 +54,7 @@ function createMcpManagerMock() {
     openConfigFile: vi.fn<McpManager['openConfigFile']>(),
     applyAndRestart: vi.fn<McpManager['applyAndRestart']>(async () => ({ path: '', started: [], failed: [], skipped: [] })),
     onToolsChanged: vi.fn<McpManager['onToolsChanged']>(() => vi.fn()),
+    resources: new McpResourceSubscriptions(async () => ({ goneSessionIds: [] })),
     listTools: vi.fn<McpManager['listTools']>(),
     callTool: vi.fn<McpManager['callTool']>(async () => ({})),
     stopAll: vi.fn<McpManager['stopAll']>(),
