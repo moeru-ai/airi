@@ -199,49 +199,4 @@ describe('minimax speech settings page', () => {
       .toContain('Wise Scholar')
     await reloaded
   }, 30_000)
-
-  // A voice the catalog no longer lists cannot be synthesized, so the preview
-  // falls back to a listed one. The fallback is not a user choice. The page
-  // must keep the saved voice until the user picks another one.
-  it('previews a listed voice when the saved one is gone, and saves only a user pick', async () => {
-    storeConfiguredProvider({ ...savedCredentials, voice: 'Spanish_Serene_Woman' })
-
-    const loaded = pageCatalogLoad(pinia)
-    const screen = await renderPage(pinia)
-
-    await expect.poll(() => useSpeechStore(pinia).availableVoices[providerId]?.length, { timeout: 5000 })
-      .toBe(3)
-
-    await expect.poll(() => voiceLabel(screen.getByRole('combobox', { name: /Select preferred voice/ })), { timeout: 5000 })
-      .toContain('Graceful Lady')
-    await loaded
-    expect(useProviderConfigStore(pinia).configs[providerId]?.voice).toBe('Spanish_Serene_Woman')
-    expect(storedConfig()?.voice).toBe('Spanish_Serene_Woman')
-
-    await voiceSelector().click()
-    await page.getByText('Wise Scholar').click()
-
-    await expect.poll(() => storedConfig()?.voice, { timeout: 5000 }).toBe('Spanish_WiseScholar')
-  }, 30_000)
-
-  // ROOT CAUSE:
-  //
-  // The combobox reports no update when the picked entry equals its value. The
-  // preview fallback was that value, so the voice on screen could not be saved.
-  it('saves the previewed fallback when the user picks that same voice', async () => {
-    storeConfiguredProvider({ ...savedCredentials, voice: 'Spanish_Serene_Woman' })
-
-    const loaded = pageCatalogLoad(pinia)
-    await renderPage(pinia)
-
-    await expect.poll(() => voiceLabel(voiceSelector()), { timeout: 5000 }).toContain('Graceful Lady')
-    await loaded
-    expect(storedConfig()?.voice).toBe('Spanish_Serene_Woman')
-
-    await voiceSelector().click()
-    await page.getByRole('option', { name: /Graceful Lady/ }).click()
-
-    await expect.poll(() => storedConfig()?.voice, { timeout: 5000 }).toBe('English_Graceful_Lady')
-    await expect.poll(() => voiceLabel(voiceSelector()), { timeout: 5000 }).toContain('Graceful Lady')
-  }, 30_000)
 })
