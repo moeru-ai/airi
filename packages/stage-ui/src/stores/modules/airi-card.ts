@@ -957,21 +957,25 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return false
   }
 
-  /** The unedited and unused starter card, when the account already has a card on the server. */
+  /**
+   * The unedited and unused starter card, when the account already has a card on the server.
+   *
+   * `heldByAccount` is `true` when the account has a card with the same id: a market character that the account got,
+   * or a starter card that an earlier run uploaded before it failed on another card. The run then takes the account's
+   * copy in place of the local one and removes nothing, because a removal would sync back as a deletion.
+   */
   async function findReplaceableStarterCard(client: DocumentSyncClient) {
     const seed = uneditedStarterSeed()
     if (!seed)
       return
     const { documents } = await client.list()
-    // An earlier run can upload the starter card and then fail on another card. The account owns that card now,
-    // and a removal here would sync back to the account as a deletion.
-    if (documents.some(document => document.id === seed.cardId))
-      return
+    const heldByAccount = documents.some(document => document.id === seed.cardId && document.deletedAt === null)
     if (!documents.some(document => document.deletedAt === null))
       return
     if (await isCardUsed(seed.cardId))
       return
-    return uneditedStarterSeed()?.cardId
+    const cardId = uneditedStarterSeed()?.cardId
+    return cardId && { cardId, heldByAccount }
   }
 
   /** Removes the starter card that the cards of the account replace. The card never reached the server. */
@@ -1253,9 +1257,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // second copy of it. Check on each run until the account accepts the card or the device removes it: a first run
     // can save the downloaded cards and then fail, and its retry must not upload the starter card.
     const pendingStarterCardId = starterSeed.value?.cardId
-    const replacedStarterCardId = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
+    const replacedStarter = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
       ? await findReplaceableStarterCard(client)
       : undefined
+    const replacedStarterCardId = replacedStarter?.cardId
 
     const { state, refused } = await synchronize({
       client,
@@ -1291,8 +1296,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     if (userId.value !== ownerId)
       return
-    if (replacedStarterCardId)
-      await removeReplacedStarterCard(replacedStarterCardId)
+    // The account's copy of a card with the same id already took the place of the starter card in this run.
+    if (replacedStarter && !replacedStarter.heldByAccount)
+      await removeReplacedStarterCard(replacedStarter.cardId)
     // A starter card that an account accepted belongs to that account. Another account must not replace it, because
     // its chats and memory live in that account, and the removal would sync back there as a deletion.
     if (starterSeed.value && state.documents[starterSeed.value.cardId])
