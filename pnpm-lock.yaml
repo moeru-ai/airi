@@ -888,6 +888,9 @@ catalogs:
     dexie:
       specifier: ^4.4.7
       version: 4.4.7
+    diff:
+      specifier: ^9.0.0
+      version: 9.0.0
     discord.js:
       specifier: ^14.28.1
       version: 14.28.1
@@ -5047,6 +5050,9 @@ importers:
       date-fns:
         specifier: 'catalog:'
         version: 4.4.0
+      diff:
+        specifier: 'catalog:'
+        version: 9.0.0
       dompurify:
         specifier: 'catalog:'
         version: 3.5.1

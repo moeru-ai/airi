@@ -1,6 +1,6 @@
 import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -17,7 +17,8 @@ import { RECIPES_FEED } from '../libs/account-sync/document-feed'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
-export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult } from '../database/repos/recipes.repo'
+export type { RecipeHistoryEntry } from '../database/repos/recipe-history.repo'
+export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeHistory } from '../database/repos/recipes.repo'
 
 /** The fields that the owner writes in the recipe editor. */
 export type RecipeFields = RecipeContent
@@ -103,9 +104,7 @@ export const useRecipesStore = defineStore('recipes', () => {
    * Its place in the list stays. A removed recipe stays removed.
    */
   async function change(id: string, fields: Partial<Recipe>) {
-    // A recipe that turns on starts a new turn of its cards, so the timers of an earlier turn leave.
-    const turnsOn = fields.enabled === true && recipes.value.find(recipe => recipe.id === id)?.enabled === false
-    if (await recipesRepo.change(id, turnsOn ? { ...fields, enabledId: nanoid() } : fields, Date.now()))
+    if (await recipesRepo.change(id, fields, Date.now()))
       await publish([id])
   }
 
@@ -216,6 +215,18 @@ export const useRecipesStore = defineStore('recipes', () => {
     return result
   }
 
+  /** What an approved recipe did over time. See `recipesRepo.history`. */
+  function historyOf(id: string) {
+    return recipesRepo.history(id)
+  }
+
+  /** Gives a recipe the content that it had at `at`, the time of an entry of its history. See `recipesRepo.restore`. */
+  async function restore(id: string, at: number): Promise<RecipeRestoreResult> {
+    const result = await recipesRepo.restore(id, at, Date.now())
+    await publish([id])
+    return result
+  }
+
   /** Removes a recipe, with what its cards stored for every account. */
   async function remove(id: string) {
     await recipesRepo.remove([id], Date.now())
@@ -234,6 +245,12 @@ export const useRecipesStore = defineStore('recipes', () => {
     await useRecipeStorageStore().removeRecipe(id)
     await publish([id])
     announce(id, false)
+  }
+
+  /** Puts the recipes of a backup back. See `recipesRepo.restoreBackup`. The account sync carries them like an edit. */
+  async function restoreBackup(backup: readonly Recipe[]) {
+    await recipesRepo.restoreBackup(backup, Date.now())
+    await publish(backup.map(recipe => recipe.id))
   }
 
   async function resetState() {
@@ -315,8 +332,11 @@ export const useRecipesStore = defineStore('recipes', () => {
     onDecided,
     update,
     setPermissionAllowed,
+    historyOf,
+    restore,
     remove,
     discard,
+    restoreBackup,
     resetState,
     accountSyncCollection,
   }

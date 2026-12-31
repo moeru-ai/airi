@@ -319,6 +319,7 @@ catalog:
   defu: ^6.1.7
   destr: ^2.0.5
   dexie: ^4.4.7
+  diff: ^9.0.0
   discord.js: ^14.28.1
   dockview-vue: ^8.11.1
   dompurify: ^3.5.1

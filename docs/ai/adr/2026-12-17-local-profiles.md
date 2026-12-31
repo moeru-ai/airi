@@ -40,6 +40,7 @@ Every synced entity mirrors the cloud record shape (`id` or `key`, `revision`, `
 - `chats` and `messages`: one unified chat space per profile (removing the split between `'local'` and `<userId>`). Hidden task and scene chats set `localOnly: true`.
   - In M1 the chat records stay in `sync_meta` as key-value rows, with the keys of v0. The index of the profile has the key `local:chat:index:profile`. The records that the app keys by the chat space use the same scope: the wakes of recipe cards and the recipe storage.
 - `memories`, `recipes`, `recipe_state`, `tool_cards`, `assets_index`, and `trash`: profile-scoped entity stores matching cloud soft-delete (`deletedAt`) and revision semantics.
+- `recipe_history`: what each approved recipe did over time. It stays on the device. Schema version 2 adds it, and an app that knows only version 1 still opens the database.
 - `sync_meta`: local-only sync cursor, document-sync baselines, outbox queue, and refused items.
 
 ### 3. Boot hydration and `localStorage` retirement

@@ -12,6 +12,7 @@ import { toJsonSchema } from 'xsschema'
 
 import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
+import { readsStorage } from '../libs/bubble-cards/card-storage'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
 import { changedKeys, decisionTargetsOf, recipeWithName } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
@@ -503,8 +504,7 @@ async function losesStorageOf(before: string | undefined, after: string | undefi
   const was = await storageOf(before)
   if (!was)
     return false
-  const now = await storageOf(after)
-  return !now || (now.version !== was.version && !now.migrates)
+  return !readsStorage(await storageOf(after), was.version)
 }
 
 /**
