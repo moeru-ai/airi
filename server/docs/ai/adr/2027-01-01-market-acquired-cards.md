@@ -38,6 +38,10 @@ The Resource API already syncs character cards to every device of an account. On
 - Removing cards when an operator removes an item. The owner decided against it.
 - Updating a card by itself. Every update starts from the user.
 
+## Known limits
+
+- An author update that a replica handles before another replica commits a new acquisition of the older version leaves that card without the notice. The card content is correct, and the market page shows the new version. A fix needs the latest version of each item on the API side. Add it only if users report missed notices.
+
 ## Module dependency graph
 
 ```mermaid
