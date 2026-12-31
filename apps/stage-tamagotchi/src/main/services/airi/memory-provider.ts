@@ -63,7 +63,9 @@ export function providerRoute(input: MemoryDelivery) {
       return
     const fields = { chat: 'messages', responses: 'input', gemini: 'contents' } as const
     const entries = body[fields[protocol]]
-    const last = Array.isArray(entries) ? entries.at(-1) : undefined
+    const last = protocol === 'responses' && typeof entries === 'string'
+      ? { role: 'user', content: entries }
+      : Array.isArray(entries) ? entries.at(-1) : undefined
     const content = native ? last?.parts : last?.content
     const text = typeof content === 'string'
       ? content

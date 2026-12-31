@@ -23,6 +23,16 @@ describe('direct provider exchange', () => {
     expect(route({ tools: [{ type: 'web_search' }] })?.disclose).toBe(false)
   })
 
+  it('binds Responses string input to the active turn and preserves the original body', () => {
+    const url = 'https://example.com/tenant/responses'
+    const target = route({ messages: undefined, input: text }, url)
+    expect(target?.disclose).toBe(true)
+    expect(JSON.parse(target!.candidate).input).toBe(text)
+    expect(route({ input: 'different' }, url)).toBeUndefined()
+    expect(route({ input: text, previous_response_id: 'previous' }, url)?.disclose).toBe(false)
+    expect(route({ messages: text })).toBeUndefined()
+  })
+
   it('preserves Responses functions and refuses provider-managed tools', () => {
     const url = 'https://api.openai.com/v1/responses'
     const input = [{ role: 'user', content: [{ type: 'input_text', text }] }]
