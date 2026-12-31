@@ -28,7 +28,13 @@ export function registerMemoryHostHandlers(
     const surface = verifySender(options)
     await profile?.select(surface, scope?.session)
     const sender = surface.id
-    const generation = host.route(scope)
+    const signal = options?.abortController?.signal
+    const revision = host.revision
+    const generation = await host.route(scope, signal)
+    signal?.throwIfAborted()
+    const status = host.status()
+    if (revision !== host.revision || status.state === 'recovering' || status.state === 'starting' || (status.state === 'ready' && generation !== status.generation))
+      throw new Error('Memory route unavailable')
     if (!generation || typeof user !== 'string' || !/^[\w-]{1,96}$/u.test(user))
       return
     host.invalidate(scope.session)

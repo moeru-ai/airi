@@ -2377,7 +2377,7 @@ export const useChatStore = defineStore('chat', () => {
         const route = meta && target && !meta.hidden && !meta.imported && !meta.parentSessionId
           && !retryHistoryWrites.has(payload.sessionId) && payload.sessionId === activeSessionId.value && target.characterId === meta.characterId
           && isOwnerSend(payload, cardSend) && !cardSend.sentByCard && !payload.attachments?.length && !meta.task && !meta.recipeId && !meta.bindings?.length
-          ? nativeMemory.begin(key, { user: meta.userId, character: meta.characterId, session: payload.sessionId }, messageId)
+          ? nativeMemory.begin(key, { user: meta.userId, character: meta.characterId, session: payload.sessionId }, messageId, abort.signal)
           : undefined
         await Promise.all([recipes.ready(), memory.ready(), route])
         abort.signal.throwIfAborted()

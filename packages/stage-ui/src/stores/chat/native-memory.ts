@@ -38,14 +38,17 @@ export async function retireConversationSources(meta: ChatSessionRecord['meta'] 
 export function createConversationMemory() {
   const turns = new Map<string, { session: string, generation?: string, shared?: boolean }>()
 
-  async function begin(key: string, scope: FormationScope, user: string) {
+  async function begin(key: string, scope: FormationScope, user: string, cancellation?: AbortSignal) {
     if (!desktop)
       return
     const lease: { session: string, generation?: string, shared?: boolean } = { session: scope.session }
     turns.set(key, lease)
     try {
-      const generation = await desktop.route(scope, AbortSignal.timeout(100), user)
-      if (turns.get(key) !== lease)
+      // Cold worker startup can outlast the recall deadline. Keep chat bounded independently.
+      const timeout = AbortSignal.timeout(5000)
+      const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout
+      const generation = await desktop.route(scope, signal, user)
+      if (signal.aborted || turns.get(key) !== lease)
         return
       if (generation)
         lease.generation = generation

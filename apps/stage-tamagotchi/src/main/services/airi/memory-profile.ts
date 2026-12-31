@@ -265,6 +265,7 @@ export class MemoryProfile {
     const { scope, id } = selected
     if (this.#selected === id) {
       this.#surface = sender
+      void this.host.resume()
       return
     }
     this.clear()

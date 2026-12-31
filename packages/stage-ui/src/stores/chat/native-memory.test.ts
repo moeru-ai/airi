@@ -6,6 +6,24 @@ const scope = { user: 'account', character: 'character', session: 'session' }
 const key = JSON.stringify([scope.session, 'turn'])
 
 describe('native conversation routing', () => {
+  it('allows cold startup beyond 100 ms and discards a cancelled response', async () => {
+    const chat = createConversationMemory()
+    const cancellation = new AbortController()
+    const result = Promise.withResolvers<string>()
+    const route = vi.fn((_scope: typeof scope, _signal: AbortSignal) => result.promise)
+    registerConversationMemory({ route, committed: vi.fn() })
+    const first = chat.begin(key, scope, 'turn', cancellation.signal)
+    const signal = route.mock.calls[0][1]
+    await new Promise(resolve => setTimeout(resolve, 125))
+    expect(signal.aborted).toBe(false)
+    cancellation.abort()
+    expect(signal.aborted).toBe(true)
+    result.resolve('late')
+    await first
+    expect(chat.toolGuard(scope.session, 'turn')).toBeUndefined()
+    expect(chat.claimed(scope.session)).toBe(true)
+  })
+
   it('leaves an ordinary session on the account path without a local selection', async () => {
     const chat = createConversationMemory()
     registerConversationMemory({ route: async () => undefined, committed: vi.fn() })

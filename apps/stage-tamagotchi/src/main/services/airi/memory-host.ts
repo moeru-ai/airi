@@ -53,6 +53,8 @@ export class MemoryHost {
   #generation = new AbortController()
   #queue = Promise.resolve()
   #closed = false
+  #restartPolicy?: LocalPolicy
+  #retryAfter = 0
   #revision = 0
 
   get revision() {
@@ -70,10 +72,20 @@ export class MemoryHost {
     return { ...this.#status }
   }
 
-  route(scope: FormationScope) {
+  async route(scope: FormationScope, signal?: AbortSignal) {
+    const generation = this.#status.generation
+    const revision = this.#revision
+    if (this.#status.state === 'starting')
+      await this.#queue
+    if (signal?.aborted || generation !== this.#status.generation || revision !== this.#revision)
+      return
+    return this.#readyGeneration(scope)
+  }
+
+  #readyGeneration(scope: FormationScope) {
     const selected = this.#partition?.scope
     if (selected && scope?.user === selected.user && scope.character === selected.character && scope.session === selected.session
-      && this.#status.state !== 'disabled') {
+      && this.status().state === 'ready') {
       return this.#status.generation
     }
   }
@@ -107,8 +119,11 @@ export class MemoryHost {
       await removal
     }
     catch {
-      if (owner === this.#owner)
+      if (owner === this.#owner) {
+        // Failed deletions must not trigger an automatic reopen.
+        this.#restartPolicy = undefined
         this.#failed()
+      }
     }
     finally {
       this.#retiring--
@@ -161,7 +176,7 @@ export class MemoryHost {
     const admission = partition.conversation
       ? await partition.conversation.journal.commit(user, assistant, reply)
       : await partition.committed?.(user, assistant, proof)
-    if (!admission || revision !== this.#revision || this.#retiring || this.route(admission.event.scope) !== generation || owner !== this.#owner
+    if (!admission || revision !== this.#revision || this.#retiring || this.#readyGeneration(admission.event.scope) !== generation || owner !== this.#owner
       || admission.event.turn !== user || admission.event.userMessage.id !== user || admission.event.assistantMessage.id !== assistant) {
       return false
     }
@@ -181,13 +196,22 @@ export class MemoryHost {
     this.#status = { ...disabled, generation: randomUUID(), state: 'recovering' }
   }
 
+  resume() {
+    if (this.#closed || !this.#partition || this.status().state !== 'recovering' || !this.#restartPolicy || performance.now() < this.#retryAfter)
+      return this.#queue
+    // Settings polls the same profile. Limit repeated starts when the worker stays down.
+    this.#retryAfter = performance.now() + 5000
+    return this.#replace(this.#restartPolicy, false)
+  }
+
   bind(partition?: NativePartition, withdrawalPending?: string, initial?: LocalPolicy) {
     if (this.#closed || this.#status.state === 'unsupported')
       return this.#queue
     if (partition && withdrawalPending)
       this.#pending.set(partition.id, withdrawalPending)
     this.#partition = partition
-    return this.#replace(withdrawalPending ? disabled : initial ?? disabled, false)
+    this.#retryAfter = 0
+    return this.#replace(partition && this.#pending.has(partition.id) ? disabled : initial ?? disabled, false)
   }
 
   async update(generation: string, input: LocalPolicy) {
@@ -206,6 +230,7 @@ export class MemoryHost {
   }
 
   #replace(policy: LocalPolicy, persist: boolean) {
+    this.#restartPolicy = undefined
     this.#partition?.conversation?.journal.invalidate()
     this.#generation.abort()
     this.#generation = new AbortController()
@@ -234,6 +259,7 @@ export class MemoryHost {
         this.#status.state = partition ? 'disabled' : 'unavailable'
         return
       }
+      this.#restartPolicy = policy
       this.#owner = partition.open(policy, signal)
       await this.#owner.start()
       await this.#removals

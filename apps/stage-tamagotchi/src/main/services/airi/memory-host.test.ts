@@ -35,6 +35,101 @@ describe('native memory authority', () => {
   })
 
   describe.runIf(process.platform === 'win32' && process.arch === 'x64')('windows host', () => {
+    // https://github.com/moeru-ai/airi/pull/4015#discussion_r5106307771
+    // ROOT CAUSE: A generation was issued before worker startup completed.
+    // Wait for the selected owner and discard superseded routes.
+    it('waits for the first owner before routing a turn', async () => {
+      const { host, owner, partition } = setup()
+      const start = Promise.withResolvers<void>()
+      owner.start.mockReturnValueOnce(start.promise)
+      const binding = host.bind(partition, undefined, policy)
+      const grant = vi.fn()
+      const first = host.route(partition.scope).then(grant)
+      await vi.waitFor(() => expect(owner.start).toHaveBeenCalledOnce())
+      expect(grant).not.toHaveBeenCalled()
+      start.resolve()
+      await Promise.all([first, binding])
+      expect(grant).toHaveBeenCalledWith(host.status().generation)
+      expect(host.status().state).toBe('ready')
+      await host.stop()
+    })
+
+    it('denies a first turn when startup fails or the selection changes', async () => {
+      const { host, owner, partition } = setup()
+      owner.start.mockRejectedValueOnce(new Error('missing assets'))
+      const failed = host.bind(partition, undefined, policy)
+      expect(await host.route(partition.scope)).toBeUndefined()
+      await failed
+      expect(host.status().state).toBe('recovering')
+      const start = Promise.withResolvers<void>()
+      owner.start.mockReturnValueOnce(start.promise)
+      const binding = host.bind(partition, undefined, policy)
+      await vi.waitFor(() => expect(owner.start).toHaveBeenCalledTimes(2))
+      const first = host.route(partition.scope)
+      const replacement = host.bind({ ...partition, id: 'other' }, undefined, policy)
+      start.resolve()
+      await Promise.all([binding, replacement])
+      expect(await first).toBeUndefined()
+      await host.stop()
+    })
+
+    it('rejects cancelled or invalidated turns while the owner starts', async () => {
+      const { host, owner, partition } = setup()
+      const start = Promise.withResolvers<void>()
+      owner.start.mockReturnValueOnce(start.promise)
+      const binding = host.bind(partition, undefined, policy)
+      const stale = host.route(partition.scope)
+      host.invalidate(partition.scope.session)
+      const cancellation = new AbortController()
+      const cancelled = host.route(partition.scope, cancellation.signal)
+      cancellation.abort()
+      start.resolve()
+      await binding
+      expect(await stale).toBeUndefined()
+      expect(await cancelled).toBeUndefined()
+      expect(await host.route(partition.scope)).toBe(host.status().generation)
+      await host.stop()
+    })
+
+    // https://github.com/moeru-ai/airi/pull/4015#discussion_r5106307775
+    // ROOT CAUSE: Selecting the same session skipped binding after a crash.
+    // Resume the saved policy under a fresh generation on verified selection.
+    it('recovers the selected worker once and rejects the old generation', async () => {
+      const { host, owner, partition } = setup()
+      const background = vi.fn<(fail: () => void) => void>()
+      const selected = { ...partition, open: () => ({ ...owner, startBackground: background }) }
+      await host.bind(selected, undefined, policy)
+      const previous = host.status().generation
+      const fail = background.mock.calls[0][0]
+      fail()
+      expect(host.status().state).toBe('recovering')
+      await Promise.all([host.resume(), host.resume()])
+      expect(owner.stop).toHaveBeenCalledOnce()
+      expect(owner.start).toHaveBeenCalledTimes(2)
+      fail()
+      expect(host.status()).toMatchObject({ ...policy, state: 'ready' })
+      expect(host.status().generation).not.toBe(previous)
+      expect(await host.manage(previous, { type: 'policy' })).toEqual({ status: 'unavailable' })
+      expect(await host.manage(host.status().generation, { type: 'policy' })).toEqual({ status: 'ok' })
+      await host.stop()
+    })
+
+    it('keeps a failed restart closed and limits retries from status polls', async () => {
+      const { host, owner, partition } = setup()
+      const background = vi.fn<(fail: () => void) => void>()
+      await host.bind({ ...partition, open: () => ({ ...owner, startBackground: background }) }, undefined, policy)
+      background.mock.calls[0][0]()
+      owner.start.mockRejectedValueOnce(new Error('worker unavailable'))
+      await host.resume()
+      await host.resume()
+      expect(owner.start).toHaveBeenCalledTimes(2)
+      expect(host.status().state).toBe('recovering')
+      expect(await host.route(partition.scope)).toBeUndefined()
+      await host.stop()
+      await host.resume()
+      expect(owner.start).toHaveBeenCalledTimes(2)
+    })
+
     it('retries overloaded reads within the same generation', async () => {
       const { host, owner, partition } = setup()
       await host.bind(partition)
@@ -66,6 +161,7 @@ describe('native memory authority', () => {
       expect(partition.save).not.toHaveBeenCalled()
       partition.save.mockRejectedValueOnce(new Error('storage full'))
       expect((await host.update(host.status().generation, policy)).state).toBe('recovering')
+      await host.resume()
       expect(owner.start).not.toHaveBeenCalled()
       await host.stop()
     })
@@ -121,7 +217,10 @@ describe('native memory authority', () => {
       partition.withdraw.mockRejectedValueOnce(new Error('worker exited'))
       const result = await host.update(generation, { enabled: false, formation: false, recall: false })
       expect(result.state).toBe('recovering')
-      await host.bind(partition)
+      await host.resume()
+      expect(host.status().state).toBe('recovering')
+      expect(partition.open).toHaveBeenCalledOnce()
+      await host.bind(partition, undefined, policy)
       expect(partition.withdraw).toHaveBeenCalledTimes(2)
       expect(partition.withdraw.mock.calls[0]).toEqual(partition.withdraw.mock.calls[1])
       expect(host.status().state).toBe('disabled')
