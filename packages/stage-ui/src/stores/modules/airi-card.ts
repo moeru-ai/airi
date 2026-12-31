@@ -15,6 +15,7 @@ import type { CharacterAvatarModelReference } from '../../types/avatar-model'
 import localeMessages from '@proj-airi/i18n/locales'
 
 import { errorMessageFrom } from '@moeru/std'
+import { marketCardDocumentId } from '@proj-airi/server-sdk-shared/v2'
 import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, readDeletedCharacterIds, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
@@ -441,8 +442,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * by an import from another AI app. Required so a new call site
    * can't silently degrade creation attribution.
    */
-  const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate' | 'template' | 'migration', displayModelId?: string) => {
-    const newCardId = nanoid()
+  const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate' | 'template' | 'migration', displayModelId?: string, cardId?: string) => {
+    // A card from the market takes the id of its item. Every other card gets a new id.
+    const newCardId = cardId ?? nanoid()
     const newCard = newAiriCard(toRaw(card))
     cards.value.set(newCardId, newCard)
 
@@ -989,6 +991,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       await activateCard(firstCardId())
   }
 
+  /** The parts that the server accepted, by card id. The sync leader writes them after each run. */
+  const syncedCardFields = ref<Record<string, DocumentFields>>({})
+
   /** Counts the starter template refreshes, so an older answer cannot replace a newer one. */
   let starterRefreshGeneration = 0
 
@@ -996,18 +1001,24 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * The character template in the current language. Online, it is the template that the market admin panel chose
    * for this language. Offline, without a cloud template, or when Cloud only has another language, it is the
    * bundled template, which follows the locale.
+   *
+   * A market template carries its source, and `marketCardId` is the id that the same item has when the user gets it
+   * on the market. So the market default character and a later acquisition of it are one card.
    */
-  async function resolveCharacterTemplate() {
+  async function resolveCharacterTemplate(): Promise<{ card: AiriCard, marketCardId?: string }> {
     // The market template rolls out behind a Cloud flag. Without it, no request leaves the device.
     if (!useFeatureFlagsStore(pinia).isEnabled(MARKET_CHARACTER_TEMPLATE_FLAG.key))
-      return builtInCard.value
+      return { card: builtInCard.value }
     const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), locale.value)
     if (cloud && servesDeviceLanguage(cloud.locale, locale.value)) {
       const parsed = safeParse(synchronizedCardSchema, cloud.card)
-      if (parsed.success)
-        return newAiriCard(parsed.output)
+      if (parsed.success) {
+        const card = newAiriCard(parsed.output)
+        card.extensions.airi.market = { itemId: cloud.source.itemId, version: cloud.source.version }
+        return { card, marketCardId: marketCardDocumentId(cloud.source.itemId) }
+      }
     }
-    return builtInCard.value
+    return { card: builtInCard.value }
   }
 
   /**
@@ -1025,7 +1036,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     // A language change during a request starts another refresh. Only the latest one writes the card.
     const generation = ++starterRefreshGeneration
-    const template = await resolveCharacterTemplate()
+    const { card: template, marketCardId } = await resolveCharacterTemplate()
     if (generation !== starterRefreshGeneration)
       return false
 
@@ -1035,16 +1046,31 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       return false
     if (generation !== starterRefreshGeneration || uneditedStarterSeed()?.cardId !== seed.cardId)
       return false
+
+    // A market template takes the id of its item, so getting the same item on the market later writes this card and
+    // adds no second one. Only a card that never reached the account moves: a moved synced card would sync as a deletion.
+    const cardId = marketCardId && !(seed.cardId in syncedCardFields.value) ? marketCardId : seed.cardId
+    if (cardId !== seed.cardId && cards.value.has(cardId)) {
+      // The account already holds the item, for example from the market website. The unused starter card goes.
+      cards.value.delete(seed.cardId)
+      starterSeed.value = null
+      if (activeCardId.value === seed.cardId)
+        await activateCard(cardId)
+      return true
+    }
+
     const fields = splitCard(toRaw(template))
-    if (isEqual(fields, seed.fields))
+    if (cardId === seed.cardId && isEqual(fields, seed.fields))
       return false
 
-    cards.value.set(seed.cardId, structuredClone(toRaw(template)))
-    starterSeed.value = { cardId: seed.cardId, fields }
+    if (cardId !== seed.cardId)
+      cards.value.delete(seed.cardId)
+    cards.value.set(cardId, structuredClone(toRaw(template)))
+    starterSeed.value = { cardId, fields }
     if (activeCardId.value === seed.cardId) {
       // A full starter-template replacement has no user override to preserve, so apply the template default avatar.
       selectedAvatarModelId.value = undefined
-      await activateCard(seed.cardId)
+      await activateCard(cardId)
     }
     return true
   }
@@ -1056,13 +1082,17 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * @returns The id of the new card.
    */
   async function createCharacterFromTemplate() {
-    const template = await resolveCharacterTemplate()
-    return addCard(structuredClone(toRaw(template)), 'template')
+    const { card: template, marketCardId } = await resolveCharacterTemplate()
+    // A market template is one card per item. A device that still holds it, for example in its list, activates it.
+    if (marketCardId && cards.value.has(marketCardId)) {
+      if (!cards.value.has(activeCardId.value))
+        await activateCard(marketCardId)
+      return marketCardId
+    }
+    return addCard(structuredClone(toRaw(template)), 'template', undefined, marketCardId)
   }
 
   // The leader writes these after each run. Every window reads them to show the cloud state of a card.
-  /** The parts that the server accepted, by card id. */
-  const syncedCardFields = ref<Record<string, DocumentFields>>({})
   /** The cards that the server refused in the last run. */
   const refusedCardIds = ref<string[]>([])
 

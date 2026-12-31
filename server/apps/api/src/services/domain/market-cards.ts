@@ -3,7 +3,7 @@ import type { CharacterCardService } from './character-cards'
 
 import { useLogger } from '@guiiai/logg'
 import { ApiError } from '@proj-airi/backend-shared/http'
-import { MARKET_CARD_SOURCE_KEY, MarketCardSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
+import { MARKET_CARD_SOURCE_KEY, marketCardDocumentId, MarketCardSourceSchema, splitCardFields } from '@proj-airi/server-sdk-shared/v2'
 import { and, asc, eq, gt, isNull, or } from 'drizzle-orm'
 
 import * as v from 'valibot'
@@ -14,14 +14,6 @@ const logger = useLogger('market-cards')
 
 /** Cards of one item that one read of {@link MarketCardService.receiveUpdate} handles. Every page is read. */
 const UPDATE_PAGE_SIZE = 100
-
-/**
- * The id of the card that a market item writes. Getting the item again writes the same card, so a second
- * acquisition never makes a second card, and it restores a card that the user deleted.
- */
-export function marketCardDocumentId(itemId: string) {
-  return `market-${itemId}`
-}
 
 const CardContentSchema = v.object({ card: v.record(v.string(), v.unknown()) })
 
@@ -92,8 +84,9 @@ export function createMarketCardService(db: Database, cards: CharacterCardServic
         })
         if (stale)
           return undefined
+        // The store derives `marketItemId` from the source field. The event id belongs to this writer only.
         await tx.update(characterCards)
-          .set({ marketItemId: acquisition.itemId, marketEventId: acquisition.eventId })
+          .set({ marketEventId: acquisition.eventId })
           .where(and(eq(characterCards.ownerId, acquisition.userId), eq(characterCards.documentId, documentId)))
         return result
       })

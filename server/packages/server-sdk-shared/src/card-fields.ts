@@ -107,6 +107,14 @@ export function joinCardFields(fields: Record<string, unknown>): Record<string, 
   return card
 }
 
+/**
+ * The id of the card that a market item becomes in an account. Every writer uses it: the server when the user gets the
+ * item, and a device that starts from the market default character. So the same item is always one card.
+ */
+export function marketCardDocumentId(itemId: string) {
+  return `market-${itemId}`
+}
+
 /** The card key that records where a character card came from on the market. */
 export const MARKET_CARD_SOURCE_KEY = '/extensions/airi/market'
 

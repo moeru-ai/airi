@@ -12,6 +12,8 @@ const props = defineProps<{
   name: string
   isActive: boolean
   version: string
+  /** The character came from the market. The label tells it apart from a built-in character with the same look. */
+  fromMarket?: boolean
   modelId?: string
   /** Absent when the user is not signed in, because nothing is uploaded then. */
   syncState?: CardSyncState
@@ -58,8 +60,11 @@ const refused = computed(() => props.syncState === 'refused')
         {{ name }}
       </h2>
       <div :class="['mt-1 flex items-center justify-between gap-2']">
-        <span :class="['text-xs text-neutral-500 tabular-nums dark:text-neutral-400']">
-          v{{ version }}
+        <span :class="['min-w-0 truncate text-xs text-neutral-500 dark:text-neutral-400']">
+          <span class="tabular-nums">v{{ version }}</span>
+          <span v-if="fromMarket" data-market-source>
+            · {{ t('settings.pages.card.market.source') }}
+          </span>
         </span>
         <span
           v-if="refused"

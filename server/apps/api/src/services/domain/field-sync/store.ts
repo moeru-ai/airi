@@ -94,6 +94,12 @@ export interface FieldSyncStoreOptions {
    * move older data of the account into its documents. It must change nothing on a second call.
    */
   prepare?: (ownerId: string) => Promise<void>
+  /**
+   * Columns of the document row that the store derives from the current fields after each accepted write, for example
+   * an indexed id that a field holds. A column is never a second source: every writer goes through the store, so the
+   * column follows the field. The feature's documents table declares the columns.
+   */
+  deriveColumns?: (fields: Record<string, unknown>) => Record<string, unknown>
 }
 
 /**
@@ -442,8 +448,9 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
         throw createPayloadTooLargeError('Storage limit reached', 'STORAGE_LIMIT_EXCEEDED', { limits, usage: usageAfter })
     }
 
+    const derived = options.deriveColumns?.(Object.fromEntries([...current.values()].map(row => [row.key, row.value])))
     const [updated] = await tx.update(documents)
-      .set({ revision, updatedAt: now, deletedAt: null })
+      .set({ ...derived, revision, updatedAt: now, deletedAt: null })
       .where(documentFilter(ownerId, documentId))
       .returning()
 

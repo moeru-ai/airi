@@ -1,11 +1,12 @@
 import type { Database } from '../../libs/db'
 
 import { ApiError } from '@proj-airi/backend-shared/http'
+import { marketCardDocumentId } from '@proj-airi/server-sdk-shared/v2'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createCharacterCardService } from './character-cards'
-import { createMarketCardService, marketCardDocumentId } from './market-cards'
+import { createMarketCardService } from './market-cards'
 
 import * as schema from '../../schemas'
 
@@ -166,6 +167,17 @@ describe('marketCardService', () => {
     await failing.receiveUpdate({ itemId: 'iru', version: 2 })
 
     expect((await cardOf('user-b', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
+  })
+
+  it('tells a card that a device wrote from the market default character about a new version', async () => {
+    await cards.push('user-1', marketCardDocumentId('iru'), [
+      { key: '/name', baseRevision: 0, value: 'Iru' },
+      { key: '/extensions/airi/market', baseRevision: 0, value: { itemId: 'iru', version: 1 } },
+    ])
+
+    await market.receiveUpdate({ itemId: 'iru', version: 2 })
+
+    expect((await cardOf('user-1', 'iru'))?.fields['/extensions/airi/market']).toEqual({ itemId: 'iru', version: 1, latestVersion: 2 })
   })
 
   it('returns false for content without a card', async () => {

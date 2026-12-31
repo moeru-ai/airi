@@ -13,7 +13,7 @@ The Resource API already syncs character cards to every device of an account. On
 1. Cloud publishes two events on the existing `cloud-events` stream (`2026-12-06-cloud-events-stream.md`):
    - `market.item_acquired`: the user, the item, its kind, the version, and the content of the version. Cloud publishes it in the `acquire` request. A failed publish fails the request, and the client calls `acquire` again. Each call has its own event ID.
    - `market.item_updated`: the item and its new version, when the author publishes one.
-2. The Resource API consumer is the only writer of these cards. Cloud writes no Resource API table, and clients do not read acquisitions.
+2. The Resource API consumer is the only server writer of these cards. A device writes one only from the market default character, see 6. Cloud writes no Resource API table, and clients do not read acquisitions.
 3. `market.item_acquired` of a character writes the card `market-<itemId>`:
    - The card gets exactly the content of the version, and `/extensions/airi/market` holds `{ itemId, version }`. The author cannot set this source.
    - Getting the item again writes the same card. It restores a deleted card and replaces an edited one, so an update is a new acquisition.
@@ -22,8 +22,10 @@ The Resource API already syncs character cards to every device of an account. On
    - An entry with an older version than the card is a late redelivery and changes nothing, because `acquire` always takes the latest version.
 4. `market.item_updated` finds every card of the item through the index, page by page, and sets `latestVersion` in `/extensions/airi/market`. It changes no other part of the card. A deleted card stays deleted. A card that one account cannot take, for example at its storage limit, is skipped, so the other accounts still get the notice.
 5. The client shows "From the market" on such a card. When `latestVersion` is newer than `version`, it shows that the author published a new version and offers an update. The update calls Cloud `acquire` again. The notice and the update roll out behind the Cloud flag `market-card-updates`. The source shows without it.
-6. `/extensions/airi/market` is one sync field. A client that does not know the field keeps it as it is.
-7. A card that breaks a card rule, or an account at its card limit, sends the event to the dead letter stream. A retry cannot change the result.
+6. A device that starts from the market default character (the `market-character-template` flag) writes the same card: id `market-<itemId>` and the same source. The starter card moves to that id only when it never reached the account. When the account already holds the item, the unused starter card goes. So the default character and a later acquisition of it stay one card. The card list shows "From the market" on every card with a source, so a market character is told apart from the bundled one that an offline device copied.
+7. The field-sync store derives `market_item_id` from the source field on every accepted write (`deriveColumns`). The column is never a second record: a card that a device wrote gets update notices too.
+8. `/extensions/airi/market` is one sync field. A client that does not know the field keeps it as it is.
+9. A card that breaks a card rule, or an account at its card limit, sends the event to the dead letter stream. A retry cannot change the result.
 
 ## Scope
 

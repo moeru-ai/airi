@@ -1062,19 +1062,19 @@ describe('airi-card store', () => {
     })
 
     function answerCloudTemplate(locale: string, description: string) {
-      cloudDefault.mockResolvedValue({ data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
+      cloudDefault.mockResolvedValue({ data: { locale, detail: { item: { id: 'market-iru' }, latest: { version: 1, content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
     }
 
     it('gives the unedited starter card the cloud template of its language', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
-      const cardId = cardStore.activeCardId
       answerCloudTemplate('en', 'The template of the market')
 
       await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
 
       expect(cloudDefault).toHaveBeenCalledWith(expect.objectContaining({ path: { kind: 'character' }, query: { locale: 'en' } }))
-      expect(cardStore.activeCardId).toBe(cardId)
+      // The starter card takes the id of its market item, see the next test.
+      expect(cardStore.activeCardId).toBe('market-market-iru')
       expect(cardStore.activeCard?.description).toBe('The template of the market')
     })
 
@@ -1143,6 +1143,45 @@ describe('airi-card store', () => {
       expect(cardStore.activeCard?.description).toBe('My own persona')
     })
 
+    it('gives the market starter card the id and the source of its item', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const starterId = cardStore.activeCardId
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cardStore.activeCardId).toBe('market-market-iru')
+      expect(cardStore.cards.has(starterId)).toBe(false)
+      expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'market-iru', version: 1 })
+    })
+
+    it('keeps the card of the account and drops the starter card when the account already holds the item', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const starterId = cardStore.activeCardId
+      cardStore.cards.set('market-market-iru', { ...structuredClone(toRaw(cardStore.activeCard!)), description: 'From the market website' })
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cardStore.cards.has(starterId)).toBe(false)
+      expect(cardStore.activeCardId).toBe('market-market-iru')
+      expect(cardStore.activeCard?.description).toBe('From the market website')
+    })
+
+    it('creates one market character for an item that the device already holds', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('en', 'The template of the market')
+
+      const first = await cardStore.createCharacterFromTemplate()
+      const second = await cardStore.createCharacterFromTemplate()
+
+      expect(first).toBe('market-market-iru')
+      expect(second).toBe(first)
+    })
+
     it('applies the refreshed starter template default Avatar Model even when the bundled ID remains (Issue #2855)', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
@@ -1153,7 +1192,9 @@ describe('airi-card store', () => {
         data: {
           locale: 'en',
           detail: {
+            item: { id: 'market-iru' },
             latest: {
+              version: 1,
               content: {
                 card: {
                   name: 'Iru',

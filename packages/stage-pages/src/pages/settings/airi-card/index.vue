@@ -4,6 +4,7 @@ import type { TrashItem } from '@proj-airi/stage-ui/types/trash'
 import { SettingsSearchField } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { marketSourceOf } from '@proj-airi/stage-ui/libs/market-cards'
 import { TRASH_RETENTION_DAYS, trashDaysLeft } from '@proj-airi/stage-ui/libs/trash-retention'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
@@ -86,6 +87,8 @@ interface CardItem {
   description?: string
   version: string
   displayModelId?: string
+  /** The character came from the market, so it can look the same as the built-in one. */
+  fromMarket: boolean
 }
 
 watch(inputFiles, async (newFiles) => {
@@ -115,6 +118,7 @@ const cardsArray = computed<CardItem[]>(() =>
     description: card.description,
     version: card.version,
     displayModelId: getAiriCardEditorModuleSettings(card).displayModelId || undefined,
+    fromMarket: marketSourceOf(card) !== undefined,
   })),
 )
 
@@ -289,6 +293,7 @@ async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
           :name="item.name"
           :is-active="item.id === activeCardId"
           :version="item.version"
+          :from-market="item.fromMarket"
           :model-id="item.displayModelId"
           :sync-state="cardSyncStates[item.id]"
         />

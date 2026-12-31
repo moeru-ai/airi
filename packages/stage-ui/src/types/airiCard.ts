@@ -83,8 +83,8 @@ export interface AiriExtension {
   }>
 
   /**
-   * Where the character came from on the market. Only the server writes it, when the user gets the item. Read it
-   * through `marketSourceOf`, which checks the shape.
+   * Where the character came from on the market. The server writes it when the user gets the item, and a device
+   * writes it when it starts from the market default character. Read it through `marketSourceOf`, which checks the shape.
    */
   market?: MarketCardSource
 }
