@@ -1,9 +1,13 @@
 # Conversation Compact scheduling
 
-Status: experimental. Default Off.
+Status: Accepted. The chat store always uses Background.
 
-The existing device feature flag exposes one switch and two mutually exclusive enabled variants.
-The disabled switch selects Off. Enabled variants select Synchronous or Background.
+The device switch is removed. Off made a long chat fail at the hard byte limit.
+Synchronous made a request wait for its summary. Background keeps the chat going and waits only at the hard limit.
+`ConversationCompact` still supports all three modes. The chat store and the task working sets select Background.
+
+Before the removal, a device feature flag exposed one switch and two mutually exclusive enabled variants.
+The disabled switch selected Off. Enabled variants selected Synchronous or Background.
 
 All modes use one `ConversationCompact` cache per Session.
 Snapshots, summary generation, exact receipt preservation, delta merging, and stale-prefix checks remain shared.

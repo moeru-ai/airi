@@ -20,6 +20,7 @@ export { portableProviderDefinitions }
 export * from './generation'
 export { listDiscoveredModels } from './model-catalog'
 export type { DiscoveredModel } from './model-catalog'
+export { OPENAI_REALTIME_SPEECH_MODEL, OPENAI_REALTIME_SPEED_RANGE, resolveOpenAIRealtimeSpeechModel } from './providers/cloud/openai-audio/realtime-speech'
 export { createWebSpeechAPIProvider, streamWebSpeechAPITranscription } from './providers/local/browser-web-speech-api'
 export { createSherpawTranscriptionDefinition, executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from './providers/local/sherpaw-transcription'
 export type { SherpawModelResource, SherpawTranscriptionHost } from './providers/local/sherpaw-transcription'

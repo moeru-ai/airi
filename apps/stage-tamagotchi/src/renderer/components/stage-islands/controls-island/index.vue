@@ -9,7 +9,7 @@ import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
-import { Badge, Dock, DockButton, dockEdgeItemClasses, dockItemClasses, Tooltip } from '@proj-airi/ui'
+import { Badge, Dock, DockButton, dockItemColorClasses, Tooltip } from '@proj-airi/ui'
 import { useFocusWithin, useMouseInElement, useMousePressed } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, inject, onScopeDispose, reactive, ref, useTemplateRef, watch } from 'vue'
@@ -254,11 +254,9 @@ const iconClass = computed(() => dockSize.value === 'sm' ? 'size-4' : 'size-5')
 // The tooltips open into the window, away from the screen corner that the Island docks to.
 const tooltipSide = computed(() => isLeft.value ? 'right' : 'left')
 
-// The grip is shorter than it is wide, and it sits at the end of the dock that faces into the window.
-const gripClasses = computed(() => [
-  dockSize.value === 'sm' ? 'h-5 w-7' : 'h-6 w-9',
-  dockEdgeItemClasses(dockSize.value, 'vertical', isTop.value ? 'end' : 'start'),
-])
+// The grip sits at the end of the dock that faces into the window. It is as wide as a button and shorter, and the dock
+// draws its hover fill along the round end.
+const gripClasses = computed(() => dockSize.value === 'sm' ? 'h-5 w-7' : 'h-6 w-9')
 
 const islandPositionClasses = computed(() => [
   isTop.value ? 'top-2' : 'bottom-2',
@@ -303,7 +301,7 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
   >
     <!--
       The Island is a vertical blurry dock, as the dock of the floating chat. The grip sits at the end that faces into
-      the window, so `flex-col-reverse` overrides the column of the dock at the top of the screen.
+      the window, so the dock lays its items out from the end at the top of the screen.
     -->
     <Dock
       ref="dock"
@@ -313,11 +311,12 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
       :size="dockSize"
       :tooltip-side="tooltipSide"
       :register-surface="registerTooltipSurface"
-      :class="[isTop ? 'flex-col-reverse!' : '']"
+      :reverse="isTop"
     >
       <!--
-        The grip moves the window. It has the hover background of the dock buttons. Its dots are one step quieter than
-        the icons of the buttons: lighter in light mode, and darker in dark mode.
+        The grip moves the window. It takes the hover background of the dock, as the buttons do, and overlaps the
+        button beside it. Its dots are one step quieter than the icons of the buttons: lighter in light mode, and darker
+        in dark mode.
       -->
       <Tooltip
         :label="t('tamagotchi.stage.controls-island.drag-to-move-window')"
@@ -327,11 +326,12 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
       >
         <div
           data-testid="controls-island-grip"
+          data-dock-item="icon"
           :aria-label="t('tamagotchi.stage.controls-island.drag-to-move-window')"
           :class="[
             gripClasses,
-            'shrink-0 flex cursor-move items-center justify-center transition-colors',
-            dockItemClasses('blurry'),
+            'shrink-0 flex cursor-move items-center justify-center rounded-full',
+            dockItemColorClasses('blurry'),
             { 'drag-region': linuxWindow },
           ]"
           @mousedown="startDraggingWindow?.()"

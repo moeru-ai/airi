@@ -3,6 +3,7 @@ import type { ExecutableTool } from '@proj-airi/stage-ui/stores/ai/chat-llm/tool
 import type { ElectronMcpConfigText, ElectronMcpToolDescriptor } from '../../../shared/eventa'
 
 import { PiniaColada } from '@pinia/colada'
+import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { setupSynced, usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia/setup-synced'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/toolset-prompts'
@@ -11,11 +12,13 @@ import { MCP_AGENT_EXECUTION_PROMPT } from '@proj-airi/stage-ui/tools/mcp'
 import { createPinia, disposePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
-import { defineComponent, h } from 'vue'
+import { defineComponent, effectScope, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import McpSettings from '../../pages/settings/modules/mcp.vue'
 
+import { electronMcpToolsChanged } from '../../../shared/eventa'
+import { resolveToolExposure, useMcpToolCatalog } from '../../pages/settings/modules/mcp-tool-catalog'
 import { useTamagotchiMcpToolsStore } from './mcp'
 
 const invokeMocks = vi.hoisted(() => ({
@@ -88,6 +91,60 @@ describe('useTamagotchiMcpToolsStore', () => {
     invokeMocks.listMcpTools.mockClear()
     invokeMocks.callMcpTool.mockClear()
     invokeMocks.registerRequest.mockReset().mockResolvedValue({})
+  })
+
+  it('clears a failed initial catalog read when a notification refresh succeeds', async () => {
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    const catalog = scope.run(useMcpToolCatalog)!
+    invokeMocks.listMcpTools.mockRejectedValueOnce(new Error('offline'))
+    await catalog.refreshToolCatalog()
+    expect(catalog.catalogError.value).toContain('offline')
+
+    invokeMocks.listMcpTools.mockResolvedValueOnce([directTerminal])
+    await useElectronEventaContext().value.emit(electronMcpToolsChanged, { serverName: 'airi-terminal' })
+    expect(catalog.catalogError.value).toBe('')
+    expect(catalog.availableTools.value).toEqual([directTerminal])
+  })
+
+  it('keeps the latest catalog across overlapping reads, failures and disposal (Issue #3956)', async () => {
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    const catalog = scope.run(useMcpToolCatalog)!
+    const context = useElectronEventaContext().value
+    const notify = () => context.emit(electronMcpToolsChanged, { serverName: 'airi-terminal' })
+    const first = Promise.withResolvers<ElectronMcpToolDescriptor[]>()
+    invokeMocks.listMcpTools.mockReturnValueOnce(first.promise).mockResolvedValueOnce([directTerminal])
+    const initial = catalog.refreshToolCatalog()
+    await notify()
+    first.resolve([])
+    await initial
+    expect(catalog.availableTools.value).toEqual([directTerminal])
+
+    invokeMocks.listMcpTools.mockRejectedValueOnce(new Error('offline'))
+    await notify()
+    expect(catalog.catalogError.value).toContain('offline')
+    expect(catalog.availableTools.value).toEqual([directTerminal])
+    invokeMocks.listMcpTools.mockResolvedValueOnce([])
+    await notify()
+    expect(catalog.availableTools.value).toEqual([])
+    expect(catalog.catalogError.value).toBe('')
+
+    const pending = catalog.refreshToolCatalog()
+    scope.stop()
+    await pending
+    await notify()
+    expect(catalog.availableTools.value).toEqual([])
+    expect(invokeMocks.listMcpTools).toHaveBeenCalledTimes(5)
+    expect(invokeMocks.callMcpTool).not.toHaveBeenCalled()
+  })
+
+  it('respects unsaved exposure edits and host restrictions after a catalog change', () => {
+    const disabled = { ...directTerminal, exposure: 'disabled', defaultExposure: 'direct' } as const
+    expect(resolveToolExposure(disabled)).toBe('direct')
+    expect(resolveToolExposure(disabled, 'router-only')).toBe('router-only')
+    expect(resolveToolExposure(directTerminal, 'disabled')).toBe('disabled')
+    expect(resolveToolExposure({ ...disabled, defaultExposure: 'disabled' }, 'direct')).toBe('disabled')
   })
 
   it('loads MCP tools, proxies execution, and clears them from the shared llm-tools store', async () => {

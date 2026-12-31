@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedRecipe, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Message, Recipe, RecipeDecision, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
+import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedRecipe, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, Conversation, Message, Recipe, RecipeDecision, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
 import type { WebSocketEventInputs } from '@proj-airi/server-sdk'
 import type { TraceSpan } from '@proj-airi/trace-kit'
@@ -27,7 +27,7 @@ import { until } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, shallowRef, toRaw, watch } from 'vue'
+import { computed, shallowRef, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { getConversationAnalyticsSurface } from '../composables'
@@ -43,7 +43,6 @@ import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-ass
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
-import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -94,7 +93,6 @@ import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
 import { TaskContextError } from './chat/task-errors'
 import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
-import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
 import { useAutonomousArtistryStore } from './modules/artistry-autonomous'
@@ -438,18 +436,6 @@ export const useChatStore = defineStore('chat', () => {
     taskCompacts.get(sessionId)?.compact.reset()
     taskCompacts.delete(sessionId)
   }
-
-  const featureFlags = useFeatureFlagsStore()
-  const compactMode = computed<CompactMode>(() => {
-    if (!featureFlags.isEnabled(CONVERSATION_COMPACT_FLAG.key))
-      return 'off'
-    return featureFlags.variantOf(CONVERSATION_COMPACT_FLAG.key) === 'background' ? 'background' : 'synchronous'
-  })
-  // Invalidate immediately, even when no further model request arrives. These caches never own executor cancellation.
-  watch(compactMode, (mode) => {
-    for (const compact of conversationCompacts.values())
-      compact.setMode(mode)
-  }, { flush: 'sync' })
 
   /**
    * Initializes chat state and binds local consumers to synchronized leadership.
@@ -1380,14 +1366,14 @@ export const useChatStore = defineStore('chat', () => {
           }
           if (!compact) {
             compact = new ConversationCompact({ ...compactBudget, onEvent: event => console.info('[chat:compact]', JSON.stringify({ sessionId, ...event })) })
-            compact.setMode(task ? 'background' : compactMode.value)
+            // Every chat compacts in the background. Without a summary, a long chat fails at the hard byte limit.
+            compact.setMode('background')
             if (task)
               taskCompacts.set(sessionId, { id: task.id, compact })
             else
               conversationCompacts.set(sessionId, compact)
           }
           const request = target.request
-          const background = Boolean(task) || compactMode.value === 'background'
           const summarize = async (snapshot: Conversation, signal: AbortSignal) => {
             signal.throwIfAborted()
             if (task) {
@@ -1439,9 +1425,7 @@ export const useChatStore = defineStore('chat', () => {
             tokenSoftLimit: tokenBudget.inputBudgetTokens,
             estimateContextTokens: scheduleTokens ? estimateTokens : undefined,
             measureContextTokens: scheduleTokens ? measureTokens : undefined,
-            summarize: (snapshot, signal) => background
-              ? compactPriority.summarize(currentSignal => summarize(snapshot, currentSignal), signal)
-              : summarize(snapshot, signal),
+            summarize: (snapshot, signal) => compactPriority.summarize(currentSignal => summarize(snapshot, currentSignal), signal),
           }, options?.abortSignal)
           const prepared = await fitServiceRequestSize(compacted, target)
           const measured = await measureTokens(prepared)
@@ -1455,8 +1439,7 @@ export const useChatStore = defineStore('chat', () => {
             assertRetainedContextFits(measured)
           }
           else if (!fitsContextWindow(measured)) {
-            const floor = compactMode.value === 'off' ? prepared : compact.retainedFloor(projected)
-            assertRetainedContextFits(await measureTokens(floor))
+            assertRetainedContextFits(await measureTokens(compact.retainedFloor(projected)))
           }
           const estimated = estimateTokens(prepared)
           const foreground = includeExact(prepared)
@@ -1938,6 +1921,7 @@ export const useChatStore = defineStore('chat', () => {
       signal: options.signal ? AbortSignal.any([options.signal, abort.signal]) : abort.signal,
     }
     return trackForegroundSend(key, sessionId, sendingMessage, abort, async () => {
+      const stickerFrequency = captured.stickerFrequency ?? stickersStore.frequency
       const stickers = captured.stickers ?? await stickersStore.selectCatalogForReply()
       captured.signal.throwIfAborted()
       if (chatSession.getSessionGeneration(sessionId) !== generation)
@@ -1947,7 +1931,7 @@ export const useChatStore = defineStore('chat', () => {
         await assertTaskMediaInput(attachments, { sessionId, signal: captured.signal })
         attachments = await storeChatAttachments(attachments, sessionId)
       }
-      return { ...captured, attachments, stickers }
+      return { ...captured, attachments, stickers, stickerFrequency }
     }, captured.signal, task).done
   }
 
@@ -2181,6 +2165,7 @@ export const useChatStore = defineStore('chat', () => {
       signal.throwIfAborted()
     }
 
+    const stickerFrequency = stickersStore.frequency
     const stickers = await stickersStore.selectCatalogForReply()
     signal.throwIfAborted()
 
@@ -2279,6 +2264,7 @@ export const useChatStore = defineStore('chat', () => {
       systemPromptSupplement,
       ...extra,
       stickers,
+      stickerFrequency,
       tools: async () => {
         const references = scoped ? payload.tools ?? [] : collectToolReferences(payload.sessionId, payload.tools)
         const decisions = recipeScope?.decisions() ?? []
