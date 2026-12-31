@@ -1,6 +1,5 @@
 import type { InvokeEventa } from '@moeru/eventa'
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
-import type { ChatDelivery } from '@proj-airi/stage-shared/chat-request'
 import type { BrowserWindow, WebContents } from 'electron'
 
 import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
@@ -8,13 +7,11 @@ import type { PendingActionManager } from './action-manager'
 import type { InvocationAttribution } from './attribution'
 
 import { defineInvokeHandler } from '@moeru/eventa'
-import { errorMessageFrom } from '@moeru/std'
-import { chatDeliverySchema, chatRequestSchema } from '@proj-airi/stage-shared/chat-request'
+import { chatRequestSchema } from '@proj-airi/stage-shared/chat-request'
 
 import * as v from 'valibot'
 
-import { approvalGrantModeSchema, chatDeliveryChanged, chatRequestCancel, chatRequestFinish, chatRequestRegister, chatRequestRevokeDelivery, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview, turboLaneSchema } from '../../../../shared/eventa/terminal-approval'
-import { createWindowBroadcast } from '../../../libs/electron/window-broadcast'
+import { approvalGrantModeSchema, chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview, turboLaneSchema } from '../../../../shared/eventa/terminal-approval'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
 import { ApprovalGrants } from './approval-grants'
 import { ChatSurfaces } from './chat-surfaces'
@@ -53,16 +50,8 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
   readCommandWorkspace?: () => Promise<string | undefined>
   readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
 }) {
+  const documents = new RuntimeDocuments(senderId => actions.cancelBySender(senderId))
   const surfaces = new ChatSurfaces(sources)
-  const broadcast = createWindowBroadcast(error => console.warn('Failed to send a desktop receipt:', errorMessageFrom(error)))
-  function publish(runtimeId: number, delivery: ChatDelivery | { requestId?: string }) {
-    const windows = surfaces.receiptWindows(runtimeId, 'calls' in delivery ? 'deliver' : 'revoke')
-    broadcast(windows, chatDeliveryChanged, delivery)
-  }
-  const documents = new RuntimeDocuments((senderId) => {
-    actions.cancelBySender(senderId)
-    publish(senderId, {})
-  })
   const grants = new ApprovalGrants(actions, sources)
 
   defineInvokeHandler(context, chatRequestRegister, (input, options) => {
@@ -114,18 +103,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     return approved && !approvalSignal.aborted && runtime.webContents === sources.getRuntime() && !runtime.window.isDestroyed()
   }
   defineInvokeHandler(context, chatRequestFinish, (input, options) => {
-    const sender = requireMainFrameSender(options)
-    const parsed = v.safeParse(chatDeliverySchema, input.delivery)
-    const delivery = actions.finishRequest(input.requestId, sender.id, parsed.success ? parsed.output : undefined)
-    if (!delivery || sender !== sources.getRuntime())
-      return false
-    publish(sender.id, delivery)
-    return true
-  })
-  defineInvokeHandler(context, chatRequestRevokeDelivery, ({ requestId }, options) => {
-    const sender = requireMainFrameSender(options)
-    if (sender === sources.getRuntime() && typeof requestId === 'string' && requestId)
-      publish(sender.id, { requestId })
+    actions.finishRequest(input.requestId, requireMainFrameSender(options).id)
   })
   defineInvokeHandler(context, chatRequestCancel, (input, options) => {
     actions.cancelRequest(input.requestId, requireMainFrameSender(options).id)

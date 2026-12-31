@@ -51,7 +51,6 @@ import { validateAttribution } from '../computer-use/attribution'
 import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesComputerCard } from '../computer-use/auto-policy'
 import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
-import { forRenderer, markBundledAction } from './renderer-receipt'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
@@ -758,24 +757,6 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         settled = typeof result?.status === 'string'
           && ['executed', 'rejected', 'denied', 'cancelled', 'failed', 'ok', 'error', 'unavailable'].includes(result.status)
           && !outcomeUnresolved
-        if (serverName === bundledTerminalServerName && toolName === 'computer_act' && requestId && attribution.turnId && attribution.toolCallId) {
-          const decision = normalized.structuredContent.modelDecision
-          const receipt = markBundledAction(reply, {
-            sessionId: attribution.sessionId,
-            turnId: attribution.turnId,
-            requestId,
-            toolCallId: attribution.toolCallId,
-          }, {
-            actionKind,
-            decisionId: decision && typeof decision === 'object' && 'decisionId' in decision ? decision.decisionId : undefined,
-            bundled: session.bundledTerminal,
-            direct: exposureOf(serverName, session, toolName) === 'direct',
-            current: sessions.get(serverName) === session && computerUseApprovals.get(pendingActionId) === owner,
-            aborted: authorizationSignal?.aborted === true,
-          })
-          if (receipt && senderWebContentsId !== undefined)
-            terminalApproval.actions.recordDelivery(receipt, senderWebContentsId)
-        }
         return reply
       }
       catch (error) {
@@ -1062,8 +1043,7 @@ export function createMcpServersService(params: { context: ReturnType<typeof cre
   })
 
   defineInvokeHandler(params.context, electronMcpCallTool, async (payload, options) => {
-    const result = await params.manager.callTool(payload, requireMainFrameSender(options).id, options?.abortController?.signal)
-    return forRenderer(result)
+    return params.manager.callTool(payload, requireMainFrameSender(options).id, options?.abortController?.signal)
   })
 
   defineInvokeHandler(params.context, electronMcpReadConfigText, async () => {
