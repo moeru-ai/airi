@@ -99,7 +99,7 @@ Native observation, screenshot reads, and history previews are currently denied 
 Trusted window capture requires lifecycle binding at dispatch. Window titles and model-supplied targets do not grant access.
 This containment does not establish admission for visual tasks. See `docs/ai/adr/2026-11-09-native-observation-admission.md`.
 
-Electron starts a private AUV daemon with the matching AUV SDK and CLI 0.0.43 on demand, over a private Unix socket or Windows named pipe.
+Electron starts a private AUV daemon with the matching AUV SDK and CLI 0.0.46 on demand, over a private Unix socket or Windows named pipe.
 Each CLI call runs its command on that daemon. The CLI and the daemon both write their traces and artifacts to the same store.
 It serializes commands across windows, stores artifacts under the app's user-data directory, and stops the daemon during app shutdown.
 The CLI runs without a shell. Model arguments cannot change the device, endpoint, run, or storage root.
