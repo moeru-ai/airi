@@ -1,12 +1,12 @@
 import type { Usage } from '@xsai/text'
 
 import type { AssistantTurn, GenerationRound } from '../messages/types'
-import type { StreamFromOptions, StreamOptions } from '../types/llm'
+import type { CompletionCheck, StreamEvent, StreamFromOptions, StreamOptions } from '../types/llm'
 
 import { HttpError, XSAIError } from '@xsai/shared'
 
 import { streamChatCompletions } from './chat-completions'
-import { DecisionStepLimitReached, DEFAULT_MAX_STEPS } from './decision-budget'
+import { DecisionBudget, DecisionStop } from './decision-budget'
 import { NetworkFailure } from './failure'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
@@ -67,6 +67,47 @@ function waitBeforeRetry(delayMs: number, signal?: AbortSignal) {
   })
 }
 
+const PRETENDED_TERMINAL_PATTERNS: RegExp[] = [
+  /\bterminal_exec\s*\{/i,
+  /已(?:按要求|经)?(?:执行|调用|运行)[^\n。]{0,28}(?:terminal_exec|Get-ChildItem|Get-Location|终端命令)/i,
+  /我(?:已|已经)?(?:检查|查看|扫描)了当前目录/,
+  /终端(?:扫描|查[询看]|列[出表])[^\n。]{0,24}(?:当前目录|文件|未发现|如下)/,
+  /目录[下里内]有以下(?:内容|文件)[:：]/,
+  /当前目录[下里内]没有(?:发现)?(?:任何)?文件/,
+]
+const PRETENDED_OBSERVE_PATTERNS: RegExp[] = [
+  /\bcomputer_observe\s*\{/i,
+  /已(?:按要求|经)?(?:执行|调用)[^\n。]{0,24}computer_observe/i,
+]
+
+function matchesToolName(toolName: string, target: string): boolean {
+  return toolName === target || toolName.endsWith(`::${target}`) || toolName.endsWith(`_${target}`)
+}
+
+export function detectPretendedToolClaim(
+  text: string,
+  executedTools: ReadonlySet<string>,
+  hasAvailableTool: (name: string) => boolean,
+): { tool: 'terminal_exec' | 'computer_observe', nudge: string } | undefined {
+  const trimmed = text.trim()
+  if (!trimmed)
+    return undefined
+  const didRun = (target: string) => [...executedTools].some(name => matchesToolName(name, target))
+  if (hasAvailableTool('terminal_exec') && !didRun('terminal_exec') && PRETENDED_TERMINAL_PATTERNS.some(re => re.test(trimmed))) {
+    return {
+      tool: 'terminal_exec',
+      nudge: 'Verification rejected: your previous reply claimed terminal/directory results or wrote terminal_exec as plain text without actually calling the terminal_exec tool. Do NOT fabricate files or write tool JSON in text. Emit a real terminal_exec tool call now (for Ask-mode read-only listing use {"command":"Get-ChildItem"} with no path args) or honestly state you did not run it.',
+    }
+  }
+  if (hasAvailableTool('computer_observe') && !didRun('computer_observe') && PRETENDED_OBSERVE_PATTERNS.some(re => re.test(trimmed))) {
+    return {
+      tool: 'computer_observe',
+      nudge: 'Verification rejected: your previous reply wrote computer_observe as plain text or claimed it ran without calling the computer_observe tool. Emit a real computer_observe tool call now (use {"includeScreenshot":false,"deltaOnly":true,"maxTargets":12} for text-only observation) or honestly state you did not run it.',
+    }
+  }
+  return undefined
+}
+
 async function resolveTools(options?: StreamOptions) {
   const tools = typeof options?.tools === 'function'
     ? await options.tools()
@@ -89,7 +130,7 @@ async function streamOnce({
   conversation,
   options,
   builtinToolsResolver,
-}: StreamFromOptions) {
+}: StreamFromOptions, budget: DecisionBudget) {
   const initialStep = await options?.resolveStep?.()
   const currentModel = initialStep?.model ?? model
   const currentProvider = initialStep?.chatProvider ?? chatProvider
@@ -113,8 +154,12 @@ async function streamOnce({
 
   const scope = createContinuationScope(request.config, { ...options, providerId: initialStep?.providerId ?? options?.providerId })
 
+  const onEvent = async (event: StreamEvent) => {
+    await options?.onStreamEvent?.(event)
+  }
   const streamResult = request.protocol === 'responses'
     ? streamResponses({
+        budget,
         request,
         webSearch: supportedTools && options?.providerTools !== false && request.webSearch,
         conversation,
@@ -122,9 +167,11 @@ async function streamOnce({
         options,
         tools,
         initialStep,
+        onEvent,
       })
     : request.protocol === 'chat-completions'
       ? streamChatCompletions({
+          budget,
           request,
           conversation,
           scope,
@@ -132,8 +179,9 @@ async function streamOnce({
           tools,
           initialStep,
           supportsContentArray: contentArraySupported,
+          onEvent,
         })
-      : streamTextProtocol({ request, conversation, scope, options, tools, initialStep, supportsContentArray: true })
+      : streamTextProtocol({ budget, request, conversation, scope, options, tools, initialStep, supportsContentArray: true, onEvent })
 
   const reader = streamResult.stream.getReader()
   try {
@@ -204,7 +252,7 @@ async function streamOnce({
  * run, so a repeat would duplicate them; those failures surface for manual Retry.
  * Cancelling through `abortSignal` also ends a pending retry wait.
  */
-async function streamWithTransientRetry(input: StreamFromOptions) {
+async function streamWithTransientRetry(input: StreamFromOptions, budget: DecisionBudget) {
   for (let attempt = 0; ; attempt++) {
     let consumerNotified = false
     try {
@@ -217,7 +265,7 @@ async function streamWithTransientRetry(input: StreamFromOptions) {
             return input.options?.onStreamEvent?.(event)
           },
         },
-      })
+      }, budget)
     }
     catch (error) {
       const delayMs = consumerNotified ? undefined : transientRetryDelayMs(error, attempt)
@@ -242,22 +290,71 @@ function mergeGenerationUsage(rounds: GenerationRound[], last?: Parameters<NonNu
   }
 }
 
-async function finishAtDecisionStepLimit(options: StreamOptions | undefined, reached: DecisionStepLimitReached, previousRounds: GenerationRound[] = []) {
+function keepToolEvidence(turn: AssistantTurn) {
+  for (const round of turn.rounds) {
+    if (round.content.some(part => part.type !== 'tool') || !round.toolInvocations.length) {
+      round.content = round.content.filter(part => part.type === 'tool')
+      delete round.continuation
+    }
+  }
+}
+
+async function readCompletion(options: StreamOptions): Promise<CompletionCheck> {
+  options.abortSignal?.throwIfAborted()
+  const advisory = options.completionCheckMode === 'advisory'
+  try {
+    const check = await options.checkCompletion?.()
+    options.abortSignal?.throwIfAborted()
+    if (advisory && check?.status === 'pass')
+      return check
+    if (advisory && check?.status === 'verified' && check.replaceText === false)
+      return check
+    if (typeof check?.text === 'string' && check.text.trim() && (check.status === 'verified' || check.status === 'blocked'
+      || (check.status === 'incomplete' && Number.isSafeInteger(check.remaining) && check.remaining > 0))) {
+      return check
+    }
+  }
+  catch {
+    options.abortSignal?.throwIfAborted()
+  }
+  return { status: 'blocked', text: '这一步暂时没能读取到独立的任务核验结果，为了保险起见我先停下来了（目前还不能确认已经完成）。你可以让我只读复查一次当前状态，或者告诉我接下来想怎么继续。' }
+}
+
+async function reportCompletion(options: StreamOptions, turn: AssistantTurn, check: CompletionCheck) {
+  const last = turn.rounds.at(-1)
+  if (!last)
+    throw new Error('Missing model decision for completion check')
+  if (check.status === 'pass')
+    return
+  const advisory = options.completionCheckMode === 'advisory'
+  turn.taskOutcome = check.status
+  if (advisory && check.status === 'verified' && check.replaceText === false)
+    return
+  delete last.continuation
+  last.content.push({ type: 'text', text: check.text })
+  await options.onStreamEvent?.({ type: 'text-delta', text: check.text })
+}
+
+async function finishDecision(options: StreamOptions | undefined, reached: DecisionStop, previousRounds: GenerationRound[] = []) {
   options?.abortSignal?.throwIfAborted()
+  const { stopReason } = reached
   const turn: AssistantTurn = {
     ...reached.partialTurn,
     rounds: [...previousRounds, ...reached.partialTurn.rounds],
-    stopReason: {
-      type: 'step-limit',
-      maxSteps: reached.maxSteps,
-      completedSteps: reached.completedSteps,
-    },
+    ...(stopReason && { stopReason }),
   }
 
-  // Settle the checkpoint before notifying observers. Observer failures cannot undo completed tool calls.
+  if (options?.checkCompletion) {
+    const advisory = options.completionCheckMode === 'advisory'
+    const check = reached.check ?? await readCompletion(options)
+    if (!advisory || (check.status !== 'pass' && check.status !== 'blocked' && (check.status !== 'verified' || check.replaceText !== false)))
+      keepToolEvidence(turn)
+    await reportCompletion(options, turn, check)
+  }
   await options?.onGeneratedTurn?.(turn)
   try {
-    await options?.onStreamEvent?.({ type: 'step-limit', maxSteps: reached.maxSteps, completedSteps: reached.completedSteps })
+    if (stopReason)
+      await options?.onStreamEvent?.(stopReason)
   }
   catch (error) {
     console.error('Step-limit event callback error:', error)
@@ -277,30 +374,43 @@ async function finishAtDecisionStepLimit(options: StreamOptions | undefined, rea
 }
 
 /** Keeps one assistant turn across xsAI tool loops when the next request changes provider scope. */
-export async function streamFrom(input: StreamFromOptions): Promise<void> {
-  const maxSteps = input.options?.maxSteps ?? DEFAULT_MAX_STEPS
-  if (!Number.isSafeInteger(maxSteps) || maxSteps < 1)
+export async function streamFrom(requestInput: StreamFromOptions): Promise<void> {
+  const maxSteps = requestInput.options?.maxSteps
+  if (maxSteps !== undefined && (!Number.isSafeInteger(maxSteps) || maxSteps < 1))
     throw new RangeError('maxSteps must be a positive safe integer')
 
-  const requestInput: StreamFromOptions = {
-    ...input,
-    options: { ...input.options, maxSteps },
-  }
-  if (!requestInput.options?.resolveStep) {
+  const options = requestInput.options
+  const advisory = options?.completionCheckMode === 'advisory'
+  const budget = new DecisionBudget(
+    maxSteps,
+    options?.abortSignal,
+    options?.checkCompletion ? () => readCompletion(options) : undefined,
+    options?.onReplanNeeded,
+  )
+  if (!options?.resolveStep && !options?.checkCompletion) {
     try {
-      await streamWithTransientRetry(requestInput)
+      await streamWithTransientRetry(requestInput, budget)
     }
     catch (error) {
-      if (!(error instanceof DecisionStepLimitReached))
+      if (!(error instanceof DecisionStop))
         throw error
-      await finishAtDecisionStepLimit(input.options, error)
+      await finishDecision(options, error)
     }
     return
   }
 
   const completedRounds: GenerationRound[] = []
-  let turnId = requestInput.options.requestCorrelation?.turnId
+  let pretendRetries = 0
+  let turnId = options.requestCorrelation?.turnId
   let request = requestInput
+  function resume(turn: AssistantTurn) {
+    turnId = turn.id
+    completedRounds.push(...turn.rounds)
+    request = {
+      ...request,
+      conversation: { turns: [...requestInput.conversation.turns, { ...turn, rounds: [...completedRounds] }] },
+    }
+  }
   while (true) {
     let finalTurn: AssistantTurn | undefined
     let lastUsage: Parameters<NonNullable<StreamOptions['onUsage']>>[0] | undefined
@@ -311,38 +421,73 @@ export async function streamFrom(input: StreamFromOptions): Promise<void> {
           ...request.options,
           generationTurnId: turnId,
           generationRoundOffset: completedRounds.length,
+          onStreamEvent: (event) => {
+            if (options.checkCompletion && !advisory && (event.type === 'text-delta' || event.type === 'reasoning-delta' || event.type === 'finish'))
+              return
+            return options.onStreamEvent?.(event)
+          },
           onGeneratedTurn: (turn) => { finalTurn = turn },
           onUsage: (usage) => { lastUsage = usage },
         },
-      })
+      }, budget)
+      if (options.checkCompletion && finalTurn) {
+        const last = finalTurn.rounds.at(-1)
+        const refused = last?.content.some(part => part.type === 'refusal')
+        if (!refused && last?.modelCall?.finishReason === 'stop' && last.toolInvocations.length === 0 && pretendRetries < 2) {
+          const executedTools = new Set<string>()
+          for (const round of [...completedRounds, ...finalTurn.rounds]) {
+            for (const inv of round.toolInvocations)
+              executedTools.add(inv.name)
+          }
+          const finalText = last.content
+            .filter((part): part is Extract<typeof part, { type: 'text' }> => part.type === 'text')
+            .map(part => part.text)
+            .join('\n')
+          const pretended = detectPretendedToolClaim(finalText, executedTools, name => budget.hasAvailableTool(name))
+          if (pretended) {
+            pretendRetries += 1
+            keepToolEvidence(finalTurn)
+            budget.requireCompletion(1, pretended.nudge)
+            resume(finalTurn)
+            continue
+          }
+        }
+        const check = await readCompletion(options)
+        if (check.status === 'incomplete' && !refused && last?.modelCall?.finishReason === 'stop') {
+          keepToolEvidence(finalTurn)
+          budget.requireCompletion(check.remaining)
+          resume(finalTurn)
+          continue
+        }
+        if (!advisory || (check.status !== 'pass' && check.status !== 'blocked' && (check.status !== 'verified' || check.replaceText !== false)))
+          keepToolEvidence(finalTurn)
+        await reportCompletion(options, finalTurn, check)
+        if (!advisory)
+          await options.onStreamEvent?.({ type: 'finish' })
+      }
       if (finalTurn)
-        await requestInput.options.onGeneratedTurn?.({ ...finalTurn, rounds: [...completedRounds, ...finalTurn.rounds] })
+        await options.onGeneratedTurn?.({ ...finalTurn, rounds: [...completedRounds, ...finalTurn.rounds] })
       const usage = mergeGenerationUsage(completedRounds, lastUsage)
       if (usage)
-        await requestInput.options.onUsage?.(usage)
+        await options.onUsage?.(usage)
       return
     }
     catch (error) {
-      if (error instanceof DecisionStepLimitReached) {
-        await finishAtDecisionStepLimit(requestInput.options, error, completedRounds)
+      if (error instanceof DecisionStop) {
+        await finishDecision(options, error, completedRounds)
         return
       }
       if (!(error instanceof RequestSwitch))
         throw error
-      turnId = error.partialTurn.id
-      completedRounds.push(...error.partialTurn.rounds)
+      if (options.checkCompletion && !advisory)
+        keepToolEvidence(error.partialTurn)
       request = {
         ...requestInput,
         model: error.next.model,
         chatProvider: error.next.chatProvider,
         options: { ...requestInput.options, providerId: error.next.providerId, headers: error.next.headers },
-        conversation: {
-          turns: [
-            ...requestInput.conversation.turns,
-            { ...error.partialTurn, rounds: [...completedRounds] },
-          ],
-        },
       }
+      resume(error.partialTurn)
     }
   }
 }

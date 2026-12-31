@@ -43,6 +43,8 @@ export type {
 export { createChatOrchestratorRuntime } from './runtime/chat-orchestrator-runtime'
 export type { ContextHistoryEntry, ContextIngestResult, ContextRegistry } from './runtime/context-registry'
 export { createContextRegistry } from './runtime/context-registry'
+export type { DecisionEvidence } from './runtime/decision-budget'
+export { reportDecisionEvidence } from './runtime/decision-budget'
 export { ChatSetupError, classifyFailure, NetworkFailure } from './runtime/failure'
 export { useLlmmarkerParser } from './runtime/llm-marker-parser'
 export {
@@ -107,6 +109,8 @@ export type {
 
 export type {
   BuiltinToolsResolver,
+  CompletionCheck,
+  ReplanEscalationContext,
   StreamEvent,
   StreamFromOptions,
   StreamOptions,

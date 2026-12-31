@@ -136,7 +136,8 @@ export function projectStopReason(turn: AssistantTurn): ProjectionEntry | undefi
       payload: {
         maxSteps: turn.stopReason.maxSteps,
         completedSteps: turn.stopReason.completedSteps,
-        goalState: 'not-verified',
+        reason: turn.stopReason.reason,
+        goalState: turn.taskOutcome === 'verified' ? 'verified' : 'not-verified',
       },
     }],
   }
