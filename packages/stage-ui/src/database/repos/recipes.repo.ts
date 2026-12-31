@@ -7,7 +7,8 @@ import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
-import { approvedContentOf, changedKeys, declaredPermissions, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWithName, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { renamedRecipe } from '../../libs/recipe-signature'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
 
@@ -133,12 +134,6 @@ function permissionsWithGrants(permissions: readonly RecipePermission[] | undefi
   return permissions?.map(({ kind, purpose }) => ({ kind, purpose, ...(granted.some(grant => grant.kind === kind && grant.purpose === purpose) ? { allowed: true } : {}) }))
 }
 
-/** What a recipe does, as a new version starts from it. The version keeps the capabilities, and the grants stay on the recipe. */
-function contentOf(recipe: Recipe): RecipeContent {
-  const content = recipeContentOf(recipe)
-  return { ...content, permissions: declaredPermissions(content.permissions) }
-}
-
 const records = prefixStorage(storage, 'recipes')
 const historyRecords = prefixStorage(storage, 'recipe-history')
 
@@ -194,7 +189,7 @@ type RecipeChangeOrigin = Pick<RecipeHistoryEntry, 'source' | 'restored'>
 
 /** What a record says for the history. A recipe that waits for approval never ran, so it says nothing. */
 function entriesOf(record: RecipeRecord | undefined, origin?: RecipeChangeOrigin): RecipeHistoryEntry[] {
-  return record?.recipe.approved ? [{ recipeId: record.id, at: record.updatedAt, ...origin, content: contentOf(record.recipe) }] : []
+  return record?.recipe.approved ? [{ recipeId: record.id, at: record.updatedAt, ...origin, content: declaredContentOf(record.recipe) }] : []
 }
 
 /** Puts the entries of one recipe into a batch, and returns the new ones. */
@@ -265,7 +260,7 @@ export const recipesRepo = {
       return false
     await write(async (batch) => {
       const renames = sharedNamesOf(await storedRecipes())
-      await Promise.all(renames.map(({ record, name }) => save(batch, { ...record, recipe: { ...record.recipe, name }, updatedAt }, record)))
+      await Promise.all(renames.map(async ({ record, name }) => save(batch, { ...record, recipe: await renamedRecipe(record.recipe, name), updatedAt }, record)))
     })
     return true
   },
@@ -324,7 +319,7 @@ export const recipesRepo = {
         if (taken.has(recipeNameKeyOf(name)))
           return 'name-taken'
         taken.add(recipeNameKeyOf(name))
-        named.push({ ...recipe, name })
+        named.push(await renamedRecipe(recipe, name))
       }
       const last = stored.reduce((max, record) => 'deleted' in record ? max : Math.max(max, record.order), 0)
       await Promise.all(named.map((recipe, index) => save(batch, { id: recipe.id, recipe, order: last + 1 + index, createdAt, updatedAt: createdAt }, undefined, { source: recipe.source })))
@@ -415,7 +410,7 @@ export const recipesRepo = {
         await save(batch, next, waiting)
         return next
       }
-      const recipe: Recipe = { ...contentOf(target.recipe), ...fields, id, source: 'model', approved: false, enabled: false, replaces: targetId, base: contentOf(target.recipe) }
+      const recipe: Recipe = { ...declaredContentOf(target.recipe), ...fields, id, source: 'model', approved: false, enabled: false, replaces: targetId, base: declaredContentOf(target.recipe) }
       const order = live.reduce((max, record) => Math.max(max, record.order), 0) + 1
       const record = plain<RecipeRecord>({ id, recipe, order, createdAt: updatedAt, updatedAt })
       await save(batch, record)

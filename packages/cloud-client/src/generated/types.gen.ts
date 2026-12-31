@@ -225,6 +225,34 @@ export type V1DailyCheckInStatus = {
     lastClaimedDay?: string;
 };
 
+export type V1ErrorObject = {
+    id?: string;
+    /**
+     * The HTTP status.
+     */
+    status?: number;
+    /**
+     * For example RECIPE_REVOKED.
+     */
+    code?: string;
+    title?: string;
+    detail?: string;
+    /**
+     * Values that a client shows or sends back, for example the ID of a case.
+     */
+    meta?: {
+        [key: string]: string;
+    };
+};
+
+/**
+ * ErrorResponse is the JSON body of each error of the Cloud gateway. pkg/apierrors writes it.
+ * An operation names it in api/proto/cloud/openapi.yaml when a client reads more than the status.
+ */
+export type V1ErrorResponse = {
+    errors?: Array<V1ErrorObject>;
+};
+
 export type V1GetAnnouncementReadsResponse = {
     /**
      * Newest-first announcement IDs marked as read by the authenticated user.
@@ -283,6 +311,17 @@ export type V1ListMarketItemsResponse = {
 export type V1ListWalletTransactionsResponse = {
     entries?: Array<V1WalletTransaction>;
     hasMore?: boolean;
+};
+
+export type V1LookUpRecipeAuthorsRequest = {
+    /**
+     * 1 to 100 author IDs.
+     */
+    ids?: Array<string>;
+};
+
+export type V1LookUpRecipeAuthorsResponse = {
+    authors?: Array<V1RecipeAuthorName>;
 };
 
 export type V1MarkAllInboxMessagesReadResponse = {
@@ -388,8 +427,110 @@ export type V1PublishMarketItemRequest = {
     notes?: string;
 };
 
+export type V1RecipeAuthorName = {
+    id?: string;
+    /**
+     * Absent after the deletion of the account.
+     */
+    name?: string;
+    /**
+     * True for the author of the authenticated user. A client uses it on a device that did not sign the recipe.
+     */
+    own?: boolean;
+};
+
+/**
+ * A public key as a JWK of RFC 9964.
+ */
+export type V1RecipeSigningKey = {
+    /**
+     * Always AKP.
+     */
+    kty?: string;
+    /**
+     * For example ML-DSA-87. A client skips a key whose algorithm it does not know.
+     */
+    alg?: string;
+    /**
+     * Base64url of the raw public key.
+     */
+    pub?: string;
+    kid?: string;
+    /**
+     * Always sig.
+     */
+    use?: string;
+    revocation?: V1RecipeToken;
+    endorsement?: V1RecipeToken;
+};
+
+export type V1RecipeSigningKeyList = {
+    /**
+     * The origin of the server that signs.
+     */
+    issuer?: string;
+    /**
+     * Every key that ever signed, the oldest first.
+     */
+    keys?: Array<V1RecipeSigningKey>;
+};
+
+/**
+ * A JWS in the general JSON form (RFC 7515): one payload, and one signature for each key that signed.
+ * One valid signature of a trusted key is enough. The typ of the protected header names the kind of the payload.
+ */
+export type V1RecipeToken = {
+    /**
+     * Base64url of a JSON object.
+     */
+    payload?: string;
+    signatures?: Array<V1RecipeTokenSignature>;
+};
+
+export type V1RecipeTokenSignature = {
+    /**
+     * Base64url of the JSON header with alg, kid, and typ.
+     */
+    protected?: string;
+    signature?: string;
+};
+
+export type V1RenewRecipeSignatureRequest = {
+    token?: V1RecipeToken;
+};
+
 export type V1ReportMarketItemResponse = {
     [key: string]: unknown;
+};
+
+export type V1SignRecipeRequest = {
+    /**
+     * Names one press of the sign button. A client sends it again when it lost the answer, and gets the same release.
+     * The same ID for something else returns 409.
+     */
+    requestId?: string;
+    /**
+     * The name exactly as the recipe has it.
+     */
+    name?: string;
+    /**
+     * The content hash that the client computed: 1:sha512: and 128 lowercase hexadecimal digits.
+     */
+    content?: string;
+    /**
+     * An SPDX license expression, for example CC-BY-4.0. Cloud accepts 1 to 200 characters of such an expression. The caller
+     * makes sure that the expression is complete.
+     */
+    license?: string;
+    /**
+     * The name in the copyright notice. Empty means no notice, for example for CC0-1.0.
+     */
+    copyrightHolder?: string;
+    base?: V1RecipeToken;
+};
+
+export type V1SignedRecipe = {
+    token?: V1RecipeToken;
 };
 
 export type V1Wallet = {
@@ -1100,6 +1241,139 @@ export type MarketUserServiceListMyMarketItemsResponses = {
 };
 
 export type MarketUserServiceListMyMarketItemsResponse = MarketUserServiceListMyMarketItemsResponses[keyof MarketUserServiceListMyMarketItemsResponses];
+
+export type RecipeSignatureServiceSignRecipeData = {
+    body: V1SignRecipeRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/recipe-signatures';
+};
+
+export type RecipeSignatureServiceSignRecipeErrors = {
+    /**
+     * A block covers the recipe. The code is RECIPE_REVOKED or RECIPE_TAKEN_DOWN, and meta has caseId and reason.
+     */
+    403: V1ErrorResponse;
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type RecipeSignatureServiceSignRecipeError = RecipeSignatureServiceSignRecipeErrors[keyof RecipeSignatureServiceSignRecipeErrors];
+
+export type RecipeSignatureServiceSignRecipeResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1SignedRecipe;
+};
+
+export type RecipeSignatureServiceSignRecipeResponse = RecipeSignatureServiceSignRecipeResponses[keyof RecipeSignatureServiceSignRecipeResponses];
+
+export type RecipeSignatureServiceLookUpRecipeAuthorsData = {
+    body: V1LookUpRecipeAuthorsRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/recipe-signatures/authors';
+};
+
+export type RecipeSignatureServiceLookUpRecipeAuthorsErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type RecipeSignatureServiceLookUpRecipeAuthorsError = RecipeSignatureServiceLookUpRecipeAuthorsErrors[keyof RecipeSignatureServiceLookUpRecipeAuthorsErrors];
+
+export type RecipeSignatureServiceLookUpRecipeAuthorsResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1LookUpRecipeAuthorsResponse;
+};
+
+export type RecipeSignatureServiceLookUpRecipeAuthorsResponse = RecipeSignatureServiceLookUpRecipeAuthorsResponses[keyof RecipeSignatureServiceLookUpRecipeAuthorsResponses];
+
+export type RecipeSigningKeyServiceListRecipeSigningKeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/recipe-signatures/keys';
+};
+
+export type RecipeSigningKeyServiceListRecipeSigningKeysErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type RecipeSigningKeyServiceListRecipeSigningKeysError = RecipeSigningKeyServiceListRecipeSigningKeysErrors[keyof RecipeSigningKeyServiceListRecipeSigningKeysErrors];
+
+export type RecipeSigningKeyServiceListRecipeSigningKeysResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1RecipeSigningKeyList;
+};
+
+export type RecipeSigningKeyServiceListRecipeSigningKeysResponse = RecipeSigningKeyServiceListRecipeSigningKeysResponses[keyof RecipeSigningKeyServiceListRecipeSigningKeysResponses];
+
+export type RecipeSignatureServiceRenewRecipeSignatureData = {
+    body: V1RenewRecipeSignatureRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/recipe-signatures/renew';
+};
+
+export type RecipeSignatureServiceRenewRecipeSignatureErrors = {
+    /**
+     * A block covers the recipe. The code is RECIPE_REVOKED, and meta has caseId and reason.
+     */
+    403: V1ErrorResponse;
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type RecipeSignatureServiceRenewRecipeSignatureError = RecipeSignatureServiceRenewRecipeSignatureErrors[keyof RecipeSignatureServiceRenewRecipeSignatureErrors];
+
+export type RecipeSignatureServiceRenewRecipeSignatureResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1SignedRecipe;
+};
+
+export type RecipeSignatureServiceRenewRecipeSignatureResponse = RecipeSignatureServiceRenewRecipeSignatureResponses[keyof RecipeSignatureServiceRenewRecipeSignatureResponses];
+
+export type RecipeSignatureServiceGetRecipeRevocationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/recipe-signatures/revocations';
+};
+
+export type RecipeSignatureServiceGetRecipeRevocationsErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type RecipeSignatureServiceGetRecipeRevocationsError = RecipeSignatureServiceGetRecipeRevocationsErrors[keyof RecipeSignatureServiceGetRecipeRevocationsErrors];
+
+export type RecipeSignatureServiceGetRecipeRevocationsResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1RecipeToken;
+};
+
+export type RecipeSignatureServiceGetRecipeRevocationsResponse = RecipeSignatureServiceGetRecipeRevocationsResponses[keyof RecipeSignatureServiceGetRecipeRevocationsResponses];
 
 export type WalletServiceGetWalletData = {
     body?: never;

@@ -22,6 +22,8 @@ tags:
       is the only source of the user ID.
   - name: WalletService
     description: WalletService exposes the authenticated owner's immutable Flux ledger.
+  - name: RecipeSigningKeyService
+  - name: RecipeSignatureService
 consumes:
   - application/json
 produces:
@@ -563,6 +565,112 @@ paths:
           format: int32
       tags:
         - MarketUserService
+  /v1/recipe-signatures:
+    post:
+      summary: |-
+        SignRecipe signs one version of a recipe. The server assigns the recipe ID and the version.
+        A block returns 403 with the code RECIPE_REVOKED or RECIPE_TAKEN_DOWN, and meta with caseId and reason.
+      operationId: RecipeSignatureService_SignRecipe
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SignedRecipe'
+        "403":
+          description: A block covers the recipe. The code is RECIPE_REVOKED or RECIPE_TAKEN_DOWN, and meta has caseId and reason.
+          schema:
+            $ref: '#/definitions/v1ErrorResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/v1SignRecipeRequest'
+      tags:
+        - RecipeSignatureService
+  /v1/recipe-signatures/authors:
+    post:
+      summary: LookUpRecipeAuthors returns the current nicknames of authors. It leaves out an ID that the server does not know.
+      operationId: RecipeSignatureService_LookUpRecipeAuthors
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1LookUpRecipeAuthorsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/v1LookUpRecipeAuthorsRequest'
+      tags:
+        - RecipeSignatureService
+  /v1/recipe-signatures/keys:
+    get:
+      operationId: RecipeSigningKeyService_ListRecipeSigningKeys
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1RecipeSigningKeyList'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      tags:
+        - RecipeSigningKeyService
+  /v1/recipe-signatures/renew:
+    post:
+      summary: |-
+        RenewRecipeSignature signs a recorded release again with the keys that sign now. Any user who has the token can
+        ask for it, for example after the only key of the token leaked.
+      operationId: RecipeSignatureService_RenewRecipeSignature
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SignedRecipe'
+        "403":
+          description: A block covers the recipe. The code is RECIPE_REVOKED, and meta has caseId and reason.
+          schema:
+            $ref: '#/definitions/v1ErrorResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/v1RenewRecipeSignatureRequest'
+      tags:
+        - RecipeSignatureService
+  /v1/recipe-signatures/revocations:
+    get:
+      summary: |-
+        GetRecipeRevocations returns the complete list of harmful recipes as a signed token. The client compares it on the
+        device, so the server does not learn which recipes a user has.
+      operationId: RecipeSignatureService_GetRecipeRevocations
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1RecipeToken'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      tags:
+        - RecipeSignatureService
   /v1/wallet:
     get:
       operationId: WalletService_GetWallet
@@ -852,6 +960,38 @@ definitions:
         type: string
         description: Most recent UTC date claimed in YYYY-MM-DD format, empty if never
           claimed.
+  v1ErrorObject:
+    type: object
+    properties:
+      id:
+        type: string
+      status:
+        type: integer
+        format: int32
+        description: The HTTP status.
+      code:
+        type: string
+        description: For example RECIPE_REVOKED.
+      title:
+        type: string
+      detail:
+        type: string
+      meta:
+        type: object
+        additionalProperties:
+          type: string
+        description: Values that a client shows or sends back, for example the ID of a case.
+  v1ErrorResponse:
+    type: object
+    properties:
+      errors:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1ErrorObject'
+    description: |-
+      ErrorResponse is the JSON body of each error of the Cloud gateway. pkg/apierrors writes it.
+      An operation names it in api/proto/cloud/openapi.yaml when a client reads more than the status.
   v1GetAnnouncementReadsResponse:
     type: object
     properties:
@@ -934,6 +1074,22 @@ definitions:
           $ref: '#/definitions/v1WalletTransaction'
       hasMore:
         type: boolean
+  v1LookUpRecipeAuthorsRequest:
+    type: object
+    properties:
+      ids:
+        type: array
+        items:
+          type: string
+        description: 1 to 100 author IDs.
+  v1LookUpRecipeAuthorsResponse:
+    type: object
+    properties:
+      authors:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1RecipeAuthorName'
   v1MarkAllInboxMessagesReadResponse:
     type: object
     properties:
@@ -1070,8 +1226,115 @@ definitions:
         type: object
       notes:
         type: string
+  v1RecipeAuthorName:
+    type: object
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+        description: Absent after the deletion of the account.
+      own:
+        type: boolean
+        description: True for the author of the authenticated user. A client uses it on a device that did not sign the recipe.
+  v1RecipeSigningKey:
+    type: object
+    properties:
+      kty:
+        type: string
+        description: Always AKP.
+      alg:
+        type: string
+        description: For example ML-DSA-87. A client skips a key whose algorithm it does not know.
+      pub:
+        type: string
+        description: Base64url of the raw public key.
+      kid:
+        type: string
+      use:
+        type: string
+        description: Always sig.
+      revocation:
+        $ref: '#/definitions/v1RecipeToken'
+        description: Set after the private key leaked. The key signed it itself, and no other signature of the key counts.
+      endorsement:
+        $ref: '#/definitions/v1RecipeToken'
+        description: The keys before this one name it here. The first key has none, and a client gets it with its build.
+    description: A public key as a JWK of RFC 9964.
+  v1RecipeSigningKeyList:
+    type: object
+    properties:
+      issuer:
+        type: string
+        description: The origin of the server that signs.
+      keys:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1RecipeSigningKey'
+        description: Every key that ever signed, the oldest first.
+  v1RecipeToken:
+    type: object
+    properties:
+      payload:
+        type: string
+        description: Base64url of a JSON object.
+      signatures:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1RecipeTokenSignature'
+    description: |-
+      A JWS in the general JSON form (RFC 7515): one payload, and one signature for each key that signed.
+      One valid signature of a trusted key is enough. The typ of the protected header names the kind of the payload.
+  v1RecipeTokenSignature:
+    type: object
+    properties:
+      protected:
+        type: string
+        description: Base64url of the JSON header with alg, kid, and typ.
+      signature:
+        type: string
+  v1RenewRecipeSignatureRequest:
+    type: object
+    properties:
+      token:
+        $ref: '#/definitions/v1RecipeToken'
   v1ReportMarketItemResponse:
     type: object
+  v1SignRecipeRequest:
+    type: object
+    properties:
+      requestId:
+        type: string
+        description: |-
+          Names one press of the sign button. A client sends it again when it lost the answer, and gets the same release.
+          The same ID for something else returns 409.
+      name:
+        type: string
+        description: The name exactly as the recipe has it.
+      content:
+        type: string
+        description: 'The content hash that the client computed: 1:sha512: and 128 lowercase hexadecimal digits.'
+      license:
+        type: string
+        description: |-
+          An SPDX license expression, for example CC-BY-4.0. Cloud accepts 1 to 200 characters of such an expression. The caller
+          makes sure that the expression is complete.
+      copyrightHolder:
+        type: string
+        description: The name in the copyright notice. Empty means no notice, for example for CC0-1.0.
+      base:
+        $ref: '#/definitions/v1RecipeToken'
+        description: |-
+          The token that the recipe has now. For its author, a changed recipe gets the next version. For another user, a new
+          recipe starts with that release as its source. A recipe without a token has none.
+  v1SignedRecipe:
+    type: object
+    properties:
+      token:
+        $ref: '#/definitions/v1RecipeToken'
+        description: A recipe file carries this token as it is. Its payload is the release.
   v1Wallet:
     type: object
     properties:

@@ -80,7 +80,7 @@ A signature says who signed the content, and that the content is the same. It sa
 
 ### 5. Trusted keys
 
-A client gets the public keys with its build. No person holds a root key.
+A client gets the public keys with its build. The build reads them from the Cloud that the client talks to, and leaves out each key that says it leaked. No person holds a root key.
 
 - For each new key, the keys before it sign an endorsement. A client trusts a new key only with an endorsement of a key that it trusts.
 - A key signs its own revocation. A client accepts a revocation only from the key that it names.
@@ -103,6 +103,14 @@ The list is complete, and the client compares it on the device. So a request doe
 | `recipe` | Recipe id | Every version of the recipe, also a later one |
 | `author` | Author id | Every recipe of the author |
 
+### 7. What a device keeps
+
+- A recipe keeps its token and the content hash that the device stored for the signed version. While the recipe has this hash, nobody changed it on the device. A name that the device gave the recipe, because another recipe has its name, is no change.
+- A recipe also keeps the `recipe` member of its file when the device cannot write the member again, for example with a key that the client does not know.
+- An unchanged recipe leaves the device with the signed name and the token. A changed one leaves without a token.
+- A recipe that someone changed after the signature keeps the token after the import. So a signature of the new owner can name the original as the source. A forged token goes.
+- The keys and the list of revocations stay on the device after a sign-out. The backup of the recipes and the account sync carry the token of each recipe.
+
 ## What a signature cannot stop
 
 - A person can remove the token from a file. The copy has an unknown author until someone signs it, and this person is then its author.
@@ -111,5 +119,4 @@ The list is complete, and the client compares it on the device. So a request doe
 
 ## Non-goals
 
-- The client: the sign button, the check of a file, and the public keys in the build. They follow in their own pull request.
 - A market listing. It can verify the same token.

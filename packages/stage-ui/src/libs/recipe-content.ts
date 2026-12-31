@@ -48,6 +48,27 @@ export function recipeContentOf(recipe: RecipeContent): RecipeContent {
   return { name, description, instructions, decision, keywords, background, module, cards, permissions }
 }
 
+/** What a recipe does, without the grants of the owner. A new version starts from it. */
+export function declaredContentOf(recipe: RecipeContent): RecipeContent {
+  const content = recipeContentOf(recipe)
+  return { ...content, permissions: declaredPermissions(content.permissions) }
+}
+
+/**
+ * What a recipe file holds: what the recipe does, without its empty fields. A field that the owner fills and empties
+ * again leaves the same file, so the signature of the recipe holds again.
+ */
+export function sharedContentOf(recipe: RecipeContent): RecipeContent {
+  const content = declaredContentOf(recipe)
+  return {
+    ...content,
+    background: content.background || undefined,
+    module: content.module || undefined,
+    cards: content.cards?.length ? content.cards : undefined,
+    permissions: content.permissions?.length ? content.permissions : undefined,
+  }
+}
+
 /**
  * What a recipe does after an approval of `change`. Only the fields that the change changed since its `base` move, so a
  * field that the owner changed meanwhile stays. A field that the change emptied empties.

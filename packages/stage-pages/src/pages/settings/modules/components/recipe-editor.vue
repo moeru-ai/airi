@@ -40,6 +40,8 @@ const props = defineProps<{
   recipe?: Recipe
   /** Recipes that an answer can point to. */
   targets: readonly Recipe[]
+  /** The recipe is harmful, so it takes no approval. */
+  blocked?: boolean
   /**
    * Saves the fields that the owner changed on a stored recipe, with the code that the form shows, which the session
    * lanes hold for, and the switches that the owner changed. The form moves onto the stored version only after this
@@ -243,7 +245,7 @@ onBeforeUnmount(() => {
  * the owner saves or discards the edits first.
  */
 const waiting = computed(() => {
-  if (!props.recipe || props.recipe.approved)
+  if (!props.recipe || props.recipe.approved || props.blocked)
     return undefined
   return props.recipe.replaces ? 'version' : 'proposal'
 })
@@ -535,24 +537,28 @@ function discard() {
 
 <template>
   <div :class="['flex flex-col', 'gap-6']">
-    <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
-      <span
-        :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
-        aria-hidden="true"
-      />
-      <div :class="['min-w-0 flex-1 basis-40', 'flex flex-col', 'gap-0.5']">
-        <p :class="['text-balance text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
-          {{ waiting === 'version' ? t('settings.pages.modules.memory-long-term.recipes.new_version_note') : t('settings.pages.modules.memory-long-term.recipes.pending_short') }}
-        </p>
-        <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') }}
-        </p>
+    <div v-if="waiting || $slots.origin" :class="['flex flex-col', 'gap-3']">
+      <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
+        <span
+          :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
+          aria-hidden="true"
+        />
+        <div :class="['min-w-0 flex-1 basis-40', 'flex flex-col', 'gap-0.5']">
+          <p :class="['text-balance text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
+            {{ waiting === 'version' ? t('settings.pages.modules.memory-long-term.recipes.new_version_note') : t('settings.pages.modules.memory-long-term.recipes.pending_short') }}
+          </p>
+          <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+            {{ t('settings.pages.modules.memory-long-term.recipes.approve_unsaved') }}
+          </p>
+        </div>
+        <div :class="['ms-auto flex items-center', 'gap-2']">
+          <Button v-if="waiting === 'version'" size="sm" icon="i-mingcute:history-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.view_changes')" @click="emit('history', 'change')" />
+          <Button size="sm" icon="i-mingcute:close-line" :label="t('settings.pages.modules.memory-long-term.recipes.reject')" @click="emit('reject')" />
+          <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
+        </div>
       </div>
-      <div :class="['ms-auto flex items-center', 'gap-2']">
-        <Button v-if="waiting === 'version'" size="sm" icon="i-mingcute:history-line" :label="t('settings.pages.modules.memory-long-term.recipes.history.view_changes')" @click="emit('history', 'change')" />
-        <Button size="sm" icon="i-mingcute:close-line" :label="t('settings.pages.modules.memory-long-term.recipes.reject')" @click="emit('reject')" />
-        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t('settings.pages.modules.memory-long-term.recipes.approve')" :disabled="dirty || saving" @click="base && emit('approve', cloneDeep(recipeContentOf(base)))" />
-      </div>
+      <!-- Who made the recipe, and whether it is blocked. -->
+      <slot name="origin" />
     </div>
     <!--
       Two columns on a wide page: the fields on the left, and the body of the recipe on the right. The body is the code

@@ -87,6 +87,22 @@ The timers live in the ledger of the timers of the local profile (`libs/bubble-c
 
 The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one with the other timers of its chain (`tools/card-timers.ts`). A recipe in its own session reaches only its own timers.
 
+## Recipe signatures
+
+AIRI Cloud signs a recipe for its author. The author, the version, and the license of a signed recipe travel in the recipe file, and each client verifies them on the device. `docs/ai/adr/2026-12-31-recipe-signatures.md` gives the format and the rules for a client.
+
+- `libs/recipe-signature` holds the content hash, the verification, and the trusted keys. It sends no request.
+- `useRecipeSignaturesStore` (`stores/recipe-signatures.ts`) sends the requests to Cloud: a signature, a new signature after a key leaked, the keys, the list of harmful recipes, and the nicknames of authors.
+- `useRecipesStore().blocked` has the recipes that the stored list covers. `usable` leaves them out, so they do not run. The list also holds offline and after a sign-out.
+- `useRecipeSignatures()` (`composables/use-recipe-signatures.ts`) gives a page the result for each recipe that it shows.
+- `recipeFileOf()` writes the signature into the file only while the recipe has the content that its author signed.
+
+The Cloud flag `recipe-signatures` shows the signatures.
+
+### Public keys
+
+The Vite plugin `recipeSigningKeys()` (`vite/recipe-signing-keys.ts`) puts the public keys into the client. It asks the Cloud of `VITE_CLOUD_URL` at the start of each build, so a build needs access to that origin. Each app that shows the settings pages needs the plugin. A client without keys verifies nothing, so it shows no signatures.
+
 ## Account usage
 
 `FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.

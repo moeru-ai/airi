@@ -1,15 +1,20 @@
+import type { Recipe, RecipeToken } from '@proj-airi/core-agent'
+
 import type { RecipeFields } from '../stores/recipes'
 
 import { RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
+import { RecipeTokenSchema } from '@proj-airi/server-sdk-shared'
 
 import * as v from 'valibot'
 
 import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
+import { sharedContentOf } from './recipe-content'
+import { isAsSigned, releaseOf } from './recipe-signature'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
  * cards, and the permissions that its code uses. It holds no id, switch, approval, source, or grant, because those
- * belong to the device that imports it.
+ * belong to the device that imports it. A signed recipe also has the token of its signature.
  */
 const recipeFileSchema = v.object({
   format: v.literal('airi-recipe'),
@@ -33,19 +38,32 @@ const recipeFileSchema = v.object({
   }),
 })
 
+/** What a recipe file holds. */
+export interface RecipeFile {
+  recipe: RecipeFields
+  /** The `recipe` member as the file has it, also with the keys that this version does not know. The signature covers it. */
+  content: { name: string }
+  /** The token of the signature. A file without a token, or with one that is no token, has none. */
+  token?: RecipeToken
+}
+
 /**
- * The file of a recipe, as JSON text.
+ * The file of a recipe, as JSON text. A recipe that still does what its author signed leaves with the signature and the
+ * name of the author, so the next person can verify it. A changed recipe leaves without a signature.
  *
  * @example
- * recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] })
+ * await recipeFileOf({ name: 'Morning', description: 'At the first chat of a day', instructions: 'Say good morning.', keywords: [] })
  * // => '{\n  "format": "airi-recipe",\n  "version": 1,\n  "recipe": { "name": "Morning", ... }\n}'
  */
-export function recipeFileOf(recipe: RecipeFields): string {
-  const { name, description, instructions, decision, keywords, background, module, cards } = recipe
+export async function recipeFileOf(recipe: RecipeFields & Pick<Recipe, 'signed'>): Promise<string> {
   // The grants of the owner and what the cards stored stay on this device. The device that imports the file asks again.
   // The stored data is about the owner, for example a history of results, so a shared file never carries it.
-  const permissions = recipe.permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
-  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background, module, cards, permissions } }, null, 2)
+  const content = sharedContentOf(recipe)
+  const signed = await isAsSigned(recipe) ? recipe.signed : undefined
+  const release = signed && releaseOf(signed.token)
+  // This device can give an imported recipe another name. The file takes the name that the author signed.
+  const member = signed?.file ?? (release && release !== 'newer' ? { ...content, name: release.name } : undefined)
+  return JSON.stringify({ format: 'airi-recipe', version: 1, ...(member ? { recipe: member, signature: signed?.token } : { recipe: content }) }, null, 2)
 }
 
 /**
@@ -66,8 +84,8 @@ export function recipeFileNameOf(name: string): string {
  * A decision answer that leads to another recipe names that recipe by its id on the device that exported it. The
  * answers whose recipe this device does not have drop, so they reply as usual.
  */
-export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>): RecipeFields | undefined {
-  let json: unknown
+export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>): RecipeFile | undefined {
+  let json: { recipe: { name: string }, signature?: unknown }
   try {
     json = JSON.parse(text)
   }
@@ -77,9 +95,11 @@ export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>
   const parsed = v.safeParse(recipeFileSchema, json)
   if (!parsed.success)
     return undefined
+  const token = v.safeParse(RecipeTokenSchema, json.signature)
+  const file = { content: json.recipe, ...(token.success ? { token: token.output } : {}) }
   const { decision, ...recipe } = parsed.output.recipe
   if (!decision)
-    return recipe
+    return { ...file, recipe }
   const actions = Object.fromEntries(Object.entries(decision.actions).filter(([, action]) => action.kind !== 'recipe' || knownRecipeIds.has(action.recipeId)))
-  return { ...recipe, decision: { ...decision, actions } }
+  return { ...file, recipe: { ...recipe, decision: { ...decision, actions } } }
 }

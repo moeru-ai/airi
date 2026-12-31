@@ -1553,6 +1553,75 @@ pages:
         export: Export
         import_done: 'Imported {name}.'
         import_invalid: This file holds no recipe.
+        signature:
+          title: Signature
+          sign: Sign
+          sign_in: Sign in
+          version: Version {version}
+          author_deleted: Deleted account
+          author_unknown: Unknown author
+          standings:
+            unsigned: Not signed
+            changed: Content changed
+            valid: Signed
+            unchecked: Not verified
+            foreign: Cannot verify
+            newer: Cannot verify
+            invalid: Invalid signature
+            blocked: Blocked
+          unsigned: After you sign the recipe, other people can verify its author and its content.
+          unsigned_signed_out: Sign in to sign the recipe. Then other people can verify its author and its content.
+          unsigned_waiting: After you approve the recipe, you can sign it.
+          unsigned_file: The file had no signature, so the author is unknown.
+          changed_own: The content differs from version {version}. Your signature makes version {next}.
+          changed_other: The content differs from version {version}. Your signature makes it your recipe.
+          changed_signed_out: The content differs from version {version}. Sign in to sign it.
+          changed_waiting: The content differs from version {version}. After you approve the recipe, you can sign it.
+          valid: The content is the same as at the signature.
+          unchecked: Sign in to verify the author.
+          foreign: '{server} signed this recipe. AIRI cannot verify the author.'
+          newer: Update AIRI to verify the signature.
+          invalid: AIRI cannot verify the author.
+          blocked_title: Blocked and turned off
+          blocked: '{reason} This recipe does not run.'
+          case: Case {id}
+          reason: '{reason} Case {id}.'
+          license: License
+          license_hint: The license says what other people can do with this recipe.
+          license_open: Read the license
+          license_change: Change the license
+          license_change_note: Your signature makes version {next}. Version {version} keeps its license.
+          licenses:
+            mit:
+              title: Attribution
+              description: Other people can use, change, share, and sell it. They must keep the copyright notice.
+            noncommercial:
+              title: Noncommercial
+              description: Other people can use, change, and share it, and cannot sell it. They must keep the copyright notice.
+            cc0:
+              title: Public domain
+              description: Other people can use it for anything, without credit.
+          copyright: Copyright
+          copyright_holder: Copyright holder
+          sources: Adapted from
+          edit_nickname: Edit the nickname
+          unsaved: Save or discard your edits first, then sign.
+          failed: The recipe has no new signature. Try again.
+          taken_down: A copyright claim stops this signature
+          recipe_id: Recipe ID
+          author_id: Author ID
+          content_hash: Content hash
+          server: Signing server
+        import_changed:
+          title: Someone changed {name}
+          description: The content differs from the signed content.
+        import_invalid_signature:
+          title: '{name} has an invalid signature'
+          description: AIRI cannot verify the author.
+        import_blocked: '{name} is blocked, so AIRI does not import it'
+        import_anyway: Import anyway
+        import_close: Close
+        blocked: 'Blocked: {reason}'
         code:
           module: Code
           module_description: The module of the card scripts. It runs in QuickJS.
@@ -3172,6 +3241,9 @@ pages:
         account_sync:
           title: Account sync
           description: Sync chats without a live connection, with deleted messages, pins, archives, and imported chats.
+        recipe_signatures:
+          title: Recipe signatures
+          description: Sign your recipes with your account, and see the author of a signed recipe that you import.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.

@@ -1,7 +1,9 @@
-import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission, RecipeSignature } from '@proj-airi/core-agent'
+import type { RecipeRevocation } from '@proj-airi/server-sdk-shared'
 
 import type { RecipeAcceptResult, RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult, RecipeRecord, RecipeRestoreResult } from '../database/repos/recipes.repo'
 import type { DocumentCollection } from '../libs/account-sync/document-collection'
+import type { RecipeTrust } from '../libs/recipe-signature'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStartableRecipe, usableRecipes } from '@proj-airi/core-agent'
@@ -9,11 +11,13 @@ import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
+import { recipeTrustRepo } from '../database/repos/recipe-trust.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { RECIPES_FEED } from '../libs/account-sync/document-feed'
+import { clientKeysOf, revocationListOf, revocationOf } from '../libs/recipe-signature'
 import { joinRecipe, recipeConflictCopy, recipeDocumentId, recipeIdOfDocument, splitRecipe } from '../libs/recipe-sync/recipe-fields'
 import { useRecipeStorageStore } from './recipe-storage'
 
@@ -24,6 +28,14 @@ export type { RecipeAddResult, RecipeEditResult, RecipeGrant, RecipeGrantResult,
 export type RecipeFields = RecipeContent
 
 export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
+
+const NO_REVOCATIONS: readonly RecipeRevocation[] = Object.freeze([])
+
+/** The recipes that `revocations` covers, by recipe id. */
+async function blockedOf(records: readonly RecipeRecord[], revocations: readonly RecipeRevocation[]) {
+  const covered = await Promise.all(records.map(async ({ id, recipe }) => [id, await revocationOf(revocations, recipe)] as const))
+  return new Map(covered.flatMap(([id, revocation]) => revocation ? [[id, revocation] as const] : []))
+}
 
 /**
  * Recipes the owner keeps: the owner's own and model proposals.
@@ -42,8 +54,16 @@ export const useRecipesStore = defineStore('recipes', () => {
   const { data: changed, post } = useCrossWindowChannel<string[]>('airi:recipes')
   let pendingLoad: Promise<void> = Promise.resolve()
 
+  /** The last answers of Cloud about signatures, as this device stored them. */
+  const trust = shallowRef<RecipeTrust>()
+  /** The harmful recipes that the stored list names. The list holds offline and after a sign-out. */
+  const revocations = shallowRef(NO_REVOCATIONS)
+  /** The recipes of this device that the list covers, by recipe id. */
+  const blocked = shallowRef<ReadonlyMap<string, RecipeRevocation>>(new Map())
+
   const recipes = computed(() => records.value.map(record => record.recipe))
-  const usable = computed(() => usableRecipes(recipes.value))
+  /** The recipes that run. A blocked recipe keeps its switch, so it runs again after the end of the block. */
+  const usable = computed(() => usableRecipes(recipes.value).filter(recipe => !blocked.value.has(recipe.id)))
   /**
    * The usable recipes that a conversation can start (see `isStartableRecipe`). The `/` menu, the code words of a
    * message, and the recipe tool read this list, and the host narrows it for each turn.
@@ -58,10 +78,18 @@ export const useRecipesStore = defineStore('recipes', () => {
   /** Reads the recipes again, after the reads that started before. */
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
-      let [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
+      let [live, removals, stored] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved(), recipeTrustRepo.read()])
       // No two recipes share a name, also when the account sync or a restored backup brought one (see `renameSharedNames`).
       if (await recipesRepo.renameSharedNames(live, Date.now()))
         live = await recipesRepo.list()
+      if (!isEqual(stored, trust.value)) {
+        trust.value = stored
+        revocations.value = revocationListOf(stored?.revocations, clientKeysOf(stored).trusted)?.records ?? NO_REVOCATIONS
+      }
+      const covered = await blockedOf(live, revocations.value)
+      // The blocks come before the recipes, so a blocked recipe of another device never runs in between.
+      if (!isEqual(covered, blocked.value))
+        blocked.value = covered
       // A new array starts the account sync again, so keep the array when nothing changed.
       if (!isEqual(live, records.value))
         records.value = live
@@ -125,10 +153,22 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
    * unapproved and disabled until the owner reviews it. A recipe from a file takes the next free name, for example
-   * `Water 2`. A proposal keeps its name, and resolves to `undefined` when another recipe has it.
+   * `Water 2`, and keeps the signature `signed` of its file. A proposal keeps its name, and resolves to `undefined` when
+   * another recipe has it.
    */
-  async function propose(recipe: RecipeFields, source: 'model' | 'imported') {
-    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }, { freeNames: source === 'imported' })
+  async function propose(recipe: RecipeFields, source: 'model' | 'imported', signed?: RecipeSignature) {
+    return insert({ ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false, ...(signed ? { signed } : {}) }, { freeNames: source === 'imported' })
+  }
+
+  /** Stores the signature that Cloud gave a recipe. Its content, its switch, and its approval stay. */
+  async function setSignature(id: string, signed: RecipeSignature) {
+    await change(id, { signed })
+  }
+
+  /** Stores the answers of Cloud about signatures. Every window reads its recipes again with the new blocks. */
+  async function setTrust(answer: RecipeTrust) {
+    await recipeTrustRepo.write(answer)
+    await publish([])
   }
 
   /**
@@ -318,6 +358,9 @@ export const useRecipesStore = defineStore('recipes', () => {
 
   return {
     recipes,
+    trust,
+    revocations,
+    blocked,
     usable,
     startable,
     decisionTargets,
@@ -327,6 +370,8 @@ export const useRecipesStore = defineStore('recipes', () => {
     approve,
     add,
     propose,
+    setSignature,
+    setTrust,
     proposeChange,
     accept,
     onDecided,

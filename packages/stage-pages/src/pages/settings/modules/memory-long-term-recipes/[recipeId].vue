@@ -2,12 +2,15 @@
 import type { Recipe, RecipeFields, RecipeGrant } from '@proj-airi/stage-ui/stores/recipes'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { useRecipeSignatures } from '@proj-airi/stage-ui/composables/use-recipe-signatures'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
+import { Alert } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
+import RecipeAuthorRow from '../components/recipe-author-row.vue'
 import RecipeEditor from '../components/recipe-editor.vue'
 
 import { useRecipeApproval } from '../../../../composables/use-recipe-approval'
@@ -16,13 +19,16 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const recipesStore = useRecipesStore()
-const { recipes, decisionTargets } = storeToRefs(recipesStore)
+const { recipes, decisionTargets, blocked } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
 const approveRecipe = useRecipeApproval()
 
 const recipeId = computed(() => String((route.params as { recipeId?: string }).recipeId ?? ''))
 const recipe = computed(() => recipes.value.find(item => item.id === recipeId.value))
-/** Recipes that a decision answer can lead to: one with steps, or another decision. */
+const block = computed(() => blocked.value.get(recipeId.value))
+// A change that waits has no signature of its own. The recipe that it changes has one.
+const views = useRecipeSignatures(() => recipe.value && !recipe.value.replaces ? [recipe.value] : [])
+const view = computed(() => views.value?.get(recipeId.value))
 
 // The recipes load from IndexedDB, so a page opened by a link waits for them before it says that a recipe is gone.
 const loaded = ref(false)
@@ -80,6 +86,10 @@ async function openHistory(on?: 'change') {
     await router.replace({ query: { of: recipe.value.replaces } })
   void router.push({ path: `/settings/modules/memory-long-term-recipes/${encodeURIComponent(id)}/history`, query: on ? { open: 'waiting' } : {} })
 }
+
+function openSignature() {
+  void router.push(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(recipeId.value)}/signature`)
+}
 </script>
 
 <template>
@@ -89,11 +99,19 @@ async function openHistory(on?: 'change') {
     :type="recipe.decision ? 'decision' : 'instructions'"
     :recipe="recipe"
     :targets="decisionTargets"
+    :blocked="block !== undefined"
     @change="save"
     @approve="approve"
     @reject="reject"
     @history="openHistory"
-  />
+  >
+    <template v-if="block || view" #origin>
+      <Alert v-if="block" tone="danger" :title="t('settings.pages.modules.memory-long-term.recipes.signature.blocked_title')">
+        {{ t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: block.reason, id: block.caseId }) }}
+      </Alert>
+      <RecipeAuthorRow v-if="view" :recipe="recipe" :view="view" :blocked="block !== undefined" @open="openSignature" />
+    </template>
+  </RecipeEditor>
   <p v-else-if="loaded" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
     {{ t('settings.pages.modules.memory-long-term.recipes.missing') }}
   </p>

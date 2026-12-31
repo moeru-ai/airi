@@ -1498,6 +1498,75 @@ pages:
         export: 导出
         import_done: '已导入「{name}」。'
         import_invalid: 这个文件里没有配方。
+        signature:
+          title: 签名
+          sign: 签名
+          sign_in: 登录
+          version: 版本 {version}
+          author_deleted: 作者已注销
+          author_unknown: 作者未知
+          standings:
+            unsigned: 尚未签名
+            changed: 内容已修改
+            valid: 已签名
+            unchecked: 签名未验证
+            foreign: 签名无法验证
+            newer: 签名无法验证
+            invalid: 签名无效
+            blocked: 已封禁
+          unsigned: 签名后，他人可以核对作者和内容。
+          unsigned_signed_out: 登录后即可签名，他人可以据此核对作者和内容。
+          unsigned_waiting: 批准后即可签名。
+          unsigned_file: 文件没有附带签名，作者未知。
+          changed_own: 内容与版本 {version} 不同，签名后成为版本 {next}。
+          changed_other: 内容与版本 {version} 不同，签名后成为你的配方。
+          changed_signed_out: 内容与版本 {version} 不同，登录后即可签名。
+          changed_waiting: 内容与版本 {version} 不同，批准后即可签名。
+          valid: 内容与签名时一致。
+          unchecked: 登录后即可确认作者。
+          foreign: 由 {server} 签发，作者无法确认。
+          newer: 更新 AIRI 后即可验证。
+          invalid: 作者无法确认。
+          blocked_title: 已封禁并停用
+          blocked: '{reason}配方已停用。'
+          case: 案件编号 {id}
+          reason: '{reason}案件编号 {id}。'
+          license: 许可证
+          license_hint: 决定他人可以怎样使用这份配方。
+          license_open: 查看许可证全文
+          license_change: 更换许可证
+          license_change_note: 签名后成为版本 {next}，版本 {version} 沿用原许可证。
+          licenses:
+            mit:
+              title: 保留署名
+              description: 可以使用、修改、转发和商用，须保留版权声明。
+            noncommercial:
+              title: 禁止商用
+              description: 可以使用、修改和转发，不能商用，须保留版权声明。
+            cc0:
+              title: 放弃权利
+              description: 可以任意使用，无需署名。
+          copyright: 版权
+          copyright_holder: 版权所有者
+          sources: 改编自
+          edit_nickname: 修改昵称
+          unsaved: 先保存或放弃修改，再签名。
+          failed: 签名失败，请重试。
+          taken_down: 版权争议，无法签名
+          recipe_id: 配方编号
+          author_id: 作者编号
+          content_hash: 内容哈希
+          server: 签发服务器
+        import_changed:
+          title: 「{name}」已被修改
+          description: 内容与签名时不一致。
+        import_invalid_signature:
+          title: 「{name}」的签名无效
+          description: 作者无法确认。
+        import_blocked: 「{name}」已封禁，无法导入
+        import_anyway: 仍要导入
+        import_close: 关闭
+        blocked: 已封禁：{reason}
         code:
           module: 代码
           module_description: 卡片脚本的模块，在 QuickJS 中运行。
@@ -2964,6 +3033,9 @@ pages:
         account_sync:
           title: 账号同步
           description: 没有实时连接也能同步聊天，并同步删除的消息、置顶、归档和导入的聊天。
+        recipe_signatures:
+          title: 配方签名
+          description: 使用账号为配方签名，并查看导入的配方由谁签名。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

@@ -1,4 +1,5 @@
 import { join, resolve } from 'node:path'
+import { env } from 'node:process'
 
 import notifications from '@gd-kirie/notifications'
 import tray from '@gd-kirie/tray/plugin'
@@ -16,6 +17,7 @@ import VueMacros from 'vue-macros/vite'
 import VueRouter from 'vue-router/vite'
 
 import { createSettingsSearch } from '@proj-airi/stage-pages/vite/settings-search'
+import { recipeSigningKeys } from '@proj-airi/stage-ui/vite/recipe-signing-keys'
 import { Download } from '@proj-airi/unplugin-fetch'
 import { DownloadLive2DSDK } from '@proj-airi/unplugin-live2d-sdk'
 import { defineKirieConfig } from 'kirie'
@@ -155,6 +157,8 @@ export default defineKirieConfig({
         Yaml(),
 
         settingsSearch.plugin,
+
+        recipeSigningKeys({ cloudUrl: env.VITE_CLOUD_URL }),
 
         VueMacros({
           plugins: {

@@ -7,14 +7,15 @@ import { nanoid } from 'nanoid'
 
 import * as v from 'valibot'
 
+import { recipeSignatureSchema } from '../../composables/data-maintenance-schemas'
 import { decodeAccountId, encodeAccountId } from '../account-sync/account-ids'
 
 /**
  * The fields of a recipe document.
  *
  * `content` holds what the recipe does together with its approval: the steps, the code, its cards, the grants of its
- * capabilities, and `approved`. The owner approves one version of all of them, so two devices never mix the approval of
- * one version with the code of another. A recipe that two devices changed at once gets a conflict copy.
+ * capabilities, its signature, and `approved`. The owner approves one version of all of them, so two devices never mix
+ * the approval of one version with the code of another. A recipe that two devices changed at once gets a conflict copy.
  */
 export const RECIPE_FIELDS = {
   content: '/content',
@@ -31,6 +32,8 @@ const RecipeContentSchema = v.looseObject({
   keywords: v.array(v.string()),
   source: v.picklist(['user', 'model', 'imported']),
   approved: v.boolean(),
+  // A signature that this version cannot read leaves the recipe unsigned.
+  signed: v.fallback(v.optional(recipeSignatureSchema), undefined),
 })
 
 /** The document id of the API takes 64 characters at most. */
