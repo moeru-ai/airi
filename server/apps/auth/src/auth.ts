@@ -72,6 +72,7 @@ const OIDC_RESPONSE_TYPES = ['code'] as const
 export const OIDC_CLIENT_ID_WEB = 'airi-stage-web'
 export const OIDC_CLIENT_ID_ELECTRON = 'airi-stage-electron'
 export const OIDC_CLIENT_ID_POCKET = 'airi-stage-pocket'
+export const OIDC_CLIENT_ID_MARKET = 'airi-market'
 
 const DEFAULT_WEB_REDIRECT_URIS = [
   'https://airi.moeru.ai/auth/callback',
@@ -248,6 +249,26 @@ function buildTrustedClientSeeds(env: AuthEnv): TrustedClientSeed[] {
     enableEndSession: true,
   })
 
+  // Market site — public client (PKCE only). Its server exchanges the code,
+  // so the browser never calls the token endpoint and needs no Auth CORS.
+  // The callbacks come from the environment, so a new site domain needs no release.
+  if (env.AUTH_MARKET_REDIRECT_URIS.length > 0) {
+    clients.push({
+      clientId: OIDC_CLIENT_ID_MARKET,
+      name: 'AIRI Market',
+      type: 'web',
+      public: true,
+      redirectUris: [...env.AUTH_MARKET_REDIRECT_URIS],
+      scopes: [...OIDC_SCOPES],
+      grantTypes: [...OIDC_GRANT_TYPES],
+      responseTypes: [...OIDC_RESPONSE_TYPES],
+      tokenEndpointAuthMethod: 'none',
+      requirePKCE: true,
+      skipConsent: true,
+      enableEndSession: true,
+    })
+  }
+
   return clients
 }
 
@@ -260,7 +281,7 @@ export function getTrustedClientSeedSummaries(env: AuthEnv): TrustedClientSeedSu
 }
 
 export function getTrustedOIDCClientIds(): string[] {
-  return [OIDC_CLIENT_ID_WEB, OIDC_CLIENT_ID_ELECTRON, OIDC_CLIENT_ID_POCKET]
+  return [OIDC_CLIENT_ID_WEB, OIDC_CLIENT_ID_ELECTRON, OIDC_CLIENT_ID_POCKET, OIDC_CLIENT_ID_MARKET]
 }
 
 export async function ensureDynamicFirstPartyRedirectUri(
