@@ -408,4 +408,34 @@ describe('resolveRequestAuth', () => {
       { internalRequestSigner, fetchRequest: unavailableFetch as unknown as typeof fetch },
     )).rejects.toThrow('Internal cookie session lookup failed: 503')
   })
+
+  it('omits internal accountType and metadata fields and rejects bot principals', async () => {
+    mockValidJwt()
+    const regularUser = {
+      ...createUser(),
+      accountType: 'user',
+      metadata: { batchId: 'internal-only' },
+    }
+    const resolved = await resolveRequestAuth(
+      createDb(regularUser),
+      mockEnv,
+      new Headers({ Authorization: 'Bearer valid-token' }),
+    )
+
+    expect(resolved?.user.id).toBe('user-1')
+    expect(resolved?.user).not.toHaveProperty('accountType')
+    expect(resolved?.user).not.toHaveProperty('metadata')
+
+    mockValidJwt()
+    const botUser = {
+      ...createUser(),
+      accountType: 'bot',
+      metadata: { purpose: 'market' },
+    }
+    expect(await resolveRequestAuth(
+      createDb(botUser),
+      mockEnv,
+      new Headers({ Authorization: 'Bearer valid-token' }),
+    )).toBeNull()
+  })
 })

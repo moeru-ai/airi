@@ -1,25 +1,36 @@
 import { relations } from 'drizzle-orm'
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
-export const user = pgTable('user', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  email: text('email').notNull().unique(),
-  emailVerified: boolean('email_verified').default(false).notNull(),
-  image: text('image'),
-  // Account-ban fields are owned by the private management backend. banGuard
-  // rejects banned users during session creation. Resource and userinfo routes
-  // re-check these fields for existing OIDC access tokens.
-  banned: boolean('banned').default(false),
-  banReason: text('ban_reason'),
-  banExpires: timestamp('ban_expires'),
-  lastSeenAt: timestamp('last_seen_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at')
-    .defaultNow()
-    .$onUpdate(() => /* @__PURE__ */ new Date())
-    .notNull(),
-})
+export const user = pgTable(
+  'user',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').notNull().unique(),
+    emailVerified: boolean('email_verified').default(false).notNull(),
+    image: text('image'),
+    // Account-ban fields are owned by the private management backend. banGuard
+    // rejects banned users during session creation. Resource and userinfo routes
+    // re-check these fields for existing OIDC access tokens.
+    banned: boolean('banned').default(false),
+    banReason: text('ban_reason'),
+    banExpires: timestamp('ban_expires'),
+    // Account classification and internal metadata are owned by the private
+    // management backend. botAccountGuard rejects sessions for bot accounts,
+    // and public auth projections omit both fields.
+    accountType: text('account_type').default('user').notNull(),
+    metadata: jsonb('metadata').$type<Record<string, unknown> | null>(),
+    lastSeenAt: timestamp('last_seen_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  table => [
+    index('user_account_type_idx').on(table.accountType),
+  ],
+)
 
 export const session = pgTable(
   'session',
