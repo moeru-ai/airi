@@ -175,7 +175,7 @@ export const providerOpenAIAudioSpeech = defineProvider<OpenAIAudioConfig, 'open
   createProviderConfig: ({ t }) => createAudioConfigSchema(openAIAudioConfigSchema, t),
   createProvider: config => ({
     speech: (model?: string) => createOpenAIRealtimeSpeechModel({
-      apiKey: config.apiKey.trim(),
+      apiKey: config.apiKey?.trim() ?? '',
       baseUrl: normalizeBaseUrl(config.baseUrl) || OPENAI_BASE_URL,
       model: resolveOpenAIRealtimeSpeechModel(model),
     }),

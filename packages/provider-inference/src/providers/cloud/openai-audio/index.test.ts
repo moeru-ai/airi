@@ -46,8 +46,10 @@ describe('openai-audio-speech provider', () => {
     const config: Partial<OpenAIAudioConfig> = { apiKey: undefined }
 
     const provider = await definition.createProvider(config as OpenAIAudioConfig)
+    if (!('speech' in provider))
+      throw new Error('The provider has no speech method')
 
-    expect(provider).toHaveProperty('speech')
+    expect(provider.speech('gpt-realtime-2.1-mini')).toBeDefined()
   })
 
   // https://github.com/moeru-ai/airi/issues/2447
