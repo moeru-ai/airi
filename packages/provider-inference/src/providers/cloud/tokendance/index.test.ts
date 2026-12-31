@@ -71,6 +71,30 @@ describe('tokendance', () => {
     expect(tools[0].strict).toBe(true)
   })
 
+  // https://github.com/moeru-ai/airi/pull/4010#discussion_r5098058536
+  // ROOT CAUSE:
+  // Background validation creates a client even when validationRequiredWhen returns false.
+  // Calling config.apiKey.trim() then fails for {}. Check the config before creating the client.
+  it.each([{}, { apiKey: '' }, { apiKey: '   ' }])('stops before provider checks for an unfinished config %j (PR #4010)', async (initial) => {
+    const request = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', request)
+    const definition = getDefinedProvider('tokendance')!
+    const plan = await getValidatorsOfProvider({ definition, config: initial, schemaDefaults: {}, contextOptions: context })
+    expect(plan.shouldValidate).toBe(false)
+
+    const onValidatorStart = vi.fn()
+    const steps = await validateProvider(plan, context, { onValidatorStart })
+    expect(steps[0]).toMatchObject({ kind: 'config', status: 'invalid', reason: 'Enter a TokenDance API key.' })
+    expect(onValidatorStart).toHaveBeenCalledTimes(1)
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('can create a client before the settings form supplies a key', async () => {
+    const definition = getDefinedProvider('tokendance')!
+    const client = await definition.createProvider({})
+    expect(isGenerationProvider(client)).toBe(true)
+  })
+
   it.each([
     [401, {}, 'invalid'],
     [200, {}, 'invalid'],
@@ -86,6 +110,7 @@ describe('tokendance', () => {
     expect(plan.shouldValidate).toBe(true)
     const steps = await validateProvider(plan, context)
     expect(steps).toMatchObject([
+      { id: 'tokendance:check-config', status: 'valid' },
       { id: 'tokendance:check-key', status: expected },
       { id: 'openai-compatible:check-model-list', status: 'valid' },
     ])
