@@ -503,6 +503,59 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       return { document, conflicts, publish: () => emitPush(ownerId, recorded, document, hasSecret) }
     },
 
+    /**
+     * Changes a document as the server, inside the transaction of the caller, for a write that no device made.
+     *
+     * `change` reads the current fields under the lock of the document and returns the fields to write. Each value
+     * replaces the current one whatever its revision. With `replace`, every other field goes, so the document holds
+     * only `set`. A write to a deleted document restores it. `change` returns `undefined` to write nothing.
+     *
+     * @returns `undefined` when nothing changed, or `publish`, which the caller calls after the transaction commits.
+     */
+    async changeInTransaction(
+      tx: Transaction,
+      ownerId: string,
+      documentId: string,
+      change: (current: { fields: Record<string, unknown>, exists: boolean, deleted: boolean }) => { set: Record<string, unknown>, replace?: boolean } | undefined,
+    ) {
+      // The same lock order as a push: the account, then the document.
+      if (options.limits)
+        await lockAccount(tx, ownerId)
+      await tx.insert(documents).values({ ownerId, documentId }).onConflictDoNothing()
+      const document = (await lockDocument(tx, ownerId, documentId))!
+      const stored = (await currentFieldsOfDocument(tx, ownerId, documentId)).filter(row => row.value !== null)
+
+      const next = change({
+        fields: Object.fromEntries(stored.map(row => [row.key, openValue(ownerId, documentId, row)])),
+        // The insert above makes a row with revision zero for a document that no write reached yet.
+        exists: document.revision > 0,
+        deleted: document.deletedAt !== null,
+      })
+      if (!next) {
+        if (document.revision === 0)
+          await tx.delete(documents).where(documentFilter(ownerId, documentId))
+        return undefined
+      }
+
+      const revisions = new Map(stored.map(row => [row.key, row.revision]))
+      const pushed: PushedField[] = Object.entries(next.set).map(([key, value]) => ({ key, baseRevision: revisions.get(key) ?? 0, value }))
+      if (next.replace) {
+        for (const [key, revision] of revisions) {
+          if (!Object.hasOwn(next.set, key))
+            pushed.push({ key, baseRevision: revision, removed: true })
+        }
+      }
+      validatePush(pushed, documentId)
+
+      const written = await writeFields(tx, ownerId, documentId, pushed)
+      // Every base revision came from the current rows under the lock, so only a sealed field can conflict.
+      if (written.conflicts.length > 0)
+        throw new Error(`A server write to ${getTableName(documents)} conflicts on ${written.conflicts.join(', ')}.`)
+      if (!written.recorded)
+        return undefined
+      return { document: written.document, publish: () => emitPush(ownerId, written.recorded, written.document, written.hasSecret) }
+    },
+
     /** The keys of a document that have a row, a removed key too, inside the transaction of the caller. */
     async storedKeysInTransaction(tx: Transaction, ownerId: string, documentId: string) {
       const rows = await currentFieldsOfDocument(tx, ownerId, documentId)

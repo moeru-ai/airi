@@ -663,6 +663,12 @@ pages:
       provider: Vision / Provider
       model: Vision / Model
     created_by: created by
+    market:
+      source: From the market
+      has_update: The author published a new version
+      update: Update to the new version
+      update_started: Updating. The new version arrives on all your devices soon.
+      update_failed: The update failed. Try again later.
     creator_notes: Creator Notes
     delete: Delete
     delete_card: Delete character

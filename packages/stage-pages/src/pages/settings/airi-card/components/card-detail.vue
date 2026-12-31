@@ -6,6 +6,7 @@ import DOMPurify from 'dompurify'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
+import { acquireMarketItem, marketSourceOf } from '@proj-airi/stage-ui/libs/market-cards'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { exportAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -87,6 +88,9 @@ const displayModelId = computed(() => selectedCard.value
   : '')
 const displayModel = computed(() => displayModelsStore.displayModels.find(model => model.id === displayModelId.value))
 
+const marketSource = computed(() => selectedCard.value && marketSourceOf(selectedCard.value))
+const isUpdatingFromMarket = shallowRef(false)
+
 const isActivating = shallowRef(false)
 const isExportingCard = shallowRef(false)
 const showDeleteConfirm = shallowRef(false)
@@ -106,6 +110,29 @@ async function handleActivate() {
   }
   finally {
     isActivating.value = false
+  }
+}
+
+/**
+ * Gets the latest version of the market item. The server writes it over this card, and account sync brings it to
+ * every device, this one too.
+ */
+async function handleMarketUpdate() {
+  const source = marketSource.value
+  if (!source || isUpdatingFromMarket.value)
+    return
+
+  isUpdatingFromMarket.value = true
+  try {
+    await acquireMarketItem(source.itemId)
+    toast(t('settings.pages.card.market.update_started'))
+  }
+  catch (error) {
+    console.error('Error updating a market character:', error)
+    toast(t('settings.pages.card.market.update_failed'))
+  }
+  finally {
+    isUpdatingFromMarket.value = false
   }
 }
 
@@ -408,6 +435,9 @@ const proseClasses = [
             <span v-if="selectedCard.creator">
               {{ t('settings.pages.card.created_by') }} {{ selectedCard.creator }}
             </span>
+            <span v-if="marketSource" data-market-source>
+              {{ marketSource.hasUpdate ? t('settings.pages.card.market.has_update') : t('settings.pages.card.market.source') }}
+            </span>
             <!-- A quiet state shows nothing. Only a card that the account refused gets a mark. -->
             <span
               v-if="syncState === 'refused'"
@@ -431,6 +461,15 @@ const proseClasses = [
               :disabled="isActive || isActivating"
               :loading="isActivating"
               @click="handleActivate"
+            />
+            <!-- The author published a newer version. The card changes only when the user asks for it. -->
+            <Button
+              v-if="marketSource?.hasUpdate && isAuthenticated"
+              icon="i-solar:refresh-linear"
+              :label="t('settings.pages.card.market.update')"
+              :disabled="isUpdatingFromMarket"
+              :loading="isUpdatingFromMarket"
+              @click="handleMarketUpdate"
             />
             <Button
               icon="i-solar:pen-2-linear"

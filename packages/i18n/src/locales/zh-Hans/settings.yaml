@@ -630,6 +630,12 @@ pages:
       provider: 视觉 / 提供商
       model: 视觉 / 模型
     created_by: 创建者
+    market:
+      source: 来自市场
+      has_update: 作者发布了新版本
+      update: 更新到新版本
+      update_started: 正在更新，新版本稍后会出现在你的所有设备上
+      update_failed: 更新失败，请稍后再试
     creator_notes: 创建者笔记
     delete: 删除
     delete_card: 删除角色
