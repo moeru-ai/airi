@@ -62,7 +62,7 @@ vi.mock('@proj-airi/stage-ui/stores/modules/consciousness', () => ({ useConsciou
 vi.mock('@proj-airi/stage-ui/composables/text-generation', () => ({ useTextGeneration: () => ({}) }))
 vi.mock('@proj-airi/stage-ui/stores/mods/api/channel-server', () => ({ useModsServerChannelStore: vi.fn() }))
 vi.mock('./auto-approval-review-run', () => ({ runAutoApprovalReview: vi.fn() }))
-vi.mock('./built-in', () => ({ artistryToolReferences: [] }))
+vi.mock('./built-in', () => ({ chatToolReferences: [] }))
 
 const context: ChatStreamEventContext = {
   sessionId: 'session',
