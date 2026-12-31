@@ -16,6 +16,17 @@ import { committedTurnSchema } from './formation-contract'
 import { extractAssertion } from './formation-extraction'
 import { managementLimits } from './management-contract'
 
+function addFilters(filters: Extract<ManagementPageRequest, { type: 'search' }>['filters'], add: (condition: string, value: SQLInputValue) => void) {
+  if (filters?.kind)
+    add('r.kind = ?', filters.kind)
+  if (filters?.session)
+    add('f.session = ?', filters.session)
+  if (filters?.observedFrom !== undefined)
+    add('e.at >= ?', filters.observedFrom)
+  if (filters?.observedTo !== undefined)
+    add('e.at <= ?', filters.observedTo)
+}
+
 type Row = Record<string, SQLOutputValue>
 const from = `FROM revisions r JOIN items i USING(user, character, item)
   JOIN events e USING(user, character, event)
@@ -108,29 +119,16 @@ export class ManagementCatalog {
 
   /** Filter the dense lane before ranking. Only revision identities enter this bounded owner-side set. */
   eligibleSemantic(input: Extract<ManagementPageRequest, { type: 'search' }>, check: () => void): Set<number> | undefined {
-    const filters = input.filters
-    if (filters?.classification === 'sensitive')
+    if (input.filters?.classification === 'sensitive')
       return new Set()
-    if (!filters || (!filters.kind && !filters.session && filters.observedFrom === undefined && filters.observedTo === undefined))
+    if (!input.filters || (!input.filters.kind && !input.filters.session && input.filters.observedFrom === undefined && input.filters.observedTo === undefined))
       return
     const predicates = [scoped, 'i.classification = \'ordinary\'']
     const bindings: SQLInputValue[] = [input.scope.user, input.scope.character]
-    if (filters.kind) {
-      predicates.push('r.kind = ?')
-      bindings.push(filters.kind)
-    }
-    if (filters.session) {
-      predicates.push('f.session = ?')
-      bindings.push(filters.session)
-    }
-    if (filters.observedFrom !== undefined) {
-      predicates.push('e.at >= ?')
-      bindings.push(filters.observedFrom)
-    }
-    if (filters.observedTo !== undefined) {
-      predicates.push('e.at <= ?')
-      bindings.push(filters.observedTo)
-    }
+    addFilters(input.filters, (condition, value) => {
+      predicates.push(condition)
+      bindings.push(value)
+    })
     const ids = new Set<number>()
     for (const row of this.#db.prepare(`SELECT r.id ${from} WHERE ${predicates.join(' AND ')}`).iterate(...bindings)) {
       check()
@@ -169,21 +167,13 @@ export class ManagementCatalog {
       add('r.item = ?', input.item)
     }
     else {
-      const filters = input.filters
       if (input.view !== 'all')
         add(input.view === 'current' ? 'r.valid_to IS NULL' : 'r.valid_to IS NOT NULL')
-      if (filters?.kind)
-        add('r.kind = ?', filters.kind)
-      if (filters?.classification)
-        add('i.classification = ?', filters.classification)
-      if (filters?.observedFrom !== undefined && filters?.observedTo !== undefined && filters.observedFrom > filters.observedTo)
+      if (input.filters?.classification)
+        add('i.classification = ?', input.filters.classification)
+      if (input.filters?.observedFrom !== undefined && input.filters.observedTo !== undefined && input.filters.observedFrom > input.filters.observedTo)
         return { status: 'rejected', reason: 'invalid-date-range', state }
-      if (filters?.observedFrom !== undefined)
-        add('e.at >= ?', filters.observedFrom)
-      if (filters?.observedTo !== undefined)
-        add('e.at <= ?', filters.observedTo)
-      if (filters?.session)
-        add('f.session = ?', filters.session)
+      addFilters(input.filters, add)
       if (input.type === 'export')
         add('i.classification = \'ordinary\'')
       if (input.type === 'search') {

@@ -1,7 +1,7 @@
 import { temporalEligibility, validate } from '../../classification/evidence'
 import { recordKey } from '../../evidence/contract'
 import { interpretMemory } from './interpret-historical-v4'
-import { compatibleQualifiers, qualifierSignature } from './qualifiers-fast-v4'
+import { compatibleQualifiers, qualifierSignature } from './qualifiers-compound-v4'
 
 export function formEvidence(source, env, scope) {
   const formation = interpretMemory(source, { ...env, context: [] })

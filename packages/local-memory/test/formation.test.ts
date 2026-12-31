@@ -127,6 +127,40 @@ describe('committed memory formation', () => {
     }
   })
 
+  // https://github.com/moeru-ai/airi/pull/4014#discussion_r5106644664
+  // ROOT CAUSE: The grammar treated all supported assertions as ordinary.
+  // Check every field before a source can enter the durable queue.
+  it('rejects protected details anywhere in a supported assertion before queueing', async ({ onTestFinished }) => {
+    const owner = slot()
+    onTestFinished(() => owner.stop())
+    await owner.formationControl(selection)
+    const protectedTurns = [
+      'My goal is to get HIV treatment.',
+      'For diabetes, I prefer green tea.',
+      'I only prefer cocoa for chemotherapy.',
+      'I prefer my API-key Canary.',
+      'My project is my bank account.',
+      'I commit to paying my credit card.',
+      'I know my passport number.',
+      'I visited 22 Cedar Street.',
+      'I prefer １２３ ４５ ６７８.',
+      'During recovery on 2026-01-01, I completed dialysis.',
+      'I was at home during spring, we checked my medication.',
+      '私は医療情報が好きです。',
+      'मुझे इलाज पसंद है।',
+      'আমি চিকিৎসা পছন্দ করি।',
+      'mujhe ilaaj pasand hai.',
+    ]
+    for (const [index, text] of protectedTurns.entries())
+      expect(await owner.formationAdmit(admission(`private-${index}`, text, 100)), text).toMatchObject({ status: 'rejected', reason: 'unsupported-or-private' })
+    expect(await owner.formationHealth()).toMatchObject({ queued: 0, rejected: protectedTurns.length })
+    expect(await owner.audit()).toMatchObject({ items: 0, projections: 0 })
+    for (const [index, text] of ['My goal is to learn piano.', 'I prefer street art.', 'During sprint 2 on 2026-01-01, I completed testing.'].entries()) {
+      expect(await owner.formationAdmit(admission(`ordinary-${index}`, text, 200 + index))).toMatchObject({ status: 'queued' })
+      expect(await owner.formationStep()).toMatchObject({ status: 'committed' })
+    }
+  })
+
   it('keeps street addresses out of the residence queue', async () => {
     const owner = slot()
     try {

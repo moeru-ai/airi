@@ -1,39 +1,18 @@
 import process from 'node:process'
 
-import { admitSource, scopeKey } from '../../classification-r1/admission'
+import { admitSource, readAdmitted, scopeKey } from '../../classification-r1/admission'
 import { temporalEligibility } from '../../classification/evidence'
 import { channels, highestTime, inScope, inView, lowestTime, recordKey, replyMatches, runtimeContract, wireQuery } from '../../evidence/contract'
 import { selectPacket } from '../../evidence/packing'
 import { bounds, interpretQuery } from '../v2/interpret-lifecycle'
 import { planRecall } from '../v2/interpretation-plan'
-import { formEvidence as frozenFormation, validateEvidence } from './evidence-fast-v4'
-import { formEvidence as historicalFormation } from './evidence-historical-v4'
-import { formEvidence as politeFormation } from './evidence-polite-v4'
+import { formEvidence, validateEvidence } from './evidence-historical-v4'
 import { planInlineEpisode, validateInlineEpisode } from './inline-episode-v5'
-import { leaseSnapshot, sameLease } from './trusted-route-v4'
+import { getRoute, sameLease } from './trusted-route-v4'
 
 const stages = ['admission', 'queryInterpretation', 'candidateGeneration', 'evidenceHydration', 'sourceInterpretation', 'validation', 'packing', 'authorization']
 const fail = reason => Object.assign(new Error(reason), { reason })
 const lifecycleFields = ['workerEpoch', 'ownerGeneration', 'catalogEpoch', 'viewGeneration']
-
-function getRoute(host) {
-  try {
-    return leaseSnapshot(host.getRoute())
-  }
-  catch { return null }
-}
-
-export function readAdmitted(catalog, pointer, historical) {
-  const { scope, id, revision } = pointer
-  const root = catalog.readExact({ scope, id, revision })
-  const current = source => source && catalog.isCurrentSource({ scope, id: source.id, revision: source.revision }) === true
-  if (!current(root))
-    return null
-  return admitSource(pointer, { scope, allowedHistorical: historical, read: (key) => {
-    const source = key === id ? root : catalog.readCurrent({ scope, id: key })
-    return current(source) ? source : undefined
-  } }).source ?? null
-}
 
 function observe(host, event) {
   try {
@@ -81,6 +60,22 @@ async function withBoundary(action, signal, remaining, late) {
   }
 }
 
+async function retrieveCandidates(runtime, queryWire, { expected, route, startedAtMs, candidateDeadline, cooperativeBudgetMs, contextAlias, retrieveStart, emit, signal }) {
+  const { contract, requestId, ownerGeneration, workerEpoch } = expected
+  // Active request syntax omits states. Normalized active replies echo ['active'].
+  const { states, ...selector } = queryWire
+  const reply = await withBoundary(inner => runtime.retrieve(queryWire.lane === 'active' ? selector : { ...selector, states }, {
+    expected: { contract, requestId, ownerGeneration, workerEpoch },
+    routeLease: route,
+    startedAtMs,
+    deadlineAtMs: candidateDeadline,
+    cooperativeBudgetMs,
+    signal: inner,
+    contextAlias,
+  }), signal, candidateDeadline - retrieveStart, () => emit('intel_late_result', { status: 'discarded' }))
+  return reply?.terminal || replyMatches(reply, expected, queryWire, route) ? reply : { terminal: 'invalid_runtime_reply' }
+}
+
 export function createIntelAdapter(host, {
   clock = () => performance.now(),
   historicalStates = ['closed', 'contested', 'superseded'],
@@ -94,7 +89,6 @@ export function createIntelAdapter(host, {
     throw new RangeError('adapter_configuration')
   }
 
-  const formEvidence = host.politeSourceGrammar ? politeFormation : host.historicalSourceGrammar ? historicalFormation : frozenFormation
   return async function run(input, { signal, deadlineAtMs = Infinity } = {}) {
     const startedAtMs = clock()
     const deadline = Math.min(startedAtMs + 150, deadlineAtMs)
@@ -179,10 +173,9 @@ export function createIntelAdapter(host, {
         if (!Array.isArray(directory) || directory.length > bounds.aliases)
           throw fail('alias_limit')
         const verifyAliases = directory => directory.flatMap((alias) => {
-          const pointer = alias?.source
-          if (alias?.verified !== true || !pointer?.scope || !inScope(pointer.scope, { ...route, scopeMode }))
+          if (alias?.verified !== true || !alias.source?.scope || !inScope(alias.source.scope, { ...route, scopeMode }))
             return []
-          const source = hydrate(pointer, input.history !== undefined)
+          const source = hydrate(alias.source, input.history !== undefined)
           const { start, end, form, id } = alias
           return source && typeof form === 'string' && form.trim() && form.length <= 80 && typeof id === 'string'
             && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.text.length
@@ -212,10 +205,9 @@ export function createIntelAdapter(host, {
             return { ...parsed, inlineActivity: inline.inlineActivity }
           return parsed.intent === 'claim' || parsed.intent === 'association' ? parsed : inline
         }
-        const requested = input.history
-        if (requested === undefined)
+        if (input.history === undefined)
           return { intent: 'raw', time: { mode: 'current', asOf: input.now }, frames: [] }
-        if (Number.isSafeInteger(requested.asOf))
+        if (Number.isSafeInteger(input.history.asOf))
           return { intent: 'raw', time: { mode: 'window', start: lowestTime, end: highestTime }, frames: [] }
         return { intent: 'raw', time: { mode: 'unknown' }, reason: 'unresolved_time', frames: [] }
       })
@@ -278,28 +270,16 @@ export function createIntelAdapter(host, {
       if (cooperativeBudgetMs <= 0)
         return finish('deadline')
       let reply
-      // Active request syntax omits states. Normalized active replies echo ['active'].
-      const { states, ...selector } = queryWire
-      const requestQuery = queryWire.lane === 'active' ? selector : { ...selector, states }
       try {
-        reply = await withBoundary(inner => runtime.retrieve(requestQuery, {
-          expected: { contract: runtimeContract, requestId, ownerGeneration: life.ownerGeneration, workerEpoch: life.workerEpoch },
-          routeLease: route,
-          startedAtMs,
-          deadlineAtMs: candidateDeadline,
-          cooperativeBudgetMs,
-          signal: inner,
-          contextAlias,
-        }), signal, candidateDeadline - retrieveStart, () => emit('intel_late_result', { status: 'discarded' }))
+        reply = await retrieveCandidates(runtime, queryWire, { expected, route, startedAtMs, candidateDeadline, cooperativeBudgetMs, contextAlias, retrieveStart, emit, signal })
       }
       finally { timingsMs[stage] = clock() - retrieveStart }
       if (reply?.terminal) {
-        trace.cancellation = { requested: true, acknowledged: null }
+        if (reply.terminal !== 'invalid_runtime_reply')
+          trace.cancellation = { requested: true, acknowledged: null }
         return finish(reply.terminal)
       }
       check()
-      if (!replyMatches(reply, expected, queryWire, route))
-        return finish('invalid_runtime_reply')
       if (exposed) {
         trace.candidateDiagnostics = reply.diagnostics
         trace.workerTimingsMs = reply.timingsMs

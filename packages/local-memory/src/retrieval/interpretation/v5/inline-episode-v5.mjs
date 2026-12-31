@@ -50,7 +50,6 @@ export function planInlineEpisode(query, env) {
 
 export function validateInlineEpisode(typed, sources, selector, sourceAliases, check) {
   const decisions = []
-  const empty = reason => ({ ranked: [], decisions, reason, required: [] })
   const matches = []
   for (const source of sources) {
     check()
@@ -79,6 +78,6 @@ export function validateInlineEpisode(typed, sources, selector, sourceAliases, c
     }
   }
   if (matches.length !== 1)
-    return empty(matches.length ? 'ambiguous_reference' : 'no_evidence')
+    return { ranked: [], decisions, reason: matches.length ? 'ambiguous_reference' : 'no_evidence', required: [] }
   return { ranked: matches, decisions, reason: 'supported', required: [] }
 }

@@ -4,6 +4,14 @@ This private workspace provides opt-in memory for a trusted desktop host. The ho
 
 Use this workspace for private, session-specific conversation evidence. Keep shared character notes in the existing memory store. Browser, mobile and hosted API processes cannot load this workspace. Application mode requires the pinned Windows x64 Node runtime. Production activation needs a verified host integration.
 
+## Automatic formation
+
+The host must verify the completed turn and the user's consent to learn.
+The engine checks the whole assertion before queueing it, including qualifiers and episode details.
+It rejects recognized credentials, health information, financial data, identifiers and precise addresses.
+These checks cover common terms and formats in the supported grammar. They cannot identify every sensitive statement.
+Pause automatic learning for private conversations.
+
 ## Provider requests
 
 The host supplies a consented route and the serialized request without credentials. Keep keys in the transport headers.

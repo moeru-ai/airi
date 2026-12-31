@@ -1,19 +1,9 @@
-import type { Authority, Evidence } from './contracts'
-import type { Envelope } from './egress'
+import type { Authority, PreparedCapture } from './contracts'
+import type { Excerpt } from './egress'
 
 import { Buffer } from 'node:buffer'
 
-import { envelopeHash, envelopeQuery, envelopeWithData } from './egress'
-
-interface Excerpt {
-  id: string
-  revision: number
-  span: { start: number, end: number }
-  proof: string
-  text: string
-  temporal?: Evidence['temporal']
-  edges?: { id: string, revision: number, span: { start: number, end: number }, text?: string }[]
-}
+import { bindEnvelope, envelopeHash } from './egress'
 
 interface Packet {
   bytes: string
@@ -25,7 +15,7 @@ interface Options {
   baseBody: string
   authority: Authority
   check: () => void
-  publish: (receipt: { bytes: string, packetSha256: string, baseTokens: number, totalTokens: number }) => void
+  publish: (receipt: PreparedCapture) => void
 }
 
 function failure(reason: string): Error {
@@ -33,23 +23,9 @@ function failure(reason: string): Error {
 }
 
 // A byte limit bounds candidate work. The host alone checks the provider token budget.
-export function createCandidate({ query, baseBody, authority, check, publish }: Options) {
-  const route = authority.route
-  let base: Envelope
-  try {
-    base = JSON.parse(baseBody)
-  }
-  catch {
-    throw failure('counting_failed')
-  }
-  const latestText = base && envelopeQuery(base, route)
-  if (!latestText)
-    throw failure('counting_failed')
-  const projected = latestText?.replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] /u, '')
-  // AIRI's runtime-context segment follows the original authored text.
-  const contextPrefix = `${query}\n[Context]\n- system:airi-runtime-prompt: `
-  const boundContext = projected?.startsWith(contextPrefix) && projected.length > contextPrefix.length
-  if (latestText !== query && projected !== query && !boundContext)
+export function createCandidate({ query, baseBody, authority: { route }, check, publish }: Options) {
+  const envelope = bindEnvelope(baseBody, route, query)
+  if (!envelope)
     throw failure('counting_failed')
   const count = (bytes: string) => {
     check()
@@ -65,19 +41,10 @@ export function createCandidate({ query, baseBody, authority, check, publish }: 
     tokenizer: () => ({ id: route.tokenizer, count: (packet: Packet) => count(packet.bytes) - baseline }),
     policy: () => ({ used: baseline, available, spend, window, share: 0.20 }),
     format(_lease: object, evidence: Excerpt[]): Packet {
-      const excerpts = evidence.map(({ id, revision, span, proof, text, temporal, edges }) => ({
-        id,
-        revision,
-        span,
-        proof,
-        text,
-        ...(temporal ? { temporal } : {}),
-        ...(edges?.length ? { edges: edges.map(({ id, revision, span, text }) => ({ id, revision, span, text })) } : {}),
-      }))
-      const bytes = envelopeWithData(base, route.protocol, JSON.stringify(excerpts))
+      const bytes = envelope.serialize(evidence)
       if (!bytes)
         throw failure('counting_failed')
-      const packet = Object.freeze({ bytes, keys: excerpts.map(({ id, revision, span }) => ({ id, revision, span })) })
+      const packet = Object.freeze({ bytes, keys: evidence.map(({ id, revision, span }) => ({ id, revision, span })) })
       issued.add(packet)
       return packet
     },
@@ -89,9 +56,15 @@ export function createCandidate({ query, baseBody, authority, check, publish }: 
         return false
       check()
       committed = true
-      publish({ bytes: packet.bytes, packetSha256: envelopeHash(packet.bytes), baseTokens: baseline, totalTokens: total })
+      publish({
+        baseDigest: envelopeHash(baseBody),
+        body: packet.bytes,
+        bodyDigest: envelopeHash(packet.bytes),
+        tokenizer: route.tokenizer,
+        baseTokens: baseline,
+        totalTokens: total,
+      })
       return true
     },
-    ordinaryBytes: () => baseBody,
   }
 }

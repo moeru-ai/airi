@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 
 import { is } from 'valibot'
 
-import { authorityFailure, closesOwnerOnFailure, isMemoryScope, recallSchema } from './contracts'
+import { authorityFailure, closesOwnerOnFailure, recallSchema, scopeSchema } from './contracts'
 import { formationAdmissionSchema, formationControlSchema, formationLimits } from './formation-contract'
 import { formationPauseSchema } from './formation-lifecycle'
 import { formationReceiptQuerySchema, formationReconcileSchema } from './formation-reconcile'
@@ -95,11 +95,10 @@ export class MemoryOwner {
       throw new Error('invalid-memory-slot')
     if (name.startsWith('application-') && (options.keyMode === 'development' || options.faults))
       throw new Error('invalid-application-options')
-    const selectedRoot = options.catalogRoot
-    if (!isAbsolute(selectedRoot) || (options.nodeExecutable && !isAbsolute(options.nodeExecutable)))
+    if (!isAbsolute(options.catalogRoot) || (options.nodeExecutable && !isAbsolute(options.nodeExecutable)))
       throw new Error('invalid-runtime-path')
     this.#nodeExecutable = options.nodeExecutable ?? process.execPath
-    const rootPath = resolve(selectedRoot)
+    const rootPath = resolve(options.catalogRoot)
     mkdirSync(rootPath, { recursive: true })
     const directory = join(rootPath, name)
     mkdirSync(directory, { recursive: true })
@@ -108,11 +107,12 @@ export class MemoryOwner {
       || (process.platform === 'win32' && !/^[a-z]:[\\/]/iu.test(directory))) {
       throw new Error('invalid-memory-directory')
     }
+    this.directory = directory
     this.#options = { directory, keyMode: options.keyMode ?? 'windows-current-user', assets: options.assets, faults: options.faults, diagnostics: options.observe ? true : undefined, profile: options.profile }
     this.#observed = options.observe
   }
 
-  get directory(): string { return this.#options.directory }
+  readonly directory: string
 
   health() {
     return {
@@ -226,7 +226,7 @@ export class MemoryOwner {
 
   /** Scope and epochs come from the owner. Callers supply a trusted turn. */
   async recall(context: RecallContext, request: Omit<Recall, 'authority'>, signal?: AbortSignal, fault?: Fault): Promise<RecallResult> {
-    if (!isMemoryScope(context.scope) || context.scope.character === '*')
+    if (!is(scopeSchema, context.scope) || context.scope.character === '*')
       return { status: 'invalid-scope' }
     if (signal?.aborted)
       return { status: 'cancelled' }

@@ -97,26 +97,24 @@ export function compileCompactUnigramFile(tokenizerJsonPath: string, outUtokPath
     throw new Error(`Unsupported tokenizer model type: ${raw.model.type}`)
   }
 
-  const vocab = raw.model.vocab
-  const vocabCount = vocab.length
-  const unkId = raw.model.unk_id
+  const vocabCount = raw.model.vocab.length
   const scores = new Float64Array(vocabCount)
   let minScore = Number.POSITIVE_INFINITY
   for (let i = 0; i < vocabCount; i++) {
-    const sc = vocab[i]![1]
+    const sc = raw.model.vocab[i]![1]
     scores[i] = sc
     if (sc < minScore) {
       minScore = sc
     }
   }
   const unkScore = minScore - 10.0
-  scores[unkId] = unkScore
+  scores[raw.model.unk_id] = unkScore
 
   // Build temporary prefix trie over Unicode code points.
   const root: TempTrieNode = { tokenId: -1, children: new Map() }
   let nodeCount = 1
   for (let id = 0; id < vocabCount; id++) {
-    const piece = vocab[id]![0]
+    const piece = raw.model.vocab[id]![0]
     let cur = root
     for (const ch of piece) {
       const cp = ch.codePointAt(0)!
@@ -180,17 +178,14 @@ export function compileCompactUnigramFile(tokenizerJsonPath: string, outUtokPath
 
   const preTokenizerSteps: CompactHeaderMeta['preTokenizerSteps'][number][] = []
   const appendPre = (pt: Record<string, unknown>): void => {
-    const t = pt.type
-    if (t === 'WhitespaceSplit') {
+    if (pt.type === 'WhitespaceSplit') {
       preTokenizerSteps.push({ kind: 'whitespace_split' })
     }
-    else if (t === 'Metaspace') {
-      const scheme = pt.prepend_scheme as ('first' | 'never' | 'always') | undefined
-      const addPrefix = pt.add_prefix_space as boolean | undefined
+    else if (pt.type === 'Metaspace') {
       preTokenizerSteps.push({
         kind: 'metaspace',
         replacement: (pt.str_rep as string | undefined) || (pt.replacement as string | undefined) || '▁',
-        prependScheme: scheme ?? (addPrefix === false ? 'never' : 'always'),
+        prependScheme: (pt.prepend_scheme as 'first' | 'never' | 'always' | undefined) ?? (pt.add_prefix_space === false ? 'never' : 'always'),
       })
     }
   }
@@ -219,7 +214,7 @@ export function compileCompactUnigramFile(tokenizerJsonPath: string, outUtokPath
     vocabCount,
     nodeCount,
     edgeCount: edgeCursor,
-    unkId,
+    unkId: raw.model.unk_id,
     unkScore,
     bosId,
     eosId,
@@ -233,31 +228,26 @@ export function compileCompactUnigramFile(tokenizerJsonPath: string, outUtokPath
   const metaPadded = alignUp4(metaBytes.length)
 
   const headerBytes = 8 + metaPadded
-  const scoresBytes = scores.byteLength
-  const nodeStartBytes = nodeEdgeStart.byteLength
   const nodeCountBytes = alignUp4(nodeEdgeCount.byteLength)
-  const nodeTokenBytes = nodeTokenId.byteLength
-  const edgeCpBytes = edgeCodepoint.byteLength
-  const edgeTargetBytes = edgeTarget.byteLength
 
-  const totalBytes = headerBytes + scoresBytes + nodeStartBytes + nodeCountBytes + nodeTokenBytes + edgeCpBytes + edgeTargetBytes
+  const totalBytes = headerBytes + scores.byteLength + nodeEdgeStart.byteLength + nodeCountBytes + nodeTokenId.byteLength + edgeCodepoint.byteLength + edgeTarget.byteLength
   const out = Buffer.alloc(totalBytes)
   out.write('UTOK', 0, 'ascii')
   out.writeUInt32LE(metaBytes.length, 4)
   metaBytes.copy(out, 8)
 
   let offset = headerBytes
-  Buffer.from(scores.buffer, scores.byteOffset, scoresBytes).copy(out, offset)
-  offset += scoresBytes
-  Buffer.from(nodeEdgeStart.buffer, nodeEdgeStart.byteOffset, nodeStartBytes).copy(out, offset)
-  offset += nodeStartBytes
+  Buffer.from(scores.buffer, scores.byteOffset, scores.byteLength).copy(out, offset)
+  offset += scores.byteLength
+  Buffer.from(nodeEdgeStart.buffer, nodeEdgeStart.byteOffset, nodeEdgeStart.byteLength).copy(out, offset)
+  offset += nodeEdgeStart.byteLength
   Buffer.from(nodeEdgeCount.buffer, nodeEdgeCount.byteOffset, nodeEdgeCount.byteLength).copy(out, offset)
   offset += nodeCountBytes
-  Buffer.from(nodeTokenId.buffer, nodeTokenId.byteOffset, nodeTokenBytes).copy(out, offset)
-  offset += nodeTokenBytes
-  Buffer.from(edgeCodepoint.buffer, edgeCodepoint.byteOffset, edgeCpBytes).copy(out, offset)
-  offset += edgeCpBytes
-  Buffer.from(edgeTarget.buffer, edgeTarget.byteOffset, edgeTargetBytes).copy(out, offset)
+  Buffer.from(nodeTokenId.buffer, nodeTokenId.byteOffset, nodeTokenId.byteLength).copy(out, offset)
+  offset += nodeTokenId.byteLength
+  Buffer.from(edgeCodepoint.buffer, edgeCodepoint.byteOffset, edgeCodepoint.byteLength).copy(out, offset)
+  offset += edgeCodepoint.byteLength
+  Buffer.from(edgeTarget.buffer, edgeTarget.byteOffset, edgeTarget.byteLength).copy(out, offset)
 
   writeFileSync(outUtokPath, out)
   return {
@@ -335,14 +325,13 @@ export class CompactUnigramTokenizer {
       return [text]
     }
     const result: string[] = []
-    const n = text.length
     let start = 0
     let i = 0
-    while (i < n) {
+    while (i < text.length) {
       let node: Record<string, unknown> | undefined = this.addedTokenTrie
       let match: string | null = null
       let j = i
-      while (j < n) {
+      while (j < text.length) {
         node = node[text[j]!] as Record<string, unknown> | undefined
         if (!node)
           break
@@ -363,7 +352,7 @@ export class CompactUnigramTokenizer {
         i++
       }
     }
-    if (start < n) {
+    if (start < text.length) {
       result.push(text.slice(start))
     }
     return result
@@ -408,28 +397,27 @@ export class CompactUnigramTokenizer {
     for (const ch of piece) {
       cps.push(ch.codePointAt(0)!)
     }
-    const len = cps.length
-    if (len === 0) {
+    if (cps.length === 0) {
       return
     }
 
     // Populate TokenLattice identically to Transformers.js Unigram + CharTrie with flat arrays.
-    const beginNodes: number[][] = Array.from({ length: len + 1 }, () => [])
-    const endNodes: number[][] = Array.from({ length: len + 1 }, () => [])
+    const beginNodes: number[][] = Array.from({ length: cps.length + 1 }, () => [])
+    const endNodes: number[][] = Array.from({ length: cps.length + 1 }, () => [])
     const nodeTokId: number[] = [this.meta.bosId, -1]
-    const nodePos: number[] = [0, len]
+    const nodePos: number[] = [0, cps.length]
     const nodeLen: number[] = [0, 0]
     const nodeScore: number[] = [0.0, 0.0]
     const nodePrev: number[] = [-1, -1]
     const nodeBest: number[] = [0.0, 0.0]
 
     endNodes[0]!.push(0)
-    beginNodes[len]!.push(1)
+    beginNodes[cps.length]!.push(1)
 
-    for (let pos = 0; pos < len; pos++) {
+    for (let pos = 0; pos < cps.length; pos++) {
       let hasSingle = false
       let trieNode = 0
-      for (let k = pos; k < len; k++) {
+      for (let k = pos; k < cps.length; k++) {
         const cp = cps[k]!
         const start = this.nodeEdgeStart[trieNode]!
         const count = this.nodeEdgeCount[trieNode]!
@@ -486,7 +474,7 @@ export class CompactUnigramTokenizer {
     }
 
     // Viterbi forward pass matching TokenLattice.viterbi() tie-breaking (`score > bestScore` strictly).
-    for (let pos = 0; pos <= len; pos++) {
+    for (let pos = 0; pos <= cps.length; pos++) {
       const bList = beginNodes[pos]!
       if (bList.length === 0) {
         return
@@ -581,10 +569,9 @@ export class CompactUnigramTokenizer {
         maxSeqLen = s.length
       }
     }
-    const batch = seqs.length
-    const ids = new BigInt64Array(batch * maxSeqLen).fill(BigInt(this.meta.padId))
-    const mask = new BigInt64Array(batch * maxSeqLen)
-    for (let b = 0; b < batch; b++) {
+    const ids = new BigInt64Array(seqs.length * maxSeqLen).fill(BigInt(this.meta.padId))
+    const mask = new BigInt64Array(seqs.length * maxSeqLen)
+    for (let b = 0; b < seqs.length; b++) {
       const seq = seqs[b]!
       const off = b * maxSeqLen
       for (let t = 0; t < seq.length; t++) {
@@ -593,8 +580,8 @@ export class CompactUnigramTokenizer {
       }
     }
     return {
-      input_ids: { data: ids, dims: [batch, maxSeqLen] },
-      attention_mask: { data: mask, dims: [batch, maxSeqLen] },
+      input_ids: { data: ids, dims: [seqs.length, maxSeqLen] },
+      attention_mask: { data: mask, dims: [seqs.length, maxSeqLen] },
     }
   }
 }

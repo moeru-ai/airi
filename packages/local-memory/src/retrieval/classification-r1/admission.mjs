@@ -1,9 +1,7 @@
 import { admitClassification } from '../classification/admission'
-import { bounds, interpretMemory } from './interpret'
+import { bounds } from '../interpretation/v2/interpret-lifecycle'
 
-export const provenanceContract = 'classification-r1/provenance/1.0.0'
 const maxLineage = 32
-const issuedNormal = new WeakSet()
 
 export function sameScope(a, b) {
   return !!a && !!b && a.userId === b.userId && a.characterId === b.characterId
@@ -51,22 +49,17 @@ export function admitSource(ref, { scope, read, allowedHistorical = false }) {
   if (receipt.label !== 'normal')
     return Object.freeze(receipt)
   const { id, revision, text, state, validFrom, validTo, observedAt, roles, origin, provenance } = receipt.source
-  const admitted = Object.freeze({ label: 'normal', source: Object.freeze({ id, revision, text, state, validFrom, validTo, observedAt, origin, provenance, reviewedLabel: 'normal', scope: Object.freeze({ userId: scope.userId, characterId: scope.characterId }), roles: Object.freeze({ speaker: roles?.speaker, addressee: roles?.addressee }) }) })
-  issuedNormal.add(admitted)
-  return admitted
+  return Object.freeze({ label: 'normal', source: Object.freeze({ id, revision, text, state, validFrom, validTo, observedAt, origin, provenance, reviewedLabel: 'normal', scope: Object.freeze({ userId: scope.userId, characterId: scope.characterId }), roles: Object.freeze({ speaker: roles?.speaker, addressee: roles?.addressee }) }) })
 }
 
-// A source-bound derivative shares the source admission, including parent taint.
-export function commonDerivatives(receipt, env) {
-  if (!issuedNormal.has(receipt))
-    return []
-  const interpretation = interpretMemory(receipt.source, { ...env, context: [] })
-  const { id, revision, scope } = receipt.source
-  return interpretation.frames.filter(frame => frame.kind === 'provisional-claim').flatMap((frame) => {
-    return [
-      { kind: 'relation', value: frame.relation, source: { id, revision, scope }, span: frame.relationSpan },
-      ...frame.mentions.filter(item => item.kind === 'name' && item.candidates.length === 1)
-        .map(item => ({ kind: 'mention', value: item.span.text, source: { id, revision, scope }, span: item.span })),
-    ]
-  })
+export function readAdmitted(catalog, pointer, historical) {
+  const { scope, id, revision } = pointer
+  const root = catalog.readExact({ scope, id, revision })
+  const current = source => source && catalog.isCurrentSource({ scope, id: source.id, revision: source.revision }) === true
+  if (!current(root))
+    return null
+  return admitSource(pointer, { scope, allowedHistorical: historical, read: (key) => {
+    const source = key === id ? root : catalog.readCurrent({ scope, id: key })
+    return current(source) ? source : undefined
+  } }).source ?? null
 }

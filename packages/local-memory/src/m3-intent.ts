@@ -52,16 +52,15 @@ export function planM3Recall(input: Recall): Plan {
     || /^(?:actually|correction|असल में|আসলে|訂正)\b[^?？]*$/iu.test(query)) {
     return { intent: 'mutation' }
   }
-  const history = input.v5?.history
   for (const question of historicalQuestions) {
     if (question.pattern.test(query))
-      return { intent: 'historical', lookup: question.lookup, history: history?.asOf !== undefined ? 'as-of' : 'previous' }
+      return { intent: 'historical', lookup: question.lookup, history: input.v5?.history?.asOf !== undefined ? 'as-of' : 'previous' }
   }
   if (/^when did i change my preference\?$/iu.test(query))
     return { intent: 'historical', lookup: 'What do I prefer?', history: 'change' }
   const lookup = formationQuestion(query) ? query : directQuestions.find(question => question.pattern.test(query))?.lookup
   if (lookup)
-    return { intent: history ? 'historical' : 'deliberate', lookup, ...(history ? { history: 'as-of' } : {}) }
+    return { intent: input.v5?.history ? 'historical' : 'deliberate', lookup, ...(input.v5?.history ? { history: 'as-of' } : {}) }
   const referential = /^(?:what did i tell you about (?:this|that|it|that project)|what (?:was|is) the name of that project|what do you remember about (?:this|that|it))\?$/iu.exec(query)
   if (referential) {
     const source = contextAssertion(input, /project/iu.test(query) ? 'project' : undefined)
@@ -103,7 +102,7 @@ export function planM3Recall(input: Recall): Plan {
   if (/^(?:(?:hi|hello|hey)(?:[,!] how are you)?|good (?:morning|afternoon|evening)|thanks|thank you|how are you)[.!?\s]*$/iu.test(query))
     return { intent: 'none' }
   if (mode === 'deliberate' || /\b(?:remember|recall|what did i tell you|previously|formerly|used to)\b/iu.test(query))
-    return { intent: history || /\b(?:previously|formerly|used to)\b/iu.test(query) ? 'historical' : 'deliberate' }
+    return { intent: input.v5?.history || /\b(?:previously|formerly|used to)\b/iu.test(query) ? 'historical' : 'deliberate' }
   return { intent: /[?？]$/u.test(query) ? 'contextual' : 'none' }
 }
 

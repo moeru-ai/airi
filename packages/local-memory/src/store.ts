@@ -20,8 +20,8 @@ import { DatabaseSync as SQLite } from 'node:sqlite'
 
 import { is, parse, safeParse } from 'valibot'
 
-import { authorityFailure, isMemoryScope, recallSchema, revisionSchema } from './contracts'
-import { canonical, containsTerm, queryTerms, validateCandidates, validateRevision, validSpan } from './evidence'
+import { authorityFailure, recallSchema, revisionSchema, scopeSchema } from './contracts'
+import { canonical, containsProtectedDetails, containsTerm, queryTerms, validateCandidates, validateRevision, validSpan } from './evidence'
 import { formationAdmissionSchema, formationControlSchema, formationLimits, formationScope } from './formation-contract'
 import { assertionRevision, extractAssertion, formationQuestion, matchesPreferenceType } from './formation-extraction'
 import { formationPauseSchema } from './formation-lifecycle'
@@ -83,6 +83,8 @@ function evidenceFrom(row: Row, span = [Number(row.span_begin), Number(row.span_
   if (typeof row.source !== 'string' || typeof row.payload !== 'string' || !validSpan(row.source, span))
     return
   const record = validated ?? parse(revisionSchema, JSON.parse(row.payload))
+  if (record.source.text !== row.source || (record.item.startsWith('formed-') && containsProtectedDetails(row.source)))
+    return
   return {
     scope: { user: String(row.user), character: String(row.character) },
     item: String(row.item),
@@ -196,7 +198,7 @@ export class Store {
   /** The asserted fact supplies its own exact evidence. Promotion reuses a current scoped source. */
   async write(scope: Scope, supplied: Revision, embedder?: Embedder, promote?: true, interrupt?: () => never, checkpoint?: () => void): Promise<MutationResult> {
     const input = parse(revisionSchema, supplied)
-    if (!isMemoryScope(scope) || scope.character === '*')
+    if (!is(scopeSchema, scope) || scope.character === '*')
       throw new Error('invalid-scope')
     validateRevision(input)
     if (promote) {
@@ -367,7 +369,7 @@ export class Store {
   }
 
   formationEpochs(scope: FormationScope): { authorizationEpoch: number, consentEpoch: number, enabled: boolean, paused: boolean } {
-    if (!is(formationScope, scope) || !isMemoryScope({ user: scope.user, character: scope.character }) || scope.character === '*')
+    if (!is(formationScope, scope) || !is(scopeSchema, { user: scope.user, character: scope.character }) || scope.character === '*')
       throw new Error('invalid-scope')
     const consent = this.#statement('SELECT epoch, enabled FROM formation_consent WHERE user = ? AND character = ?').get(...fields(scope))
     return { authorizationEpoch: this.#formationAuthority()?.authorizationEpoch ?? 0, consentEpoch: Number(consent?.epoch ?? 0), enabled: consent?.enabled === 1, paused: this.#formationAuthority()?.enabled === false }
@@ -405,7 +407,7 @@ export class Store {
       this.#db.exec('UPDATE formation_state SET rejections = rejections + 1')
       return { operation: event.operation, status: 'rejected', reason }
     }
-    if (!isMemoryScope({ user: event.scope.user, character: event.scope.character }) || event.scope.character === '*')
+    if (!is(scopeSchema, { user: event.scope.user, character: event.scope.character }) || event.scope.character === '*')
       return reject('invalid-scope')
     if (event.completion !== 'committed' || event.mode !== 'durable' || event.classification !== 'ordinary')
       return reject('ineligible-event')
@@ -470,7 +472,7 @@ export class Store {
     const parsed = safeParse(formationPauseSchema, supplied)
     if (!parsed.success)
       return { status: 'rejected', reason: 'invalid-control' }
-    const input = parsed.output
+    const { output: input } = parsed
     const active = this.#formationAuthority()
     const consent = this.#statement('SELECT enabled FROM formation_consent WHERE user = ? AND character = ?').get(...fields(input.scope))
     if (consent?.enabled !== 1 || !active || active.scope.user !== input.scope.user || active.scope.character !== input.scope.character
@@ -492,9 +494,9 @@ export class Store {
 
   formationControl(supplied: FormationControl): FormationReceipt {
     const parsed = safeParse(formationControlSchema, supplied)
-    if (!parsed.success || !isMemoryScope({ user: parsed.output.scope.user, character: parsed.output.scope.character }) || parsed.output.scope.character === '*')
+    if (!parsed.success || !is(scopeSchema, { user: parsed.output.scope.user, character: parsed.output.scope.character }) || parsed.output.scope.character === '*')
       return { status: 'rejected', reason: 'invalid-control' }
-    const input = parsed.output
+    const { output: input } = parsed
     const scope = fields(input.scope)
     const active = this.#formationAuthority()
     if (this.#formationControlPending())
@@ -569,7 +571,7 @@ export class Store {
   }
 
   formationReceipt(input: FormationReceiptQuery): FormationReceipt {
-    if (!is(formationReceiptQuerySchema, input) || !isMemoryScope({ user: input.scope.user, character: input.scope.character }) || input.scope.character === '*')
+    if (!is(formationReceiptQuerySchema, input) || !is(scopeSchema, { user: input.scope.user, character: input.scope.character }) || input.scope.character === '*')
       return { status: 'rejected', reason: 'invalid-scope' }
     const keys = [...fields(input.scope), input.scope.session, input.operation] as const
     const control = this.#statement('SELECT receipt FROM formation_controls WHERE user = ? AND character = ? AND session = ? AND operation = ?').get(...keys)
@@ -581,7 +583,7 @@ export class Store {
 
   formationReconcile(input: FormationReconcile, interrupt?: () => never): FormationReceipt {
     const reject = (reason: string): FormationReceipt => ({ status: 'rejected', reason, operation: input.operation })
-    if (!is(formationReconcileSchema, input) || !isMemoryScope({ user: input.scope.user, character: input.scope.character }) || input.scope.character === '*')
+    if (!is(formationReconcileSchema, input) || !is(scopeSchema, { user: input.scope.user, character: input.scope.character }) || input.scope.character === '*')
       return reject('invalid-control')
     const scope = fields(input.scope)
     const session = [...scope, input.scope.session] as const
@@ -618,7 +620,7 @@ export class Store {
     if (input.type === 'replace-source') {
       if (this.#statement('SELECT 1 FROM formation_retired_sessions WHERE user = ? AND character = ? AND session = ?').get(...session))
         return reject('session-deleted')
-      const target = input.replacement
+      const { replacement: target } = input
       const existing = this.#statement('SELECT revision, deleted FROM formation_sources WHERE user = ? AND character = ? AND session = ? AND message = ?').get(...session, target.message)
       const reserved = this.#statement('SELECT revision FROM formation_replacements WHERE user = ? AND character = ? AND session = ? AND message = ?').get(...session, target.message)
       if ((target.message === input.message && target.revision <= input.revision) || Number(existing?.revision ?? 0) >= target.revision || (target.message !== input.message && existing && !existing.deleted) || reserved)
@@ -811,7 +813,7 @@ export class Store {
 
   /** Rebuild one missing embedding from retained eligible evidence during idle time. */
   async historyIndexStep(scope: Scope, embedder: Embedder | undefined, check: () => void): Promise<boolean> {
-    if (!isMemoryScope(scope) || scope.character === '*' || !embedder || this.#formationControlPending())
+    if (!is(scopeSchema, scope) || scope.character === '*' || !embedder || this.#formationControlPending())
       return false
     const formation = this.#formationAuthority()
     if (formation && (!formation.enabled || formation.scope.user !== scope.user || formation.scope.character !== scope.character))
@@ -947,7 +949,7 @@ export class Store {
   async management(input: ManagementRequest, embedder: Embedder | undefined, check: () => void, interrupt?: () => never): Promise<ManagementResult> {
     const reply = (status: ManagementResult['status'], reason?: string): ManagementResult => ({ status, reason, state: this.state() })
     const parsed = safeParse(managementRequestSchema, input)
-    if (!parsed.success || !isMemoryScope({ user: input.scope.user, character: input.scope.character }) || input.scope.character === '*')
+    if (!parsed.success || !is(scopeSchema, { user: input.scope.user, character: input.scope.character }) || input.scope.character === '*')
       return reply('rejected', 'invalid-management-request')
     input = parsed.output
     const active = this.#formationAuthority()
@@ -1069,7 +1071,7 @@ export class Store {
   }
 
   forget(scope: Scope, item: string): MutationResult {
-    if (!isMemoryScope(scope))
+    if (!is(scopeSchema, scope))
       throw new Error('invalid-scope')
     const quoteKeys = this.#forgetQuoteKeys(scope, item)
     this.#ledger.append({ scope, item, quoteKeys })
@@ -1094,14 +1096,14 @@ export class Store {
   }
 
   readLocal(scope: Scope, item: string): Revision | undefined {
-    if (!isMemoryScope(scope) || scope.character === '*')
+    if (!is(scopeSchema, scope) || scope.character === '*')
       throw new Error('invalid-scope')
     const row = this.#current(scope, item)
     return row?.classification === 'sensitive' ? this.#openVault(this.#db, scope, row) : undefined
   }
 
   recallFailure(input: Recall): EmptyReason | undefined {
-    if (!is(recallSchema, input) || !isMemoryScope(input.authority.scope) || input.authority.scope.character === '*')
+    if (!is(recallSchema, input) || !is(scopeSchema, input.authority.scope) || input.authority.scope.character === '*')
       return 'invalid-scope'
     const failure = authorityFailure(input.authority, this.state())
     if (failure)
@@ -1141,7 +1143,7 @@ export class Store {
 
     if (input.claim) {
       phase('hydrate')
-      const filter = input.claim
+      const { claim: filter } = input
       const rows = this.#statement(`SELECT r.*, e.source
         ${view.replace('WHERE r.user', 'JOIN facts f ON f.revision_id = r.id WHERE r.user')}
         AND f.subject = ? AND f.predicate = ? AND (? IS NULL OR f.polarity = ?) AND (? IS NULL OR f.object = ?)
@@ -1225,7 +1227,7 @@ export class Store {
   formationRecall(input: Recall, check: () => void): RecallResult | undefined {
     if (!this.#formationAuthority() || !input.v5 || input.v5.history || input.asOf !== undefined || input.authority.global)
       return
-    const scope = input.authority.scope
+    const { scope } = input.authority
     if (input.v5.roles?.speaker && input.v5.roles.speaker !== scope.user)
       return { status: 'restricted' }
     const question = formationQuestion(input.query)
@@ -1258,7 +1260,7 @@ export class Store {
     const question = formationQuestion(questionText)
     if (!question || question.multiple || question.value || question.preferenceType || !input.v5 || !this.#formationAuthority() || input.authority.global)
       return
-    const scope = input.authority.scope
+    const { scope } = input.authority
     if (input.v5.roles?.speaker && input.v5.roles.speaker !== scope.user)
       return { status: 'restricted' }
     if (mode === 'as-of' && (input.v5.history?.asOf === undefined || input.v5.history.asOf > input.v5.now))
@@ -1301,7 +1303,7 @@ export class Store {
   topicRecall(input: Recall, topic: string, check: () => void): RecallResult {
     if (!input.v5 || input.v5.history || input.authority.global)
       return { status: 'no-relevant-evidence' }
-    const scope = input.authority.scope
+    const { scope } = input.authority
     const rows = this.#statement(`SELECT r.*, e.source, a.entity FROM aliases a INDEXED BY aliases_lookup
       CROSS JOIN revisions r ON r.id = a.revision_id CROSS JOIN items i USING(user, character, item)
       CROSS JOIN events e USING(user, character, event)
@@ -1355,7 +1357,7 @@ export class Store {
   registeredEpisodeRecall(input: Recall, name: string, check: () => void): RecallResult | undefined {
     if (!input.v5 || input.authority.global)
       return
-    const scope = input.authority.scope
+    const { scope } = input.authority
     const at = input.v5.history?.asOf ?? input.v5.now
     if (at > input.v5.now)
       return { status: 'ambiguous' }
@@ -1382,7 +1384,7 @@ export class Store {
       check()
       const record = parse(revisionSchema, JSON.parse(String(row.payload)))
       validateRevision(record)
-      const episode = record.episode
+      const { episode } = record
       const identity = record.entities?.find(entity => entity.id === episode?.eventIdentity)
       const proof = evidenceFrom(row, undefined, record)
       if (!episode || !identity || !proof || record.source.roles?.speaker !== scope.user
@@ -1418,7 +1420,7 @@ export class Store {
     const match = /^What happened at ([\p{L}\p{M}\p{N} ._-]{1,79}) during ([\p{L}\p{M}\p{N} ._-]{1,79})\?$/iu.exec(input.query)
     if (!match)
       return
-    const scope = input.authority.scope
+    const { scope } = input.authority
     const anchors = this.#statement(`SELECT DISTINCT a.entity FROM aliases a INDEXED BY aliases_lookup
       CROSS JOIN revisions r ON r.id = a.revision_id CROSS JOIN items i USING(user, character, item)
       WHERE a.alias = ? AND r.user = ? AND r.character = ? AND i.classification = 'ordinary' AND r.valid_to IS NULL AND r.valid_from <= ? LIMIT 2`).all(canonical(match[1]), ...fields(scope), input.v5.now)
@@ -1445,7 +1447,7 @@ export class Store {
 
   /** Adapt only authorized ordinary revision spans to the verified interpretation profile. */
   catalog(input: Recall, embedder: Embedder, phase: (name: string) => void): CatalogPort {
-    const scope = input.authority.scope
+    const { scope } = input.authority
     const joined = `FROM revisions r JOIN items i USING (user, character, item)
       JOIN events e USING (user, character, event)`
     const bound = 'WHERE r.user = ? AND r.character = ? AND i.classification = \'ordinary\''
@@ -1508,10 +1510,9 @@ export class Store {
     }
     const aliasDirectory = () => {
       const catalog = input.authority.catalog
-      const cached = this.#aliasDirectory
-      if (cached && cached.user === scope.user && cached.character === scope.character
-        && cached.catalog === catalog && aliasAt >= cached.from && aliasAt < cached.until) {
-        return cached.groups
+      if (this.#aliasDirectory && this.#aliasDirectory.user === scope.user && this.#aliasDirectory.character === scope.character
+        && this.#aliasDirectory.catalog === catalog && aliasAt >= this.#aliasDirectory.from && aliasAt < this.#aliasDirectory.until) {
+        return this.#aliasDirectory.groups
       }
       const future = this.#statement(`SELECT r.valid_from FROM revisions r
         WHERE r.user = ? AND r.character = ? AND r.valid_to IS NULL AND r.valid_from > ?
@@ -1895,7 +1896,7 @@ export class Store {
       this.#statement('INSERT INTO vectors VALUES (?, ?, ?, ?)').run(id, this.#profile, vector.value, vector.norm)
     if (input.claim)
       this.#statement('INSERT INTO facts VALUES (?, ?, ?, ?, ?)').run(id, input.claim.subject, canonical(input.claim.predicate), input.claim.polarity, input.claim.object ? canonical(input.claim.object) : null)
-    const episode = input.episode
+    const { episode } = input
     if (episode) {
       this.#statement('INSERT INTO episodes VALUES (?, ?, ?, ?, ?, ?)').run(
         id,
