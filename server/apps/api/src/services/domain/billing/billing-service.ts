@@ -199,13 +199,13 @@ export function createBillingService(
      * The wallet row stays unlocked during that read, so debits are not blocked.
      * Returns the period that `resolve` gave.
      */
-    async syncCapacitor(userId: string, resolve: () => Promise<CapacitorPeriod | null>): Promise<CapacitorPeriod | null> {
+    async syncCapacitor(userId: string, resolve: (tx?: BillingTransaction) => Promise<CapacitorPeriod | null>): Promise<CapacitorPeriod | null> {
       const policy = await readCapacitorResetPolicy(configKV)
       // INITIAL_USER_FLUX has a zero default when no initial grant is configured.
       const initialFlux = await configKV.getOptional('INITIAL_USER_FLUX') ?? 0
       const synced = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`)
-        const period = await resolve()
+        const period = await resolve(tx)
         const now = new Date()
 
         if (period)

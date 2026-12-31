@@ -69,6 +69,10 @@ function createMockPayment(overrides?: Partial<PaymentService>): PaymentService 
     bindProcessorOrder: vi.fn(),
     abandon: vi.fn(),
     settle: vi.fn(async () => ({ applied: true, userId: 'user-1', fluxAmount: 500, balanceAfter: 500 })),
+    claimOrderWithSideEffect: vi.fn(async () => ({ applied: false as const })),
+    findCustomerId: vi.fn(async () => undefined),
+    findUserIdByCustomerId: vi.fn(async () => null),
+    recordCustomer: vi.fn(async () => {}),
     deleteAllForUser: vi.fn(),
     ...overrides,
   }
