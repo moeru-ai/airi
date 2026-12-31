@@ -36,14 +36,56 @@ export async function retireConversationSources(meta: ChatSessionRecord['meta'] 
 }
 
 export function createConversationMemory() {
-  const turns = new Map<string, { session: string, generation?: string, shared?: boolean }>()
+  interface Turn {
+    session: string
+    generation?: string
+    shared?: boolean
+    release: () => void
+    commit?: Promise<unknown>
+  }
+
+  const turns = new Map<string, Turn>()
+  const tails = new Map<string, Promise<void>>()
+
+  function finish(key: string) {
+    const turn = turns.get(key)
+    if (!turn)
+      return
+    turns.delete(key)
+    if (turn.commit)
+      void turn.commit.then(turn.release, turn.release)
+    else
+      turn.release()
+  }
 
   async function begin(key: string, scope: FormationScope, user: string, cancellation?: AbortSignal) {
     if (!desktop)
       return
-    const lease: { session: string, generation?: string, shared?: boolean } = { session: scope.session }
+    finish(key)
+    const { session } = scope
+    const previous = tails.get(session)
+    const done = Promise.withResolvers<void>()
+    const lease: Turn = { session, release: done.resolve }
     turns.set(key, lease)
+    // A cancelled middle turn must not let its successor overtake a live stream.
+    const tail = Promise.all([previous, done.promise]).then(() => {
+      if (tails.get(session) === tail)
+        tails.delete(session)
+    })
+    tails.set(session, tail)
     try {
+      if (previous) {
+        cancellation?.throwIfAborted()
+        cancellation?.addEventListener('abort', lease.release, { once: true })
+        try {
+          await Promise.race([previous, done.promise])
+        }
+        finally {
+          cancellation?.removeEventListener('abort', lease.release)
+        }
+      }
+      if (cancellation?.aborted || turns.get(key) !== lease)
+        return
       // Cold worker startup can outlast the recall deadline. Keep chat bounded independently.
       const timeout = AbortSignal.timeout(5000)
       const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout
@@ -53,7 +95,7 @@ export function createConversationMemory() {
       if (generation)
         lease.generation = generation
       else
-        turns.delete(key)
+        finish(key)
     }
     catch {
       // If the desktop cannot attest to a route, send the ordinary turn without either memory source.
@@ -66,9 +108,12 @@ export function createConversationMemory() {
   }
 
   function invalidate(session: string, next?: string) {
+    tails.delete(session)
     for (const [key, lease] of turns) {
-      if (lease.session === session)
+      if (lease.session === session) {
         turns.delete(key)
+        lease.release()
+      }
     }
     return desktop?.invalidate?.(session, next).catch(() => {})
   }
@@ -123,16 +168,16 @@ export function createConversationMemory() {
       if (typeof message?.content === 'string') {
         const content = message.content
         const port = desktop
-        void Promise.resolve(persist?.()).then(() => port.committed(generation, user, assistant, content)).catch(() => {})
+        turn.commit = Promise.resolve(persist?.()).then(() => port.committed(generation, user, assistant, content)).catch(() => {})
       }
       return
     }
     const port = desktop
     if (persist)
-      void persist().then(() => port.committed(generation, user, assistant)).catch(() => {})
+      turn.commit = persist().then(() => port.committed(generation, user, assistant)).catch(() => {})
     else
-      void port.committed(generation, user, assistant).catch(() => {})
+      turn.commit = port.committed(generation, user, assistant).catch(() => {})
   }
 
-  return { begin, claimed, committed, delivery, toolGuard, invalidate, transport, finish: (key: string) => turns.delete(key) }
+  return { begin, claimed, committed, delivery, toolGuard, invalidate, transport, finish }
 }

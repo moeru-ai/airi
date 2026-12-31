@@ -6,6 +6,79 @@ const scope = { user: 'account', character: 'character', session: 'session' }
 const key = JSON.stringify([scope.session, 'turn'])
 
 describe('native conversation routing', () => {
+  // https://github.com/moeru-ai/airi/pull/4015#discussion_r5106472680
+  // ROOT CAUSE: Preparing a queued turn replaced the active stream's grant.
+  // Wait for the previous send and its commit before asking for another grant.
+  it('keeps the streaming grant until the first turn finishes and its write settles', async () => {
+    const chat = createConversationMemory()
+    const route = vi.fn(async (_scope: typeof scope, _signal: AbortSignal, user: string) => user)
+    const committed = vi.fn(async () => true)
+    registerConversationMemory({ route, committed })
+    await chat.begin(key, scope, 'turn')
+    const next = JSON.stringify([scope.session, 'next'])
+    const queued = chat.begin(next, scope, 'next')
+    expect(route).toHaveBeenCalledOnce()
+    const write = Promise.withResolvers<void>()
+    chat.committed(scope.session, 'turn', 'reply', [
+      { role: 'user', id: 'turn', content: 'First', createdAt: 100 },
+      { role: 'assistant', id: 'reply', content: 'OK', createdAt: 101, completedAt: 102, slices: [], tool_results: [] },
+    ], () => write.promise)
+    chat.finish(key)
+    await Promise.resolve()
+    expect(route).toHaveBeenCalledOnce()
+    write.resolve()
+    await queued
+    expect(committed).toHaveBeenCalledWith('turn', 'turn', 'reply')
+    expect(route.mock.calls.map(call => call[2])).toEqual(['turn', 'next'])
+    expect(chat.toolGuard(scope.session, 'next')).toBeDefined()
+    chat.finish(next)
+  })
+
+  it('skips cancelled turns without letting a later route jump the queue', async () => {
+    const chat = createConversationMemory()
+    const route = vi.fn(async () => 'grant')
+    registerConversationMemory({ route, committed: vi.fn() })
+    await chat.begin(key, scope, 'turn')
+    const cancellation = new AbortController()
+    const cancelled = chat.begin('second', scope, 'second', cancellation.signal)
+    cancellation.abort()
+    await cancelled
+    chat.finish('second')
+    const last = chat.begin('third', scope, 'third')
+    expect(route).toHaveBeenCalledOnce()
+    chat.finish(key)
+    await last
+    expect(route).toHaveBeenCalledTimes(2)
+    const stale = chat.begin('fourth', scope, 'fourth')
+    await chat.invalidate(scope.session)
+    await stale
+    expect(route).toHaveBeenCalledTimes(2)
+    expect(chat.claimed(scope.session)).toBe(false)
+  })
+
+  it('drains a failed save without announcing the turn or blocking another session', async () => {
+    const chat = createConversationMemory()
+    const route = vi.fn(async () => 'grant')
+    const committed = vi.fn(async () => true)
+    registerConversationMemory({ route, committed })
+    await chat.begin(key, scope, 'turn')
+    const write = Promise.withResolvers<void>()
+    chat.committed(scope.session, 'turn', 'reply', [
+      { role: 'user', id: 'turn', content: 'First', createdAt: 100 },
+      { role: 'assistant', id: 'reply', content: 'OK', createdAt: 101, completedAt: 102, slices: [], tool_results: [] },
+    ], () => write.promise)
+    chat.finish(key)
+    const next = chat.begin('next', scope, 'next')
+    await chat.begin('other', { ...scope, session: 'other' }, 'other')
+    expect(route).toHaveBeenCalledTimes(2)
+    write.reject(new Error('Write failed'))
+    await next
+    expect(committed).not.toHaveBeenCalled()
+    expect(route).toHaveBeenCalledTimes(3)
+    chat.finish('next')
+    chat.finish('other')
+  })
+
   it('allows cold startup beyond 100 ms and discards a cancelled response', async () => {
     const chat = createConversationMemory()
     const cancellation = new AbortController()
