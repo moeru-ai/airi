@@ -1644,6 +1644,14 @@ describe('airi-card store', () => {
       expect(cardStore.cards.has('market-item-2')).toBe(false)
     })
 
+    it('ignores a card that the normalizer refuses', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      expect(await cardStore.addMarketCharacter('item-4', { name: 'Kai', version: '1.0.0', extensions: { airi: { wakeWords: [42] } } })).toBe(false)
+      expect(cardStore.cards.has('market-item-4')).toBe(false)
+    })
+
     it('brings a deleted copy back from the recycle bin', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()

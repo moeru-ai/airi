@@ -11,6 +11,7 @@ import { getCloudUrl } from '../libs/server'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useAiriCardStore } from './modules/airi-card'
+import { useProfilesStore } from './profiles'
 
 /** A slow Cloud request must not hold a delivery open. The next focus retries. */
 const REQUEST_TIMEOUT_MS = 15_000
@@ -35,6 +36,7 @@ export const useMarketAcquisitionsStore = defineStore('market-acquisitions', () 
   const auth = useAuthStore()
   const featureFlags = useFeatureFlagsStore()
   const cardStore = useAiriCardStore()
+  const profilesStore = useProfilesStore()
 
   const enabled = computed(() => auth.isAuthenticated
     && auth.hasCredentials
@@ -46,6 +48,21 @@ export const useMarketAcquisitionsStore = defineStore('market-acquisitions', () 
   let running: Promise<void> | undefined
 
   async function run(requestGeneration: number) {
+    // During a sign-in, the window can still hold the profile of the previous account. Deliver only into the profile
+    // of the verified account, as the card sync does.
+    const ownerId = auth.user?.id
+    if (!ownerId || !auth.isSessionVerified)
+      return
+    const sessionVersion = auth.sessionVersion
+    if (!await profilesStore.ensureAccountProfile(ownerId))
+      return
+    const isCurrent = () => requestGeneration === generation
+      && auth.user?.id === ownerId
+      && auth.sessionVersion === sessionVersion
+      && profilesStore.canSyncAccount(ownerId)
+    if (!isCurrent())
+      return
+
     const since = getProfileSettingValue<string>(DELIVERED_AT_SETTING_KEY) ?? ''
     const page = await fetchAcquiredCharactersSince({
       cloudUrl: getCloudUrl(),
@@ -54,11 +71,11 @@ export const useMarketAcquisitionsStore = defineStore('market-acquisitions', () 
       since,
     })
     for (const character of page.characters) {
-      if (requestGeneration !== generation)
+      if (!isCurrent())
         return
       await cardStore.addMarketCharacter(character.itemId, character.card)
     }
-    if (requestGeneration === generation && page.latestAcquiredAt)
+    if (isCurrent() && page.latestAcquiredAt)
       setProfileSettingValue(DELIVERED_AT_SETTING_KEY, page.latestAcquiredAt)
   }
 

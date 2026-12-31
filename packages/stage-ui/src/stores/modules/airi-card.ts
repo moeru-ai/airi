@@ -477,7 +477,16 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       return await restoreCardFromTrash(cardId)
     if (cards.value.has(cardId))
       return false
-    cards.value.set(cardId, newAiriCard(parsed.output))
+    let normalized: AiriCard
+    try {
+      normalized = newAiriCard(parsed.output)
+    }
+    catch (error) {
+      // One card that the normalizer refuses must not stop the delivery of the others.
+      console.warn('[AiriCard] Ignored a market character that does not normalize', itemId, error)
+      return false
+    }
+    cards.value.set(cardId, normalized)
     if (!cards.value.has(activeCardId.value))
       await activateCard(cardId)
     trackCharacterCreated({

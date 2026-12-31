@@ -1,5 +1,5 @@
 import { marketUserServiceListMarketAcquisitions } from '@proj-airi/cloud-client'
-import { isAfter, parseISO } from 'date-fns'
+import { parseISO } from 'date-fns'
 import { array, boolean, isoTimestamp, looseObject, object, optional, pipe, safeParse, string, unknown } from 'valibot'
 
 /** Cloud allows up to 100 acquisitions on one page. */
@@ -19,6 +19,15 @@ const acquisitionSchema = object({
 
 // `newAiriCard` normalizes the rest of the card. These members are the ones that it needs.
 const characterContentSchema = looseObject({ card: looseObject({ name: string(), version: string() }) })
+
+/**
+ * A sort key of an RFC 3339 time that keeps the digits below a millisecond. Cloud sends nanoseconds, and a `Date`
+ * keeps only milliseconds, so two acquisitions in one millisecond would compare equal.
+ */
+function timeKey(value: string) {
+  const subMillisecond = /\.\d{3}(\d*)/.exec(value)?.[1] ?? ''
+  return `${String(parseISO(value).getTime()).padStart(16, '0')}${subMillisecond.padEnd(6, '0')}`
+}
 
 export interface AcquiredCharacter {
   /** The market item ID. */
@@ -56,7 +65,7 @@ export async function fetchAcquiredCharactersSince(options: {
   signal?: AbortSignal
   since: string
 }): Promise<AcquiredCharactersPage> {
-  const since = options.since ? parseISO(options.since) : undefined
+  const since = options.since ? timeKey(options.since) : undefined
   const characters: AcquiredCharacter[] = []
   let latestAcquiredAt: string | undefined
 
@@ -77,7 +86,7 @@ export async function fetchAcquiredCharactersSince(options: {
       if (!acquisition.success)
         continue
       const { item, version, acquiredAt } = acquisition.output
-      if (since && !isAfter(parseISO(acquiredAt), since))
+      if (since && timeKey(acquiredAt) <= since)
         return { characters: characters.reverse(), latestAcquiredAt }
       latestAcquiredAt ??= acquiredAt
       if (item.kind !== 'character')

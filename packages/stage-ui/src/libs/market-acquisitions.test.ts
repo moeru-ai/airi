@@ -55,6 +55,20 @@ describe('fetchAcquiredCharactersSince', () => {
     expect(listAcquisitions).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps an acquisition that shares a millisecond with the last delivery', async () => {
+    answerPages({
+      acquisitions: [
+        acquisition('later', 'character', '2026-12-31T10:00:00.123789Z'),
+        acquisition('delivered', 'character', '2026-12-31T10:00:00.123456Z'),
+      ],
+      hasMore: false,
+    })
+
+    const page = await fetchAcquiredCharactersSince({ ...options, since: '2026-12-31T10:00:00.123456Z' })
+
+    expect(page.characters.map(character => character.itemId)).toEqual(['later'])
+  })
+
   it('returns nothing new and keeps the cursor when nothing is newer', async () => {
     answerPages({ acquisitions: [acquisition('old', 'character', '2026-12-31T10:00:00Z')], hasMore: false })
 
