@@ -9,37 +9,101 @@ import { randomUUID } from 'node:crypto'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 
-import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryManagement, memoryPolicy, memoryRead, memoryRetire, memoryRoute, memoryStatus, memoryTool } from '../../../shared/eventa/memory'
+import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryManagement, memoryPolicy, memoryRead, memoryRelease, memoryRetire, memoryRoute, memoryStatus, memoryTool } from '../../../shared/eventa/memory'
 import { ProviderCompletion, providerRoute } from './memory-provider'
 
 export function registerMemoryHostHandlers(
   context: ReturnType<typeof createContext>['context'],
   host: MemoryHost,
   verifySender: (options?: Partial<ElectronMainEmitOptions>) => WebContents,
-  profile?: MemoryProfile,
+  profile?: Pick<MemoryProfile, 'select' | 'selectForStatus' | 'resetApproval' | 'matchesTurn' | 'approve' | 'approveTool' | 'retire'>,
 ) {
   async function verify(options?: Partial<ElectronMainEmitOptions>) {
     const sender = verifySender(options)
     await profile?.select(sender)
     return sender.id
   }
-  let grant: { sender: number, generation: string, token: string, session: string, user: string, revision: number, dispatched: boolean, shared?: boolean, proof?: { text: string, reply: string } } | undefined
+  // The owner has one selected partition. Hold its lease through persistence,
+  // including local tools, but never queue ordinary requests or policy changes.
+  let tail = Promise.resolve()
+  const waiting = new Set<{ sender: number, session: string, cancel: () => void }>()
+  let grant: {
+    sender: number
+    generation: string
+    token: string
+    session: string
+    user: string
+    revision: number
+    dispatched: boolean
+    shared?: boolean
+    proof?: { text: string, reply: string }
+    continuation?: { identity: string, text: string, calls: NonNullable<ProviderCompletion['pending']> }
+    release: () => void
+    refresh: () => void
+    signal: AbortSignal
+  } | undefined
+
   defineInvokeHandler(context, memoryRoute, async ({ scope, user }, options) => {
     const surface = verifySender(options)
-    await profile?.select(surface, scope?.session)
-    const sender = surface.id
-    const signal = options?.abortController?.signal
-    const revision = host.revision
-    const generation = await host.route(scope, signal)
-    signal?.throwIfAborted()
-    const status = host.status()
-    if (revision !== host.revision || status.state === 'recovering' || status.state === 'starting' || (status.state === 'ready' && generation !== status.generation))
-      throw new Error('Memory route unavailable')
-    if (!generation || typeof user !== 'string' || !/^[\w-]{1,96}$/u.test(user))
+    if (typeof user !== 'string' || !/^[\w-]{1,96}$/u.test(user))
       return
-    host.invalidate(scope.session)
-    grant = { sender, generation, token: randomUUID(), session: scope.session, user, revision: host.revision, dispatched: false }
-    return grant.token
+    // An absent grant permits account memory. A busy host cannot attest to that choice.
+    if (waiting.size >= 16)
+      throw new Error('Memory route unavailable')
+    if (grant && (grant.generation !== host.status().generation || grant.revision !== host.revision))
+      grant.release()
+    if (options?.abortController?.signal.aborted)
+      return
+    const previous = tail
+    const done = Promise.withResolvers<void>()
+    const cancelled = new AbortController()
+    const token = randomUUID()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const release = () => {
+      if (grant?.token === token)
+        grant = undefined
+      surface.removeListener('destroyed', release)
+      surface.removeListener('render-process-gone', release)
+      clearTimeout(timer)
+      cancelled.abort()
+      done.resolve()
+    }
+    const signal = options?.abortController?.signal
+    surface.once('destroyed', release)
+    surface.once('render-process-gone', release)
+    signal?.addEventListener('abort', release, { once: true })
+    timer = setTimeout(release, 60000)
+    const request = { sender: surface.id, session: scope.session, cancel: release }
+    waiting.add(request)
+    tail = previous.then(() => done.promise).finally(() => waiting.delete(request))
+    try {
+      await Promise.race([previous, done.promise])
+      signal?.throwIfAborted()
+      cancelled.signal.throwIfAborted()
+      await profile?.select(surface, scope?.session)
+      const revision = host.revision
+      const generation = await host.route(scope, signal)
+      signal?.throwIfAborted()
+      cancelled.signal.throwIfAborted()
+      const status = host.status()
+      if (revision !== host.revision || status.state === 'recovering' || status.state === 'starting' || (status.state === 'ready' && generation !== status.generation))
+        throw new Error('Memory route unavailable')
+      if (!generation)
+        return
+      host.invalidate(scope.session)
+      waiting.delete(request)
+      grant = { sender: surface.id, generation, token, session: scope.session, user, revision: host.revision, dispatched: false, release, refresh: () => timer?.refresh(), signal: cancelled.signal }
+      return token
+    }
+    finally {
+      signal?.removeEventListener('abort', release)
+      if (grant?.token !== token)
+        release()
+    }
+  })
+  defineInvokeHandler(context, memoryRelease, (token, options) => {
+    if (grant?.token === token && grant.sender === verifySender(options).id)
+      grant.release()
   })
   defineInvokeHandler(context, memoryRetire, async (payload, options) => {
     if (profile)
@@ -49,27 +113,40 @@ export function registerMemoryHostHandlers(
   })
   defineInvokeHandler(context, memoryInvalidate, async ({ session, next }, options) => {
     const sender = verifySender(options)
+    for (const request of waiting) {
+      if (request.sender === sender.id && request.session === session)
+        request.cancel()
+    }
+    if (grant && (grant.sender !== sender.id || grant.session !== session))
+      return
     profile?.resetApproval()
-    if (grant?.session === session)
-      grant = undefined
+    grant?.release()
     host.invalidate(session)
     if (next)
       await profile?.select(sender, next)
   })
-  const streams = new Map<string, { sender: number, current: () => boolean, receipt: ProviderCompletion, finish: (receipt: ProviderCompletion, cancelled: boolean) => Promise<void>, reader: ReadableStreamDefaultReader<Uint8Array>, timer: ReturnType<typeof setTimeout> }>()
+  const streams = new Map<string, { sender: number, current: () => boolean, receipt: ProviderCompletion, finish: (receipt: ProviderCompletion, cancelled: boolean) => Promise<void>, reader: ReadableStreamDefaultReader<Uint8Array>, dispose: () => void, release: () => void }>()
   defineInvokeHandler(context, memoryRead, async ({ stream, cancel }, options) => {
     const entry = streams.get(stream)
     if (!entry || entry.sender !== verifySender(options).id)
       throw new Error('Unknown provider stream')
     if (!cancel) {
-      entry.timer.refresh()
+      grant?.refresh()
       const sender = verifySender(options)
-      const chunk = await entry.reader.read()
-      await profile?.select(sender)
+      const chunk = await entry.reader.read().catch((error) => {
+        entry.release()
+        throw error
+      })
       if (!entry.current() || !streams.has(stream)) {
-        streams.delete(stream)
-        clearTimeout(entry.timer)
-        await entry.reader.cancel()
+        entry.release()
+        throw new Error('Expired provider stream')
+      }
+      await profile?.select(sender).catch((error) => {
+        entry.release()
+        throw error
+      })
+      if (!entry.current() || !streams.has(stream)) {
+        entry.release()
         throw new Error('Expired provider stream')
       }
       if (!chunk.done) {
@@ -80,61 +157,83 @@ export function registerMemoryHostHandlers(
     // A streaming client can cancel as soon as it sees the final SSE event,
     // before the pending read observes EOF. A partial event proves nothing.
     streams.delete(stream)
-    clearTimeout(entry.timer)
+    entry.dispose()
     await entry.finish(entry.receipt, !!cancel)
-    await entry.reader.cancel()
+    await entry.reader.cancel().catch(() => {})
   })
   defineInvokeHandler(context, memoryDelivery, async (input, options) => {
     const sender = verifySender(options)
     const lease = grant
-    const target = providerRoute(input)
+    const continuation = lease?.continuation
+    const target = providerRoute(input, continuation?.calls)
     const current = () => {
       const status = host.status()
       return lease === grant && lease?.generation === status.generation && status.state === 'ready' && status.formation && lease.revision === host.revision
     }
-    if (!profile || !target || !lease || lease.dispatched || !current() || lease.sender !== sender.id || input.generation !== lease.token || input.user !== lease.user || streams.size >= 4)
+    if (!profile || !target || !lease || (lease.dispatched && !continuation) || !current() || lease.sender !== sender.id || input.generation !== lease.token || input.user !== lease.user || streams.size >= 4)
       return
     const { route, reserve, headers } = target
+    if (continuation && (target.identity !== continuation.identity || input.text !== continuation.text))
+      return
     lease.dispatched = true
-    const recall = host.status().recall && target.disclose
-    if (recall && !await profile.approve(lease.generation, route.endpoint, route.model, target.identity))
-      return
+    lease.continuation = undefined
+    const recall = !continuation && host.status().recall && target.disclose
+      && await profile.approve(lease.generation, route.endpoint, route.model, target.identity)
     const deadline = performance.now() + 150
-    if (!current())
+    if (!current()) {
+      lease.release()
       return
+    }
     const prepared = recall ? await host.prepare(lease.generation, route, target.candidate, input.text, input.user, reserve) : undefined
-    if (!await profile.matchesTurn(sender, input.user, input.text) || !current() || options?.abortController?.signal.aborted)
+    if (!await profile.matchesTurn(sender, input.user, input.text) || !current() || options?.abortController?.signal.aborted) {
+      lease.release()
       return
+    }
     const baseline = Buffer.byteLength(target.candidate)
     const room = 131072 - reserve - baseline
     const delta = prepared ? Buffer.byteLength(prepared.body) - baseline : 0
     const useRecall = prepared && performance.now() < deadline && delta > 0 && delta <= Math.min(2048, Math.floor(room / 5))
-    lease.shared = !!useRecall
+    lease.shared ||= !!useRecall
+    lease.refresh()
     const response = await fetch(route.endpoint, {
       method: 'POST',
       body: useRecall ? prepared.body : input.body,
       headers,
       redirect: 'error',
-      signal: options?.abortController?.signal,
+      signal: options?.abortController ? AbortSignal.any([lease.signal, options.abortController.signal]) : lease.signal,
+    }).catch((error) => {
+      lease.release()
+      throw error
     })
     const reader = response.body?.getReader()
-    if (!reader)
+    if (!reader) {
+      lease.release()
       throw new Error('Missing provider stream')
+    }
     const stream = randomUUID()
-    const timer = setTimeout(() => {
-      streams.delete(stream)
-      void reader.cancel().catch(() => {})
-    }, 60000)
+    const abort = () => {
+      if (streams.delete(stream))
+        void reader.cancel().catch(() => {})
+    }
+    lease.signal.throwIfAborted()
+    lease.signal.addEventListener('abort', abort, { once: true })
     streams.set(stream, {
       sender: sender.id,
       current,
       reader,
-      timer,
+      dispose: () => lease.signal.removeEventListener('abort', abort),
+      release: lease.release,
       receipt: new ProviderCompletion(),
       async finish(receipt, cancelled) {
         const reply = await receipt.finish(route.protocol, cancelled)
-        if (response.ok && reply && current())
+        if (!response.ok || !current())
+          return lease.release()
+        if (reply)
           lease.proof = { text: input.text, reply }
+        else if (receipt.pending)
+          lease.continuation = { identity: target.identity, text: input.text, calls: receipt.pending }
+        else
+          lease.release()
       },
     })
     return {
@@ -154,32 +253,43 @@ export function registerMemoryHostHandlers(
     return await current() && await profile.approveTool(action) && await current()
   })
   defineInvokeHandler(context, memoryExchange, async (payload, options) => {
-    const sender = await verify(options)
+    const sender = verifySender(options).id
     const lease = grant
     const authorized = lease && lease.token === payload.generation && lease.user === payload.user && lease.sender === sender
-    if (authorized)
+    if (authorized && !profile)
       lease.dispatched = true
     return host.exchange({ ...payload, generation: authorized ? lease.generation : '' }, options?.abortController?.signal)
   })
   defineInvokeHandler(context, memoryCommitted, async (payload, options) => {
-    const sender = await verify(options)
-    if (!grant?.dispatched || grant.sender !== sender || grant.user !== payload.user || grant.token !== payload.generation)
+    const lease = grant
+    if (!lease?.dispatched || lease.sender !== verifySender(options).id || lease.user !== payload.user || lease.token !== payload.generation)
       return false
-    if (profile && (!grant.proof || grant.revision !== host.revision))
+    if (profile && (!lease.proof || lease.revision !== host.revision || !host.status().formation))
       return false
-    const { generation, proof } = grant
-    grant = undefined
-    return host.committed(generation, payload.user, payload.assistant, payload.reply, proof)
+    lease.dispatched = false
+    try {
+      await verify(options)
+      if (grant !== lease || lease.revision !== host.revision || lease.generation !== host.status().generation)
+        return false
+      return await host.committed(lease.generation, payload.user, payload.assistant, payload.reply, lease.proof)
+    }
+    finally {
+      lease.release()
+    }
   })
   defineInvokeHandler(context, memoryStatus, async (session, options) => {
     const sender = verifySender(options)
-    await profile?.selectForStatus(sender, session)
+    if (!grant || grant.sender === sender.id)
+      await profile?.selectForStatus(sender, session)
     return host.status()
   })
   defineInvokeHandler(context, memoryPolicy, async (payload, options) => {
     await verify(options)
     profile?.resetApproval()
-    return host.update(payload.generation, payload.policy)
+    const updated = await host.update(payload.generation, payload.policy)
+    if (grant && (grant.generation !== updated.generation || !updated.formation))
+      grant.release()
+    return updated
   })
   defineInvokeHandler(context, memoryManagement, async (payload, options) => {
     await verify(options)

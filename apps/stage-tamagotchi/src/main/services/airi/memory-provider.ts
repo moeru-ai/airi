@@ -47,8 +47,63 @@ function destination(input: MemoryDelivery) {
   return url
 }
 
+interface ToolCall {
+  id?: string
+  name: string
+}
+
+// A tool result can resume a turn only when the same provider issued the
+// corresponding calls. It cannot stand in for the user's original message.
+function continuedUser(entries: unknown, protocol: ProviderRoute['protocol'], calls: ToolCall[]) {
+  if (!Array.isArray(entries) || !calls.length)
+    return
+  const pending = new Map<string, string>()
+  if (protocol === 'chat') {
+    const assistant = entries.at(-calls.length - 1)
+    if (assistant?.role !== 'assistant' || assistant.tool_calls?.length !== calls.length)
+      return
+    for (const { id, name } of calls) {
+      if (!id)
+        return
+      pending.set(id, name)
+    }
+    for (const call of assistant.tool_calls) {
+      if (call.type !== 'function' || pending.get(call.id) !== call.function?.name)
+        return
+    }
+    if (new Set(assistant.tool_calls.map((call: { id: string }) => call.id)).size !== calls.length)
+      return
+    for (const result of entries.slice(-calls.length)) {
+      if (result?.role !== 'tool' || !pending.delete(result.tool_call_id))
+        return
+    }
+  }
+  else if (protocol === 'responses') {
+    for (const { id, name } of calls) {
+      if (!id || !entries.some(item => item.type === 'function_call' && item.call_id === id && item.name === name))
+        return
+      pending.set(id, name)
+    }
+    for (const result of entries.slice(-calls.length)) {
+      if (result?.type !== 'function_call_output' || !pending.delete(result.call_id))
+        return
+    }
+  }
+  else {
+    const results = entries.at(-1)?.parts
+    if (results?.length !== calls.length)
+      return
+    for (const [index, call] of calls.entries()) {
+      const result = results[index]?.functionResponse
+      if (result?.name !== call.name || (call.id && call.id !== result.id))
+        return
+    }
+  }
+  return entries.findLast(entry => entry.role === 'user' && (protocol !== 'gemini' || entry.parts?.some((part: { text?: string }) => typeof part.text === 'string')))
+}
+
 /** Match the final wire request to the configured provider before asking for consent. */
-export function providerRoute(input: MemoryDelivery) {
+export function providerRoute(input: MemoryDelivery, calls?: ToolCall[]) {
   try {
     const url = destination(input)
     if (!url || typeof input.body !== 'string' || Buffer.byteLength(input.body) > 131072
@@ -63,9 +118,11 @@ export function providerRoute(input: MemoryDelivery) {
       return
     const fields = { chat: 'messages', responses: 'input', gemini: 'contents' } as const
     const entries = body[fields[protocol]]
-    const last = protocol === 'responses' && typeof entries === 'string'
-      ? { role: 'user', content: entries }
-      : Array.isArray(entries) ? entries.at(-1) : undefined
+    const last = calls
+      ? continuedUser(entries, protocol, calls)
+      : protocol === 'responses' && typeof entries === 'string'
+        ? { role: 'user', content: entries }
+        : Array.isArray(entries) ? entries.at(-1) : undefined
     const content = native ? last?.parts : last?.content
     const text = typeof content === 'string'
       ? content
@@ -84,7 +141,7 @@ export function providerRoute(input: MemoryDelivery) {
       functionDeclarations: v.array(v.object({ name: v.pipe(v.string(), v.nonEmpty()) })),
     }))
     const supported = native ? declarations : protocol === 'responses' ? responseTools : defaults
-    const disclose = (body.tools === undefined || (Array.isArray(body.tools) && (!body.tools.length || v.is(supported, body.tools))))
+    const disclose = !calls && (body.tools === undefined || (Array.isArray(body.tools) && (!body.tools.length || v.is(supported, body.tools))))
       && (!body.tool_choice || ['auto', 'none'].includes(body.tool_choice)) && !body.functions && !body.function_call
       && !body.previous_response_id && !body.conversation && !body.cachedContent && !body.toolConfig
       && !body.background && !body.web_search_options && body.store !== true
@@ -114,6 +171,7 @@ export function providerRoute(input: MemoryDelivery) {
 
 /** Match the persisted assistant text against a complete, bounded provider response. */
 export class ProviderCompletion {
+  pending?: ToolCall[]
   #chunks: Uint8Array[] = []
   #size = 0
 
@@ -126,6 +184,8 @@ export class ProviderCompletion {
   async finish(protocol: ProviderRoute['protocol'], cancelled = false) {
     if (this.#size > 262144)
       return
+    this.pending = undefined
+    const calls = new Map<number, ToolCall>()
     let text = ''
     let complete = false
     let terminal = false
@@ -150,11 +210,20 @@ export class ProviderCompletion {
           if (!choice)
             continue
           const message = json ? choice.message : choice.delta
-          if (event.choices.length !== 1 || message?.tool_calls || message?.function_call || choice.index !== 0 || complete)
+          if (event.choices.length !== 1 || message?.function_call || choice.index !== 0 || complete)
+            return
+          for (const [position, call] of (message?.tool_calls ?? []).entries()) {
+            const index = call.index ?? position
+            const prior = calls.get(index)
+            if (!Number.isSafeInteger(index) || index < 0 || index >= 64 || (prior?.id && call.id && prior.id !== call.id))
+              return
+            calls.set(index, { id: call.id ?? prior?.id, name: (prior?.name ?? '') + (call.function?.name ?? '') })
+          }
+          if (choice.finish_reason && choice.finish_reason !== (calls.size ? 'tool_calls' : 'stop'))
             return
           if (typeof message?.content === 'string')
             text += message.content
-          complete = choice.finish_reason === 'stop'
+          complete = !!choice.finish_reason
         }
         else if (protocol === 'gemini') {
           const candidate = event.candidates?.[0]
@@ -163,7 +232,9 @@ export class ProviderCompletion {
           if (complete || event.candidates.length !== 1 || candidate.index > 0)
             return
           for (const part of candidate.content?.parts ?? []) {
-            if (part.functionCall || part.functionResponse)
+            if (part.functionCall)
+              calls.set(calls.size, { id: part.functionCall.id, name: part.functionCall.name })
+            if (part.functionResponse)
               return
             if (!part.thought && typeof part.text === 'string')
               text += part.text
@@ -174,12 +245,18 @@ export class ProviderCompletion {
           terminal = complete
         }
         else {
+          if (complete)
+            return
           if (event.type === 'response.output_text.delta' && typeof event.delta === 'string')
             text += event.delta
           if (json || event.type === 'response.completed') {
             const response = json ? event : event.response
             terminal = true
-            complete = response?.status === 'completed' && response.output?.every((item: { type: string }) => ['message', 'reasoning'].includes(item.type))
+            for (const item of response?.output ?? []) {
+              if (item.type === 'function_call')
+                calls.set(calls.size, { id: item.call_id, name: item.name })
+            }
+            complete = response?.status === 'completed' && response.output?.every((item: { type: string }) => ['message', 'reasoning', 'function_call'].includes(item.type))
             if (json && complete) {
               for (const item of response.output) {
                 if (item.type === 'message') {
@@ -193,7 +270,17 @@ export class ProviderCompletion {
           }
         }
       }
-      if (!complete || (cancelled && !terminal) || !text.trim())
+      if (!complete || (cancelled && !terminal))
+        return
+      if (calls.size) {
+        const requested = [...calls.values()]
+        if (calls.size <= 64 && requested.every(call => typeof call.name === 'string' && call.name.length > 0 && call.name.length <= 128
+          && ((protocol === 'gemini' && !call.id) || (typeof call.id === 'string' && call.id.length > 0 && call.id.length <= 256)))) {
+          this.pending = requested
+        }
+        return
+      }
+      if (!text.trim())
         return
 
       // Chat saves literal text. ACT and other AIRI markers go to separate hooks.

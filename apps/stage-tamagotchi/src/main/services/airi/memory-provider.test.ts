@@ -149,6 +149,35 @@ describe('direct provider exchange', () => {
     expect(route({ input: messages }, 'https://api.openai.com/v1/responses')?.route.protocol).toBe('responses')
   })
 
+  it('requires a complete tool event before accepting a continuation', async () => {
+    const receipt = new ProviderCompletion()
+    const encoder = new TextEncoder()
+    const frames = [
+      { delta: { content: 'Checking', tool_calls: [{ id: 'a', index: 0, function: { name: 'look' } }] } },
+      { delta: { tool_calls: [{ index: 0, function: { name: 'up' } }] } },
+      { delta: {}, finish_reason: 'tool_calls' },
+    ]
+    for (const frame of frames)
+      receipt.append(encoder.encode(`data: ${JSON.stringify({ choices: [{ index: 0, ...frame }] })}\n\n`))
+    expect(await receipt.finish('chat', true)).toBeUndefined()
+    expect(receipt.pending).toBeUndefined()
+    receipt.append(encoder.encode('data: [DONE]\n\n'))
+    expect(await receipt.finish('chat')).toBeUndefined()
+    expect(receipt.pending).toEqual([{ id: 'a', name: 'lookup' }])
+  })
+
+  it('keeps function calls separate from final Gemini and Responses replies', async () => {
+    const encoder = new TextEncoder()
+    const google = new ProviderCompletion()
+    google.append(encoder.encode(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Checking' }, { functionCall: { name: 'lookup' } }] }, finishReason: 'STOP' }] })))
+    expect(await google.finish('gemini')).toBeUndefined()
+    expect(google.pending).toMatchObject([{ name: 'lookup' }])
+    const responses = new ProviderCompletion()
+    responses.append(encoder.encode(JSON.stringify({ status: 'completed', output: [{ type: 'function_call', call_id: 'a', name: 'lookup' }] })))
+    expect(await responses.finish('responses')).toBeUndefined()
+    expect(responses.pending).toEqual([{ id: 'a', name: 'lookup' }])
+  })
+
   it('accepts a reader cancellation only after the final event', async () => {
     const receipt = new ProviderCompletion()
     const encoder = new TextEncoder()

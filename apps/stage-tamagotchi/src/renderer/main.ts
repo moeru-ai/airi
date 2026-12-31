@@ -40,7 +40,7 @@ import {
   electronAppReloadWindows,
   electronWindowBackdropUpdate,
 } from '../shared/eventa'
-import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryRead, memoryRetire, memoryRoute, memoryTool } from '../shared/eventa/memory'
+import { memoryCommitted, memoryDelivery, memoryExchange, memoryInvalidate, memoryRead, memoryRelease, memoryRetire, memoryRoute, memoryTool } from '../shared/eventa/memory'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
 import { useLocalMemory } from './composables/local-memory'
 import { createWindowBackdropHost } from './composables/window-backdrop'
@@ -75,6 +75,7 @@ configureAnalyticsAdapter(async (options) => {
 })
 registerAuthorizationHandler(browserAuthorizationHandler)
 registerAuthSessionBackend(createElectronMainAuthBackend(getElectronEventaContext()))
+const releaseMemory = defineInvoke(getElectronEventaContext(), memoryRelease)
 const routeMemory = defineInvoke(getElectronEventaContext(), memoryRoute)
 const committedMemory = defineInvoke(getElectronEventaContext(), memoryCommitted)
 const retire = defineInvoke(getElectronEventaContext(), memoryRetire)
@@ -132,6 +133,7 @@ registerConversationMemory({
       return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     }
     : undefined,
+  release: generation => releaseMemory(generation),
   route: (scope, signal, user) => routeMemory({ scope, user }, { signal }),
   committed: (generation, user, assistant, reply) => committedMemory({ generation, user, assistant, reply }, { signal: AbortSignal.timeout(1500) }),
 })

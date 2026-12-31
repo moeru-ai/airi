@@ -11,6 +11,7 @@ interface ConversationPort {
   deliver?: (generation: string, user: string, text: string, request: Request, selection: MemoryProviderSelection, shared: () => void) => Promise<Response>
   approveTool?: (generation: string, name: string, input: unknown) => Promise<boolean>
   exchange?: (generation: string, user: string, text: string, request: Request) => Promise<Response>
+  release?: (generation: string) => Promise<void>
   route: (scope: FormationScope, signal: AbortSignal, user: string) => Promise<string | undefined>
   committed: (generation: string, user: string, assistant: string, reply?: string) => Promise<boolean>
 }
@@ -52,8 +53,11 @@ export function createConversationMemory() {
     if (!turn)
       return
     turns.delete(key)
+    const generation = turn.generation
     if (turn.commit)
       void turn.commit.then(turn.release, turn.release)
+    else if (generation && desktop?.release)
+      void desktop.release(generation).then(turn.release, turn.release)
     else
       turn.release()
   }
@@ -90,8 +94,11 @@ export function createConversationMemory() {
       const timeout = AbortSignal.timeout(5000)
       const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout
       const generation = await desktop.route(scope, signal, user)
-      if (signal.aborted || turns.get(key) !== lease)
+      if (signal.aborted || turns.get(key) !== lease) {
+        if (generation)
+          await desktop.release?.(generation)
         return
+      }
       if (generation)
         lease.generation = generation
       else
@@ -162,21 +169,23 @@ export function createConversationMemory() {
       return
     const generation = turn.generation
     turn.generation = undefined
-    // A hint only. Main must obtain the actual committed source independently.
-    if (desktop.exchange) {
-      const message = messages.find(entry => entry.id === assistant)
-      if (typeof message?.content === 'string') {
-        const content = message.content
-        const port = desktop
-        turn.commit = Promise.resolve(persist?.()).then(() => port.committed(generation, user, assistant, content)).catch(() => {})
-      }
-      return
-    }
     const port = desktop
-    if (persist)
-      turn.commit = persist().then(() => port.committed(generation, user, assistant)).catch(() => {})
-    else
-      turn.commit = port.committed(generation, user, assistant).catch(() => {})
+    const complete = async (reply?: string) => {
+      try {
+        if (persist)
+          await persist()
+        if (reply === undefined)
+          await port.committed(generation, user, assistant)
+        else
+          await port.committed(generation, user, assistant, reply)
+      }
+      finally {
+        await port.release?.(generation)
+      }
+    }
+    // A hint only. Main must obtain the actual committed source independently.
+    const message = desktop.exchange && messages.find(entry => entry.id === assistant)
+    turn.commit = complete(typeof message?.content === 'string' ? message.content : undefined).catch(() => {})
   }
 
   return { begin, claimed, committed, delivery, toolGuard, invalidate, transport, finish }
