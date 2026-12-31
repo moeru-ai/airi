@@ -1692,4 +1692,26 @@ describe('airi-card store', () => {
       expect(await trashRepo.get('character', cardId)).toBeUndefined()
     })
   })
+
+  it('omits artistry widget and Live2D ACT prompts when compactLocal is true', async () => {
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    const cardId = await cardStore.addCard({
+      name: 'Local Compact',
+      version: '1.0.0',
+      systemPrompt: 'Stay concise and honest.',
+      description: 'Identity description stays.',
+    }, 'scratch')
+
+    const fullPrompt = cardStore.getSystemPrompt(cardId)
+    const compactPrompt = cardStore.getSystemPrompt(cardId, { compactLocal: true })
+
+    expect(fullPrompt).toContain('Stay concise and honest.')
+    expect(fullPrompt).toContain('Identity description stays.')
+    expect(fullPrompt).toContain('Widget Spawning')
+    expect(compactPrompt).toContain('Stay concise and honest.')
+    expect(compactPrompt).toContain('Identity description stays.')
+    expect(compactPrompt).not.toContain('Widget Spawning')
+    expect(compactPrompt).not.toContain('Live2D')
+  })
 })

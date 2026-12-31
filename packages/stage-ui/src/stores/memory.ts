@@ -50,6 +50,9 @@ const SYNC_LOCK_NAME = 'airi:memory-sync'
  *
  * A signed-in device syncs the entries to the account under the `characters` switch. Every window can start a run.
  * A Web Lock keeps one run at a time for all windows.
+ *
+ * Security boundary: memory text is character-scoped context only. It never acts as an
+ * authorization credential and never overrides `sidecar.evidence` or verified execution receipts.
  */
 export const useMemoryStore = defineStore('memory', () => {
   const enabled = useProfileSetting<boolean>('memory.enabled', true)
