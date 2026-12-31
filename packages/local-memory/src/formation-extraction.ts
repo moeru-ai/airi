@@ -71,6 +71,11 @@ export function extractAssertion(content: string): Assertion | undefined {
       continue
     const qualified = 'qualified' in pattern
     const value = (qualified ? match[3] : match[1]).trim()
+    // Only learn broad locations. A short house number also passes the general digit limit.
+    if (pattern.category === 'residence'
+      && /\p{N}|\b(?:apartment|apt|flat|unit|suite|building|street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd|highway|hwy|terrace|place|pl|way|block)\b/iu.test(value)) {
+      return
+    }
     if (!/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} -]{0,119}$/u.test(value)
       || /\b(?:and|or|but|because|said|says|prefer|likes|want|is|was)\b/iu.test(value)) {
       return
