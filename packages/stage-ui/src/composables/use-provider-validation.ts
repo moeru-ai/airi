@@ -86,8 +86,9 @@ export function useProviderValidation(providerId: string) {
   const isForcedValid = ref(false)
   // True from an edit until its debounced check starts. `isValid` still describes the old config.
   const isCheckPending = ref(false)
-  const isCheckPassed = computed(() => isValid.value && !isForcedValid.value && !isCheckPending.value && isValidating.value === 0)
   const validationMessage = ref('')
+  const isCheckPassed = computed(() => isValid.value && !isForcedValid.value && !isCheckPending.value && isValidating.value === 0)
+  const isCheckFailed = computed(() => !isValid.value && !isCheckPending.value && isValidating.value === 0 && Boolean(validationMessage.value))
 
   // Manual chat ping check state (settings pages only)
   const hasManualValidators = computedAsync(
@@ -280,6 +281,7 @@ export function useProviderValidation(providerId: string) {
     accountId,
     isValidating,
     isValid,
+    isCheckFailed,
     isCheckPassed,
     validationMessage,
     handleResetSettings,

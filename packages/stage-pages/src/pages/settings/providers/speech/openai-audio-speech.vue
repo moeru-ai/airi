@@ -120,8 +120,7 @@ watch(model, async () => {
 })
 
 const {
-  isValidating,
-  isValid,
+  isCheckFailed,
   isCheckPassed,
   validationMessage,
   forceValid,
@@ -136,7 +135,7 @@ const {
   >
     <!-- The advanced section starts collapsed, so the status shows here. -->
     <template #basic-settings="{ hasPendingConfigUpdate }">
-      <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
+      <Alert v-if="isCheckFailed && !hasPendingConfigUpdate" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
         <div :class="['whitespace-pre-wrap', 'break-words']">
           {{ validationMessage }}
         </div>

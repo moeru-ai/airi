@@ -108,4 +108,32 @@ describe('useProviderValidation', () => {
       unmount()
     }
   })
+
+  // https://github.com/moeru-ai/airi/pull/3973
+  //
+  // ROOT CAUSE:
+  //
+  // After a failed check, `isValid` and `validationMessage` kept the old error
+  // while the next edit waited for its debounce.
+  //
+  // We fixed this by reporting failures through `isCheckFailed`, which clears
+  // while an edit is pending.
+  it('does not report a failed check while an edit waits for its check', async () => {
+    const { validation, unmount } = mountProviderValidation({ apiKey: 'test-key', baseUrl: 'localhost:8000/v1' })
+
+    try {
+      await vi.waitFor(() => expect(validation.providerMetadata.value).toBeDefined())
+      validation.baseUrl.value = 'localhost:9000/v1'
+      await vi.waitFor(() => expect(validation.isCheckFailed.value).toBe(true), { timeout: 5000 })
+
+      validation.baseUrl.value = 'http://localhost:9000/v1'
+      await nextTick()
+
+      expect(validation.isCheckFailed.value).toBe(false)
+      await vi.waitFor(() => expect(validation.isCheckPassed.value).toBe(true), { timeout: 5000 })
+    }
+    finally {
+      unmount()
+    }
+  })
 })
