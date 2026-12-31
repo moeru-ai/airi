@@ -135,7 +135,7 @@ const {
     :additional-settings="defaultVoiceSettings"
   >
     <!-- The advanced section starts collapsed, so the status shows here. -->
-    <template #basic-settings>
+    <template #basic-settings="{ hasPendingConfigUpdate }">
       <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
         <div :class="['whitespace-pre-wrap', 'break-words']">
           {{ validationMessage }}
@@ -146,7 +146,7 @@ const {
           </Button>
         </template>
       </Alert>
-      <Alert v-if="isCheckPassed" tone="success" :title="t('settings.dialogs.onboarding.validationSuccess')" />
+      <Alert v-if="isCheckPassed && !hasPendingConfigUpdate" tone="success" :title="t('settings.dialogs.onboarding.validationSuccess')" />
     </template>
 
     <!-- Voice settings specific to OpenAI -->

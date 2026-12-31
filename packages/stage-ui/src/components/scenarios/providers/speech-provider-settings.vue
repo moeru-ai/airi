@@ -2,7 +2,7 @@
 import { errorMessageFrom } from '@moeru/std'
 import { computedAsync, useDebounceFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -34,14 +34,22 @@ const props = defineProps<{
 
 // Expose slots and emit events to allow customization
 defineSlots<{
-  'basic-settings': (props: any) => any
+  /**
+   * `hasPendingConfigUpdate` is true while local draft edits wait for the
+   * debounced save or an in-flight config write, before the store sees them.
+   */
+  'basic-settings': (props: { hasPendingConfigUpdate: boolean }) => any
   /**
    * Receives the settings object this component owns and persists. Bind the
    * controls to its fields. Controls bound to local refs move on screen and
    * never reach the provider configuration.
    */
   'voice-settings': (props: { voiceSettings: Record<string, any> }) => any
-  'advanced-settings': (props: any) => any
+  /**
+   * `hasPendingConfigUpdate` is true while local draft edits wait for the
+   * debounced save or an in-flight config write, before the store sees them.
+   */
+  'advanced-settings': (props: { hasPendingConfigUpdate: boolean }) => any
   'playground': (props: any) => any
 }>()
 const { t } = useI18n()
@@ -63,8 +71,9 @@ const baseUrl = ref('')
 // Voice settings as reactive objects to allow for different provider settings
 const voiceSettings = ref<Record<string, any>>({})
 let settingsInitialized = false
-let pendingPatch: Record<string, unknown> | undefined
-let inFlightPatch: Record<string, unknown> | undefined
+const pendingPatch = shallowRef<Record<string, unknown> | undefined>()
+const inFlightPatch = shallowRef<Record<string, unknown> | undefined>()
+const hasPendingConfigUpdate = computed(() => pendingPatch.value !== undefined || inFlightPatch.value !== undefined)
 let pendingProviderConfigUpdate: Promise<void> | undefined
 let applyingSnapshot = false
 
@@ -109,8 +118,8 @@ function reconcileSettings() {
 }
 
 function hasUnsavedField(field: string) {
-  return (pendingPatch !== undefined && Object.hasOwn(pendingPatch, field))
-    || (inFlightPatch !== undefined && Object.hasOwn(inFlightPatch, field))
+  return (pendingPatch.value !== undefined && Object.hasOwn(pendingPatch.value, field))
+    || (inFlightPatch.value !== undefined && Object.hasOwn(inFlightPatch.value, field))
 }
 
 watch(() => providers.value[props.providerId], reconcileSettings, { deep: true })
@@ -142,21 +151,21 @@ async function persistProviderConfig() {
   // validation finds this promise. Each cycle rechecks it, so it is saved.
   pendingProviderConfigUpdate = (async () => {
     for (;;) {
-      while (pendingPatch) {
-        const patch = pendingPatch
-        pendingPatch = undefined
-        inFlightPatch = patch
+      while (pendingPatch.value) {
+        const patch = pendingPatch.value
+        pendingPatch.value = undefined
+        inFlightPatch.value = patch
         try {
           const saved = await providerStore.patchProviderConfig(props.providerId, patch)
           if (!saved)
             throw new Error('The speech provider no longer exists')
         }
         catch (error) {
-          pendingPatch = Object.assign({}, patch, pendingPatch)
+          pendingPatch.value = Object.assign({}, patch, pendingPatch.value)
           throw error
         }
         finally {
-          inFlightPatch = undefined
+          inFlightPatch.value = undefined
         }
         reconcileSettings()
       }
@@ -175,7 +184,7 @@ async function persistProviderConfig() {
         console.error('Failed to validate speech provider:', errorMessageFrom(error))
       }
 
-      if (!pendingPatch)
+      if (!pendingPatch.value)
         break
     }
   })()
@@ -199,7 +208,7 @@ async function scheduleProviderConfigUpdate(patch: Record<string, unknown>) {
 
   // Accumulate only edited fields. Sending every local draft would restore
   // stale credentials after another renderer updates the provider snapshot.
-  pendingPatch = { ...pendingPatch, ...patch }
+  pendingPatch.value = { ...pendingPatch.value, ...patch }
   try {
     await debouncedUpdate()
   }
@@ -251,7 +260,7 @@ function handleResetVoiceSettings() {
         >
           <ProviderApiKeyInput v-if="!props.hideApiKey" v-model="apiKey" :provider-name="providerMetadata?.localizedName ?? ''" :placeholder="props.placeholder || 'API Key'" />
           <!-- Slot for provider-specific basic settings -->
-          <slot name="basic-settings" />
+          <slot name="basic-settings" :has-pending-config-update="hasPendingConfigUpdate" />
         </ProviderBasicSettings>
 
         <!-- Voice settings section -->
@@ -278,7 +287,7 @@ function handleResetVoiceSettings() {
             :placeholder="providerMetadata?.defaultConfig.baseUrl as string || ''" required
           />
           <!-- Slot for provider-specific advanced settings -->
-          <slot name="advanced-settings" />
+          <slot name="advanced-settings" :has-pending-config-update="hasPendingConfigUpdate" />
         </ProviderAdvancedSettings>
       </ProviderSettingsContainer>
 

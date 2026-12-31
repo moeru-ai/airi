@@ -254,6 +254,8 @@ export function useProviderValidation(providerId: string) {
     const defaultOptions = providerMetadata.value?.defaultConfig ?? {}
     providers.value[providerId] = { ...defaultOptions }
     isValid.value = false
+    isForcedValid.value = false
+    isCheckPending.value = false
     validationMessage.value = ''
     isValidating.value = 0
     manualTestPassed.value = false
