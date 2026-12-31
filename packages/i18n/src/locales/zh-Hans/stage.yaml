@@ -405,25 +405,28 @@ chat:
       unavailable: 记录不可用
   tool-calls:
     computer-use:
-      review: '桌面结果待核实，共 {count} 次工具调用'
-      review-failed: '桌面结果待核实，另有 {failed} 次工具调用失败'
-      rejected: 工具报告：操作已被拒绝。
-      unknown: 结果未知。重试前请先核对当前状态。
-      manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。窗口标题匹配不代表操作成功。如果无法确认，请不要重复操作。
-      cancelled: 工具报告：操作发出前已取消。
-      denied: 工具报告：未获授权，未发出操作。
-      pending: 工具正在等待授权。
-      authorized: 工具报告：已获授权，操作已送达。任务结果尚未核实。
-      observed: 观察调用已返回。任务结果尚未核实。
-      matched: 工具报告：窗口状态符合预期。任务结果尚未核实。
-      mismatch: 工具报告：窗口状态与预期不符。任务结果尚未核实。
-      png: 工具报告：PNG 标记符合预期。任务结果尚未核实。
-      invalid-png: 工具报告：PNG 检查未通过。任务结果尚未核实。
+      rejected: 已拒绝
+      unknown: 结果未知
+      manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。如果无法确认，请不要重复操作。
+      cancelled: 已取消
+      denied: 未获授权
+      not-run: 未执行
+      pending: 等待允许
+      delivered: 操作已发送
+      observed: 已截图
+      no-screenshot: 截图失败
+      matched: 窗口状态符合预期
+      mismatch: 窗口状态与预期不符
+      png: 截图检查通过
+      invalid-png: 截图检查未通过
     running-one: '正在 {name}'
     failed-one: '{name} 没成功'
+    unknown-one: '{name} 结果未知'
     combo-running: '连击 ×{count}'
     combo: '{count} 连击'
     combo-failed: '{count} 连击，{failed} 次落空'
+    combo-unknown: '{count} 连击，{unknown} 次结果未知'
+    combo-failed-unknown: '{count} 连击，{failed} 次落空，{unknown} 次结果未知'
     arguments: 参数
     result: 结果
     copy: 复制原始数据

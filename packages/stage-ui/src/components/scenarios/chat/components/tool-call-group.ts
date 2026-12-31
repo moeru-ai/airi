@@ -90,25 +90,32 @@ export function toolDisplayName(toolName: string) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-/** A call state, as `resolveToolCallBlockState` reads it from the result. */
-export type ToolCallState = 'executing' | 'done' | 'error'
+/**
+ * A call state, as `resolveToolCallBlockState` or the receipt of a desktop call reads it from the result.
+ *
+ * - `unknown`: the result does not tell whether the call ran.
+ * - `waiting`: the call ended while it waits for an approval.
+ */
+export type ToolCallState = 'executing' | 'done' | 'error' | 'unknown' | 'waiting'
 
 /**
  * What the folded line of a group says.
  *
  * - `running`: at least one call has no result yet. `current` is the newest running call.
- * - `settled`: every call has a result. `failed` counts the calls whose result is an error.
+ * - `settled`: every call has a result. `failed` counts the calls whose result is an error, and `unknown` counts the calls
+ *   whose outcome is unknown. The folded line shows only the first hits, so the counts cover every call.
  */
 export type ToolCallGroupSummary
   = | { phase: 'running', count: number, current: number }
-    | { phase: 'settled', count: number, failed: number }
+    | { phase: 'settled', count: number, failed: number, unknown: number }
 
 /** Summarizes the states of a group's calls, in call order. */
 export function summarizeToolCallGroup(states: readonly ToolCallState[]): ToolCallGroupSummary {
   const current = states.findLastIndex(state => state === 'executing')
   if (current >= 0)
     return { phase: 'running', count: states.length, current }
-  return { phase: 'settled', count: states.length, failed: states.filter(state => state === 'error').length }
+  const countOf = (state: ToolCallState) => states.filter(value => value === state).length
+  return { phase: 'settled', count: states.length, failed: countOf('error'), unknown: countOf('unknown') }
 }
 
 /** The JSON type of a plain value. The view marks it, so the number `0` and the string `"0"` read differently. */
