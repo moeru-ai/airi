@@ -36,11 +36,12 @@ export const RecipeIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/))
 
 /**
  * The hash of what a recipe does: the version of the rule, the hash function, and the digest. The ADR of the recipe
- * signatures defines version 1.
+ * signatures defines version 1, which has a SHA-512 digest.
  *
- * A token can hold a hash of a later rule. A client then says that the file needs a newer app.
+ * A token can hold a hash of a later rule. A client then says that the file needs a newer app. So the schema takes each
+ * form of a later version.
  */
-export const RecipeContentHashSchema = v.pipe(v.string(), v.regex(/^\d+:[a-z\d]+:[\da-f]+$/))
+export const RecipeContentHashSchema = v.pipe(v.string(), v.regex(/^(?:1:sha512:[\da-f]{128}|(?!1:)\d+:[a-z\d]+:[\da-f]+)$/))
 
 /** A copyright notice, for example `© 2026 Example`. */
 export const RecipeCopyrightSchema = v.object({
