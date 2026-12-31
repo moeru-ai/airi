@@ -258,11 +258,6 @@ The tool result and its audit record share the same execution outcome.
 Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
 Restart only restores audit status.
 
-`desktop_get_session_trace` adds `atEvent` to each entry from the current process.
-Its `authorization`, `dispatch`, and `result` fields describe only that event.
-For example, `not_dispatched` at the time of a request does not rule out a later dispatch.
-The entry does not prove task completion or authorize a retry.
-
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
 - `desktop_reject_pending_action`

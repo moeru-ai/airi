@@ -1004,15 +1004,14 @@ pages:
       configured: '¡X / Twitter está configurado correctamente!'
     stickers:
       frequency: Frecuencia de stickers
-      frequency-description: Permite stickers en este porcentaje de respuestas. El personaje decide si un sticker es adecuado.
+      frequency-description: Con qué frecuencia el personaje envía un sticker. El personaje decide si un sticker es adecuado.
       frequency-options:
-        25: Ocasionalmente (25%)
-        50: A veces (50%)
-        75: A menudo (75%)
-        100: Siempre que sea adecuado (100%)
+        low: Ocasionalmente
+        medium: A veces
+        high: A menudo
       description: Añade reacciones con imágenes a las respuestas del chat
       enable: Activar stickers
-      enable-description: Deja que el personaje elija un sticker por respuesta apta según su nombre y etiquetas de emoción.
+      enable-description: El personaje puede añadir un sticker a una respuesta. Lo elige según su nombre y sus etiquetas de emoción.
       local-only: Las imágenes permanecen en este dispositivo. La sincronización del chat en la nube solo transfiere texto por ahora.
       catalog: Stickers disponibles
       unavailable: Sticker no disponible

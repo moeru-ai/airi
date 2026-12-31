@@ -167,13 +167,15 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
    * decides one scale for both, so the window ends where the card ends.
    */
   function fit({ window, card }: CardWindow, { height, pull }: CardWindowFit) {
-    if (!card)
+    if (!card || !Number.isFinite(height) || height <= 0)
       return
     // The page counts in CSS pixels, and its zoom factor turns them into pixels of the screen.
     const zoom = window.webContents.getZoomFactor()
     const full = { width: card.width * zoom, height: height * zoom }
     const frame = { width: 2 * CARD_WINDOW_FRAME.side * zoom, height: (CARD_WINDOW_FRAME.top + CARD_WINDOW_FRAME.side) * zoom }
     const from = pull?.from ?? window.getBounds()
+    if (pull?.from && ![from.x, from.y, from.width, from.height].every(Number.isFinite))
+      return
     const { workArea } = screen.getDisplayMatching(from)
     // The bar keeps room for its button and for a hand that moves the window, also over a card that is far too high.
     const smallest = 2 * CARD_WINDOW_FRAME.button / card.width
@@ -189,6 +191,8 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
       // A step of a key can be less than one pixel of the width. It starts from the exact scale, so the steps add up.
       const start = pull.from ? (pull.from.width - frame.width) / full.width : Math.min(card.scale, largest)
       const scale = start + (pull.deltaX * line.x + pull.deltaY * line.y) / (line.x ** 2 + line.y ** 2)
+      if (!Number.isFinite(scale))
+        return
       card.scale = Math.min(Math.max(scale, smallest), largest)
     }
 
@@ -208,7 +212,9 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
       width: Math.max(workArea.x + workArea.width, from.x + from.width) - left,
       height: Math.max(workArea.y + workArea.height, from.y + from.height) - top,
     }
-    window.setBounds(clampBoundsWithinRect({ x, y, ...size }, room))
+    const bounds = clampBoundsWithinRect({ x, y, ...size }, room)
+    if (Object.values(bounds).every(Number.isFinite))
+      window.setBounds(bounds)
   }
 
   function prepare(): Promise<CardWindow> {
@@ -237,6 +243,9 @@ export function setupCardWindows(params: { serverChannel: ServerChannel, i18n: I
   }
 
   async function openWindow(key: string, { home, width }: OpenRequest, chat: WebContents) {
+    if (!Number.isFinite(width) || width <= 0)
+      throw new RangeError('Card width must be finite and positive')
+
     // Another card that opens meanwhile gets a window of its own.
     const next = prepare()
     spare = undefined

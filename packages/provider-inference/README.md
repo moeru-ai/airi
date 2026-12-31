@@ -124,3 +124,17 @@ Speech segments reuse known models and refresh a missing model, including models
 A successful, validated response replaces the entire catalog, including when it contains no models.
 Failed or canceled discovery leaves the last successful catalog unchanged and reports the error to the caller.
 The chat adapter accepts the xsAI WAV option and requires the stream's `[DONE]` marker before returning audio.
+
+## OpenAI speech
+
+OpenAI shuts down `tts-1`, `tts-1-hd`, and `gpt-4o-mini-tts` on 2027-01-06. Their replacement, `gpt-realtime-2.1-mini`, only runs on the Realtime WebSocket API.
+The OpenAI speech provider reads the text through one out-of-band Realtime response. It returns 24 kHz PCM16 mono audio in a WAV file.
+
+As supported policy, a saved shut-down model id resolves to `gpt-realtime-2.1-mini` when speech runs.
+Provider settings, speech module selections, and character cards all store this id. The resolver covers each of them without a stored-data migration.
+The voice list also names the shut-down ids, so a saved selection keeps its voices.
+This mapping follows the replacement that the [OpenAI deprecations page](https://developers.openai.com/api/docs/deprecations) gives.
+
+Realtime has 10 built-in voices. `fable`, `nova`, and `onyx` fail with a message that lists the available voices.
+A saved speed outside 0.25 to 1.5 is clamped to that range.
+The model can change words when it reads. The [OpenAI text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech#generate-speech-with-realtime) notes this.

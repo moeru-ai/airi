@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DockSize, DockVariant } from '@proj-airi/ui'
 
-import { Dock, DockButton, dockEdgeItemClasses, dockItemClasses, DockSeparator, DropdownMenu, MenuItem, Tooltip, TransitionBud } from '@proj-airi/ui'
+import { Dock, DockButton, dockItemColorClasses, DockSeparator, DropdownMenu, MenuItem, Tooltip, TransitionBud } from '@proj-airi/ui'
 import { computed, reactive, shallowRef } from 'vue'
 
 import sceneUrl from '../../assets/backgrounds/cute-streaming-room-with-pastel-decor.avif'
@@ -150,11 +150,15 @@ const states = [
           <span :class="['text-sm font-medium']">Floating chat dock: horizontal, small, blurry</span>
           <Dock variant="blurry">
             <DockButton icon="i-lucide:minimize-2" label="Hide chat" />
-            <!-- A custom item takes `dockItemClasses`, so its icon and text match the buttons beside it. -->
+            <!--
+              A custom item with text takes `data-dock-item="wide"` and `dockItemColorClasses`, so the dock draws its
+              hover background and its text matches the buttons beside it.
+            -->
             <Tooltip label="Conversations">
               <button
                 type="button"
-                :class="['flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2 outline-none transition-colors', dockItemClasses('blurry')]"
+                data-dock-item="wide"
+                :class="['flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2 outline-none', dockItemColorClasses('blurry')]"
               >
                 <span :class="['size-6 flex items-center justify-center']">
                   <span :class="['i-mingcute:chat-2-line size-4']" />
@@ -186,13 +190,13 @@ const states = [
         <div :class="['flex flex-col gap-3']">
           <span :class="['text-sm font-medium']">Controls Island: vertical, medium, blurry, with a grip</span>
           <Dock orientation="vertical" size="md" variant="blurry">
-            <!-- An item that is not round and sits at an end takes `dockEdgeItemClasses`, so its hover follows the end. -->
+            <!-- A custom item with an icon, such as a grip, takes `data-dock-item="icon"`, so it overlaps the button beside it. -->
             <Tooltip label="Drag to move the window" side="right" variant="blurry">
               <div
+                data-dock-item="icon"
                 :class="[
-                  'h-6 w-9 flex cursor-move items-center justify-center transition-colors',
-                  dockItemClasses('blurry'),
-                  dockEdgeItemClasses('md', 'vertical', 'start'),
+                  'h-6 w-9 flex cursor-move items-center justify-center rounded-full',
+                  dockItemColorClasses('blurry'),
                 ]"
               >
                 <span :class="['i-mingcute:dots-vertical-fill size-4 text-neutral-400/70 dark:text-neutral-400']" />

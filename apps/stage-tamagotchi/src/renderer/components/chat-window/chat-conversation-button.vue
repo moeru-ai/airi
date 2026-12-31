@@ -2,7 +2,7 @@
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
 import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
-import { Avatar, dockItemClasses } from '@proj-airi/ui'
+import { Avatar, dockItemColorClasses } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -46,12 +46,13 @@ const shapeClasses = computed(() => {
 <template>
   <button
     type="button"
+    data-dock-item="wide"
     :aria-label="label"
     :title="label"
     :class="[
-      'min-w-0 flex items-center rounded-full outline-none transition-colors',
+      'min-w-0 flex items-center rounded-full outline-none',
       'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-      dockItemClasses('blurry'),
+      dockItemColorClasses('blurry'),
       shapeClasses,
     ]"
   >

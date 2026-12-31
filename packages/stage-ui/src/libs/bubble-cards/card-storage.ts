@@ -1,9 +1,31 @@
-import type { CardScript } from './script'
+import type { CardScript, CardStorageDeclaration } from './script'
 
 /** A stored value with the version of the module that wrote it. */
 export interface StoredRecipeValue {
   value: unknown
   version: number
+}
+
+/**
+ * Whether a module can read a stored value, from its declaration alone. `version` is the one that wrote the value. A
+ * migrate can still fail on the value itself. See {@link readStored}.
+ */
+export function readsStorage(declared: CardStorageDeclaration | undefined, version: number): boolean {
+  return Boolean(declared && (declared.version === version || declared.migrates))
+}
+
+/**
+ * The stored value as the cards of a module read it, or `undefined` when they cannot. The migrate of a module runs for a
+ * value of another version, and one that throws cannot read it.
+ */
+export function readStored(script: CardScript, record: StoredRecipeValue): { value: unknown } | undefined {
+  const declared = script.storage()
+  if (!declared || !readsStorage(declared, record.version))
+    return undefined
+  if (declared.version === record.version)
+    return { value: record.value }
+  const migrated = script.migrate(record.value, record.version)
+  return 'value' in migrated ? migrated : undefined
 }
 
 /**
@@ -17,13 +39,6 @@ export interface StoredRecipeValue {
  * // => { days: 3 } for a module that declares `storage = { version: 1 }`
  */
 export function storedFor(script: CardScript, record: StoredRecipeValue | undefined): unknown {
-  const storage = script.storage()
-  if (!storage || !record)
-    return null
-  if (record.version === storage.version)
-    return record.value
-  if (!storage.migrates)
-    return null
-  const migrated = script.migrate(record.value, record.version)
-  return 'value' in migrated ? migrated.value : null
+  const read = record && readStored(script, record)
+  return read ? read.value : null
 }

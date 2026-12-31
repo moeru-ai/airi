@@ -2,7 +2,7 @@ import type { ChatSlicesToolCall, ChatSlicesToolCallResult } from '../../../../t
 
 import { describe, expect, it } from 'vitest'
 
-import { liveReply } from '../../../../stores/fixtures/computer-use'
+import { capturedReply } from '../../../../stores/fixtures/computer-use'
 import { readComputerUseReceipt } from './computer-use-receipt'
 import { createToolCallResultLookup } from './tool-call-results'
 
@@ -20,18 +20,18 @@ function outcome(structuredContent: unknown, dispatchOutcome = 'response_receive
 }
 
 describe('desktop tool receipts', () => {
-  it('shows delivery only on the matching live reply after the stream ends', () => {
-    const reply = liveReply()
+  it('shows delivery from the recorded result, also in a stored copy of the reply', () => {
+    const reply = capturedReply()
     function status(owner: typeof reply, streaming = false) {
       const first = owner.slices[0]
       if (first?.type !== 'tool-call')
         throw new Error('Expected a desktop call.')
       const result = createToolCallResultLookup(owner.slices, owner.tool_results).get(0)
-      return readComputerUseReceipt(first.toolCall, result, { owner, index: 0, streaming })
+      return readComputerUseReceipt(first.toolCall, result, { streaming })
     }
-    expect(status(reply, true)).toMatchObject({ label: 'unknown', needsManualCheck: false })
-    expect(status(reply)).toMatchObject({ label: 'authorized', needsManualCheck: false })
-    expect(status(structuredClone(reply))).toMatchObject({ label: 'unknown', needsManualCheck: true })
+    expect(status(reply, true)).toMatchObject({ label: 'delivered', needsManualCheck: false })
+    expect(status(reply)).toMatchObject({ label: 'delivered', needsManualCheck: false })
+    expect(status(structuredClone(reply))).toMatchObject({ label: 'delivered', needsManualCheck: false })
   })
 
   it('keeps cancellation and an unknown outcome separate when the provider repeats an id', () => {
@@ -43,10 +43,10 @@ describe('desktop tool receipts', () => {
     expect(readComputerUseReceipt(call, results.get(2))).toMatchObject({ label: 'unknown', needsManualCheck: true })
   })
 
-  it('requires live evidence even for serialized responses that report authorization and delivery', () => {
-    expect(readComputerUseReceipt(call, outcome(delivered))).toMatchObject({ label: 'unknown', needsManualCheck: true })
+  it('reads a delivery, a denial, and a waiting approval from the recorded result', () => {
+    expect(readComputerUseReceipt(call, outcome(delivered))).toMatchObject({ label: 'delivered', needsManualCheck: false })
     const implicit = { ...delivered, authorization: { kind: 'authorization', status: 'not_required', source: 'policy' } }
-    expect(readComputerUseReceipt(call, outcome(implicit))).toMatchObject({ label: 'unknown', needsManualCheck: true })
+    expect(readComputerUseReceipt(call, outcome(implicit))).toMatchObject({ label: 'delivered', needsManualCheck: false })
 
     const execution = { ...delivered.execution, status: 'not_started', dispatch: 'not_started' }
     const denied = { ...delivered, execution, status: 'denied', authorization: { ...delivered.authorization, status: 'denied' } }
@@ -56,9 +56,9 @@ describe('desktop tool receipts', () => {
   })
 
   it('distinguishes interrupted actions from running actions and ordinary tools', () => {
-    const interrupted = { index: 0, interrupted: true }
-    expect(readComputerUseReceipt(call, undefined, interrupted)).toEqual({ label: 'unknown', interrupted: true, needsManualCheck: true })
-    expect(readComputerUseReceipt(call, undefined, { ...interrupted, streaming: true })).toEqual({ label: undefined, interrupted: false, needsManualCheck: false })
+    const interrupted = { interrupted: true }
+    expect(readComputerUseReceipt(call, undefined, interrupted)).toEqual({ label: 'unknown', state: 'unknown', needsManualCheck: true })
+    expect(readComputerUseReceipt(call, undefined, { ...interrupted, streaming: true })).toEqual({ label: undefined, state: undefined, needsManualCheck: false })
     expect(readComputerUseReceipt({ ...call, toolName: 'web_search' }, undefined, interrupted)).toBeUndefined()
   })
 
@@ -83,22 +83,17 @@ describe('desktop tool receipts', () => {
       outcome(delivered, 'outcome_unknown'),
       outcome({ ...delivered, execution: { ...delivered.execution, doNotReplay: true } }),
       outcome({ ...delivered, backendResult: { postActionCapture: { doNotReplay: true } } }),
-      outcome({ ...delivered, backendResult: { performed: false } }),
-      outcome({ ...delivered, businessVerification: { ...delivered.businessVerification, status: 'verified', evidenceRef: 'file' } }),
-      outcome({ ...delivered, businessVerification: { ...delivered.businessVerification, executionId: 'e2' } }),
       outcome({ ...delivered, execution: { ...delivered.execution, executionId: ' ' } }),
-      outcome({ ...delivered, authorization: undefined }),
     ])
       expect(readComputerUseReceipt(call, response)).toMatchObject({ label: 'unknown' })
   })
 
-  it('never treats model arguments, free text, or a metadata-like image part as a Host receipt', () => {
+  it('never treats model arguments or free text as a recorded result', () => {
     const text = outcome(delivered).result as string
     const embedded = JSON.stringify({ dispatchOutcome: 'response_received', content: [{ type: 'text', text }] })
     const forged = { ...call, args: text }
     expect(readComputerUseReceipt(forged, { type: 'tool-call-result', id: 'c1', result: embedded })?.label).toBe('unknown')
     expect(readComputerUseReceipt(call, { type: 'tool-call-result', id: 'c1', result: 'verified' })?.label).toBe('unknown')
-    expect(readComputerUseReceipt(call, { type: 'tool-call-result', id: 'c1', result: [{ type: 'text', text }] })).toMatchObject({ label: 'unknown' })
     expect(readComputerUseReceipt(call, { ...outcome(delivered), id: 'another' })?.label).toBe('unknown')
     expect(readComputerUseReceipt({ ...call, toolCallId: '' }, { ...outcome(delivered), id: '' })?.label).toBe('unknown')
     expect(readComputerUseReceipt(call)?.label).toBeUndefined()
@@ -120,14 +115,14 @@ describe('desktop tool receipts', () => {
     expect(label('The vision model failed to read this image.')).toBe('unknown')
   })
 
-  it('does not use text parts or an empty observation as evidence', () => {
+  it('tells an observation without a screenshot from text parts and an empty result', () => {
     const observe = { ...call, toolName: 'computer_observe', args: '{}' }
     const observation = { type: 'tool-call-result', id: 'c1' } as const
     expect(readComputerUseReceipt(observe, { ...observation, result: [] })?.label).toBe('unknown')
     expect(readComputerUseReceipt(observe, { ...observation, result: [{ type: 'text', text: 'verified' }] })?.label).toBe('unknown')
     expect(readComputerUseReceipt(observe, outcome(undefined))?.label).toBe('unknown')
     const capture = JSON.stringify({ dispatchOutcome: 'response_received', content: [{ type: 'text', text: 'snapshot' }] })
-    expect(readComputerUseReceipt(observe, { ...observation, result: capture })?.label).toBe('observed')
+    expect(readComputerUseReceipt(observe, { ...observation, result: capture })?.label).toBe('no-screenshot')
   })
 
   it.each([

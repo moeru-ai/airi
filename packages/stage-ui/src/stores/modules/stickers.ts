@@ -1,3 +1,5 @@
+import type { StickerFrequency } from '@proj-airi/core-agent'
+
 import type { StickerEntry } from '../../types/sticker'
 
 import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
@@ -53,10 +55,33 @@ export function stickerDisplayName(entry: StickerEntry, t: (key: string) => stri
   }
 }
 
+/**
+ * The percentage that the settings store for each frequency. Account sync shares the setting with clients that draw lots
+ * by this percentage, so the stored format stays a percentage.
+ */
+const STORED_PERCENT: Record<StickerFrequency, number> = { low: 25, medium: 50, high: 75 }
+
+/**
+ * Reads a stored percentage. The settings can also hold 100, which other clients offer.
+ *
+ * @example
+ * frequencyOfPercent(100)
+ * // => 'high'
+ */
+function frequencyOfPercent(stored: unknown): StickerFrequency {
+  const percent = Number(stored)
+  if (percent <= STORED_PERCENT.low)
+    return 'low'
+  return percent > STORED_PERCENT.medium ? 'high' : 'medium'
+}
+
 /** IndexedDB owns the library. Broadcasts invalidate snapshots without sending image bytes between windows. */
 export const useStickersStore = defineStore('stickers', () => {
   const enabled = useProfileSetting('stickers.enabled', false)
-  const frequency = useProfileSetting('stickers.frequency', 50)
+  const frequency = useProfileSetting<StickerFrequency>('stickers.frequency', 'medium', {
+    deserialize: frequencyOfPercent,
+    serialize: value => STORED_PERCENT[value],
+  })
   const overrides = ref<StickerEntry[]>([])
   const customArtwork = ref<Record<string, string>>({})
   const error = ref(false)
@@ -87,19 +112,11 @@ export const useStickersStore = defineStore('stickers', () => {
   })))
   const catalog = computed(() => enabled.value ? libraryCatalog.value : undefined)
 
-  /** Every awaited read includes persisted edits. Web Locks serialize writes from different renderer windows. */
-  function load() {
+  /** Runs the reads in order, so a slow read cannot replace the result of a later one. */
+  function enqueueRead(read: () => Promise<void>) {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
       try {
-        const { records, images } = await stickersRepo.read()
-        if (disposed)
-          return
-        for (const image of images) {
-          if (!customArtwork.value[image.id])
-            customArtwork.value[image.id] = URL.createObjectURL(image.blob)
-        }
-        overrides.value = records
-        error.value = false
+        await read()
       }
       catch (cause) {
         error.value = true
@@ -107,6 +124,21 @@ export const useStickersStore = defineStore('stickers', () => {
       }
     })
     return pendingLoad
+  }
+
+  /** Every awaited read includes persisted edits. Web Locks serialize writes from different renderer windows. */
+  function load() {
+    return enqueueRead(async () => {
+      const { records, images } = await stickersRepo.read()
+      if (disposed)
+        return
+      for (const image of images) {
+        if (!customArtwork.value[image.id])
+          customArtwork.value[image.id] = URL.createObjectURL(image.blob)
+      }
+      overrides.value = records
+      error.value = false
+    })
   }
 
   async function save(id: string, name: string, emotions: readonly string[], file?: File) {
@@ -153,11 +185,21 @@ export const useStickersStore = defineStore('stickers', () => {
     post({ id })
   }
 
-  /** Freeze eligibility before loading. Copy model metadata before provider startup or a queue wait. */
+  /** Reads the switch before the entries load. Copies the entries before the provider starts or the queue waits. */
   async function selectCatalogForReply() {
-    if (!enabled.value || (frequency.value < 100 && Math.random() * 100 >= frequency.value))
+    if (!enabled.value)
       return undefined
-    await load()
+    try {
+      await enqueueRead(async () => {
+        const records = await stickersRepo.readEntries()
+        if (!disposed)
+          overrides.value = records
+      })
+    }
+    catch {
+      // The reply goes out without stickers, because the text does not need them. The settings page shows `error`.
+      return undefined
+    }
     return libraryCatalog.value.map(sticker => ({ ...sticker }))
   }
 

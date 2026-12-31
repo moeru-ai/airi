@@ -1,27 +1,51 @@
 <script setup lang="ts">
+import type { Citation } from '@proj-airi/core-agent'
+
 import DOMPurify from 'dompurify'
 
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { withoutPendingMath } from '../../composables/chat-math'
 import { useMarkdown } from '../../composables/markdown'
+import { citationSources, markCitationLinks } from './citations'
 
 interface Props {
   content: string
   class?: string | string[]
   /** True while the message streams. A formula that is still open is not rendered, so it does not flash as an error. */
   streaming?: boolean
+  /** The sources that the reply cites. A link to one of them becomes a pill with the icon of the site. */
+  citations?: Citation[]
 }
 
 const props = defineProps<Props>()
+const sources = computed(() => citationSources(props.citations ?? []))
 
 const processedContent = ref('')
 const { process, processSync } = useMarkdown()
 let processRequestId = 0
 
+/** Sanitizes the HTML of the Markdown, then turns the links to cited pages into source pills. */
+function render(html: string) {
+  const safe = DOMPurify.sanitize(html)
+  if (!sources.value.length)
+    return safe
+  const template = document.createElement('template')
+  template.innerHTML = safe
+  markCitationLinks(template.content, sources.value)
+  return template.innerHTML
+}
+
+// A site without an icon shows the first letter of its name. The error event does not bubble, so the root listens to
+// it in the capture phase.
+function hideBrokenIcon(event: Event) {
+  if (event.target instanceof HTMLImageElement && event.target.parentElement?.classList.contains('citation-pill__icon'))
+    event.target.hidden = true
+}
+
 async function processRichContent(content: string, requestId: number) {
   try {
-    const result = DOMPurify.sanitize(await process(content))
+    const result = render(await process(content))
     if (requestId === processRequestId)
       processedContent.value = result
   }
@@ -40,7 +64,7 @@ function processContent() {
   }
 
   try {
-    processedContent.value = DOMPurify.sanitize(processSync(content))
+    processedContent.value = render(processSync(content))
   }
   catch (error) {
     console.warn('Failed to process markdown:', error)
@@ -52,13 +76,14 @@ function processContent() {
     void processRichContent(content, requestId)
 }
 
-watch(() => [props.content, props.streaming], processContent, { immediate: true })
+watch(() => [props.content, props.streaming, sources.value], processContent, { immediate: true })
 </script>
 
 <template>
   <div
     :class="props.class"
     class="markdown-content"
+    @error.capture="hideBrokenIcon"
     v-html="processedContent"
   />
 </template>
@@ -203,5 +228,76 @@ watch(() => [props.content, props.streaming], processContent, { immediate: true 
 
 .dark .markdown-content :deep(.shiki span[style*="--shiki-dark-background"]) {
   background-color: var(--shiki-dark-background, var(--shiki-dark-bg, transparent)) !important;
+}
+/*
+  A source pill sits in the line where the reply cites the page. It takes the text color of the host, as a blockquote
+  does, and has no underline. `vertical-align` keeps it centered on the text of the line.
+*/
+.markdown-content :deep(a.citation-pill) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  max-width: 14em;
+  height: 1.6em;
+  margin-inline: 0.15em;
+  border-radius: 9999px;
+  padding-inline: 0.2em 0.55em;
+  vertical-align: 0.1em;
+  font-size: 0.75em;
+  line-height: 1;
+  text-decoration: none;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  transition: background-color 150ms;
+}
+
+.markdown-content :deep(a.citation-pill:hover) {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.markdown-content :deep(a.citation-pill:focus-visible) {
+  outline: 2px solid color-mix(in srgb, currentColor 50%, transparent);
+  outline-offset: 1px;
+}
+
+/* The first letter of the site lies under its icon, so it shows when the icon is missing. */
+.markdown-content :deep(.citation-pill__icon) {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  overflow: hidden;
+  border-radius: 9999px;
+  font-size: 0.9em;
+  font-weight: 600;
+  background: #fff;
+  color: #525252;
+}
+
+.markdown-content :deep(.citation-pill__icon::before) {
+  content: attr(data-initial);
+}
+
+.markdown-content :deep(.citation-pill__icon img) {
+  position: absolute;
+  inset: 0.1em;
+  width: calc(100% - 0.2em);
+  height: calc(100% - 0.2em);
+  object-fit: contain;
+  background: #fff;
+}
+
+.markdown-content :deep(.citation-pill__label) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-content :deep(a.citation-pill) {
+    transition: none;
+  }
 }
 </style>
