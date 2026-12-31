@@ -365,6 +365,7 @@ describe('seedTrustedClients', () => {
 
     await seedTrustedClients(db as any, {
       PUBLIC_URL: 'http://localhost:3000',
+      AUTH_MARKET_REDIRECT_URIS: [],
     } as any)
 
     // 3 trusted clients + 1 API resource + 3 client-resource links
@@ -451,6 +452,7 @@ describe('seedTrustedClients', () => {
 
     await seedTrustedClients(db as any, {
       PUBLIC_URL: 'http://localhost:3000',
+      AUTH_MARKET_REDIRECT_URIS: [],
     } as any)
 
     // 2 inserted clients + 1 API resource + 3 client-resource links
@@ -466,11 +468,34 @@ describe('seedTrustedClients', () => {
 
     await seedTrustedClients(db as any, {
       PUBLIC_URL: 'https://api.airi.build',
+      AUTH_MARKET_REDIRECT_URIS: [],
     } as any)
 
     expect(capturedValues[1].redirectUris).toEqual([
       'https://api.airi.build/api/auth/oidc/electron-callback',
     ])
+  })
+
+  it('seeds the market client with its callbacks and links it to the API resource', async () => {
+    const { db, values, capturedValues } = createMockDb([[], [], [], []])
+
+    await seedTrustedClients(db as any, {
+      PUBLIC_URL: 'https://api.example.com',
+      AUTH_MARKET_REDIRECT_URIS: ['https://market.example.com/auth/callback'],
+    } as any)
+
+    // 4 trusted clients + 1 API resource + 4 client-resource links
+    expect(values).toHaveBeenCalledTimes(9)
+    const marketClient = capturedValues[3]
+    expect(marketClient).toMatchObject({
+      clientId: 'airi-market',
+      clientSecret: null,
+      public: true,
+      tokenEndpointAuthMethod: 'none',
+      requirePKCE: true,
+      redirectUris: ['https://market.example.com/auth/callback'],
+    })
+    expect(capturedValues.slice(5).map(link => link.clientId)).toContain('airi-market')
   })
 })
 
