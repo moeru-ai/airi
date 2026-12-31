@@ -1,8 +1,9 @@
 import type { ExecutableTool } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 
-import type { ElectronMcpConfigText, ElectronMcpToolDescriptor } from '../../../shared/eventa'
+import type { ElectronMcpCallToolResult, ElectronMcpConfigText, ElectronMcpToolDescriptor } from '../../../shared/eventa'
 
 import { PiniaColada } from '@pinia/colada'
+import { streamFrom } from '@proj-airi/core-agent'
 import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { setupSynced, usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia/setup-synced'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
@@ -22,7 +23,7 @@ import { resolveToolExposure, useMcpToolCatalog } from '../../pages/settings/mod
 import { useTamagotchiMcpToolsStore } from './mcp'
 
 const invokeMocks = vi.hoisted(() => ({
-  callMcpTool: vi.fn(async () => ({
+  callMcpTool: vi.fn(async (): Promise<ElectronMcpCallToolResult> => ({
     content: [{ type: 'text', text: 'ok' }],
     isError: false,
   })),
@@ -62,6 +63,10 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
   return {
     useElectronEventaContext: () => shallowRef(context),
     useElectronEventaInvoke: (event: { receiveEvent?: { id?: string } }) => {
+      if (event?.receiveEvent?.id === 'eventa:invoke:electron:dual-path:get-config-receive')
+        return vi.fn(async () => ({ activePath: 'closed-api', closedApi: { baseUrl: '', model: '' }, openLocal: { serverScript: '' }, continual: { replayRatio: 0.5 } }))
+      if (event?.receiveEvent?.id?.startsWith('eventa:invoke:electron:dual-path:'))
+        return vi.fn(async () => undefined)
       if (event?.receiveEvent?.id === 'eventa:invoke:electron:mcp:list-tools-receive')
         return invokeMocks.listMcpTools
       if (event?.receiveEvent?.id === 'eventa:invoke:electron:mcp:call-tool-receive')
@@ -379,6 +384,50 @@ describe('useTamagotchiMcpToolsStore', () => {
     await expect.element(settings.getByTestId('terminal-connection-status')).toHaveTextContent('status.unknown')
     await expect.poll(terminalIsVisible).toBe(false)
     expect(invokeMocks.callMcpTool).not.toHaveBeenCalled()
+  })
+
+  it('uses private Host evidence for progress without exposing it to the provider', async () => {
+    const pinia = createPinia()
+    const view = render(defineComponent({ setup() {
+      useTamagotchiMcpToolsStore()
+      return () => h('div')
+    } }), { global: { plugins: rendererPlugins(pinia) } })
+    onTestFinished(() => {
+      view.unmount()
+      disposePinia(pinia)
+    })
+    invokeMocks.getRuntimeStatus.mockResolvedValue({ servers: [{ name: 'airi-terminal', state: 'running' }] })
+    invokeMocks.listMcpTools.mockResolvedValue([directTerminal])
+    invokeMocks.registerRequest.mockResolvedValueOnce({ requestId: 'request' })
+    await useTamagotchiMcpToolsStore(pinia).refresh()
+    const owner = { sessionId: 'session', turnId: 'turn' }
+    const text = 'List the files.'
+    await useChatStore(pinia).emitBeforeSendHooks(text, { ...owner, message: { role: 'user', content: text }, contexts: {}, composedMessage: [] })
+    const terminal = useLlmToolsStore(pinia).activeTools.find(tool => tool.function.name === 'terminal_exec')!
+    const tool: Tool = {
+      ...terminal,
+      execute: (input, options) => terminal.execute(input, Object.assign({}, options, { attribution: { ...owner, toolCallId: options.toolCallId } })),
+    }
+    let step = 0
+    const prompts: boolean[] = []
+    const fetch: typeof globalThis.fetch = async (_, init) => {
+      step++
+      expect(String(init?.body)).not.toContain('private-digest')
+      prompts.push(String(init?.body).includes('Progress checkpoint'))
+      if (step <= 4)
+        invokeMocks.callMcpTool.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Read' }], decisionEvidence: { digest: 'private-digest' } })
+      const delta = step > 4 ? { content: 'Done' } : { tool_calls: [{ index: 0, id: `call-${step}`, type: 'function', function: { name: 'terminal_exec', arguments: '{}' } }] }
+      const chunk = { choices: [{ index: 0, delta, finish_reason: step > 4 ? 'stop' : 'tool_calls' }] }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+    await streamFrom({
+      model: 'test',
+      chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }) },
+      conversation: { turns: [] },
+      options: { tools: [tool] },
+    })
+    expect(prompts).toEqual([false, false, false, false, true])
+    expect(invokeMocks.callMcpTool).toHaveBeenCalledTimes(4)
   })
 
   it('keeps bundled Computer Use on stable direct tools without generic MCP proxies', async () => {
