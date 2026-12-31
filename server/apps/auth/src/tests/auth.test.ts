@@ -34,6 +34,9 @@ function createMockDb(existingRowsByCall: unknown[][] = []) {
     insert: vi.fn(() => ({
       values,
     })),
+    update: vi.fn(() => ({
+      set: vi.fn(() => ({ where: vi.fn(async () => {}) })),
+    })),
   }
 
   return { db, limit, values, capturedValues }
@@ -457,10 +460,13 @@ describe('seedTrustedClients', () => {
 
     // 2 inserted clients + 1 API resource + 3 client-resource links
     expect(values).toHaveBeenCalledTimes(6)
-    expect(set).toHaveBeenCalledTimes(1)
-    expect(setCalls[0].public).toBe(true)
-    expect(setCalls[0].tokenEndpointAuthMethod).toBe('none')
-    expect(setCalls[0].clientSecret).toBeNull()
+    // The first update turns off the market client, which has no callbacks here.
+    expect(set).toHaveBeenCalledTimes(2)
+    expect(setCalls[0].disabled).toBe(true)
+    expect(setCalls[1].public).toBe(true)
+    expect(setCalls[1].tokenEndpointAuthMethod).toBe('none')
+    expect(setCalls[1].clientSecret).toBeNull()
+    expect(setCalls[1].disabled).toBe(false)
   })
 
   it('registers the Electron callback on the public API origin', async () => {
@@ -496,6 +502,22 @@ describe('seedTrustedClients', () => {
       redirectUris: ['https://market.example.com/auth/callback'],
     })
     expect(capturedValues.slice(5).map(link => link.clientId)).toContain('airi-market')
+    expect(marketClient.disabled).toBe(false)
+    expect(db.update).not.toHaveBeenCalled()
+  })
+
+  it('turns the market client off when its callbacks are cleared', async () => {
+    const { db, capturedValues } = createMockDb([[], [], []])
+    const set = vi.fn(() => ({ where: vi.fn(async () => {}) }));
+    (db as any).update = vi.fn(() => ({ set }))
+
+    await seedTrustedClients(db as any, {
+      PUBLIC_URL: 'https://api.example.com',
+      AUTH_MARKET_REDIRECT_URIS: [],
+    } as any)
+
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ disabled: true }))
+    expect(capturedValues.map(value => value.clientId)).not.toContain('airi-market')
   })
 })
 

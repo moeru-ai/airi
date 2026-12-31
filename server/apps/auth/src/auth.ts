@@ -359,6 +359,13 @@ export async function seedTrustedClients(db: AuthDatabase, env: AuthEnv): Promis
   if (seeds.length === 0)
     return
 
+  // Clearing the market callbacks turns the market client off. The row stays, because issued tokens reference it.
+  if (env.AUTH_MARKET_REDIRECT_URIS.length === 0) {
+    await db.update(authSchema.oauthClient)
+      .set({ disabled: true, updatedAt: new Date() })
+      .where(eq(authSchema.oauthClient.clientId, OIDC_CLIENT_ID_MARKET))
+  }
+
   for (const seed of seeds) {
     const existing = await db
       .select({ clientId: authSchema.oauthClient.clientId })
@@ -381,6 +388,8 @@ export async function seedTrustedClients(db: AuthDatabase, env: AuthEnv): Promis
       requirePKCE: seed.requirePKCE,
       skipConsent: seed.skipConsent,
       enableEndSession: seed.enableEndSession,
+      // A seeded client is on. This turns the market client on again after its callbacks come back.
+      disabled: false,
       updatedAt: new Date(),
     }
 
@@ -396,7 +405,6 @@ export async function seedTrustedClients(db: AuthDatabase, env: AuthEnv): Promis
       id: crypto.randomUUID(),
       clientId: seed.clientId,
       ...values,
-      disabled: false,
       createdAt: new Date(),
     })
   }

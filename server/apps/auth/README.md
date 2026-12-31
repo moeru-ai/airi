@@ -80,7 +80,7 @@ If either token is stored, Auth must complete its existing revocation policy bef
 
 The market site signs in through the public client `airi-market` with PKCE. Its server exchanges the code, so it needs no Auth CORS entry.
 
-Set `AUTH_MARKET_REDIRECT_URIS` to a comma-separated list of its callback URLs, for example `https://market.example.com/auth/callback`. Auth adds the client at startup. Leave the variable empty to leave the client out.
+Set `AUTH_MARKET_REDIRECT_URIS` to a comma-separated list of its callback URLs, for example `https://market.example.com/auth/callback`. Auth adds the client at startup. Clear the variable to turn the client off at the next start.
 
 The client gets the same API audience as the AIRI apps, so Cloud accepts its access tokens.
 
