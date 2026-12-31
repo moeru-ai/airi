@@ -127,6 +127,26 @@ describe('committed memory formation', () => {
     }
   })
 
+  it('keeps street addresses out of the residence queue', async () => {
+    const owner = slot()
+    try {
+      await owner.formationControl(selection)
+      const addresses = [
+        'I live in 12 Cedar Street.',
+        'I reside in 7B Maple Rd.',
+        'I moved to １２ Oak Lane.',
+        'I live in Pine Avenue.',
+        'I moved to Apartment Five.',
+      ]
+      for (const [index, text] of addresses.entries())
+        expect(await owner.formationAdmit(admission(`address-${index}`, text, 100))).toMatchObject({ status: 'rejected' })
+      expect(await owner.formationHealth()).toMatchObject({ queued: 0, rejected: addresses.length })
+    }
+    finally {
+      await owner.stop()
+    }
+  })
+
   it('rejects ineligible and private source content before persistence, with bounded queue', async () => {
     const owner = slot()
     try {
