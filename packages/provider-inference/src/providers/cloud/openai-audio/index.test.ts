@@ -70,11 +70,24 @@ describe('openai-audio-speech provider', () => {
     expect(result.valid).toBe(true)
   })
 
+  // https://github.com/moeru-ai/airi/pull/3973#discussion_r5105066069
+  //
+  // ROOT CAUSE:
+  //
+  // WHATWG `new URL` parses `http:/v1` and `http:///v1` as `http://v1/`, so
+  // checking only `url.protocol` accepted missing-authority URLs.
+  //
+  // We fixed this by requiring an explicit `http(s)://` authority and host.
   it.each([
     'localhost:8000/v1',
     '/v1',
     'not a url',
     'http://',
+    'http:/v1',
+    'https:/v1',
+    'http:v1',
+    'http:///v1',
+    'http://\\v1',
     'ftp://example.com/v1/',
   ])('rejects the base URL %j', async (baseUrl) => {
     const result = await checkConfig({ apiKey: 'sk-test', baseUrl })

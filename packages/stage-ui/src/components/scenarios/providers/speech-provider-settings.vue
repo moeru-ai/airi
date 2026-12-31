@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { errorMessageFrom } from '@moeru/std'
-import { computedAsync, useDebounceFn } from '@vueuse/core'
+import { computedAsync } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -19,6 +19,7 @@ import { selectProviderMetadata } from '../../../libs/providers/metadata'
 import { useSpeechStore } from '../../../stores/modules/speech'
 import { useProviderConfigStore } from '../../../stores/providers/config'
 import { useProviderStore } from '../../../stores/providers/provider'
+import { useSpeechProviderConfigPatchQueue } from './speech-provider-config-patch'
 
 const props = defineProps<{
   providerId: string
@@ -71,11 +72,38 @@ const baseUrl = ref('')
 // Voice settings as reactive objects to allow for different provider settings
 const voiceSettings = ref<Record<string, any>>({})
 let settingsInitialized = false
-const pendingPatch = shallowRef<Record<string, unknown> | undefined>()
-const inFlightPatch = shallowRef<Record<string, unknown> | undefined>()
-const hasPendingConfigUpdate = computed(() => pendingPatch.value !== undefined || inFlightPatch.value !== undefined)
-let pendingProviderConfigUpdate: Promise<void> | undefined
 let applyingSnapshot = false
+
+const {
+  hasPendingConfigUpdate,
+  hasUnsavedField,
+  schedulePatch,
+} = useSpeechProviderConfigPatchQueue({
+  persistPatch: async (patch) => {
+    const saved = await providerStore.patchProviderConfig(props.providerId, patch)
+    if (!saved)
+      throw new Error('The speech provider no longer exists')
+  },
+  onAfterPersist: reconcileSettings,
+  onAfterDrain: async () => {
+    // ROOT CAUSE:
+    //
+    // A provider page wrote credentials without touching the status. It
+    // stayed `unconfigured`, so the module filters dropped a valid provider.
+    //
+    // The user edit is the explicit trigger, so the store keeps no watcher.
+    // Validation caches on the credential hash, so an extra cycle is free.
+    try {
+      await providersStore.validateProvider(props.providerId)
+    }
+    catch (error) {
+      console.error('Failed to validate speech provider:', errorMessageFrom(error))
+    }
+  },
+  onError: (error) => {
+    console.error('Failed to save speech settings:', errorMessageFrom(error))
+  },
+})
 
 /**
  * Resolves the voice settings a provider starts from.
@@ -117,11 +145,6 @@ function reconcileSettings() {
   }
 }
 
-function hasUnsavedField(field: string) {
-  return (pendingPatch.value !== undefined && Object.hasOwn(pendingPatch.value, field))
-    || (inFlightPatch.value !== undefined && Object.hasOwn(inFlightPatch.value, field))
-}
-
 watch(() => providers.value[props.providerId], reconcileSettings, { deep: true })
 
 onMounted(async () => {
@@ -140,81 +163,11 @@ onMounted(async () => {
   }
 })
 
-async function persistProviderConfig() {
-  if (pendingProviderConfigUpdate)
-    return pendingProviderConfigUpdate
-
-  // One drain owns the RPC at a time. New edits accumulate while it waits,
-  // and failed fields return to the queue with newer edits taking precedence.
-  //
-  // The drain outlives its queue: an edit whose debounce fires during
-  // validation finds this promise. Each cycle rechecks it, so it is saved.
-  pendingProviderConfigUpdate = (async () => {
-    for (;;) {
-      while (pendingPatch.value) {
-        const patch = pendingPatch.value
-        pendingPatch.value = undefined
-        inFlightPatch.value = patch
-        try {
-          const saved = await providerStore.patchProviderConfig(props.providerId, patch)
-          if (!saved)
-            throw new Error('The speech provider no longer exists')
-        }
-        catch (error) {
-          pendingPatch.value = Object.assign({}, patch, pendingPatch.value)
-          throw error
-        }
-        finally {
-          inFlightPatch.value = undefined
-        }
-        reconcileSettings()
-      }
-
-      // ROOT CAUSE:
-      //
-      // A provider page wrote credentials without touching the status. It
-      // stayed `unconfigured`, so the module filters dropped a valid provider.
-      //
-      // The user edit is the explicit trigger, so the store keeps no watcher.
-      // Validation caches on the credential hash, so an extra cycle is free.
-      try {
-        await providersStore.validateProvider(props.providerId)
-      }
-      catch (error) {
-        console.error('Failed to validate speech provider:', errorMessageFrom(error))
-      }
-
-      if (!pendingPatch.value)
-        break
-    }
-  })()
-  try {
-    await pendingProviderConfigUpdate
-  }
-  finally {
-    pendingProviderConfigUpdate = undefined
-  }
-}
-
-const debouncedUpdate = useDebounceFn(persistProviderConfig, 1000)
-
-function reportSaveError(error: unknown) {
-  console.error('Failed to save speech settings:', errorMessageFrom(error))
-}
-
 async function scheduleProviderConfigUpdate(patch: Record<string, unknown>) {
   if (!settingsInitialized || applyingSnapshot)
     return
 
-  // Accumulate only edited fields. Sending every local draft would restore
-  // stale credentials after another renderer updates the provider snapshot.
-  pendingPatch.value = { ...pendingPatch.value, ...patch }
-  try {
-    await debouncedUpdate()
-  }
-  catch (error) {
-    reportSaveError(error)
-  }
+  await schedulePatch(patch)
 }
 
 // Synchronous watchers distinguish user input from guarded snapshot assignments.

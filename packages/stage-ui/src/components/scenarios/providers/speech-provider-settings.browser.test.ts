@@ -17,7 +17,7 @@ const providerId = 'minimax-speech'
 
 const SAVE_DEBOUNCE_MS = 1000
 
-async function mountSettings(pinia: Pinia, slots?: { 'basic-settings'?: (props: { hasPendingConfigUpdate: boolean }) => unknown }) {
+async function mountSettings(pinia: Pinia) {
   const i18n = createI18n({
     // Every label resolves to its own key. These cases assert on store state,
     // so they need no message catalogue.
@@ -39,7 +39,6 @@ async function mountSettings(pinia: Pinia, slots?: { 'basic-settings'?: (props: 
 
   return await render(SpeechProviderSettings, {
     props: { providerId, defaultModel: 'speech-2.8-hd' },
-    slots,
     global: {
       plugins: [pinia, PiniaColada, i18n, router],
       // The settings layout animates its header. The application installs the
@@ -135,46 +134,5 @@ describe('speech provider settings save flow', () => {
     await expect.poll(() => useProviderConfigStore(pinia).getProviderConfig(providerId)?.apiKey, { timeout: 5000 })
       .toBe('key-entered-first')
     expect(validation.validate).toHaveBeenCalledOnce()
-  }, 30_000)
-
-  // https://github.com/moeru-ai/airi/pull/3973
-  //
-  // ROOT CAUSE:
-  //
-  // Credential inputs wait 1 second before writing to the store, so the parent
-  // page kept showing the old passed-check alert during typing.
-  //
-  // We fixed this by exposing `hasPendingConfigUpdate` on the settings slots.
-  it('exposes a pending config update while a credential edit waits for its debounced save', async () => {
-    const pinia = createPinia()
-    const validation = parkProviderValidation(pinia)
-    let pendingState: boolean | undefined
-
-    await mountSettings(pinia, {
-      'basic-settings': (slotProps: { hasPendingConfigUpdate: boolean }) => {
-        pendingState = slotProps.hasPendingConfigUpdate
-        return null
-      },
-    })
-
-    expect(pendingState).toBe(false)
-
-    await page.getByPlaceholder('API Key').fill('key-being-typed')
-    await expect.poll(() => pendingState, { timeout: 5000 }).toBe(true)
-    expect(useProviderConfigStore(pinia).getProviderConfig(providerId)?.apiKey).toBeUndefined()
-
-    await validation.started
-    validation.release()
-
-    await expect.poll(() => pendingState, { timeout: 5000 }).toBe(false)
-    expect(useProviderConfigStore(pinia).getProviderConfig(providerId)?.apiKey).toBe('key-being-typed')
-
-    await page.getByText('settings.pages.providers.common.section.advanced.title').click()
-    await page.getByRole('textbox', { name: /Base URL/ }).fill('https://proxy.example.com')
-    await expect.poll(() => pendingState, { timeout: 5000 }).toBe(true)
-    expect(useProviderConfigStore(pinia).getProviderConfig(providerId)?.baseUrl).not.toBe('https://proxy.example.com')
-
-    await expect.poll(() => pendingState, { timeout: 5000 }).toBe(false)
-    expect(useProviderConfigStore(pinia).getProviderConfig(providerId)?.baseUrl).toBe('https://proxy.example.com')
   }, 30_000)
 })

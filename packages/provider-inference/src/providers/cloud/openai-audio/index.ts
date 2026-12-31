@@ -42,19 +42,29 @@ function createAudioConfigSchema<T extends typeof openAIAudioConfigSchema | type
   })
 }
 
+function isValidHttpBaseUrl(baseUrl: string) {
+  // WHATWG `new URL` turns `http:/v1` and `http:///v1` into `http://v1/`.
+  if (!/^https?:\/\/[^/\\]/i.test(baseUrl))
+    return false
+
+  try {
+    const url = new URL(baseUrl)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.host)
+  }
+  catch {
+    return false
+  }
+}
+
 // Parses the value so that the slash goes on the path, not into the query or the fragment.
 function normalizeBaseUrl(baseUrl: string | undefined) {
   const value = baseUrl?.trim() ?? ''
-  try {
-    const url = new URL(value)
-    if (!url.pathname.endsWith('/'))
-      url.pathname += '/'
-    return url.toString()
-  }
-  catch {
-    // The value is empty or is not a URL. The config check reports it to the user.
+  if (!isValidHttpBaseUrl(value))
     return value
-  }
+  const url = new URL(value)
+  if (!url.pathname.endsWith('/'))
+    url.pathname += '/'
+  return url.toString()
 }
 
 function createAudioProvider(config: AudioConfig) {
@@ -89,22 +99,11 @@ function createAudioValidators<TConfig extends AudioConfig>() {
             })
           }
 
-          if (baseUrl) {
-            try {
-              // `localhost:8000/v1` parses as a URL with the scheme `localhost:`.
-              if (!['http:', 'https:'].includes(new URL(baseUrl).protocol)) {
-                errors.push({
-                  error: new Error(t(BASE_URL_INVALID_ERROR_KEY)),
-                  errorKey: BASE_URL_INVALID_ERROR_KEY,
-                })
-              }
-            }
-            catch {
-              errors.push({
-                error: new Error(t(BASE_URL_INVALID_ERROR_KEY)),
-                errorKey: BASE_URL_INVALID_ERROR_KEY,
-              })
-            }
+          if (baseUrl && !isValidHttpBaseUrl(baseUrl)) {
+            errors.push({
+              error: new Error(t(BASE_URL_INVALID_ERROR_KEY)),
+              errorKey: BASE_URL_INVALID_ERROR_KEY,
+            })
           }
 
           return {
