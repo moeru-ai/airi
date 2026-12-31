@@ -19,6 +19,8 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import process from 'node:process'
 
+import { createHash } from 'node:crypto'
+
 import { errorMessageFrom } from '@moeru/std'
 import { z } from 'zod'
 
@@ -108,6 +110,8 @@ function toComputerAction(input: ComputerActInput): { action: ActionInvocation }
       return { action: { kind: 'press_keys', input: keyInput } }
     }
     case 'scroll': {
+      if (input.targetId !== undefined || input.button !== undefined || input.clickCount !== undefined)
+        return { error: 'scroll only accepts deltaY (and optional deltaX). Do not pass targetId, button, clickCount, x, or y. To switch apps first, call action="focus" with app.' }
       if (input.deltaX === undefined && input.deltaY === undefined)
         return { error: 'scroll requires deltaX or deltaY.' }
       const scrollInput: ScrollActionInput = { deltaY: input.deltaY ?? 0 }
@@ -255,12 +259,26 @@ export function registerDesktopGroundingTools(params: {
   const isWayland = runtime.config.executor === 'auv-wayland'
   const desktopBackend = runtime.executor.describe()
   const desktopDescription = `MCP Desktop backend: ${desktopBackend.kind}. ${desktopBackend.notes.join(' ')}`
+  let lastObservationDigest: string | undefined
 
   // -----------------------------------------------------------------------
   // computer_observe
   // -----------------------------------------------------------------------
 
-  const observeHandler = async ({ includeChrome }: { includeChrome?: boolean }, { signal }: { signal: AbortSignal }) => {
+  const observeHandler = async (
+    {
+      includeChrome,
+      includeScreenshot,
+      deltaOnly,
+      maxTargets,
+    }: {
+      includeChrome?: boolean
+      includeScreenshot?: boolean
+      deltaOnly?: boolean
+      maxTargets?: number
+    },
+    { signal }: { signal: AbortSignal },
+  ) => {
     try {
       const requestSignal = isWayland ? signal : undefined
       requestSignal?.throwIfAborted()
@@ -282,7 +300,7 @@ export function registerDesktopGroundingTools(params: {
       const snapshot = await captureDesktopGrounding({
         config: runtime.config,
         executor: runtime.executor,
-        input: { includeChrome },
+        input: { includeChrome, deltaOnly },
         extensionBridge: isWayland ? undefined : runtime.browserDomBridge,
         cdpBridge,
         signal: requestSignal,
@@ -333,14 +351,48 @@ export function registerDesktopGroundingTools(params: {
         })
       }
 
-      const text = formatGroundingForAgent(snapshot, { windowsUnavailable: isWayland })
+      // Snapshot IDs, capture times, coordinates and pixel noise cannot renew a decision budget.
+      const limit = maxTargets !== undefined ? Math.max(4, Math.min(40, Math.floor(maxTargets))) : 40
+      const targets = snapshot.targetCandidates.slice(0, limit)
+        .filter(({ source }) => source === 'ax' ? !snapshot.staleFlags.ax : !snapshot.staleFlags.chromeSemantic)
+        .map(({ source, role, label, focused, enabled }) => JSON.stringify([source, role, label, focused, enabled]))
+        .sort()
+      const page = snapshot.staleFlags.chromeSemantic ? undefined : snapshot.chromeSemanticSnapshot?.pageTitle
+      const digestable = Boolean(targets.length || page || (!snapshot.staleFlags.screenshot && snapshot.foregroundApp !== 'unknown'))
+      const observationDigest = digestable
+        ? createHash('sha256').update(JSON.stringify([snapshot.foregroundApp, page, targets])).digest('hex')
+        : undefined
 
-      // Include screenshot as image content if available
+      const screenshotMeta: Record<string, unknown> = {}
+      if (snapshot.screenshot.backend)
+        screenshotMeta.screenshotBackend = snapshot.screenshot.backend
+      if (snapshot.screenshot.unchanged !== undefined)
+        screenshotMeta.screenshotUnchanged = snapshot.screenshot.unchanged
+      if (Array.isArray(snapshot.screenshot.dirtyRects))
+        screenshotMeta.dirtyRectCount = snapshot.screenshot.dirtyRects.length
+      if (snapshot.screenshot.dirtyAreaRatio !== undefined)
+        screenshotMeta.dirtyAreaRatio = snapshot.screenshot.dirtyAreaRatio
+
+      if (deltaOnly && observationDigest && observationDigest === lastObservationDigest) {
+        return {
+          content: [textContent(`computer_observe: unchanged (snapshotId=${snapshot.snapshotId}, foregroundApp=${snapshot.foregroundApp}, targets=${targets.length})`)],
+          _meta: { observationDigest, unchanged: true, ...screenshotMeta },
+        }
+      }
+      if (observationDigest)
+        lastObservationDigest = observationDigest
+
+      const effectiveSnapshot = limit < snapshot.targetCandidates.length
+        ? { ...snapshot, targetCandidates: snapshot.targetCandidates.slice(0, limit) }
+        : snapshot
+      const text = formatGroundingForAgent(effectiveSnapshot, { windowsUnavailable: isWayland })
+
       const content: Array<{ type: 'text', text: string } | { type: 'image', data: string, mimeType: 'image/png' }> = [
         { type: 'text', text },
       ]
 
-      if (hasPixels) {
+      const wantsScreenshot = includeScreenshot ?? (process.env.COMPUTER_USE_TEXT_ONLY_OBSERVE !== '1')
+      if (hasPixels && wantsScreenshot) {
         content.push({
           type: 'image',
           data: snapshot.screenshot.dataBase64,
@@ -348,7 +400,12 @@ export function registerDesktopGroundingTools(params: {
         })
       }
 
-      return { content }
+      if (!observationDigest) {
+        return Object.keys(screenshotMeta).length > 0
+          ? { content, _meta: screenshotMeta }
+          : { content }
+      }
+      return { content, _meta: { observationDigest, ...screenshotMeta } }
     }
     catch (error) {
       const message = errorMessageFrom(error) ?? String(error)
@@ -364,6 +421,9 @@ export function registerDesktopGroundingTools(params: {
     description: `${requireDescriptor('computer_observe').summary} ${desktopDescription}`,
     schema: {
       includeChrome: z.boolean().optional().describe('Whether to include Chrome semantic data. Default: best-effort when browser surfaces are available.'),
+      includeScreenshot: z.boolean().optional().describe('Whether to attach PNG screenshot pixels. Set false for text-only local models.'),
+      deltaOnly: z.boolean().optional().describe('When true and observationDigest matches the prior observation, return a 1-line unchanged summary without screenshot pixels.'),
+      maxTargets: z.number().int().min(4).max(40).optional().describe('Maximum grounded target candidates to include (4-40).'),
     },
     handler: observeHandler,
   })
@@ -374,17 +434,17 @@ export function registerDesktopGroundingTools(params: {
       description: `${requireDescriptor('computer_act').summary} ${desktopDescription}`,
       schema: {
         action: z.enum(['click', 'type', 'key', 'scroll', 'open', 'focus', 'wait']).describe('Single desktop action to perform.'),
-        targetId: z.string().optional().describe('Target id from computer_observe for a grounded click.'),
-        x: z.number().optional().describe('Global logical screen X coordinate.'),
-        y: z.number().optional().describe('Global logical screen Y coordinate.'),
-        button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button for click.'),
-        clickCount: z.number().int().min(1).max(3).optional().describe('Number of clicks.'),
+        targetId: z.string().optional().describe('ONLY for action="click" using an id (e.g. "t_0") from computer_observe.'),
+        x: z.number().optional().describe('ONLY for raw click without targetId. NEVER pass for scroll, key, focus, or type.'),
+        y: z.number().optional().describe('ONLY for raw click without targetId. NEVER pass for scroll, key, focus, or type.'),
+        button: z.enum(['left', 'right', 'middle']).optional().describe('ONLY for action="click": left, right, or middle.'),
+        clickCount: z.number().int().min(1).max(3).optional().describe('ONLY for action="click": 1 to 3.'),
         text: z.string().optional().describe('Text for the type action.'),
         pressEnter: z.boolean().optional().describe('Press Enter after typing.'),
         keys: z.array(z.string()).optional().describe('Key chord for the key action.'),
         deltaX: z.number().optional().describe('Horizontal scroll delta.'),
-        deltaY: z.number().optional().describe('Vertical scroll delta.'),
-        app: z.string().optional().describe('Application name for open or focus.'),
+        deltaY: z.number().optional().describe('Vertical scroll amount for action="scroll" (omit x/y/targetId/button).'),
+        app: z.string().optional().describe('App name (e.g. "Notepad.exe") for action="focus" or "open".'),
         durationMs: z.number().int().min(0).max(30_000).optional().describe('Wait duration in milliseconds.'),
         captureAfter: z.boolean().optional().describe('Whether to return a fresh screenshot after the action.'),
       },

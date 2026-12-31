@@ -192,6 +192,15 @@ describe('createLocalShellRunner', () => {
     expect(reset.lastCommandSummary).toBeUndefined()
   })
 
+  it('rejects cleanly before spawn when cwd does not exist', async () => {
+    const runner = createLocalShellRunner(createTestConfig())
+    const missingDir = join(tmpdir(), `airi-missing-cwd-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+    const prepared = runner.prepare!({ command: 'echo hi', cwd: missingDir })
+    const execution = runner.startPrepared!(prepared)
+    await expect(execution.result).rejects.toThrow(/working directory does not exist/i)
+    await expect(execution.lifecycle).resolves.toBe('closed')
+  })
+
   // Spawned detached on POSIX so the shell leads a process group, allowing
   // timeout to reap background grandchildren rather than leaving them orphaned.
   it('reaps background grandchildren when a command times out', { skip: isWindows }, async () => {

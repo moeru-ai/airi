@@ -252,21 +252,32 @@ export function buildAgentExecutionContracts(params: {
     }
   }
   else if (status === 'failed') {
+    const failedBeforeDispatch = structured?.noNewDispatch === true
     authorization = {
       kind: 'authorization',
       status: requiresApproval ? 'granted' : 'not_required',
       source,
       reason: 'Authorization was separate from the failed execution.',
     }
-    execution = {
-      kind: 'execution',
-      executionId: randomUUID(),
-      status: 'unknown',
-      dispatch: 'unknown',
-      backend,
-      doNotReplay: true,
-      reason: 'The failure does not prove whether dispatch reached the backend. Observe before retrying.',
-    }
+    execution = failedBeforeDispatch
+      ? {
+          kind: 'execution',
+          executionId: randomUUID(),
+          status: 'failed',
+          dispatch: 'not_started',
+          backend,
+          doNotReplay: false,
+          reason: 'Execution failed before any action was dispatched to the backend.',
+        }
+      : {
+          kind: 'execution',
+          executionId: randomUUID(),
+          status: 'unknown',
+          dispatch: 'unknown',
+          backend,
+          doNotReplay: true,
+          reason: 'The failure does not prove whether dispatch reached the backend. Observe before retrying.',
+        }
   }
   else {
     authorization = {

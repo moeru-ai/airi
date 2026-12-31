@@ -1,6 +1,7 @@
 import type { ApprovalMode, Bounds, ComputerUseConfig, DisplaySize, ExecutorKind } from './types'
 
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { cwd, env, platform } from 'node:process'
 
 import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
@@ -28,9 +29,28 @@ function normalizeHomePathToken(value: string) {
   return value.replace(HOME_PREFIX_RE, '$HOME')
 }
 
+function resolveDefaultWindowsNativeBin(): string | undefined {
+  const candidates = [
+    join('services', 'computer-use-native', 'target', 'release', 'computer-use-native.exe'),
+    join('tools', 'computer-use-native', 'computer-use-native.exe'),
+  ]
+  for (let dir = import.meta.dirname; dir && dirname(dir) !== dir; dir = dirname(dir)) {
+    for (const rel of candidates) {
+      const full = join(dir, rel)
+      if (existsSync(full))
+        return full
+    }
+  }
+  return undefined
+}
+
 function resolveDefaultOpenableApps(executor: ExecutorKind, hostPlatform: NodeJS.Platform) {
   if (executor === 'auv' || executor === 'auv-wayland') {
     return []
+  }
+
+  if (executor === 'windows-native') {
+    return ['Windows Terminal', 'Visual Studio Code', 'Google Chrome', 'Notepad']
   }
 
   if (executor === 'linux-x11') {
@@ -112,7 +132,7 @@ function parseBounds(value: string | undefined): Bounds | undefined {
 }
 
 function parseExecutor(value: string | undefined): ExecutorKind {
-  if (value === 'auv' || value === 'auv-wayland' || value === 'linux-x11' || value === 'macos-local')
+  if (value === 'auv' || value === 'auv-wayland' || value === 'linux-x11' || value === 'macos-local' || value === 'windows-native')
     return value
   return 'dry-run'
 }
@@ -172,6 +192,7 @@ export function resolveComputerUseConfig(): ComputerUseConfig {
       case 'macos-local': return `${launchHostProcess} -> swift/quartz + open`
       case 'auv': return `${launchHostProcess} -> AUV daemon -> local Windows Runner`
       case 'auv-wayland': return `${launchHostProcess} -> AUV daemon -> local Wayland Runner`
+      case 'windows-native': return `${launchHostProcess} -> computer-use-native (Win32 UIA/DXGI/SendInput)`
       default: return `${launchHostProcess} -> local dry-run`
     }
   })()
@@ -241,6 +262,10 @@ export function resolveComputerUseConfig(): ComputerUseConfig {
       storeRoot: env.COMPUTER_USE_AUV_STORE_ROOT?.trim() || join(sessionRoot, 'auv'),
       startupTimeoutMs: parseInteger(env.COMPUTER_USE_AUV_STARTUP_TIMEOUT_MS, 10_000),
       shutdownTimeoutMs: parseInteger(env.COMPUTER_USE_AUV_SHUTDOWN_TIMEOUT_MS, 5_000),
+    },
+    windowsNative: {
+      binaryPath: env.COMPUTER_USE_NATIVE_BIN?.trim() || resolveDefaultWindowsNativeBin(),
+      startupTimeoutMs: parseInteger(env.COMPUTER_USE_NATIVE_STARTUP_TIMEOUT_MS, 10_000),
     },
     browserDomBridge: {
       enabled: parseBoolean(env.COMPUTER_USE_BROWSER_DOM_BRIDGE_ENABLED, true),

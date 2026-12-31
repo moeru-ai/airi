@@ -83,6 +83,20 @@ describe('agent execution contracts', () => {
     expect(contracts.execution).toMatchObject({ status: 'unknown', dispatch: 'unknown', doNotReplay: true })
   })
 
+  it('marks a failure with explicit noNewDispatch as not_started and replayable', () => {
+    const decision = createModelDecision('computer_act', action)
+    const contracts = buildAgentExecutionContracts({
+      result: {
+        content: [],
+        isError: true,
+        structuredContent: { status: 'failed', noNewDispatch: true, policy: { requiresApproval: false } },
+      },
+      modelDecision: decision,
+    })
+
+    expect(contracts.execution).toMatchObject({ status: 'failed', dispatch: 'not_started', doNotReplay: false })
+  })
+
   it('adds separate fields without replacing the legacy status', () => {
     const decision = createModelDecision('computer_act', action)
     const result: CallToolResult = { content: [], structuredContent: { status: 'executed' } }
