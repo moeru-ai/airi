@@ -90,7 +90,8 @@ class PluginInstallation<TNode> implements VoicePluginHandle {
     return {
       ...rule,
       reduce: (state, event, context) => {
-        const step = rule.reduce(state, event, context)
+        const canBeginInput = this.allows(grantOf.begin, () => true)
+        const step = rule.reduce(state, event, { ...context, canBeginInput })
         if (!step.commands?.length)
           return step
         return { ...step, commands: step.commands.filter(command => this.allows(grantOf[command.type], () => true)) }

@@ -36,6 +36,8 @@ export interface Emission<P = unknown> {
 
 /** Read-only engine state that a rule can use. */
 export interface RuleContext {
+  /** Plugin rules need input control to start an input. Direct policy rules have no grant restrictions. */
+  readonly canBeginInput?: boolean
   revisions: (inputId: string) => InputRevisions
   /** True when every entry of `readAt` equals the current revision of the input. */
   isCurrent: (inputId: string, readAt: InputRevisions | undefined) => boolean

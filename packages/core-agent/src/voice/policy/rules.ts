@@ -129,7 +129,7 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
   return {
     name: 'speech-activity',
     initial: () => ({}),
-    reduce(state, event): RuleStep<SpeechActivityState> {
+    reduce(state, event, context): RuleStep<SpeechActivityState> {
       if (isEvent(event, inputBegunEvent)) {
         const { inputId, sessionId, start } = event.body
         const from = start.kind === 'speech-onset' ? start.at : undefined
@@ -184,14 +184,14 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
       if (state.pending && latestPending) {
         if (latestPending.status !== 'pending')
           return { state }
-        if (discontinuity)
+        if (discontinuity && latestPending.start.kind === 'speech-onset')
           return { state: { ...state, pending: [...state.pending.slice(0, -1), { ...latestPending, status: 'abandoned' }] } }
         if (options.enabled && !options.enabled())
           return { state: { ...state, pending: [...state.pending.slice(0, -1), { ...latestPending, status: 'cancelling', cancelReason: 'Automatic speech input is paused' }] } }
       }
 
-      // A gap ends the rule's claim on its input. The capture fails on the same gap.
-      const owned = discontinuity ? undefined : state.owned
+      // Only a gap inside capture fails the input. A wake input can still await playback silence.
+      const owned = discontinuity && state.active?.from ? undefined : state.owned
       if (!latestPending && state.active && state.active.inputId !== owned?.inputId)
         return { state: { ...state, owned } }
 
@@ -205,7 +205,7 @@ export function createSpeechActivityRule(options: SpeechActivityRuleOptions): Vo
       const threshold = options.threshold ?? DEFAULT_SPEECH_THRESHOLD
       const speech = score >= (hasOwned ? threshold * 0.3 : threshold)
       if ((wake && wake.sessionId !== currentSessionId) || (!hasOwned && speech)) {
-        if (!accepted)
+        if (!accepted || context.canBeginInput === false)
           return { state: { ...state, owned } }
         const target = wake ?? options.target()
         if (!target)

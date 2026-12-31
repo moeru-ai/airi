@@ -5,6 +5,7 @@ import type { VoiceCommand, VoiceRule } from './types'
 import { createContext, defineEventa } from '@moeru/eventa'
 import { describe, expect, it } from 'vitest'
 
+import { VoiceController } from '../controller'
 import { emission, isEvent, VoicePolicy } from './engine'
 import { endJudgedSignal, inputActivitySignal, inputBegunEvent, inputCapturingEvent, inputSettledEvent, inputTranscriptEvent, pausedSignal, speechActivitySignal } from './events'
 import { createEndJudgementRule, createPauseRule, createSpeechActivityRule } from './rules'
@@ -463,6 +464,71 @@ describe('createSpeechActivityRule', () => {
       await flush()
 
       expect(harness.commands.at(-1)).toEqual({ type: 'seal', inputId: 'input-1', at: { sourceId: 'mic', frame: 192 } })
+    })
+
+    // https://github.com/moeru-ai/airi/pull/3945
+    // ROOT CAUSE:
+    //
+    // A gap dropped ownership even when playback delayed capture until after the gap.
+    // Keep the wake input until the capture position identifies which windows count.
+    it.each(['before', 'after'])('keeps a wake input across a gap %s begun while playback fades (PR #3945)', async (timing) => {
+      const harness = createHarness([create()] as VoiceRule<unknown>[])
+      harness.window(0, 32, 0)
+      harness.emit(speechActivitySignal, {
+        range: { sourceId: 'mic', startFrame: 32, endFrame: 64 },
+        durationMs: 32,
+        score: 0.9,
+        discontinuity: false,
+        accepted: true,
+        wake: { sessionId: 'alice', interruptTurns: [{ sessionId: 'alice', turnId: 'turn' }] },
+      })
+      if (timing === 'after')
+        await flush()
+      harness.emit(speechActivitySignal, { range: { sourceId: 'mic', startFrame: 96, endFrame: 128 }, durationMs: 32, score: 0, discontinuity: true })
+      harness.window(128, 32, 0.9)
+      await flush()
+
+      harness.emit(inputCapturingEvent, { inputId: 'input-1', from: { sourceId: 'mic', frame: 128 } })
+      for (const start of [160, 192, 224, 256])
+        harness.window(start, 32, start === 160 ? 0.9 : 0)
+      await flush()
+
+      expect(countedStarts(harness)).toEqual([128, 160, 192, 224, 256])
+      expect(harness.commands.at(-1)).toEqual({ type: 'seal', inputId: 'input-1', at: { sourceId: 'mic', frame: 288 } })
+    })
+
+    // https://github.com/moeru-ai/airi/pull/3945
+    // ROOT CAUSE:
+    //
+    // The plugin dropped the begin command, but the rule kept every later window.
+    // Check the grant before the rule records a pending input.
+    it('does not replay windows from a denied begin into an unrelated input (PR #3945)', async () => {
+      const controller = new VoiceController({})
+      const starts: number[] = []
+      controller.use({ name: 'observer', setup(scope) {
+        scope.rule(create())
+        scope.on(inputActivitySignal, body => starts.push(body.range.startFrame))
+      } })
+
+      for (let startFrame = 0; startFrame < 1024; startFrame += 32) {
+        void controller.events.emit(speechActivitySignal, {
+          range: { sourceId: 'mic', startFrame, endFrame: startFrame + 32 },
+          durationMs: 32,
+          score: 0.9,
+          discontinuity: false,
+          accepted: true,
+        })
+      }
+      void controller.events.emit(inputBegunEvent, {
+        inputId: 'other',
+        sessionId: 'alice',
+        cause: 'speech',
+        start: { kind: 'speech-onset', at: { sourceId: 'mic', frame: 0 }, preRollMs: 0 },
+      })
+      await flush()
+      await controller.close()
+
+      expect(starts).toEqual([])
     })
 
     it('abandons a pending begin on discontinuity and accepts new speech after it settles', async () => {
