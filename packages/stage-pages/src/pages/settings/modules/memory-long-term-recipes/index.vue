@@ -28,6 +28,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { usePageViewHeight } from '../../../../composables/use-page-view-height'
+import { useRecipeApproval } from '../../../../composables/use-recipe-approval'
 import { BUILTIN_RECIPES, recipeSearchKey } from '../memory-long-term-recipes.search'
 
 /** Recipe types that the owner can write. */
@@ -233,6 +234,7 @@ function addRecipe(type: RecipeType) {
 // The approve button turns into the switch of the recipe in place: it narrows to the switch, its label fades, and the
 // thumb shows on the right. The recipe saves its approval when the button has become the switch.
 const approvingId = ref<string>()
+const approveRecipe = useRecipeApproval()
 
 async function approve(recipe: Recipe, event: MouseEvent) {
   // The approval holds for the version on the row at the click. Another version that comes during the motion stays.
@@ -244,12 +246,8 @@ async function approve(recipe: Recipe, event: MouseEvent) {
     approvingId.value = recipe.id
     await new Promise(resolve => setTimeout(resolve, TRANSITION_VERTICAL_DURATION))
   }
-  const result = await recipesStore.accept(recipe.id, shown)
+  await approveRecipe(recipe, shown)
   approvingId.value = undefined
-  if (result === 'stale')
-    toast.error(t('settings.pages.modules.memory-long-term.recipes.approve_stale', { name: recipe.name }))
-  else if (result === 'name-taken')
-    toast.error(t('settings.pages.modules.memory-long-term.recipes.approve_name_taken', { name: shown.name }))
 }
 
 // The first press on Delete arms it as the confirmation, and a second press deletes. A mouse that leaves the button

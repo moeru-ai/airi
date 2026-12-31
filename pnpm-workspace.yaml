@@ -92,8 +92,8 @@ catalog:
   '@anthropic-ai/claude-code': ^2.1.353
   '@apple/app-store-server-library': ^4.0.0
   '@arethetypeswrong/core': ^0.18.5
-  '@auv-js/cli': 0.0.43
-  '@auv-js/sdk': 0.0.43
+  '@auv-js/cli': 0.0.46
+  '@auv-js/sdk': 0.0.46
   '@aws-sdk/client-s3': ^3.1194.0
   '@aws-sdk/s3-request-presigner': ^3.1194.0
   '@ax-llm/ax': ^24.0.24
@@ -320,6 +320,7 @@ catalog:
   defu: ^6.1.7
   destr: ^2.0.5
   dexie: ^4.4.7
+  diff: ^9.0.0
   discord.js: ^14.28.1
   dockview-vue: ^8.11.1
   dompurify: ^3.5.1

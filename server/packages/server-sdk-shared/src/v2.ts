@@ -34,6 +34,7 @@ export {
   WireAttachmentSchema,
 } from './chat'
 
+export * from './recipe-signatures'
 export * from './sync'
 
 export const AuthenticateRequestSchema = v.object({

@@ -5,7 +5,7 @@ import type { ToolCallGroupItem } from './tool-call-group'
 import AssistantItem from './assistant-item.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
-import { capturedReply, liveReply } from '../../../../stores/fixtures/computer-use'
+import { capturedReply } from '../../../../stores/fixtures/computer-use'
 import { builtinToolCallWidgets } from './tool-call-widgets'
 
 const items: ToolCallGroupItem[] = [
@@ -22,17 +22,16 @@ const done: Record<number, ChatSlicesToolCallResult> = {
 const failed: Record<number, ChatSlicesToolCallResult> = { ...done, 1: { type: 'tool-call-result', id: 'spark', isError: true, result: 'The module did not respond.' } }
 const running: Record<number, ChatSlicesToolCallResult> = { 0: done[0]! }
 
-const live = liveReply()
-const reopened = capturedReply()
+const clicked = capturedReply()
 const action = { sliceIndex: 0, key: 'call#0', toolCall: { toolCallId: 'call', toolCallType: 'function' as const, toolName: 'computer_act', args: '{}' } }
 const checks: ToolCallGroupItem[] = [
   action,
-  { sliceIndex: 1, key: 'observe#0', toolCall: { toolCallId: 'observe', toolCallType: 'function', toolName: 'computer_observe', args: '{}' } },
-  { sliceIndex: 2, key: 'verify#0', toolCall: { toolCallId: 'verify', toolCallType: 'function', toolName: 'computer_verify', args: '{"check":"window_title","expected":"Editor"}' } },
+  { sliceIndex: 1, key: 'observe#0', toolCall: { toolCallId: 'observe', toolCallType: 'function', toolName: 'computer_observe', args: '{"call_summary":"Look at the open editor"}' } },
+  { sliceIndex: 2, key: 'verify#0', toolCall: { toolCallId: 'verify', toolCallType: 'function', toolName: 'computer_verify', args: '{"call_summary":"Make sure that the editor is in front","check":"window_title","expected":"Editor"}' } },
 ]
 const windowCheck = { check: 'window_title', windowState: 'matched', evidenceScope: 'window_state' }
 const evidence: ChatSlicesToolCallResult[] = [
-  { type: 'tool-call-result', ...reopened.tool_results[0]! },
+  { type: 'tool-call-result', ...clicked.tool_results[0]! },
   { type: 'tool-call-result', id: 'observe', result: [{ type: 'text', text: '[Image description from the vision model]\nAn editor window.\n[End image description]' }] },
   { type: 'tool-call-result', id: 'verify', result: JSON.stringify({
     dispatchOutcome: 'response_received',
@@ -61,11 +60,8 @@ const mixed: ChatSlicesToolCallResult[] = [
         <ChatToolCallGroup :items="items" :result-of="index => failed[index]" :widgets="builtinToolCallWidgets" />
       </div>
     </Variant>
-    <Variant id="desktop" title="Desktop input, live and reopened">
-      <div :class="['flex flex-col gap-4']">
-        <AssistantItem label="AIRI" :message="live" />
-        <AssistantItem label="AIRI" :message="reopened" />
-      </div>
+    <Variant id="desktop" title="Desktop input">
+      <AssistantItem label="AIRI" :message="clicked" />
     </Variant>
     <Variant id="desktop-recovery" title="Running, interrupted, checked and repeated calls">
       <div :class="['flex flex-col gap-4']">
