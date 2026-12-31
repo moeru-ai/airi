@@ -47,6 +47,7 @@
     "animejs": "catalog:",
     "d3": "catalog:",
     "date-fns": "catalog:",
+    "diff": "catalog:",
     "dompurify": "catalog:",
     "es-toolkit": "catalog:",
     "nanoid": "catalog:",
