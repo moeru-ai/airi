@@ -1005,16 +1005,15 @@ pages:
       configured: Đã cấu hình X / Twitter thành công!
     stickers:
       frequency: Tần suất nhãn dán
-      frequency-description: Cho phép nhãn dán trong tỷ lệ phản hồi này. Nhân vật vẫn quyết định nhãn dán có phù hợp hay không.
+      frequency-description: Tần suất nhân vật gửi nhãn dán. Nhân vật vẫn quyết định nhãn dán có phù hợp hay không.
       frequency-options:
-        25: Thỉnh thoảng (25%)
-        50: Đôi khi (50%)
-        75: Thường xuyên (75%)
-        100: Bất cứ khi nào phù hợp (100%)
+        low: Thỉnh thoảng
+        medium: Đôi khi
+        high: Thường xuyên
       title: Nhãn dán
       description: Thêm phản ứng bằng ảnh vào phản hồi trò chuyện
       enable: Bật nhãn dán
-      enable-description: Cho phép nhân vật chọn một nhãn dán cho mỗi phản hồi đủ điều kiện dựa trên tên và thẻ cảm xúc.
+      enable-description: Nhân vật có thể thêm một nhãn dán vào phản hồi. Nhân vật chọn nhãn dán theo tên và thẻ cảm xúc.
       local-only: Ảnh vẫn nằm trên thiết bị này. Đồng bộ trò chuyện trên đám mây hiện chỉ truyền văn bản.
       catalog: Nhãn dán có sẵn
       unavailable: Nhãn dán không khả dụng

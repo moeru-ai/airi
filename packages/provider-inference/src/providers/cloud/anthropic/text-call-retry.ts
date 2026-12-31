@@ -56,6 +56,8 @@ function isWrittenCall(text: string) {
  */
 export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextEvent>>, tools: readonly string[], retries = 2): Promise<ReadableStream<TextEvent>> {
   let reader = (await send()).getReader()
+  let cancelled = false
+  let cancelReason: unknown
   let retriesLeft = retries
   let shown = false
   let waiting: TextEvent[] = []
@@ -71,6 +73,8 @@ export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextE
       }
       for (;;) {
         const { done, value } = await reader.read()
+        if (cancelled)
+          return
         if (done) {
           release()
           controller.close()
@@ -105,16 +109,24 @@ export async function retryWrittenCalls(send: () => Promise<ReadableStream<TextE
         }
         if (verdict === true) {
           await reader.cancel().catch(() => undefined)
+          if (cancelled)
+            return
           if (shown || retriesLeft <= 0)
             throw new Error('Claude wrote a tool call as text, so the reply has no answer.')
           retriesLeft--
           waiting = []
           judged = undefined
           reader = (await send()).getReader()
+          if (cancelled) {
+            await reader.cancel(cancelReason).catch(() => undefined)
+            return
+          }
         }
       }
     },
     async cancel(reason) {
+      cancelled = true
+      cancelReason = reason
       await reader.cancel(reason)
     },
   })

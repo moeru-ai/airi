@@ -61,6 +61,53 @@ function normalizeInputModalities(modalities?: readonly string[]): string[] | un
   return [...normalized]
 }
 
+/** A provider snapshot from `@xsai-ext/providers-data`, and the base URL that serves its models. */
+export interface CatalogRoute {
+  provider: Provider
+  baseURL: string
+}
+
+function sameEndpoint(baseURL: string | URL, official: string) {
+  if (!URL.canParse(baseURL))
+    return false
+  const endpoint = new URL(baseURL)
+  const route = new URL(official)
+  return endpoint.origin === route.origin && endpoint.pathname.replace(/\/$/, '') === route.pathname.replace(/\/$/, '')
+}
+
+/**
+ * Adds the snapshot details of each model by its exact ID: the name, the limits, the input media, and the abilities.
+ * The chat reads the input media to decide whether the model gets an image itself.
+ *
+ * The snapshot describes one endpoint. The models of another `baseURL` stay as they are.
+ */
+export function withCatalogDetails(models: ModelInfo[], baseURL: string | URL, route: CatalogRoute): ModelInfo[] {
+  if (!sameEndpoint(baseURL, route.baseURL))
+    return models
+
+  return models.map((model) => {
+    const details = route.provider.models[model.id]
+    if (!details)
+      return model
+    const inputModalities = normalizeInputModalities(details.modalities?.input)
+    return {
+      ...model,
+      name: details.name ?? model.name,
+      contextLength: details.limit?.context ?? model.contextLength,
+      deprecated: details.status === 'deprecated' ? true : model.deprecated,
+      inputModalities: inputModalities ?? model.inputModalities,
+      metadata: {
+        abilities: {
+          functionCall: details.capabilities?.tools?.supported,
+          reasoning: details.capabilities?.reasoning?.supported,
+          vision: inputModalities?.includes('image'),
+        },
+        maxOutput: details.limit?.output,
+      },
+    }
+  })
+}
+
 export interface ListModelCatalogConfig {
   apiKey?: string
   baseURL: string | URL
@@ -75,7 +122,7 @@ export interface ListModelCatalogConfig {
  */
 export async function listModelCatalog(
   config: ListModelCatalogConfig,
-  route: { provider: Provider, providerId: string, baseURL: string },
+  route: CatalogRoute & { providerId: string },
 ): Promise<ProviderModelCatalog> {
   let discovered: DiscoveredModel[]
   if (config.catalog) {
@@ -102,32 +149,5 @@ export async function listModelCatalog(
       reasoning: model.reasoning,
     }
   })
-  const endpoint = new URL(config.baseURL)
-  const official = new URL(route.baseURL)
-  if (endpoint.origin !== official.origin || endpoint.pathname.replace(/\/$/, '') !== official.pathname.replace(/\/$/, ''))
-    return { models: items }
-
-  return {
-    models: items.map((model) => {
-      const details = route.provider.models[model.id]
-      if (!details)
-        return model
-      const inputModalities = normalizeInputModalities(details.modalities?.input)
-      return {
-        ...model,
-        name: details.name ?? model.name,
-        contextLength: details.limit?.context ?? model.contextLength,
-        deprecated: details.status === 'deprecated' ? true : model.deprecated,
-        inputModalities: inputModalities ?? model.inputModalities,
-        metadata: {
-          abilities: {
-            functionCall: details.capabilities?.tools?.supported,
-            reasoning: details.capabilities?.reasoning?.supported,
-            vision: inputModalities?.includes('image'),
-          },
-          maxOutput: details.limit?.output,
-        },
-      }
-    }),
-  }
+  return { models: withCatalogDetails(items, config.baseURL, route) }
 }
