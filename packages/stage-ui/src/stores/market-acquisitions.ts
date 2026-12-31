@@ -31,6 +31,9 @@ const DELIVERED_AT_SETTING_KEY = defineProfileSetting('market', 'acquisitions-de
  *   last delivery and adds each character as the user's own copy, as the market template does.
  * - The copy is the user's character. It does not follow later versions of the item. Getting the item again on the
  *   website delivers it again only when the copy no longer exists.
+ *
+ * Known gap: a new device can deliver before the synced cursor arrives, so a character that the user deleted on
+ * another device can come back once on it. The fix needs a signal that the account settings finished their first sync.
  */
 export const useMarketAcquisitionsStore = defineStore('market-acquisitions', () => {
   const auth = useAuthStore()
@@ -38,8 +41,10 @@ export const useMarketAcquisitionsStore = defineStore('market-acquisitions', () 
   const cardStore = useAiriCardStore()
   const profilesStore = useProfilesStore()
 
+  // A verified session is part of the gate, so the delivery starts again when a sign-in finishes verification.
   const enabled = computed(() => auth.isAuthenticated
     && auth.hasCredentials
+    && auth.isSessionVerified
     && cardStore.ready
     && featureFlags.isEnabled(MARKET_ACQUISITIONS_FLAG.key))
 
