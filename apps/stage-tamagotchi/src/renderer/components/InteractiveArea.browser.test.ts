@@ -38,8 +38,8 @@ const { mcpRuntimeStatusInvoke, openSettings, sessionApprovalGrantInvoke, sessio
   // It answers each invoke without a mock of its own, and an invoke always returns a promise.
   openSettings: vi.fn(async () => {}),
   sessionApprovalGrantInvoke: vi.fn(),
-  sessionApprovalDetailsInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use' }): Promise<{ mode: 'ask' | 'auto' | 'full' }> => ({ mode: 'ask' })),
-  sessionApprovalPreviewInvoke: vi.fn(async () => ({ token: 'preview-token' })),
+  sessionApprovalDetailsInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use' }): Promise<{ mode: 'ask' | 'auto' | 'full', appName?: string, allowedApps?: string[] }> => ({ mode: 'ask' })),
+  sessionApprovalPreviewInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use', mode: 'auto' | 'full', allowedApps?: string[] }): Promise<{ token: string, appName?: string, allowedApps?: string[], availableApps?: string[] }> => ({ token: 'preview-token' })),
   hostApprovalListInvoke: vi.fn(async () => []),
 }))
 
@@ -320,6 +320,52 @@ describe('interactive area synchronized state', () => {
     await askGrant.click()
     await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
     expect(changes()).toEqual([{ sessionId: 'session-b', lane: 'computer_use', mode: 'full', token: 'preview-token' }, { sessionId: 'session-b', lane: 'computer_use', mode: 'ask' }])
+  })
+
+  it('lets the owner select multiple task apps and add a custom app before turning on Computer Use Auto', async () => {
+    const { screen, tools } = await renderArea()
+    let storedDetails: { mode: 'ask' | 'auto' | 'full', appName?: string, allowedApps?: string[] } = { mode: 'ask' }
+    sessionApprovalPreviewInvoke.mockReset().mockImplementation(async ({ allowedApps }: { allowedApps?: string[] }) => ({
+      token: allowedApps?.length ? 'preview-token-multi' : 'preview-token-initial',
+      appName: 'Notes',
+      ...(allowedApps?.length ? { allowedApps } : {}),
+      availableApps: ['Notes', 'Google Chrome'],
+    }))
+    sessionApprovalGrantInvoke.mockReset().mockImplementation(async ({ mode, allowedApps }: { mode: 'ask' | 'auto' | 'full', allowedApps?: string[] }) => {
+      storedDetails = { mode, appName: 'Notes', ...(allowedApps?.length ? { allowedApps } : {}) }
+      return mode
+    })
+    sessionApprovalDetailsInvoke.mockReset().mockImplementation(async ({ lane }: { lane: 'terminal' | 'computer_use' }) => lane === 'computer_use' ? storedDetails : { mode: 'ask' })
+
+    tools.addTools(
+      { id: 'mcp:computer_act', type: 'function', function: { name: 'computer_act', parameters: { type: 'object' } }, execute: async () => '' },
+      { id: 'mcp:computer_observe', type: 'function', function: { name: 'computer_observe', parameters: { type: 'object' } }, execute: async () => '' },
+    )
+
+    await screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.label' }).click()
+    await screen.getByTestId('approval-computer_use-auto').click()
+    await expect.element(screen.getByTestId('approval-computer_use-apps-list')).toBeVisible()
+
+    await screen.getByTestId('approval-computer_use-app-1').click()
+    await screen.getByTestId('approval-computer_use-add-app-input').fill('Code.exe')
+    await screen.getByTestId('approval-computer_use-add-app-btn').click()
+    await screen.getByTestId('approval-computer_use-approve').click()
+
+    await expect.poll(() => storedDetails.mode).toBe('auto')
+    expect(sessionApprovalPreviewInvoke).toHaveBeenLastCalledWith({
+      sessionId: 'session-b',
+      lane: 'computer_use',
+      mode: 'auto',
+      allowedApps: ['Notes', 'Google Chrome', 'Code.exe'],
+    })
+    expect(sessionApprovalGrantInvoke).toHaveBeenCalledWith({
+      sessionId: 'session-b',
+      lane: 'computer_use',
+      mode: 'auto',
+      token: 'preview-token-multi',
+      allowedApps: ['Notes', 'Google Chrome', 'Code.exe'],
+    })
+    await expect.element(screen.getByTestId('approval-computer_use-edit-apps')).toBeVisible()
   })
 
   it('centers the mobile textarea when no reply preview is visible', async () => {

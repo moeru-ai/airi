@@ -444,6 +444,7 @@ export const electronGetUpdaterPreferences = defineInvokeEventa<ElectronUpdaterP
 export const electronSetUpdaterPreferences = defineInvokeEventa<ElectronUpdaterPreferences, ElectronUpdaterPreferences>('eventa:invoke:electron:auto-updater:set-preferences')
 
 export * from './card-windows'
+export * from './dual-path'
 export * from './plugin/assets'
 export * from './plugin/capabilities'
 export * from './plugin/host'
@@ -667,6 +668,8 @@ export interface ElectronMcpCallToolPayload {
 }
 
 export interface ElectronMcpCallToolResult {
+  /** Private Host observation. The renderer strips it before projecting the tool result. */
+  decisionEvidence?: import('@proj-airi/core-agent').DecisionEvidence
   content?: Array<Record<string, unknown>>
   structuredContent?: Record<string, unknown>
   toolResult?: unknown

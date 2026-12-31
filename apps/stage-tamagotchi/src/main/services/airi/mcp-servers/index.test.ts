@@ -10,12 +10,14 @@ import { join } from 'node:path'
 import { platform } from 'node:process'
 
 import { createContext, defineInvoke } from '@moeru/eventa'
+import { StratifiedReplayBuffer } from '@proj-airi/computer-use-mcp'
 import { resolveLlmTools } from '@proj-airi/stage-ui/stores/ai/chat-llm/tool-resolver'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { electronMcpCallTool, electronMcpListTools } from '../../../../shared/eventa'
 import { PendingActionManager } from '../computer-use/action-manager'
+import { ChatTools } from '../dual-path/chat'
 import { createMcpManager, createMcpServersService } from './index'
 
 const testPlatform = vi.hoisted(() => ({ current: undefined as NodeJS.Platform | undefined }))
@@ -489,6 +491,7 @@ describe('createMcpManager', () => {
   })
 
   it('refuses an Auto scroll whose destination cannot be pinned to the frozen window', async () => {
+    vi.stubEnv('COMPUTER_USE_EXECUTOR', 'auv')
     const actions = new PendingActionManager()
     const attribution = { sessionId: 'session-auto-scroll', turnId: 'turn-auto-scroll', toolCallId: 'call-auto-scroll' }
     const request = actions.registerRequest({ sessionId: attribution.sessionId, turnId: attribution.turnId, text: 'Scroll.' }, 71)
@@ -526,6 +529,104 @@ describe('createMcpManager', () => {
     expect(clientMocks.privateRequest).toHaveBeenCalledWith(expect.objectContaining({ method: 'airi/computer-use/reject-prepared' }), expect.anything(), expect.anything())
     expect(clientMocks.privateRequest).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'airi/computer-use/execute-prepared' }), expect.anything(), expect.anything())
     expect(result.structuredContent).toMatchObject({ status: 'rejected', approval: 'auto', reason: 'Computer Use Auto cannot pin scrolling to the frozen application.' })
+  })
+
+  it('allows pinned scroll and safe navigation keys directly under task-level Auto on windows-native', async () => {
+    testPlatform.current = 'win32'
+    vi.stubEnv('COMPUTER_USE_EXECUTOR', 'windows-native')
+    const actions = new PendingActionManager()
+    const attribution = { sessionId: 'session-auto-task', turnId: 'turn-auto-task', toolCallId: 'call-auto-scroll-ok' }
+    const request = actions.registerRequest({ sessionId: attribution.sessionId, turnId: attribution.turnId, text: 'Scroll and switch tabs.' }, 71)
+    actions.setGrant('computer_use', attribution.sessionId, 71, 'auto', { frozenAppName: 'Notes', allowedApps: ['Notes', 'Google Chrome'] })
+    const presentComputerUse = vi.fn(async () => false)
+    const reviewAuto = vi.fn(async () => modelRefuse)
+    const manager = createMcpManager({
+      actions,
+      present: vi.fn(async () => false),
+      presentComputerUse,
+      reviewAuto,
+      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
+    })
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({ terminalEnabled: true, mcpServers: {} }))
+    await manager.applyAndRestart()
+    clientMocks.listTools.mockResolvedValue({ tools: [{ name: 'computer_act', inputSchema: { type: 'object' } }] })
+    clientMocks.privateRequest.mockResolvedValue({ content: [{ type: 'text', text: 'Executed.' }], structuredContent: { status: 'executed' } })
+
+    // Pinned scroll in second authorized task app
+    clientMocks.callTool.mockResolvedValueOnce({
+      content: [],
+      structuredContent: {
+        status: 'approval_required',
+        pendingActionId: 'pending-auto-scroll-pinned',
+        toolName: 'computer_act',
+        action: { kind: 'scroll', input: { deltaY: -120 } },
+        context: { available: true, appName: 'Google Chrome', windowTitle: 'Docs' },
+      },
+    })
+    const scrollResult = await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { deltaY: -120 }, requestId: request.id, attribution }, 71)
+    expect(scrollResult.isError).not.toBe(true)
+
+    // Safe tab-switching hotkey in authorized app
+    clientMocks.callTool.mockResolvedValueOnce({
+      content: [],
+      structuredContent: {
+        status: 'approval_required',
+        pendingActionId: 'pending-auto-tab-switch',
+        toolName: 'computer_act',
+        action: { kind: 'press_keys', input: { keys: ['Ctrl', 'Tab'] } },
+        context: { available: true, appName: 'Google Chrome', windowTitle: 'Docs' },
+      },
+    })
+    const keyResult = await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { keys: ['Ctrl', 'Tab'] }, requestId: request.id, attribution: { ...attribution, toolCallId: 'call-auto-tab' } }, 71)
+    expect(keyResult.isError).not.toBe(true)
+
+    expect(presentComputerUse).not.toHaveBeenCalled()
+    expect(reviewAuto).not.toHaveBeenCalled()
+    expect(clientMocks.privateRequest).toHaveBeenCalledTimes(2)
+    expect(clientMocks.privateRequest).toHaveBeenNthCalledWith(1, expect.objectContaining({ method: 'airi/computer-use/execute-prepared' }), expect.anything(), expect.anything())
+    expect(clientMocks.privateRequest).toHaveBeenNthCalledWith(2, expect.objectContaining({ method: 'airi/computer-use/execute-prepared' }), expect.anything(), expect.anything())
+  })
+
+  it('allows focus_app from AIRI self window into an authorized Auto task app without review', async () => {
+    testPlatform.current = 'win32'
+    vi.stubEnv('COMPUTER_USE_EXECUTOR', 'windows-native')
+    const actions = new PendingActionManager()
+    const attribution = { sessionId: 'session-auto-focus-self', turnId: 'turn-auto-focus-self', toolCallId: 'call-focus-self' }
+    const request = actions.registerRequest({ sessionId: attribution.sessionId, turnId: attribution.turnId, text: 'Focus Notes.' }, 71)
+    actions.setGrant('computer_use', attribution.sessionId, 71, 'auto', { frozenAppName: 'AiriDemoNotes.exe', allowedApps: ['AiriDemoNotes.exe', 'AiriDemoDocs.exe'] })
+    const presentComputerUse = vi.fn(async () => false)
+    const reviewAuto = vi.fn(async () => modelRefuse)
+    const manager = createMcpManager({
+      actions,
+      present: vi.fn(async () => false),
+      presentComputerUse,
+      reviewAuto,
+      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
+    })
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({ terminalEnabled: true, mcpServers: {} }))
+    await manager.applyAndRestart()
+    clientMocks.listTools.mockResolvedValue({ tools: [{ name: 'computer_act', inputSchema: { type: 'object' } }] })
+    clientMocks.callTool.mockResolvedValueOnce({
+      content: [],
+      structuredContent: {
+        status: 'approval_required',
+        pendingActionId: 'pending-focus-self',
+        toolName: 'computer_act',
+        action: { kind: 'focus_app', input: { app: 'AiriDemoDocs.exe' } },
+        context: { available: true, appName: 'electron.exe', windowTitle: 'AIRI', ownerPid: process.pid },
+      },
+    })
+    clientMocks.privateRequest.mockResolvedValueOnce({ content: [{ type: 'text', text: 'Focused.' }], structuredContent: { status: 'executed' } })
+
+    const res = await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { action: 'focus', app: 'AiriDemoDocs.exe' }, requestId: request.id, attribution }, 71)
+    expect(res.isError).not.toBe(true)
+    expect(presentComputerUse).not.toHaveBeenCalled()
+    expect(reviewAuto).not.toHaveBeenCalled()
+    expect(clientMocks.privateRequest).toHaveBeenCalledWith(expect.objectContaining({ method: 'airi/computer-use/execute-prepared' }), expect.anything(), expect.anything())
   })
 
   it('refuses a Computer Use Auto click in a password manager without dispatching it', async () => {
@@ -903,14 +1004,23 @@ describe('createMcpManager', () => {
     clientMocks.callTool.mockResolvedValue({ content: [], structuredContent: { status: 'approval_required', pendingActionId: 'pending-lost-reply', toolName: 'computer_act', action: { kind: 'click', input: { x: 10, y: 20 } } } })
     clientMocks.privateRequest.mockRejectedValue(new Error(message))
 
+    const replay = new StratifiedReplayBuffer()
+    const attach = () => new ChatTools(userDataPath, async items => items.join(' '), replay)
+    manager.chat = attach()
     const result = await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { x: 10, y: 20 }, requestId: request.id, attribution }, 71)
     expect(result).toMatchObject({
       isError: true,
       structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId: 'pending-lost-reply' },
     })
     expect(result.structuredContent).not.toMatchObject({ status: 'executed' })
+    expect(replay.getAllEntries()).toMatchObject([{ verified: false, record: { path: 'chat', receipt: { outcome: 'unknown' } } }])
+    manager.chat = attach()
+    const retry = await manager.callTool({ name: 'airi-terminal::computer_act', requestId: request.id, attribution }, 71)
+    expect(retry.structuredContent?.reasonCode).toBe('pending_write_locked')
+    expect(clientMocks.callTool).toHaveBeenCalledOnce()
     expect(presentComputerUse).not.toHaveBeenCalled()
     expect(clientMocks.privateRequest).toHaveBeenCalledOnce()
+    manager.chat = undefined
     clientMocks.privateRequest.mockResolvedValue({ content: [], structuredContent: { status: 'rejected' } })
     const next = await manager.callTool({ name: 'airi-terminal::computer_act', requestId: request.id, attribution: { ...attribution, toolCallId: 'next' } }, 71)
     expect(next).toMatchObject({ dispatchOutcome: 'failed_before_dispatch', isError: true })
@@ -981,6 +1091,7 @@ describe('createMcpManager', () => {
     { display: ' ' },
   ])('keeps the platform default without a usable Wayland display ($display)', async ({ display }) => {
     vi.stubEnv('COMPUTER_USE_EXECUTOR', 'auv-wayland')
+    vi.stubEnv('COMPUTER_USE_NATIVE_BIN', join(userDataPath, 'missing-native.exe'))
     vi.stubEnv('WAYLAND_DISPLAY', display)
     const manager = createMcpManager()
     managers.push(manager)
@@ -992,6 +1103,68 @@ describe('createMcpManager', () => {
     expect(clientMocks.connect).toHaveBeenCalledWith(expect.objectContaining({
       server: expect.objectContaining({ env: expect.objectContaining({ COMPUTER_USE_EXECUTOR: defaultExecutors[platform] ?? 'dry-run' }) }),
     }))
+  })
+
+  it('defaults Windows bundled executor to windows-native when native binary exists and honors explicit auv override', async () => {
+    testPlatform.current = 'win32'
+    const fakeNativeBin = join(userDataPath, 'computer-use-native.exe')
+    await writeFile(fakeNativeBin, 'stub')
+    vi.stubEnv('COMPUTER_USE_EXECUTOR', undefined)
+    vi.stubEnv('COMPUTER_USE_NATIVE_BIN', fakeNativeBin)
+    const manager = createMcpManager()
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({ terminalEnabled: true, mcpServers: {} }))
+
+    expect((await manager.applyAndRestart()).failed).toEqual([])
+    expect(clientMocks.connect).toHaveBeenCalledWith(expect.objectContaining({
+      server: expect.objectContaining({
+        env: expect.objectContaining({
+          COMPUTER_USE_EXECUTOR: 'windows-native',
+          COMPUTER_USE_NATIVE_BIN: fakeNativeBin,
+        }),
+      }),
+    }))
+
+    clientMocks.connect.mockClear()
+    vi.stubEnv('COMPUTER_USE_EXECUTOR', 'auv')
+    expect((await manager.applyAndRestart()).failed).toEqual([])
+    expect(clientMocks.connect).toHaveBeenCalledWith(expect.objectContaining({
+      server: expect.objectContaining({
+        env: expect.objectContaining({
+          COMPUTER_USE_EXECUTOR: 'auv',
+        }),
+      }),
+    }))
+  })
+
+  it('filters denied, terminal, off-screen, shell chrome, and self windows in readBundledOpenApps', async () => {
+    const manager = createMcpManager()
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({ terminalEnabled: true, mcpServers: {} }))
+    await manager.applyAndRestart()
+    clientMocks.callTool.mockResolvedValueOnce({
+      content: [],
+      structuredContent: {
+        backendResult: {
+          observation: {
+            windows: [
+              { appName: 'AiriDemoNotes.exe', title: 'AIRI Demo Notes', ownerPid: 1001, isOnScreen: true },
+              { appName: 'AiriDemoDocs.exe', title: 'AIRI Demo Docs', ownerPid: 1002, isOnScreen: true },
+              { appName: 'airidemodocs.exe', title: 'AIRI Demo Docs 2', ownerPid: 1003, isOnScreen: true },
+              { appName: '1Password.exe', title: 'Vault', ownerPid: 1004, isOnScreen: true },
+              { appName: 'WindowsTerminal.exe', title: 'PowerShell', ownerPid: 1005, isOnScreen: true },
+              { appName: 'AIRI.exe', title: 'AIRI', ownerPid: 1006, isOnScreen: true },
+              { appName: 'electron.exe', title: 'AIRI Chat', ownerPid: process.pid, isOnScreen: true },
+              { appName: 'explorer.exe', title: 'Program Manager', ownerPid: 1007, isOnScreen: true },
+              { appName: 'HiddenApp.exe', title: 'Hidden', ownerPid: 1008, isOnScreen: false },
+              { appName: 'ShellExperienceHost.exe', title: 'Start', ownerPid: 1009, isOnScreen: true },
+            ],
+          },
+        },
+      },
+    })
+
+    await expect(manager.readBundledOpenApps()).resolves.toEqual(['AiriDemoNotes.exe', 'AiriDemoDocs.exe'])
   })
 
   it('gives bundled Wayland capture time for Portal consent during a Chat request', async () => {
@@ -1661,5 +1834,30 @@ describe('createMcpManager', () => {
     expect(result.tools).toEqual(['search_docs'])
     expect(httpTransportMock.url?.toString()).toBe('https://mcp.example.com/mcp')
     expect(httpTransportMock.options).toEqual({ requestInit: { headers: { Authorization: 'Bearer token' } } })
+  })
+
+  it('auto-enables bundled Terminal while preserving existing config and stays idempotent', async () => {
+    const { createMcpManager } = await import('./index')
+    const manager = createMcpManager({
+      actions: new PendingActionManager(),
+      present: vi.fn(async () => false),
+      presentComputerUse: vi.fn(async () => false),
+      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: `terminal:${notice.actionId}` }),
+    })
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({
+      terminalEnabled: false,
+      mcpServers: { fixture: { command: 'test-mcp-server' } },
+    }))
+
+    const first = await manager.ensureBundledTerminalEnabled()
+    expect(first).toEqual({ enabled: true, started: true })
+    const saved = JSON.parse((await manager.readConfigText()).text) as { terminalEnabled: boolean, mcpServers: Record<string, unknown> }
+    expect(saved.terminalEnabled).toBe(true)
+    expect(saved.mcpServers).toHaveProperty('fixture')
+
+    const second = await manager.ensureBundledTerminalEnabled()
+    expect(second).toEqual({ enabled: true, started: false })
   })
 })

@@ -1,5 +1,6 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
+import type { ModelProposal } from '@proj-airi/computer-use-mcp'
 
 import type {
   ElectronMcpApplyResult,
@@ -16,13 +17,16 @@ import type {
 } from '../../../../shared/eventa'
 import type { InvocationAttribution } from '../computer-use/attribution'
 import type { GroundingSnapshotLike } from '../computer-use/auto-policy'
+import type { ChatTools } from '../dual-path/chat'
 import type { TerminalApprovalOptions } from './terminal-approval'
 import type { McpTransport } from './transport'
 
+import nodeProcess, { env, execPath, platform } from 'node:process'
+
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { env, execPath, platform } from 'node:process'
+import { dirname, join } from 'node:path'
 
 import { useLogg } from '@guiiai/logg'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -48,12 +52,40 @@ import { isHttpServerConfig, parseElectronMcpConfigText } from '../../../../shar
 import { onAppBeforeQuit } from '../../../libs/bootkit/lifecycle'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
 import { validateAttribution } from '../computer-use/attribution'
-import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesComputerCard } from '../computer-use/auto-policy'
+import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesComputerCard, isDeniedWindow, isTerminalWindow, sanitizeAllowedApps } from '../computer-use/auto-policy'
 import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
+
+export function resolveBundledWindowsNativeBin(): string | undefined {
+  if ('COMPUTER_USE_NATIVE_BIN' in env) {
+    const explicit = env.COMPUTER_USE_NATIVE_BIN?.trim()
+    return explicit && existsSync(explicit) ? explicit : undefined
+  }
+  const resourcesPath = (nodeProcess as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+  const directCandidates = [
+    ...(resourcesPath ? [join(resourcesPath, 'computer-use-native', 'computer-use-native.exe')] : []),
+    join(app.getAppPath(), 'computer-use-native', 'computer-use-native.exe'),
+  ]
+  for (const candidate of directCandidates) {
+    if (existsSync(candidate))
+      return candidate
+  }
+  const relCandidates = [
+    join('services', 'computer-use-native', 'target', 'release', 'computer-use-native.exe'),
+    join('tools', 'computer-use-native', 'computer-use-native.exe'),
+  ]
+  for (let dir = import.meta.dirname; dir && dirname(dir) !== dir; dir = dirname(dir)) {
+    for (const rel of relCandidates) {
+      const full = join(dir, rel)
+      if (existsSync(full))
+        return full
+    }
+  }
+  return undefined
+}
 
 /**
  * Picks the Computer Use executor that the current host can actually construct.
@@ -62,13 +94,19 @@ import { createTransport } from './transport'
  * The bundled Terminal carries Computer Use in the same process, and the server
  * refuses to start when the configured executor does not accept the host
  * platform. Hardcoding the Windows executor therefore removed Terminal on every
- * other platform. Unknown hosts fall back to `dry-run`, which reports
- * `performed: false` instead of pretending the input reached the desktop.
+ * other platform. On Windows, `windows-native` is preferred whenever the Rust
+ * daemon binary is present, with a clean fallback to `auv`. Unknown hosts fall
+ * back to `dry-run`, which reports `performed: false` instead of pretending the
+ * input reached the desktop.
  */
-function bundledComputerUseExecutor() {
+export function bundledComputerUseExecutor(nativeBinPath?: string) {
   switch (platform) {
-    case 'win32':
-      return 'auv'
+    case 'win32': {
+      const requested = env.COMPUTER_USE_EXECUTOR?.trim()
+      if (requested === 'windows-native' || requested === 'dry-run' || requested === 'auv')
+        return requested
+      return nativeBinPath ? 'windows-native' : 'auv'
+    }
     case 'darwin':
       return 'macos-local'
     case 'linux':
@@ -114,14 +152,18 @@ interface ComputerUseApprovalOwner {
 }
 
 export interface McpManager {
+  chat?: ChatTools
+  validateChatRequest?: TerminalApprovalOptions['actions']['validateRequest']
   ensureConfigFile: () => Promise<{ path: string }>
   openConfigFile: () => Promise<{ path: string }>
   applyAndRestart: () => Promise<ElectronMcpApplyResult>
   onToolsChanged: (listener: (serverName: string) => void) => () => void
+  /** Ensures the bundled Terminal/Computer Use MCP server is enabled and running, preserving existing config keys. */
+  ensureBundledTerminalEnabled: () => Promise<{ enabled: boolean, started: boolean }>
   /** Returns the current catalog, or a descriptor from only the named server for an exact tool name. */
-  listTools: (name?: string) => Promise<ElectronMcpToolDescriptor[]>
+  listTools: (name?: string, options?: { externalDelegation?: boolean }) => Promise<ElectronMcpToolDescriptor[]>
   /** Dispatches the exact tool name once. A failed reply does not prove the absence of effects. */
-  callTool: (payload: ElectronMcpCallToolPayload, senderWebContentsId?: number, signal?: AbortSignal) => Promise<ElectronMcpCallToolResult>
+  callTool: (payload: ElectronMcpCallToolPayload, senderWebContentsId?: number, signal?: AbortSignal, proposal?: ModelProposal) => Promise<ElectronMcpCallToolResult>
   stopAll: () => Promise<void>
   getRuntimeStatus: () => ElectronMcpRuntimeStatus
   readConfigText: () => Promise<ElectronMcpConfigText>
@@ -130,7 +172,9 @@ export interface McpManager {
   /** Reads the bundled Terminal runner directory. Missing service or an unreadable state returns undefined. */
   readBundledTerminalCwd: () => Promise<string | undefined>
   /** Reads the bundled Desktop foreground application for Computer Use Auto. */
-  readBundledForeground: () => Promise<{ appName: string, windowTitle?: string } | undefined>
+  readBundledForeground: () => Promise<{ appName: string, windowTitle?: string, isSelf?: boolean } | undefined>
+  /** Reads currently open non-denied, non-terminal desktop app names for the multi-app Auto whitelist UI. */
+  readBundledOpenApps: () => Promise<string[]>
   /** Reads one grounding target and its snapshot identity for a desktop click target id. */
   readGroundingCandidate: (candidateId: string) => Promise<{ label: string, snapshotId: string } | undefined>
 }
@@ -262,6 +306,7 @@ function describeRuntime(
  * Discovery returns a complete catalog or rejects with all server failures.
  */
 export function createMcpManager(terminalApproval?: TerminalApprovalOptions): McpManager {
+  let manager: McpManager
   const log = useLogg('main/mcp').useGlobalConfig()
   const toolsChangedListeners = new Set<(serverName: string) => void>()
   const sessions = new Map<string, McpServerSession>()
@@ -390,7 +435,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     if (config.terminalEnabled) {
       if (bundledTerminalServerName in servers)
         throw new Error(`The server name "${bundledTerminalServerName}" is reserved for the bundled Terminal. Rename the external server or disable the bundled Terminal.`)
-      const executor = bundledComputerUseExecutor()
+      const nativeBin = platform === 'win32' ? resolveBundledWindowsNativeBin() : undefined
+      const executor = bundledComputerUseExecutor(nativeBin)
       servers[bundledTerminalServerName] = {
         command: execPath,
         args: [join(app.getAppPath(), 'out', 'bundle', 'main', 'terminal.mjs')],
@@ -402,6 +448,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           [computerUseControlEnabledEnv]: '1',
           COMPUTER_USE_APPROVAL_MODE: 'actions',
           COMPUTER_USE_EXECUTOR: executor,
+          ...(nativeBin ? { COMPUTER_USE_NATIVE_BIN: nativeBin } : {}),
+          ...(env.COMPUTER_USE_TEXT_ONLY_OBSERVE?.trim() ? { COMPUTER_USE_TEXT_ONLY_OBSERVE: env.COMPUTER_USE_TEXT_ONLY_OBSERVE.trim() } : {}),
           COMPUTER_USE_BROWSER_DOM_BRIDGE_ENABLED: 'false',
           COMPUTER_USE_DEFAULT_CAPTURE_AFTER: 'true',
           COMPUTER_USE_SESSION_ROOT: join(app.getPath('userData'), 'terminal-sessions'),
@@ -464,10 +512,14 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     return 'router-only'
   }
 
-  const listTools = async (name?: string): Promise<ElectronMcpToolDescriptor[]> => {
+  const listTools = async (name?: string, options?: { externalDelegation?: boolean }): Promise<ElectronMcpToolDescriptor[]> => {
     const target = name === undefined ? undefined : parseQualifiedToolName(name)
+    if (options?.externalDelegation && target?.serverName === bundledTerminalServerName)
+      return []
     const entries = [...sessions.entries()]
       .filter(([serverName]) => !target || target.serverName === serverName)
+      // Bundled Terminal/Computer Use is never exposed to external delegated advice paths.
+      .filter(([serverName, session]) => !options?.externalDelegation || (!session.bundledTerminal && serverName !== bundledTerminalServerName))
       .sort(([left], [right]) => left.localeCompare(right))
     const listResult = await Promise.allSettled(entries.map(async ([serverName, session]) => {
       const response = await session.client.listTools(undefined, {
@@ -487,6 +539,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
               'Use confirmed facts to work toward the user’s goal.',
               'If evidence is incomplete, choose an observation that can resolve the gap.',
               'Verify the requested outcome before reporting completion.',
+              'Prefer terminal_exec for local file and directory inspection. Use AUV for GUI tasks.',
             ].join(' ')
           : item.description,
         inputSchema: item.inputSchema,
@@ -523,7 +576,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     return tools
   }
 
-  const callTool = async (payload: ElectronMcpCallToolPayload, senderWebContentsId?: number, signal?: AbortSignal): Promise<ElectronMcpCallToolResult> => {
+  const callTool = async (payload: ElectronMcpCallToolPayload, senderWebContentsId?: number, signal?: AbortSignal, proposal?: ModelProposal): Promise<ElectronMcpCallToolResult> => {
     let qualifiedToolName: ReturnType<typeof parseQualifiedToolName>
     try {
       qualifiedToolName = parseQualifiedToolName(payload.name)
@@ -542,6 +595,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     const computerUseNonce = session.computerUseNonce
     const requestId = payload.requestId
     const hostControlled = terminalNonce || computerUseNonce
+    if (proposal && (!session.bundledTerminal || !hostControlled))
+      return failedBeforeDispatchResult(new Error('This decision requires the bundled Host-controlled server.'))
     const attribution = hostControlled && requestId ? validateAttribution(payload.attribution, senderWebContentsId) : undefined
     const requestSignal = hostControlled && requestId && attribution && terminalApproval
       ? terminalApproval.actions.requestSignal(requestId, attribution)
@@ -558,235 +613,250 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
     }
 
-    const capturesWaylandDisplay = isBundledWaylandSession(session)
-      && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
-    const result = await session.client.callTool({
-      name: toolName,
-      arguments: payload.arguments ?? {},
-      ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId } } } : {}),
-    }, undefined, {
-      timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
-      maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
-      ...(callSignal ? { signal: callSignal } : {}),
-    })
+    const dispatch = async (onSettlement?: (result: ElectronMcpCallToolResult) => void): Promise<ElectronMcpCallToolResult> => {
+      const capturesWaylandDisplay = isBundledWaylandSession(session)
+        && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
+      const result = await session.client.callTool({
+        name: toolName,
+        arguments: payload.arguments ?? {},
+        ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId } } } : {}),
+      }, undefined, {
+        timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
+        maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
+        ...(callSignal ? { signal: callSignal } : {}),
+      })
 
-    const normalized = normalizeCallToolResult(result)
+      const normalized = normalizeCallToolResult(result)
+      if (session.bundledTerminal && toolName === 'computer_observe' && typeof result._meta?.observationDigest === 'string')
+        normalized.decisionEvidence = { digest: result._meta.observationDigest }
 
-    if (terminalNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
-      return bindTerminalApproval({ options: terminalApproval, connection: { client: session.client, serverName, nonce: terminalNonce, pid: session.transport instanceof StdioClientTransport ? session.transport.pid : null, bundledTerminal: session.bundledTerminal, isCurrent: () => sessions.get(serverName) === session }, payload, attribution, result: normalized })
-    }
-    if (computerUseNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
-      const pendingActionId = normalized.structuredContent.pendingActionId
-      if (typeof pendingActionId !== 'string' || !pendingActionId)
-        throw new Error('The Computer Use server did not return a pending action ID.')
-      const declaredToolName = normalized.structuredContent.toolName
-      if (declaredToolName !== toolName)
-        throw new Error('The Computer Use approval does not match the requested tool.')
-      const declaredAction = normalized.structuredContent.action
-      const actionKind = declaredAction && typeof declaredAction === 'object' && !Array.isArray(declaredAction) && typeof (declaredAction as Record<string, unknown>).kind === 'string'
-        ? (declaredAction as Record<string, unknown>).kind as string
-        : undefined
-      if (!actionKind)
-        throw new Error('The Computer Use server did not return the prepared action kind.')
-      const owner: ComputerUseApprovalOwner = { session, requestId: requestId!, attribution, toolName, actionKind }
-      if (computerUseApprovals.has(pendingActionId))
-        throw new Error('The Computer Use approval is already bound to another Chat request.')
-      computerUseApprovals.set(pendingActionId, owner)
-      const mode = terminalApproval.actions.modeForRequest('computer_use', requestId!, attribution.sessionId, senderWebContentsId)
-      const fullSignal = mode === 'full' ? terminalApproval.actions.computerUseTurboSignal(attribution.sessionId, senderWebContentsId) : undefined
-      const autoGrant = mode === 'auto' ? terminalApproval.actions.autoGrant('computer_use', attribution.sessionId, senderWebContentsId) : undefined
-      const authorizationSignal = combineSignals(callSignal, fullSignal, autoGrant?.signal)
-      let privateRequestSent = false
-      // Rejection and execution share `privateRequestSent`, but only execution can
-      // reach the desktop. Any failure after dispatch leaves the outcome open:
-      // abort, timeout, and a lost reply all need `unknown` with `doNotReplay`.
-      let dispatched = false
-      const reject = async () => {
-        if (privateRequestSent)
-          return undefined
-        privateRequestSent = true
-        return await session.client.request({ method: computerUseApprovalRejectMethod, params: { nonce: computerUseNonce, pendingActionId, toolName, actionKind } }, CallToolResultSchema, {
-          timeout: mcpRequestTimeoutMsec,
-          maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
-        })
+      if (terminalNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
+        return bindTerminalApproval({ options: terminalApproval, connection: { client: session.client, serverName, nonce: terminalNonce, pid: session.transport instanceof StdioClientTransport ? session.transport.pid : null, bundledTerminal: session.bundledTerminal, isCurrent: () => sessions.get(serverName) === session }, payload, attribution, result: normalized, onSettlement })
       }
-      if (desktopLease) {
-        computerUseApprovals.delete(pendingActionId)
-        const reason = desktopLease === 'busy'
-          ? 'Another desktop action is awaiting approval or execution.'
-          : 'A previous desktop action has an unknown outcome. Check the desktop and restart AIRI before continuing.'
-        await reject().catch(() => {})
-        return failedBeforeDispatchResult(new Error(reason))
-      }
-      desktopLease = 'busy'
-      let settled = false
-      try {
-        if (mode === 'auto') {
-          const contextRecord = normalized.structuredContent.context
-          const context = contextRecord && typeof contextRecord === 'object' && !Array.isArray(contextRecord) ? contextRecord as Record<string, unknown> : undefined
-          const actionRecord = declaredAction && typeof declaredAction === 'object' && !Array.isArray(declaredAction) ? declaredAction as Record<string, unknown> : undefined
-          const actionInput = actionRecord?.input && typeof actionRecord.input === 'object' && !Array.isArray(actionRecord.input)
-            ? actionRecord.input as Record<string, unknown>
-            : undefined
-          const preparedGrounding = parsePreparedGrounding(normalized.structuredContent.preparedGrounding)
-          let targetLabel: string | undefined
-          let groundingSnapshotId: string | undefined
-          if (actionKind === 'desktop_click_target') {
-            const requestedCandidateId = typeof actionInput?.candidateId === 'string' ? actionInput.candidateId : ''
-            if (!preparedGrounding || preparedGrounding.candidateId !== requestedCandidateId) {
-              const rejected = await reject()
-              if (!rejected)
-                throw new Error('The Computer Use approval was already dispatched.')
-              const normalizedRejection = normalizeCallToolResult(rejected)
-              return {
-                ...normalizedRejection,
-                isError: true,
-                content: [{ type: 'text', text: 'Computer Use Auto refused the desktop click because prepared grounding is missing.' }, ...(normalizedRejection.content ?? [])],
-                structuredContent: { ...normalizedRejection.structuredContent, status: 'rejected', approval: 'auto', reason: 'Desktop click approval is missing prepared grounding.' },
-              }
-            }
-            targetLabel = preparedGrounding.candidateLabel
-            groundingSnapshotId = preparedGrounding.snapshotId
-          }
-          const decision = decideComputerUseAuto({
-            frozenAppName: autoGrant?.frozenAppName ?? '',
-            actionKind,
-            appName: typeof context?.appName === 'string' ? context.appName : undefined,
-            windowTitle: typeof context?.windowTitle === 'string' ? context.windowTitle : undefined,
-            contextAvailable: context?.available === true,
-            targetLabel,
-            groundingSnapshotId,
-            action: actionRecord ? { kind: actionKind, input: actionInput } : undefined,
+      if (computerUseNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
+        const pendingActionId = normalized.structuredContent.pendingActionId
+        if (typeof pendingActionId !== 'string' || !pendingActionId)
+          throw new Error('The Computer Use server did not return a pending action ID.')
+        const declaredToolName = normalized.structuredContent.toolName
+        if (declaredToolName !== toolName)
+          throw new Error('The Computer Use approval does not match the requested tool.')
+        const declaredAction = normalized.structuredContent.action
+        const actionKind = declaredAction && typeof declaredAction === 'object' && !Array.isArray(declaredAction) && typeof (declaredAction as Record<string, unknown>).kind === 'string'
+          ? (declaredAction as Record<string, unknown>).kind as string
+          : undefined
+        if (!actionKind)
+          throw new Error('The Computer Use server did not return the prepared action kind.')
+        const owner: ComputerUseApprovalOwner = { session, requestId: requestId!, attribution, toolName, actionKind }
+        if (computerUseApprovals.has(pendingActionId))
+          throw new Error('The Computer Use approval is already bound to another Chat request.')
+        computerUseApprovals.set(pendingActionId, owner)
+        const mode = terminalApproval.actions.modeForRequest('computer_use', requestId!, attribution.sessionId, senderWebContentsId)
+        const fullSignal = mode === 'full' ? terminalApproval.actions.computerUseTurboSignal(attribution.sessionId, senderWebContentsId) : undefined
+        const autoGrant = mode === 'auto' ? terminalApproval.actions.autoGrant('computer_use', attribution.sessionId, senderWebContentsId) : undefined
+        const authorizationSignal = combineSignals(callSignal, fullSignal, autoGrant?.signal)
+        let privateRequestSent = false
+        // Rejection and execution share `privateRequestSent`, but only execution can
+        // reach the desktop. Any failure after dispatch leaves the outcome open:
+        // abort, timeout, and a lost reply all need `unknown` with `doNotReplay`.
+        let dispatched = false
+        const reject = async () => {
+          if (privateRequestSent)
+            return undefined
+          privateRequestSent = true
+          return await session.client.request({ method: computerUseApprovalRejectMethod, params: { nonce: computerUseNonce, pendingActionId, toolName, actionKind } }, CallToolResultSchema, {
+            timeout: mcpRequestTimeoutMsec,
+            maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
           })
-          const verdict = await consultAuto({
-            decision,
-            signal: autoGrant?.signal ?? AbortSignal.abort(),
-            sessionId: attribution.sessionId,
-            turnId: attribution.turnId,
-            cacheScope: `${attribution.turnId ?? ''}\0${pendingActionId}`,
-            timeoutMs: terminalApproval.reviewTimeoutMs,
-            cacheGet: key => terminalApproval.actions.cachedReview('computer_use', attribution.sessionId, senderWebContentsId, key),
-            cacheSet: (key, value) => terminalApproval.actions.rememberReview('computer_use', attribution.sessionId, senderWebContentsId, key, value),
-            review: terminalApproval.reviewAuto,
-          })
-          if (verdict.proceed && decision.outcome === 'review') {
-            const foreground = await readBundledForeground()
-            const groundingSnapshot = await readLastGroundingSnapshot()
-            const foregroundOk = Boolean(foreground && foregroundMatchesComputerCard(decision.card, { available: true, appName: foreground.appName, windowTitle: foreground.windowTitle }))
-            const groundingOk = groundingMatchesComputerCard(decision.card, groundingSnapshot)
-            if (!foregroundOk || !groundingOk) {
-              const rejected = await reject()
-              if (!rejected)
-                throw new Error('The Computer Use approval was already dispatched.')
-              const normalizedRejection = normalizeCallToolResult(rejected)
-              const reason = !foregroundOk
-                ? 'The foreground window changed before dispatch.'
-                : 'The grounding snapshot changed before dispatch.'
-              const userText = !foregroundOk
-                ? 'Computer Use Auto refused the action because the foreground window changed.'
-                : 'Computer Use Auto refused the action because the grounding snapshot changed.'
-              return {
-                ...normalizedRejection,
-                isError: true,
-                content: [{ type: 'text', text: userText }, ...(normalizedRejection.content ?? [])],
-                structuredContent: { ...normalizedRejection.structuredContent, status: 'rejected', approval: 'auto', reason },
-              }
-            }
-          }
-          if (!verdict.proceed) {
-            const rejected = await reject()
-            if (!rejected)
-              throw new Error('The Computer Use approval was already dispatched.')
-            const normalizedRejection = normalizeCallToolResult(rejected)
-            return {
-              ...normalizedRejection,
-              isError: true,
-              content: [{ type: 'text', text: verdict.reason }, ...(normalizedRejection.content ?? [])],
-              structuredContent: { ...normalizedRejection.structuredContent, status: 'rejected', approval: 'auto', reason: verdict.reason },
-            }
-          }
         }
-        else if (mode !== 'full') {
-          const transparency = normalized.structuredContent.transparency
-          const summary = transparency && typeof transparency === 'object' && !Array.isArray(transparency)
-            ? Object.values(transparency as Record<string, unknown>).filter((value): value is string => typeof value === 'string' && value.trim().length > 0).join('\n')
-            : `Computer Use requested a change through ${toolName}.`
-          const approved = await terminalApproval.presentComputerUse({
-            actionId: pendingActionId,
-            requestId: requestId!,
-            attribution,
-            serverName,
-            toolName,
-            summary,
-          }, authorizationSignal)
-          if (!approved) {
-            const rejected = await reject()
-            if (!rejected)
-              throw new Error('The Computer Use approval was already dispatched.')
-            return normalizeCallToolResult(rejected)
-          }
-        }
-        if (computerUseApprovals.get(pendingActionId) !== owner || sessions.get(serverName) !== session)
-          throw new Error('The Computer Use approval connection or Chat request was replaced.')
-        terminalApproval.actions.validateRequest(requestId!, attribution, { allowClosed: true })
-        if (authorizationSignal?.aborted) {
-          await reject()
-          return {
-            dispatchOutcome: 'failed_before_dispatch',
-            isError: true,
-            content: [{ type: 'text', text: 'Computer Use action was cancelled before dispatch.' }],
-            structuredContent: { status: 'cancelled', pendingActionId },
-          }
-        }
-        privateRequestSent = true
-        dispatched = true
-        const executed = await session.client.request({ method: computerUseApprovalExecuteMethod, params: { nonce: computerUseNonce, pendingActionId, toolName, actionKind } }, CallToolResultSchema, {
-          ...(authorizationSignal ? { signal: authorizationSignal } : {}),
-          timeout: mcpRequestMaxTotalTimeoutMsec,
-          maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
-        })
-        const reply = normalizeCallToolResult(executed)
-        const result = reply.structuredContent
-        if (result?.pendingActionId !== undefined && result.pendingActionId !== pendingActionId)
-          throw new Error('The Computer Use reply belongs to another action.')
-        const execution = result?.execution
-        const outcomeUnresolved = execution !== null
-          && typeof execution === 'object'
-          && 'doNotReplay' in execution
-          && execution.doNotReplay === true
-        settled = typeof result?.status === 'string'
-          && ['executed', 'rejected', 'denied', 'cancelled', 'failed', 'ok', 'error', 'unavailable'].includes(result.status)
-          && !outcomeUnresolved
-        return reply
-      }
-      catch (error) {
-        if (!privateRequestSent && sessions.get(serverName) === session)
-          await reject().catch(() => {})
-        if (dispatched) {
-          return {
-            dispatchOutcome: 'outcome_unknown',
-            isError: true,
-            content: [{ type: 'text', text: 'The Computer Use action was dispatched before the failure. Its outcome is unknown. Check the current state before repeating it.' }],
-            structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId },
-          }
-        }
-        if (authorizationSignal?.aborted) {
-          return {
-            dispatchOutcome: 'failed_before_dispatch',
-            isError: true,
-            content: [{ type: 'text', text: 'Computer Use action was cancelled before dispatch.' }],
-            structuredContent: { status: 'cancelled', pendingActionId },
-          }
-        }
-        throw error
-      }
-      finally {
-        desktopLease = dispatched && !settled ? 'unknown' : undefined
-        if (computerUseApprovals.get(pendingActionId) === owner)
+        if (desktopLease) {
           computerUseApprovals.delete(pendingActionId)
+          const reason = desktopLease === 'busy'
+            ? 'Another desktop action is awaiting approval or execution.'
+            : 'A previous desktop action has an unknown outcome. Check the desktop and restart AIRI before continuing.'
+          await reject().catch(() => {})
+          return failedBeforeDispatchResult(new Error(reason))
+        }
+        desktopLease = 'busy'
+        let settled = false
+        try {
+          if (mode === 'auto') {
+            const contextRecord = normalized.structuredContent.context
+            const context = contextRecord && typeof contextRecord === 'object' && !Array.isArray(contextRecord) ? contextRecord as Record<string, unknown> : undefined
+            const actionRecord = declaredAction && typeof declaredAction === 'object' && !Array.isArray(declaredAction) ? declaredAction as Record<string, unknown> : undefined
+            const actionInput = actionRecord?.input && typeof actionRecord.input === 'object' && !Array.isArray(actionRecord.input)
+              ? actionRecord.input as Record<string, unknown>
+              : undefined
+            const preparedGrounding = parsePreparedGrounding(normalized.structuredContent.preparedGrounding)
+            let targetLabel: string | undefined
+            let groundingSnapshotId: string | undefined
+            if (actionKind === 'desktop_click_target') {
+              const requestedCandidateId = typeof actionInput?.candidateId === 'string' ? actionInput.candidateId : ''
+              if (!preparedGrounding || preparedGrounding.candidateId !== requestedCandidateId) {
+                const rejected = await reject()
+                if (!rejected)
+                  throw new Error('The Computer Use approval was already dispatched.')
+                const normalizedRejection = normalizeCallToolResult(rejected)
+                return {
+                  ...normalizedRejection,
+                  isError: true,
+                  content: [{ type: 'text', text: 'Computer Use Auto refused the desktop click because prepared grounding is missing.' }, ...(normalizedRejection.content ?? [])],
+                  structuredContent: { ...normalizedRejection.structuredContent, status: 'rejected', approval: 'auto', reason: 'Desktop click approval is missing prepared grounding.' },
+                }
+              }
+              targetLabel = preparedGrounding.candidateLabel
+              groundingSnapshotId = preparedGrounding.snapshotId
+            }
+            const scrollPinnedToForeground = !isHttpServerConfig(session.config)
+              && session.config.env?.COMPUTER_USE_EXECUTOR === 'windows-native'
+            const foregroundIsSelf = typeof context?.appName === 'string' && isSelfApp(context.appName, context?.ownerPid)
+            const decision = decideComputerUseAuto({
+              frozenAppName: autoGrant?.frozenAppName ?? '',
+              allowedApps: autoGrant?.allowedApps,
+              scrollPinnedToForeground,
+              foregroundIsSelf,
+              actionKind,
+              appName: typeof context?.appName === 'string' ? context.appName : undefined,
+              windowTitle: typeof context?.windowTitle === 'string' ? context.windowTitle : undefined,
+              contextAvailable: context?.available === true,
+              targetLabel,
+              groundingSnapshotId,
+              action: actionRecord ? { kind: actionKind, input: actionInput } : undefined,
+            })
+            const verdict = await consultAuto({
+              decision,
+              signal: autoGrant?.signal ?? AbortSignal.abort(),
+              sessionId: attribution.sessionId,
+              turnId: attribution.turnId,
+              cacheScope: `${attribution.turnId ?? ''}\0${pendingActionId}`,
+              timeoutMs: terminalApproval.reviewTimeoutMs,
+              cacheGet: key => terminalApproval.actions.cachedReview('computer_use', attribution.sessionId, senderWebContentsId, key),
+              cacheSet: (key, value) => terminalApproval.actions.rememberReview('computer_use', attribution.sessionId, senderWebContentsId, key, value),
+              review: terminalApproval.reviewAuto,
+            })
+            if (verdict.proceed && decision.outcome === 'review') {
+              const foreground = await readBundledForeground()
+              const groundingSnapshot = await readLastGroundingSnapshot()
+              const foregroundOk = Boolean(foreground && foregroundMatchesComputerCard(decision.card, { available: true, appName: foreground.appName, windowTitle: foreground.windowTitle }))
+              const groundingOk = groundingMatchesComputerCard(decision.card, groundingSnapshot)
+              if (!foregroundOk || !groundingOk) {
+                const rejected = await reject()
+                if (!rejected)
+                  throw new Error('The Computer Use approval was already dispatched.')
+                const normalizedRejection = normalizeCallToolResult(rejected)
+                const reason = !foregroundOk
+                  ? 'The foreground window changed before dispatch.'
+                  : 'The grounding snapshot changed before dispatch.'
+                const userText = !foregroundOk
+                  ? 'Computer Use Auto refused the action because the foreground window changed.'
+                  : 'Computer Use Auto refused the action because the grounding snapshot changed.'
+                return {
+                  ...normalizedRejection,
+                  isError: true,
+                  content: [{ type: 'text', text: userText }, ...(normalizedRejection.content ?? [])],
+                  structuredContent: { ...normalizedRejection.structuredContent, status: 'rejected', approval: 'auto', reason },
+                }
+              }
+            }
+            if (!verdict.proceed) {
+              const rejected = await reject()
+              if (!rejected)
+                throw new Error('The Computer Use approval was already dispatched.')
+              const normalizedRejection = normalizeCallToolResult(rejected)
+              return {
+                ...normalizedRejection,
+                isError: true,
+                content: [{ type: 'text', text: verdict.reason }, ...(normalizedRejection.content ?? [])],
+                structuredContent: { ...normalizedRejection.structuredContent, status: 'rejected', approval: 'auto', reason: verdict.reason },
+              }
+            }
+          }
+          else if (mode !== 'full') {
+            const transparency = normalized.structuredContent.transparency
+            const summary = transparency && typeof transparency === 'object' && !Array.isArray(transparency)
+              ? Object.values(transparency as Record<string, unknown>).filter((value): value is string => typeof value === 'string' && value.trim().length > 0).join('\n')
+              : `Computer Use requested a change through ${toolName}.`
+            const approved = await terminalApproval.presentComputerUse({
+              actionId: pendingActionId,
+              requestId: requestId!,
+              attribution,
+              serverName,
+              toolName,
+              summary,
+            }, authorizationSignal)
+            if (!approved) {
+              const rejected = await reject()
+              if (!rejected)
+                throw new Error('The Computer Use approval was already dispatched.')
+              return normalizeCallToolResult(rejected)
+            }
+          }
+          if (computerUseApprovals.get(pendingActionId) !== owner || sessions.get(serverName) !== session)
+            throw new Error('The Computer Use approval connection or Chat request was replaced.')
+          terminalApproval.actions.validateRequest(requestId!, attribution, { allowClosed: true })
+          if (authorizationSignal?.aborted) {
+            await reject()
+            return {
+              dispatchOutcome: 'failed_before_dispatch',
+              isError: true,
+              content: [{ type: 'text', text: 'Computer Use action was cancelled before dispatch.' }],
+              structuredContent: { status: 'cancelled', pendingActionId },
+            }
+          }
+          privateRequestSent = true
+          dispatched = true
+          const executed = await session.client.request({ method: computerUseApprovalExecuteMethod, params: { nonce: computerUseNonce, pendingActionId, toolName, actionKind } }, CallToolResultSchema, {
+            ...(authorizationSignal ? { signal: authorizationSignal } : {}),
+            timeout: mcpRequestMaxTotalTimeoutMsec,
+            maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
+          })
+          const reply = normalizeCallToolResult(executed)
+          const result = reply.structuredContent
+          if (result?.pendingActionId !== undefined && result.pendingActionId !== pendingActionId)
+            throw new Error('The Computer Use reply belongs to another action.')
+          const execution = result?.execution
+          const outcomeUnresolved = execution !== null
+            && typeof execution === 'object'
+            && 'doNotReplay' in execution
+            && execution.doNotReplay === true
+          settled = typeof result?.status === 'string'
+            && ['executed', 'rejected', 'denied', 'cancelled', 'failed', 'ok', 'error', 'unavailable'].includes(result.status)
+            && !outcomeUnresolved
+          return reply
+        }
+        catch (error) {
+          if (!privateRequestSent && sessions.get(serverName) === session)
+            await reject().catch(() => {})
+          if (dispatched) {
+            return {
+              dispatchOutcome: 'outcome_unknown',
+              isError: true,
+              content: [{ type: 'text', text: 'The Computer Use action was dispatched before the failure. Its outcome is unknown. Check the current state before repeating it.' }],
+              structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId },
+            }
+          }
+          if (authorizationSignal?.aborted) {
+            return {
+              dispatchOutcome: 'failed_before_dispatch',
+              isError: true,
+              content: [{ type: 'text', text: 'Computer Use action was cancelled before dispatch.' }],
+              structuredContent: { status: 'cancelled', pendingActionId },
+            }
+          }
+          throw error
+        }
+        finally {
+          desktopLease = dispatched && !settled ? 'unknown' : undefined
+          if (computerUseApprovals.get(pendingActionId) === owner)
+            computerUseApprovals.delete(pendingActionId)
+        }
       }
+      return normalized
     }
-    return normalized
+
+    // External servers cannot contribute trusted evidence, even under the same name.
+    if (manager.chat && session.bundledTerminal && attribution && requestId)
+      return manager.chat.forSession(attribution.sessionId).call(toolName, payload, dispatch, proposal)
+    return dispatch()
   }
 
   const getRuntimeStatus = (): ElectronMcpRuntimeStatus => {
@@ -919,7 +989,22 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     }
   }
 
-  async function readBundledForeground(): Promise<{ appName: string, windowTitle?: string } | undefined> {
+  function isSelfApp(appName: string, ownerPid?: unknown): boolean {
+    if (typeof ownerPid === 'number' && ownerPid === nodeProcess.pid)
+      return true
+    return /^airi(?:\.exe)?$/i.test(appName.trim())
+  }
+
+  const SHELL_CHROME_APPS = new Set([
+    'shellexperiencehost.exe',
+    'startmenuexperiencehost.exe',
+    'searchhost.exe',
+    'textinputhost.exe',
+    'systemsettings.exe',
+    'dwm.exe',
+  ])
+
+  async function readBundledForeground(): Promise<{ appName: string, windowTitle?: string, isSelf?: boolean } | undefined> {
     const runState = await readDesktopRunState()
     const context = runState?.foregroundContext
     if (!context || typeof context !== 'object' || Array.isArray(context))
@@ -927,10 +1012,64 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     const record = context as Record<string, unknown>
     if (record.available !== true || typeof record.appName !== 'string' || !record.appName.trim())
       return undefined
+    const self = isSelfApp(record.appName, record.ownerPid)
     return {
       appName: record.appName,
       windowTitle: typeof record.windowTitle === 'string' ? record.windowTitle : undefined,
+      ...(self ? { isSelf: true } : {}),
     }
+  }
+
+  async function readBundledOpenApps(): Promise<string[]> {
+    const session = sessions.get(bundledTerminalServerName)
+    if (!session)
+      return []
+    let rawWindows: unknown[] | undefined
+    try {
+      const result = await session.client.callTool({ name: 'desktop_observe_windows', arguments: { limit: 24 } }, undefined, {
+        timeout: mcpRequestTimeoutMsec,
+        maxTotalTimeout: mcpRequestTimeoutMsec,
+      })
+      const sc = normalizeCallToolResult(result).structuredContent
+      const backend = sc?.backendResult as Record<string, unknown> | undefined
+      const obs = backend?.observation as Record<string, unknown> | undefined
+      if (Array.isArray(obs?.windows))
+        rawWindows = obs.windows
+    }
+    catch {
+      // Fall back to last grounding snapshot below.
+    }
+    if (!rawWindows) {
+      const runState = await readDesktopRunState()
+      const snapshot = runState?.lastGroundingSnapshot as Record<string, unknown> | undefined
+      if (Array.isArray(snapshot?.windows))
+        rawWindows = snapshot.windows
+    }
+    if (!rawWindows)
+      return []
+    const names: string[] = []
+    for (const item of rawWindows) {
+      if (!item || typeof item !== 'object' || Array.isArray(item))
+        continue
+      const w = item as Record<string, unknown>
+      if (w.isOnScreen === false)
+        continue
+      const appName = typeof w.appName === 'string' ? w.appName.trim() : ''
+      const title = typeof w.title === 'string' ? w.title.trim() : ''
+      if (!appName || isSelfApp(appName, w.ownerPid))
+        continue
+      const lower = appName.toLowerCase()
+      if (SHELL_CHROME_APPS.has(lower))
+        continue
+      if (lower === 'applicationframehost.exe' && !title)
+        continue
+      if (lower === 'explorer.exe' && (!title || title === 'Program Manager'))
+        continue
+      if (isDeniedWindow(appName) || isDeniedWindow(title) || isTerminalWindow(appName) || isTerminalWindow(title))
+        continue
+      names.push(appName)
+    }
+    return sanitizeAllowedApps(undefined, names)
   }
 
   async function readLastGroundingSnapshot(): Promise<GroundingSnapshotLike | undefined> {
@@ -979,7 +1118,25 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     return undefined
   }
 
-  return {
+  const ensureBundledTerminalEnabled = async (): Promise<{ enabled: boolean, started: boolean }> => {
+    const { path } = await ensureConfigFile()
+    const config = await readConfigFile(path)
+    if (config.terminalEnabled === true && sessions.has(bundledTerminalServerName))
+      return { enabled: true, started: false }
+    if (bundledTerminalServerName in config.mcpServers) {
+      log.withFields({ serverName: bundledTerminalServerName }).warn('cannot auto-enable bundled Terminal because server name is reserved by user config')
+      return { enabled: false, started: false }
+    }
+    if (config.terminalEnabled !== true) {
+      const nextConfig = { ...config, terminalEnabled: true }
+      await writeConfigText(JSON.stringify(nextConfig, null, 2))
+    }
+    await applyAndRestart()
+    return { enabled: true, started: sessions.has(bundledTerminalServerName) }
+  }
+
+  manager = {
+    validateChatRequest: terminalApproval?.actions.validateRequest.bind(terminalApproval.actions),
     ensureConfigFile,
     openConfigFile,
     applyAndRestart,
@@ -987,6 +1144,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       toolsChangedListeners.add(listener)
       return () => toolsChangedListeners.delete(listener)
     },
+    ensureBundledTerminalEnabled,
     listTools,
     callTool,
     stopAll,
@@ -996,8 +1154,10 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
     testServer,
     readBundledTerminalCwd,
     readBundledForeground,
+    readBundledOpenApps,
     readGroundingCandidate,
   }
+  return manager
 }
 
 export async function setupMcpManager(terminalApproval?: TerminalApprovalOptions) {

@@ -13,7 +13,25 @@ export type AutoDecision
     | { outcome: 'refuse', reason: string }
     | { outcome: 'review', reason: string, card: AutoApprovalCard }
 
-const READ_ONLY_LIST = new Set(['pwd', 'ls', 'get-location', 'get-childitem'])
+const READ_ONLY_WORKSPACE = new Set([
+  'pwd',
+  'ls',
+  'dir',
+  'get-location',
+  'get-childitem',
+  'cat',
+  'type',
+  'get-content',
+  'head',
+  'tail',
+  'wc',
+  'stat',
+  'test-path',
+  'select-string',
+  'findstr',
+  'rg',
+  'grep',
+])
 const READ_ONLY_GIT = new Set(['log'])
 const DELETE_COMMANDS = new Set(['rm', 'del', 'remove-item'])
 const WRITE_COMMANDS = new Set(['mkdir', 'mv', 'cp', 'move-item', 'copy-item', 'set-content', 'out-file', 'new-item'])
@@ -115,6 +133,12 @@ const TERMINAL_WINDOW = [
 
 export interface ComputerUseAutoInput {
   frozenAppName: string
+  /** Optional task-level multi-app allowlist. Denied/terminal apps are always excluded. */
+  allowedApps?: readonly string[]
+  /** True only when the executor pins OS scrolling inside the verified foreground window bounds. */
+  scrollPinnedToForeground?: boolean
+  /** True when the live foreground window is AIRI itself, allowing focus_app to jump into an authorized task app. */
+  foregroundIsSelf?: boolean
   actionKind: string
   appName?: string
   windowTitle?: string
@@ -130,16 +154,50 @@ export interface ForegroundContextLike {
   windowTitle?: string
 }
 
-/** The workspace of Command Auto, or the app of Computer Use Auto, that a grant keeps. Full keeps none. */
+/** The workspace of Command Auto, or the app(s) of Computer Use Auto, that a grant keeps. Full keeps none. */
 export interface AutoScope {
   workspaceRoot?: string
   frozenAppName?: string
+  allowedApps?: string[]
+}
+
+/** Builds a deduplicated, denied/terminal-free list of authorized app names for task-level Auto. */
+export function sanitizeAllowedApps(frozenAppName: string | undefined, allowedApps?: readonly string[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of [frozenAppName, ...(allowedApps ?? [])]) {
+    const trimmed = raw?.trim() ?? ''
+    if (!trimmed)
+      continue
+    if (isDeniedWindow(trimmed) || isTerminalWindow(trimmed))
+      continue
+    const key = normalizeAppName(trimmed)
+    if (seen.has(key))
+      continue
+    seen.add(key)
+    out.push(trimmed)
+  }
+  return out
+}
+
+/** Checks whether an application name is authorized under a single-app or task-level Auto grant. */
+export function isAppAuthorizedForAuto(
+  scope: { frozenAppName: string, allowedApps?: readonly string[] },
+  currentAppName: string | undefined,
+): boolean {
+  const current = normalizeAppName(currentAppName ?? '')
+  if (!current)
+    return false
+  const allowed = sanitizeAllowedApps(scope.frozenAppName, scope.allowedApps)
+  return allowed.some(app => appsMatchForAuto(app, currentAppName))
 }
 
 /** Auto acts only inside its scope, so it cannot start without a workspace, or without an app in front that it may act in. */
 export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', readers: {
   readCommandWorkspace?: () => Promise<string | undefined>
-  readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
+  readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string, isSelf?: boolean } | undefined>
+  readOpenApps?: () => Promise<string[]>
+  extraAllowedApps?: readonly string[]
 }): Promise<AutoScope | { unavailableReason: AutoGrantUnavailableReason }> {
   if (mode === 'full')
     return {}
@@ -147,15 +205,38 @@ export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', read
     const workspaceRoot = await readers.readCommandWorkspace?.()
     return workspaceRoot ? { workspaceRoot } : { unavailableReason: 'workspace_unavailable' }
   }
+  for (const extra of readers.extraAllowedApps ?? []) {
+    const trimmed = extra.trim()
+    if (!trimmed)
+      continue
+    if (isDeniedWindow(trimmed) || isTerminalWindow(trimmed))
+      return { unavailableReason: 'foreground_denied' }
+  }
   const foreground = await readers.readForegroundApp?.()
-  const appName = foreground?.appName.trim() ?? ''
-  if (!appName)
-    return { unavailableReason: 'foreground_unavailable' }
+  const fgAppName = foreground?.appName.trim() ?? ''
   // Auto never acts in a password manager, an authenticator, a wallet, or a terminal, so these apps cannot start it.
-  const windowTitle = foreground?.windowTitle
-  if (isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle))
-    return { unavailableReason: 'foreground_denied' }
-  return { frozenAppName: appName }
+  if (foreground && !foreground.isSelf) {
+    const windowTitle = foreground.windowTitle
+    if (isDeniedWindow(fgAppName) || isDeniedWindow(windowTitle) || isTerminalWindow(fgAppName) || isTerminalWindow(windowTitle))
+      return { unavailableReason: 'foreground_denied' }
+  }
+  let primaryApp = foreground && !foreground.isSelf ? fgAppName : ''
+  if (!primaryApp) {
+    const fromExtras = sanitizeAllowedApps(undefined, readers.extraAllowedApps)
+    if (fromExtras.length > 0) {
+      primaryApp = fromExtras[0]
+    }
+    else {
+      const openApps = await readers.readOpenApps?.()
+      primaryApp = sanitizeAllowedApps(undefined, openApps)[0] ?? ''
+    }
+  }
+  if (!primaryApp)
+    return { unavailableReason: 'foreground_unavailable' }
+  const allowedApps = sanitizeAllowedApps(primaryApp, readers.extraAllowedApps)
+  return allowedApps.length > 1
+    ? { frozenAppName: primaryApp, allowedApps }
+    : { frozenAppName: primaryApp }
 }
 
 /** Compares one frozen application name with the current name. The match is exact after trimming, ignoring case. */
@@ -242,17 +323,20 @@ export function decideCommandAuto(snapshot: TerminalSnapshot, workspaceRoot: str
 
 /**
  * Decides whether one frozen desktop action may run under Computer Use Auto.
- * The frozen application name is the positive scope. Unnamed clicks are refused.
+ * Authorized task apps (defaulting to the frozen application) form the positive scope.
+ * Safe read-only exploration (pinned scroll, navigation/tab keys, focus switching inside scope) runs directly.
  */
 export function decideComputerUseAuto(input: ComputerUseAutoInput): AutoDecision {
   if (!input.contextAvailable)
     return { outcome: 'refuse', reason: 'Computer Use Auto cannot see the foreground window.' }
-  if (!appsMatchForAuto(input.frozenAppName, input.appName))
-    return { outcome: 'refuse', reason: 'Computer Use Auto refuses applications outside the frozen scope.' }
   if (isDeniedWindow(input.appName) || isDeniedWindow(input.windowTitle))
     return { outcome: 'refuse', reason: 'Computer Use Auto refuses this application.' }
   if (isTerminalWindow(input.appName) || isTerminalWindow(input.windowTitle))
     return { outcome: 'refuse', reason: 'Computer Use Auto refuses terminal windows. Use Command approval for shell commands.' }
+  if (input.actionKind === 'focus_app' && input.foregroundIsSelf === true && targetsAuthorizedApp(input))
+    return { outcome: 'allow', reason: 'Switching focus from AIRI to an authorized task application.' }
+  if (!isAppAuthorizedForAuto(input, input.appName))
+    return { outcome: 'refuse', reason: 'Computer Use Auto refuses applications outside the frozen scope.' }
   if (input.actionKind === 'type_text' && input.action?.input?.pressEnter === true)
     return { outcome: 'refuse', reason: 'Computer Use Auto refuses submitted text.' }
   if (input.actionKind === 'clipboard_read_text' || input.actionKind === 'clipboard_write_text' || input.actionKind === 'secret_read_env_value' || input.actionKind.startsWith('pty_'))
@@ -261,14 +345,24 @@ export function decideComputerUseAuto(input: ComputerUseAutoInput): AutoDecision
     return { outcome: 'refuse', reason: 'Computer Use Auto refuses coordinate clicks without a target name.' }
   if (hasScreenPoint(input) && (input.actionKind === 'scroll' || input.actionKind === 'type_text'))
     return { outcome: 'refuse', reason: 'Computer Use Auto refuses actions aimed at a screen coordinate.' }
-  if (input.actionKind === 'scroll')
+  if (input.actionKind === 'scroll') {
+    if (input.scrollPinnedToForeground === true)
+      return { outcome: 'allow', reason: 'Pinned scroll stays inside the authorized task application.' }
     return { outcome: 'refuse', reason: 'Computer Use Auto cannot pin scrolling to the frozen application.' }
+  }
   if (DESKTOP_ALLOW.has(input.actionKind))
     return { outcome: 'allow', reason: 'The desktop action does not change input.' }
   if (!DESKTOP_REVIEW.has(input.actionKind))
     return { outcome: 'refuse', reason: 'Computer Use Auto does not recognize this action.' }
-  if ((input.actionKind === 'open_app' || input.actionKind === 'focus_app') && !targetsFrozenApp(input))
+  if ((input.actionKind === 'open_app' || input.actionKind === 'focus_app') && !targetsAuthorizedApp(input))
     return { outcome: 'refuse', reason: 'Computer Use Auto refuses opening or focusing another application.' }
+  if (input.actionKind === 'focus_app')
+    return { outcome: 'allow', reason: 'Switching focus inside the authorized task applications.' }
+  if (input.actionKind === 'press_keys') {
+    const keys = input.action?.input?.keys
+    if (Array.isArray(keys) && isSafeNavigationKeyCombo(keys.filter((k): k is string => typeof k === 'string')))
+      return { outcome: 'allow', reason: 'Read-only navigation or tab switching inside the authorized task application.' }
+  }
 
   const targetName = desktopTargetName(input)
   if (!targetName)
@@ -402,12 +496,31 @@ function parseSimpleCommand(command: string, platform: string): string[] | undef
 
 function isReadOnlyCommand(tokens: string[]): boolean {
   const name = commandName(tokens[0])
-  if (READ_ONLY_LIST.has(name))
-    return true
+  if (READ_ONLY_WORKSPACE.has(name))
+    return !hasUnsafeReadOnlyFlags(name, tokens)
   if (name !== 'git')
     return false
   const subcommand = tokens[1]?.toLowerCase()
   return subcommand !== undefined && READ_ONLY_GIT.has(subcommand) && gitReadOnlyArgs(tokens)
+}
+
+function hasUnsafeReadOnlyFlags(name: string, tokens: readonly string[]): boolean {
+  if (name === 'rg' || name === 'grep') {
+    for (const token of tokens.slice(1)) {
+      const lower = token.toLowerCase()
+      if (lower === '-f' || lower === '--file' || lower.startsWith('--file=')
+        || lower === '--pre' || lower.startsWith('--pre=')
+        || lower === '--pre-glob' || lower.startsWith('--pre-glob=')
+        || lower === '--hostname-bin' || lower.startsWith('--hostname-bin=')
+        || lower === '--exclude-from' || lower.startsWith('--exclude-from=')
+        || lower === '--ignore-file' || lower.startsWith('--ignore-file=')) {
+        return true
+      }
+      if (lower.startsWith('-') && !lower.startsWith('--') && lower.includes('f'))
+        return true
+    }
+  }
+  return false
 }
 
 function gitReadOnlyArgs(tokens: string[]): boolean {
@@ -528,9 +641,64 @@ function hasScreenPoint(input: ComputerUseAutoInput): boolean {
   return typeof fields.x === 'number' || typeof fields.y === 'number'
 }
 
-function targetsFrozenApp(input: ComputerUseAutoInput): boolean {
+function targetsAuthorizedApp(input: ComputerUseAutoInput): boolean {
   const app = input.action?.input?.app
-  return typeof app === 'string' && appsMatchForAuto(input.frozenAppName, app)
+  if (typeof app !== 'string')
+    return false
+  if (isDeniedWindow(app) || isTerminalWindow(app))
+    return false
+  return isAppAuthorizedForAuto(input, app)
+}
+
+const SINGLE_NAV_KEYS = new Set([
+  'pageup',
+  'pgup',
+  'pagedown',
+  'pgdn',
+  'home',
+  'end',
+  'up',
+  'arrowup',
+  'down',
+  'arrowdown',
+  'left',
+  'arrowleft',
+  'right',
+  'arrowright',
+  'escape',
+  'esc',
+])
+
+function normalizeKeyToken(key: string): string {
+  const k = key.trim().toLowerCase()
+  if (k === 'control')
+    return 'ctrl'
+  if (k === 'pgup')
+    return 'pageup'
+  if (k === 'pgdn')
+    return 'pagedown'
+  if (k === 'esc')
+    return 'escape'
+  return k
+}
+
+/** True only for strictly non-destructive navigation and tab-switching shortcuts. */
+export function isSafeNavigationKeyCombo(keys: readonly string[]): boolean {
+  if (keys.length === 0)
+    return false
+  const normalized = keys.map(normalizeKeyToken).filter(Boolean)
+  if (normalized.length !== keys.length)
+    return false
+  if (normalized.length === 1)
+    return SINGLE_NAV_KEYS.has(normalized[0])
+  const unique = new Set(normalized)
+  if (unique.size !== normalized.length)
+    return false
+  if (unique.size === 2 && unique.has('ctrl') && (unique.has('tab') || unique.has('pageup') || unique.has('pagedown')))
+    return true
+  if (unique.size === 3 && unique.has('ctrl') && unique.has('shift') && unique.has('tab'))
+    return true
+  return false
 }
 
 function isInsideRoot(root: string, target: string, platform: string): boolean {
@@ -571,11 +739,11 @@ function resolveExistingPath(value: string, platform: string): string {
   }
 }
 
-function isDeniedWindow(value: string | undefined): boolean {
+export function isDeniedWindow(value: string | undefined): boolean {
   return value !== undefined && WINDOW_DENY.some(pattern => pattern.test(value))
 }
 
-function isTerminalWindow(value: string | undefined): boolean {
+export function isTerminalWindow(value: string | undefined): boolean {
   return value !== undefined && TERMINAL_WINDOW.some(pattern => pattern.test(value))
 }
 

@@ -19,6 +19,7 @@ import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import DualPathRuntimeCard from './components/DualPathRuntimeCard.vue'
 import McpConnectionTestPanel from './components/McpConnectionTestPanel.vue'
 import McpJsonEditor from './components/McpJsonEditor.vue'
 import McpServerForm from './components/McpServerForm.vue'
@@ -489,6 +490,8 @@ useIntervalFn(() => {
         {{ runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError }}
       </p>
     </SettingsCard>
+
+    <DualPathRuntimeCard />
 
     <SettingsCard data-testid="approval-consents">
       <div :class="['flex flex-col gap-1']">

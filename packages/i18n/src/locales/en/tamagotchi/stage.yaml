@@ -119,6 +119,10 @@ docs:
     approval-command-auto-fact: AIRI reviews each command, then runs it in {workspace}.
     approval-command-auto-refused-fact: Commands outside the workspace, privilege changes, and secret access are refused.
     approval-computer-use-auto-fact: AIRI reviews each action, then runs it in {app}.
+    approval-computer-use-auto-apps: Authorized apps for this task
+    approval-computer-use-auto-add-app-placeholder: Add app name (e.g. Code.exe)
+    approval-computer-use-auto-add-app: Add
+    approval-computer-use-auto-edit-apps: Edit apps
     approval-computer-use-auto-refused-fact: Other apps, password managers, wallets, the clipboard, and secret access are refused.
     approval-auto-review-fact: The Consciousness model in Settings performs the review. It receives the first and recent messages, plus recent tool names and argument summaries. Known credentials and sensitive paths are redacted first.
     approval-auto-session-fact: Each time returns after 30 minutes.
