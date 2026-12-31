@@ -226,11 +226,10 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
       ? ['h-full w-16 flex shrink-0 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto px-3 py-3 [scrollbar-width:none]']
       : island
         ? [
-          // The surface of a blurry `Dock`. Its ends are half circles, as the ends of a `Dock`, and the avatars keep 4px of
-          // room inside them. It meets the edge of the floating chat window, which would cut a shadow, so it has none. Its
-          // avatars scroll inside it, and Manage stays at its end.
+          // The fill of the chat panel beside it. The ends are half circles, as in a `Dock`, and the avatars keep 4px of room.
+          // The window edge cuts a shadow, so the rail has none. The avatars scroll inside it, and Manage stays at its end.
           'w-12 flex shrink-0 flex-col items-center gap-1 overflow-hidden rounded-[24px] py-0.5',
-          themed ? 'bg-primary-50/75 backdrop-blur-[12px] dark:bg-primary-950/75' : 'bg-neutral-50/80 backdrop-blur-[12px] dark:bg-neutral-800/70',
+          themed ? 'bg-primary-50/75 backdrop-blur-[12px] dark:bg-primary-950/75' : 'bg-neutral-50/80 backdrop-blur-[12px] dark:bg-neutral-900/80',
         ]
         : [
           // The corner radius is half the closed width, so the closed rail is a pill like a `Dock`. The open rail keeps the
@@ -296,7 +295,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           <span
             v-if="island && marked && entry.onStage"
             aria-hidden="true"
-            :class="['pointer-events-none absolute bottom-0.5 right-0.5 size-2.5 rounded-full bg-primary-500 ring-2 ring-neutral-50 dark:ring-neutral-800']"
+            :class="['pointer-events-none absolute bottom-0.5 right-0.5 size-2.5 rounded-full bg-primary-500 ring-2 ring-neutral-50 dark:ring-neutral-900']"
           />
           <span
             v-if="floating"

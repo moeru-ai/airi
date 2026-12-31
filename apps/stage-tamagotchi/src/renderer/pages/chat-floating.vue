@@ -161,6 +161,11 @@ useBackdropSurface(panelSurface)
 useBackdropSurface(windowIsland, { enabled: shellShown })
 // The window draws native glass only on macOS. See `services/electron/window-backdrop.ts`.
 const nativeGlass = isElectronWindow(window) && window.platform === 'darwin'
+/**
+ * The fill of the panel and of the islands beside it. In dark mode it is darker than a `Dock`. The composer and the pills
+ * on the panel have the fill of a `Dock`, so their edges stay visible. It replaces the fill that the islands bring.
+ */
+const shellFillClasses = nativeGlass ? 'bg-neutral-50/80! dark:bg-neutral-900/80!' : 'bg-neutral-50! dark:bg-neutral-950!'
 const glassBackdrop = computed(() => nativeGlass && !danmaku.value)
 // The danmaku feed starts with its composer folded, because it is mostly read.
 const composerFolded = useDeviceSetting(defineDeviceSetting('chat-window', 'danmaku-composer-folded'), true)
@@ -710,7 +715,7 @@ const gripListeners = {
             characterOnLeft ? '-translate-x-14' : '',
             columnSlideClasses,
             // macOS draws native glass behind this fill. Other platforms have no glass, so the same 80% fill shows the desktop.
-            nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
+            shellFillClasses,
             shellShown ? '' : 'invisible',
           ]"
         />
@@ -732,7 +737,7 @@ const gripListeners = {
             variant="blurry"
             :shadow="false"
             :tooltip-side="columnTooltipSide"
-            :class="['shrink-0']"
+            :class="['shrink-0', shellFillClasses]"
           >
             <DockButton
               v-for="item in islandControls"
@@ -749,7 +754,7 @@ const gripListeners = {
           <CharacterRail
             variant="island"
             :tooltip-side="columnTooltipSide"
-            :class="['min-h-0 flex-1']"
+            :class="['min-h-0 flex-1', shellFillClasses]"
             editable
             @select="selectCharacter"
             @edit="characterId => openCharacterPage(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
