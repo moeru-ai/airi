@@ -251,7 +251,7 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
     if (style === undefined || style === null)
       return {}
     if (typeof style !== 'object' || Array.isArray(style)) {
-      problems.push(`The style of <${tag}> drops: it must be an object of CSS properties, for example { gap: 8 }.`)
+      problems.push(`The style of <${tag}> drops: it must be an object of CSS properties.`)
       return {}
     }
     const read: Record<string, string> = {}
@@ -391,19 +391,19 @@ export function cardElementsPrompt() {
     '',
     '`view` returns one element made with `h(tag, props, ...children)`. `h` exists in every card script. A child is an element, a string, or a number. null, false, and arrays of children work too.',
     `- Start the card with \`h('card', { title, icon, subtitle, tone }, ...children)\`. It draws the frame that every card of the chat has: a head with a Tabler icon, the title, and a short subtitle, colored by the theme or by tone (${CARD_TONES.join(', ')}). A card without it gets the plain frame. Name only icons that \`${SEARCH_ICONS_TOOL_NAME}\` found.`,
-    '- Draw with SVG what the card is about when it has a look, for example a board, a map, a chart, a flag, or a shape. Do not describe it in words. Let a board or a drawing take the width of the card.',
-    `- \`h('icon', { name, style })\` draws a Tabler icon by name, for example in a button or a list row.`,
+    '- Draw with SVG what the card is about when it has a look. Do not describe it in words. Let a drawing take the width of the card.',
+    `- \`h('icon', { name, style })\` draws a Tabler icon by name.`,
     '- Buttons, headings, paragraphs, small text, and tables already have the look of the app. Style only what the layout needs, and keep the frame: no own border, shadow, or background on the outer element.',
-    '- Mark a group or a cell with a fill of `var(--surface)` and a radius, not with a border. A line is for a board or a chart, for example the grid of a game.',
+    '- Mark a group or a cell with a fill of `var(--surface)` and a radius, not with a border. A line belongs only to a drawing.',
     '- In a drawing, give each label its own room. Keep text off the shapes that it does not name, and fit the viewBox to what you draw.',
     `- HTML tags for layout and text: ${[...HTML_TAGS].join(', ')}.`,
-    `- SVG tags for drawing: ${[...SVG_TAGS].join(', ')}. An svg needs a viewBox. Draw a board, a chart, or a shape with them.`,
-    `- props.style is an object of CSS properties, for example { display: 'grid', gap: 8, color: 'var(--muted)' }. A number is in pixels, except for unitless properties such as opacity.`,
+    `- SVG tags for drawing: ${[...SVG_TAGS].join(', ')}. An svg needs a viewBox.`,
+    `- props.style is an object of CSS properties with names in camel case. A number is in pixels, except for a property without a unit.`,
     '- The colors of the app follow its theme and dark mode: var(--text), var(--muted), var(--line), var(--surface), var(--accent), var(--accent-soft), and var(--on-accent) for text on var(--accent). Use them instead of fixed colors for text and surfaces.',
     `- Other props are SVG attributes: ${[...SVG_ATTRIBUTES].join(', ')}. HTML elements take only ${[...HTML_ATTRIBUTES].join(', ')}, and progress and meter also take value, min, and max.`,
     '- Events: `onPress: "name"` on any element sends `{ name, value }` to `on` at a press, with the `value` prop of the element. A press inside another element with `onPress` sends only the event of the inner one. `onDrag: "name"` sends `{ name, value: { phase: "move", dx, dy } }` in pixels on each frame of a drag, and `{ phase: "end" }` at the release. `onZoom: "name"` sends `{ name, value: { phase: "move", scale } }` on a pinch, and `{ phase: "end" }` after it.',
-    `- Fields: \`h('input', { type, value, placeholder, onInput: 'name' })\` with a type of ${[...FIELD_TYPES].join(', ')}, or \`h('textarea', { value, rows, onInput: 'name' })\`. \`onInput\` sends \`{ name, value: text }\` as the owner types, and the card stores the state when the field loses focus or the owner presses Enter. Keep the text in the state, and show it as \`value\`. The type "range" is a slider, with \`min\`, \`max\`, and \`step\`, and its text is the number. Use it for a level that the owner sets.`,
-    `- \`Date\` gives the time now, so \`view\` can count the time to a date. The card draws again each time it shows. To show time that passes, keep the start or the end in the state, count the rest from \`Date\` in \`view\`, and set \`redraw\` on the card to ${[...REDRAWS].join(' or ')}. It draws again while it shows and stores nothing. Use a wake only for a moment that changes the state, for example the end of a timer.`,
+    `- Fields: \`h('input', { type, value, placeholder, onInput: 'name' })\` with a type of ${[...FIELD_TYPES].join(', ')}, or \`h('textarea', { value, rows, onInput: 'name' })\`. \`onInput\` sends \`{ name, value: text }\` as the owner types, and the card stores the state when the field loses focus or the owner presses Enter. Keep the text in the state, and show it as \`value\`. A placeholder goes away when the field holds a value, and a date, a time, and a slider never show one, so write next to each of them what it holds. The type "range" is a slider, with \`min\`, \`max\`, and \`step\`, and its text is the number. Use it for a level that the owner sets.`,
+    `- \`Date\` gives the time now, so \`view\` can count the time to a date. The card draws again each time it shows. To show time that passes, keep the start or the end in the state, count the rest from \`Date\` in \`view\`, and set \`redraw\` on the card to ${[...REDRAWS].join(' or ')}. It draws again while it shows and stores nothing. Use a wake only for a moment that changes the state.`,
     '- No class names, no links, no images from the web, and no url() except `url(#id)` for a gradient or a clip path.',
   ].join('\n')
 }

@@ -289,7 +289,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         }
         // A timer that comes again shows its words in the question of the card when it is set, and in the list of timers.
         if (wake && fromTimer !== undefined && !wake.every)
-          proposalOnly.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
+          proposalOnly.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, with the days and the time, in the language of the owner.`)
         if (wake) {
           const running = outcome.effects?.update ? outcome.effects.update.state : state
           const shown = outcome.effects?.update?.text ?? text
@@ -353,7 +353,7 @@ export async function problemsOfRecipeTools(module: string | undefined, mayRun: 
         problems.push(`Tool "${name}" needs \`run(input)\`, a function that returns JSON.`)
       const parameters = script.read(['tools', name, 'parameters'])
       if (parameters !== undefined && !isObjectSchema(parameters))
-        problems.push(`Tool "${name}": \`parameters\` must be a JSON Schema of an object, for example { type: 'object', properties: { row: { type: 'integer' } }, required: ['row'] }.`)
+        problems.push(`Tool "${name}": \`parameters\` must be a JSON Schema of an object, with \`type\` "object", \`properties\`, and \`required\`.`)
     }
     return problems
   }, problem => [problem])

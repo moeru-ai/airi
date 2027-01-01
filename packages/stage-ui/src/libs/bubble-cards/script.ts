@@ -249,7 +249,7 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     if (method !== undefined && method !== 'GET' && method !== 'POST')
       refused = `The fetch "${name}" does not run: \`method\` is "GET" or "POST".`
     else if (body !== undefined && (typeof body !== 'string' || method !== 'POST'))
-      refused = `The fetch "${name}" does not run: \`body\` is text that only a POST sends, for example \`JSON.stringify(value)\` with the type "application/json".`
+      refused = `The fetch "${name}" does not run: \`body\` is text that only a POST sends. For JSON, give the text of \`JSON.stringify\` and the type "application/json".`
     if (refused)
       notes.push(refused)
     effects.fetch = { url: request.url as string, name, method: method === 'POST' ? 'POST' : 'GET', body: body as string | undefined, type: textOf(request.type) as string | undefined, ...(refused ? { refused } : {}) }
@@ -260,7 +260,7 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
   if ('store' in raw) {
     const size = new TextEncoder().encode(JSON.stringify(raw.store ?? null)).length
     if (size > STORE_LIMIT_BYTES)
-      notes.push(`The store of ${size} bytes drops: the storage of a recipe holds at most ${STORE_LIMIT_BYTES} bytes. Keep less, for example the last entries only.`)
+      notes.push(`The store of ${size} bytes drops: the storage of a recipe holds at most ${STORE_LIMIT_BYTES} bytes. Keep less.`)
     else
       effects.store = { value: raw.store ?? null }
   }
