@@ -4,7 +4,7 @@ import type { ExecuteAction } from './action-executor'
 import type { ComputerUseServerRuntime } from './runtime'
 
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
-import { terminalCommitSchema, terminalDiscardMethod, terminalDiscardSchema, terminalExecuteMethod } from '@proj-airi/stage-shared/terminal-approval'
+import { terminalCommitSchema, terminalDiscardMethod, terminalDiscardSchema, terminalExecuteMethod, terminalStopMethod } from '@proj-airi/stage-shared/terminal-approval'
 import { z } from 'zod'
 
 import * as v from 'valibot'
@@ -14,6 +14,9 @@ import * as v from 'valibot'
  * Main owns the decision. Public tools cannot reach these methods, and no request can consume a prepared record twice.
  */
 export function registerTerminalApproval(server: McpServer, runtime: ComputerUseServerRuntime, executeAction: ExecuteAction) {
+  /** The commands that run now, by the id of their prepared operation. */
+  const running = new Map<string, { requestId: string, stop: AbortController }>()
+
   server.server.setRequestHandler(z.object({ method: z.literal(terminalExecuteMethod), params: z.unknown() }), async (request, extra) => {
     const params = v.parse(terminalCommitSchema, request.params)
     const { snapshot } = params
@@ -51,7 +54,11 @@ export function registerTerminalApproval(server: McpServer, runtime: ComputerUse
         // Authorization and executor invocation share one synchronous turn.
         runtime.session.removePendingAction(pending.id)
         executorInvoked = true
-        const execution = startPrepared(snapshot, extra.signal)
+        // A stop has a signal of its own. A cancelled request never answers, and the Host then loses the end of the command.
+        const stop = new AbortController()
+        const execution = startPrepared(snapshot, AbortSignal.any([extra.signal, stop.signal]))
+        running.set(snapshot.preparedId, { requestId: snapshot.requestId, stop })
+        void execution.lifecycle.then(() => running.delete(snapshot.preparedId))
         return {
           result: execution.result,
           lifecycle: execution.lifecycle.then((status) => {
@@ -89,5 +96,17 @@ export function registerTerminalApproval(server: McpServer, runtime: ComputerUse
       runtime.session.removePendingAction(pending.id)
     runtime.stateManager.setPendingApprovalCount(runtime.session.listPendingActions().length)
     return Promise.resolve({ discarded })
+  })
+
+  server.server.setRequestHandler(z.object({ method: z.literal(terminalStopMethod), params: z.unknown() }), (request) => {
+    const params = v.parse(terminalDiscardSchema, request.params)
+    if (!runtime.terminalControlNonce || params.nonce !== runtime.terminalControlNonce)
+      throw new McpError(ErrorCode.InvalidParams, 'This connection has no matching Host Terminal authority.')
+    const execution = running.get(params.preparedId)
+    // A command that ended, or that another request started, has nothing to stop here.
+    const stopped = execution?.requestId === params.requestId
+    if (stopped)
+      execution?.stop.abort()
+    return Promise.resolve({ stopped })
   })
 }

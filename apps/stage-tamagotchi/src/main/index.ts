@@ -65,6 +65,7 @@ import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-clie
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
+import { setupRecipeFiles } from './services/airi/recipe-files'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
 import { isExternallyUpdatedInstall, setupAutoUpdater } from './services/electron/auto-updater'
 import { setupSherpawModelAssetsProtocol } from './services/electron/bundled-sherpaw-assets'
@@ -389,6 +390,7 @@ app.whenReady().then(async () => {
     dependsOn: { mcpManager, pendingActions, hostApprovals },
     build: ({ dependsOn }) => {
       const { context } = createContext(ipcMain)
+      setupRecipeFiles(context, () => userFacingMainWindow?.webContents)
       const handlers = setupChatRequests(context, dependsOn.pendingActions, {
         getRuntime: () => userFacingMainWindow?.webContents,
         isChatWindow: window => chatWindowManager?.owns(window) === true,

@@ -92,14 +92,19 @@ const OUTPUT_DRAIN_MS = 1_000
  * Signals the process group on POSIX systems.
  *
  * Windows Process Cleanup Boundary:
- * On Windows, child.kill() invokes Win32 TerminateProcess on the shell PID.
- * This terminates powershell.exe, but Windows does not terminate descendant
- * processes. Subprocesses spawned by the shell survive as orphans unless Job
- * Objects or taskkill /T are used. Callers must not assume full tree cleanup.
+ * On Windows, child.kill() ends only the shell, and a program that the command
+ * started goes on, for example a music player. `taskkill /T` walks the tree of
+ * the shell and ends each process in it. A process that left the tree survives,
+ * so callers must not assume full cleanup.
  */
 function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals) {
   const pid = child.pid
-  if (pid != null && platform !== 'win32') {
+  if (pid != null && platform === 'win32') {
+    spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+      .once('error', () => child.kill(signal))
+    return
+  }
+  if (pid != null) {
     try {
       killProcess(-pid, signal)
       return
@@ -167,7 +172,7 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
     effectiveCwd: processCwd(),
   }
 
-  function prepare(input: TerminalExecActionInput): TerminalSpawnInput {
+  function prepare(input: TerminalExecActionInput, ofScript = false): TerminalSpawnInput {
     const requestedCwd = input.cwd?.trim()
     const invocation = resolveShellInvocation(config.terminalShell, input.command)
     return {
@@ -177,7 +182,9 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       effectiveCwd: resolve(requestedCwd || state.effectiveCwd || processCwd()),
       requestedCwd,
       cwdSource: requestedCwd ? 'argument' : 'runner-state',
-      timeoutMs: Math.max(1, input.timeoutMs ?? config.timeoutMs),
+      ...(ofScript ? { script: true as const } : {}),
+      // A card script stops its command itself, so only a limit that it gives applies.
+      ...(ofScript && input.timeoutMs === undefined ? {} : { timeoutMs: Math.max(1, input.timeoutMs ?? config.timeoutMs) }),
       executorPid: pid,
       executorPlatform: platform,
       executorCwd: processCwd(),
@@ -257,28 +264,30 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       if (signal?.aborted)
         stop()
 
-      const stopTimer = setTimeout(() => {
-        if (finished)
-          return
+      const stopTimer = timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            if (finished)
+              return
 
-        timedOut = true
-        finished = true
-        stop()
-        const timeoutStderr = appendTimeoutMessage(stderr, timeoutMs)
-        resolve({
-          command: input.command,
-          stdout: stdout.value,
-          stderr: timeoutStderr.value,
-          stdoutTruncated: stdout.truncated,
-          stderrTruncated: timeoutStderr.truncated,
-          stdoutOriginalLength: stdout.originalLength,
-          stderrOriginalLength: timeoutStderr.originalLength,
-          exitCode: 124,
-          effectiveCwd,
-          durationMs: Date.now() - startedAt,
-          timedOut: true,
-        })
-      }, timeoutMs)
+            timedOut = true
+            finished = true
+            stop()
+            const timeoutStderr = appendTimeoutMessage(stderr, timeoutMs)
+            resolve({
+              command: input.command,
+              stdout: stdout.value,
+              stderr: timeoutStderr.value,
+              stdoutTruncated: stdout.truncated,
+              stderrTruncated: timeoutStderr.truncated,
+              stdoutOriginalLength: stdout.originalLength,
+              stderrOriginalLength: timeoutStderr.originalLength,
+              exitCode: 124,
+              effectiveCwd,
+              durationMs: Date.now() - startedAt,
+              timedOut: true,
+            })
+          }, timeoutMs)
 
       child.stdout?.on('data', chunk => appendOutput(stdout, chunk.toString('utf-8')))
       child.stderr?.on('data', chunk => appendOutput(stderr, chunk.toString('utf-8')))
@@ -331,6 +340,9 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       }
     })
     const result = execution.then((result) => {
+      // A command of a card script runs beside the chat, whose next command keeps its directory.
+      if (input.script)
+        return result
       state.effectiveCwd = result.effectiveCwd
       state.lastExitCode = result.exitCode
       state.lastCommandSummary = summarizeCommand(result.command)

@@ -2,9 +2,10 @@ import type { Emotion } from '../../constants/emotions'
 import type { CardCall, CardLedger, CardPartSnapshot, CardPartWrite, CardPlace, CardQuestion, CardQuestionShows, CardStoreWrite, CardTimerEntry, CardTimerStall } from '../../libs/bubble-cards/card-ledger'
 import type { CardFireOutcome, CardLedgerStore, CardSchedulerHost } from '../../libs/bubble-cards/card-timer-scheduler'
 import type { CardApplied, CardDispatchOptions, CardDispatchResult, CardEventOrigin, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
-import type { CardEvent } from '../../libs/bubble-cards/script'
+import type { CardEvent, CardRunning } from '../../libs/bubble-cards/script'
 import type { ChatSlicesPart } from '../../types/chat'
 import type { Recipe } from '../recipes'
+import type { CardDevice, CardStepAnswer, CardStepRequest } from './card-scripts'
 
 import { errorMessageFrom } from '@moeru/std'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -14,23 +15,28 @@ import { defineStore, getActivePinia } from 'pinia'
 import { hasInjectionContext, inject, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { CardLedgerRepo } from '../../database/repos/card-ledger.repo'
+import { recipeLocalsRepo } from '../../database/repos/recipe-locals.repo'
 import { recipeIdOfCardKind } from '../../libs/bubble-cards'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
-import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrite, movePart, placeOf, questionChain, removeChain, removePart, shownQuestions, takeQuestion } from '../../libs/bubble-cards/card-ledger'
+import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrite, endWork as endWorkOf, movePart, placeOf, questionChain, removeChain, removePart, shownQuestions, takeQuestion } from '../../libs/bubble-cards/card-ledger'
 import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { applyPartChange, CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/part-runtime'
+import { RECIPE_SCRIPTS_FLAG } from '../../libs/feature-flags'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
 import { capabilityOf } from '../../libs/recipe-content'
+import { useFeatureFlagsStore } from '../feature-flags'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useRecipeStorageStore } from '../recipe-storage'
 import { useRecipesStore } from '../recipes'
 import { useCardAsk } from './card-ask'
+import { CardScripts } from './card-scripts'
 import { CardTimerOwner } from './card-timer-owner'
 import { useChatSessionStore } from './session-store'
 
 export type { CardPlace }
+export type { RecipeLocal } from '../../database/repos/recipe-locals.repo'
 export { cardPlaceKey }
 
 /** A line that a card reports to its conversation. The chat delivers it as a notice that the character answers. */
@@ -130,6 +136,17 @@ function purposeOf(recipe: Recipe, kind: string) {
   return recipe.permissions?.find(entry => entry.kind === kind)?.purpose
 }
 
+/** What the character reads when the code of a card fails. The calls say how far a script came. */
+function failureText(recipe: Recipe, card: string, problem: string, part: ChatSlicesPart | undefined) {
+  const calls = part?.calls?.map(call => `${call.tool} (${call.state})`).join(', ')
+  return [
+    `The card "${card}" of the recipe "${recipe.name}" (id ${recipe.id}) failed. ${problem}`,
+    ...(part?.text ? [`The card shows: ${part.text}`] : []),
+    ...(calls ? [`The last calls of its scripts: ${calls}.`] : []),
+    'Tell the owner in one line what stopped. Finish the work with your tools when the owner still needs it. When the code is wrong, repair it with a change of the recipe.',
+  ].join('\n')
+}
+
 /** The SHA-256 of the module of a recipe, so a question kept across a restart knows the code that asked it. */
 function moduleHashOf(recipe: Recipe) {
   return sha256Hex(new Blob([recipe.module ?? '']))
@@ -143,6 +160,8 @@ const inTimerOwner = { roles: [syncedRoles.cardTimers], fallback: 'reject' as co
 
 /** The characters while they do not read, as one value, so a watcher of them sees no new array. */
 const NO_CHARACTERS: readonly string[] = Object.freeze([])
+/** The steps of a module that declares none. */
+const NO_LOCALS: Readonly<Record<string, unknown>> = Object.freeze({})
 /** The capabilities of a recipe that declares none, as one value for the watcher of the purposes. */
 const NO_PURPOSES: readonly [string, string][] = Object.freeze([])
 
@@ -164,6 +183,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const characters = useAiriCardStore()
   const recipes = useRecipesStore()
   const storage = useRecipeStorageStore()
+  const flags = useFeatureFlagsStore()
   const { ask } = useCardAsk()
   // The host of a part calls the routed actions of this store, so the changes of the ledger run in the context of the
   // timers.
@@ -172,6 +192,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** The question that each part shows, by the key of its place. Only the context of the runtimes writes it. */
   const held = ref<Record<string, CardHeldUse>>({})
+  /** The scripts that each part runs now, by the key of its place. Only the context of the runtimes writes it. */
+  const running = ref<Record<string, CardRunning>>({})
+  /** How often the steps of this device changed since the start, so an open page of a recipe reads them again. */
+  const stepsChanged = ref(0)
   /** The timers of the profile and the next times that wait, for the lists. Only the context of the runtimes writes it. */
   const timers = ref<CardTimerView[]>([])
   /** Whether a context published the timers since the start, so a list tells "no timers" from "not read yet". */
@@ -188,6 +212,15 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, kind: string }>()
   const reportListeners = new Set<(report: CardReport) => void>()
   const actListeners = new Set<(act: CardAct) => void>()
+  /** Whether a turn of a chat runs or waits in line. The chat gives it, because it uses this store. */
+  let hasTurn = (_sessionId: string) => false
+  const scripts = new CardScripts({
+    tell: (request, text) => reportListeners.forEach(listener => listener({ sessionId: request.sessionId, recipe: request.recipe, recipeId: request.recipeId, text })),
+    storeCall: (place, call) => void sessions.storePartCalls(place.sessionId, place.messageId, place.partId, [call]).catch(error => console.warn('[cards] The record of a call did not save:', error)),
+    hasTurn: sessionId => hasTurn(sessionId),
+    declined: (place, script) => runtimes.get(cardPlaceKey(place))?.runtime.stopScript(script, 'owner'),
+    waitingChanged: (place, script, waits) => runtimes.get(cardPlaceKey(place))?.runtime.setWaiting(script, waits),
+  })
 
   const ledgerRepo = new CardLedgerRepo()
 
@@ -414,6 +447,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       entry.runtime.dispose()
       runtimes.delete(key)
     }
+    // Code that the owner replaced makes no more calls, so its scripts stop, and the card hears it with the new code.
+    for (const entry of runtimes.values()) {
+      if (changed.has(recipeIdOfCardKind(entry.kind)))
+        entry.runtime.stopScripts('replaced')
+    }
     if (!scheduler)
       return
     if (ended.size) {
@@ -600,6 +638,32 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         return ask({ recipe: found.recipe, sessionId: place.sessionId, card: found.card, text, prompt }, signal)
       },
       fetch: fetchForCard,
+      // The flag and the recipe are read at each start, so a change of either holds for the next script.
+      get runScript(): CardPartHost['runScript'] {
+        if (!flags.isEnabled(RECIPE_SCRIPTS_FLAG.key))
+          return undefined
+        return async (run, help, signal) => {
+          const found = owner()
+          if (!found)
+            return { error: 'The card has no recipe.' }
+          const script = await recipes.scriptOf(found.recipe)
+          const locals = script.read(['locals']) as Record<string, unknown> | undefined
+          return scripts.run(place, found.recipe, run, { locals: locals ?? NO_LOCALS, source: script.sourceOf(['runs', run.name]) }, help, signal)
+        }
+      },
+      runsChanged: (now) => {
+        const { [key]: _before, ...others } = running.value
+        running.value = Object.keys(now).length ? { ...others, [key]: now } : others
+      },
+      get failed(): CardPartHost['failed'] {
+        if (!flags.isEnabled(RECIPE_SCRIPTS_FLAG.key))
+          return undefined
+        return (problem) => {
+          const found = owner()
+          if (found)
+            reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text: failureText(found.recipe, found.card, problem, livePart(place)) }))
+        }
+      },
       report: (text) => {
         const found = owner()
         if (found)
@@ -773,6 +837,45 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       const purpose = found && purposeOf(found.recipe, question.use.kind)
       return found !== undefined && ofRecipeNow(question) && purpose === question.purpose && await moduleHashOf(found.recipe) === question.module
     }))
+  }
+
+  /** Stops a script that a part runs, for the owner. The card gets the refusal `owner`. */
+  async function stopScript(place: Omit<CardPlace, 'kind'>, name: string) {
+    runtimes.get(cardPlaceKey(place))?.runtime.stopScript(name, 'owner')
+  }
+
+  /** The step of this computer that went to the character under `id`, for the tool that answers it. */
+  async function stepOf(id: string): Promise<CardStepRequest | undefined> {
+    return toRaw(scripts.stepOf(id))
+  }
+
+  /** Answers a step. See `CardScripts.answerStep`. */
+  async function answerStep(id: string, answer: CardStepAnswer) {
+    const result = await scripts.answerStep(id, answer)
+    if ('code' in answer)
+      stepsChanged.value++
+    return result
+  }
+
+  /** The steps of a recipe with the code that this device keeps for them. */
+  function stepsOf(recipeId: string) {
+    return recipeLocalsRepo.list(recipeId)
+  }
+
+  /** Deletes the code of a step. The character writes it again at the next run. */
+  async function removeStep(recipeId: string, name: string) {
+    await recipeLocalsRepo.remove(recipeId, name)
+    stepsChanged.value++
+  }
+
+  /** Lets the scripts read which chats have a turn, so a step that the character works on gets no second message. */
+  function provideTurns(read: (sessionId: string) => boolean) {
+    hasTurn = read
+  }
+
+  /** Gives the scripts of the cards this computer. Returns the function that takes it back. */
+  function provideDevice(device: CardDevice) {
+    return scripts.provideDevice(device)
   }
 
   /** Starts the timers again on a newer turn after another context gave them back. See `withScheduler`. */
@@ -965,16 +1068,27 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     const participants = owner?.participants ?? new Set<string>()
     const ran = await current.change((ledger) => {
       const left = (ledger.work ?? []).filter(record => record.context !== contextId && !participants.has(record.context) && !refusing.has(record.id))
-      const calls = left.filter(record => (record.operation === 'ask' || record.operation === 'fetch') && record.event)
+      const calls = left.filter(record => record.operation !== 'fire' && record.operation !== 'answer' && record.event)
       ledger.work = (ledger.work ?? []).filter(record => !left.includes(record) || calls.includes(record))
       return calls
     })
     return (ran === 'stale' ? [] : ran.result).map((work) => {
       const place = placeOf(work)
-      return refuseThenDrop(work.id, place, () => runtimeOf(place).runtime.refuse(work.event!, 'replaced', work.from), (ledger) => {
-        ledger.work = (ledger.work ?? []).filter(record => record.id !== work.id)
+      return refuseThenDrop(work.id, place, async () => {
+        if (work.operation === 'run')
+          await cutOffCalls(place)
+        return runtimeOf(place).runtime.refuse(work.event!, 'replaced', work.from)
+      }, (ledger) => {
+        endWorkOf(ledger, work.id)
       })
     })
+  }
+
+  /** Marks the calls of a part that ran when their context left. Nobody knows how they ended. */
+  async function cutOffCalls(place: CardPlace) {
+    const calls = (await loadedPart(place))?.calls?.filter(call => call.state === 'running' || call.state === 'waiting') ?? []
+    if (calls.length)
+      await sessions.storePartCalls(place.sessionId, place.messageId, place.partId, calls.map(call => ({ ...toRaw(call), state: 'unknown' })))
   }
 
   /** The coordination changed while this context runs the timers. */
@@ -1037,6 +1151,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       }
       scheduler = next
       timersProblem.value = undefined
+      // A script lives in the context that ran it, so the names of an earlier context name no script that runs.
+      running.value = Object.fromEntries(Object.entries(running.value).filter(([key]) => runtimes.has(key)))
       await next.start()
       // A character that came back while no context ran the timers brings its timers back now, and so does new code.
       if (characters.ready)
@@ -1239,7 +1355,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, running, stepsChanged, ensureRunner, timers, timersReady, timersProblem, runnerId, partRunner, dispatch, decide, stopScript, stepOf, answerStep, stepsOf, removeStep, provideTurns, provideDevice, stopTimer, retryTimers, applyPart, endWork, takeCall, endFire, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their calls, the ledger, and the clock live in the one context that holds `card-timers`, so each
@@ -1247,6 +1363,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     actions: {
       dispatch: inTimerOwner,
       decide: inTimerOwner,
+      stopScript: inTimerOwner,
+      stepOf: inTimerOwner,
+      answerStep: inTimerOwner,
       stopTimer: inTimerOwner,
       retryTimers: inTimerOwner,
       applyPart: inTimerOwner,

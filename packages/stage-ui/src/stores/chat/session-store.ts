@@ -5,7 +5,7 @@ import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.rep
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatSessionChange, ChatSyncHost } from '../../libs/chat-sync/sync-kind'
 import type { TaskContextOwner } from '../../libs/task-context-storage'
-import type { ChatHistoryItem } from '../../types/chat'
+import type { ChatHistoryItem, ChatPartCall } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -79,6 +79,12 @@ const useChatSessionSelectionStore = defineStore('chat-session-selection', () =>
 
   return { activeSessionId }
 })
+
+/**
+ * A part keeps its newest calls up to this number. The account sync drops the cards of a message over 64 KB (see
+ * `messageExtraOf`), and a card that plays music makes a call at each move of its bar.
+ */
+const PART_CALLS_KEPT = 100
 
 export const useChatSessionStore = defineStore('chat-session', () => {
   // A watcher or an await runs outside the setup of this store. The active
@@ -533,6 +539,27 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
     await persistSession(sessionId)
     return 'stored'
+  }
+
+  /**
+   * Stores calls of the scripts of a card in its part: a call that the part has takes its new state, and another one goes
+   * to the end. A part keeps its newest {@link PART_CALLS_KEPT} calls. A part that is gone takes none.
+   */
+  async function storePartCalls(sessionId: string, messageId: string, partId: string, calls: ChatPartCall[]) {
+    const messages = sessionMessages.value[sessionId]
+    const index = messages?.findIndex(message => message.id === messageId) ?? -1
+    const message = messages?.[index]
+    if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId))
+      return
+    const slices = toRaw(message.slices).map((slice) => {
+      if (slice.type !== 'part' || slice.id !== partId)
+        return slice
+      const kept = new Map(toRaw(slice).calls?.map(call => [call.id, toRaw(call)]))
+      calls.forEach(call => kept.set(call.id, call))
+      return { ...toRaw(slice), calls: [...kept.values()].slice(-PART_CALLS_KEPT) }
+    })
+    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
+    await persistSession(sessionId)
   }
 
   /**
@@ -2817,6 +2844,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     commitUserMessage,
     storeMessage,
     storePartState,
+    storePartCalls,
     updateUserMessage,
     replaceSessionHistory,
     settleProvisionalDeletions,
@@ -2875,6 +2903,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'settleProvisionalDeletions',
       'storeMessage',
       'storePartState',
+      'storePartCalls',
       'updateUserMessage',
       'recordInterruption',
       'createSession',

@@ -43,6 +43,8 @@ export const PROFILE_STORES = {
   recipes: 'recipes',
   recipeState: 'recipe_state',
   recipeHistory: 'recipe_history',
+  recipeLocals: 'recipe_locals',
+  cardCalls: 'card_calls',
   toolCards: 'tool_cards',
   assetsIndex: 'assets_index',
   trash: 'trash',
@@ -206,6 +208,8 @@ export class ProfileDatabase extends Dexie {
   recipes!: Table<IdValueRow, string>
   recipe_state!: Table<KeyValueRow, string>
   recipe_history!: Table<KeyValueRow, string>
+  recipe_locals!: Table<KeyValueRow, string>
+  card_calls!: Table<KeyValueRow, string>
   tool_cards!: Table<StoredToolCardRow, string>
   assets_index!: Table<KeyValueRow, string>
   trash!: Table<KeyValueRow, string>
@@ -229,6 +233,10 @@ export class ProfileDatabase extends Dexie {
     // Dexie keeps the tables of version 1 and adds this one. An app that knows only version 1 still opens the database.
     this.version(2).stores({
       [PROFILE_STORES.recipeHistory]: 'key',
+    })
+    this.version(3).stores({
+      [PROFILE_STORES.recipeLocals]: 'key',
+      [PROFILE_STORES.cardCalls]: 'key',
     })
   }
 }

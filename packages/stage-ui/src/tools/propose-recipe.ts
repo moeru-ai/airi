@@ -34,8 +34,9 @@ const NEW_NAME_MAX_LENGTH = 80
 const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
   model: 'a card asks you through the effect ask',
   network: 'a card fetches',
-  files: 'a card opens or saves a file',
+  files: 'a card opens or saves a file, or a script uses the folder of the recipe',
   timers: 'a card sets a timer that comes again: a wake with `every`, or a wake that the event of a timer sets',
+  tools: 'a script does a step of this computer with `local`, for example a command or a tool of an MCP server',
 }
 
 const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISSION_USES[kind]}`).join('. ')
@@ -159,12 +160,80 @@ const PROPOSE_RECIPE_DESCRIPTION = [
 ].join('\n')
 
 /**
+ * How to write the scripts of a card. The description of the tool carries it only while the scripts run, because a card
+ * without them hears that its script did not start.
+ */
+const SCRIPTS_DESCRIPTION = [
+  '## Scripts',
+  '',
+  'A card does a job of several steps with a script, an async function in `runs`. Use one when a press or a code word starts work that makes more than one call, that computes for long, or that uses this computer: its folders and files in any format, its commands, its apps, or the tools of an MCP server. The card then does the job the same way each time, without a turn of yours. The effect `open` gives the text of one file, so a folder, many files, or a format such as Excel, PDF, or an image needs a script. Shell commands and apps that a request names belong here. A card that only counts, shows, or asks once needs no script.',
+  '',
+  '```js',
+  'export const start = { card: \'player\', data: {}, text: \'Music\' }',
+  'export const storage = { version: 1 }',
+  'export const locals = { play: \'Plays the sound file `file` until it ends. While it plays, it follows the JSON file `control`: `volume` from 0 to 1, and `seek`, the second to go to.\' }',
+  'export const cards = {',
+  '  player: {',
+  '    view(data, state, stored, running) { /* draw the song, its volume, and a stop button while running.play */ },',
+  '    on({ name, value }, data, state, stored, running) {',
+  '      if (name === \'start\' || name === \'again\') return { run: { name: \'compose\', restart: true } }',
+  '      if (name === \'compose:done\' && (value?.error || value?.refused)) return { update: { state: { ...state, problem: true }, text: \'No song\' } }',
+  '      if (name === \'compose:done\') return { run: { name: \'play\', restart: true } }',
+  '      if (name === \'volume\' || name === \'seek\') {',
+  '        const control = { ...state.control, [name]: value }',
+  '        return { update: { state: { ...state, control } }, store: { volume: control.volume }, run: { name: \'steer\', restart: true } }',
+  '      }',
+  '      if (name === \'stop\') return { run: { name: \'play\', stop: true } }',
+  '    },',
+  '  },',
+  '}',
+  'export const runs = {',
+  '  async compose({ stored, ask, files, show }) {',
+  '    const song = await ask(\'Write a short tune. Answer with the JSON { title, notes: [{ pitch, at, seconds }] }.\')',
+  '    const file = await files.write(\'song.wav\', synth(song.notes))',
+  '    await show({ title: song.title, file, control: { volume: stored?.volume ?? 1, seek: 0 }, problem: false }, \'Wrote \' + song.title)',
+  '  },',
+  '  async play({ state, files, local, show }) {',
+  '    const control = await files.write(\'control.json\', JSON.stringify(state.control))',
+  '    await local(\'play\', { file: state.file, control }, () => show({ since: Date.now() }))',
+  '    await show({ since: null })',
+  '  },',
+  '  async steer({ state, files }) {',
+  '    await files.write(\'control.json\', JSON.stringify(state.control))',
+  '  },',
+  '}',
+  '```',
+  '',
+  '- `on` starts a script with the effect `run: { name, value }`. A start while a script of that name runs changes nothing, and with `restart: true` the new one takes its place. `run: { name, stop: true }` stops it. `run` also takes a list of these. Presses and drags work while a script runs.',
+  '- When a script ends, `on` gets the event `name:done` with the value that it returned, `{ error }`, or `{ refused: true, reason }` after the owner stopped it or a quit cut it off. A script that the card stops or restarts itself sends no event.',
+  '- `view`, `on`, and `actions` get `running` as their last argument. It holds the scripts that run now by name, for example `running.play`. The value is `"waiting"` while a step of the script waits for you or for the owner, so show then that the card gets ready. Read it instead of a flag in the state, which stays wrong after a quit.',
+  '- A script gets one object: `value`, and `data`, `state`, and `stored` as they were at its start, with these helpers. Each one returns a promise:',
+  '  - `show(patch, text)` puts the fields of `patch` into the state, and gives the new state. `text` is the text of the part.',
+  '  - `ask(prompt)` asks you and gives your answer, parsed when it is JSON. It needs the capability "model". `fetch(url)` or `fetch({ url, method, body, type })` gives `{ status, ok, body }`, and needs "network".',
+  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there. Both need the capability "files".',
+  '  - `hear(names)` waits for the next press with one of the event names and gives `{ name, value }`. That event does not reach `on`.',
+  '  - `local(name, input, onStart)` does a step of this computer and gives its result. It needs the capability "tools". `onStart` runs when the step really starts. The first time, the step waits for you and for the approval of the owner, so start a clock, a progress bar, or a "playing" state in `onStart` and never before the call.',
+  '- Put everything that differs between computers behind `local`: commands, programs, paths, apps, and the names of MCP tools. Everything else stays in the script, because it goes to other people with the recipe and works the same for them. So the script makes the sound, and `local` only plays the file.',
+  '- `locals` says for each step what it does, each field of its input, each field of its result, and when it is done. Write it in one or two sentences in the language of the owner, who reads it on the recipe page. The code of the step comes later from this text, so the names of the fields are those that the script uses. Name no command, program, or path there. Do not write the code of a step in the recipe, also not as a text that a step runs, because another computer cannot run it. At the first run on a computer, and when its code fails there, the step comes to you as a message, and you answer it there.',
+  '- Give each thing that the owner can do its own script, so a press does only what it names.',
+  '- Keep a step small, with one effect, and give it what differs between its uses as input.',
+  '- A step that goes on for a while, such as a sound or a recording, starts once. Write each change into a file with `files.write`, and the step follows that file while it runs. A new start for each change cuts the step off, and the owner approves another command.',
+  '- `start` names the card that a code word shows, with its data and its text. The card then gets the event `start` with the value `{ word, text }`: the code word, and what the owner wrote after it. Give a recipe with scripts a code word and a `start`. Each code word shows a new card without a state, so keep in the storage what the owner sets on the card, for example a name or a folder.',
+  '- Before the call, go through the request again, and check that a script does each part that the owner wants done for them.',
+  '- `view`, `on`, and `actions` have a tenth of a second. Compute for longer in a script.',
+  '- Let an error throw. AIRI shows under the card each call that the scripts make and where they stopped, and you get a message about the error. Catch one only when the script can go on without that step.',
+  '- Write the result of a script on the card in one place: the script does it with `show`, or `on` does it in `name:done` with the value that the script returned.',
+  '- On the card, show the result and what the owner can do next, and a stop button for a script that can run long. AIRI lists the calls, so the card does not.',
+].join('\n')
+
+/**
  * The part of the system prompt that says when to propose a recipe. Every request carries the description of the
  * tool, which says how to propose. In test runs without this part, the model kept a game or a score in text, and it
  * installed an ability that the owner gave, such as a prompt for another app, with files and commands.
- * Only a run that offers the propose tool gets it.
+ * Only a run that offers the propose tool gets it. With `scripts`, it also covers work on this computer. Without that
+ * part, the model built such work in another app or asked for each detail first.
  */
-export function composeRecipeProposalPrompt() {
+export function composeRecipeProposalPrompt({ scripts = false }: { scripts?: boolean } = {}) {
   return [
     '',
     '',
@@ -175,6 +244,16 @@ export function composeRecipeProposalPrompt() {
     `When the owner wants you to keep an ability or a way of working for later, and no recipe of yours does it, propose a recipe through ${PROPOSE_RECIPE_TOOL_NAME}. The owner can ask in any words, such as add, install, or learn. The request can be a few words or a long text. A prompt written for another assistant or app is for you too: judge it by what the owner wants to do with it. Only a request to change that app is for that app. Recipes are the only place where you keep abilities. Do not save them as files or install them with commands.`,
     '',
     'Something that the owner uses again, or that acts at a later time, is such an ability, for example a template, a persona, a game, a log, or a reminder. Propose such an ability as a recipe, and do not answer it once in the chat with a template, a copy of the text, or a promise. When a part of it cannot work here, say which part, and propose the rest.',
+    ...(scripts
+      ? [
+          '',
+          'Work on this computer that the owner wants to repeat is such an ability too: work on folders and on files in any format, such as Excel, PDF, and photos, or on apps, settings, and other programs, at a press, a code word, or a time. The card of the recipe does it with a script, and each button does what it says: a button that names such work starts a script that calls `local`. The owner can call it a shortcut, a tool, or an automation, or complain about something that they do by hand or that goes wrong each time. Do not build it in another app or with commands of your own, and do not look at the computer first. The script finds out at its first run how this computer does it. It can do what a command or an app can do here, so leave no such part to the hand of the owner.',
+          '',
+          'When the owner leaves something open, such as a folder, a time, or an amount, choose a good value and let the owner change it on the card. Ask first only when you cannot tell what the work is.',
+          '',
+          'Propose the work itself, and not a checklist or a plan of it. When the request is too large for one recipe, propose the part that helps the owner most now, so that it works, and name the next part in your reply. When the owner wants the work to happen without them, a timer starts the script.',
+        ]
+      : []),
   ].join('\n')
 }
 
@@ -464,6 +543,8 @@ function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: st
 }
 
 interface CreateProposeRecipeToolOptions {
+  /** The cards run scripts here, so the description says how to write them. */
+  scripts?: boolean
   /** The turn that offers the tool. A proposal that its card leaves for a next call goes when this turn settles. */
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
@@ -527,7 +608,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
   return [
     tool({
       name: PROPOSE_RECIPE_TOOL_NAME,
-      description: PROPOSE_RECIPE_DESCRIPTION,
+      description: options.scripts ? [PROPOSE_RECIPE_DESCRIPTION, '', SCRIPTS_DESCRIPTION].join('\n') : PROPOSE_RECIPE_DESCRIPTION,
       inputSchema: parameters,
       strict: true,
       execute: async (rawInput, executeOptions) => {
@@ -595,7 +676,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // The rules of the elements come with a problem of the elements, so the model can fix a card without guessing. A
         // problem of the script names its event and its error, which the rules do not explain.
         if (cardProblems.length > 0 || toolProblems.length > 0)
-          return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
+          return approvalProblems([...[...new Set([...cardProblems, ...toolProblems])].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
         // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.
         const keys = draft ? changedKeys(draft, fields) : []
         if (draft && keys.length === 0)

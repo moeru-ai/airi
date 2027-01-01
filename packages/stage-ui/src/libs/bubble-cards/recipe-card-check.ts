@@ -1,6 +1,6 @@
 import type { CardNode } from './card-node'
 import type { StoredRecipeValue } from './card-storage'
-import type { CardAction, CardEvent, CardScript, CardStorageDeclaration } from './script'
+import type { CardAction, CardEvent, CardRunning, CardScript, CardStorageDeclaration } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
 
@@ -82,15 +82,15 @@ async function withModule<T>(module: string, mayRun: () => boolean, use: (script
 
 /**
  * A card as a part of it draws now: what keeps it from drawing, and the actions that it lists, both from the same data,
- * state, and storage. The actions only tell the model what the card takes, so a problem of the actions goes to
+ * state, and storage. The actions also read the scripts that run now. The actions only tell the model what the card takes, so a problem of the actions goes to
  * `advice`, and the card still draws. `script` must stay loaded until this returns.
  */
-export function readCardNow(script: CardScript, card: string, data: unknown, state: unknown, stored: unknown): { problems: string[], advice: string[], actions: CardAction[] } {
+export function readCardNow(script: CardScript, card: string, data: unknown, state: unknown, stored: unknown, running?: CardRunning): { problems: string[], advice: string[], actions: CardAction[] } {
   const view = script.explainView(data, state, card, stored)
   if ('problem' in view)
     return { problems: [`Card "${card}": ${view.problem}`], advice: [], actions: [] }
   const problems = readCardNode(view.value, 'check').problems.map(problem => `Card "${card}": ${problem}`)
-  const listed = script.explainActions(data, state, card, stored)
+  const listed = script.explainActions(data, state, card, stored, running)
   if ('problem' in listed)
     return { problems, advice: [`Card "${card}": ${listed.problem}`], actions: [] }
   return { problems, advice: listed.notes.map(note => `Card "${card}": ${note}`), actions: listed.actions }
@@ -100,6 +100,39 @@ export function readCardNow(script: CardScript, card: string, data: unknown, sta
 export interface RecipeCardCheck {
   name: string
   data: unknown
+}
+
+/** The patterns of a module that a second backslash breaks, for example `/^\\\\d{4}$/`, which looks for a backslash in the text. */
+function doubledPatternsOf(source: string) {
+  const patterns = source.matchAll(/(?<=[=(,:!&|?[{;\s])\/(?![/*])(?:[^/\\\n]|\\.)*\\\\[bdsw](?:[^/\\\n]|\\.)*\//gi)
+  return [...new Set([...patterns].map(match => match[0]))]
+    .map(pattern => `The pattern \`${pattern}\` has two backslashes before a letter, so it looks for a backslash in the text. Write one backslash.`)
+}
+
+/**
+ * What keeps the code of a step of this computer from a run. The module loads here without a tool, and its function does
+ * not run.
+ */
+export async function problemsOfStepCode(code: string): Promise<string[]> {
+  const { exportTypeOf } = await import('./script')
+  const problems = doubledPatternsOf(code)
+  try {
+    if (await exportTypeOf(code, 'step.js', 'default') !== 'function')
+      problems.push('The code exports no default function.')
+  }
+  catch (error) {
+    problems.push(`The code does not load: ${errorMessageFrom(error) ?? 'unknown error'}`)
+  }
+  return problems
+}
+
+/** What a module contains when it uses a capability. A module without it has no use. */
+const CAPABILITY_MARKS: Readonly<Record<string, RegExp>> = {
+  model: /\bask\b/,
+  network: /\bfetch\b/,
+  files: /\bfiles\s*\.|\b(?:open|save)\s*[:,}]/,
+  timers: /\bwake\b/,
+  tools: /\blocal\b/,
 }
 
 /**
@@ -129,6 +162,28 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
   return withModule(module, options.mayRun, async (script) => {
     const problems: string[] = []
     const proposalOnly = options.advice ?? problems
+    const start = script.start()
+    if (start && !cards.some(card => card.name === start.card))
+      problems.push(`\`start\` names the card "${start.card}", which the recipe does not have. Its cards are: ${cards.map(card => card.name).join(', ')}.`)
+    if (/\bfiles\.(?:write|read)\(/.test(module) && !capabilities.includes('files'))
+      problems.push('A script uses the folder of the recipe, so the recipe must declare the capability "files" in permissions, with its purpose.')
+    if (/\blocal\(/.test(module) && !capabilities.includes('tools'))
+      problems.push('A script does a step of this computer with `local`, so the recipe must declare the capability "tools" in permissions, with its purpose.')
+    // The owner reads the permissions as what the recipe does, so each one has a use in the code.
+    for (const capability of capabilities) {
+      if (CAPABILITY_MARKS[capability]?.test(module) === false)
+        proposalOnly.push(`permissions declares "${capability}", and the code has no use of it. Remove it.`)
+    }
+    // The cards then say that they remember a value, and the next card starts empty.
+    if (script.storage() && !/\bstore\s*[:,}]/.test(module))
+      problems.push('The module exports `storage`, and no event returns `store`, so the recipe keeps nothing. Return `store` in the event that changes a value to keep, or remove `storage`.')
+    // A script does not run here, so a pattern that never matches shows only in front of the owner.
+    problems.push(...doubledPatternsOf(module))
+    // A step without its sentence fails at the first run, in front of the owner.
+    for (const name of new Set([...module.matchAll(/\blocal\(\s*(['"`])([\w-]+)\1/g)].map(match => match[2]!))) {
+      if (typeof script.read(['locals', name]) !== 'string')
+        problems.push(`A script calls \`local("${name}")\`, and the module exports no sentence \`locals.${name}\` that says what the step does.`)
+    }
     for (const card of cards) {
       const view = script.explainView(card.data, null, card.name)
       if ('problem' in view) {
@@ -148,10 +203,15 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       const seen = new Set<string>()
       // The timers whose stop the check ran, once for each name.
       const stopsChecked = new Set<string>()
+      // The scripts whose ends the check ran, once for each name.
+      const endsChecked = new Set<string>()
       // A wake runs with the state, the text, and the storage that the event before it kept, as it does in the chat. Its
       // event follows from a timer, and runs at the time that the timer fires.
       const start = options.stored ?? null
       const queue: Array<{ event: CardEvent, state: unknown, stored: unknown, text?: string, action?: true, fromTimer?: number }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null, stored: start }))
+      // A code word shows the card and sends this event, so it is a way in also when no element sends it.
+      if (script.start()?.card === card.name)
+        queue.push({ event: { name: 'start', value: { word: '/start', text: '' } }, state: null, stored: start })
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
       if ('problem' in listed) {
@@ -212,6 +272,28 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           stored = outcome.effects.store.value
         if (!action && phase === 'move')
           moved.set(event.name, { state: outcome.effects?.update ? outcome.effects.update.state : state, stored })
+        for (const run of outcome.effects?.run ?? []) {
+          if ('stop' in run)
+            continue
+          if (script.typeOf(['runs', run.name]) !== 'function')
+            problems.push(`Card "${card.name}": \`on\` starts the script "${run.name}" on "${event.name}", and the module exports no function \`runs.${run.name}\`.`)
+          // The check runs no script, because a script makes real calls. A card must still take each end of a script: an
+          // error, a stop, and for a script that returns nothing, no value.
+          const after = outcome.effects?.update ? outcome.effects.update.state : state
+          const done = `${run.name}:done`
+          const ends: Array<[CardEvent, string]> = [[{ name: done, value: { refused: true, reason: 'owner' } }, 'after the owner stops the script']]
+          if (!/\breturn\b\s*[^\s;}]/.test(script.sourceOf(['runs', run.name])))
+            ends.push([{ name: done }, 'of a script that returns nothing, so `value` is undefined'])
+          if (!endsChecked.has(run.name)) {
+            endsChecked.add(run.name)
+            for (const [end, when] of ends) {
+              const taken = script.explainOn(end, card.data, after, card.name, stored)
+              if ('problem' in taken)
+                problems.push(`Card "${card.name}": the event "${done}" fails ${when}: ${taken.problem}`)
+            }
+          }
+          queue.push({ event: { name: `${run.name}:done`, value: { error: 'The check made this error.' } }, state: after, stored, text: outcome.effects?.update?.text ?? text })
+        }
         // The runtime counts a timer as repeating by what the card does: a wake with `every`, or a wake that the event of
         // a timer sets. The check uses the same rule.
         const wake = outcome.effects?.wake && !('stop' in outcome.effects.wake) ? outcome.effects.wake : undefined
@@ -306,6 +388,46 @@ export async function storageOf(module: string | undefined, mayRun: () => boolea
   if (!module)
     return undefined
   return withModule<CardStorageDeclaration | undefined>(module, mayRun, script => script.storage(), () => undefined)
+}
+
+/** What each step of this device does, by name, as `locals` of a module says. Empty for a module that does not load. */
+export async function localsOf(module: string | undefined, mayRun: () => boolean): Promise<Record<string, string>> {
+  if (!module)
+    return {}
+  return withModule<Record<string, string>>(module, mayRun, (script) => {
+    const locals = script.read(['locals']) as Record<string, unknown> | null | undefined
+    return Object.fromEntries(Object.entries(locals ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  }, () => ({}))
+}
+
+/** Each way to write a text as one string literal of JavaScript. */
+function literalsOf(text: string) {
+  return ['\'', '"', '`'].map(quote => `${quote}${text.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`).replaceAll('\n', '\\n')}${quote}`)
+}
+
+/**
+ * The module with new sentences in `locals`, by the name of the step. The character writes each sentence as one string
+ * literal. A sentence that it wrote in another way keeps its text, and so does one that occurs twice in the code.
+ *
+ * @example
+ * await moduleWithLocals(`export const locals = { play: 'Plays it.' }`, { play: 'Plays the file until it ends.' }, () => true)
+ * // => `export const locals = { play: "Plays the file until it ends." }`
+ */
+export async function moduleWithLocals(module: string, sentences: Readonly<Record<string, string>>, mayRun: () => boolean): Promise<string> {
+  const before = await localsOf(module, mayRun)
+  let next = module
+  for (const [name, sentence] of Object.entries(sentences)) {
+    const old = before[name]
+    if (old === undefined || old === sentence)
+      continue
+    const literal = literalsOf(old).find(text => next.split(text).length === 2)
+    if (literal)
+      next = next.replace(literal, () => JSON.stringify(sentence))
+  }
+  // The literal can also stand outside `locals`, so the new code counts only when `locals` reads as it must.
+  const after = next === module ? before : await localsOf(next, mayRun)
+  const fits = Object.entries(before).every(([name, old]) => after[name] === old || after[name] === sentences[name])
+  return fits && Object.keys(after).length === Object.keys(before).length ? next : module
 }
 
 /**

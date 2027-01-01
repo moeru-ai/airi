@@ -16,9 +16,11 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
+import { recipeLocalsRepo } from '../database/repos/recipe-locals.repo'
 import { recipeTrustRepo } from '../database/repos/recipe-trust.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { RECIPES_FEED } from '../libs/account-sync/document-feed'
+import { moduleWithLocals } from '../libs/bubble-cards/recipe-card-check'
 import { RecipeScripts } from '../libs/bubble-cards/recipe-scripts'
 import { recipeWith, versionsOfChange } from '../libs/recipe-content'
 import { blockOf, revocationOf, verifiedTrustOf } from '../libs/recipe-signature'
@@ -252,6 +254,22 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /**
+   * Prepares a recipe for other people: each step of this computer takes the sentence that describes the code of this
+   * computer, and the code stays here. The owner read the sentence on the approval card of that code. Resolves to the
+   * recipe as it is stored then. A page calls it before a signature and before an export without one.
+   */
+  async function describeSteps(recipe: Recipe): Promise<Recipe> {
+    const steps = recipe.module ? await recipeLocalsRepo.list(recipe.id) : []
+    const sentences = Object.fromEntries(steps.flatMap(({ name, does }) => does ? [[name, does]] : []))
+    const module = recipe.module && await moduleWithLocals(recipe.module, sentences, () => !blocked.value.has(recipe.id))
+    if (module === recipe.module)
+      return recipe
+    // The code does the same as before, so the recipe keeps the approval mode of its cards.
+    await update(recipe.id, { module, keepsSessionMode: recipe.keepsSessionMode }, module)
+    return recipes.value.find(({ id }) => id === recipe.id) ?? recipe
+  }
+
+  /**
    * Stores a change that the model proposes to a recipe, with only the fields that the change changes. It waits
    * unapproved until the owner decides. See `recipesRepo.proposeChange` for where it goes. Resolves to the record that
    * took it, `undefined` when the recipe is gone, or `name-taken` when another recipe has the new name.
@@ -448,6 +466,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     accept,
     onDecided,
     update,
+    describeSteps,
     setPermissionAllowed,
     historyOf,
     restore,

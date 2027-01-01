@@ -201,8 +201,8 @@ export class PendingActionManager {
     const now = Date.now()
     let removedExpiredRequest = false
     for (const { record: request } of this.requests.values()) {
+      // The waiting actions of an expired request expired before it. A command that runs keeps running.
       if (now >= request.expiresAt) {
-        this.cancelRequest(request.id, request.senderWebContentsId)
         this.requests.delete(request.id)
         removedExpiredRequest = true
       }
@@ -220,7 +220,8 @@ export class PendingActionManager {
       id: `req_${randomUUID().replace(/-/g, '')}`,
       senderWebContentsId,
       createdAt: now,
-      expiresAt: now + 15 * 60_000,
+      // The script of a card can run a command as long as the card needs it, for example music.
+      expiresAt: submitted.origin?.script ? Number.POSITIVE_INFINITY : now + 15 * 60_000,
       closed: false,
       cancelled: false,
     }
@@ -272,6 +273,11 @@ export class PendingActionManager {
     if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
       return 'ask'
     return this.grantMode(lane, sessionId, senderWebContentsId)
+  }
+
+  /** Whether the script of a card makes the call itself. See `chatRequestSchema.origin.script`. */
+  isScriptRequest(requestId: string): boolean {
+    return this.requests.get(requestId)?.record.origin?.script === true
   }
 
   /** Auto returns to Ask at `expiresAt`. */
@@ -416,6 +422,15 @@ export class PendingActionManager {
     const entry = this.requests.get(id)
     if (!entry || entry.record.senderWebContentsId !== senderWebContentsId)
       throw new Error('Host request source does not match.')
+    // A call of a card script has its result now, so nothing else reads its request or its actions.
+    if (entry.record.origin?.script) {
+      this.requests.delete(id)
+      for (const [actionId, action] of this.actions) {
+        if (action.terminal?.snapshot.requestId === id)
+          this.actions.delete(actionId)
+      }
+      return
+    }
     // Terminal actions keep the source for approval and Notice delivery until expiry.
     if (this.hasTerminalAction(id))
       entry.record.closed = true

@@ -76,7 +76,7 @@ export async function createCardEventTool(options: {
   messages: () => readonly ChatHistoryItem[]
   dispatch: (place: CardPlace, event: CardEvent) => Promise<CardDispatchResult>
   /** Reads a part as it draws now, with the storage of its recipe (see `readCardNow`). */
-  read: (recipe: Recipe, card: string, part: ChatSlicesPart) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>
+  read: (recipe: Recipe, card: string, part: ChatSlicesPart, place: CardPlace) => Promise<{ problems: string[], advice: string[], actions: CardAction[] }>
   /** The ledger of the cards on this device, which runs the parts that record it (see `partTakesEvents`). */
   runner: () => string | undefined
   /** The parts that the reply of this turn shows, in order. */
@@ -133,6 +133,7 @@ export async function createCardEventTool(options: {
             : `This conversation shows no card of the kind "${entry.kind}" with the part "${parsed.output.part}". Give the part that builtIn_showPart returned, or null for the latest card.`
           return JSON.stringify({ status: 'problems', problems: [problem] } satisfies CardEventResult)
         }
+        const place = { sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }
         // A card of another device shows its text here and takes no events, so it lists no actions either.
         const elsewhere = !found.part.ended && !partTakesEvents(found.part, options.runner())
         if (name === null) {
@@ -140,14 +141,14 @@ export async function createCardEventTool(options: {
             return JSON.stringify({ status: 'read', lastText: found.part.text, ended: true } satisfies CardEventResult)
           if (elsewhere)
             return JSON.stringify({ status: 'read', lastText: found.part.text, elsewhere: true } satisfies CardEventResult)
-          const now = await options.read(entry.recipe, entry.card.name, found.part)
+          const now = await options.read(entry.recipe, entry.card.name, found.part, place)
           if (now.problems.length)
             return JSON.stringify({ status: 'problems', problems: now.problems } satisfies CardEventResult)
           return JSON.stringify({ status: 'read', lastText: found.part.text, ...(now.actions.length ? { actions: now.actions } : {}), ...(now.advice.length ? { advice: now.advice } : {}) } satisfies CardEventResult)
         }
         if (elsewhere)
           return JSON.stringify({ status: 'problems', problems: ['The card runs on another device of the owner, so it takes no events here.'] } satisfies CardEventResult)
-        const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, { name, value })
+        const result = await options.dispatch(place, { name, value })
         if (result.status === 'problem')
           return JSON.stringify({ status: 'problems', problems: [result.problem] } satisfies CardEventResult)
         return JSON.stringify({ status: result.changed ? 'updated' : 'unchanged', text: result.text, ...result.model, ...(result.actions ? { actions: result.actions } : {}) } satisfies CardEventResult)

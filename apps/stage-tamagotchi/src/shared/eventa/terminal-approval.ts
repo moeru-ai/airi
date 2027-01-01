@@ -95,6 +95,8 @@ const confirmationApprovalViewSchema = v.strictObject({
   toolCallId: v.optional(v.string()),
   serverName: v.optional(v.string()),
   toolName: v.optional(v.string()),
+  /** The recipe whose card asks for the action. */
+  recipeName: v.optional(v.string()),
 })
 
 export const terminalApprovalViewSchema = v.union([terminalCommandApprovalViewSchema, confirmationApprovalViewSchema])

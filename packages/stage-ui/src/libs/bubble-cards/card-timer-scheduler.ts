@@ -3,7 +3,7 @@ import type { CardPartChange, CardPartRuntime } from './part-runtime'
 
 import { nanoid } from 'nanoid'
 
-import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, keepPartWrite, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
+import { addQuestion, answerQuestion, applyTimers, cardPlaceKey, cardTimerKey, dropQuestionsOf, endWork, keepPartWrite, newWork, placeOf, pruneBudgets, sourceOf, takeCall, workAlive } from './card-ledger'
 import { CardTimerClock } from './card-timers'
 import { timerEvent } from './part-runtime'
 
@@ -87,14 +87,16 @@ export function applyPartChange(ledger: CardLedger, place: CardPlace, change: Ca
     const shows = uses.shows?.[held.use.kind]
     if (!shows)
       continue
-    addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), use: held.use, askedAt: Date.now() })
+    addQuestion(ledger, { id: nanoid(), ...placeOf(place), ...snapshot, event: held.event, ...shows, ...(held.from ? { from: held.from } : {}), ...(held.run ? { run: held.run } : {}), use: held.use, askedAt: Date.now() })
     waits.push({ kind: held.use.kind, name: held.event })
     if (held.use.kind === 'timers')
       timers = true
   }
   const works = (change.calls ?? []).map((call) => {
-    // The call runs at once, so a question of the same kind and event that waits for the owner goes.
-    dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
+    // The call runs at once, so a question of the same kind and event that waits for the owner goes. A script asks for
+    // each use on its own, so its start answers no question.
+    if (call.operation !== 'run')
+      dropQuestionsOf(ledger, place, call.operation === 'ask' ? 'model' : 'network', call.event)
     const id = nanoid()
     ledger.work = [...(ledger.work ?? []), newWork(place, call.operation, { id, event: call.event, ...(call.from ? { from: call.from } : {}), ...(change.budget ? { budget: change.budget.id } : {}), context: uses.context })]
     return id
@@ -189,7 +191,7 @@ export class CardTimerScheduler {
   /** Ends a piece of work: a call after its answer ran, or a use that the owner allowed. */
   async end(work: string) {
     const ran = await this.change((ledger) => {
-      ledger.work = (ledger.work ?? []).filter(record => record.id !== work)
+      endWork(ledger, work)
     })
     return ran === 'stale' ? ran : undefined
   }

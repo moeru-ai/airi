@@ -1512,12 +1512,14 @@ pages:
           approved_note: A switched-on item asks no more. A switched-off item asks in the chat when the recipe uses it.
           pending_note: After approval, each use asks in the chat.
           always: 'Stop asking: {name}'
-          files_note: You pick each file that the recipe opens, and you save each file that it gives you.
+          files_note: It can use the files that you choose and the folder of the recipe.
+          tools_note: Commands and desktop actions follow the approval of the chat.
           kinds:
             network: Network
             files: Read files
             model: Use AI
             timers: Repeating timers
+            tools: Use tools
         remove: Remove
         add:
           name: Name
@@ -1552,8 +1554,7 @@ pages:
           'yes': 'Yes'
           'no': 'No'
         entry:
-          title: Recipes
-          description: The character's recipes, the cards that they draw, the cues that start them, and the proposals that wait for you.
+          description: View and manage the recipes of your characters
         add_button: Add recipe
         import_button: Import recipe
         export: Export
@@ -1637,6 +1638,12 @@ pages:
         code:
           module: Code
           module_description: The module of the card scripts. It runs in QuickJS.
+          local_steps:
+            title: Steps on this device
+            description: Not shared with the recipe.
+            empty: The character writes it at the first run.
+            delete: Delete
+            delete_confirm: Click again to delete
           cards: Cards
           card_name: Name
           name_taken: Another card of this recipe has this name.
@@ -2124,12 +2131,12 @@ pages:
         title: Bundled Terminal
         description: Connect the bundled Terminal tools. Commands need approval by default. Enable Turbo for a chat from the chat composer. Save and restart to apply.
         result:
-          executed: Command finished. Review the requested result before continuing.
-          failed: Command failed. Earlier effects can remain. Check the executor report before running another command.
-          unknown: Result unknown. Earlier effects can remain. Check current state before repeating the command.
-          rejected: Rejected.
-          cancelled: Cancelled before the command ran.
-          expired: The approval expired before the command ran.
+          executed: Command finished
+          failed: Command failed
+          unknown: Result unknown, the command can have run
+          rejected: Rejected
+          cancelled: Cancelled, the command did not run
+          expired: Approval expired, the command did not run
       description: Configure MCP servers and bring their tools into AIRI.
       config-path: Config file
       runtime-title: Runtime status
@@ -3259,6 +3266,9 @@ pages:
         recipe_signatures:
           title: Recipe signatures
           description: Sign your recipes with your account, and see the author of a signed recipe that you import.
+        recipe_scripts:
+          title: Recipe scripts
+          description: Recipe cards run several steps in order and use the tools of this device.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.

@@ -201,9 +201,12 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     }
   }
 
-  async function sign(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
+  async function sign(saved: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
+    if (!active.value)
+      return { state: 'failed' }
+    const recipe = await recipesStore.describeSteps(saved)
     const { member, hash: content } = await publishedOf(recipe)
-    if (!active.value || !content)
+    if (!content)
       return { state: 'failed' }
     const renewal = recipe.signed && await renewed(recipe.signed, true)
     if (renewal?.refusal)

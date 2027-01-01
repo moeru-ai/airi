@@ -7,6 +7,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { chatContentToInputSegments } from '@proj-airi/core-agent'
 import { isComputerUseTool } from '@proj-airi/stage-shared/computer-use'
 
+import { CARD_STEP_TOOL_NAME } from '../libs/bubble-cards/card-step'
 import { JUDGE_RECIPE_TOOL_NAME } from '../tools/judge-recipe'
 import { FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from '../tools/memory'
 import { PROPOSE_RECIPE_TOOL_NAME } from '../tools/propose-recipe'
@@ -22,6 +23,7 @@ const SEND_BUILT_TOOL_NAMES: ReadonlySet<string> = new Set([
   USE_RECIPE_TOOL_NAME,
   JUDGE_RECIPE_TOOL_NAME,
   PROPOSE_RECIPE_TOOL_NAME,
+  CARD_STEP_TOOL_NAME,
   READ_MEMORY_TOOL_NAME,
   WRITE_MEMORY_TOOL_NAME,
   FORGET_MEMORY_TOOL_NAME,

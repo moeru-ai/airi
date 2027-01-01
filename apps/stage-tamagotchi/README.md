@@ -50,6 +50,10 @@ A turn that a recipe card started uses Ask, unless the owner let the cards of th
 The owner sets this on the edit page of the recipe, for each lane.
 A card starts a turn with a report, or with a message that it sends when the owner presses it.
 An approved change of the code of the recipe turns that off.
+A script of a card calls Terminal, Computer Use, and MCP tools without a turn of the model. Each call takes the same approval, and its card names the recipe.
+When Auto refuses such a call, the Host asks the user, because the script cannot take another way.
+A Terminal command of a script has no time limit. It runs beside the commands of the chat until it ends or the user stops it.
+Each recipe has a folder in `recipe-files` of the app user data directory. Its scripts write there, and their commands start there.
 Full and Auto stand for the owner. A card can report on a timer, and its code writes the text of both.
 The Auto review does not count a message that a card sent as text of the owner.
 Before Auto or Full applies, the chat menu shows a note of what the mode allows.

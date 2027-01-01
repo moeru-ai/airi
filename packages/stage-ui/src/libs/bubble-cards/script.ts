@@ -60,7 +60,25 @@ export interface CardEffects {
    * `storage` keeps it.
    */
   store?: { value: unknown }
+  /** The scripts of the recipe that start or stop. See {@link CardRunEffect}. */
+  run?: CardRunEffect[]
 }
+
+/**
+ * Starts or stops a script of the recipe, an async function that the module exports in `runs`. Its end comes back as the
+ * event `name:done`, with the value that it returned or `{ error }`. A start while a script of the name runs changes
+ * nothing, and with `restart` it takes the place of that one. A script that the card stops or restarts sends no event.
+ */
+export type CardRunEffect = { name: string, value?: unknown, restart?: true } | { name: string, stop: true }
+
+/**
+ * The scripts of a part that run now, by name. `waiting`: a step of the script waits for the character or the owner. The
+ * host passes it to the card, so a card never keeps it itself.
+ */
+export type CardRunning = Readonly<Record<string, true | 'waiting'>>
+
+/** A part with no script that runs. */
+export const NO_RUNNING: CardRunning = Object.freeze({})
 
 /**
  * One thing that the character can do on a card for the owner, in the shape of a tool of a recipe. The model sends it
@@ -149,7 +167,7 @@ function textOf(value: unknown) {
 }
 
 /** The effects that `on` can return. A key outside them drops. */
-const EFFECT_KEYS = ['update', 'end', 'send', 'ask', 'report', 'act', 'wake', 'fetch', 'open', 'save', 'store'] as const satisfies ReadonlyArray<keyof CardEffects>
+const EFFECT_KEYS = ['update', 'end', 'send', 'ask', 'report', 'act', 'wake', 'fetch', 'open', 'save', 'store', 'run'] as const satisfies ReadonlyArray<keyof CardEffects>
 
 /**
  * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay. A wake `after`
@@ -200,6 +218,12 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     else if (act.emotion !== undefined)
       notes.push(`The emotion ${JSON.stringify(act.emotion)} drops. Use one of ${EMOTION_VALUES.join(', ')}.`)
   }
+  // Only `run` takes a list, and `store` keeps any value. A list of another effect drops as a whole, and the card then waits
+  // for something that never comes.
+  for (const key of EFFECT_KEYS) {
+    if (key !== 'run' && key !== 'store' && Array.isArray(raw[key]))
+      notes.push(`\`${key}\` takes one object, so the list drops.${key === 'wake' ? ' Set one timer in an event, and the next one in the event of that timer.' : ''}`)
+  }
   const wake = raw.wake as { after?: unknown, at?: unknown, name?: unknown, value?: unknown, every?: unknown, stop?: unknown } | undefined
   if (typeof wake === 'object' && wake !== null && textOf(wake.name)) {
     const name = wake.name as string
@@ -242,6 +266,19 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
       notes.push(`The store of ${size} bytes drops: the storage of a recipe holds at most ${STORE_LIMIT_BYTES} bytes. Keep less, for example the last entries only.`)
     else
       effects.store = { value: raw.store ?? null }
+  }
+  if (raw.run !== undefined) {
+    const runs = [raw.run].flat().flatMap((entry: unknown): CardRunEffect[] => {
+      const run = entry as { name?: unknown, value?: unknown, restart?: unknown, stop?: unknown } | null
+      if (typeof run !== 'object' || run === null || !textOf(run.name)) {
+        notes.push(`The run ${JSON.stringify(entry)} drops: give the \`name\` of a function in \`runs\`.`)
+        return []
+      }
+      const name = run.name as string
+      return [run.stop === true ? { name, stop: true } : { name, value: run.value, ...(run.restart === true ? { restart: true as const } : {}) }]
+    })
+    if (runs.length)
+      effects.run = runs
   }
   const save = raw.save as { fileName?: unknown, text?: unknown, type?: unknown, name?: unknown } | undefined
   if (typeof save === 'object' && save !== null && typeof save.text === 'string') {
@@ -357,19 +394,48 @@ function installDates(context: QuickJSContext) {
  *
  * @throws {Error} When the module does not evaluate.
  */
-function evaluateModule(runtime: QuickJSRuntime, context: QuickJSContext, source: string, name: string, clockShiftMs = 0): QuickJSHandle {
+/** The code before the place of a syntax error, because a model finds a text and not the column of a long line. */
+function excerptOf(source: string, thrown: unknown) {
+  const [, line, column] = /:(\d+):(\d+)/.exec((thrown as { stack?: string } | null)?.stack ?? '') ?? []
+  const text = source.split('\n')[Number(line) - 1]?.slice(0, Number(column)).slice(-80).trim()
+  return text ? ` after \`${text}\`` : ''
+}
+
+/**
+ * The message of an error that a module threw, with its place in the module, so the character can find the line.
+ *
+ * @example
+ * describeScriptError({ name: 'SyntaxError', message: "expecting '}'", stack: '    at recipe-check.js:12\n' })
+ * // => "SyntaxError: expecting '}' (at recipe-check.js:12)"
+ */
+export function describeScriptError(thrown: unknown) {
+  if (typeof thrown !== 'object' || thrown === null || !('message' in thrown))
+    return String(thrown)
+  const { name, message, stack } = thrown as { name?: string, message: string, stack?: string }
+  // The frames of the code that AIRI runs around a module say nothing about the module.
+  const place = stack?.split('\n').map(line => line.trim()).find(line => /:\d+/.test(line) && !/\b(?:starter|prelude)\.js/.test(line))
+  return `${name && name !== 'Error' ? `${name}: ` : ''}${message}${place ? ` (${place})` : ''}`
+}
+
+export function evaluateModule(runtime: QuickJSRuntime, context: QuickJSContext, source: string, name: string, clockShiftMs = 0): QuickJSHandle {
   installDates(context)
   context.unwrapResult(context.evalCode(PRELUDE, 'prelude.js')).dispose()
   if (clockShiftMs)
     context.unwrapResult(context.evalCode(`globalThis.__airiClock(${clockShiftMs})`, 'clock.js')).dispose()
-  const evaluated = context.unwrapResult(context.evalCode(source, name, { type: 'module' }))
+  const result = context.evalCode(source, name, { type: 'module' })
+  // A module that does not parse gives its error here, before it runs.
+  if (result.error) {
+    const thrown: unknown = result.error.consume(error => context.dump(error))
+    throw new Error(`${describeScriptError(thrown)}${excerptOf(source, thrown)}`)
+  }
+  const evaluated = result.value
   runtime.executePendingJobs()
   const state = context.getPromiseState(evaluated)
   if (state.type === 'rejected') {
     // The runtime refuses to dispose while a handle lives, so the error goes before the throw.
     const reason = state.error.consume(error => context.dump(error))
     evaluated.dispose()
-    throw new Error(`The card script ${name} failed to load: ${reason?.message ?? String(reason)}`)
+    throw new Error(`The card script ${name} failed to load: ${describeScriptError(reason)}`)
   }
   if (state.type === 'pending') {
     evaluated.dispose()
@@ -396,6 +462,26 @@ function at<T>(context: QuickJSContext, exports: QuickJSHandle, path: readonly s
   }
   finally {
     handle.dispose()
+  }
+}
+
+/**
+ * Loads a module and gives the JavaScript type of one export. Nothing of the host is in reach of the module.
+ *
+ * @throws {Error} When the module does not evaluate.
+ */
+export async function exportTypeOf(source: string, file: string, name: string): Promise<string> {
+  const quickjs = await getQuickJS()
+  const runtime = quickjs.newRuntime()
+  runtime.setMemoryLimit(MEMORY_LIMIT_BYTES)
+  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
+  const context = runtime.newContext()
+  try {
+    return evaluateModule(runtime, context, source, file).consume(exports => at(context, exports, [name], handle => context.typeof(handle)))
+  }
+  finally {
+    context.dispose()
+    runtime.dispose()
   }
 }
 
@@ -473,13 +559,15 @@ export class CardScript {
    * @param state What the card wrote back, or `undefined` before its first update.
    * @param card The name of the card in `cards`.
    * @param stored The storage of the recipe, for a module that declares one.
+   * @param running The scripts of the part that run now.
    * @default card the card at the top of the module
    * @default stored null
+   * @default running none
    */
-  view(data: unknown, state: unknown, card?: string, stored: unknown = null): unknown {
-    const input = JSON.stringify([data ?? null, state ?? null, card ?? null, stored ?? null])
+  view(data: unknown, state: unknown, card?: string, stored: unknown = null, running: CardRunning = NO_RUNNING): unknown {
+    const input = JSON.stringify([data ?? null, state ?? null, card ?? null, stored ?? null, running])
     if (this.lastView?.input !== input) {
-      const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state, stored])
+      const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state, stored, running])
       this.lastView = { input, value: 'value' in outcome ? outcome.value : undefined }
       queueMicrotask(() => this.lastView = undefined)
     }
@@ -499,6 +587,11 @@ export class CardScript {
   /** The JavaScript type of a value that the module exports, for example `function` for the `run` of a tool. */
   typeOf(path: readonly string[]): string {
     return this.at(path, handle => this.context.typeof(handle))
+  }
+
+  /** The source text of a function that the module exports, for a check that reads the code of a function without a call. */
+  sourceOf(path: readonly string[]): string {
+    return this.at(path, handle => this.context.getString(handle))
   }
 
   /** Reads the value at a path from the exports of the first evaluation with `use`. */
@@ -535,7 +628,7 @@ export class CardScript {
    */
   explainView(data: unknown, state: unknown, card?: string, stored: unknown = null): { value: unknown } | { problem: string } {
     const path = card ? ['cards', card, 'view'] : ['view']
-    const outcome = this.invoke(path, [data, state, stored])
+    const outcome = this.invoke(path, [data, state, stored, NO_RUNNING])
     if ('missing' in outcome) {
       if (!card)
         return { problem: 'The module exports no `view` function.' }
@@ -567,8 +660,8 @@ export class CardScript {
    * events that the elements of a card name, so a card that breaks at the first press never reaches the owner. `notes`
    * say what the host changed in the effects, and the check reports them too.
    */
-  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string, stored: unknown = null): { problem: string } | { effects?: CardEffects, notes: string[] } {
-    const outcome = this.invoke(card ? ['cards', card, 'on'] : ['on'], [event, data, state, stored])
+  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string, stored: unknown = null, running: CardRunning = NO_RUNNING): { problem: string } | { effects?: CardEffects, notes: string[] } {
+    const outcome = this.invoke(card ? ['cards', card, 'on'] : ['on'], [event, data, state, stored, running])
     if ('error' in outcome)
       return { problem: `\`on\` threw on the event "${event.name}" ${JSON.stringify(event.value)}: ${outcome.error}` }
     const notes: string[] = []
@@ -586,8 +679,8 @@ export class CardScript {
    * lists none, and the model reads its events from the module. `notes` name each entry that drops, and the check of a
    * recipe reports them.
    */
-  explainActions(data: unknown, state: unknown, card?: string, stored: unknown = null): { actions: CardAction[], notes: string[] } | { problem: string } {
-    const outcome = this.invoke(card ? ['cards', card, 'actions'] : ['actions'], [data, state, stored])
+  explainActions(data: unknown, state: unknown, card?: string, stored: unknown = null, running: CardRunning = NO_RUNNING): { actions: CardAction[], notes: string[] } | { problem: string } {
+    const outcome = this.invoke(card ? ['cards', card, 'actions'] : ['actions'], [data, state, stored, running])
     if ('missing' in outcome)
       return { actions: [], notes: [] }
     if ('error' in outcome)
@@ -610,6 +703,17 @@ export class CardScript {
       })
     }
     return { actions, notes }
+  }
+
+  /**
+   * The part that a code word of the recipe shows, with the event `start`. Undefined for a module that exports no `start`,
+   * whose code words go to the character.
+   */
+  start(): { card: string, data: unknown, text: string } | undefined {
+    const start = this.read(['start']) as { card?: unknown, data?: unknown, text?: unknown } | null | undefined
+    if (typeof start !== 'object' || start === null || !textOf(start.card))
+      return undefined
+    return { card: start.card as string, data: start.data ?? {}, text: textOf(start.text) ? start.text as string : '' }
   }
 
   /** The storage that the module declares, or `undefined` for a module that keeps nothing beyond its parts. */

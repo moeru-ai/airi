@@ -28,6 +28,8 @@ import { computed, onBeforeUnmount, reactive, ref, shallowRef, toRaw, watch } fr
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
+import RecipeLocalSteps from './recipe-local-steps.vue'
+
 import { recipeDrafts as drafts } from './recipe-drafts'
 import { RECIPE_PERMISSION_ICONS, useRecipePermissionLabels } from './recipe-permissions'
 
@@ -645,14 +647,17 @@ function discard() {
                 <div :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
                   {{ permission.purpose }}
                 </div>
-                <!-- The owner picks each file to open and saves each file, so files have no switch. -->
+                <!--
+                  Files and tools have no switch. The owner picks each file, and the folder of the recipe holds only its
+                  own files. The owner allowed a tool when they connected its server or approve it in the chat.
+                -->
                 <div v-if="!HELD_KINDS.has(permission.kind)" :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">
-                  {{ t('settings.pages.modules.memory-long-term.recipes.permissions.files_note') }}
+                  {{ permission.kind === 'tools' ? t('settings.pages.modules.memory-long-term.recipes.permissions.tools_note') : t('settings.pages.modules.memory-long-term.recipes.permissions.files_note') }}
                 </div>
               </div>
               <Checkbox v-if="recipe?.approved && HELD_KINDS.has(permission.kind)" v-model="permission.allowed" :aria-label="t('settings.pages.modules.memory-long-term.recipes.permissions.always', { name: permissionLabels[permission.kind] })" />
             </div>
-            <p :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
+            <p v-if="form.permissions.some(permission => HELD_KINDS.has(permission.kind))" :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
               {{ recipe?.approved ? t('settings.pages.modules.memory-long-term.recipes.permissions.approved_note') : t('settings.pages.modules.memory-long-term.recipes.permissions.pending_note') }}
             </p>
           </div>
@@ -722,6 +727,9 @@ function discard() {
             />
           </div>
         </section>
+
+        <!-- Only the desktop app runs code of its own device. A waiting change shows the steps of the recipe that it replaces. -->
+        <RecipeLocalSteps v-if="recipe && isStageTamagotchi()" :recipe-id="recipe.replaces ?? recipe.id" :module="recipe.module" :blocked="blocked" />
 
         <section :class="['flex flex-col', 'gap-2']">
           <div>

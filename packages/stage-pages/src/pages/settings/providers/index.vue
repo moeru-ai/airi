@@ -442,7 +442,7 @@ meta:
   descriptionKey: settings.pages.providers.description
   icon: i-solar:box-minimalistic-bold-duotone
   settingsEntry: true
-  order: 6
+  order: 7
   stageTransition:
     name: slide
     pageSpecificAvailable: true

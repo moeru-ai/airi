@@ -1,0 +1,96 @@
+<script setup lang="ts">
+import type { RecipeLocal } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+
+import { localsOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
+import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
+import { Button } from '@proj-airi/ui'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+/**
+ * The steps that the scripts of a recipe run on this device, each with the code that this device keeps for it. The
+ * owner reads the code here and deletes it, and the character then writes it again at the next run.
+ */
+const props = defineProps<{
+  recipeId: string
+  /** The saved code of the recipe, which names the steps. */
+  module?: string
+  /** The recipe is harmful, so its code does not run to name its steps. The code of this device still shows. */
+  blocked?: boolean
+}>()
+
+const { t } = useI18n()
+const cardRuntime = useCardRuntimeStore()
+
+const declared = shallowRef<Record<string, string>>({})
+const kept = shallowRef<RecipeLocal[]>([])
+
+watch(() => [props.module, props.blocked] as const, async ([module, blocked]) => {
+  declared.value = blocked ? {} : await localsOf(module, () => !props.blocked)
+}, { immediate: true })
+
+async function read() {
+  kept.value = await cardRuntime.stepsOf(props.recipeId)
+}
+// The character saves a step in the window of the chat, and this page shows it at once.
+watch(() => [props.recipeId, cardRuntime.stepsChanged], read, { immediate: true })
+
+/** The steps of the code, and after them the kept ones that the code names no more. */
+const steps = computed(() => {
+  const names = new Set([...Object.keys(declared.value), ...kept.value.map(step => step.name)])
+  return [...names].map(name => ({ name, does: declared.value[name], code: kept.value.find(step => step.name === name)?.code }))
+})
+
+// A delete takes two presses, as the delete of the stored data beside it does.
+const armed = ref<string>()
+async function remove(name: string) {
+  if (armed.value !== name) {
+    armed.value = name
+    return
+  }
+  armed.value = undefined
+  await cardRuntime.removeStep(props.recipeId, name)
+}
+function disarm(event: PointerEvent) {
+  if (event.pointerType === 'mouse')
+    armed.value = undefined
+}
+</script>
+
+<template>
+  <section v-if="steps.length" :class="['flex flex-col', 'gap-2']">
+    <div>
+      <h2 :class="['text-sm font-medium']">
+        {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.title') }}
+      </h2>
+      <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.description') }}
+      </p>
+    </div>
+    <div v-for="step in steps" :key="step.name" :class="['flex flex-col', 'gap-2', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']">
+      <div :class="['flex items-start', 'gap-2']">
+        <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
+          <span :class="['font-mono text-xs font-medium']">{{ step.name }}</span>
+          <span v-if="step.does" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ step.does }}</span>
+        </div>
+        <Button
+          v-if="step.code"
+          size="sm"
+          :class="['shrink-0', armed === step.name ? 'font-semibold text-red-500! dark:text-red-400!' : '']"
+          :icon="armed === step.name ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
+          :label="armed === step.name ? t('settings.pages.modules.memory-long-term.recipes.code.local_steps.delete_confirm') : t('settings.pages.modules.memory-long-term.recipes.code.local_steps.delete')"
+          @click="remove(step.name)"
+          @pointerleave="disarm"
+          @blur="armed = undefined"
+        />
+      </div>
+      <pre
+        v-if="step.code"
+        :class="['max-h-64 overflow-auto', 'rounded-lg', 'bg-white dark:bg-neutral-900', 'p-2', 'font-mono text-xs', 'text-neutral-700 dark:text-neutral-300', 'whitespace-pre-wrap break-words']"
+      >{{ step.code }}</pre>
+      <p v-else :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t('settings.pages.modules.memory-long-term.recipes.code.local_steps.empty') }}
+      </p>
+    </div>
+  </section>
+</template>

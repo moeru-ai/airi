@@ -93,15 +93,15 @@ function fixture(shared: {
   })
   const client = new Client({ name: 'mock-main', version: '1.0.0' })
   client.request = rpc as Client['request']
-  const connection = { client, serverName: 'fixture', nonce: 'c'.repeat(64), pid: 101, isCurrent: () => true, bundledTerminal: shared.bundled ?? !!shared.turbo }
+  const connection = { client, serverName: 'fixture', nonce: 'c'.repeat(64), pid: 101, isCurrent: () => true, lifetime: new AbortController().signal, bundledTerminal: shared.bundled ?? !!shared.turbo }
   const options: TerminalApprovalOptions = { actions, present: vi.fn(() => decision.promise), presentComputerUse: vi.fn(async () => false), notify: vi.fn(async (notice: TerminalNotice) => {
     notices.push(structuredClone(notice))
     return { status: 'stored' as const, sessionId: notice.sessionId, messageId: `terminal:${notice.actionId}` }
-  }), reviewAuto: shared.reviewAuto, reviewTimeoutMs: shared.reviewTimeoutMs, executeInSlot: (operation, signal) => runtime.executeInSlot(async (lifetime, retainMutationRisk) => {
+  }), reviewAuto: shared.reviewAuto, reviewTimeoutMs: shared.reviewTimeoutMs, executeInSlot: (operation, signal) => runtime.executeInSlot(async (lifetime) => {
     queued.release()
     await ready.promise
     try {
-      return await operation(lifetime, retainMutationRisk)
+      return await operation(lifetime)
     }
     finally {
       ended.release()
@@ -283,7 +283,7 @@ describe('main Terminal approval controller', () => {
   it.each([
     ...['missing-binding', 'wrong-binding', 'unknown-lifecycle', 'contradictory-invocation'].flatMap(fault => ['result', 'error'].map(channel => ({ fault, channel }))),
     { fault: 'matching-proof', channel: 'plain-error' },
-  ])('retains the mutation block for an uncertain $channel / $fault refusal', async ({ fault, channel }) => {
+  ])('reports unknown for an uncertain $channel / $fault refusal and lets the next command run', async ({ fault, channel }) => {
     const h = fixture()
     const proof = { preparedId: fault === 'wrong-binding' ? 'another-prepared-operation' : h.snapshot.preparedId, requestId: h.request.id, noNewDispatch: true, executorInvoked: fault === 'contradictory-invocation', terminalLifecycle: fault === 'unknown-lifecycle' ? 'unknown' : 'closed' }
     h.rpc.mockImplementation(async () => {
@@ -303,13 +303,14 @@ describe('main Terminal approval controller', () => {
       competingDispatches++
     }).then(() => 'executed', () => 'stopped')
     await h.ended.promise
+    const next = await competing
     h.record(id)
     evidence.push({ fault, channel, competingDispatches })
 
     expect(h.notices[0].status).toBe('unknown')
     expect(h.actions.get(id)?.settlement).toBeUndefined()
-    expect(competingDispatches).toBe(0)
-    expect(await competing).toBe('stopped')
+    expect(next).toBe('executed')
+    expect(competingDispatches).toBe(1)
   })
 
   // https://github.com/moeru-ai/airi/pull/3496
@@ -509,7 +510,7 @@ describe('main Terminal approval controller', () => {
     h.record(id)
   })
 
-  it('ends the slot but blocks future mutations when a response is lost after a controlled effect', async () => {
+  it('ends the slot and lets the next command run when a response is lost after a controlled effect', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const h = fixture()
     const started = barrier<void>()
@@ -530,15 +531,14 @@ describe('main Terminal approval controller', () => {
     }).then(() => 'completed', () => 'stopped')
     await new Promise<void>(resolve => setImmediate(resolve))
     expect(h.notices).toMatchObject([{ status: 'unknown', error: 'Response lost after the controlled business effect.' }])
-    expect(competingDispatches).toBe(0)
     expect(h.actions.get(id)).toMatchObject({ status: 'consumed' })
     expect(h.actions.get(id)?.settlement).toBeUndefined()
     vi.setSystemTime(h.request.expiresAt)
     h.actions.registerRequest({ sessionId: 'session-a', turnId: 'later', text: 'Read another fixture.' }, 71)
     expect(h.actions.get(id)?.status).toBe('consumed')
     await h.ended.promise
-    expect(await competing).toBe('stopped')
-    expect(competingDispatches).toBe(0)
+    expect(await competing).toBe('completed')
+    expect(competingDispatches).toBe(1)
     expect(h.oracle).toMatchObject({ dispatches: 1, effects: 1 })
     h.record(id)
   })
@@ -563,8 +563,8 @@ describe('main Terminal approval controller', () => {
     await h.ended.promise
 
     const next = vi.fn(async () => {})
-    await expect(h.runtime.executeInSlot(next)).rejects.toMatchObject({ executionState: 'not_executed' })
-    expect(next).not.toHaveBeenCalled()
+    await h.runtime.executeInSlot(next)
+    expect(next).toHaveBeenCalledOnce()
     expect(h.notices).toMatchObject([{ actionId: id, status: 'unknown', result: { structuredContent: { backendResult } } }])
     expect(h.actions.get(id)).toMatchObject({ status: 'consumed' })
     expect(h.actions.get(id)?.settlement).toBeUndefined()

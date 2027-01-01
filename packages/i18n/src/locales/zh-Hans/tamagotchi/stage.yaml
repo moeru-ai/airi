@@ -132,6 +132,7 @@ docs:
     approval-card-command-reject: 拒绝
     approval-card-cwd-argument: 命令参数
     approval-card-cwd-runner-state: 终端当前目录
+    approval-card-recipe: '配方 {name}'
     approval-card-field-directory-source: 目录来源
     approval-card-field-executor: 执行者
     approval-card-field-expires: 过期时间

@@ -11,6 +11,7 @@ import { approvedRecipeOf, changedKeys, declaredContentOf, recipeContentOf, reci
 import { blockOf, verifiedTrustOf } from '../../libs/recipe-signature'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
+import { recipeLocalsRepo } from './recipe-locals.repo'
 import { RECIPES_LOCK, recipeTrustRepo } from './recipe-trust.repo'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -151,20 +152,23 @@ async function storedTrust() {
 
 const records = prefixStorage(storage, 'recipes')
 const historyRecords = prefixStorage(storage, 'recipe-history')
+const localRecords = prefixStorage(storage, 'recipe-locals')
 
 /** A recipe from the editor can hold reactive arrays that IndexedDB cannot clone, so each record goes in as a JSON copy. */
 function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
 }
 
-/** What one write changes: records of recipes by id, and entries of their history. */
+/** What one write changes: records of recipes by id, entries of their history, and the steps of removed recipes. */
 interface RecipeBatch {
   recipes: Map<string, StoredRecipe>
   history: RecipeHistoryChanges
+  /** The keys of the steps of this computer that go with their recipe. */
+  removedLocals: string[]
 }
 
-/** Stores a batch. Both tables change in one transaction, so a write that fails changes neither. */
-async function commit({ recipes, history }: RecipeBatch) {
+/** Stores a batch. The tables change in one transaction, so a write that fails changes none of them. */
+async function commit({ recipes, history, removedLocals }: RecipeBatch) {
   if (!isIndexedDbAvailable()) {
     for (const [id, record] of recipes)
       await records.setItemRaw(id, plain(record))
@@ -172,15 +176,18 @@ async function commit({ recipes, history }: RecipeBatch) {
       await historyRecords.setItemRaw(key, plain(entry))
     for (const key of history.removed)
       await historyRecords.removeItem(key)
+    for (const key of removedLocals)
+      await localRecords.removeItem(key)
     return
   }
   // The rows have the shape that the client storage gives them. A transaction ends when a call of unstorage waits
   // inside it, so it uses the tables themselves.
   const database = profileDatabase(getBootProfileId())
-  await database.transaction('rw', database.recipes, database.recipe_history, async () => {
+  await database.transaction('rw', database.recipes, database.recipe_history, database.recipe_locals, async () => {
     await database.recipes.bulkPut([...recipes].map(([id, record]) => ({ id: normalizeKey(id), value: plain(record) })))
     await database.recipe_history.bulkPut([...history.added].map(([key, entry]) => ({ key, value: plain(entry) })))
     await database.recipe_history.bulkDelete(history.removed)
+    await database.recipe_locals.bulkDelete(removedLocals)
   })
 }
 
@@ -191,7 +198,7 @@ async function commit({ recipes, history }: RecipeBatch) {
  */
 function write<T>(run: (batch: RecipeBatch) => Promise<T>): Promise<T> {
   return navigator.locks.request(RECIPES_LOCK, async () => {
-    const batch: RecipeBatch = { recipes: new Map(), history: { added: new Map(), removed: [] } }
+    const batch: RecipeBatch = { recipes: new Map(), history: { added: new Map(), removed: [] }, removedLocals: [] }
     const result = await run(batch)
     if (batch.recipes.size || batch.history.added.size || batch.history.removed.length)
       await commit(batch)
@@ -230,6 +237,7 @@ async function save(batch: RecipeBatch, record: RecipeRecord, before?: RecipeRec
 async function bury(batch: RecipeBatch, id: string, updatedAt: number) {
   batch.recipes.set(id, { id, updatedAt, deleted: true })
   batch.history.removed.push(...await recipeHistoryRepo.keys(id))
+  batch.removedLocals.push(...await recipeLocalsRepo.keys(id))
 }
 
 async function storedRecipes() {
@@ -575,11 +583,12 @@ export const recipesRepo = {
   async remove(ids: string[], updatedAt: number) {
     await write(batch => Promise.all(ids.map(id => bury(batch, id, updatedAt))))
   },
-  /** Deletes every record, tombstones and the history too. Only deleting all data uses it. */
+  /** Deletes every record, tombstones, the history, and the steps of this computer too. Only deleting all data uses it. */
   async clear() {
     await navigator.locks.request(RECIPES_LOCK, async () => {
       await records.clear()
       await historyRecords.clear()
+      await localRecords.clear()
     })
   },
 }

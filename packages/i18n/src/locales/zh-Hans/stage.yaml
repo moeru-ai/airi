@@ -506,6 +506,27 @@ chat:
       hint: 回复时记着：{hint}
       goto: 转到配方：{name}
       storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
+    card-step:
+      title: 在这台设备上保存配方步骤 | 在这台设备上保存 {count} 个配方步骤
+      approve: 保存并运行
+      reject: 不保存
+      revise: 改一改
+      only-here: 不随配方分享
+  card-run:
+    called: '调用了 {names}'
+    count: '{count} 步'
+    stop: 停止
+    stopped: '{name} 已停止'
+    state-stopped: 已停止
+    waiting-step: 等待角色处理
+    error: 错误
+    tools:
+      ask: 询问角色
+      fetch: 访问网络
+      write-file: 写入文件
+      read-file: 读取文件
+      step: 角色处理
+      script: 脚本
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答

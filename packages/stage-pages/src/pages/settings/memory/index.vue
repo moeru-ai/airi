@@ -20,12 +20,6 @@ const entries = computed(() => [
     title: t('settings.pages.modules.memory-long-term.memories.entry.title'),
     description: t('settings.pages.modules.memory-long-term.memories.entry.description'),
   },
-  {
-    to: '/settings/modules/memory-long-term-recipes',
-    icon: 'i-solar:book-bookmark-bold-duotone',
-    title: t('settings.pages.modules.memory-long-term.recipes.entry.title'),
-    description: t('settings.pages.modules.memory-long-term.recipes.entry.description'),
-  },
   ...(featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key)
     ? [{
         to: '/settings/data/migrate',

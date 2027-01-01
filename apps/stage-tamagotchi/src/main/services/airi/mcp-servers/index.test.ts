@@ -201,7 +201,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
-      executeInSlot: operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: operation => operation(new AbortController().signal),
       notify,
     })
     managers.push(manager)
@@ -294,7 +294,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -324,7 +324,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -368,7 +368,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -405,7 +405,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -431,7 +431,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -460,7 +460,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse,
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -500,7 +500,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse,
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -539,7 +539,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -577,7 +577,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -631,7 +631,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -684,7 +684,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -741,7 +741,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -792,7 +792,7 @@ describe('createMcpManager', () => {
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
       reviewAuto,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -842,7 +842,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -893,7 +893,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -931,7 +931,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse,
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)
@@ -1012,7 +1012,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: `fixture:${notice.actionId}` }),
     })
     managers.push(manager)
@@ -1188,7 +1188,7 @@ describe('createMcpManager', () => {
       actions: new PendingActionManager(),
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
-      executeInSlot: operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: `fixture:${notice.actionId}` }),
     })
     managers.push(manager)
@@ -1226,7 +1226,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: `fixture:${notice.actionId}` }),
     })
     managers.push(manager)
@@ -1334,7 +1334,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: `terminal:${notice.actionId}` }),
     })
     managers.push(manager)
@@ -1396,7 +1396,7 @@ describe('createMcpManager', () => {
       actions,
       present: vi.fn(async () => false),
       presentComputerUse: vi.fn(async () => false),
-      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      executeInSlot: async operation => operation(new AbortController().signal),
       notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
     })
     managers.push(manager)

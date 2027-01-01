@@ -107,7 +107,7 @@ export function setupHostApprovals(params: {
       return false
     const { requestId } = action.terminal.snapshot
     const request = params.actions.validateRequest(requestId, action.attribution, { allowClosed: true })
-    const view: TerminalApprovalView = { kind: 'terminal', actionId, expiresAt: action.expiresAt, serverName: action.terminal.serverName, snapshot: action.terminal.snapshot, submission: { sessionId: request.sessionId, turnId: request.turnId, text: request.text, senderWebContentsId: request.senderWebContentsId } }
+    const view: TerminalApprovalView = { kind: 'terminal', actionId, expiresAt: action.expiresAt, serverName: action.terminal.serverName, snapshot: action.terminal.snapshot, submission: { sessionId: request.sessionId, turnId: request.turnId, text: request.text, senderWebContentsId: request.senderWebContentsId, ...(request.origin ? { origin: request.origin } : {}) } }
     return await ask(view, { isPending: () => params.actions.get(actionId)?.status === 'pending', signal: params.actions.requestSignal(requestId, action.attribution), expiresAt: action.expiresAt })
   }
 

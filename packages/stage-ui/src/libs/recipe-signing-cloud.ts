@@ -29,6 +29,8 @@ const authorSchema = v.object({
   id: RecipeIdSchema,
   /** The current nickname. Absent after the deletion of the account. */
   name: v.nullish(v.string()),
+  /** The URL of the profile picture. Absent for an account without one, and after the deletion of the account. */
+  image: v.nullish(v.string()),
   /** Whether the author is the account that is signed in. */
   own: v.optional(v.boolean(), false),
 })

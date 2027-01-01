@@ -1,14 +1,15 @@
 import type { Emotion } from '../../constants/emotions'
 import type { ChatHistoryItem, ChatSlicesPart } from '../../types/chat'
 import type { CardBudget, CardCall, CardHeldKind, CardQuestion, CardSource, CardTimer, CardTimersChange, CardUse } from './card-ledger'
-import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
+import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardRunning, CardScript } from './script'
 
+import { errorMessageFrom } from '@moeru/std'
 import { millisecondsInMinute } from 'date-fns/constants'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 
 import { sourceOf } from './card-ledger'
-import { wakeTimeOf } from './script'
+import { effectsOf, wakeTimeOf } from './script'
 
 /**
  * Where an event comes from. The origin decides which effects of the event apply:
@@ -54,9 +55,11 @@ export interface CardPartView {
 }
 
 /**
- * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, the
- * code or the purpose of its recipe changed while it waited for the owner, the event came for a missed time, which
- * makes no call, or the host does not send a fetch in that shape, for example with the method `PUT`.
+ * Why a use did not run, or why a script stopped. `owner`: the owner said no, or stopped the script. `missing`: the
+ * recipe did not declare the capability, or the place runs no script, for example a preview. `limit`: the card used its
+ * calls. `replaced`: the code or the purpose of the recipe changed while it waited for the owner, or a quit cut it off.
+ * `missed`: the event came for a missed time, which makes no call. `request`: the host does not send a fetch in that
+ * shape, for example with the method `PUT`.
  */
 export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed' | 'request'
 
@@ -77,9 +80,9 @@ export interface CardPartChange extends CardTimersChange {
   store?: { value: unknown, version: number }
 }
 
-/** A call that an event starts: an ask of the model or a fetch, whose answer comes back to the card as `event`. */
+/** A call that an event starts: an ask of the model, a fetch, or a script, whose end comes back to the card as `event`. */
 export interface CardCallStart {
-  operation: 'ask' | 'fetch'
+  operation: 'ask' | 'fetch' | 'run'
   event: string
   from?: CardSource
 }
@@ -99,6 +102,8 @@ export interface CardHeld {
   event: string
   from?: CardSource
   use: CardUse
+  /** The work of the script that asks. */
+  run?: string
 }
 
 /** What a step on the storage of a recipe gives back, and the new value to keep, if it changed the storage. */
@@ -115,12 +120,14 @@ interface CommittedEvent {
   effects: CardEffects
   applied: Exclude<CardApplied, { problem: string } | undefined>
   change: CardPartChange
-  requests: CallRequest[]
+  starts: CallStart[]
   refusals: Array<() => Promise<unknown>>
   update: CardEffects['update']
   text: string
   /** Whether the event changed what the host keeps of the card: its state, its text, its storage, its timers, or its end. */
   changed: boolean
+  /** The names of the scripts that stop now. */
+  stops: string[]
   report: string | undefined
   listed: ReturnType<CardScript['explainActions']> | undefined
   missed: boolean
@@ -145,7 +152,7 @@ export interface CardPartHost {
    * work that the event comes from, whose timers apply only while the work is in the ledger. See `CardApplied`.
    */
   apply: (change: CardPartChange, work: string | undefined) => Promise<CardApplied>
-  capability: (kind: CardHeldKind | 'files') => CardCapability
+  capability: (kind: CardHeldKind | 'files' | 'tools') => CardCapability
   /** The purpose that the recipe gives for a capability now. */
   purpose: (kind: CardHeldKind) => string
   /**
@@ -166,6 +173,16 @@ export interface CardPartHost {
   ask: (prompt: string, text: string, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
   fetch: (request: CardFetchRequest, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
   report: (text: string) => void
+  /**
+   * Runs a script of the module until it ends or `signal` stops it. `help` answers the helpers that reach the part, the
+   * model, and the network, and the host answers the others. A host that runs no script, for example a preview, leaves it
+   * out, and the card gets the refusal `missing`.
+   */
+  runScript?: (run: CardScriptRun, help: CardScriptHelp, signal: AbortSignal) => Promise<{ value?: unknown } | { error: string }>
+  /** The scripts of the part that run now changed. */
+  runsChanged?: (running: CardRunning) => void
+  /** The code of the card failed. The character gets the problem, so it can finish the work or repair the code. */
+  failed?: (problem: string) => void
   /** Shows an emotion on the character beside the chat, and says the line of an answer with its voice. */
   act: (act: { emotion?: Emotion, line?: string }) => void
   /**
@@ -174,6 +191,20 @@ export interface CardPartHost {
    */
   forward?: (event: CardEvent, origin: Exclude<CardEventOrigin, 'wake'>, options: CardDispatchOptions) => Promise<CardDispatchResult>
 }
+
+/** A script that starts, with the part as it starts. */
+export interface CardScriptRun {
+  name: string
+  value: unknown
+  part: CardPartView
+  /** The storage of the recipe, or `null` for a module that declares none. */
+  stored: unknown
+  /** The work of the script in the ledger. */
+  work: string
+}
+
+/** Answers a helper that a script calls. An error that it throws is thrown in the script. */
+export type CardScriptHelp = (helper: string, args: unknown[]) => Promise<unknown>
 
 /** The effects that the view of the part runs, because they need the hand of the owner in that view. */
 export interface CardHandEffects {
@@ -290,6 +321,16 @@ function lineOf(answer: unknown) {
   return typeof line === 'string' && line.trim() ? line : undefined
 }
 
+/** The request of a script in the shape of a card fetch, under the rules of the `fetch` of an event. */
+function readFetch(request: unknown): CardFetchRequest {
+  const read = effectsOf({ fetch: { ...request as object | null, name: 'answer' } })?.fetch
+  if (!read)
+    throw new Error('A fetch needs a `url`.')
+  if (read.refused)
+    throw new Error(read.refused)
+  return read
+}
+
 /** What an event returns that runs where the cards run no more. The context that runs them now runs the event. */
 const HANDED_OVER: CardDispatchResult = { status: 'problem', problem: 'The card went to another context, which runs this event.' }
 
@@ -306,8 +347,32 @@ const FREE_CALL_INTERVAL_MS = millisecondsInMinute
 /** The budget that an event spends: one in the ledger, or the calls of a press that no ledger keeps yet. */
 type Spend = { id: string } | { local: CardCall[] }
 
-/** The request of a call, which runs once the ledger keeps its work. */
+/** The request of a call to the model or the network. */
 type CallRequest = (signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
+
+/** Starts a call on the work that the ledger keeps for it, once the change of its event applied. */
+type CallStart = (work: string) => void
+
+/** A script of the part that runs. */
+interface ActiveRun {
+  name: string
+  work: string
+  controller: AbortController
+  /** A step waits for the character or the owner. */
+  waits?: boolean
+  /** The refusal that the card gets for a stop from outside it. A script that the card stopped sends no event. */
+  refusal?: CardRefusal
+  /** The uses that wait for the owner, by the event that their answer comes back as. */
+  answers: Map<string, (answer: { value: unknown } | { error: string }) => void>
+  /** The names that the script waits for. Their next event goes to the script and not to `on`. */
+  hears?: { names: string[], resolve: (event: CardEvent) => void }
+}
+
+/** What a script reads when a use of it did not run. */
+const USE_REFUSALS: Partial<Record<CardRefusal, string>> = {
+  owner: 'The owner declined this use.',
+  replaced: 'The recipe changed while the question waited for the owner.',
+}
 
 /**
  * Runs the events of one part through its card script and applies their effects. One runtime lives for each part that
@@ -335,11 +400,15 @@ export class CardPartRuntime {
   private queue: Promise<unknown> = Promise.resolve()
   /** When the part last made each kind of call without a press. */
   private freeCalls: Partial<Record<CardCall, number>> = {}
+  /** The scripts that run now, by name. */
+  private readonly runs = new Map<string, ActiveRun>()
 
   constructor(private readonly host: CardPartHost) {}
 
   /** Runs one event, after the events before it, and the refusals and the stops that it brings. {@link CardDispatchOptions} says how. */
   dispatch(event: CardEvent, origin: CardEventOrigin, options: CardDispatchOptions = {}): Promise<CardDispatchResult> {
+    if (this.toScript(event, origin))
+      return Promise.resolve({ status: 'done', changed: false, text: this.host.read()?.text ?? '' })
     const spend: Spend = options.budget ? { id: options.budget } : { local: options.allows ?? (origin === 'hand' ? [...PRESS_ALLOWS] : []) }
     const later: Promise<unknown>[] = []
     const run = this.queue.then(() => this.run(event, origin, spend, options, later))
@@ -357,13 +426,13 @@ export class CardPartRuntime {
    */
   private async perform(use: CardUse, event: string, from: CardSource | undefined, work?: string) {
     const change: CardPartChange = {}
-    const requests: CallRequest[] = []
-    this.addAllowed(change, requests, use, event, from)
+    const starts: CallStart[] = []
+    this.addAllowed(change, starts, use, event, from)
     if (use.kind !== 'timers' && use.budget)
       change.budget = { id: use.budget, allows: [] }
     const applied = await this.host.apply(change, work)
     if (applied && 'works' in applied)
-      this.startCalls(change, applied.works, requests)
+      applied.works.forEach((work, index) => starts[index]?.(work))
   }
 
   /**
@@ -397,14 +466,189 @@ export class CardPartRuntime {
     return this.dispatch({ name: event, value: { refused: true, reason } }, 'answer', { quiet: true, ...(from ? { fromTimer: from } : {}), ...(timers ? { endsTimer: true as const } : {}), ...(work ? { work } : {}) })
   }
 
-  /** The part goes to another context, which runs its events from now on. A call on its way goes on, and its answer runs there. */
+  /**
+   * The part goes to another context, which runs its events from now on. A call on its way goes on, and its answer runs
+   * there. A script stops, because its worker lives here, and the card hears that it was cut off.
+   */
   release() {
     this.released = true
+    this.stopScripts('replaced')
   }
 
   dispose() {
     this.calls.abort()
     this.calls = new AbortController()
+    this.stopScripts()
+  }
+
+  /** Stops every script of the part, for example when the recipe takes new code. See {@link stopScript}. */
+  stopScripts(refusal?: CardRefusal) {
+    for (const name of this.runs.keys())
+      this.stopScript(name, refusal)
+  }
+
+  /** Stops a script. With a refusal, the card gets it as the event `name:done`. */
+  stopScript(name: string, refusal?: CardRefusal) {
+    const run = this.runs.get(name)
+    if (!run)
+      return
+    run.refusal = refusal
+    run.controller.abort(new Error('The script was stopped.'))
+    this.endScript(run)
+  }
+
+  /** The scripts that run now, as `view` and `on` read them. */
+  private running(): CardRunning {
+    return Object.fromEntries([...this.runs.values()].map(run => [run.name, run.waits ? 'waiting' as const : true as const]))
+  }
+
+  /** Notes whether a step of a script waits for the character or the owner. */
+  setWaiting(name: string, waits: boolean) {
+    const run = this.runs.get(name)
+    if (!run || Boolean(run.waits) === waits)
+      return
+    run.waits = waits
+    this.host.runsChanged?.(this.running())
+  }
+
+  /** Takes a script out of the ones that run. A newer script of the name stays. */
+  private endScript(run: ActiveRun) {
+    if (this.runs.get(run.name) !== run)
+      return
+    this.runs.delete(run.name)
+    this.host.runsChanged?.(this.running())
+  }
+
+  /** Gives an event to the script that waits for it: the answer of a use, or a press that it hears. */
+  private toScript(event: CardEvent, origin: CardEventOrigin) {
+    const runs = [...this.runs.values()]
+    const answer = runs.map(run => run.answers.get(event.name)).find(Boolean)
+    if (answer) {
+      const value = event.value as { refused?: unknown, reason?: CardRefusal, error?: unknown } | null | undefined
+      if (value?.refused === true)
+        answer({ error: USE_REFUSALS[value.reason ?? 'owner'] ?? 'This use did not run.' })
+      else
+        answer(typeof value?.error === 'string' ? { error: value.error } : { value: event.value })
+      return true
+    }
+    if (origin !== 'hand' && origin !== 'model')
+      return false
+    const run = runs.find(run => run.hears?.names.includes(event.name))
+    run?.hears?.resolve({ name: event.name, value: event.value })
+    return run !== undefined
+  }
+
+  /**
+   * Runs a script on its work. Its end comes to the card as the event `name:done`, which spends the budget of the event
+   * that started it, as the answer of a call does.
+   */
+  private async runScript(begins: CardScriptRun, from: CardSource | undefined, budget: string | undefined) {
+    const { name, work } = begins
+    this.stopScript(name)
+    const run: ActiveRun = { name, work, controller: new AbortController(), answers: new Map() }
+    this.runs.set(name, run)
+    this.host.runsChanged?.(this.running())
+    const { signal } = run.controller
+    const event = `${name}:done`
+    const spend = budget ? { budget } : { allows: [] }
+    try {
+      const ended = await this.host.runScript!(begins, (helper, args) => this.help(run, helper, args), signal)
+        .catch((error: unknown) => ({ error: errorMessageFrom(error) ?? 'The script did not run.' }))
+      this.endScript(run)
+      if (signal.aborted) {
+        if (run.refusal)
+          await this.refuse(event, run.refusal, from, false, work)
+        return
+      }
+      if ('error' in ended && await this.take(budget ? { id: budget } : { local: [] }, 'report'))
+        this.host.failed?.(`The script "${name}" stopped with an error: ${ended.error}`)
+      await this.dispatch({ name: event, value: 'error' in ended ? { error: ended.error } : ended.value }, 'answer', { ...spend, ...(from ? { fromTimer: from } : {}), work })
+    }
+    catch (error) {
+      console.warn('[cards] The end of a script did not run:', error)
+    }
+    finally {
+      await this.host.end(work)
+    }
+  }
+
+  /** Answers a helper of a script that reaches the part, the model, or the network. */
+  private async help(run: ActiveRun, helper: string, args: unknown[]): Promise<unknown> {
+    switch (helper) {
+      case 'show':
+        return this.show(run, args[0], args[1])
+      case 'ask':
+        return this.use(run, { kind: 'model', prompt: String(args[0]), text: this.host.read()?.text ?? '' })
+      case 'fetch':
+        return this.use(run, { kind: 'network', request: readFetch(args[0]) })
+      case 'useFiles':
+        return this.requireCapability('files')
+      case 'useTools':
+        return this.requireCapability('tools')
+      case 'hear':
+        return new Promise<CardEvent>((resolve) => {
+          run.hears = { names: (args[0] as unknown[]).map(String), resolve }
+        }).finally(() => run.hears = undefined)
+      default:
+        throw new Error(`A script has no helper "${helper}".`)
+    }
+  }
+
+  /**
+   * Puts the fields of `patch` into the state of the part, on the state that the event before it left. Without a text, the
+   * part keeps its text.
+   */
+  private show(run: ActiveRun, patch: unknown, text: unknown) {
+    const shown = this.queue.then(async () => {
+      run.controller.signal.throwIfAborted()
+      const unready = await this.host.load?.()
+      const part = this.host.read()
+      if (unready || !part)
+        throw new Error(unready || 'The card takes no more events.')
+      const state = { ...part.state as object | null | undefined, ...patch as object }
+      const applied = await this.host.apply({ state, text: typeof text === 'string' ? text : part.text, version: part.rev }, run.work)
+      if (!applied || 'problem' in applied)
+        throw new Error(applied?.problem ?? 'The card takes no more events.')
+      return state
+    })
+    this.queue = shown.catch(() => {})
+    return shown
+  }
+
+  /**
+   * Runs a use of a script. The owner answers a use that the recipe has to ask for, in the same question as the use of
+   * an event. The budgets of a press do not count here: a script makes its calls one after the other, its record shows
+   * each one, and the owner can stop it.
+   */
+  private async use(run: ActiveRun, use: Exclude<CardUse, { kind: 'timers' }>): Promise<unknown> {
+    const capability = this.requireCapability(use.kind)
+    const request = this.requestOf(use)
+    const answer = capability === 'allowed' ? await request(run.controller.signal) : await this.askOwner(run, use)
+    if ('error' in answer)
+      throw new Error(answer.error)
+    const line = use.kind === 'model' ? lineOf(answer.value) : undefined
+    if (line)
+      this.host.act({ line })
+    return answer.value
+  }
+
+  /** Whether a script can use a capability at once. A capability that the recipe does not declare throws in the script. */
+  private requireCapability(kind: Parameters<CardPartHost['capability']>[0]) {
+    const capability = this.host.capability(kind)
+    if (capability === 'missing')
+      throw new Error(`The recipe does not declare the capability "${kind}" in permissions.`)
+    return capability
+  }
+
+  /** Asks the owner for a use of a script, and gives the answer of the use after the owner allowed it. */
+  private async askOwner(run: ActiveRun, use: CardUse): Promise<{ value: unknown } | { error: string }> {
+    const event = `${run.name}:${nanoid()}`
+    const answer = new Promise<{ value: unknown } | { error: string }>(resolve => run.answers.set(event, resolve))
+    const applied = await this.host.apply({ holds: [{ event, use, run: run.work }] }, run.work)
+    if (applied && !('problem' in applied))
+      return answer.finally(() => run.answers.delete(event))
+    run.answers.delete(event)
+    return { error: applied?.problem ?? 'The card takes no more events.' }
   }
 
   private async run(event: CardEvent, origin: CardEventOrigin, spend: Spend, options: CardDispatchOptions, later: Promise<unknown>[]): Promise<CardDispatchResult> {
@@ -436,9 +680,13 @@ export class CardPartRuntime {
     const step = await this.host.withStored(loaded.script, async (stored): Promise<StoredStep<RunStep>> => {
       if (handedOver())
         return { result: { handedOver: true } }
-      const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored)
-      if ('problem' in outcome)
+      const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored, this.running())
+      if ('problem' in outcome) {
+        // The model reads a problem of its own event in the result. A press has nobody who reads it.
+        if (origin === 'hand' && await this.take(spend, 'report'))
+          this.host.failed?.(outcome.problem)
         return { result: { problem: outcome.problem } }
+      }
       const effects: CardEffects = outcome.effects ?? {}
       // A send, an open, or a save needs the hand of the owner. An event of the model with one of them changes nothing,
       // so the owner presses it on the card and gets all of its effects at once, for example "Finish and export".
@@ -473,7 +721,7 @@ export class CardPartRuntime {
         handOn = { id: nanoid(), allows: [...spend.local] }
       // The model reads the actions of the part as the event leaves it, where it acts next. They are read before the
       // writes, because a recipe that turns off meanwhile frees its module.
-      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
+      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored, this.running()) : undefined
 
       if (effects.end) {
         change.ended = true
@@ -509,10 +757,10 @@ export class CardPartRuntime {
       }
       // The uses of the event go in its change, so the ledger keeps its timer, its questions, and the work of its calls
       // with its state, or none of them. The calls start after the change applied, and the refusals run after the event.
-      const requests: CallRequest[] = []
+      const starts: CallStart[] = []
       const refusals: Array<() => Promise<unknown>> = []
       if (repeating)
-        this.addUse(change, requests, refusals, 'timers', repeating.name, fromTimer, { kind: 'timers', next: repeating }, work)
+        this.addUse(change, starts, refusals, 'timers', repeating.name, fromTimer, { kind: 'timers', next: repeating }, work)
       // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
       if (missed && !quiet && !effects.end) {
         const { ask, fetch } = effects
@@ -524,16 +772,37 @@ export class CardPartRuntime {
       if (askCall) {
         const { prompt, name = 'answer', taken } = askCall
         if (taken)
-          this.addUse(change, requests, refusals, 'model', name, fromTimer, { kind: 'model', prompt, text, ...(handOn ? { budget: handOn.id } : {}) }, work)
+          this.addUse(change, starts, refusals, 'model', name, fromTimer, { kind: 'model', prompt, text, ...(handOn ? { budget: handOn.id } : {}) }, work)
         else
           refusals.push(() => this.refuse(name, 'limit', fromTimer, false, work))
       }
       if (fetchCall) {
         const { request, taken } = fetchCall
         if (taken)
-          this.addUse(change, requests, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
+          this.addUse(change, starts, refusals, 'network', request.name, fromTimer, { kind: 'network', request, ...(handOn ? { budget: handOn.id } : {}) }, work)
         else
           refusals.push(() => this.refuse(request.name, request.refused ? 'request' : 'limit', fromTimer, false, work))
+      }
+      const stops: string[] = []
+      for (const run of effects.run ?? []) {
+        const { name } = run
+        if ('stop' in run) {
+          stops.push(name)
+          continue
+        }
+        // A refusal calls nothing, and an ended part has no place for a script.
+        if (quiet || effects.end)
+          continue
+        // A missed time is not made up, and a preview runs no script. The card hears both, so it does not wait.
+        if (missed || !this.host.runScript) {
+          refusals.push(() => this.refuse(`${name}:done`, missed ? 'missed' : 'missing', fromTimer, false, work))
+          continue
+        }
+        if (this.runs.has(name) && !run.restart)
+          continue
+        change.calls = [...change.calls ?? [], { operation: 'run', event: `${name}:done`, ...(fromTimer ? { from: fromTimer } : {}) }]
+        const begins = { name, value: run.value, part: { ...part, state: update ? update.state : state, text }, stored: effects.store ? effects.store.value : stored }
+        starts.push(started => void this.runScript({ ...begins, work: started }, fromTimer, change.budget?.id))
       }
       if (handOn && (change.holds?.length || change.calls?.length))
         change.budget = handOn
@@ -555,7 +824,7 @@ export class CardPartRuntime {
         || (update !== undefined && (!isEqual(update.state, state) || text !== part.text))
         || (change.store !== undefined && !isEqual(change.store.value, stored))
       // Every origin keeps the storage, an event of the model included.
-      return { result: { effects, applied, change, requests, refusals, update, text, changed, report, listed, missed, toModel }, store: effects.store }
+      return { result: { effects, applied, change, starts, stops, refusals, update, text, changed, report, listed, missed, toModel }, store: effects.store }
     })
     if ('handedOver' in step)
       return HANDED_OVER
@@ -563,11 +832,12 @@ export class CardPartRuntime {
       return { status: 'problem', problem: step.problem }
     if ('press' in step)
       return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press: step.press } }) }
-    const { effects, applied, change, requests, refusals, text, changed, report, listed, missed, toModel } = step
+    const { effects, applied, change, starts, stops, refusals, text, changed, report, listed, missed, toModel } = step
     // A stop that ended a chain also removed its other members, and the card hears their stop after this event.
     for (const name of applied.stopped)
       later.push(this.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true }))
-    this.startCalls(change, applied.works, requests)
+    stops.forEach(name => this.stopScript(name))
+    applied.works.forEach((work, index) => starts[index]?.(work))
     if (handedOver())
       return { status: 'done', changed, text }
     later.push(...refusals.map(refuse => refuse()))
@@ -650,43 +920,36 @@ export class CardPartRuntime {
    * waits for the owner becomes a question, which takes the place of an older question of the same kind and event. A
    * recipe without the capability gets a refusal after the event.
    */
-  private addUse(change: CardPartChange, requests: CallRequest[], refusals: Array<() => Promise<unknown>>, kind: CardHeldKind, event: string, from: CardSource | undefined, use: CardUse, work: string | undefined) {
+  private addUse(change: CardPartChange, starts: CallStart[], refusals: Array<() => Promise<unknown>>, kind: CardHeldKind, event: string, from: CardSource | undefined, use: CardUse, work: string | undefined) {
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
       refusals.push(() => this.refuse(event, 'missing', from, kind === 'timers', work))
       return
     }
     if (capability === 'allowed')
-      this.addAllowed(change, requests, use, event, from)
+      this.addAllowed(change, starts, use, event, from)
     else
       change.holds = [...change.holds ?? [], { event, ...(from ? { from } : {}), use }]
   }
 
   /**
    * Puts a use that runs at once into a change: the next time of a timer, with `repeats` and the purpose of now, or a
-   * call, whose request `requests` keeps in the order of `change.calls`.
+   * call, whose start `starts` keeps in the order of `change.calls`.
    */
-  private addAllowed(change: CardPartChange, requests: CallRequest[], use: CardUse, event: string, from: CardSource | undefined) {
+  private addAllowed(change: CardPartChange, starts: CallStart[], use: CardUse, event: string, from: CardSource | undefined) {
     if (use.kind === 'timers') {
       const { name, timer } = use.next
       change.timers = { ...change.timers, [name]: { ...timer, repeats: true, purpose: this.host.purpose('timers') } }
       return
     }
-    change.calls = [...change.calls ?? [], { operation: use.kind === 'model' ? 'ask' : 'fetch', event, ...(from ? { from } : {}) }]
-    requests.push(use.kind === 'model' ? signal => this.host.ask(use.prompt, use.text, signal) : signal => this.host.fetch(use.request, signal))
+    const operation = use.kind === 'model' ? 'ask' : 'fetch'
+    change.calls = [...change.calls ?? [], { operation, event, ...(from ? { from } : {}) }]
+    // The call runs on after its start, and its answer spends the budget of the change.
+    starts.push(work => void this.answer(work, operation, event, from, change.budget?.id, this.requestOf(use)))
   }
 
-  /**
-   * Starts the calls of a change that applied, each on the work that the ledger keeps for it. The call runs on after this
-   * returns, and its answer comes to the card as its event and spends the budget of the change.
-   */
-  private startCalls(change: CardPartChange, works: string[], requests: CallRequest[]) {
-    works.forEach((work, index) => {
-      const call = change.calls?.[index]
-      const request = requests[index]
-      if (call && request)
-        void this.answer(work, call.operation, call.event, call.from, change.budget?.id, request)
-    })
+  private requestOf(use: Exclude<CardUse, { kind: 'timers' }>): CallRequest {
+    return use.kind === 'model' ? signal => this.host.ask(use.prompt, use.text, signal) : signal => this.host.fetch(use.request, signal)
   }
 
   /**

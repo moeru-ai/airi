@@ -170,8 +170,20 @@ export const RECIPE_SIGNATURES_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
+/**
+ * The scripts of recipe cards: a press runs several steps in order, calls the tools of the computer, and the character
+ * does a step that this computer has no code for. While it is off, a card hears that its script did not run.
+ */
+export const RECIPE_SCRIPTS_FLAG: FeatureFlag = {
+  key: 'recipe-scripts',
+  titleKey: 'settings.pages.system.experimental.features.recipe_scripts.title',
+  descriptionKey: 'settings.pages.system.experimental.features.recipe_scripts.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG, RECIPE_SCRIPTS_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

@@ -5,6 +5,7 @@ import type { TraceSpan } from '@proj-airi/trace-kit'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ChatContextComposition } from '../database/repos/chat-sessions.repo'
+import type { CardRunning } from '../libs/bubble-cards/script'
 import type { RecipeManual } from '../tools/recipe-reference'
 import type { ChatHistoryItem, ChatToolReference } from '../types/chat'
 import type { ChatSessionTaskStatus, StoredVoiceInterruption } from '../types/chat-session'
@@ -16,7 +17,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandOf, commandRecipeOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
@@ -36,12 +37,14 @@ import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
+import { recipeCardKind } from '../libs/bubble-cards'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
+import { RECIPE_SCRIPTS_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -54,6 +57,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bu
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { createCardEventTool } from '../tools/card-event'
+import { createCardStepTool } from '../tools/card-step'
 import { createTimerTools, LIST_TIMERS_TOOL_NAME, listTimersContent } from '../tools/card-timers'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { askedQuestionOf, createJudgeRecipeTool, decisionCopy } from '../tools/judge-recipe'
@@ -74,7 +78,8 @@ import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
 import { useCharacterRuntimeConfig } from './character/runtime-config'
 import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
-import { cardNoticeSource, useCardRuntimeStore } from './chat/card-runtime'
+import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from './chat/card-runtime'
+import { useCardStepDescription } from './chat/card-step-description'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
@@ -92,6 +97,7 @@ import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
 import { TaskContextError } from './chat/task-errors'
 import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
+import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
 import { useAutonomousArtistryStore } from './modules/artistry-autonomous'
@@ -343,6 +349,8 @@ export const useChatStore = defineStore('chat', () => {
   // The runtime of the recipe cards runs in the context of the chat turns, so its synced actions must exist there too.
   // A report of a card reaches its conversation as a notice, and the character answers it or stays quiet.
   const cardRuntime = useCardRuntimeStore()
+  const featureFlags = useFeatureFlagsStore()
+  const { describe: describeCardStep } = useCardStepDescription()
   const recipeStorage = useRecipeStorageStore()
   cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
 
@@ -365,7 +373,7 @@ export const useChatStore = defineStore('chat', () => {
       + (!scoped && memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) }) : '')
       + (!scoped && drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (!scoped && asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
-      + (!scoped && isOwnerSession(sessionId) && !isTaskSession(sessionId) ? composeRecipeProposalPrompt() : '')
+      + (!scoped && isOwnerSession(sessionId) && !isTaskSession(sessionId) ? composeRecipeProposalPrompt({ scripts: featureFlags.isEnabled(RECIPE_SCRIPTS_FLAG.key) }) : '')
     const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
     const recipe = recipeId ? recipes.recipes.find(entry => entry.id === recipeId) : undefined
     return recipe ? identity + composeRecipeSpacePrompt(recipe) : identity
@@ -377,6 +385,7 @@ export const useChatStore = defineStore('chat', () => {
   const { streamingMessage } = storeToRefs(chatStream)
 
   const activeTurns = shallowRef<readonly { sessionId: string, turnId: string }[]>([])
+  cardRuntime.provideTurns(sessionId => activeTurns.value.some(turn => turn.sessionId === sessionId))
   const sending = shallowRef(false)
   const activeSendSessionId = shallowRef<string>()
   const activeStreamingMessage = computed(() => chatStream.activeTurns.find(turn => turn.sessionId === activeSendSessionId.value)?.message)
@@ -903,13 +912,13 @@ export const useChatStore = defineStore('chat', () => {
      * turn, so it reads the recipe of now and says so when the code changed since. The storage loads first, so no await
      * comes between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
      */
-    const readCard = async (recipe: Recipe, card: string, data: unknown, state: unknown) => {
+    const readCard = async (recipe: Recipe, card: string, data: unknown, state: unknown, running?: CardRunning) => {
       const stored = await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID)
       const now = recipes.usable.find(entry => entry.id === recipe.id)
       if (!now || (now.module ?? '') !== (recipe.module ?? ''))
         return { problems: [`The recipe "${recipe.name}" changed its code or turned off after this reply began. Its cards come with the next message.`], advice: [], actions: [] }
       const script = await recipes.scriptOf(now)
-      return readCardNow(script, card, data, state, storedFor(script, stored))
+      return readCardNow(script, card, data, state, storedFor(script, stored), running)
     }
     /**
      * The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards.
@@ -923,11 +932,15 @@ export const useChatStore = defineStore('chat', () => {
         sessionId,
         messages: () => chatSession.getSessionMessages(sessionId),
         dispatch: (place, event) => cardRuntime.dispatch(place, event, 'model'),
-        read: (recipe, card, part) => readCard(recipe, card, part.data, part.state),
+        read: (recipe, card, part, place) => readCard(recipe, card, part.data, part.state, cardRuntime.running[cardPlaceKey(place)]),
         runner: () => cardRuntime.partRunner(),
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
+      // A step of a card script waits for its answer in the conversation of its card, so the tool comes with the cards.
+      ...featureFlags.isEnabled(RECIPE_SCRIPTS_FLAG.key) && usable.some(recipe => recipe.module && recipe.cards?.length)
+        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), describe: describeCardStep })
+        : [],
       ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
       // that runs the timers checks the recipe of a stop again.
@@ -967,6 +980,7 @@ export const useChatStore = defineStore('chat', () => {
       ...(ownerOnly
         ? await createProposeRecipeTool({
             turnId,
+            scripts: featureFlags.isEnabled(RECIPE_SCRIPTS_FLAG.key),
             recipes: () => recipes.recipes,
             blockOf: recipe => recipes.blocked.get(recipe.id),
             blockOfVersion: recipes.blockOfVersion,
@@ -2358,6 +2372,44 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /**
+   * Starts the card of a recipe whose code word starts the message, without a request to the model. The chat stores the
+   * message and a reply that holds the card, and the card gets the event `start` with the code word and the text after
+   * it, as from a press of the owner. Resolves to the receipt of the message, or to undefined when the message goes to
+   * the character: its recipe exports no `start`, or the message carries more than text.
+   */
+  async function startCard(payload: ChatSubmitPayload) {
+    const { sessionId, messageId, text } = payload
+    if (!featureFlags.isEnabled(RECIPE_SCRIPTS_FLAG.key) || payload.sentByCard || payload.attachments?.length || payload.audioTranscriptPending || !startsRecipesByCommand(sessionId))
+      return undefined
+    const command = commandOf(text.trimStart())
+    if (!command)
+      return undefined
+    await recipes.ready()
+    const recipe = commandRecipeOf(recipes.startable, text, payload.recipeId)
+    if (!recipe?.module)
+      return undefined
+    const start = (await recipes.scriptOf(recipe)).start()
+    if (!start || !recipe.cards?.some(card => card.name === start.card))
+      return undefined
+    const runner = await cardRuntime.ensureRunner()
+    // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does.
+    await until(() => activeTurns.value.some(turn => turn.sessionId === sessionId)).toBe(false)
+    await chatSession.storeMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id })
+    const place = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
+    await chatSession.storeMessage(sessionId, {
+      id: place.messageId,
+      role: 'assistant',
+      content: '',
+      slices: [{ type: 'part', id: place.partId, kind: place.kind, data: start.data, text: start.text, runner }],
+      tool_results: [],
+      createdAt: Date.now(),
+    })
+    void cardRuntime.dispatch(place, { name: 'start', value: { word: `/${command.word}`, text: command.rest.trim() } }, 'hand')
+      .catch(error => console.warn('[chat] A card did not start:', errorMessageFrom(error)))
+    return { sessionId, messageId }
+  }
+
   /** The replies that have a message on its way. `submit` runs in one context, so the set covers every window. */
   const sendingReplies = new Set<string>()
 
@@ -2379,6 +2431,10 @@ export const useChatStore = defineStore('chat', () => {
       if (payload.audioTranscriptPending && taskContext.isEnabled(payload.sessionId))
         throw new TaskContextError('voice-transcript', 'Task voice input requires a completed transcript')
       assertSessionOpen(payload.sessionId)
+      // A code word that starts a card asks no model, so it works before the chat model is configured.
+      const started = await startCard(payload)
+      if (started)
+        return started
       assertChatReady(payload.sessionId)
       const key = JSON.stringify([payload.sessionId, payload.messageId])
       if (payload.audioTranscriptPending && !liveTranscripts.has(key))

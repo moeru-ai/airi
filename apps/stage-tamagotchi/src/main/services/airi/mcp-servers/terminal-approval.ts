@@ -11,7 +11,7 @@ import type { createComputerUseRuntime } from '../computer-use/runtime'
 import { useLogg } from '@guiiai/logg'
 import { CallToolResultSchema, McpError } from '@modelcontextprotocol/sdk/types.js'
 import { errorMessageFrom } from '@moeru/std'
-import { terminalDiscardMethod, terminalExecuteMethod, terminalNoticeText, terminalSnapshotSchema } from '@proj-airi/stage-shared/terminal-approval'
+import { terminalDiscardMethod, terminalExecuteMethod, terminalNoticeText, terminalSnapshotSchema, terminalStopMethod } from '@proj-airi/stage-shared/terminal-approval'
 import { z } from 'zod'
 
 import * as v from 'valibot'
@@ -29,6 +29,9 @@ export interface TerminalApprovalOptions {
   reviewTimeoutMs?: number
 }
 
+/** The longest time that `setTimeout` takes, for a call that runs until it ends or stops. A longer one fires at once. */
+export const LONGEST_TIMER_MS = 2 ** 31 - 1
+
 interface TerminalConnection {
   client: Client
   serverName: string
@@ -36,11 +39,14 @@ interface TerminalConnection {
   pid: number | null
   bundledTerminal: boolean
   isCurrent: () => boolean
+  /** Aborts when the connection closes. */
+  lifetime: AbortSignal
 }
 
 /**
  * Connects a prepared response to the existing Main action owner and private approval UI.
- * Manual approval returns preparation only. Terminal Turbo waits for the private commit and returns its result in the same tool call.
+ * Manual approval of a call of the chat returns preparation only, and a notice brings the result in a later turn. Terminal
+ * Turbo, and each call of a card script, wait for the private commit and return the result in the same tool call.
  */
 export async function bindTerminalApproval(params: {
   options: TerminalApprovalOptions
@@ -57,7 +63,9 @@ export async function bindTerminalApproval(params: {
     throw new Error('Terminal approval requires the original Host request.')
   const action = options.actions.createTerminalAction({ requestId: payload.requestId, attribution, serverName: connection.serverName, snapshot, arguments: payload.arguments ?? {} })
   const actionId = action.id
-  let inlineApproval: 'turbo' | 'auto' | 'ask' | undefined
+  const ofScript = options.actions.isScriptRequest(payload.requestId)
+  /** How the result goes back in this tool call, and which approval it reports. Undefined sends a notice instead. */
+  let inlineApproval: 'turbo' | 'auto' | 'ask' | 'manual' | undefined = ofScript ? 'manual' : undefined
   let inlineSignal: AbortSignal | undefined
   let inlineReason: string | undefined
   const log = useLogg('main/terminal-approval').useGlobalConfig()
@@ -84,17 +92,18 @@ export async function bindTerminalApproval(params: {
         ? 'The Terminal command was refused before dispatch. No command ran.'
         : status === 'failed'
           ? 'The Terminal command failed. Earlier effects can remain. Check current state before retrying.'
-          : status === 'cancelled' || status === 'expired'
+          : status === 'cancelled' || status === 'expired' || status === 'rejected'
             ? 'The Terminal command did not run.'
             : undefined
     return {
       isError: status !== 'executed' || result?.isError,
       content: [{ type: 'text', text: [guidance, terminalNoticeText(notice, { includeOutcomeGuidance: false })].filter(Boolean).join('\n') }],
-      structuredContent: { status, approval: inlineApproval ?? 'turbo', hostActionId: actionId, ...(inlineReason ? { reason: inlineReason } : {}) },
+      // A script reads the output of its command, and a model reads it in the text.
+      structuredContent: { status, approval: inlineApproval ?? 'turbo', hostActionId: actionId, ...(inlineReason ? { reason: inlineReason } : {}), ...(ofScript ? { backendResult: result?.structuredContent?.backendResult } : {}) },
     }
   }
   function notify(status: TerminalNotice['status'], result?: Record<string, unknown>, error?: string) {
-    // An inline grant returns the settlement through the active tool call, so a second notice turn would interrupt the same task.
+    // An inline result goes back through the active tool call, and a second notice turn interrupts the same task.
     if (inlineApproval)
       return
     const notice = createNotice(status, result, error)
@@ -116,7 +125,14 @@ export async function bindTerminalApproval(params: {
       await connection.client.request({ method: terminalDiscardMethod, params: { nonce: connection.nonce, preparedId: snapshot.preparedId, requestId: snapshot.requestId } }, z.object({ discarded: z.boolean() }))
   }
 
-  async function commit(lifetime: AbortSignal, retainMutationRisk: () => void): Promise<ElectronMcpCallToolResult | undefined> {
+  /** Stops the command after it started. The commit still returns its real end. A lost connection already ended it. */
+  function stopRunning() {
+    trace('stop')
+    void connection.client.request({ method: terminalStopMethod, params: { nonce: connection.nonce, preparedId: snapshot.preparedId, requestId: snapshot.requestId } }, z.object({ stopped: z.boolean() }))
+      .catch(error => trace('stop_failed', { error: errorMessageFrom(error) }))
+  }
+
+  async function commit(lifetime: AbortSignal, requestSignal: AbortSignal): Promise<ElectronMcpCallToolResult | undefined> {
     lifetime.throwIfAborted()
     inlineSignal?.throwIfAborted()
     if (!connection.isCurrent())
@@ -135,7 +151,6 @@ export async function bindTerminalApproval(params: {
       requestId: v.literal(committed.requestId),
     }
     function reportUnknown(error: string, result?: ElectronMcpCallToolResult): ElectronMcpCallToolResult {
-      retainMutationRisk()
       trace('unknown', { error, result })
       notifyResult('unknown', result, error)
       if (inlineApproval)
@@ -145,8 +160,11 @@ export async function bindTerminalApproval(params: {
       return { isError: true, content: [{ type: 'text', text: error }], structuredContent: { executorInvoked: true, terminalLifecycle: 'unknown' } }
     }
     trace('consumed', { expiresAt: consumed.expiresAt })
+    requestSignal.addEventListener('abort', stopRunning, { once: true })
+    // A command without a time limit runs until it ends or the card stops it.
+    const timeout = committed.timeoutMs === undefined ? LONGEST_TIMER_MS : committed.timeoutMs + 30_000
     try {
-      const result = await connection.client.request({ method: terminalExecuteMethod, params: { nonce: connection.nonce, snapshot: committed, expiresAt: consumed.expiresAt } }, CallToolResultSchema, { signal: lifetime, timeout: committed.timeoutMs + 30_000, maxTotalTimeout: committed.timeoutMs + 30_000 })
+      const result = await connection.client.request({ method: terminalExecuteMethod, params: { nonce: connection.nonce, snapshot: committed, expiresAt: consumed.expiresAt } }, CallToolResultSchema, { signal: lifetime, timeout, maxTotalTimeout: timeout })
       if (result.structuredContent?.noNewDispatch === true) {
         const refusal = v.safeParse(v.object({ ...refusalFields, executorInvoked: v.literal(false) }), result.structuredContent)
         if (!refusal.success)
@@ -172,10 +190,11 @@ export async function bindTerminalApproval(params: {
       }
       const { exitCode, timedOut } = terminal.output
       const succeeded = !result.isError && exitCode === 0 && !timedOut
+      const stopped = !succeeded && requestSignal.aborted ? 'The command was stopped while it ran.' : undefined
       options.actions.settle(actionId, { outcome: succeeded ? 'success' : 'failed', executionState: 'executed', exitCode, error: succeeded ? undefined : JSON.stringify(result.content) })
       trace('settled', { result })
-      notifyResult(succeeded ? 'executed' : 'failed', result)
-      return inlineApproval ? turboResult(succeeded ? 'executed' : 'failed', result) : result
+      notifyResult(succeeded ? 'executed' : 'failed', result, stopped)
+      return inlineApproval ? turboResult(succeeded ? 'executed' : 'failed', result, stopped) : result
     }
     catch (error) {
       // Only this bound private-connection proof retires a prepared operation without starting its executor.
@@ -195,19 +214,22 @@ export async function bindTerminalApproval(params: {
       }
       return reportUnknown(errorMessageFrom(error) ?? 'The dispatched operation has no confirmed result.')
     }
+    finally {
+      requestSignal.removeEventListener('abort', stopRunning)
+    }
   }
 
   async function execute(): Promise<ElectronMcpCallToolResult | undefined> {
     let expiryTimer: ReturnType<typeof setTimeout> | undefined
     try {
-      const approved = inlineApproval !== undefined || await options.present(actionId)
+      const approved = (inlineApproval !== undefined && inlineApproval !== 'manual') || await options.present(actionId)
       const current = options.actions.get(actionId)
       if (!current)
         return inlineApproval ? turboResult('cancelled', undefined, 'The Terminal action closed before dispatch.') : undefined
       if (current.status !== 'pending') {
         if (current.status === 'cancelled' || current.status === 'rejected' || current.status === 'expired')
           notify(current.status)
-        return inlineApproval && (current.status === 'cancelled' || current.status === 'expired')
+        return inlineApproval && (current.status === 'cancelled' || current.status === 'rejected' || current.status === 'expired')
           ? turboResult(current.status, undefined, 'The Terminal action stopped before dispatch.')
           : undefined
       }
@@ -215,18 +237,26 @@ export async function bindTerminalApproval(params: {
         options.actions.reject(actionId)
         trace('rejected')
         notify('rejected')
-        return
+        return inlineApproval ? turboResult('rejected', undefined, 'The owner declined the command.') : undefined
       }
       options.actions.approve(actionId)
-      trace('approved', { source: inlineApproval === 'turbo' ? 'turbo' : inlineApproval === 'auto' ? 'auto' : inlineApproval === 'ask' ? 'ask-readonly' : 'approval-window' })
+      trace('approved', { source: inlineApproval === undefined || inlineApproval === 'manual' ? 'approval-window' : inlineApproval === 'ask' ? 'ask-readonly' : inlineApproval })
       const requestSignal = options.actions.requestSignal(snapshot.requestId, attribution)
       const expiry = new AbortController()
       expiryTimer = setTimeout(() => expiry.abort(new Error('The Terminal approval expired while waiting for dispatch.')), Math.max(0, action.expiresAt - Date.now()))
-      return await options.executeInSlot((lifetime, retainMutationRisk) => {
-        // Cancellation and expiry only own admission. An invoked operation keeps its settlement.
+      const admission = AbortSignal.any(inlineSignal ? [requestSignal, expiry.signal, inlineSignal] : [requestSignal, expiry.signal])
+      // A command of a card script can run as long as its card, for example music. So it runs beside the queue, and the
+      // commands of the chat do not wait for it.
+      if (ofScript) {
+        admission.throwIfAborted()
         clearTimeout(expiryTimer)
-        return commit(lifetime, retainMutationRisk)
-      }, AbortSignal.any(inlineSignal ? [requestSignal, expiry.signal, inlineSignal] : [requestSignal, expiry.signal]))
+        return await commit(connection.lifetime, requestSignal)
+      }
+      return await options.executeInSlot((lifetime) => {
+        // Expiry only owns admission. A cancellation stops an invoked command, which keeps its settlement.
+        clearTimeout(expiryTimer)
+        return commit(lifetime, requestSignal)
+      }, admission)
     }
     catch (error) {
       const current = options.actions.get(actionId)
@@ -286,7 +316,13 @@ export async function bindTerminalApproval(params: {
     return 'commit'
   }
 
-  const admission = await admit()
+  let admission = await admit()
+  // Auto refuses what it cannot prove, for example a music player. A model reads the refusal and takes another way, and a
+  // script has nobody who does, so the owner decides.
+  if (admission === 'refuse' && ofScript) {
+    admission = 'dialog'
+    inlineReason = undefined
+  }
   if (admission === 'refuse') {
     const reason = inlineReason ?? 'Auto approval refused the command.'
     options.actions.reject(actionId, reason)
@@ -298,7 +334,7 @@ export async function bindTerminalApproval(params: {
       structuredContent: { status: 'rejected', approval: 'auto', hostActionId: actionId, reason, executorInvoked: false },
     }
   }
-  if (admission === 'commit') {
+  if (admission === 'commit' || ofScript) {
     return execute().catch((error) => {
       trace('turbo_result_unavailable', { error: errorMessageFrom(error) })
       return turboResult('unknown', undefined, errorMessageFrom(error))

@@ -192,8 +192,26 @@ export interface ChatSlicesPart {
    * that its event read, and the chat takes it only on that version, so an older write never lands after a newer one.
    */
   rev?: string
+  /** The calls that the scripts of the card made last, the oldest first. AIRI writes them, and the card cannot. */
+  calls?: ChatPartCall[]
   /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
+}
+
+/**
+ * A call that a script of a card made, as AIRI ran it. The part holds its name and its state, which follow the chat to
+ * other devices. Its arguments and its result stay on the device that ran it.
+ */
+export interface ChatPartCall {
+  id: string
+  /**
+   * The name of a tool with its server, for example `mail::list_unread`, or a helper of the scripts: `ask`, `fetch`,
+   * `writeFile`, and `readFile`. `step` is a step that went to the character, and `script` is the script itself, which
+   * failed outside its calls.
+   */
+  tool: string
+  /** `waiting` waits for the owner or the character. `unknown` was cut off, for example by a quit. */
+  state: 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'unknown'
 }
 
 /** A part of a reply as its card showed it at a moment. */

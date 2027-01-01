@@ -3,7 +3,7 @@ import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
 import type { CardLedger, CardPlace } from '../../../../libs/bubble-cards/card-ledger'
 import type { CardLedgerStore } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
-import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
+import type { CardEvent, CardRunning, CardScript } from '../../../../libs/bubble-cards/script'
 import type { CardEventPhase } from './card-node-view'
 
 import { Button, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
@@ -23,6 +23,7 @@ import { CARD_HELD_KINDS, placeOf, shownQuestions } from '../../../../libs/bubbl
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardTimerScheduler } from '../../../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
+import { NO_RUNNING } from '../../../../libs/bubble-cards/script'
 import { capabilityOf } from '../../../../libs/recipe-content'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
@@ -120,11 +121,14 @@ const previewTouched = shallowRef(false)
 const declaresStorage = computed(() => Boolean(props.script.storage()))
 const stored = computed(() => previewStored.value ? previewStored.value.value : sharedStored.value)
 
+/** The scripts that the part runs now. A preview runs none. */
+const running = computed<CardRunning>(() => (place.value && runtimeStore.running[cardPlaceKey(place.value)]) ?? NO_RUNNING)
+
 /** Ticks while a card that counts time from `Date` shows, so it draws again. Nothing stores the ticks. */
 const clock = shallowRef(0)
 const node = computed(() => {
   void clock.value
-  const read = readCardNode(props.script.view(props.part.data, state.value, props.card, stored.value), idPrefix).node
+  const read = readCardNode(props.script.view(props.part.data, state.value, props.card, stored.value, running.value), idPrefix).node
   // A script can fail on a state that the card table did not see when it chose this card, for example under a drag or on
   // a tick of the clock. The error reaches the bubble, which draws the part with the card under this one, or its text.
   if (!read)
@@ -354,7 +358,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
     previewTouched.value = true
   if (phase === 'move') {
     // A move only draws. Every other effect waits for the end, so a drag never sends on each frame.
-    const outcome = props.script.explainOn(event, props.part.data, state.value, props.card, stored.value)
+    const outcome = props.script.explainOn(event, props.part.data, state.value, props.card, stored.value, running.value)
     const update = 'effects' in outcome ? outcome.effects?.update : undefined
     if (update)
       moving.value = { state: update.state, text: update.text ?? props.part.text }

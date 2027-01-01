@@ -190,7 +190,7 @@ A part never runs code. Code runs in two places:
 
 ### A recipe declares the capabilities that its code uses
 
-A recipe lists each capability that its code uses: `model` to ask the character, `network` to fetch, `files` to open a file that the owner picks or to give the owner a file to save, and `timers` to set a repeating timer. Each entry carries one sentence of purpose, written by the recipe. A recipe declares each capability once, so the owner allows the one purpose that the questions and the settings show. A proposal, an import, and a backup with a capability twice fail.
+A recipe lists each capability that its code uses: `model` to ask the character, `network` to fetch, `files` to open a file that the owner picks, to give the owner a file to save, or to use the folder of the recipe, `timers` to set a repeating timer, and `tools` to call the tools of this computer from a script. Each entry carries one sentence of purpose, written by the recipe. A recipe declares each capability once, so the owner allows the one purpose that the questions and the settings show. A proposal, an import, and a backup with a capability twice fail.
 
 - The edit page of the recipe lists every capability with its purpose. The list of recipes shows none of them.
 - An approval of the recipe does not grant them. A use of `model`, `network`, or `timers` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. An ask of an event that the model sends in its turn is no use of `model`: it goes back to that model and makes no call. That switch waits for Save like every other field.
@@ -257,6 +257,46 @@ interface CardEvent { name: string, value?: unknown }
 
 The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. It also runs `on` once for each different event that the elements name, and once for each action. The events of the elements and the timers stop at 64. A note says when the limit left events unchecked, and the recipe still saves. Each element and each action is a way into a new part, so each one runs from the state `null` and the same storage. Only the events that follow from it read what it left: a wake that it sets, and the end of a drag or a pinch after its move. A field sends the text that it shows. The event of a timer that an event sets runs too. Its clock reads the time that the timer fires, because a card that computes its next time from `Date.now()` sets it again only then. `Date.now()`, `new Date()`, and `Date()` read that one clock, also when a module keeps `Date.now` in a variable. A key that `on` returns and that is no effect, also inside `update`, is reported, because the host drops it without a sign. The model reads the report and fixes the card before the owner sees it.
 
+### A script does a job of several steps
+
+A press, a code word, or a timer starts a script, and the card then does the job without a turn of the character. A module exports its scripts in `runs`, and `on` starts one with the effect `run`.
+
+```ts
+export declare const runs: Record<string, (helpers: ScriptHelpers) => Promise<unknown>>
+/** What each step of this computer does, with the fields of its input and its result. The code of a step is not in the module. */
+export declare const locals: Record<string, string>
+/** The card that a code word shows. It then gets the event `start`. */
+export declare const start: { card: string, data: unknown, text: string }
+
+interface ScriptHelpers {
+  value: unknown
+  data: unknown
+  state: unknown
+  stored: unknown
+  show: (patch: object, text?: string) => Promise<unknown>
+  ask: (prompt: string) => Promise<unknown>
+  fetch: (request: string | object) => Promise<{ status: number, ok: boolean, body: unknown }>
+  files: { write: (name: string, content: string | Uint8Array) => Promise<string>, read: (name: string) => Promise<string> }
+  hear: (names: string | string[]) => Promise<CardEvent>
+  local: (name: string, input: unknown, onStart?: () => void) => Promise<unknown>
+}
+```
+
+- Each script runs in a QuickJS of its own, in a web worker, with no limit of time or memory. A stop ends the worker.
+- At the end of a script, `on` gets the event `name:done` with the value, `{ error }`, or `{ refused: true, reason }`. A quit of the app and a new version of the code end a script with the reason `replaced`.
+- `view` and `on` get the scripts that run now as their last argument. A flag in the state is wrong after a quit.
+- The check of a proposal runs no script. It runs `on` with each end of a script: an error, a stop, and no value when the script returns nothing. It also runs the event `start`.
+- The module goes to other people with the recipe, and it works the same for them. Commands, programs, paths, and the names of MCP tools differ between computers, so they stay out of it.
+- `local` runs a step of this computer. Its code lives in a table of this device. No account sync, recipe file, or signature holds it.
+- When the code of a step is missing or fails, the script waits, and the character gets the step in the chat, with the code of the script that waits. The character answers with code, which the owner approves, or with a result for this one time. The first use, another computer, and a broken command take this one path.
+- The code loads once before the approval card shows, so broken code goes back to the character and never to the owner.
+- A second request reads the code and describes it in one sentence. The approval card shows that sentence. Before a signature, and before an export without one, the sentence replaces the one in `locals`. So another computer reads what the code really does.
+- A call of a tool takes the approval of the host, as a call of the character does. The switches of the recipe for the approval of the chat hold for it. Auto refuses what it cannot prove. A script has nobody who takes another way, so the host then asks the owner.
+- When the owner declines a call or presses stop, the script ends. The character gets no message about it.
+- The host writes a record of every call and draws it under the card, so the code of a recipe cannot hide or change it. The names and the states of the calls stay in the message. Their arguments and results stay on this device.
+
+The Cloud flag `recipe-scripts` gates the scripts.
+
 ### A card lists what the character can do on it
 
 The owner asks the character to work a card, by voice or in text, for example "I drank a cup" on a water log, or "turn the cube half a round". The model needs the events of the card and the shape of their values. A card script tells it with `actions`, in the shape of a tool of a recipe:
@@ -307,7 +347,7 @@ The owner can change every part of a recipe, its code included. The editor shows
 What the owner can import, the owner can export.
 
 - Every recipe of the owner or the character exports as one file: its fields, its module, and the name and the example of each card.
-- An export holds no part of the history.
+- An export holds no part of the history, and no code of the steps of this computer.
 - An import reads the same file. Its review previews each card with its example.
 - An imported recipe waits for the approval of the owner, like a proposal of the character.
 
@@ -460,7 +500,7 @@ The state of a part belongs to that part. Some cards need data across parts and 
 
 ### Settings put each thing in one place
 
-- The Recipes page lists the built-in recipes and the recipes of the owner and the character in one list. Each row shows its switch and draws its cards with their examples. A recipe of the owner or the character also shows its source and its export. The page imports a recipe file.
+- The Recipes page has its own entry on the settings home. It lists the built-in recipes and the recipes of the owner and the character in one list. Each row shows its switch and draws its cards with their examples. A recipe of the owner or the character also shows its author, its signature, and its export. The page imports a recipe file.
 - The Tool Cards module keeps only the templates of tool result cards and their switch.
 - The Chat Extensions module goes, because the Recipes page shows the same things.
 

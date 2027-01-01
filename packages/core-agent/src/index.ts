@@ -73,6 +73,7 @@ export type {
   ChatHistoryItem,
   ChatInvokedRecipe,
   ChatMessage,
+  ChatPartCall,
   ChatPartWake,
   ChatQuestion,
   ChatSlices,

@@ -750,8 +750,11 @@ export interface TerminalRunner {
   execute: (input: TerminalExecActionInput) => Promise<TerminalCommandResult>
   getState: () => TerminalState
   resetState: (reason?: string) => TerminalState
-  /** Local executors can freeze spawn inputs before an independent Host decision. Missing capability fails closed. */
-  prepare?: (input: TerminalExecActionInput) => TerminalSpawnInput
+  /**
+   * Local executors can freeze spawn inputs before an independent Host decision. Missing capability fails closed.
+   * A command of a card script (`ofScript`) has only the time limit that it gives.
+   */
+  prepare?: (input: TerminalExecActionInput, ofScript?: boolean) => TerminalSpawnInput
   /** Starts synchronously. Result readiness and direct shell close are separate lifecycle facts. */
   startPrepared?: (input: TerminalSpawnInput, signal?: AbortSignal) => TerminalExecution
   /** Stops admission and waits for direct shell exit and bounded output drain. */

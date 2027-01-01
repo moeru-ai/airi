@@ -420,14 +420,12 @@ export function createComputerUseRuntime(options: ComputerUseRuntimeOptions) {
     await daemon?.stop()
   }
 
-  /** Serializes mutations. A lost lifecycle blocks new writes while the queue still settles its waiting callers. */
-  async function executeInSlot<T>(operation: (lifetime: AbortSignal, retainMutationRisk: () => void) => Promise<T>, signal?: AbortSignal) {
+  /** Runs a Terminal command of the chat in the queue. A desktop operation with a lost lifecycle blocks it. */
+  async function executeInSlot<T>(operation: (lifetime: AbortSignal) => Promise<T>, signal?: AbortSignal) {
     const execute = () => {
       if (hasLingeringMutationRisk)
         throw new ComputerUseExecutionError('Terminal dispatch is blocked by an earlier desktop operation with unconfirmed background processes.', { executionState: 'not_executed' })
-      return operation(abort.signal, () => {
-        hasLingeringMutationRisk = true
-      })
+      return operation(abort.signal)
     }
     // A known block must reject even while unrelated observations occupy the queue.
     if (hasLingeringMutationRisk)

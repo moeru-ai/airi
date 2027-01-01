@@ -8,6 +8,9 @@ import { useElementSize, useMutationObserver, usePreferredReducedMotion } from '
 import { computed, provide, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import CardRunRecord from './card-run-record.vue'
+
+import { NO_CALLS } from '../../../../libs/bubble-cards'
 import { cardPlaceKey } from '../../../../libs/bubble-cards/card-ledger'
 import { cardActionsRowKey } from '../../../../libs/bubble-cards/card-windows'
 import { drawCardFrame } from '../../../../libs/cards/catalog'
@@ -18,7 +21,7 @@ import { cardActionClasses } from './card-actions'
 
 /**
  * The place of a card in a reply, in an app that can give the card a window. It shows the card, or only its head while a
- * window has the card. The row under them has the button that opens and closes the window.
+ * window has the card. The record of its scripts under them has the button that opens and closes the window.
  */
 const props = defineProps<{
   windows: CardWindows
@@ -112,28 +115,31 @@ function Head() {
       </div>
     </TransitionVertical>
     <TransitionVertical :duration="edgeDuration">
-      <div v-if="!isOut" ref="box">
+      <!-- The card stays above the record, also while the record opens from under it. -->
+      <div v-if="!isOut" ref="box" :class="['relative z-1']">
         <slot />
       </div>
     </TransitionVertical>
-    <div v-if="drawn || isOut" :class="['mt-1 h-6 flex items-center justify-end gap-0.5']" :style="width ? { maxWidth: `${width}px` } : undefined">
-      <span v-if="failed" role="alert" :class="['min-w-0 truncate text-[11px]', 'text-red-600 dark:text-red-400']">{{ t('stage.chat.card-window.failed') }}</span>
-      <!-- The card puts its own buttons here. -->
-      <div v-show="!isOut" ref="row" :class="['flex shrink-0 items-center']" />
-      <!-- The row keeps its room while the reply streams, so the reply does not grow when the button comes. -->
-      <Tooltip :label="label">
-        <button
-          type="button"
-          :inert="streaming || !home"
-          :aria-label="label"
-          :aria-busy="opening || undefined"
-          :aria-disabled="opening || undefined"
-          :class="[cardActionClasses, streaming || !home ? 'opacity-0' : '']"
-          @click="press"
-        >
-          <span :class="[opening ? 'i-svg-spinners:ring-resize' : isOut ? 'i-mingcute:back-2-line' : 'i-mingcute:external-link-line', 'text-xs']" aria-hidden="true" />
-        </button>
-      </Tooltip>
-    </div>
+    <CardRunRecord v-if="drawn || isOut" :calls="part.calls ?? NO_CALLS" :place="place" :style="width ? { maxWidth: `${width}px` } : undefined">
+      <template #actions>
+        <span v-if="failed" role="alert" :class="['min-w-0 truncate text-[11px]', 'text-red-600 dark:text-red-400']">{{ t('stage.chat.card-window.failed') }}</span>
+        <!-- The card puts its own buttons here. -->
+        <div v-show="!isOut" ref="row" :class="['flex shrink-0 items-center']" />
+        <!-- The row keeps its room while the reply streams, so the reply does not grow when the button comes. -->
+        <Tooltip :label="label">
+          <button
+            type="button"
+            :inert="streaming || !home"
+            :aria-label="label"
+            :aria-busy="opening || undefined"
+            :aria-disabled="opening || undefined"
+            :class="[cardActionClasses, streaming || !home ? 'opacity-0' : '']"
+            @click="press"
+          >
+            <span :class="[opening ? 'i-svg-spinners:ring-resize' : isOut ? 'i-mingcute:back-2-line' : 'i-mingcute:external-link-line', 'text-xs']" aria-hidden="true" />
+          </button>
+        </Tooltip>
+      </template>
+    </CardRunRecord>
   </div>
 </template>

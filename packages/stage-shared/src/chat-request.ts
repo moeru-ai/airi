@@ -17,7 +17,15 @@ export const chatRequestSchema = v.strictObject({
   origin: v.optional(v.strictObject({
     kind: v.literal('card'),
     recipeId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    /** The name of the recipe, which the approval card shows. */
+    recipeName: v.optional(v.string()),
     keeps: v.optional(v.array(turboLaneSchema)),
+    /**
+     * The script of the card makes this one call, and no turn of the chat reads it. The Host gives the result back to the
+     * call, runs a command beside the commands of the chat, and sets no time limit, for example for a command that plays
+     * music. The command ends when the card stops it.
+     */
+    script: v.optional(v.literal(true)),
   })),
 })
 
