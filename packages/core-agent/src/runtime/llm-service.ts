@@ -69,15 +69,15 @@ function waitBeforeRetry(delayMs: number, signal?: AbortSignal) {
 
 const PRETENDED_TERMINAL_PATTERNS: RegExp[] = [
   /\bterminal_exec\s*\{/i,
-  /已(?:按要求|经)?(?:执行|调用|运行)[^\n。]{0,28}(?:terminal_exec|Get-ChildItem|Get-Location|终端命令)/i,
-  /我(?:已|已经)?(?:检查|查看|扫描)了当前目录/,
-  /终端(?:扫描|查[询看]|列[出表])[^\n。]{0,24}(?:当前目录|文件|未发现|如下)/,
-  /目录[下里内]有以下(?:内容|文件)[:：]/,
-  /当前目录[下里内]没有(?:发现)?(?:任何)?文件/,
+  /(?:i\s+)?(?:have\s+|'ve\s+)?(?:already\s+)?(?:just\s+)?(?:executed|ran|run|called|invoked)[^\n.]{0,28}(?:terminal_exec|Get-ChildItem|Get-Location|terminal command)/i,
+  /\bi\s+(?:already\s+)?(?:checked|inspected|scanned|reviewed|listed)\s+the\s+current\s+directory/i,
+  /(?:terminal|shell|powershell)\s*(?:scan|scanned|check|checked|list|listed|listing)\w*[^\n.]{0,24}\s*(?:current directory|files?|nothing|as follows)/i,
+  /(?:the\s+)?(?:current\s+)?(?:directory|folder)\s+(?:contains|has)\s+the\s+following\s+(?:contents?|files?)\s*:/i,
+  /(?:the\s+)?(?:current|working)\s+directory\s+(?:is\s+empty|(?:contains|has)\s+no\s+(?:files?|items?|entries?))/i,
 ]
 const PRETENDED_OBSERVE_PATTERNS: RegExp[] = [
   /\bcomputer_observe\s*\{/i,
-  /已(?:按要求|经)?(?:执行|调用)[^\n。]{0,24}computer_observe/i,
+  /(?:i\s+)?(?:have\s+|'ve\s+)?(?:already\s+)?(?:just\s+)?(?:executed|ran|run|called|invoked)[^\n.]{0,24}computer_observe/i,
 ]
 
 function matchesToolName(toolName: string, target: string): boolean {
@@ -317,7 +317,7 @@ async function readCompletion(options: StreamOptions): Promise<CompletionCheck> 
   catch {
     options.abortSignal?.throwIfAborted()
   }
-  return { status: 'blocked', text: '这一步暂时没能读取到独立的任务核验结果，为了保险起见我先停下来了（目前还不能确认已经完成）。你可以让我只读复查一次当前状态，或者告诉我接下来想怎么继续。' }
+  return { status: 'blocked', text: 'I could not read an independent verification result for this step, so I paused to stay on the safe side (completion is not yet confirmed). You can ask me to re-check the current state read-only, or tell me how you want to proceed.' }
 }
 
 async function reportCompletion(options: StreamOptions, turn: AssistantTurn, check: CompletionCheck) {
