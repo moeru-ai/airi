@@ -201,7 +201,7 @@ export function createAccountFileService(
           if (!content.success || !acquisition.title)
             return undefined
           const file = marketFileOf(acquisition, content.output.url)
-          if (!file || !KIND_FORMATS.background.includes(file.contentType))
+          if (!file || !(KIND_FORMATS.background as readonly string[]).includes(file.contentType))
             return undefined
           const title = acquisition.title
           const values = {

@@ -1,16 +1,16 @@
-import type { MarketCardSource } from '@proj-airi/server-sdk-shared/v2'
+import type { MarketSource } from '@proj-airi/server-sdk-shared/v2'
 
 import type { AiriCard } from '../types/airiCard'
 
 import { marketUserServiceAcquireMarketItem } from '@proj-airi/cloud-client'
-import { MarketCardSourceSchema } from '@proj-airi/server-sdk-shared/v2'
+import { MarketSourceSchema } from '@proj-airi/server-sdk-shared/v2'
 import { safeParse } from 'valibot'
 
 import { authedFetch } from './auth-fetch'
 import { getCloudUrl } from './server'
 
 /** The market item and version a card came from, and whether the author published a newer version. */
-export type CardMarketSource = MarketCardSource & { hasUpdate: boolean }
+export type CardMarketSource = MarketSource & { hasUpdate: boolean }
 
 /**
  * Where a character came from on the market, or `undefined` for a character that the user made.
@@ -19,7 +19,7 @@ export type CardMarketSource = MarketCardSource & { hasUpdate: boolean }
  * version than the one on the card.
  */
 export function marketSourceOf(card: AiriCard): CardMarketSource | undefined {
-  const parsed = safeParse(MarketCardSourceSchema, card.extensions.airi.market)
+  const parsed = safeParse(MarketSourceSchema, card.extensions.airi.market)
   if (!parsed.success)
     return undefined
   return { ...parsed.output, hasUpdate: (parsed.output.latestVersion ?? 0) > parsed.output.version }
