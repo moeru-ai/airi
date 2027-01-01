@@ -468,6 +468,8 @@ describe('marketItemService', () => {
     const modelRequirement: MarketRequirement = { itemId: 'mio', kind: 'model', version: 3, title: 'Mio', content: { format: 'vrm', url: modelFile.url }, files: [modelFile], localId: 'author-model' }
     const backgroundRequirement: MarketRequirement = { itemId: 'room', kind: 'background', version: 1, title: 'Room', content: { url: image.url }, files: [image], localId: 'bg-author-room' }
     const voiceRequirement: MarketRequirement = { itemId: 'calm', kind: 'voice', version: 1, title: 'Calm Voice', content: { provider: 'azure', voiceId: 'calm-1' } }
+    // The model as an item of its own, without the id that a card uses for it.
+    const { localId: _localId, ...modelItem } = modelRequirement
 
     function cardUsing(name: string) {
       return {
@@ -512,7 +514,7 @@ describe('marketItemService', () => {
     })
 
     it('uses a model that the user got before the character', async () => {
-      await market.receiveAcquisition({ eventId: 'event-0', userId: 'user-1', ...modelRequirement, localId: undefined })
+      await market.receiveAcquisition({ eventId: 'event-0', userId: 'user-1', ...modelItem })
       const [model] = await models.list('user-1')
 
       await acquireCharacter('event-1', 'iru', [modelRequirement])
@@ -551,7 +553,7 @@ describe('marketItemService', () => {
     })
 
     it('returns false for requires on a kind that names no other item', async () => {
-      expect(await market.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', ...modelRequirement, requires: [voiceRequirement] })).toBe(false)
+      expect(await market.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', ...modelItem, requires: [voiceRequirement] })).toBe(false)
       expect(await models.list('user-1')).toEqual([])
     })
   })
