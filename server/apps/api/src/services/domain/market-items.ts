@@ -238,12 +238,19 @@ export function createMarketItemService(db: Database, homes: Record<MarketItemKi
         if (current && current.version > acquisition.version)
           return []
 
+        // A deletion takes no account lock, so each row that the card reuses is read again under its row lock. Every
+        // row lock comes before the first write, because a write takes the change cursor of the account, and a device
+        // rename takes its row lock first and the cursor next.
+        const reused: (string | undefined)[] = []
+        for (const { requirement, home: dependencyHome } of dependencies) {
+          const [found] = await dependencyHome.liveRowsOf(tx, userId, requirement.itemId)
+          reused.push(found !== undefined && await liveSourceOf(tx, dependencyHome, userId, found, requirement.itemId) ? found : undefined)
+        }
+
         const results: MarketWritten[] = []
         const references: MarketReference[] = []
-        for (const { requirement, home: dependencyHome, write } of dependencies) {
-          const [found] = await dependencyHome.liveRowsOf(tx, userId, requirement.itemId)
-          // A deletion takes no account lock, so the row is read again under its row lock before the card names it.
-          let id = found !== undefined && await liveSourceOf(tx, dependencyHome, userId, found, requirement.itemId) ? found : undefined
+        for (const [index, { requirement, home: dependencyHome, write }] of dependencies.entries()) {
+          let id = reused[index]
           if (id === undefined) {
             const added = await writeRow(tx, dependencyHome, write, userId, requirement, eventId)
             id = added.id
