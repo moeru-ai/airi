@@ -138,8 +138,10 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     const answer = await cloud.renew(token)
     if (answer.state === 'failed')
       return { token }
-    if (answer.state === 'signed')
+    if (answer.state === 'signed') {
+      refusals.value = new Map([...refusals.value].filter(([payload]) => payload !== token.payload))
       return { token: answer.token }
+    }
     if (answer.state === 'never-signed') {
       refused.value = new Set([...refused.value, token.payload])
       return { token }
@@ -154,12 +156,15 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   /**
    * The token with a new signature, when only a leaked key signed it. Cloud signs a payload that it has a record of. A
    * payload that it never signed is forged, so {@link judge} refuses it from now on. For a blocked recipe, the token stays
-   * as it is, and `refusal` has the block.
+   * as it is, and `refusal` has the block. After a refusal, only a press of the owner asks again in this session.
    */
-  async function renewed(token: RecipeToken): Promise<RenewedToken> {
+  async function renewed(token: RecipeToken, pressed = false): Promise<RenewedToken> {
     if (!active.value || !judge.value || !needsNewSignature(token, judge.value))
       return { token }
     const { payload } = token
+    const refusal = refusals.value.get(payload)
+    if (refusal && !pressed)
+      return { token, refusal }
     const request = renewals.get(payload) ?? requestRenewal(token).finally(() => {
       if (renewals.get(payload) === request)
         renewals.delete(payload)
@@ -169,18 +174,20 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   }
 
   /**
-   * Gives the stored recipes with the token of `recipe` a new signature, when only a leaked key signed it. The pages call it
-   * after each change of a recipe or of the keys. A request on its way serves all of them. After a refusal, only a press of
-   * the owner asks again in this session.
+   * Gives the stored recipes with the release of `recipe` a new signature, when only a leaked key signed it. The pages call
+   * it after each change of a recipe or of the keys. A request on its way serves all of them.
    */
   async function renew({ signed }: Recipe) {
-    if (!signed || renewals.has(signed.payload) || refusals.value.has(signed.payload))
+    const now = judge.value
+    if (!signed || !now || renewals.has(signed.payload))
       return
+    // Each recipe takes the answer only in place of the signature that it has now. Another device can send a newer one.
+    const holders = recipesStore.recipes.flatMap(recipe => recipe.signed?.payload === signed.payload && needsNewSignature(recipe.signed, now) ? [{ id: recipe.id, over: recipe.signed }] : [])
     const { token } = await renewed(signed)
     if (token === signed)
       return
-    for (const { id } of recipesStore.recipes.filter(recipe => recipe.signed?.payload === signed.payload))
-      await recipesStore.setSignature(id, token, signed)
+    for (const { id, over } of holders)
+      await recipesStore.setSignature(id, token, over)
   }
 
   /** The block that covers a file now. The list can change while a file waits for the owner. */
@@ -200,8 +207,9 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     return {
       standing: view.standing,
       kept: await importedFieldsOf(file.recipe, file.content, token, view),
-      // Cloud can know a block that the list of this device does not have yet.
-      block: await blockOf(file) ?? renewal?.refusal,
+      // Cloud can know a block that the list of this device does not have yet. It answered about the signed content, so the
+      // answer says nothing about a file that someone changed after the signature.
+      block: await blockOf(file) ?? (view.standing === 'changed' ? undefined : renewal?.refusal),
     }
   }
 
@@ -209,7 +217,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     const { member, hash: content } = await publishedOf(recipe)
     if (!active.value || !content)
       return { state: 'failed' }
-    const renewal = recipe.signed && await renewed(recipe.signed)
+    const renewal = recipe.signed && await renewed(recipe.signed, true)
     if (renewal?.refusal)
       return renewal.refusal
     const base = renewal?.token

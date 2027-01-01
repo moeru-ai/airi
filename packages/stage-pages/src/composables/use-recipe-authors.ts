@@ -25,11 +25,16 @@ export function useRecipeAuthors() {
   }
 
   /**
-   * Whether a page names the owner as the author. Until Cloud answers, only a recipe from a file counts as signed by
-   * another person. A signature never depends on this guess, see {@link ownershipOf}.
+   * Whether a page names the owner as the author. While the request is on its way, a recipe of this device with the nickname
+   * of the account counts as an own one, so its author does not change in front of the owner. After a failure, the page
+   * shows the author as the signature names it. A signature never depends on this guess, see {@link ownershipOf}.
    */
   function isOwn(recipe: Recipe, view: RecipeSignatureView | undefined) {
-    return view?.release ? ownershipOf(view.release.author) ?? recipe.source !== 'imported' : false
+    if (!view?.release)
+      return false
+    const { author } = view.release
+    const waits = signatures.signedIn && !signatures.lookUps.has(author.id)
+    return ownershipOf(author) ?? (waits && recipe.source !== 'imported' && author.name === auth.user?.name)
   }
 
   const ownAvatar = computed(() => ({ src: auth.user?.image, seed: auth.user?.id }))

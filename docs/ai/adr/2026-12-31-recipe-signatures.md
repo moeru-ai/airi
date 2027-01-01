@@ -97,8 +97,8 @@ The list is complete, and the client compares it on the device. So a request doe
 - `issuedAt` tells how old the list is when the network fails.
 - After the revocation of a key, a client drops a list that only this key signed.
 - A client stops an installed recipe that the list covers, and shows the case and the reason. No code of the recipe runs: no preview, no reading of its storage, and no check of a change that the character proposes.
-- A change that waits for the approval of the owner has the block of its recipe. It also has a block of its own content, and of the content that the approval saves.
-- An approval, a restore, or a backup never puts a blocked version in the place of the current one. The write compares the content that it saves, because another window can change the recipe after a page showed it. The owner can still read and reject the version.
+- A change that waits for the approval of the owner has the block of its recipe. It also has a block of the version that it shows, and of the version that the approval saves. These two differ after the owner edited the recipe meanwhile.
+- An approval, a restore, or a backup never puts a blocked version in the place of the current one. The write compares the content that it saves with the list that the device has at that moment. Another window can change both of them after a page showed them. The owner can still read and reject the version.
 - A client compares a recipe with the list before each run of its code, because the list can change while the code loads or waits.
 - An approval card stays in the chat after the change and the recipe are gone. It keeps the content hash and the token of the version that it shows, so a block still finds that version. If a card has neither and the client has a list, the card shows the text of its example.
 
@@ -117,8 +117,8 @@ The list is complete, and the client compares it on the device. So a request doe
 - A recipe that someone changed after the signature keeps the token after the import. So a signature of the new owner can name the original as the source. A forged token goes.
 - Only Cloud says whether an account is the author of a release, and whether it has a record of a release. The client offers a signature for a changed recipe after that answer. The answer holds until the end of the session. It sends each readable token that is not forged as the base, also one of a key that it does not know yet.
 - If Cloud refuses a signature or a renewal because of a block, the client shows the case and the reason. Then it reads the list again, and the list decides whether the installed recipe stops.
-- A client sends one renewal for a payload at a time. After a refusal, it asks again only when the owner signs, or in the next session.
-- A signature replaces only the token that the client sent to Cloud. If another device stored a newer token meanwhile, the newer one stays.
+- A client sends one renewal for a payload at a time. After a refusal, it asks again only when the owner signs, or in the next session. A refusal is about the signed content, so a changed file with the same token does not have the block.
+- A signature replaces only the token that the client sent to Cloud. If another device stored a newer token meanwhile, the newer one stays, also a newer signature of the same release.
 - The keys and the list of revocations stay on the device after a sign-out. The backup of the recipes and the account sync carry the token of each recipe.
 
 ## What a signature cannot stop

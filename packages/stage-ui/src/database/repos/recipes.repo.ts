@@ -7,9 +7,11 @@ import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
-import { approvedRecipeOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWith, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { approvedRecipeOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWith, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName, versionsOfChange } from '../../libs/recipe-content'
+import { blockOf, verifiedTrustOf } from '../../libs/recipe-signature'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
+import { RECIPES_LOCK, recipeTrustRepo } from './recipe-trust.repo'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
 export interface RecipeRecord {
@@ -73,9 +75,6 @@ export interface RecipeHistory {
  */
 export type RecipeRestoreResult = 'restored' | 'gone' | 'name-taken' | 'blocked'
 
-/** Whether a block covers a recipe. A write asks it about the recipe that it saves, because the pages know older ones. */
-export type IsBlocked = (recipe: Recipe) => Promise<boolean>
-
 function sameCode(one: string | undefined, other: string | undefined) {
   return (one ?? '') === (other ?? '')
 }
@@ -138,6 +137,11 @@ function permissionsWithGrants(permissions: readonly RecipePermission[] | undefi
   return permissions?.map(({ kind, purpose }) => ({ kind, purpose, ...(granted.some(grant => grant.kind === kind && grant.purpose === purpose) ? { allowed: true } : {}) }))
 }
 
+/** The list of harmful recipes as the device has it now. A window can hold an older one, so a write reads it under its lock. */
+async function storedTrust() {
+  return verifiedTrustOf(await recipeTrustRepo.read())
+}
+
 const records = prefixStorage(storage, 'recipes')
 const historyRecords = prefixStorage(storage, 'recipe-history')
 
@@ -179,7 +183,7 @@ async function commit({ recipes, history }: RecipeBatch) {
  * they are stored together when it ends. A `run` that throws stores nothing.
  */
 function write<T>(run: (batch: RecipeBatch) => Promise<T>): Promise<T> {
-  return navigator.locks.request('airi:recipes', async () => {
+  return navigator.locks.request(RECIPES_LOCK, async () => {
     const batch: RecipeBatch = { recipes: new Map(), history: { added: new Map(), removed: [] } }
     const result = await run(batch)
     if (batch.recipes.size || batch.history.added.size || batch.history.removed.length)
@@ -349,11 +353,17 @@ export const recipesRepo = {
   /**
    * Stores the signature `token` of a recipe whose signature is still `over`. While Cloud answers, another device or
    * window can store a newer signature, and that one stays. Resolves to whether the recipe took the signature.
+   *
+   * The signature of a new release replaces each signature of the release before it. A new signature of the same release
+   * replaces only the one that it came from.
    */
   async sign(id: string, token: RecipeToken, over: RecipeToken | undefined, updatedAt: number) {
     return write(async (batch) => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
-      if (!stored || 'deleted' in stored || stored.recipe.signed?.payload !== over?.payload)
+      if (!stored || 'deleted' in stored)
+        return false
+      const held = stored.recipe.signed
+      if (token.payload === over?.payload ? !isEqual(held, over) : held?.payload !== over?.payload)
         return false
       await save(batch, { ...stored, recipe: { ...stored.recipe, signed: token }, updatedAt }, stored)
       return true
@@ -443,7 +453,7 @@ export const recipesRepo = {
    * result says `stale`. A grant changes no content, so it never makes the record stale. When another recipe took the new
    * name meanwhile, for example on the edit page, the record also stays as it is, and the result says `name-taken`.
    */
-  async accept(id: string, shown: RecipeContent, updatedAt: number, isBlocked: IsBlocked): Promise<RecipeAcceptResult> {
+  async accept(id: string, shown: RecipeContent, updatedAt: number): Promise<RecipeAcceptResult> {
     return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
@@ -452,20 +462,18 @@ export const recipesRepo = {
       if (changedKeys(shown, stored.recipe).length > 0)
         return 'stale'
       const target = stored.recipe.replaces ? all.find(record => record.id === stored.recipe.replaces) : undefined
+      const current = target && !('deleted' in target) ? target.recipe : undefined
+      if (await blockOf(await storedTrust(), versionsOfChange(current, stored.recipe)))
+        return 'blocked'
       if (!target || 'deleted' in target) {
         // A proposal, or a change whose recipe the owner removed meanwhile, becomes a recipe of its own.
         if (nameHolderOf(all, stored.recipe.name, id))
           return 'name-taken'
         const recipe = approvedRecipeOf(undefined, stored.recipe)
-        if (await isBlocked(recipe))
-          return 'blocked'
         await save(batch, { ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }, stored, { source: recipe.source })
         return 'accepted'
       }
       const next = approvedRecipeOf(target.recipe, stored.recipe)
-      // The change starts from the code of the recipe and takes its grants, so it has the block of the recipe too.
-      if (await isBlocked(target.recipe) || await isBlocked(next))
-        return 'blocked'
       next.permissions = permissionsWithGrants(next.permissions, [target.recipe, stored.recipe])
       // A change that keeps the name keeps a name that the recipe has, so only a new name can be taken.
       if (next.name !== target.recipe.name && nameHolderOf(all, next.name, target.id))
@@ -506,7 +514,7 @@ export const recipesRepo = {
    * Gives a recipe the content of its history entry `at`, in one write, as a new entry. A capability keeps the grant of
    * the owner while its kind and purpose stay the same, and the session lanes hold while the code stays.
    */
-  async restore(id: string, at: number, updatedAt: number, isBlocked: IsBlocked): Promise<RecipeRestoreResult> {
+  async restore(id: string, at: number, updatedAt: number): Promise<RecipeRestoreResult> {
     return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
@@ -518,7 +526,7 @@ export const recipesRepo = {
       if (content.name !== stored.recipe.name && nameHolderOf(all, content.name, id))
         return 'name-taken'
       const next = recipeWith(stored.recipe, { ...content, permissions: permissionsWithGrants(content.permissions, [stored.recipe]) })
-      if (await isBlocked(next))
+      if (await blockOf(await storedTrust(), [next]))
         return 'blocked'
       withLanes(next, lanesFor(stored.recipe, next.module))
       await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: 'restore', restored: at })
@@ -533,9 +541,10 @@ export const recipesRepo = {
    * A file cannot tell what the owner of this device allowed. The grants and the session lanes hold as this device has
    * them, by the rules of an approval. The switch follows the rules of the owner who presses it.
    */
-  async restoreBackup(backup: readonly Recipe[], updatedAt: number, isBlocked: IsBlocked) {
+  async restoreBackup(backup: readonly Recipe[], updatedAt: number) {
     await write(async (batch) => {
       const live = new Map((await storedRecipes()).flatMap(record => 'deleted' in record ? [] : [[record.id, record] as const]))
+      const trust = await storedTrust()
       let order = Math.max(0, ...[...live.values()].map(record => record.order))
       for (const recipe of backup.filter(item => !item.replaces)) {
         const before = live.get(recipe.id)
@@ -545,7 +554,7 @@ export const recipesRepo = {
         const next: Recipe = { ...recipe, permissions: permissionsWithGrants(recipe.permissions, before ? [before.recipe] : []) }
         next.enabledId = turnOf(before?.recipe, next.enabled)
         withLanes(next, before && lanesFor(before.recipe, next.module))
-        if (before && (isEqual(plain(next), plain(before.recipe)) || await isBlocked(next)))
+        if (before && (isEqual(plain(next), plain(before.recipe)) || await blockOf(trust, [next])))
           continue
         await save(batch, { id: recipe.id, recipe: next, order: before?.order ?? ++order, createdAt: before?.createdAt ?? updatedAt, updatedAt }, before, { source: 'backup' })
       }
@@ -557,7 +566,7 @@ export const recipesRepo = {
   },
   /** Deletes every record, tombstones and the history too. Only deleting all data uses it. */
   async clear() {
-    await navigator.locks.request('airi:recipes', async () => {
+    await navigator.locks.request(RECIPES_LOCK, async () => {
       await records.clear()
       await historyRecords.clear()
     })

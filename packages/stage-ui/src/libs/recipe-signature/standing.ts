@@ -3,6 +3,7 @@ import type { RecipeRelease, RecipeRevocation } from '@proj-airi/server-sdk-shar
 
 import type { KeptRecipe } from './content-hash'
 import type { PublicKeys, TokenProof } from './token'
+import type { VerifiedTrust } from './trust'
 import type { KeyRing } from './trusted-keys'
 
 import { RecipeReleaseSchema, recipeTokenTypes } from '@proj-airi/server-sdk-shared'
@@ -138,11 +139,24 @@ export async function versionMarkOf(recipe: KeptRecipe): Promise<RecipeVersionMa
  * Anyone can write a token with the ids of another recipe, so the ids count only when a key of Cloud proves them. A leaked
  * key proves them too. Otherwise a blocked recipe runs again after its key leaked.
  */
-export function revocationOf(revocations: readonly RecipeRevocation[], { content, signed }: RecipeVersionMark, { trusted, revoked }: KeyRing) {
+export function revocationOf({ revocations, keyRing: { trusted, revoked } }: VerifiedTrust, { content, signed }: RecipeVersionMark): RecipeRevocation | undefined {
   // A release with a content hash of a later rule still names its recipe and its author.
   const ids = signed && payloadOf(signed, releaseIdsSchema)
   const named = ids && revocations.find(({ scope, target }) => (scope === 'recipe' && target === ids.recipeId) || (scope === 'author' && target === ids.author.id))
   if (named && [trusted, revoked].some(keys => releaseProofOf(signed!, keys) === 'valid'))
     return named
   return revocations.find(({ scope, target }) => scope === 'release' && target === content)
+}
+
+/** The revocation that covers one of `versions`, in their order. A version can be one that no record holds. */
+export async function blockOf(trust: VerifiedTrust, versions: readonly KeptRecipe[]): Promise<RecipeRevocation | undefined> {
+  // Most lists are empty, and then no recipe needs its hash.
+  if (!trust.revocations.length)
+    return undefined
+  for (const version of versions) {
+    const block = revocationOf(trust, await versionMarkOf(version))
+    if (block)
+      return block
+  }
+  return undefined
 }

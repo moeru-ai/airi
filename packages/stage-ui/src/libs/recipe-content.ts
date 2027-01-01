@@ -147,15 +147,27 @@ export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): stri
   return candidate
 }
 
+/** The change `change` as its page and its card show it, with what `current` is outside this device. */
+export function shownRecipeOf(current: Recipe | undefined, change: Recipe): Recipe {
+  const { replaces: _replaces, base: _base, ...own } = change
+  return current ? recipeWith(current, recipeContentOf(change)) : own
+}
+
 /**
  * The recipe that an approval of `change` saves over `current`, without the grants and the session lanes of the owner. A
  * change whose recipe is gone becomes a recipe of its own.
  */
 export function approvedRecipeOf(current: Recipe | undefined, change: Recipe): Recipe {
-  if (current)
-    return recipeWith(current, approvedContentOf(current, change))
-  const { replaces: _replaces, base: _base, ...recipe } = change
-  return recipe
+  return current ? recipeWith(current, approvedContentOf(current, change)) : shownRecipeOf(current, change)
+}
+
+/**
+ * The versions that a block of a change can name. The change starts from the code of `current` and uses its grants. Its page
+ * and its card run the code of the version that they show. An approval saves another version after the owner edited
+ * `current` meanwhile.
+ */
+export function versionsOfChange(current: Recipe | undefined, change: Recipe): Recipe[] {
+  return current ? [current, shownRecipeOf(current, change), approvedRecipeOf(current, change)] : [approvedRecipeOf(current, change)]
 }
 
 export function publishedNameOf({ name, publishedName }: Pick<Recipe, 'name' | 'publishedName'>): string {

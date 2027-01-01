@@ -70,7 +70,7 @@ const rowSchema = object({
     /** A module for QuickJS with the card scripts. */
     module: optional(string()),
     /**
-     * The version that the approval saves, and the recipe that it belongs to. The card stays in the chat after the change
+     * The version that the cards show, and the recipe that it belongs to. The card stays in the chat after the change
      * and the recipe are gone, and a block of that version still keeps its code from running.
      */
     version: optional(object({ recipeId: string(), content: optional(string()), signed: optional(RecipeTokenSchema) })),

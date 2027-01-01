@@ -7,6 +7,9 @@ import { storage } from '../storage'
 
 const KEY = 'local:recipe-trust'
 
+/** One lock for the recipes and the list of harmful ones, so the list stays the same while a write compares what it saves. */
+export const RECIPES_LOCK = 'airi:recipes'
+
 /**
  * The keys of two answers of Cloud. Cloud never takes a key, its endorsement, or its revocation off the list, so an answer
  * without one of them is older than `stored`. Both entries of a key stay, because nobody verified the new one yet. One
@@ -26,7 +29,7 @@ export const recipeTrustRepo = {
    * number stays, and the joined keys read both lists. A list that only a revoked key signed counts for nothing and goes.
    */
   async write(answer: RecipeTrust) {
-    await navigator.locks.request('airi:recipe-trust', async () => {
+    await navigator.locks.request(RECIPES_LOCK, async () => {
       const stored = await this.read()
       const keys = stored ? joinedKeys(stored.keys, answer.keys) : answer.keys
       const { trusted } = clientKeysOf(keys)
