@@ -19,7 +19,7 @@ import { versionFor } from '../database/repos/recipe-locals.repo'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { REDO_CARD_STEP_TOOL_NAME } from '../libs/bubble-cards/card-step'
 import { readsStorage } from '../libs/bubble-cards/card-storage'
-import { localsOf, problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
+import { localsOf, previewsOfRecipeCards, problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
 import { changedKeys, decisionTargetsOf, recipeWith, recipeWithName, shownRecipeOf, versionsOfChange } from '../libs/recipe-content'
 import { versionMarkOf } from '../libs/recipe-signature'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
@@ -59,9 +59,10 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '## The manual',
   '',
   '`instructions` is the manual of the recipe. The owner reads it on the recipes page, and you read it when you use the recipe, in a chat that never saw this one. You never read the module then. The host adds what it reads from the code of the cards: their example data, their actions, the tools of the module, and whether the cards keep a storage. So the manual says what things mean and what you do, in plain sentences that the owner understands at a glance.',
-  '- Write it as plain text, in the language of the owner. The recipes page and the chat show it as it is. Group it by when each part applies, for example how it starts, what you do, what you avoid, and how it ends. Start each group with a short line in the language of the owner that ends with a colon. Under it, write short lines, or a list with `-` or numbers. Do not use `#`, `**`, or tables.',
+  '- Write it as plain text, in the language of the owner. The recipes page and the chat show it as it is. Group it by when each part applies: how it starts, what you do, and how it ends. Start each group with a short line in the language of the owner that ends with a colon. Under it, write short lines, or a list with `-` or numbers. Do not use `#`, `**`, or tables.',
   '- Put in every choice of the owner from this chat: names, levels, amounts, the time zone, the tone.',
-  '- Before the call, go through the request part by part, and check that each requirement is in the manual or in a card.',
+  '- It says what the recipe does. Write no limit, no warning, and no confirmation that the owner did not ask for.',
+  '- Before the call, go through the request part by part, and check that the recipe does each part itself, up to its last step.',
   '- Each rule, condition, number, example, exception, and check that changes what you do goes in. Leave out what any model knows, such as the common rules of chess, and what the card shows the owner.',
   '- A mode says how it starts, how it ends, and that it holds in every reply until then.',
   '- A recipe with cards says:',
@@ -171,7 +172,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
 const SCRIPTS_DESCRIPTION = [
   '## Scripts',
   '',
-  'A card does a job of several steps with a script, an async function in `runs`. Use one when a press or a code word starts work that makes more than one call, that computes for long, or that uses this computer: its folders and files in any format, its commands, its apps, or the tools of an MCP server. The card then does the job the same way each time, without a turn of yours. The effect `open` gives the text of one file, so a folder, many files, or a format that is no text needs a script. Shell commands and apps that a request names belong here. A card that only counts, shows, or asks once needs no script.',
+  'A card does a job of several steps with a script, an async function in `runs`. Use one when a press or a code word starts work that makes more than one call, that computes for long, or that uses this computer: its folders and files in any format, its commands, its apps, websites in its browser, or the tools of an MCP server. The card then does the job the same way each time, without a turn of yours. The effect `open` gives the text of one file, so a folder, many files, or a format that is no text needs a script. Shell commands and apps that a request names belong here. A card that only counts, shows, or asks once needs no script.',
   '',
   'Beside `cards`, the module of such a recipe exports:',
   '- `runs`: each script by its name, as an async function.',
@@ -180,18 +181,20 @@ const SCRIPTS_DESCRIPTION = [
   '',
   'How they work together:',
   '- `on` starts a script with the effect `run: { name, value }`. A start while a script of that name runs changes nothing, and with `restart: true` the new one takes its place. `run: { name, stop: true }` stops it. `run` also takes a list of these. Presses and drags work while a script runs.',
-  '- When a script ends, `on` gets the event `name:done` with the value that it returned or `{}`, with `{ error }`, or with `{ refused: true, reason }` after the owner stopped it or a quit cut it off. A script that the card stops or restarts itself sends no event.',
+  '- When a script ends, `on` gets the event `name:done` with the value that it returned or `{}`, with `{ error }`, or with `{ refused: true, reason }` after the owner stopped it, a quit cut it off, or a call ended without a known result. Read `error` and `refused` first: then the card shows that the work stopped, and it reports no result. A script that the card stops or restarts itself sends no event.',
   '- `view`, `on`, and `actions` get `running` as their last argument. It holds the scripts that run now: `running.<name>` is true while the script of that name runs. Read it instead of a flag in the state, which stays wrong after a quit.',
   '- A script gets one object: `value`, and `data`, `state`, and `stored` as they were at its start, with these helpers. Each one returns a promise:',
   '  - `show(patch, text)` puts the fields of `patch` into the state, and gives the new state. `text` is the text of the part.',
   '  - `ask(prompt)` asks you and gives your answer, parsed when it is JSON. It needs the capability "model". `fetch(url)` or `fetch({ url, method, body, type })` gives `{ status, ok, body }`, and needs "network".',
-  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there. All cards of the recipe write into this one folder, so a file that belongs to one card gets a name of its own. Both need the capability "files".',
-  '  - `local(name, input, onStart)` does a step of this computer and gives its result. It needs the capability "tools". `onStart` runs when the step really starts. The first time, the step waits for you and for the approval of the owner, so show in `onStart` that the work runs, and never before the call.',
+  '  - `files.write(name, content)` writes text or bytes into the folder of the recipe and gives the full path. `files.read(name)` gives the text of a file there, or null when no such file exists. All cards of the recipe write into this one folder, so a file that belongs to one card gets a name of its own.',
+  '  - `files.follow(name, onText)` makes an empty file there and gives its full path. While the script runs, it calls `onText` with the text of the file each time the text changes. Each helper of `files` needs the capability "files".',
+  '  - `local(name, input, onStart)` does a step of this computer and gives its result. It needs the capability "tools". Each call can ask the owner for approval, so call a step once for the whole job and never in a loop: the step itself repeats, goes through a list, or watches. `onStart` runs when the step really starts. The first time, the step waits for you, so show in `onStart` that the work runs, and never before the call.',
   '- Put everything that differs between computers behind `local`: commands, programs, paths, apps, and the names of MCP tools. Everything else stays in the script, because it goes to other people with the recipe and works the same for them.',
   '- `locals` says for each step what it does, each field of its input, each field of its result, and when it is done. Write it in one or two sentences in the language of the owner, who reads it on the recipe page. The code of the step comes later from this text, so the names of the fields are those that the script uses. It goes to people with other systems, so say what happens and leave open with what: name no operating system, command, program, or path, also when you know what works here. That belongs into the code of the step. Do not write the code of a step in the recipe, also not as a text that a step runs, because another computer cannot run it. At the first run on a computer, and when its code fails there, the step comes to you as a message, and you answer it there. A change of the sentence asks for new code too, so change it only when the work changes.',
   '- Give each thing that the owner can do its own script, so a press does only what it names.',
   '- Keep a step small, with one effect, and give it what differs between its uses as input.',
-  '- A step that goes on for a while starts once. When the owner changes something meanwhile, write the change into a file with `files.write`, and say in `locals` that the step follows that file. A new start for each change cuts the step off.',
+  '- To show how a step goes that runs for a while, give it the path from `files.follow` as input, and say in `locals` that the step keeps its latest state in that file. `onText` shows that state, also how far the work is. A card never counts that from the press or from the call, because a step can wait for the owner and can start slowly.',
+  '- When the owner changes something while a step goes on, write the change into a file with `files.write`, and say in `locals` that the step follows that file. A new start for each change cuts the step off.',
   '- `start` names the card that a code word shows, with its data and its text. The card then gets the event `start` with the value `{ word, text }`: the code word, and what the owner wrote after it. Give a recipe with scripts a code word and a `start`. Each code word shows a new card without a state, so keep in the storage what the owner sets on the card.',
   '- `view`, `on`, and `actions` have a tenth of a second. Compute for longer in a script.',
   '- Let an error throw. AIRI shows under the card each call that the scripts make and where they stopped, and you get a message about the error. Catch one only when the script can go on without that step.',
@@ -219,9 +222,11 @@ export function composeRecipeProposalPrompt({ scripts = false }: { scripts?: boo
     ...(scripts
       ? [
           '',
-          'Work on this computer that the owner wants to repeat is such an ability too: work on folders and on files in any format, or on apps, settings, and other programs, at a press, a code word, or a time. The card of the recipe does it with a script, and each button does what it says: a button that names such work starts a script that calls `local`. The owner can call it a shortcut, a tool, or an automation, or complain about something that they do by hand or that goes wrong each time. Do not build it in another app or with commands of your own, and do not look at the computer first. The script finds out at its first run how this computer does it. It can do what a command or an app can do here, so leave no such part to the hand of the owner.',
+          'Work on this computer that the owner wants to repeat is such an ability too: work on folders and on files in any format, on apps, settings, and other programs, and on websites in the browser, also behind an account of the owner, at a press, a code word, or a time. The card of the recipe does it with a script, and each button does what it says: a button that names such work starts a script that calls `local`. The owner can call it a shortcut, a tool, or an automation, or complain about something that they do by hand or that goes wrong each time. Do not build it in another app or with commands of your own, and do not look at the computer first. The script finds out at its first run how this computer does it. It can do what a command or an app can do here, so leave no such part to the hand of the owner.',
           '',
-          'When the owner leaves something open, choose a good value and let the owner change it on the card. Ask first only when you cannot tell what the work is.',
+          'The recipe does all of the work that the owner names, up to its last step, also when that step sends, orders, downloads, installs, or uses an account. The browser of the owner is signed in, or the owner signs in there while the script waits. The owner asked for the work, and AIRI asks the owner for each action on this computer when it runs. So do not replace the work with a reminder, a link, or a step for the hand of the owner, and do not write that the recipe leaves a part out. Propose it also when you cannot see the screen now.',
+          '',
+          'When the owner leaves something open, choose a good value and let the owner change it on the card. What only the owner knows is a field on the card, and the card keeps it. Ask first only when you cannot tell what the work is.',
           '',
           'Propose the work itself, and not a checklist or a plan of it. When the owner wants the work to happen without them, a timer starts the script.',
         ]
@@ -732,6 +737,8 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           }[accepted]
           return JSON.stringify({ status: 'problems', problems: [problem] })
         }
+        // The owner writes about the card on the screen, which the model does not see.
+        const shown = decision?.feedback ? await previewsOfRecipeCards(proposal.module, (proposal.cards ?? []).map(card => ({ ...card, data: card.example.data })), () => !options.blockOf?.(proposal)).catch(() => []) : []
         return approvalSettled(
           toolCallId,
           decision,
@@ -741,7 +748,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           replaced
             ? `Another conversation changed the recipe "${proposal.name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe "${subject}" again before you change it.`
             : `The run stopped before the owner decided, so the ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${proposal.name}" is gone.`,
-          feedback => `The owner asked for changes before deciding. The recipe "${proposal.name}" waits as it is now until this turn ends. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}`,
+          feedback => `The owner asked for changes before deciding. The recipe "${proposal.name}" waits as it is now until this turn ends. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}${shown.length ? `\n\nThe owner looks at the cards as they draw before anything happens on them:\n${shown.join('\n')}` : ''}`,
         )
       },
     }),

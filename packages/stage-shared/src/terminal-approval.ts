@@ -34,8 +34,8 @@ export const terminalSnapshotSchema = v.strictObject({
   effectiveCwd: v.pipe(v.string(), v.minLength(1)),
   requestedCwd: v.optional(v.string()),
   cwdSource: v.picklist(['argument', 'runner-state']),
-  /** A card script started the command. The default spawn directory of the chat stays as it is. */
-  script: v.optional(v.literal(true)),
+  /** The caller waits for the command (see `chatRequestSchema.waits`), so the default spawn directory of the chat stays as it is. */
+  waits: v.optional(v.literal(true)),
   timeoutMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
   executorPid: v.pipe(v.number(), v.integer(), v.minValue(1)),
   executorPlatform: v.string(),
@@ -52,8 +52,8 @@ export const terminalOriginSchema = v.strictObject({
   nonce: v.pipe(v.string(), v.minLength(32)),
   requestId: v.pipe(v.string(), v.minLength(1)),
   toolCallId: v.pipe(v.string(), v.minLength(1)),
-  /** The script of a card started the command. See `chatRequestSchema.origin.script`. */
-  script: v.optional(v.literal(true)),
+  /** See `chatRequestSchema.waits`. */
+  waits: v.optional(v.literal(true)),
 })
 export type TerminalOrigin = v.InferOutput<typeof terminalOriginSchema>
 

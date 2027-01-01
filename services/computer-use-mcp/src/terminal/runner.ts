@@ -89,7 +89,7 @@ const PROCESS_GROUP_KILL_GRACE_MS = 5_000
 const OUTPUT_DRAIN_MS = 1_000
 
 // NOTICE:
-// The limit of a command of a card script, which the card stops itself: the longest time that a timer of Node takes, less
+// The limit of a command whose caller waits and stops it itself: the longest time that a timer of Node takes, less
 // the 30 seconds that the Host adds for its own limit.
 const LONGEST_TIMEOUT_MS = 2 ** 31 - 1 - 30_000
 
@@ -97,19 +97,14 @@ const LONGEST_TIMEOUT_MS = 2 ** 31 - 1 - 30_000
  * Signals the process group on POSIX systems.
  *
  * Windows Process Cleanup Boundary:
- * On Windows, child.kill() ends only the shell, and a program that the command
- * started goes on. `taskkill /T` walks the tree of the shell and ends each process
- * in it. A process that left the tree survives,
- * so callers must not assume full cleanup.
+ * On Windows, child.kill() invokes Win32 TerminateProcess on the shell PID.
+ * This terminates powershell.exe, but Windows does not terminate descendant
+ * processes. Subprocesses spawned by the shell survive as orphans unless Job
+ * Objects or taskkill /T are used. Callers must not assume full tree cleanup.
  */
 function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals) {
   const pid = child.pid
-  if (pid != null && platform === 'win32') {
-    spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
-      .once('error', () => child.kill(signal))
-    return
-  }
-  if (pid != null) {
+  if (pid != null && platform !== 'win32') {
     try {
       killProcess(-pid, signal)
       return
@@ -177,7 +172,7 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
     effectiveCwd: processCwd(),
   }
 
-  function prepare(input: TerminalExecActionInput, ofScript = false): TerminalSpawnInput {
+  function prepare(input: TerminalExecActionInput, callerWaits = false): TerminalSpawnInput {
     const requestedCwd = input.cwd?.trim()
     const invocation = resolveShellInvocation(config.terminalShell, input.command)
     return {
@@ -187,8 +182,8 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       effectiveCwd: resolve(requestedCwd || state.effectiveCwd || processCwd()),
       requestedCwd,
       cwdSource: requestedCwd ? 'argument' : 'runner-state',
-      ...(ofScript ? { script: true as const } : {}),
-      timeoutMs: Math.max(1, input.timeoutMs ?? (ofScript ? LONGEST_TIMEOUT_MS : config.timeoutMs)),
+      ...(callerWaits ? { waits: true as const } : {}),
+      timeoutMs: Math.max(1, input.timeoutMs ?? (callerWaits ? LONGEST_TIMEOUT_MS : config.timeoutMs)),
       executorPid: pid,
       executorPlatform: platform,
       executorCwd: processCwd(),
@@ -342,8 +337,8 @@ export function createLocalShellRunner(config: ComputerUseConfig): TerminalRunne
       }
     })
     const result = execution.then((result) => {
-      // A command of a card script runs beside the chat, whose next command keeps its directory.
-      if (input.script)
+      // The command ran beside the chat, whose next command keeps its directory.
+      if (input.waits)
         return result
       state.effectiveCwd = result.effectiveCwd
       state.lastExitCode = result.exitCode

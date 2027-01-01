@@ -1644,6 +1644,7 @@ pages:
             code: Code of {name}
             empty: The character writes it at the first run.
             outdated: Out of date. The character writes it again at the next run.
+            unconfirmed: No run of this code is confirmed yet.
             stopped: 'Not in use: {problem}'
             delete: Delete
             delete_confirm: Click again to delete

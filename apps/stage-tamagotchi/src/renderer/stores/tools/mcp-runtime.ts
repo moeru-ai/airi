@@ -7,14 +7,14 @@ import type { ElectronMcpCallToolResult } from '../../../shared/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
-import { capabilityOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/services/speech/bus'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
-import { CardCallDeclined, CardCallUnknown } from '@proj-airi/stage-ui/stores/chat/card-scripts'
+import { CardStop } from '@proj-airi/stage-ui/stores/chat/card-scripts'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
+import { McpToolClient } from '@proj-airi/stage-ui/tools/mcp-client'
 import { nanoid } from 'nanoid'
 import { onScopeDispose } from 'vue'
 
@@ -22,7 +22,7 @@ import * as v from 'valibot'
 
 import { electronMcpCallTool, electronMcpGetRuntimeStatus, electronMcpListTools } from '../../../shared/eventa'
 import { recipeFileRead, recipeFilesRemove, recipeFileWrite, recipeFolder } from '../../../shared/eventa/recipe-files'
-import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostScriptCallStarted } from '../../../shared/eventa/terminal-approval'
+import { chatRequestCancel, chatRequestFinish, chatRequestRegister, hostApprovalPresented, hostCommandStarted } from '../../../shared/eventa/terminal-approval'
 
 export const mcpToolIdPrefix = 'mcp:'
 
@@ -39,13 +39,13 @@ const commandOutputSchema = v.object({ exitCode: v.number(), stdout: v.string(),
 function toolValue(result: ElectronMcpCallToolResult, ofHost: boolean): unknown {
   const text = (result.content ?? []).flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join('\n')
   const status = ofHost ? result.structuredContent?.status : undefined
-  // Only the owner rejects a call of a script, because the Host asks where Auto refuses.
-  if (status === 'rejected')
-    throw new CardCallDeclined()
+  // Auto refuses what it does not allow, and the code can then take another way. A no of the owner ends the script.
+  if (status === 'rejected' && result.structuredContent?.approval !== 'auto')
+    throw new CardStop('owner', 'The owner declined this call.')
   // An action on the desktop can fail after a part of it ran, and the service then says that nobody repeats it.
   const execution = v.safeParse(v.object({ doNotReplay: v.literal(true) }), ofHost ? result.structuredContent?.execution : undefined)
   if (status === 'unknown' || status === 'cancelled' || execution.success || result.dispatchOutcome === 'outcome_unknown')
-    throw new CardCallUnknown(text || 'The result of the call is unknown. Check what it did before you repeat it.')
+    throw new CardStop('unknown', text || 'The result of the call is unknown. Check what it did before you repeat it.')
   const command = v.safeParse(commandOutputSchema, ofHost ? result.structuredContent?.backendResult : undefined)
   if (command.success) {
     const { exitCode, stdout, stderr } = command.output
@@ -101,12 +101,6 @@ export function useMcpRuntime() {
   function cardOrigin(recipeId: string) {
     const recipe = recipes.recipes.find(recipe => recipe.id === recipeId)
     return { kind: 'card' as const, recipeId, ...(recipe ? { recipeName: recipe.name } : {}), ...(recipe?.keepsSessionMode?.length ? { keeps: [...recipe.keepsSessionMode] } : {}) }
-  }
-
-  /** Whether the owner always allows the tools of a recipe. Each new code of a step still asks before it runs. */
-  function allowsTools(recipeId: string) {
-    const recipe = recipes.recipes.find(recipe => recipe.id === recipeId)
-    return recipe !== undefined && capabilityOf(recipe, 'tools', recipes.recipes) === 'allowed'
   }
 
   const stopBeforeSend = chat.onBeforeSend(async (text, context) => {
@@ -188,6 +182,12 @@ export function useMcpRuntime() {
     }
     return callMcpTool({ ...payload, requestId, attribution }, { signal })
   }
+  const runtime: McpToolRuntime = {
+    listTools: name => listMcpTools(name === undefined ? undefined : { name }),
+    callTool,
+  }
+  /** Gives a call whose reply got lost as a result that says so. */
+  const client = new McpToolClient(runtime)
 
   /** The calls of cards that run now, by their turn, with the function that says whether the call waits for the owner or runs. */
   const cardCalls = new Map<string, (waits: boolean) => void>()
@@ -206,7 +206,7 @@ export function useMcpRuntime() {
     void next.promise.then(() => pending.delete(body.actionId))
   }))
 
-  onScopeDispose(eventa.on(hostScriptCallStarted, ({ body }) => {
+  onScopeDispose(eventa.on(hostCommandStarted, ({ body }) => {
     if (body)
       cardCalls.get(body.turnId)?.(false)
   }))
@@ -221,14 +221,14 @@ export function useMcpRuntime() {
     const terminal = tool === bundledTerminalToolName
     const ofHost = tool.startsWith(`${bundledTerminalServerName}::`)
     const payload = { name: tool, arguments: terminal ? { ...args, cwd: args.cwd ?? await folderOfRecipe({ recipeId }) } : args }
-    await admit({ sessionId, turnId, text: '', origin: { ...cardOrigin(recipeId), script: true, ...(allowsTools(recipeId) ? { allowed: true as const } : {}) } })
+    await admit({ sessionId, turnId, text: '', origin: cardOrigin(recipeId), waits: true })
     cardCalls.set(turnId, onWaiting)
     try {
       // Another server asks nobody, so its call runs at once. The Host says when a command starts.
       if (!ofHost)
         onWaiting(false)
       // The call gets a signal of its own, because the signal of a script outlives its calls.
-      const value = toolValue(await callTool(payload, { callId: turnId, attribution: { sessionId, turnId, toolCallId: turnId }, signal: AbortSignal.any([signal]) }), ofHost)
+      const value = toolValue(await client.invoke(payload, { callId: turnId, attribution: { sessionId, turnId, toolCallId: turnId }, signal: AbortSignal.any([signal]) }), ofHost)
       // A desktop action is short, so its end says that it ran.
       if (ofHost && !terminal)
         onWaiting(false)
@@ -268,10 +268,7 @@ export function useMcpRuntime() {
       ...(servers ?? []),
       ...(catalog?.map(tool => tool.serverName) ?? []),
     ])].filter(serverName => serverName !== bundledTerminalServerName)
-    const tools = await createMcpTools({
-      listTools: name => listMcpTools(name === undefined ? undefined : { name }),
-      callTool,
-    }, {
+    const tools = await createMcpTools(runtime, {
       servers,
       direct: catalog,
       proxyServers,

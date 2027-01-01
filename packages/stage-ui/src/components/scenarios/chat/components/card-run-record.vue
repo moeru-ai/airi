@@ -66,7 +66,6 @@ const HELPERS: Readonly<Record<string, { name: () => string, icon: string }>> = 
   writeFile: { name: () => t('stage.chat.card-run.tools.write-file'), icon: 'i-tabler:file-pencil' },
   readFile: { name: () => t('stage.chat.card-run.tools.read-file'), icon: 'i-tabler:file-text' },
   step: { name: () => t('stage.chat.card-run.tools.step'), icon: 'i-tabler:message-circle' },
-  check: { name: () => t('stage.chat.card-run.tools.check'), icon: 'i-tabler:shield' },
   script: { name: () => t('stage.chat.card-run.tools.script'), icon: 'i-tabler:code' },
 }
 
@@ -87,8 +86,12 @@ function briefOf(args: unknown) {
 const rows = computed(() => props.calls.map((call) => {
   const helper = HELPERS[call.tool]
   const detail = details.value.get(call.id)
+  // A card that left the chat and came back, for example after a retry that failed, stored no end of its calls. Only the
+  // device that ran a call has its details, and knows whether its script still runs.
+  const ended = !running.value && detail && (call.state === 'running' || call.state === 'waiting')
   return {
     ...call,
+    ...(ended ? { state: 'stopped' as const } : {}),
     name: helper?.name() ?? call.tool,
     // The server names the group of a tool, and the line of a finished run lists each group once.
     group: helper?.name() ?? call.tool.split('::')[0]!,
@@ -217,7 +220,7 @@ const fadeStyle = useScrollEdgeFade(scroller, 'y', list)
             <!-- It is positioned, so the hidden status text of each row scrolls with its row and adds no height to the chat. -->
             <div
               ref="scroller"
-              :class="['relative max-h-72 overflow-y-auto overscroll-contain', 'mask-[linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%_-_var(--fade-bottom)),transparent)]']"
+              :class="['relative max-h-72 overflow-y-auto', 'mask-[linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%_-_var(--fade-bottom)),transparent)]']"
               :style="fadeStyle"
             >
               <div ref="list" :class="['flex flex-col gap-0.5']">

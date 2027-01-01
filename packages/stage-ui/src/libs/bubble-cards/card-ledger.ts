@@ -98,11 +98,24 @@ export interface CardSource {
   purpose?: string
 }
 
-/** What a question runs when the owner allows it. A call names the budget that its answer spends. */
+/** A step of this computer whose new code ran, with the sentence of the recipe that says what it does. */
+export interface CardFreshStep {
+  name: string
+  does: string
+}
+
+/**
+ * What a question runs when the owner allows it. A call names the budget that its answer spends. `check` asks at the end
+ * of a script whether its run worked, and a yes confirms the new code of its steps.
+ */
 export type CardUse
   = | { kind: 'timers', next: { name: string, timer: CardTimer } }
     | { kind: 'model', prompt: string, text: string, budget?: string }
     | { kind: 'network', request: CardFetchRequest, budget?: string }
+    | { kind: 'check', script: string, steps: CardFreshStep[] }
+
+/** A use of a capability, which the recipe declares and the owner allows. */
+export type CardCapabilityUse = Extract<CardUse, { kind: CardHeldKind }>
 
 /**
  * A use that waits for the owner. It keeps the purpose and the code that it shows, so an answer runs it only while the
@@ -125,7 +138,7 @@ export interface CardQuestion extends CardPlace, CardPartSnapshot {
 }
 
 /** What a question of each kind shows: the purpose that the recipe gives the capability, and the SHA-256 of its module. */
-export type CardQuestionShows = Partial<Record<CardHeldKind, Pick<CardQuestion, 'purpose' | 'module'>>>
+export type CardQuestionShows = Partial<Record<CardUse['kind'], Pick<CardQuestion, 'purpose' | 'module'>>>
 
 /**
  * What a piece of work does: the event of a timer that fired, a call that waits for its answer, a script that runs, or an
@@ -283,8 +296,9 @@ export function removePart(ledger: CardLedger, place: CardPlace) {
 
 /**
  * A change of the timers of a part. `timers` sets a timer by name, or removes one with null. `stop` marks a removal as
- * the stop of the card, from the chain `from` of the event that stops. `ended` removes every record of the part.
- * `budget` keeps the calls that the press still allows, for the timers and the calls that name it.
+ * the stop of the card, from the chain `from` of the event that stops. `ended` removes every record of the part, except
+ * the question whether a run worked. `budget` keeps the calls that the press still allows, for the timers and the calls
+ * that name it.
  */
 export interface CardTimersChange {
   timers?: Record<string, CardTimer | null>
@@ -309,6 +323,13 @@ export function takeCall(ledger: CardLedger, budget: string, call: CardCall) {
   return true
 }
 
+/** The budget that a use spends after a yes of the owner. */
+function budgetOf(use: CardUse) {
+  if (use.kind === 'timers')
+    return use.next.timer.budget
+  return use.kind === 'check' ? undefined : use.budget
+}
+
 /** Drops the budgets that no timer, question, or work names any more. */
 export function pruneBudgets(ledger: CardLedger) {
   if (!ledger.budgets)
@@ -316,7 +337,7 @@ export function pruneBudgets(ledger: CardLedger) {
   const named = new Set<string | undefined>([
     ...ledger.entries.map(record => record.budget),
     ...(ledger.work ?? []).map(record => record.budget),
-    ...(ledger.questions ?? []).map(record => record.use.kind === 'timers' ? record.use.next.timer.budget : record.use.budget),
+    ...(ledger.questions ?? []).map(record => budgetOf(record.use)),
   ])
   for (const id of Object.keys(ledger.budgets)) {
     if (!named.has(id))
@@ -336,7 +357,10 @@ export function pruneBudgets(ledger: CardLedger) {
  */
 export function applyTimers(ledger: CardLedger, place: CardPlace, change: CardTimersChange, snapshot: CardPartSnapshot, sets: boolean): { stopped: string[], changed: boolean } {
   if (change.ended) {
+    // A card can end with the run that a question asks about, so that question outlives it.
+    const checks = (ledger.questions ?? []).filter(record => inPart(place)(record) && record.use.kind === 'check')
     removePart(ledger, place)
+    ledger.questions = [...(ledger.questions ?? []), ...checks]
     return { stopped: [], changed: true }
   }
   const ofPart = inPart(place)
@@ -435,7 +459,7 @@ export function takeQuestion(ledger: CardLedger, id: string) {
 export function answerQuestion(ledger: CardLedger, id: string, allows: boolean, work: string, context: string) {
   const question = takeQuestion(ledger, id)
   if (question && allows) {
-    const budget = question.use.kind === 'timers' ? question.use.next.timer.budget : question.use.budget
+    const budget = budgetOf(question.use)
     ledger.work = [...(ledger.work ?? []), newWork(question, 'answer', { id: work, event: question.event, ...(question.from ? { from: question.from } : {}), ...(budget ? { budget } : {}), context })]
   }
   return question

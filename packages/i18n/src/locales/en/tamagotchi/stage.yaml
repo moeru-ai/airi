@@ -131,7 +131,6 @@ docs:
     approval-card-command-title: Run this command?
     approval-card-command-allow: Allow
     approval-card-command-reject: Reject
-    approval-card-always-recipe: Always allow this recipe
     approval-card-cwd-argument: Command argument
     approval-card-cwd-runner-state: Current Terminal directory
     approval-card-recipe: 'Recipe {name}'

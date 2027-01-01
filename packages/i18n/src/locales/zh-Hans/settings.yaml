@@ -1589,6 +1589,7 @@ pages:
             code: '{name} 的代码'
             empty: 首次运行时由角色编写。
             outdated: 已失效，下次运行时由角色重写。
+            unconfirmed: 尚未确认运行结果。
             stopped: 已停用，原因：{problem}
             delete: 删除
             delete_confirm: 再次点击删除

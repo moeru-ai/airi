@@ -506,18 +506,13 @@ chat:
       hint: 'Reply with this in mind: {hint}'
       goto: 'Go to the recipe {name}'
       storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
-    card-step:
-      title: Try a recipe step on this device
-      approve: Run on trial
-      reject: Do not run
-      revise: Request changes
-    card-step-check:
-      title: Confirm the trial result
-      approve: Save
-      reject: Do not save
-      revise: Request changes
-      placeholder: Describe the problem with the result
-      fault: Problem found
+  card-check:
+    title: Did this run work?
+    works: It worked
+    broken: It did not work
+    placeholder: Describe the problem with the result
+    send: Send
+    back: Back
   card-run:
     called: 'Ran: {names}'
     count: '{count} step | {count} steps'
@@ -534,7 +529,6 @@ chat:
       write-file: Write a file
       read-file: Read a file
       step: Handled by the character
-      check: Confirm the trial result
       script: Script
   reply-choices:
     label: Questions

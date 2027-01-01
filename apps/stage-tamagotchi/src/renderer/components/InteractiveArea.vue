@@ -24,7 +24,6 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { Alert, AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator, TransitionVertical } from '@proj-airi/ui'
 import { until, useAsyncState, useDocumentVisibility, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
@@ -154,7 +153,6 @@ const chatStream = useChatStreamStore()
 const backgroundStore = useBackgroundStore()
 const journalPreviewStore = useJournalPreviewStore()
 const airiCardStore = useAiriCardStore()
-const recipesStore = useRecipesStore()
 const windowCharacterStore = useWindowCharacterStore()
 
 const { activeSessionId, messages } = storeToRefs(chatSession)
@@ -389,12 +387,6 @@ const hostApprovals = new HostApprovals(useHostApprovalChannel(), {
   rootMargin: computed(() => `${-props.headInset}px 0px ${-Math.round(viewportLayout.value?.composerCover ?? 0)}px 0px`),
 }, (lane, approved) => {
   trackDesktopToolApprovalResolved({ lane, outcome: approved ? 'approved' : 'rejected' })
-}, (recipeId) => {
-  const purpose = recipesStore.recipes.find(recipe => recipe.id === recipeId)?.permissions?.find(permission => permission.kind === 'tools')?.purpose
-  return () => {
-    if (purpose !== undefined)
-      void recipesStore.setPermissionAllowed(recipeId, 'tools', purpose, true)
-  }
 })
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())

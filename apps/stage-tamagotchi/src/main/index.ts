@@ -380,7 +380,7 @@ app.whenReady().then(async () => {
         present: dependsOn.hostApprovals.present,
         started: dependsOn.hostApprovals.started,
         presentComputerUse: (request, signal) => approvalDispatch.presentComputerUse?.(request, signal) ?? Promise.resolve(false),
-        executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
+        executeInSlot: (operation, signal, beside) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal, beside),
         notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
         reviewAuto: reviewAutoApproval(() => userFacingMainWindow?.webContents),
       })

@@ -88,7 +88,7 @@ const permissionLabels = useRecipePermissionLabels()
 const PREVIEW_DEBOUNCE_MS = 400
 
 /** The capabilities that the owner can allow for good, so their rows have a switch. */
-const HELD_KINDS = new Set<string>([...CARD_HELD_KINDS, 'tools'])
+const HELD_KINDS = new Set<string>(CARD_HELD_KINDS)
 
 // The page lists the lanes of the Host. The assignment fails when the Host names a lane that a recipe cannot keep.
 const LANES: readonly RecipeHostLane[] = HOST_LANES
@@ -665,6 +665,7 @@ function discard() {
                 </div>
                 <!--
                   Files have no switch. The owner picks each file, and the folder of the recipe holds only its own files.
+                  Tools have none either, because the lanes below say whether a call of a card asks.
                 -->
                 <div v-if="permission.kind === 'files'" :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">
                   {{ t('settings.pages.modules.memory-long-term.recipes.permissions.files_note') }}

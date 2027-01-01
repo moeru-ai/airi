@@ -11,12 +11,14 @@ export interface RecipeLocalVersion {
   sentence: string
   /** Why the code does not do the step, for example what the owner noticed. The character reads it at the next run. */
   problem?: string
+  /** The character wrote the code, and the owner did not say yet that a run of it worked. */
+  unconfirmed?: true
   savedAt: number
 }
 
 /**
- * The code that one step of a recipe runs on this computer, for example the command that plays a sound here. The owner
- * confirmed a run of it, so it stays on the device: no account sync, recipe file, signature, or backup holds it.
+ * The code that one step of a recipe runs on this computer. It stays on the device: no account sync, recipe file,
+ * signature, or backup holds it.
  */
 export interface RecipeLocal extends RecipeLocalVersion {
   recipeId: string
@@ -60,19 +62,19 @@ export const recipeLocalsRepo = {
   /** Gives a step other code, and keeps the code of before. A version that comes back leaves the earlier ones. */
   async replace(recipeId: string, name: string, next: RecipeLocalVersion) {
     const before = await this.get(recipeId, name)
-    const earlier = before ? versionsOf(before).map(({ code, sentence, problem, savedAt }) => ({ code, sentence, problem, savedAt })) : []
+    const earlier = before ? versionsOf(before).map(({ code, sentence, problem, unconfirmed, savedAt }) => ({ code, sentence, problem, unconfirmed, savedAt })) : []
     await this.set({ ...next, recipeId, name, earlier: earlier.filter(version => version.code !== next.code || version.sentence !== next.sentence).slice(0, KEPT_ENTRIES) })
   },
-  /** Takes the code of a step for `sentence` out of use. False when it has none. */
-  async reject(recipeId: string, name: string, sentence: string, problem: string) {
+  /** Changes what this computer knows about the code of a step for `sentence`. False when it has none. */
+  async mark(recipeId: string, name: string, sentence: string, marks: Pick<RecipeLocalVersion, 'problem' | 'unconfirmed'>) {
     const local = await this.get(recipeId, name)
     const version = local ? versionFor(local, sentence) : undefined
     if (!local || !version)
       return false
     if (version === local)
-      await this.set({ ...local, problem })
+      await this.set({ ...local, ...marks })
     else
-      await this.set({ ...local, earlier: local.earlier?.map(entry => entry === version ? { ...entry, problem } : entry) })
+      await this.set({ ...local, earlier: local.earlier?.map(entry => entry === version ? { ...entry, ...marks } : entry) })
     return true
   },
   async remove(recipeId: string, name: string) {

@@ -157,20 +157,12 @@ function toggle(unit: number) {
 /** Whether the tray holds the field of the changes that the owner asks for. */
 const revising = ref(false)
 const feedback = ref('')
-const feedbackLabel = computed(() => labels.value?.feedbackKey ? translateMetadata(t, labels.value.feedbackKey) : t('stage.chat.reply-approval.revise.placeholder'))
 const feedbackInput = useTemplateRef<HTMLTextAreaElement>('feedbackInput')
-
-// A call can ask again in its card, for example whether the code that the owner allowed worked.
-watch(() => entries.value.map(entry => entry.request.kind).join('\n'), () => {
-  sent.value = false
-  feedback.value = ''
-})
 
 function startRevising() {
   if (!open.value)
     return
   revising.value = true
-  feedback.value ||= entries.value[0]?.request.draft ?? ''
   void nextTick(() => feedbackInput.value?.focus())
 }
 
@@ -184,7 +176,7 @@ function askChanges() {
   entries.value.forEach(entry => decideApproval(entry.id, { approved: false, feedback: text }))
 }
 
-function decide(approved: boolean, always = false) {
+function decide(approved: boolean) {
   if (!open.value)
     return
   sent.value = true
@@ -201,7 +193,7 @@ function decide(approved: boolean, always = false) {
   }
   entries.value.forEach((entry, request) => {
     const items = units.value.flatMap((unit, index) => unit.request === request && picks.value.includes(index) ? [unit.local] : [])
-    decideApproval(entry.id, approved && items.length ? { approved: true, items, ...(always ? { always } : {}) } : { approved: false })
+    decideApproval(entry.id, approved && items.length ? { approved: true, items } : { approved: false })
   })
 }
 </script>
@@ -258,7 +250,7 @@ function decide(approved: boolean, always = false) {
               v-for="(line, lineIndex) in row.before"
               :id="rowIndex === 0 && !row.text && lineIndex === 0 ? labelOf(index) : undefined"
               :key="`before-${lineIndex}`"
-              :class="['break-words text-[11px] whitespace-pre-wrap line-through', 'text-neutral-500 dark:text-neutral-400']"
+              :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
             <!-- The main line, such as a command with a script in it, says what the owner approves, so it starts open until the
               decision. A long one scrolls inside its height, so the card never fills the chat. -->
@@ -320,8 +312,8 @@ function decide(approved: boolean, always = false) {
                 ref="feedbackInput"
                 v-model="feedback"
                 rows="2"
-                :placeholder="feedbackLabel"
-                :aria-label="feedbackLabel"
+                :placeholder="t('stage.chat.reply-approval.revise.placeholder')"
+                :aria-label="t('stage.chat.reply-approval.revise.placeholder')"
                 :class="[
                   'w-full resize-none rounded-md px-2 py-1.5 text-xs outline-none',
                   'bg-white text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-100 dark:shadow-none',
@@ -353,11 +345,9 @@ function decide(approved: boolean, always = false) {
               :approve-label="translateMetadata(t, labels.approveKey, { count: picks.length }, picks.length)"
               :reject-label="translateMetadata(t, labels.rejectKey)"
               :revise-label="labels.reviseKey && units.length === 1 ? translateMetadata(t, labels.reviseKey) : undefined"
-              :always-label="labels.alwaysKey ? translateMetadata(t, labels.alwaysKey) : undefined"
               :approve-disabled="picks.length === 0"
               :disabled="!open"
               @approve="decide(true)"
-              @always="decide(true, true)"
               @reject="decide(false)"
               @revise="startRevising"
             />

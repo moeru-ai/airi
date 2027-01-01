@@ -130,7 +130,6 @@ docs:
     approval-card-command-title: 运行此命令？
     approval-card-command-allow: 允许
     approval-card-command-reject: 拒绝
-    approval-card-always-recipe: 总是允许此配方
     approval-card-cwd-argument: 命令参数
     approval-card-cwd-runner-state: 终端当前目录
     approval-card-recipe: '配方 {name}'

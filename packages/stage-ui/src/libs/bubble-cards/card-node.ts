@@ -112,8 +112,8 @@ const HTML_ATTRIBUTES = new Set(['title', 'role', 'colspan', 'rowspan'])
 const METER_ATTRIBUTES = new Set(['value', 'min', 'max', 'low', 'high', 'optimum'])
 /** Attributes of the fields that the owner types in. `value` is the text that the field shows. */
 const FIELD_ATTRIBUTES = new Set(['type', 'placeholder', 'min', 'max', 'step', 'rows'])
-/** The kinds of `input` that a card draws: fields of text, and no file, color, or other picker. */
-const FIELD_TYPES = new Set(['text', 'number', 'search', 'date', 'time'])
+/** The kinds of `input` that a card draws: fields of text and a slider, and no file, color, or other picker. */
+const FIELD_TYPES = new Set(['text', 'number', 'search', 'date', 'time', 'range'])
 
 /** Attributes of SVG tags: geometry, paint, text, and gradients. The keys are their names in SVG. */
 const SVG_ATTRIBUTES = new Set([
@@ -402,8 +402,36 @@ export function cardElementsPrompt() {
     '- The colors of the app follow its theme and dark mode: var(--text), var(--muted), var(--line), var(--surface), var(--accent), var(--accent-soft), and var(--on-accent) for text on var(--accent). Use them instead of fixed colors for text and surfaces.',
     `- Other props are SVG attributes: ${[...SVG_ATTRIBUTES].join(', ')}. HTML elements take only ${[...HTML_ATTRIBUTES].join(', ')}, and progress and meter also take value, min, and max.`,
     '- Events: `onPress: "name"` on any element sends `{ name, value }` to `on` at a press, with the `value` prop of the element. A press inside another element with `onPress` sends only the event of the inner one. `onDrag: "name"` sends `{ name, value: { phase: "move", dx, dy } }` in pixels on each frame of a drag, and `{ phase: "end" }` at the release. `onZoom: "name"` sends `{ name, value: { phase: "move", scale } }` on a pinch, and `{ phase: "end" }` after it.',
-    `- Fields: \`h('input', { type, value, placeholder, onInput: 'name' })\` with a type of ${[...FIELD_TYPES].join(', ')}, or \`h('textarea', { value, rows, onInput: 'name' })\`. \`onInput\` sends \`{ name, value: text }\` as the owner types, and the card stores the state when the field loses focus or the owner presses Enter. Keep the text in the state, and show it as \`value\`.`,
+    `- Fields: \`h('input', { type, value, placeholder, onInput: 'name' })\` with a type of ${[...FIELD_TYPES].join(', ')}, or \`h('textarea', { value, rows, onInput: 'name' })\`. \`onInput\` sends \`{ name, value: text }\` as the owner types, and the card stores the state when the field loses focus or the owner presses Enter. Keep the text in the state, and show it as \`value\`. The type "range" is a slider, with \`min\`, \`max\`, and \`step\`, and its text is the number. Use it for a level that the owner sets.`,
     `- \`Date\` gives the time now, so \`view\` can count the time to a date. The card draws again each time it shows. To show time that passes, keep the start or the end in the state, count the rest from \`Date\` in \`view\`, and set \`redraw\` on the card to ${[...REDRAWS].join(' or ')}. It draws again while it shows and stores nothing. Use a wake only for a moment that changes the state, for example the end of a timer.`,
     '- No class names, no links, no images from the web, and no url() except `url(#id)` for a gradient or a clip path.',
   ].join('\n')
+}
+
+/** The elements that show without a text of their own. */
+const DRAWN_TAGS = new Set(['button', 'input', 'textarea', 'progress', 'meter', 'svg', 'icon'])
+
+/**
+ * What a card draws, in lines for the model, which does not see the card: its texts, and its controls with the events
+ * that they send.
+ */
+export function describeCardNode(node: CardNode): string {
+  const lines: string[] = []
+  const textOf = (child: CardNode): string => typeof child === 'string' ? child : child.children.map(textOf).filter(Boolean).join(' ')
+  function walk(child: CardNode) {
+    if (typeof child === 'string') {
+      lines.push(child)
+      return
+    }
+    const events = Object.entries(child.events).map(([event, name]) => `${event} "${name}"`)
+    if (DRAWN_TAGS.has(child.tag) || events.length) {
+      const text = [child.attrs.type, child.attrs.name, child.attrs.value, textOf(child)].filter(Boolean).join(' ')
+      lines.push(`<${[child.tag, ...events].join(' ')}>${text ? ` ${text}` : ''}`)
+      return
+    }
+    lines.push(...[child.attrs.title, child.attrs.subtitle].filter((text): text is string => Boolean(text)))
+    child.children.forEach(walk)
+  }
+  walk(node)
+  return lines.join('\n')
 }

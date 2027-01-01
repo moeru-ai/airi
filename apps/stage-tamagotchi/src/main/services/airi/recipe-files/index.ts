@@ -50,7 +50,11 @@ export function setupRecipeFiles(context: ReturnType<typeof createContext>['cont
   defineInvokeHandler(context, recipeFileRead, async (input, options) => {
     requireRuntime(options)
     const { recipeId, name } = v.parse(readSchema, input)
-    return readFile(join(await folderOf(recipeId), name), 'utf8')
+    return readFile(join(await folderOf(recipeId), name), 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT')
+        return null
+      throw error
+    })
   })
   defineInvokeHandler(context, recipeFilesRemove, async (input, options) => {
     requireRuntime(options)

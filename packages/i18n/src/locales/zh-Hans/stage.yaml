@@ -506,18 +506,13 @@ chat:
       hint: 回复时记着：{hint}
       goto: 转到配方：{name}
       storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
-    card-step:
-      title: 在这台设备上试运行配方步骤
-      approve: 试运行
-      reject: 不运行
-      revise: 要求修改
-    card-step-check:
-      title: 确认试运行结果
-      approve: 保存
-      reject: 不保存
-      revise: 要求修改
-      placeholder: 描述运行结果的问题
-      fault: 发现问题
+  card-check:
+    title: 这次运行正常吗？
+    works: 正常
+    broken: 不正常
+    placeholder: 描述运行结果的问题
+    send: 发送
+    back: 返回
   card-run:
     called: '调用了 {names}'
     count: '{count} 步 | {count} 步'
@@ -534,7 +529,6 @@ chat:
       write-file: 写入文件
       read-file: 读取文件
       step: 角色处理
-      check: 确认试运行结果
       script: 脚本
   reply-choices:
     label: 问题

@@ -20,14 +20,13 @@ export const chatRequestSchema = v.strictObject({
     /** The name of the recipe, which the approval card shows. */
     recipeName: v.optional(v.string()),
     keeps: v.optional(v.array(turboLaneSchema)),
-    /**
-     * The script of the card makes this one call, and no turn of the chat reads it. The Host gives the result back to the
-     * call, and runs a command beside the commands of the chat until it ends or the card stops it.
-     */
-    script: v.optional(v.literal(true)),
-    /** The owner always allows the tools of this recipe, so the Host runs the calls of its scripts as in Full. */
-    allowed: v.optional(v.literal(true)),
   })),
+  /**
+   * The caller waits for each action and stops it itself, for example the script of a card. The Host then gives the result
+   * back in the same call, keeps the question for the owner as long as the caller waits, and runs a command beside the
+   * commands of the chat, which wait for each other.
+   */
+  waits: v.optional(v.literal(true)),
 })
 
 export type ChatRequestInput = v.InferOutput<typeof chatRequestSchema>

@@ -51,10 +51,10 @@ const steps = computed(() => {
   })
 })
 
-/** Why the code does not run now, and what comes next. */
+/** What the owner has to know about the code: that no run of it is confirmed, or why it does not run now. */
 function statusOf(version: RecipeLocalVersion | undefined) {
   if (version && !version.problem)
-    return undefined
+    return version.unconfirmed ? t('settings.pages.modules.memory-long-term.recipes.code.local_steps.unconfirmed') : undefined
   return version?.problem ? t('settings.pages.modules.memory-long-term.recipes.code.local_steps.stopped', { problem: version.problem }) : t('settings.pages.modules.memory-long-term.recipes.code.local_steps.outdated')
 }
 

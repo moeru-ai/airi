@@ -26,7 +26,7 @@ import { env, execPath, platform } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { CallToolResultSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
@@ -560,22 +560,18 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
 
     const capturesWaylandDisplay = isBundledWaylandSession(session)
       && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
-    const ofScript = requestId !== undefined && terminalApproval?.actions.isScriptRequest(requestId) === true
-    const call = session.client.callTool({
+    const callerWaits = requestId !== undefined && terminalApproval?.actions.callerWaits(requestId) === true
+    const result = await session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
-      ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId, ...(ofScript ? { script: true as const } : {}) } } } : {}),
+      ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId, ...(callerWaits ? { waits: true as const } : {}) } } } : {}),
     }, undefined, {
       timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
       maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
       ...(callSignal ? { signal: callSignal } : {}),
     })
-    // The server got the call, and its answer never came. A script reads any other error as a fault of its code.
-    const lost = await call.then(() => undefined, (error: unknown) => error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed) ? error : undefined)
-    if (lost)
-      return { dispatchOutcome: 'outcome_unknown', isError: true, content: [{ type: 'text', text: lost.message }] }
 
-    const normalized = normalizeCallToolResult(await call)
+    const normalized = normalizeCallToolResult(result)
 
     if (terminalNonce && attribution && terminalApproval && normalized.structuredContent?.status === 'approval_required') {
       return bindTerminalApproval({ options: terminalApproval, connection: { client: session.client, serverName, nonce: terminalNonce, pid: session.transport instanceof StdioClientTransport ? session.transport.pid : null, bundledTerminal: session.bundledTerminal, isCurrent: () => sessions.get(serverName) === session }, payload, attribution, result: normalized })
@@ -625,7 +621,6 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
       desktopLease = 'busy'
       let settled = false
-      let asksOwner = mode === 'ask'
       try {
         if (mode === 'auto') {
           const contextRecord = normalized.structuredContent.context
@@ -680,10 +675,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
             const groundingSnapshot = await readLastGroundingSnapshot()
             const foregroundOk = Boolean(foreground && foregroundMatchesComputerCard(decision.card, { available: true, appName: foreground.appName, windowTitle: foreground.windowTitle }))
             const groundingOk = groundingMatchesComputerCard(decision.card, groundingSnapshot)
-            if ((!foregroundOk || !groundingOk) && ofScript) {
-              asksOwner = true
-            }
-            else if (!foregroundOk || !groundingOk) {
+            if (!foregroundOk || !groundingOk) {
               const rejected = await reject()
               if (!rejected)
                 throw new Error('The Computer Use approval was already dispatched.')
@@ -702,11 +694,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
               }
             }
           }
-          // Auto refuses what it cannot prove. A script has no model that takes another way, so the owner decides.
-          if (!verdict.proceed && ofScript) {
-            asksOwner = true
-          }
-          else if (!verdict.proceed) {
+          if (!verdict.proceed) {
             const rejected = await reject()
             if (!rejected)
               throw new Error('The Computer Use approval was already dispatched.')
@@ -719,7 +707,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
             }
           }
         }
-        if (asksOwner) {
+        else if (mode !== 'full') {
           const transparency = normalized.structuredContent.transparency
           const summary = transparency && typeof transparency === 'object' && !Array.isArray(transparency)
             ? Object.values(transparency as Record<string, unknown>).filter((value): value is string => typeof value === 'string' && value.trim().length > 0).join('\n')

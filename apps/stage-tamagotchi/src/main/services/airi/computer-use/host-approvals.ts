@@ -11,7 +11,7 @@ import { BrowserWindow, ipcMain, Notification } from 'electron'
 
 import * as v from 'valibot'
 
-import { hostApprovalDecide, hostApprovalList, hostApprovalPresented, hostApprovalReveal, hostApprovalSettled, hostScriptCallStarted } from '../../../../shared/eventa/terminal-approval'
+import { hostApprovalDecide, hostApprovalList, hostApprovalPresented, hostApprovalReveal, hostApprovalSettled, hostCommandStarted } from '../../../../shared/eventa/terminal-approval'
 import { showNotification } from '../../../libs/electron/notification'
 import { createWindowBroadcast } from '../../../libs/electron/window-broadcast'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
@@ -35,7 +35,7 @@ export function setupHostApprovals(params: {
 }) {
   const log = useLogg('main/host-approvals').useGlobalConfig()
   const { context } = createContext(ipcMain)
-  const waiting = new Map<string, { view: TerminalApprovalView, decide: (approved: boolean) => boolean }>()
+  const waiting = new Map<string, { view: TerminalApprovalView, decide: (approved: boolean) => void }>()
 
   const surfaces = new ChatSurfaces(params)
   const broadcast = createWindowBroadcast(error => log.withError(error).warn('Failed to publish a host approval'))
@@ -43,9 +43,9 @@ export function setupHostApprovals(params: {
   defineInvokeHandler(context, hostApprovalList, (_, options) => surfaces.admits(requireMainFrameSender(options)) ? [...waiting.values()].map(entry => entry.view) : [])
   defineInvokeHandler(context, hostApprovalDecide, (input, options) => {
     if (!surfaces.admits(requireMainFrameSender(options)))
-      return false
+      return
     const { actionId, approved } = v.parse(decisionSchema, input)
-    return waiting.get(actionId)?.decide(approved) ?? false
+    waiting.get(actionId)?.decide(approved)
   })
 
   /** Asks the owner by a system notification when no chat window has focus. A click opens the chat at the card. */
@@ -95,14 +95,7 @@ export function setupHostApprovals(params: {
       // The card closes at the expiry. Main checks the action again before it runs.
       if (expiresAt !== undefined)
         expiry = setTimeout(finish, Math.max(0, expiresAt - Date.now()), 'closed')
-      waiting.set(view.actionId, {
-        view,
-        decide: (approved) => {
-          const pending = isPending()
-          finish(!pending ? 'closed' : approved ? 'approved' : 'rejected')
-          return pending
-        },
-      })
+      waiting.set(view.actionId, { view, decide: approved => finish(!isPending() ? 'closed' : approved ? 'approved' : 'rejected') })
       broadcast(surfaces.windows(), hostApprovalPresented, view)
       notification = notifyAway(view)
     })
@@ -118,9 +111,9 @@ export function setupHostApprovals(params: {
     return await ask(view, { isPending: () => params.actions.get(actionId)?.status === 'pending', signal: params.actions.requestSignal(requestId, action.attribution), ...(Number.isFinite(action.expiresAt) ? { expiresAt: action.expiresAt } : {}) })
   }
 
-  /** Tells the windows that a command of a card script starts to run. */
+  /** Tells the windows that a command whose caller waits starts to run. */
   function started(turnId: string) {
-    broadcast(surfaces.windows(), hostScriptCallStarted, { turnId })
+    broadcast(surfaces.windows(), hostCommandStarted, { turnId })
   }
 
   return { present, ask, started }

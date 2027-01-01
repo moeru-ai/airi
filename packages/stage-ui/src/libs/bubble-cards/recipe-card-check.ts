@@ -7,7 +7,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { recipeToolName, recipeToolPrefix, TOOL_NAME_MAX } from '../../tools/recipe-tools'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
-import { readCardNode } from './card-node'
+import { describeCardNode, readCardNode } from './card-node'
 import { readStored } from './card-storage'
 import { actionEvent, wakeTimeOf } from './script'
 
@@ -102,13 +102,6 @@ export interface RecipeCardCheck {
   data: unknown
 }
 
-/** The patterns of a module that a second backslash breaks, for example `/^\\\\d{4}$/`, which looks for a backslash in the text. */
-function doubledPatternsOf(source: string) {
-  const patterns = source.matchAll(/(?<=[=(,:!&|?[{;\s])\/(?![/*])(?:[^/\\\n]|\\.)*\\\\[bdsw](?:[^/\\\n]|\\.)*\//gi)
-  return [...new Set([...patterns].map(match => match[0]))]
-    .map(pattern => `The pattern \`${pattern}\` has two backslashes before a letter, so it looks for a backslash in the text. Write one backslash, or \`[\\\\]\` to look for a backslash.`)
-}
-
 /**
  * What keeps the code of a step of this computer from a run. The module loads here without a tool, and its function does
  * not run.
@@ -160,12 +153,10 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       problems.push(`\`start\` names the card "${opening.card}", which the recipe does not have. Its cards are: ${names.join(', ')}.`)
     // Only scripts get these helpers. Another card can name a function of its own `local`.
     const scripts = script.typeOf(['runs']) === 'object' ? module : ''
-    if (/\bfiles\.(?:write|read)\(/.test(scripts) && !capabilities.includes('files'))
+    if (/\bfiles\.(?:write|read|follow)\(/.test(scripts) && !capabilities.includes('files'))
       problems.push('A script uses the folder of the recipe, so the recipe must declare the capability "files" in permissions, with its purpose.')
     if (/\blocal\(/.test(scripts) && !capabilities.includes('tools'))
       problems.push('A script does a step of this computer with `local`, so the recipe must declare the capability "tools" in permissions, with its purpose.')
-    // A script does not run here, so a pattern that never matches shows only in front of the owner.
-    problems.push(...doubledPatternsOf(module))
     // A step without its sentence fails at the first run, in front of the owner.
     for (const name of new Set([...scripts.matchAll(/\blocal\(\s*(['"`])([\w-]+)\1/g)].map(match => match[2]!))) {
       if (typeof script.read(['locals', name]) !== 'string')
@@ -406,4 +397,15 @@ export async function storageReadingOf(module: string | undefined, record: Store
       return 'undeclared'
     return readStored(script, record) ? 'read' : 'unconverted'
   }, () => 'undeclared')
+}
+
+/** What the approval card draws of each card: the card with its example, before any event. */
+export async function previewsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], mayRun: () => boolean): Promise<string[]> {
+  if (!module || !cards.length)
+    return []
+  return withModule(module, mayRun, async script => cards.flatMap((card) => {
+    const view = script.explainView(card.data, null, card.name)
+    const node = 'value' in view ? readCardNode(view.value, 'check').node : undefined
+    return node ? [`The card "${card.name}":\n${describeCardNode(node)}`] : []
+  }), () => [])
 }

@@ -220,8 +220,7 @@ export class PendingActionManager {
       id: `req_${randomUUID().replace(/-/g, '')}`,
       senderWebContentsId,
       createdAt: now,
-      // The script of a card can run a command as long as the card needs it.
-      expiresAt: submitted.origin?.script ? Number.POSITIVE_INFINITY : now + 15 * 60_000,
+      expiresAt: submitted.waits ? Number.POSITIVE_INFINITY : now + 15 * 60_000,
       closed: false,
       cancelled: false,
     }
@@ -266,20 +265,18 @@ export class PendingActionManager {
 
   /**
    * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, unless the owner let
-   * the cards of its recipe keep the mode of the session on this lane, or always allows its tools. See `chatRequestSchema.origin`.
+   * the cards of its recipe keep the mode of the session on this lane. See `chatRequestSchema.origin`.
    */
   modeForRequest(lane: TurboLane, requestId: string, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
     const origin = this.requests.get(requestId)?.record.origin
-    if (origin?.allowed)
-      return 'full'
     if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
       return 'ask'
     return this.grantMode(lane, sessionId, senderWebContentsId)
   }
 
-  /** Whether the script of a card makes the call itself. See `chatRequestSchema.origin.script`. */
-  isScriptRequest(requestId: string): boolean {
-    return this.requests.get(requestId)?.record.origin?.script === true
+  /** Whether the caller waits for the actions of the request. See `chatRequestSchema.waits`. */
+  callerWaits(requestId: string): boolean {
+    return this.requests.get(requestId)?.record.waits === true
   }
 
   /** Auto returns to Ask at `expiresAt`. */
@@ -424,8 +421,8 @@ export class PendingActionManager {
     const entry = this.requests.get(id)
     if (!entry || entry.record.senderWebContentsId !== senderWebContentsId)
       throw new Error('Host request source does not match.')
-    // A call of a card script has its result now, so nothing else reads its request or its actions.
-    if (entry.record.origin?.script) {
+    // A caller that waited has its result now, so nothing else reads the request or its actions.
+    if (entry.record.waits) {
       this.requests.delete(id)
       for (const [actionId, action] of this.actions) {
         if (action.terminal?.snapshot.requestId === id)
@@ -551,8 +548,8 @@ export class PendingActionManager {
       command: 'terminal_exec',
       status: 'pending',
       createdAt: now,
-      // A card waits for its owner as long as it runs. The time limit starts with the yes (see `approve`).
-      expiresAt: request.origin?.script ? Number.POSITIVE_INFINITY : Math.min(now + this.defaultTtlMs, request.expiresAt),
+      // The question stays as long as its caller waits. The time limit starts with the yes (see `approve`).
+      expiresAt: request.waits ? Number.POSITIVE_INFINITY : Math.min(now + this.defaultTtlMs, request.expiresAt),
       terminal: { serverName: params.serverName, snapshot },
     }
     this.actions.set(action.id, action)

@@ -6,8 +6,6 @@
 withDefaults(defineProps<{
   approveLabel: string
   rejectLabel: string
-  /** The label of the button that allows every later request too. Without it, the button does not show. */
-  alwaysLabel?: string
   /** The label of the button that asks for changes. Without it, the button does not show. */
   reviseLabel?: string
   /** Turns off allow only, for example when the owner left every unit out. */
@@ -22,7 +20,6 @@ withDefaults(defineProps<{
 
 const emit = defineEmits<{
   approve: []
-  always: []
   reject: []
   revise: []
 }>()
@@ -43,22 +40,6 @@ const emit = defineEmits<{
       @click="emit('approve')"
     >
       {{ approveLabel }}
-    </button>
-    <button
-      v-if="alwaysLabel"
-      type="button"
-      :disabled="disabled || approveDisabled"
-      :data-testid="testIdPrefix && `${testIdPrefix}-always`"
-      :class="[
-        'rounded-md px-2.5 py-1 text-xs outline-none',
-        'bg-white text-neutral-800 shadow-sm transition-colors duration-150 hover:bg-neutral-100',
-        'dark:bg-neutral-800 dark:text-neutral-100 dark:shadow-none dark:hover:bg-neutral-700',
-        'disabled:cursor-default disabled:opacity-50',
-        'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-      ]"
-      @click="emit('always')"
-    >
-      {{ alwaysLabel }}
     </button>
     <button
       v-if="reviseLabel"

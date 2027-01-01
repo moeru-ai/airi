@@ -29,7 +29,7 @@ import { until } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { computed, shallowRef, toRaw } from 'vue'
+import { computed, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { getConversationAnalyticsSurface } from '../composables'
@@ -927,7 +927,12 @@ export const useChatStore = defineStore('chat', () => {
       // A step of a card script waits for its answer in the conversation of its card, so the tool comes with the cards.
       // Only the desktop app has the tools that such a step calls.
       ...isStageTamagotchi() && usable.some(recipe => recipe.module && recipe.cards?.length)
-        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, until, signal) => cardRuntime.trialRunOf(id, until, signal), settleTrial: (id, decision) => cardRuntime.settleTrial(id, decision), readsRecipes: ownRecipe === undefined, rejectCode: async (recipeId, step, problem) => (ownRecipe === undefined || recipeId === ownRecipe) && await cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
+        ? await createCardStepTool({
+            waitingSteps: () => cardRuntime.waitingSteps(),
+            answer: (id, answer, signal) => untilAwaited(sessionId, signal, released => cardRuntime.answerStep(id, answer, released)),
+            readsRecipes: ownRecipe === undefined,
+            rejectCode: async (recipeId, step, problem) => (ownRecipe === undefined || recipeId === ownRecipe) && await cardRuntime.rejectCode(recipeId, step, problem),
+          })
         : [],
       ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
@@ -1743,14 +1748,25 @@ export const useChatStore = defineStore('chat', () => {
   })
 
   // One request owns preparation and generation. Cancellation cannot miss asynchronous startup.
-  const requests = new Map<string, {
+  const requests = shallowReactive(new Map<string, {
     sessionId: string
     abort: AbortController
     request: ReturnType<typeof runtime.submit>
     taskScoped: boolean
-  }>()
+  }>())
   /** The messages whose code word can start a card. A cancel reaches them here, until `requests` has their turn. */
-  const cardStarts = new Map<string, { sessionId: string, abort: AbortController }>()
+  const cardStarts = shallowReactive(new Map<string, { sessionId: string, abort: AbortController }>())
+
+  /**
+   * Runs `wait` for the reply that runs in a session. `released` aborts when the reply stops, or when another message or
+   * card of the session waits for its end, so a long wait never keeps the owner from the character.
+   */
+  async function untilAwaited<T>(sessionId: string, signal: AbortSignal | undefined, wait: (released: AbortSignal) => Promise<T>) {
+    const awaited = new AbortController()
+    const stop = watch(() => [...requests.values(), ...cardStarts.values()].filter(entry => entry.sessionId === sessionId).length > 1, waits => waits && awaited.abort(), { immediate: true })
+    return wait(AbortSignal.any([awaited.signal, ...(signal ? [signal] : [])])).finally(stop)
+  }
+
   // One Retry owns the cut and its rollback until the new user message is stored.
   const retryHistoryWrites = new Map<string, { key: string, released: Promise<void>, abort: AbortController }>()
 

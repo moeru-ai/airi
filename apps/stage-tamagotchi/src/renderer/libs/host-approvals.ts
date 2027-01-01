@@ -9,7 +9,7 @@ import { settleApproval } from '@proj-airi/stage-ui/tools/approval'
 import { useIntersectionObserver } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, shallowReactive } from 'vue'
 
-import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS, scriptRecipeOf } from './host-approval-card'
+import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS } from './host-approval-card'
 
 /** One action that waits, or waited, for the owner in this window. */
 export interface HostApproval {
@@ -22,8 +22,7 @@ export interface HostApproval {
 /** The actions that wait in Main, as a chat window hears them, and the decisions that it sends back. */
 export interface HostApprovalChannel {
   list: () => Promise<TerminalApprovalView[]>
-  /** Resolves to whether Main took the decision. */
-  decide: (decision: { actionId: string, approved: boolean }) => Promise<boolean>
+  decide: (decision: { actionId: string, approved: boolean }) => Promise<void>
   subscribe: (handlers: {
     presented: (view: TerminalApprovalView) => void
     settled: (actionId: string, outcome: HostApprovalOutcome) => void
@@ -80,11 +79,6 @@ export class HostApprovals {
       rootMargin: Readonly<Ref<string>>
     },
     private readonly onDecided?: (lane: 'terminal' | 'computer_use', approved: boolean) => void,
-    /**
-     * What "always" grants for a recipe, read when its question shows. The recipe can declare another purpose while the
-     * question waits, and the yes does not hold for that one. The returned function makes the grant.
-     */
-    private readonly alwaysOf?: (recipeId: string) => () => void,
   ) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
@@ -134,16 +128,11 @@ export class HostApprovals {
     if (this.approvals.has(view.actionId))
       return
     this.approvals.set(view.actionId, { view, cardId: cardIdOf(view.actionId), toolCallId: view.kind === 'terminal' ? view.snapshot.toolCallId : view.toolCallId, settled: false })
-    const recipeId = scriptRecipeOf(view)
-    const grant = recipeId === undefined ? undefined : this.alwaysOf?.(recipeId)
-    void this.cards.open(view).then(async (decision) => {
-      const approved = decision?.approved
+    void this.cards.open(view).then(async (approved) => {
       this.markSettled(view.actionId)
       if (approved !== undefined && !this.settledByMain.has(view.actionId)) {
         this.onDecided?.(view.kind === 'terminal' ? 'terminal' : 'computer_use', approved)
-        const taken = await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
-        if (taken && decision?.always)
-          grant?.()
+        await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
       }
     })
   }

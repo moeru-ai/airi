@@ -514,7 +514,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             preparedId: pending.id,
             requestId: options.terminalOrigin.requestId,
             toolCallId: options.terminalOrigin.toolCallId,
-            ...runtime.terminalRunner.prepare(normalizedAction.input, options.terminalOrigin.script),
+            ...runtime.terminalRunner.prepare(normalizedAction.input, options.terminalOrigin.waits),
           })
           Object.freeze(snapshot.argv)
           pending.preparedTerminal = Object.freeze(snapshot)

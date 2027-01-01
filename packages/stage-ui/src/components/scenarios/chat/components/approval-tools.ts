@@ -1,4 +1,3 @@
-import { CARD_STEP_TOOL_NAME } from '../../../../libs/bubble-cards/card-step'
 import { CHANGE_GENERAL_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME } from '../../../../tools/memory'
 import { PROPOSE_RECIPE_TOOL_NAME } from '../../../../tools/propose-recipe'
 
@@ -29,7 +28,6 @@ export interface ApprovalTool {
 export const builtinApprovalTools: Readonly<Record<string, ApprovalTool>> = {
   [SHARE_MEMORY_TOOL_NAME]: {},
   [CHANGE_GENERAL_MEMORY_TOOL_NAME]: {},
-  [CARD_STEP_TOOL_NAME]: {},
   // The code of a recipe can take half a minute.
   [PROPOSE_RECIPE_TOOL_NAME]: { pendingKey: 'stage.chat.reply-approval.writing-recipe' },
 }

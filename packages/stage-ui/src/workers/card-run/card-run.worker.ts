@@ -30,6 +30,38 @@ const STARTER = `(() => {
   // A script can run two steps at once, so each local call has a number.
   let steps = 0
   const isBytes = content => ArrayBuffer.isView(content) || content instanceof ArrayBuffer
+  // The files that the script follows, each with its last text and the error that its function threw on that text.
+  const followed = []
+  const give = async (file, text) => {
+    file.text = text
+    file.failed = undefined
+    try {
+      await file.onText(text)
+    }
+    catch (error) {
+      // The text can be half of a write, so the next text gets its chance.
+      file.failed = { error }
+    }
+  }
+  const follow = async (name, onText) => {
+    const path = await host('writeFile', [name, ''])
+    const file = { name, onText, text: '' }
+    followed.push(file)
+    const hear = async () => {
+      for (;;)
+        await give(file, await host('nextText', [name, file.text]))
+    }
+    hear().catch(() => {})
+    return path
+  }
+  // The last text can come after the last look. An error on it is an error of the script.
+  const lookLast = async (file) => {
+    const text = await host('textOf', [file.name])
+    if (text && (text !== file.text || file.failed))
+      await give(file, text)
+    if (file.failed)
+      throw file.failed.error
+  }
   const helpers = {
     card: {
       show: (patch, text) => host('show', [patch ?? {}, text]),
@@ -52,6 +84,7 @@ const STARTER = `(() => {
       files: {
         write: (name, content) => isBytes(content) ? host('writeFile', [name], content) : host('writeFile', [name, String(content)]),
         read: name => host('readFile', [name]),
+        follow,
       },
     },
     local: {
@@ -62,7 +95,10 @@ const STARTER = `(() => {
     const run = JSON.parse(path).reduce((value, key) => value?.[key], exports)
     if (typeof run !== 'function')
       throw new Error('The module has no function at ' + JSON.parse(path).join('.') + '.')
-    return JSON.stringify({ value: await run({ ...JSON.parse(input), ...helpers[kind] }) })
+    const value = await run({ ...JSON.parse(input), ...helpers[kind] })
+    for (const file of followed)
+      await lookLast(file)
+    return JSON.stringify({ value })
   }
 })()`
 

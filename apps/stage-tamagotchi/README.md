@@ -51,7 +51,6 @@ The owner sets this on the edit page of the recipe, for each lane.
 A card starts a turn with a report, or with a message that it sends when the owner presses it.
 An approved change of the code of the recipe turns that off.
 A script of a card calls Terminal, Computer Use, and MCP tools without a turn of the model. Each call takes the same approval, and its card names the recipe.
-When Auto refuses such a call, the Host asks the user, because the script cannot take another way.
 A Terminal command of a script has no time limit. It runs beside the commands of the chat until it ends or the user stops it.
 Each recipe has a folder in `recipe-files` of the app user data directory. Its scripts write there, and their commands start there. The folder moves to the trash when the recipe is deleted.
 Full and Auto stand for the owner. A card can report on a timer, and its code writes the text of both.
@@ -75,7 +74,7 @@ Cancellation does not report that the operation never ran.
 For `computer_act`, the chat reads the recorded tool result, so a call reads the same in a new reply and after a restart.
 If the answer to an action got lost, the chat asks the owner to check the app before another action.
 Delivery alone cannot confirm the task result. Desktop tools need a new call because a rerun replaces the original evidence.
-Chat also blocks a turn retry if it would discard a `computer_act` call of the character or of a card script, even when the stream ended before a result arrived.
+Chat also blocks a turn retry that discards a `computer_act` call of the character or of a card script, even when no result arrived.
 Check the app before sending a new request.
 
 A new MCP config leaves the bundled Terminal off.

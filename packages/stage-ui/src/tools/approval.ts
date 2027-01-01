@@ -91,12 +91,9 @@ const requestSchema = object({
   subject: optional(string()),
   /**
    * The i18n keys of the head and the buttons. Each key takes `count`, the number of units on the card. A request with
-   * `reviseKey` lets the owner ask for changes, while the card holds one unit. `feedbackKey` is the placeholder of the field
-   * that the owner writes them in. `alwaysKey` lets the owner allow every later request of the same source too.
+   * `reviseKey` lets the owner ask for changes, while the card holds one unit.
    */
-  labels: object({ titleKey: string(), approveKey: string(), rejectKey: string(), reviseKey: optional(string()), feedbackKey: optional(string()), alwaysKey: optional(string()) }),
-  /** What the field for changes starts with, for example a problem that a check found. */
-  draft: optional(string()),
+  labels: object({ titleKey: string(), approveKey: string(), rejectKey: string(), reviseKey: optional(string()) }),
   /**
    * The parts that the owner can keep or leave out, for example one memory entry. The rows of a unit are kept or left
    * out together.
@@ -112,12 +109,11 @@ export type ApprovalRow = InferOutput<typeof rowSchema>
  */
 export type ApprovalRequest = InferOutput<typeof requestSchema>
 
-const decisionSchema = object({ approved: boolean(), items: optional(array(number())), feedback: optional(string()), always: optional(boolean()) })
+const decisionSchema = object({ approved: boolean(), items: optional(array(number())), feedback: optional(string()) })
 
 /**
  * What the owner decided. `items` holds the indexes of the units that the owner kept. Without it, the owner kept all.
- * `feedback` holds the changes that the owner asked for instead of a yes or a no. The change does not happen. `always`
- * comes with a yes that holds for later requests too.
+ * `feedback` holds the changes that the owner asked for instead of a yes or a no. The change does not happen.
  */
 export type ApprovalDecision = InferOutput<typeof decisionSchema>
 
@@ -195,11 +191,8 @@ export const approvalStateEvent = defineEventa<{ id: string, state: ApprovalStat
  * an answer, also none when no window runs it anymore.
  */
 export const approvalAskEvent = defineEventa<{ id: string }>('eventa:approvals:ask')
-/**
- * The owner decided on a card, in any window. `kind` is the question that the card showed. A call can ask a second one, and
- * a decision on the first does not answer it.
- */
-export const approvalDecideEvent = defineEventa<{ id: string, kind: string, decision: ApprovalDecision }>('eventa:approvals:decide')
+/** The owner decided on a card, in any window. */
+export const approvalDecideEvent = defineEventa<{ id: string, decision: ApprovalDecision }>('eventa:approvals:decide')
 /** The result of a call reached the message, so the windows drop its state. */
 export const approvalForgetEvent = defineEventa<{ id: string }>('eventa:approvals:forget')
 
@@ -237,7 +230,7 @@ context?.on(approvalAskEvent, ({ body }) => {
     void context.emit(approvalStateEvent, { id: body.id, state })
 })
 context?.on(approvalDecideEvent, ({ body }) => {
-  if (body && !localCalls.has(body.id) && approvalStates.get(body.id)?.request.kind === body.kind)
+  if (body && !localCalls.has(body.id))
     resolvers.get(body.id)?.(body.decision)
 })
 context?.on(approvalForgetEvent, ({ body }) => {
@@ -260,25 +253,21 @@ function sendState(id: string, state: ApprovalState) {
  *   `approvalProblems` for one that does not fit, so the owner sees only requests that can run.
  * - Make the change after this resolves, then return `approvalSettled`. The model reads the decision and goes on.
  *
- * `alone` gives the call a card of its own, for a call that asks more than once or settles without the owner. Calls that
- * share a card get one decision together. A local call is always alone.
- *
  * The tool name must also be in the approval tools of the chat, so the call shows as a card. See `approval-tools.ts`.
  */
-export function requestApproval(id: string, request: ApprovalRequest, signal?: AbortSignal, { alone = localCalls.has(id) }: { alone?: boolean } = {}): Promise<ApprovalDecision | undefined> {
-  const batch = alone ? id : openBatch ?? id
-  if (!alone)
+export function requestApproval(id: string, request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision | undefined> {
+  // A local call has a card of its own, so it joins no batch of the calls that the model makes.
+  const batch = localCalls.has(id) ? id : openBatch ?? id
+  if (!localCalls.has(id))
     openBatch = batch
   return new Promise((resolve) => {
     const settle = (decision: ApprovalDecision | undefined) => {
-      // A call can ask a second question, and the end of the first one leaves it open.
-      if (resolvers.get(id) !== settle)
+      if (!resolvers.has(id))
         return
       resolvers.delete(id)
       if (openBatch === batch)
         openBatch = undefined
-      // The request can hold more than at the start (see `amendApproval`).
-      const state: ApprovalState = { status: 'settled', request: approvalStates.get(id)?.request ?? request, batch, decision }
+      const state: ApprovalState = { status: 'settled', request, batch, decision }
       approvalStates.set(id, state)
       sendState(id, state)
       resolve(decision)
@@ -293,16 +282,6 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
     else
       signal?.addEventListener('abort', () => settle(undefined), { once: true })
   })
-}
-
-/** Changes what the card of a waiting call shows, for example after a check that ran meanwhile. */
-export function amendApproval(id: string, request: ApprovalRequest) {
-  const state = approvalStates.get(id)
-  if (state?.status !== 'waiting')
-    return
-  const amended: ApprovalState = { ...state, request }
-  approvalStates.set(id, amended)
-  sendState(id, amended)
 }
 
 /**
@@ -351,10 +330,9 @@ export function requestLocalApproval(id: string, request: ApprovalRequest): Prom
 
 /** Sends the owner's decision to the call, in whichever window it waits. A local call gets it only in this window. */
 export function decideApproval(id: string, decision: ApprovalDecision) {
-  const kind = approvalStates.get(id)?.request.kind
   resolvers.get(id)?.(decision)
-  if (!localCalls.has(id) && kind !== undefined)
-    void context?.emit(approvalDecideEvent, { id, kind, decision })
+  if (!localCalls.has(id))
+    void context?.emit(approvalDecideEvent, { id, decision })
 }
 
 /**
