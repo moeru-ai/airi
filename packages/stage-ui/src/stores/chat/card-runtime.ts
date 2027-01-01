@@ -20,7 +20,6 @@ import { CARD_HELD_KINDS, cardPlaceKey, cardTimerKey, chainMembers, donePartWrit
 import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { applyPartChange, CardTimerScheduler } from '../../libs/bubble-cards/card-timer-scheduler'
 import { CardPartRuntime, heldUseOf, livePartOf } from '../../libs/bubble-cards/part-runtime'
-import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
 import { capabilityOf } from '../../libs/recipe-content'
@@ -401,12 +400,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     timersReady.value = true
   }
 
-  // A recipe that the owner turns off or deletes frees its module and loses its timers, its questions, and its work.
+  // A recipe that the owner turns off or deletes loses its timers, its questions, and its work.
   // Its parts take no events until it is back. A recipe that turned off and on again, for example on another device,
   // loses them too. The list is empty before the first read, so only a recipe that was in it can leave.
   watch(() => recipes.usable.map(recipe => [recipe.id, recipe.module ?? '', recipe.enabledId ?? ''] as const), (now, before) => {
-    const ids = new Set(now.map(([id]) => id))
-    keepRecipeScripts(ids)
     const old = new Map((before ?? []).map(([id, module, turn]) => [id, { module, turn }] as const))
     const ended = new Set([...old].filter(([id, { turn }]) => !now.some(([nowId, , nowTurn]) => nowId === id && nowTurn === turn)).map(([id]) => id))
     const changed = new Set(now.filter(([id, module]) => old.has(id) && old.get(id)?.module !== module).map(([id]) => id))
@@ -564,7 +561,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       },
       script: async () => {
         const found = owner()
-        return found && { script: await recipeScriptOf(found.recipe), card: found.card }
+        return found && { script: await recipes.scriptOf(found.recipe), card: found.card }
       },
       read: () => livePart(place),
       // A part that is gone keeps its timers: the next one shows a new part of the card.

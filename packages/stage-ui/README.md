@@ -87,6 +87,27 @@ The timers live in the ledger of the timers of the local profile (`libs/bubble-c
 
 The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one with the other timers of its chain (`tools/card-timers.ts`). A recipe in its own session reaches only its own timers.
 
+## Recipe signatures
+
+AIRI Cloud signs a recipe for its author. The author, the version, and the license of a signed recipe travel in the recipe file, and each client verifies them on the device. `docs/ai/adr/2026-12-31-recipe-signatures.md` gives the format and the rules for a client.
+
+- `libs/recipe-signature` holds the content hash, the verification, and the trusted keys. It sends no request.
+- `RecipeSigningCloud` (`libs/recipe-signing-cloud.ts`) owns the signing routes of Cloud: the requests, their session, the request ids, and the meaning of each answer.
+- `useRecipeSignaturesStore` (`stores/recipe-signatures.ts`) decides when the client asks Cloud and what it does with an answer. It signs, renews a signature after a key leaked, and keeps the nicknames of authors. Everyone who needs a renewal of one token shares one request.
+- `useRecipesStore().blocked` has the recipes that the stored list covers. `usable` leaves them out, so they do not run. The list also holds offline and after a sign-out.
+- `useRecipesStore().scriptOf()` gives the code of a recipe that runs now. It is the one way to the code for tools, manuals, and parts in the chat.
+- `loadRecipeCards()` gives the code of a preview. A preview of a stored recipe follows the block of that recipe. An approval card passes the version that it shows in `shown`.
+- Each `CardScript` asks `mayRun` before each run of its code, so a script that someone still holds stops with its recipe.
+- `recipesRepo.accept()` and `recipesRepo.restore()` compare what they save with the list, inside the write.
+- `useRecipeSignatures()` (`composables/use-recipe-signatures.ts`) gives a page the result for each recipe that it shows.
+- `recipeFileOf()` writes the signature into the file only while the recipe has the content that its author signed, and the client does not know the signature to be false.
+
+The Cloud flag `recipe-signatures` shows the signatures.
+
+### Public keys
+
+The Vite plugin `recipeSigningKeys()` (`vite/recipe-signing-keys.ts`) puts the public keys into the client. It asks the Cloud of `VITE_CLOUD_URL` at the start of each build, so a build needs access to that origin. The address comes from the environment of the process or from the `.env` files of the app. For a Web build with `VITE_AUTH_MODE=bff`, set it to the value of `UPSTREAM_CLOUD_URL`. Each app that shows the settings pages needs the plugin. A client without keys verifies nothing, so it shows no signatures.
+
 ## Account usage
 
 `FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.

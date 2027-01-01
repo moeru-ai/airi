@@ -52,7 +52,7 @@ export {
   streamFrom,
 } from './runtime/llm-service'
 export { bareCommandWordOf, calledRecipeOf, commandOf, commandRecipeOf, commandRecipesOf, commandWordOf, commandWordsOf, decisionOptions, invocationsOf, isBackgroundRecipe, isStartableRecipe, judgeDecision, leadingNameOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds, selectCommandRecipe, usableRecipes } from './runtime/recipe'
-export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
+export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission, RecipeToken } from './runtime/recipe'
 export { continuationSource } from './runtime/request-context'
 export {
   categorizeResponse,

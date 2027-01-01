@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { LoadedRecipeCards } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
+import type { RecipeFile } from '@proj-airi/stage-ui/libs/recipe-file'
+import type { RecipeCase } from '@proj-airi/stage-ui/libs/recipe-signing-cloud'
 import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
 
 import { commandWordsOf } from '@proj-airi/core-agent'
@@ -8,27 +10,31 @@ import { CardWall, ChatBubblePart, ChatRecipeCardsPreview } from '@proj-airi/sta
 import { loadRecipeCards } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { useRecipeSignatures } from '@proj-airi/stage-ui/composables/use-recipe-signatures'
 import { useSettingsSearchTarget } from '@proj-airi/stage-ui/composables/use-settings-search'
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
 import { recipeContentOf } from '@proj-airi/stage-ui/libs/recipe-content'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
 import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
+import { useRecipeSignaturesStore } from '@proj-airi/stage-ui/stores/recipe-signatures'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { RECIPE_ICONS } from '@proj-airi/stage-ui/tools/icons'
-import { Button, Checkbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
+import { Alert, Button, Checkbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
 import { useFileDialog, usePreferredReducedMotion } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { usePageViewHeight } from '../../../../composables/use-page-view-height'
 import { useRecipeApproval } from '../../../../composables/use-recipe-approval'
+import { useRecipeAuthors } from '../../../../composables/use-recipe-authors'
+import { useRecipeStandings } from '../components/recipe-standings'
 import { BUILTIN_RECIPES, recipeSearchKey } from '../memory-long-term-recipes.search'
 
 /** Recipe types that the owner can write. */
@@ -61,7 +67,11 @@ const frequencyLabels = computed(() => ({
 const router = useRouter()
 const recipesStore = useRecipesStore()
 const { trackMemoryItemManaged, trackSettingsChanged } = useAnalytics()
-const { recipes } = storeToRefs(recipesStore)
+const { recipes, blocked } = storeToRefs(recipesStore)
+const signatures = useRecipeSignaturesStore()
+const signatureViews = useRecipeSignatures(() => recipes.value)
+const { nameOf, isOwn } = useRecipeAuthors()
+const { labels: standingLabels } = useRecipeStandings()
 const toolCards = useToolCardsStore()
 const { replyCardsEnabled, replyCardFrequency, askQuestionsEnabled } = storeToRefs(toolCards)
 const stickers = useStickersStore()
@@ -136,10 +146,28 @@ function typeOf(recipe: Recipe): RecipeType {
   return recipe.decision ? 'decision' : 'instructions'
 }
 
+/** Who made a signed recipe, with its version, and what the owner must know about the signature. */
+function originOf(recipe: Recipe) {
+  const view = signatureViews.value?.get(recipe.id)
+  if (!view?.release)
+    return [sourceLabels.value[recipe.source], ...(view?.standing === 'newer' ? [standingLabels.value.newer] : [])]
+  const author = isOwn(recipe, view) ? sourceLabels.value.user : nameOf(view.release.author)
+  const version = t('settings.pages.modules.memory-long-term.recipes.signature.version', { version: view.release.version })
+  return [author, version, ...(view.standing === 'valid' ? [] : [standingLabels.value[view.standing]])]
+}
+
+/** The line in red under the facts: the recipe is blocked, or its signature is false. */
+function dangerOf(recipe: Recipe) {
+  const block = blocked.value.get(recipe.id)
+  if (block)
+    return t('settings.pages.modules.memory-long-term.recipes.blocked', { reason: block.reason })
+  return signatureViews.value?.get(recipe.id)?.standing === 'invalid' ? standingLabels.value.invalid : undefined
+}
+
 /** One line of facts: type, source, background, and the keywords. */
 function metaOf(recipe: Recipe) {
   const parts = [styleLabels.value[typeOf(recipe)]]
-  parts.push(sourceLabels.value[recipe.source])
+  parts.push(...originOf(recipe))
   if (recipe.background)
     parts.push(t('settings.pages.modules.memory-long-term.recipes.background.tag'))
   // The list counts and shows the code words that the owner can type, so a repeat or an empty word of an older version
@@ -282,23 +310,60 @@ async function remove(recipe: Recipe, event: MouseEvent) {
 
 // A recipe file carries what a recipe does. It comes in unapproved and off, like a proposal of the character.
 const recipeFiles = useFileDialog({ accept: '.json,application/json', multiple: false, reset: true })
+const importing = ref(false)
+/** A file with what the recipe keeps of it after the import. */
+interface ReadFile { file: RecipeFile, name: string, kept: Pick<Recipe, 'signed' | 'file'> }
+/** A file that waits for a decision of the owner, or that a block refuses. */
+const heldFile = shallowRef<ReadFile & ({ state: 'changed' | 'invalid' } | { state: 'blocked', block: RecipeCase })>()
+
 recipeFiles.onChange(async (files) => {
   const file = files?.[0]
   if (!file)
     return
-  const recipe = readRecipeFile(await file.text(), new Set(recipes.value.map(item => item.id)))
-  if (!recipe) {
+  heldFile.value = undefined
+  const read = readRecipeFile(await file.text(), new Set(recipes.value.map(item => item.id)))
+  if (!read) {
     toast.error(t('settings.pages.modules.memory-long-term.recipes.import_invalid'))
     return
   }
-  // No two recipes share a name, so a file whose recipe has the name of another one comes in as `name 2`.
-  const proposal = await recipesStore.propose(recipe, 'imported')
-  if (proposal)
-    toast.success(t('settings.pages.modules.memory-long-term.recipes.import_done', { name: proposal.name }))
+  importing.value = true
+  const { standing, kept, block } = await signatures.inspect(read).finally(() => importing.value = false)
+  const held = { file: read, name: read.recipe.name, kept }
+  if (block)
+    heldFile.value = { ...held, state: 'blocked', block }
+  else if (signatures.available && (standing === 'changed' || standing === 'invalid'))
+    heldFile.value = { ...held, state: standing }
+  else
+    await importFile(held)
 })
 
-function exportRecipe(recipe: Recipe) {
-  useDownload(new Blob([recipeFileOf(recipe)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
+async function importFile({ file, name, kept }: ReadFile) {
+  // The list of harmful recipes can change while the file waits for the owner.
+  const block = await signatures.blockOf(file)
+  heldFile.value = block && { file, name, kept, state: 'blocked', block }
+  if (block)
+    return
+  // No two recipes share a name, so a file whose recipe has the name of another one comes in as `name 2`.
+  const proposal = await recipesStore.propose(file.recipe, 'imported', kept)
+  if (proposal)
+    toast.success(t('settings.pages.modules.memory-long-term.recipes.import_done', { name: proposal.name }))
+}
+
+/** The texts of the held file. They stay while the notice folds away. */
+const heldNotice = computed<{ tone: 'warning' | 'danger', title: string, text: string } | undefined>((before) => {
+  if (!heldFile.value)
+    return before
+  const held = heldFile.value
+  const { state, name } = held
+  if (held.state === 'blocked')
+    return { tone: 'danger', title: t('settings.pages.modules.memory-long-term.recipes.import_blocked', { name }), text: t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: held.block.reason, id: held.block.caseId }) }
+  if (state === 'invalid')
+    return { tone: 'danger', title: t('settings.pages.modules.memory-long-term.recipes.import_invalid_signature.title', { name }), text: t('settings.pages.modules.memory-long-term.recipes.import_invalid_signature.description') }
+  return { tone: 'warning', title: t('settings.pages.modules.memory-long-term.recipes.import_changed.title', { name }), text: t('settings.pages.modules.memory-long-term.recipes.import_changed.description') }
+})
+
+async function exportRecipe(recipe: Recipe) {
+  useDownload(new Blob([await recipeFileOf(recipe, signatures.judge)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
 }
 
 async function toggleRecipeEnabled(id: string, value: boolean) {
@@ -316,7 +381,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
       <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
       <div :class="['m-1 flex flex-wrap gap-2']">
         <Button size="sm" icon="i-mingcute:alarm-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.timers.button', { count: timers.length }, timers.length)" @click="router.push('/settings/modules/memory-long-term-recipes/timers')" />
-        <Button size="sm" icon="i-mingcute:file-import-line" :label="t('settings.pages.modules.memory-long-term.recipes.import_button')" @click="recipeFiles.open()" />
+        <Button size="sm" icon="i-mingcute:file-import-line" :label="t('settings.pages.modules.memory-long-term.recipes.import_button')" :loading="importing" @click="recipeFiles.open()" />
         <Button size="sm" variant="primary" icon="i-mingcute:add-circle-line" :label="t('settings.pages.modules.memory-long-term.recipes.add_button')" @click="choosingType = !choosingType" />
       </div>
     </div>
@@ -345,7 +410,26 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
       </button>
     </div>
 
-    <CardWall v-if="viewHeight" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
+    <!-- The gap of the page is inside the notice, so the edge of the notice moves the wall with it. -->
+    <div :class="['-mt-4']">
+      <TransitionVertical :duration="reducedMotion === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION">
+        <div v-if="heldFile && heldNotice">
+          <div :class="['pt-4']">
+            <!-- On a narrow page, the buttons wrap under the text. -->
+            <Alert :tone="heldNotice.tone" :title="heldNotice.title" actions-placement="end" live="polite" :class="['flex-wrap', '[&>div:nth-child(2)]:basis-48', '[&>div:last-child]:ml-auto']">
+              {{ heldNotice.text }}
+              <template #actions>
+                <Button size="sm" :label="heldFile.state === 'blocked' ? t('settings.pages.modules.memory-long-term.recipes.import_close') : t('settings.pages.modules.memory-long-term.recipes.cancel')" @click="heldFile = undefined" />
+                <Button v-if="heldFile.state !== 'blocked'" size="sm" variant="primary" :label="t('settings.pages.modules.memory-long-term.recipes.import_anyway')" @click="importFile(heldFile)" />
+              </template>
+            </Alert>
+          </div>
+        </div>
+      </TransitionVertical>
+    </div>
+
+    <!-- The first frame of a cell names its author, so the wall waits for the signatures. -->
+    <CardWall v-if="viewHeight && (signatureViews || !signatures.available)" v-slot="{ item }" :items="items" :prepare="prepareCard" :reach="searchedItem">
       <section
         data-recipe-cell
         :data-settings-search="recipeSearchKey(item)"
@@ -406,15 +490,16 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
             <div :class="['min-h-7 flex items-center gap-1.5', 'text-sm font-medium']">
               <span :class="[TYPE_ICONS[typeOf(recipeOf(item)!)], 'shrink-0 text-base', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
               <span :class="['min-w-0 flex-1 truncate']">{{ recipeOf(item)!.name }}</span>
+              <!-- A blocked recipe does not run, so it has no switch and takes no approval. -->
               <Checkbox
-                v-if="recipeOf(item)!.approved"
+                v-if="!blocked.has(item) && recipeOf(item)!.approved"
                 :model-value="recipeOf(item)!.enabled"
                 :aria-label="t('settings.pages.modules.memory-long-term.recipes.enabled', { name: recipeOf(item)!.name })"
                 @update:model-value="value => toggleRecipeEnabled(item, value)"
               />
               <!-- The approve button narrows into the switch, with the thumb on the right, before the switch takes its place. -->
               <button
-                v-else
+                v-else-if="!blocked.has(item)"
                 type="button"
                 :class="[
                   'relative shrink-0 overflow-hidden', 'h-7', 'text-xs font-medium',
@@ -437,15 +522,19 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               </button>
             </div>
             <span :class="['-mt-1.5 flex items-center gap-1', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
-              <template v-if="!recipeOf(item)!.approved">
+              <template v-if="!blocked.has(item) && !recipeOf(item)!.approved">
                 <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-xs']" aria-hidden="true" />
                 <span :class="['shrink-0']">{{ t('settings.pages.modules.memory-long-term.recipes.pending_short') }} ·</span>
               </template>
               <span :class="['min-w-0 truncate']">{{ metaOf(recipeOf(item)!) }}</span>
             </span>
+            <span v-if="dangerOf(recipeOf(item)!)" :class="['-mt-1 flex items-start gap-1', 'text-xs font-medium', 'text-red-600 dark:text-red-400']">
+              <span :class="['i-mingcute:close-circle-fill', 'mt-px shrink-0 text-sm']" aria-hidden="true" />
+              <span :class="['min-w-0 break-words']">{{ dangerOf(recipeOf(item)!) }}</span>
+            </span>
             <!-- The new version opens on its edit page, where the owner reads it and approves it. -->
             <button
-              v-if="newVersionOf(item)"
+              v-if="!blocked.has(item) && newVersionOf(item)"
               type="button"
               :class="[
                 '-mt-1 self-start flex items-center gap-1', 'text-xs font-medium',
@@ -461,7 +550,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
             </p>
             <div :class="['flex flex-wrap items-center', 'gap-1.5']">
               <Button size="sm" icon="i-mingcute:edit-2-line" :label="t('settings.pages.modules.memory-long-term.recipes.edit')" @click="editRecipe(item)" />
-              <Button size="sm" icon="i-mingcute:file-export-line" :label="t('settings.pages.modules.memory-long-term.recipes.export')" @click="exportRecipe(recipeOf(item)!)" />
+              <Button v-if="!blocked.has(item)" size="sm" icon="i-mingcute:file-export-line" :label="t('settings.pages.modules.memory-long-term.recipes.export')" @click="exportRecipe(recipeOf(item)!)" />
               <Button
                 size="sm"
                 :class="['ms-auto', armedId === item ? 'font-semibold text-red-500! dark:text-red-400!' : '']"

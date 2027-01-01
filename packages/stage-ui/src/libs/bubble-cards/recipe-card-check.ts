@@ -59,12 +59,15 @@ function iconsOf(node: CardNode, names = new Set<string>()): Set<string> {
   return names
 }
 
-/** Loads a module for a check, runs `use` on it, and frees it. A module that does not load gives what `failed` makes. */
-async function withModule<T>(module: string, use: (script: CardScript) => T | Promise<T>, failed: (message: string) => T): Promise<T> {
+/**
+ * Loads a module for a check, runs `use` on it, and frees it. A module that does not load, or that `mayRun` refuses (see
+ * `CardScript.load`), gives what `failed` makes.
+ */
+async function withModule<T>(module: string, mayRun: () => boolean, use: (script: CardScript) => T | Promise<T>, failed: (message: string) => T): Promise<T> {
   let script: CardScript
   try {
     const { CardScript } = await import('./script')
-    script = await CardScript.load(module, 'recipe-check.js')
+    script = await CardScript.load(module, 'recipe-check.js', mayRun)
   }
   catch (error) {
     return failed(`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`)
@@ -118,12 +121,12 @@ export interface RecipeCardCheck {
  * note goes to `advice`. `elements` takes the problems of the elements that a view returns, besides the problems, so the
  * caller can give the rules of the elements with them.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[], notes?: string[], elements?: string[], stored?: unknown } = {}): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[], options: { mayRun: () => boolean, advice?: string[], notes?: string[], elements?: string[], stored?: unknown }): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
     return cards.map(card => `The card "${card.name}" needs a module that exports \`cards.${card.name}\`.`)
-  return withModule(module, async (script) => {
+  return withModule(module, options.mayRun, async (script) => {
     const problems: string[] = []
     const proposalOnly = options.advice ?? problems
     for (const card of cards) {
@@ -268,10 +271,10 @@ function isObjectSchema(value: unknown) {
  * and parameters that are a JSON Schema of an object, because the chat sends the tools of usable recipes with every
  * request, and a broken tool fails the request. The model reads the problems and fixes the module.
  */
-export async function problemsOfRecipeTools(module: string | undefined): Promise<string[]> {
+export async function problemsOfRecipeTools(module: string | undefined, mayRun: () => boolean): Promise<string[]> {
   if (!module)
     return []
-  return withModule(module, (script) => {
+  return withModule(module, mayRun, (script) => {
     const problems: string[] = []
     // The chat names a tool from the id of its recipe, so a prefix of the longest form stands for every recipe.
     const prefix = recipeToolPrefix('recipe:00000000')
@@ -299,10 +302,10 @@ export async function problemsOfRecipeTools(module: string | undefined): Promise
  * without `storage.migrate` leaves the stored value unread. `undefined` for a module without a storage or one that does
  * not load.
  */
-export async function storageOf(module: string | undefined): Promise<CardStorageDeclaration | undefined> {
+export async function storageOf(module: string | undefined, mayRun: () => boolean): Promise<CardStorageDeclaration | undefined> {
   if (!module)
     return undefined
-  return withModule<CardStorageDeclaration | undefined>(module, script => script.storage(), () => undefined)
+  return withModule<CardStorageDeclaration | undefined>(module, mayRun, script => script.storage(), () => undefined)
 }
 
 /**
@@ -314,10 +317,10 @@ export async function storageOf(module: string | undefined): Promise<CardStorage
 export type StorageReading = 'read' | 'undeclared' | 'unconverted'
 
 /** Tries `module` on a copy of the stored value. Nothing is stored. */
-export async function storageReadingOf(module: string | undefined, record: StoredRecipeValue): Promise<StorageReading> {
+export async function storageReadingOf(module: string | undefined, record: StoredRecipeValue, mayRun: () => boolean): Promise<StorageReading> {
   if (!module)
     return 'undeclared'
-  return withModule<StorageReading>(module, (script) => {
+  return withModule<StorageReading>(module, mayRun, (script) => {
     if (!script.storage())
       return 'undeclared'
     return readStored(script, record) ? 'read' : 'unconverted'

@@ -157,8 +157,21 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
+/**
+ * The signatures of recipes: the author signs a recipe with the account, and a client shows who signed a recipe file and
+ * whether someone changed it. It starts disabled until Cloud grants rollout access, because it needs the signing routes
+ * of Cloud. See `docs/ai/adr/2026-12-31-recipe-signatures.md`.
+ */
+export const RECIPE_SIGNATURES_FLAG: FeatureFlag = {
+  key: 'recipe-signatures',
+  titleKey: 'settings.pages.system.experimental.features.recipe_signatures.title',
+  descriptionKey: 'settings.pages.system.experimental.features.recipe_signatures.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MARKET_CARD_UPDATES_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG, RECIPE_SIGNATURES_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

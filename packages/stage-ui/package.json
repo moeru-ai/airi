@@ -39,6 +39,7 @@
     "./libs/inference": "./src/libs/inference/index.ts",
     "./libs/product-signals": "./src/libs/product-signals/index.ts",
     "./libs/recipe-file": "./src/libs/recipe-file.ts",
+    "./libs/recipe-signature": "./src/libs/recipe-signature/index.ts",
     "./libs/bubble-cards": "./src/libs/bubble-cards/index.ts",
     "./libs/bubble-cards/script": "./src/libs/bubble-cards/script.ts",
     "./libs/cards": "./src/libs/cards/index.ts",
@@ -71,6 +72,7 @@
     "./workers/*": "./src/workers/*.ts",
     "./workers": "./src/workers/index.ts",
     "./utils": "./src/utils/index.ts",
+    "./vite/*": "./src/vite/*.ts",
     "./types/*": "./src/types/*.ts",
     "./types": "./src/types/index.ts"
   },
@@ -99,6 +101,7 @@
     "@iconify/utils": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
+    "@noble/post-quantum": "catalog:",
     "@openuidev/lang-core": "catalog:",
     "@pinia/colada": "catalog:",
     "@proj-airi/agents": "workspace:^",
