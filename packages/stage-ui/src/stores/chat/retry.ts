@@ -22,6 +22,7 @@ export function retrySource(messages: readonly ChatHistoryItem[], index: number)
     if (message?.role !== 'assistant')
       continue
     if (message.slices.some(slice => slice.type === 'tool-call' && slice.toolCall.toolName === 'computer_act')
+      || message.slices.some(slice => slice.type === 'part' && slice.calls?.some(call => call.tool.endsWith('::computer_act')))
       || message.generationTranscript?.rounds.some(round => round.toolInvocations.some(call => call.name === 'computer_act'))
       || message.tool_calls?.some(call => call.function.name === 'computer_act')
       || message.providerTranscript?.some(part => part.role === 'assistant' && part.tool_calls?.some(call => call.function.name === 'computer_act'))) {

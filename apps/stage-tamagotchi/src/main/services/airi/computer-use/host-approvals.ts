@@ -35,7 +35,7 @@ export function setupHostApprovals(params: {
 }) {
   const log = useLogg('main/host-approvals').useGlobalConfig()
   const { context } = createContext(ipcMain)
-  const waiting = new Map<string, { view: TerminalApprovalView, decide: (approved: boolean) => void }>()
+  const waiting = new Map<string, { view: TerminalApprovalView, decide: (approved: boolean) => boolean }>()
 
   const surfaces = new ChatSurfaces(params)
   const broadcast = createWindowBroadcast(error => log.withError(error).warn('Failed to publish a host approval'))
@@ -43,9 +43,9 @@ export function setupHostApprovals(params: {
   defineInvokeHandler(context, hostApprovalList, (_, options) => surfaces.admits(requireMainFrameSender(options)) ? [...waiting.values()].map(entry => entry.view) : [])
   defineInvokeHandler(context, hostApprovalDecide, (input, options) => {
     if (!surfaces.admits(requireMainFrameSender(options)))
-      return
+      return false
     const { actionId, approved } = v.parse(decisionSchema, input)
-    waiting.get(actionId)?.decide(approved)
+    return waiting.get(actionId)?.decide(approved) ?? false
   })
 
   /** Asks the owner by a system notification when no chat window has focus. A click opens the chat at the card. */
@@ -95,7 +95,14 @@ export function setupHostApprovals(params: {
       // The card closes at the expiry. Main checks the action again before it runs.
       if (expiresAt !== undefined)
         expiry = setTimeout(finish, Math.max(0, expiresAt - Date.now()), 'closed')
-      waiting.set(view.actionId, { view, decide: approved => finish(!isPending() ? 'closed' : approved ? 'approved' : 'rejected') })
+      waiting.set(view.actionId, {
+        view,
+        decide: (approved) => {
+          const pending = isPending()
+          finish(!pending ? 'closed' : approved ? 'approved' : 'rejected')
+          return pending
+        },
+      })
       broadcast(surfaces.windows(), hostApprovalPresented, view)
       notification = notifyAway(view)
     })

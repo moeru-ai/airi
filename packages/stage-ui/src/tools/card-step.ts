@@ -89,6 +89,8 @@ export async function createCardStepTool(options: {
   /** The code on trial, once it starts its first call or once it ended. Undefined when `signal` aborts first. */
   trialRunOf: (id: string, until: 'start' | 'end', signal?: AbortSignal) => Promise<CardTrialRun | undefined>
   settleTrial: (id: string, decision: ApprovalDecision | undefined) => Promise<void>
+  /** Whether the session has the tool that reads a recipe. The session of a background recipe has none. */
+  readsRecipes: boolean
   /** Takes back the code that this computer keeps for a step. False when it keeps none. */
   rejectCode: (recipeId: string, step: string, problem: string) => Promise<boolean>
 }): Promise<ExecutableTool[]> {
@@ -96,7 +98,7 @@ export async function createCardStepTool(options: {
     tool({
       name: CARD_STEP_TOOL_NAME,
       description: [
-        'Answers a step that a card script waits for on this computer. A message of the card names the step, what it does, and its input. Use this tool only for such a message. The manual of the recipe has the rules that the step obeys. When you do not see the manual, read the recipe with `builtIn_readRecipe` first.',
+        `Answers a step that a card script waits for on this computer. A message of the card names the step, what it does, and its input. Use this tool only for such a message. The manual of the recipe has the rules that the step obeys.${options.readsRecipes ? ' When you do not see the manual, read the recipe with \`builtIn_readRecipe\` first.' : ''}`,
         'Give code, so the card does the step alone the next time. First find out with your tools what this computer has. Prefer a command of the system to a program that is not installed. Pick one that can do all that the description says.',
         'The code is a module for QuickJS: `export default async ({ input, call }) => { ... }`. `input` is the input of the step, and the value that the function returns is its result. `await call(tool, args)` calls a tool by its server and its name, as `server::tool`. `airi-terminal::terminal_exec` runs a shell command with the argument `command`, and the tools of each connected MCP server work the same way.',
         '`call` gives the output alone, without the parts that you see around it when you use the tool yourself. A command gives `{ exitCode, stdout, stderr }`. Another tool gives its structured content, or else its text.',

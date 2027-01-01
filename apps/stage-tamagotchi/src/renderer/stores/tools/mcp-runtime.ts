@@ -272,10 +272,10 @@ export function useMcpRuntime() {
       return { tools, connected: Boolean(servers?.length || catalog?.length) }
   }
 
-  /** The notice with the result of an action reached its chat. */
-  function noticeArrived(actionId: string) {
+  /** The notice with the result of an action reached its chat, or the chat did not take it. No other notice comes. */
+  function noticeEnded(actionId: string) {
     pending.delete(actionId)
   }
 
-  return { discover, cancelDiscovery, noticeArrived }
+  return { discover, cancelDiscovery, noticeEnded }
 }

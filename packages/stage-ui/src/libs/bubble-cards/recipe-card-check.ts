@@ -26,7 +26,7 @@ const MAX_CHECKED_EVENTS = 64
  * The effects whose answer comes back to the card as an event. An ended card takes no events, so the same event cannot
  * also end it.
  */
-const ANSWERED_EFFECTS = [['ask', 'an ask'], ['fetch', 'a fetch'], ['open', 'an open'], ['save', 'a save with a name'], ['wake', 'a wake']] as const
+const ANSWERED_EFFECTS = [['ask', 'an ask'], ['fetch', 'a fetch'], ['open', 'an open'], ['save', 'a save with a name'], ['wake', 'a wake'], ['run', 'a script']] as const
 
 /** The events that the elements of a card send, made up in the shapes that the host sends, so the check can run `on`. */
 function eventsOf(node: CardNode, events: CardEvent[] = []): CardEvent[] {
@@ -143,9 +143,10 @@ export async function problemsOfStepCode(code: string): Promise<string[]> {
  *
  * `notes` takes the note that the check left events unchecked, which never keeps a recipe from saving. Without it, the
  * note goes to `advice`. `elements` takes the problems of the elements that a view returns, besides the problems, so the
- * caller can give the rules of the elements with them.
+ * caller can give the rules of the elements with them. `names` holds the names of all cards of the recipe, for a check of
+ * some of them.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[], options: { mayRun: () => boolean, advice?: string[], notes?: string[], elements?: string[], stored?: unknown }): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[], options: { mayRun: () => boolean, advice?: string[], notes?: string[], elements?: string[], stored?: unknown, names?: readonly string[] }): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
@@ -154,8 +155,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
     const problems: string[] = []
     const proposalOnly = options.advice ?? problems
     const opening = script.start()
-    if (opening && !cards.some(card => card.name === opening.card))
-      problems.push(`\`start\` names the card "${opening.card}", which the recipe does not have. Its cards are: ${cards.map(card => card.name).join(', ')}.`)
+    const names = options.names ?? cards.map(card => card.name)
+    if (opening && !names.includes(opening.card))
+      problems.push(`\`start\` names the card "${opening.card}", which the recipe does not have. Its cards are: ${names.join(', ')}.`)
     // Only scripts get these helpers. Another card can name a function of its own `local`.
     const scripts = script.typeOf(['runs']) === 'object' ? module : ''
     if (/\bfiles\.(?:write|read)\(/.test(scripts) && !capabilities.includes('files'))
@@ -258,7 +260,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           proposalOnly.push(`Card "${card.name}": the action "${event.name}" ${sent} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take it, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
         }
         const ends = outcome.effects?.end ? outcome.effects : undefined
-        const answered = ends ? ANSWERED_EFFECTS.filter(([key]) => key === 'save' ? ends.save?.name : key === 'wake' ? ends.wake && !('stop' in ends.wake) : ends[key]) : []
+        const answered = ends ? ANSWERED_EFFECTS.filter(([key]) => key === 'save' ? ends.save?.name : key === 'wake' ? ends.wake && !('stop' in ends.wake) : key === 'run' ? ends.run?.some(run => !('stop' in run)) : ends[key]) : []
         if (answered.length)
           proposalOnly.push(`Card "${card.name}": \`on\` returns \`end\` with ${answered.map(([, label]) => label).join(' and ')} on "${event.name}", and an ended card takes no events, so the answer never comes back. Return it without \`end\`, and end the card in the event that brings the answer.`)
         if (outcome.effects?.store)

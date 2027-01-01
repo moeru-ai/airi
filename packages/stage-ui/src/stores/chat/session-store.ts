@@ -435,8 +435,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ])
   }
 
-  /** Acknowledge a user message only after storage succeeds. Retries use its stable identity. */
-  async function commitUserMessage(sessionId: string, message: Extract<ChatHistoryItem, { role: 'user' }> & { id: string }) {
+  /**
+   * Acknowledge a user message only after storage succeeds. Retries use its stable identity. `reply` is a reply that is
+   * there at once, for example the card of a code word. Both go in with one write, so no other message comes between
+   * them, and a write that fails leaves neither.
+   */
+  async function commitUserMessage(sessionId: string, message: Extract<ChatHistoryItem, { role: 'user' }> & { id: string }, reply?: ChatHistoryItem & { id: string }) {
     if (!sessionMetas.value[sessionId])
       throw new Error('Cannot commit a message to an unknown session')
     const generation = getSessionGeneration(sessionId)
@@ -444,8 +448,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const existing = messages.find(item => item.id === message.id)
     if (existing && existing.role !== 'user')
       throw new Error('Message identity belongs to another message type')
-    if (!existing)
-      replaceSessionMessages(sessionId, [...messages, message], { persist: false })
+    const added = existing ? [] : reply ? [message, reply] : [message]
+    if (added.length)
+      replaceSessionMessages(sessionId, [...messages, ...added], { persist: false })
     try {
       await persistSession(sessionId)
       if (getSessionGeneration(sessionId) !== generation || !sessionMetas.value[sessionId]
@@ -454,10 +459,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       }
     }
     catch (error) {
-      if (!existing) {
+      if (added.length) {
         const current = sessionMessages.value[sessionId]
         if (current)
-          replaceSessionMessages(sessionId, current.filter(item => item.id !== message.id), { persist: false })
+          replaceSessionMessages(sessionId, current.filter(item => !added.some(entry => entry.id === item.id)), { persist: false })
       }
       throw error
     }
@@ -550,8 +555,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const messages = sessionMessages.value[sessionId]
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
-    if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId))
+    if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId)) {
+      // The message left while the call ran, so nothing shows its details any more.
+      if (messages)
+        await cardCallsRepo.delete(sessionId, calls.map(call => call.id))
       return
+    }
     const dropped: string[] = []
     const slices = toRaw(message.slices).map((slice) => {
       if (slice.type !== 'part' || slice.id !== partId)
@@ -2864,6 +2873,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     updateUserMessage,
     replaceSessionHistory,
     settleProvisionalDeletions,
+    releaseRemovedCalls,
     recordInterruption,
     persistSessionMessages,
     getSessionMessages,

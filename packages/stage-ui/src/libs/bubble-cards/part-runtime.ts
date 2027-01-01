@@ -1,7 +1,7 @@
 import type { Emotion } from '../../constants/emotions'
 import type { ChatHistoryItem, ChatSlicesPart } from '../../types/chat'
 import type { CardBudget, CardCall, CardHeldKind, CardQuestion, CardSource, CardTimer, CardTimersChange, CardUse } from './card-ledger'
-import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardRunning, CardScript } from './script'
+import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardRunEffect, CardRunning, CardScript } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
 import { millisecondsInMinute } from 'date-fns/constants'
@@ -507,10 +507,25 @@ export class CardPartRuntime {
     return Object.fromEntries([...this.runs.keys()].map(name => [name, true as const]))
   }
 
-  /** The scripts that run once the effects of an event applied. */
-  private runningAfter(runs: CardEffects['run'] = []): CardRunning {
-    const names = new Set(this.runs.keys())
+  /**
+   * The start or the stop that the list `runs` of an event leaves for each script. The list applies in its order: a start
+   * after a stop runs the script again, and a start of a script that runs changes nothing.
+   */
+  private planOf(runs: CardEffects['run'] = []) {
+    const plan = new Map<string, CardRunEffect>()
     for (const run of runs) {
+      const last = plan.get(run.name)
+      const runsThen = last ? !('stop' in last) : this.runs.has(run.name)
+      if ('stop' in run || run.restart || !runsThen)
+        plan.set(run.name, run)
+    }
+    return [...plan.values()]
+  }
+
+  /** The scripts that run once the `plan` of an event applied. */
+  private runningAfter(plan: readonly CardRunEffect[]): CardRunning {
+    const names = new Set(this.runs.keys())
+    for (const run of plan) {
       if ('stop' in run)
         names.delete(run.name)
       else
@@ -706,9 +721,10 @@ export class CardPartRuntime {
         handOn = { id: spend.id, allows: [] }
       else if (spend.local.length)
         handOn = { id: nanoid(), allows: [...spend.local] }
+      const plan = this.planOf(effects.run)
       // The model reads the actions of the part as the event leaves it, where it acts next. They are read before the
       // writes, because a recipe that turns off meanwhile frees its module.
-      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored, this.runningAfter(effects.run)) : undefined
+      const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored, this.runningAfter(plan)) : undefined
 
       if (effects.end) {
         change.ended = true
@@ -771,7 +787,7 @@ export class CardPartRuntime {
           refusals.push(() => this.refuse(request.name, request.refused ? 'request' : 'limit', fromTimer, false, work))
       }
       const stops: string[] = []
-      for (const run of effects.run ?? []) {
+      for (const run of plan) {
         const { name } = run
         if ('stop' in run) {
           stops.push(name)
@@ -785,8 +801,6 @@ export class CardPartRuntime {
           refusals.push(() => this.refuse(`${name}:done`, missed ? 'missed' : 'missing', fromTimer, false, work))
           continue
         }
-        if (this.runs.has(name) && !run.restart)
-          continue
         change.calls = [...change.calls ?? [], { operation: 'run', event: `${name}:done`, ...(fromTimer ? { from: fromTimer } : {}) }]
         const begins = { name, value: run.value, part: { ...part, state: update ? update.state : state, text }, stored: effects.store ? effects.store.value : stored }
         starts.push(started => void this.runScript({ ...begins, work: started }, fromTimer, change.budget?.id))

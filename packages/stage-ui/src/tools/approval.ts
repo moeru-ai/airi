@@ -195,8 +195,11 @@ export const approvalStateEvent = defineEventa<{ id: string, state: ApprovalStat
  * an answer, also none when no window runs it anymore.
  */
 export const approvalAskEvent = defineEventa<{ id: string }>('eventa:approvals:ask')
-/** The owner decided on a card, in any window. */
-export const approvalDecideEvent = defineEventa<{ id: string, decision: ApprovalDecision }>('eventa:approvals:decide')
+/**
+ * The owner decided on a card, in any window. `kind` is the question that the card showed. A call can ask a second one, and
+ * a decision on the first does not answer it.
+ */
+export const approvalDecideEvent = defineEventa<{ id: string, kind: string, decision: ApprovalDecision }>('eventa:approvals:decide')
 /** The result of a call reached the message, so the windows drop its state. */
 export const approvalForgetEvent = defineEventa<{ id: string }>('eventa:approvals:forget')
 
@@ -234,7 +237,7 @@ context?.on(approvalAskEvent, ({ body }) => {
     void context.emit(approvalStateEvent, { id: body.id, state })
 })
 context?.on(approvalDecideEvent, ({ body }) => {
-  if (body && !localCalls.has(body.id))
+  if (body && !localCalls.has(body.id) && approvalStates.get(body.id)?.request.kind === body.kind)
     resolvers.get(body.id)?.(body.decision)
 })
 context?.on(approvalForgetEvent, ({ body }) => {
@@ -348,9 +351,10 @@ export function requestLocalApproval(id: string, request: ApprovalRequest): Prom
 
 /** Sends the owner's decision to the call, in whichever window it waits. A local call gets it only in this window. */
 export function decideApproval(id: string, decision: ApprovalDecision) {
+  const kind = approvalStates.get(id)?.request.kind
   resolvers.get(id)?.(decision)
-  if (!localCalls.has(id))
-    void context?.emit(approvalDecideEvent, { id, decision })
+  if (!localCalls.has(id) && kind !== undefined)
+    void context?.emit(approvalDecideEvent, { id, kind, decision })
 }
 
 /**

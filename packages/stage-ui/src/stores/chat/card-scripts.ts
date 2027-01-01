@@ -140,7 +140,7 @@ interface ScriptContext {
   source: string
   /** The last call of the script failed, so the record already shows where the script stopped. */
   callFailed?: boolean
-  /** Nobody knows how the last call of the script ended. */
+  /** Nobody knows how a call of the script ended. A later call that works does not change this. */
   callUnknown?: boolean
   /** Wakes the script when the code of a step starts, by the number of its `local` call. */
   starts: Map<number, () => void>
@@ -310,13 +310,13 @@ export class CardScripts {
     keep('running')
     try {
       const result = await call(waits => keep(waits ? 'waiting' : 'running'))
-      context.callFailed = context.callUnknown = false
+      context.callFailed = false
       keep('done', { result })
       return result
     }
     catch (error) {
       context.callFailed = true
-      context.callUnknown = error instanceof CardCallUnknown
+      context.callUnknown ||= error instanceof CardCallUnknown
       const state = signal.aborted ? 'stopped' : error instanceof CardCallUnknown ? 'unknown' : 'error'
       keep(state, { error: errorMessageFrom(error) })
       throw error
@@ -378,6 +378,9 @@ export class CardScripts {
     if (typeof does !== 'string')
       throw new Error(`The module exports no \`locals.${name}\`, the sentence that says what the step does.`)
     const { recipe } = context
+    // The script can catch the error of a lost call. Its next step can then repeat what that call already did.
+    if (context.callUnknown)
+      throw new Error('The result of an earlier call is unknown, so the step did not run.')
     for (;;) {
       // Another press can come during a trial. It runs the same code, and the same verdict holds for it.
       const open = this.trials.get(keyOf(recipe.id, name))
@@ -477,7 +480,7 @@ export class CardScripts {
     }
     finally {
       context.callFailed = run.callFailed
-      context.callUnknown = run.callUnknown
+      context.callUnknown ||= run.callUnknown
     }
   }
 

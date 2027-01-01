@@ -75,7 +75,7 @@ Cancellation does not report that the operation never ran.
 For `computer_act`, the chat reads the recorded tool result, so a call reads the same in a new reply and after a restart.
 If the answer to an action got lost, the chat asks the owner to check the app before another action.
 Delivery alone cannot confirm the task result. Desktop tools need a new call because a rerun replaces the original evidence.
-Chat also blocks a turn retry if it would discard a `computer_act` call, even when the stream ended before a result arrived.
+Chat also blocks a turn retry if it would discard a `computer_act` call of the character or of a card script, even when the stream ended before a result arrived.
 Check the app before sending a new request.
 
 A new MCP config leaves the bundled Terminal off.

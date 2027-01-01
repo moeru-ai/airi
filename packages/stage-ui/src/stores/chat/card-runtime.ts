@@ -143,7 +143,7 @@ function failureText(recipe: Recipe, card: string, problem: string, part: ChatSl
     `The card "${card}" of the recipe "${recipe.name}" (id ${recipe.id}) failed. ${problem}`,
     ...(part?.text ? [`The card shows: ${part.text}`] : []),
     unknown
-      ? 'Nobody knows whether the last call did its work, and a second one can do it twice. Check with your tools what it did, and tell the owner in one line. Do not run it again and change no code for it.'
+      ? 'Nobody knows whether a call of the script did its work, and a second one can do it twice. Check with your tools what it did, and tell the owner in one line. Do not run it again and change no code for it.'
       : 'Tell the owner in one line what stopped. Finish the work with your tools when the owner still needs it. When the code is wrong, repair it with a change of the recipe.',
   ].join('\n')
 }
@@ -196,7 +196,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const running = ref<Record<string, CardRunning>>({})
   /** How the code on trial ended, by the id of its step. Only the context of the runtimes writes it. */
   const trials = ref<Record<string, CardTrialRun>>({})
-  /** How often the steps of this device changed since the start, so an open page of a recipe reads them again. */
+  /**
+   * How often the steps of this device changed since the start, so an open page of a recipe reads them again. Only the
+   * context of the runtimes writes it.
+   */
   const stepsChanged = ref(0)
   /** The timers of the profile and the next times that wait, for the lists. Only the context of the runtimes writes it. */
   const timers = ref<CardTimerView[]>([])
@@ -1399,6 +1402,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       stepOf: inTimerOwner,
       answerStep: inTimerOwner,
       settleTrial: inTimerOwner,
+      rejectCode: inTimerOwner,
+      saveStep: inTimerOwner,
+      removeStep: inTimerOwner,
       stopTimer: inTimerOwner,
       retryTimers: inTimerOwner,
       applyPart: inTimerOwner,

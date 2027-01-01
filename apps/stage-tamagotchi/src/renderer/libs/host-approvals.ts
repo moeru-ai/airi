@@ -22,7 +22,8 @@ export interface HostApproval {
 /** The actions that wait in Main, as a chat window hears them, and the decisions that it sends back. */
 export interface HostApprovalChannel {
   list: () => Promise<TerminalApprovalView[]>
-  decide: (decision: { actionId: string, approved: boolean }) => Promise<void>
+  /** Resolves to whether Main took the decision. */
+  decide: (decision: { actionId: string, approved: boolean }) => Promise<boolean>
   subscribe: (handlers: {
     presented: (view: TerminalApprovalView) => void
     settled: (actionId: string, outcome: HostApprovalOutcome) => void
@@ -135,10 +136,10 @@ export class HostApprovals {
       this.markSettled(view.actionId)
       if (approved !== undefined && !this.settledByMain.has(view.actionId)) {
         this.onDecided?.(view.kind === 'terminal' ? 'terminal' : 'computer_use', approved)
+        const taken = await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
         const recipeId = scriptRecipeOf(view)
-        if (decision?.always && recipeId)
+        if (taken && decision?.always && recipeId)
           this.onAlways?.(recipeId)
-        await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
       }
     })
   }

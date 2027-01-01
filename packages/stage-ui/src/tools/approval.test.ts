@@ -96,7 +96,7 @@ describe('approval requests', () => {
       expect(other.received).toEqual([{ event: 'state', body: { id, state: expect.objectContaining({ status: 'waiting' }) } }])
 
       // A decision from another window reaches the call that waits here.
-      void other.context.emit(approvalDecideEvent, { id, decision: { approved: false } })
+      void other.context.emit(approvalDecideEvent, { id, kind: request().kind, decision: { approved: false } })
       expect(await waiting).toEqual({ approved: false })
     }
     finally {
@@ -148,7 +148,7 @@ describe('approval requests', () => {
       expect(other.received).toEqual([])
 
       void other.context.emit(approvalStateEvent, { id, state: { status: 'waiting', request: request('forged'), batch: id } })
-      void other.context.emit(approvalDecideEvent, { id, decision: { approved: true } })
+      void other.context.emit(approvalDecideEvent, { id, kind: request().kind, decision: { approved: true } })
       await delivered()
       expect(approvalStates.get(id)?.request).toEqual(request())
       decideApproval(id, { approved: false })

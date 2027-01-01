@@ -930,7 +930,7 @@ export const useChatStore = defineStore('chat', () => {
       // A step of a card script waits for its answer in the conversation of its card, so the tool comes with the cards.
       // Only the desktop app has the tools that such a step calls.
       ...isStageTamagotchi() && usable.some(recipe => recipe.module && recipe.cards?.length)
-        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, until, signal) => cardRuntime.trialRunOf(id, until, signal), settleTrial: (id, decision) => cardRuntime.settleTrial(id, decision), rejectCode: async (recipeId, step, problem) => (ownRecipe === undefined || recipeId === ownRecipe) && await cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
+        ? await createCardStepTool({ stepOf: id => cardRuntime.stepOf(id), answer: (id, answer) => cardRuntime.answerStep(id, answer), trialRunOf: (id, until, signal) => cardRuntime.trialRunOf(id, until, signal), settleTrial: (id, decision) => cardRuntime.settleTrial(id, decision), readsRecipes: ownRecipe === undefined, rejectCode: async (recipeId, step, problem) => (ownRecipe === undefined || recipeId === ownRecipe) && await cardRuntime.rejectCode(recipeId, step, problem), ...cardStepReader })
         : [],
       ...await createRecipeTools(usable, recipes.scriptOf, id => recipes.usable.find(recipe => recipe.id === id), async (recipe, script) => storedFor(script, await recipeStorage.load(recipe.id, PROFILE_CHAT_SCOPE_ID))),
       // Only cards set timers, so the timers of every conversation come with the cards of usable recipes. The context
@@ -2395,9 +2395,8 @@ export const useChatStore = defineStore('chat', () => {
       // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does.
       await waitWithSignal(until(() => activeTurns.value.some(turn => turn.sessionId === sessionId)).toBe(false), abort.signal)
       abort.signal.throwIfAborted()
-      await chatSession.storeMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, ...(replyToMessageId ? { replyToMessageId } : {}) })
       const place = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
-      await chatSession.storeMessage(sessionId, {
+      const { status } = await chatSession.commitUserMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, ...(replyToMessageId ? { replyToMessageId } : {}) }, {
         id: place.messageId,
         role: 'assistant',
         content: '',
@@ -2405,6 +2404,9 @@ export const useChatStore = defineStore('chat', () => {
         tool_results: [],
         createdAt: Date.now(),
       })
+      // The chat has this message already, with the card that it opened.
+      if (status === 'existing')
+        return { sessionId, messageId }
       void cardRuntime.dispatch(place, { name: 'start', value: { word: `/${command.word}`, text: command.rest.trim() } }, 'hand')
         .catch(error => console.warn('[chat] A card did not start:', errorMessageFrom(error)))
       return { sessionId, messageId, replyId: place.messageId }
@@ -2597,6 +2599,7 @@ export const useChatStore = defineStore('chat', () => {
       try {
         // An accepted retry makes the cut a deletion. A rollback restored the messages, so they are no deletion.
         await chatSession.settleProvisionalDeletions(sessionId)
+        await chatSession.releaseRemovedCalls(sessionId, storedMessages, chatSession.getSessionMessagesIfLoaded(sessionId) ?? storedMessages)
       }
       finally {
         // The next sends of the session wait for this release, also when the save above fails.
