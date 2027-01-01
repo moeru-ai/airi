@@ -163,10 +163,13 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     await displayModelsDeleted.trigger(deletedIds)
   })
 
-  // The leader dropped these copies because the account holds other bytes. Drop them from the list before the stage
-  // loads the model again, so it downloads the new bytes and does not reuse the old file.
+  // The leader dropped these copies because the account holds other bytes. Each window drops them from its list before
+  // its stage loads the model again, so the stage downloads the new bytes and does not reuse the old file.
   const displayModelsOutdated = createEventHook<[outdatedIds: string[]]>()
-  cloud.onModelsOutdated(async (outdatedIds) => {
+  watch(() => cloud.outdatedCopies, async (next, previous) => {
+    const outdatedIds = Object.keys(next).filter(id => next[id] !== previous?.[id])
+    if (outdatedIds.length === 0)
+      return
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     displayModels.value = displayModels.value.filter(model => !outdatedIds.includes(model.id))
     await displayModelsOutdated.trigger(outdatedIds)

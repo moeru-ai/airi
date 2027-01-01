@@ -107,6 +107,11 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   const previewRequestIds = new Map<string, string>()
   /** Increases after a local file changes. Each window reads the files again. */
   const localRevision = ref(0)
+  /**
+   * How often each model lost its local copy because the account holds other bytes, by id. It is state, so every
+   * window sees it and its stage loads the model again. A copy that the user removed does not count.
+   */
+  const outdatedCopies = ref<Record<string, number>>({})
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
   const completedRuns = ref(0)
   /**
@@ -122,8 +127,6 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
 
   // Reports IDs that the account deleted. It fires only in the leader.
   const modelsDeleted = createEventHook<[deletedIds: string[]]>()
-  // Reports IDs whose local copy was dropped because the account holds other bytes. It fires only in the leader.
-  const modelsOutdated = createEventHook<[outdatedIds: string[]]>()
 
   const transferQueue = new TransferQueue(
     { [uploadTaskKind]: runUploadTask },
@@ -316,7 +319,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     if (changed)
       localRevision.value++
     if (outdatedIds.length > 0)
-      await modelsOutdated.trigger(outdatedIds)
+      outdatedCopies.value = { ...outdatedCopies.value, ...Object.fromEntries(outdatedIds.map(id => [id, (outdatedCopies.value[id] ?? 0) + 1])) }
   }
 
   /** Returns true when the local record changed. */
@@ -596,6 +599,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     uploadProgress,
     errors,
     localRevision,
+    outdatedCopies,
     completedRuns,
     accountSyncPending,
 
@@ -607,7 +611,6 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     announceLocalChange,
     attachAccountSync,
     onModelsDeleted: modelsDeleted.on,
-    onModelsOutdated: modelsOutdated.on,
   }
 }, {
   synced: {
