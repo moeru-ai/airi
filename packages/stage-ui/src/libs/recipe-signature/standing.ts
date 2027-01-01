@@ -49,7 +49,7 @@ function releaseProofOf(token: RecipeToken, trusted: TrustedKeys): TokenProof {
   return proof
 }
 
-async function viewOf(token: RecipeToken | undefined, judge: RecipeJudge | undefined, isSigned: (release: RecipeRelease) => Promise<boolean>): Promise<RecipeSignatureView> {
+async function viewOf(token: RecipeToken | undefined, judge: RecipeJudge | undefined, isSigned: (release: RecipeRelease) => boolean | Promise<boolean>): Promise<RecipeSignatureView> {
   if (!token)
     return { standing: 'unsigned', confirmed: false }
   const release = releaseOf(token)
@@ -66,38 +66,33 @@ async function viewOf(token: RecipeToken | undefined, judge: RecipeJudge | undef
   return { standing: confirmed ? 'valid' : 'foreign', release, confirmed }
 }
 
-/**
- * Whether a recipe is still what its author signed. The release in the token decides, so nothing that a backup or another
- * device says about the recipe can pass a changed one as signed.
- */
-async function isAsSigned(recipe: KeptRecipe): Promise<boolean> {
-  const release = recipe.signed && releaseOf(recipe.signed)
-  if (!release)
-    return false
-  const { member, hash } = await publishedOf(recipe)
-  // This version cannot read the release. The recipe passes on as it came, and a later version of the app verifies it.
-  if (release === 'newer')
-    return member === recipe.file?.member
+/** Whether a release names this content. Nothing else that a backup or another device says can pass a changed recipe as signed. */
+function covers(release: RecipeRelease, { member, hash }: { member: { name: string }, hash: string | undefined }) {
   return release.content === hash && release.name === member.name
 }
 
 /** What the owner can know about the signature of a stored recipe. */
 export function signatureViewOf(recipe: KeptRecipe, judge: RecipeJudge | undefined) {
-  return viewOf(recipe.signed, judge, () => isAsSigned(recipe))
+  return viewOf(recipe.signed, judge, async release => covers(release, await publishedOf(recipe)))
 }
 
 /** What the owner can know about the signature of a file, before the import. */
 export function fileSignatureViewOf(member: { name: string }, token: RecipeToken | undefined, judge: RecipeJudge | undefined) {
-  return viewOf(token, judge, async release => release.name === member.name && release.content === await recipeContentHash(member))
+  return viewOf(token, judge, async release => covers(release, { member, hash: await recipeContentHash(member) }))
 }
 
 /**
- * The token that leaves the device with a recipe. It fits the content, and no key refutes it. A token that nothing
- * verified yet goes along, so a signed-out owner can pass the recipe on, and another client verifies it.
+ * What leaves the device with a recipe: the `recipe` member of its file, and the signature while it fits that member. A
+ * signature that nothing verified yet goes along, so a signed-out owner can pass the recipe on, and another client
+ * verifies it.
  */
-export async function passedTokenOf(recipe: KeptRecipe, judge: RecipeJudge | undefined): Promise<RecipeToken | undefined> {
-  const { standing } = await signatureViewOf(recipe, judge)
-  return standing !== 'invalid' && await isAsSigned(recipe) ? recipe.signed : undefined
+export async function passedOnOf(recipe: KeptRecipe, judge: RecipeJudge | undefined): Promise<{ member: { name: string }, signature?: RecipeToken }> {
+  const published = await publishedOf(recipe)
+  const { member } = published
+  const { standing } = await viewOf(recipe.signed, judge, release => covers(release, published))
+  // This version cannot read a newer release. The recipe passes on as it came, and a later version of the app verifies it.
+  const fits = standing === 'newer' ? member === recipe.file?.member : standing === 'valid' || standing === 'unchecked' || standing === 'foreign'
+  return { member, ...(fits ? { signature: recipe.signed } : {}) }
 }
 
 /** Whether only a leaked key signed a token. Cloud signs its payload again when it has a record of it. */
@@ -123,18 +118,28 @@ export async function importedFieldsOf(recipe: KeptRecipe, member: { name: strin
   }
 }
 
+/** One version of a recipe as a list of blocks can name it: by its content hash, or by the ids in its signature. */
+export interface RecipeVersionMark {
+  content?: string
+  signed?: RecipeToken
+}
+
+export async function versionMarkOf(recipe: KeptRecipe): Promise<RecipeVersionMark> {
+  return { content: (await publishedOf(recipe)).hash, signed: recipe.signed }
+}
+
 /**
- * The revocation that covers the content `hash` or the token of a recipe. A content without a token has only its hash.
+ * The revocation that covers one version of a recipe.
  *
  * A token that a trusted key refutes is forged, so the recipe and the author that it names say nothing. A token of a key
  * that this client does not trust still counts. Otherwise a blocked recipe runs again after its key leaked.
  */
-export function revocationOf(revocations: readonly RecipeRevocation[], hash: string | undefined, token: RecipeToken | undefined, trusted: TrustedKeys) {
-  const release = token && releaseOf(token)
+export function revocationOf(revocations: readonly RecipeRevocation[], { content, signed }: RecipeVersionMark, trusted: TrustedKeys) {
+  const release = signed && releaseOf(signed)
   const named = !release || release === 'newer'
     ? undefined
     : revocations.find(({ scope, target }) => (scope === 'recipe' && target === release.recipeId) || (scope === 'author' && target === release.author.id))
-  if (named && releaseProofOf(token!, trusted) !== 'invalid')
+  if (named && releaseProofOf(signed!, trusted) !== 'invalid')
     return named
-  return revocations.find(({ scope, target }) => scope === 'release' && target === hash)
+  return revocations.find(({ scope, target }) => scope === 'release' && target === content)
 }

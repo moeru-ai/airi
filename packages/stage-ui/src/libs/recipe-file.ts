@@ -10,7 +10,7 @@ import * as v from 'valibot'
 
 import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
 import { decisionTargetsOf } from './recipe-content'
-import { passedTokenOf, publishedOf, recipeHashOf } from './recipe-signature'
+import { passedOnOf, recipeHashOf } from './recipe-signature'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
@@ -59,9 +59,8 @@ export interface RecipeFile {
 export async function recipeFileOf(recipe: KeptRecipe, judge: RecipeJudge | undefined): Promise<string> {
   // The grants of the owner and what the cards stored stay on this device. The device that imports the file asks again.
   // The stored data is about the owner, for example a history of results, so a shared file never carries it.
-  const { member } = await publishedOf(recipe)
-  const signature = await passedTokenOf(recipe, judge)
-  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: member, ...(signature ? { signature } : {}) }, null, 2)
+  const { member, signature } = await passedOnOf(recipe, judge)
+  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: member, signature }, null, 2)
 }
 
 /**

@@ -156,6 +156,10 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
         }
         if (!resolved.background) {
           const manual = await options.load(resolved)
+          // The recipe can stop while its manual loads.
+          const now = resolveRecipeUse(options.startable(), options.recipes(), resolved.id, options.blockOf)
+          if ('status' in now)
+            return JSON.stringify(now)
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: manual.instructions, ...(manual.reference ? { cards: manual.reference } : {}) } satisfies UseRecipeResult)
         }
         const task = parsed.output.task.trim()

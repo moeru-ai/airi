@@ -3,12 +3,12 @@ import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { InferOutput } from 'valibot'
 
 import type { RecipeContentKey } from '../libs/recipe-content'
-import type { RecipeCase } from '../libs/recipe-signing-cloud'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
-import type { RecipeBlockOf } from './recipe-block'
+import type { RecipeBlockOf, VersionBlockOf } from './recipe-block'
 
 import { bareCommandWordOf, calledRecipeOf, commandWordsOf, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds } from '@proj-airi/core-agent'
 import { tool } from '@xsai/text'
+import { cloneDeep } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -16,7 +16,8 @@ import { EMOTION_VALUES } from '../constants/emotions'
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { readsStorage } from '../libs/bubble-cards/card-storage'
 import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
-import { changedKeys, decisionTargetsOf, recipeWithName } from '../libs/recipe-content'
+import { approvedRecipeOf, changedKeys, decisionTargetsOf, recipeWith, recipeWithName } from '../libs/recipe-content'
+import { versionMarkOf } from '../libs/recipe-signature'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
 import { blockedRecipeReason } from './recipe-block'
 
@@ -468,8 +469,7 @@ interface CreateProposeRecipeToolOptions {
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
   recipes: () => readonly Recipe[]
   blockOf?: RecipeBlockOf
-  /** The block that covers a content before the store has a recipe with it. */
-  blockOfContent?: (content: RecipeContent) => Promise<RecipeCase | undefined>
+  blockOfVersion?: VersionBlockOf
   /**
    * Stores the proposal unapproved, so Settings lists it while the owner decides. Resolves to `undefined` when another
    * recipe has its name, and then nothing is stored.
@@ -507,11 +507,11 @@ const readRecipeParameters = strictObject({
  * Whether a change leaves the storage of an approved recipe unread: the module of now declares a storage, and the new
  * module declares none, or another version without `storage.migrate`.
  */
-async function losesStorageOf(before: string | undefined, after: string | undefined) {
-  const was = await storageOf(before)
+async function losesStorageOf(before: string | undefined, after: string | undefined, mayRun: () => boolean) {
+  const was = await storageOf(before, mayRun)
   if (!was)
     return false
-  return !readsStorage(await storageOf(after), was.version)
+  return !readsStorage(await storageOf(after, mayRun), was.version)
 }
 
 /**
@@ -544,10 +544,9 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         if (!target && parsed.output.moduleEdits)
           return approvalProblems(['Recipe not saved: moduleEdits changes the code of a recipe that exists, so it needs recipe. A new recipe gives module.'])
         const draft = target && draftOf(read, target)
-        // A change starts from the code of the draft, and the checks below run that code.
-        const block = draft && options.blockOf?.(draft)
-        if (block)
-          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(block)}`])
+        const draftBlock = draft && options.blockOf?.(draft)
+        if (draftBlock)
+          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(draftBlock)}`])
         const input = draft ? changedInput(inputOf(draft), parsed.output) : parsed.output
         if (typeof input === 'string')
           return approvalProblems([`Recipe not saved: ${input}`])
@@ -580,11 +579,14 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // from the stored word, so a new form marks the code words as changed and writes back the ones of the owner.
         if (draft && parsed.output.keywords === null)
           fields.keywords = draft.keywords
-        // The character can write a blocked content again, for example after the owner removed the recipe.
-        const contentBlock = await options.blockOfContent?.(fields)
-        if (contentBlock)
-          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(contentBlock)}`])
-        const mayRun = () => !draft || !options.blockOf?.(draft)
+        // The checks below run the code. A change starts from the code of the draft. The character can also write a blocked
+        // content again, for example after the owner removed the recipe.
+        const written = await versionMarkOf(draft ? approvedRecipeOf(draft.replaces ? target : undefined, recipeWith(draft, fields)) : fields)
+        const blockNow = () => (draft && options.blockOf?.(draft)) ?? options.blockOfVersion?.(written)
+        const block = blockNow()
+        if (block)
+          return approvalProblems([`Recipe not saved: ${blockedRecipeReason(block)}`])
+        const mayRun = () => !blockNow()
         const checkNotes: string[] = []
         const elementProblems: string[] = []
         const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes, elements: elementProblems, mayRun })
@@ -626,8 +628,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const parts = proposal.replaces && proposal.base ? partsOf(changedKeys(proposal.base, proposal)) : partsOf(keys)
         // The cards read the storage with the code of the approved recipe, so only a change of that code can lose it.
         const approved = proposal.replaces ? read.find(recipe => recipe.id === proposal.replaces) : undefined
-        const losesStorage = Boolean(approved) && proposal.module !== proposal.base?.module && !options.blockOf?.(proposal) && await losesStorageOf(approved?.module, proposal.module)
-        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces), losesStorage } : undefined)
+        const losesStorage = Boolean(approved) && proposal.module !== proposal.base?.module && await losesStorageOf(approved?.module, proposal.module, () => !options.blockOf?.(proposal))
+        // The store gives reactive objects, and the other windows get the request as a structured clone, which refuses them.
+        const version = cloneDeep({ recipeId: subject, ...await versionMarkOf(approvedRecipeOf(approved, proposal)) })
+        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, version, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces), losesStorage } : undefined)
         // Settings shows the proposal while the card waits. A decision there ends the card with it.
         let decidedElsewhere: boolean | undefined
         const stopWatching = options.watchProposal(proposal.id, (approved) => {

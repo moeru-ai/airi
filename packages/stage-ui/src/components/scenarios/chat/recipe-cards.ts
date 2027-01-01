@@ -3,17 +3,22 @@ import type { MaybeRefOrGetter } from 'vue'
 import type { BubbleCardEntry, BubbleCardOwner } from '../../../libs/bubble-cards'
 import type { CardScript } from '../../../libs/bubble-cards/script'
 import type { Recipe } from '../../../stores/recipes'
+import type { ApprovalRow } from '../../../tools/approval'
 
 import { errorMessageFrom } from '@moeru/std'
-import { storeToRefs } from 'pinia'
 import { effectScope, nextTick, onScopeDispose, readonly, shallowRef, toValue, watch } from 'vue'
 
 import { recipeCardKind } from '../../../libs/bubble-cards'
 import { useRecipesStore } from '../../../stores/recipes'
 import { chatBubbleCards, defineScriptCard } from './bubble-cards'
 
-/** The fields of a recipe that make its cards. A proposal has them before it has a stored recipe. */
-type RecipeCardSource = Pick<Recipe, 'id' | 'module' | 'cards'>
+/**
+ * What makes the cards of a preview. Without `shown`, the cards belong to the stored recipe `id`, and follow its block.
+ *
+ * A card of the chat outlives the change that it shows, so it brings the version that it showed in `shown`. A card from
+ * before the app kept versions has `unknown`.
+ */
+export type RecipeCardSource = Pick<Recipe, 'id' | 'module' | 'cards'> & { shown?: NonNullable<ApprovalRow['cards']>['version'] | 'unknown' }
 
 /** The cards of a recipe with the script that draws them. `dispose` frees the script. */
 export interface LoadedRecipeCards {
@@ -23,28 +28,39 @@ export interface LoadedRecipeCards {
   dispose: () => void
 }
 
+function isBlocked({ id, shown }: RecipeCardSource): boolean {
+  const { blocked, blockOfVersion, revocations } = useRecipesStore()
+  if (!shown)
+    return blocked.has(id)
+  // Nothing tells whether a list covers an unknown version, so its cards show their text as soon as there is a list.
+  return shown === 'unknown' ? revocations.length > 0 : blockOfVersion(shown) !== undefined
+}
+
 /** What makes the cards of a recipe, as one value to compare. */
 function sourceOf(recipe: RecipeCardSource) {
-  return JSON.stringify([recipe.id, recipe.module, recipe.cards, useRecipesStore().blocked.has(recipe.id)])
+  return JSON.stringify([recipe.id, recipe.module, recipe.cards, isBlocked(recipe)])
 }
 
 /**
  * The cards of a recipe, ready for the card table or for a preview. The card scripts share one load of the recipe
- * module. A module that does not load leaves the cards out, so their parts fall to their text. A blocked recipe does the
- * same, so none of its code runs.
+ * module. A module that does not load leaves the cards out, so their parts fall to their text. A module that `mayRun`
+ * refuses does the same.
+ *
+ * @param recipe What makes the cards.
+ * @param mayRun Whether the code can run now. It answers before each run.
+ * @default mayRun refuses a blocked recipe, as a preview needs it
  */
-export async function loadRecipeCards(recipe: RecipeCardSource): Promise<LoadedRecipeCards> {
+export async function loadRecipeCards(recipe: RecipeCardSource, mayRun = () => !isBlocked(recipe)): Promise<LoadedRecipeCards> {
   const cards = recipe.cards ?? []
   const owner: BubbleCardOwner = { type: 'recipe', id: recipe.id }
-  const { blocked } = storeToRefs(useRecipesStore())
   // A block can start or end while the module loads. A preview compares `source` with the recipe of then, and loads again.
   const source = sourceOf(recipe)
   let script: CardScript | undefined
-  if (recipe.module && cards.length > 0 && !blocked.value.has(recipe.id)) {
+  if (recipe.module && cards.length > 0 && mayRun()) {
     try {
       // QuickJS loads only for a recipe with card scripts, so the chat does not carry it until one comes.
       const { CardScript } = await import('../../../libs/bubble-cards/script')
-      script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`, () => !blocked.value.has(recipe.id))
+      script = await CardScript.load(recipe.module, `recipe-${recipe.id}.js`, mayRun)
     }
     catch (error) {
       console.warn(`[recipes] The module of the recipe "${recipe.id}" did not load:`, errorMessageFrom(error))
@@ -131,7 +147,7 @@ export function useRecipeCardRegistrations() {
         for (const [id, { recipe, source }] of wanted) {
           if (registered.has(id))
             continue
-          const loaded = await loadRecipeCards(recipe)
+          const loaded = await loadRecipeCards(recipe, () => recipes.runs(recipe))
           // The recipes changed while the module loaded. The newer run registers them.
           if (current !== generation) {
             loaded.dispose()

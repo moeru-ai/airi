@@ -11,7 +11,7 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { RECIPE_SIGNATURES_FLAG } from '../libs/feature-flags'
-import { CAN_VERIFY, fileSignatureViewOf, importedFieldsOf, needsNewSignature, publishedOf, recipeContentHash, revocationOf, signatureViewOf } from '../libs/recipe-signature'
+import { CAN_VERIFY, fileSignatureViewOf, importedFieldsOf, needsNewSignature, publishedOf, recipeContentHash, signatureViewOf } from '../libs/recipe-signature'
 import { RecipeSigningCloud } from '../libs/recipe-signing-cloud'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -37,12 +37,19 @@ export interface RecipeTerms {
  */
 export type RecipeSignResult = { state: 'signed' } | { state: 'failed' } | RecipeRefusal
 
+/** A token after a request for a new signature. Without one, it is the token of before. */
+interface RenewedToken {
+  token: RecipeToken
+  refusal?: RecipeRefusal
+}
+
 /**
  * The signatures of the recipes: when this window asks Cloud, and what it knows from the answers.
  *
  * State model:
  * - The keys and the list of harmful recipes live in `useRecipesStore().trust`, on the device. A refresh replaces them.
- * - `authors` and `lookUps` hold what this window asked about authors. A sign-out or another account clears them.
+ * - `authors` and `lookUps` hold what this window asked about authors, and `refusals` the blocks that Cloud named. A
+ *   sign-out or another account clears them.
  * - A signed-out client asks Cloud for nothing, and `judge` is absent.
  *
  * The leader window refreshes on a timer after {@link start}. A page and an import refresh too.
@@ -80,6 +87,8 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
    */
   const lookUps = shallowRef<ReadonlyMap<string, 'answered' | 'failed'>>(new Map())
   const refused = shallowRef<ReadonlySet<string>>(new Set())
+  /** The blocks that Cloud named when it refused a new signature, by the payload of the token. The list of this device can lack them. */
+  const refusals = shallowRef<ReadonlyMap<string, RecipeRefusal>>(new Map())
 
   const judge = computed<RecipeJudge | undefined>(() => signedIn.value ? { ...recipesStore.keyRing, refused: refused.value } : undefined)
 
@@ -120,35 +129,63 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   }
 
   /**
+   * The requests for a new signature on their way, by the payload of the token. Everyone who needs one payload shares one
+   * request. A new session starts without them, and the answers of the session before count as failures.
+   */
+  const renewals = new Map<string, Promise<RenewedToken>>()
+
+  async function requestRenewal(token: RecipeToken): Promise<RenewedToken> {
+    const answer = await cloud.renew(token)
+    if (answer.state === 'failed')
+      return { token }
+    if (answer.state === 'signed')
+      return { token: answer.token }
+    if (answer.state === 'never-signed') {
+      refused.value = new Set([...refused.value, token.payload])
+      return { token }
+    }
+    // The list of this device does not have the block yet. The note comes before the list, because a new list starts
+    // `renew` again.
+    refusals.value = new Map([...refusals.value, [token.payload, answer]])
+    await refresh()
+    return { token, refusal: answer }
+  }
+
+  /**
    * The token with a new signature, when only a leaked key signed it. Cloud signs a payload that it has a record of. A
    * payload that it never signed is forged, so {@link judge} refuses it from now on. For a blocked recipe, the token stays
    * as it is, and `refusal` has the block.
    */
-  async function renewed(token: RecipeToken): Promise<{ token: RecipeToken, refusal?: RecipeRefusal }> {
+  async function renewed(token: RecipeToken): Promise<RenewedToken> {
     if (!active.value || !judge.value || !needsNewSignature(token, judge.value))
       return { token }
-    const answer = await cloud.renew(token)
-    switch (answer.state) {
-      case 'signed': return { token: answer.token }
-      case 'never-signed':
-        refused.value = new Set([...refused.value, token.payload])
-        return { token }
-      case 'failed': return { token }
-      default: return { token, refusal: answer }
-    }
+    const { payload } = token
+    const request = renewals.get(payload) ?? requestRenewal(token).finally(() => {
+      if (renewals.get(payload) === request)
+        renewals.delete(payload)
+    })
+    renewals.set(payload, request)
+    return request
   }
 
-  async function renew(recipe: Recipe) {
-    if (!recipe.signed)
+  /**
+   * Gives the stored recipes with the token of `recipe` a new signature, when only a leaked key signed it. The pages call it
+   * after each change of a recipe or of the keys. A request on its way serves all of them. After a refusal, only a press of
+   * the owner asks again in this session.
+   */
+  async function renew({ signed }: Recipe) {
+    if (!signed || renewals.has(signed.payload) || refusals.value.has(signed.payload))
       return
-    const { token } = await renewed(recipe.signed)
-    if (token !== recipe.signed)
-      await recipesStore.setSignature(recipe.id, token, recipe.signed)
+    const { token } = await renewed(signed)
+    if (token === signed)
+      return
+    for (const { id } of recipesStore.recipes.filter(recipe => recipe.signed?.payload === signed.payload))
+      await recipesStore.setSignature(id, token, signed)
   }
 
   /** The block that covers a file now. The list can change while a file waits for the owner. */
   async function blockOf({ content, token }: RecipeFile) {
-    return revocationOf(recipesStore.revocations, await recipeContentHash(content), token, recipesStore.keyRing.trusted)
+    return recipesStore.blockOfVersion({ content: await recipeContentHash(content), signed: token })
   }
 
   /**
@@ -169,14 +206,6 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
   }
 
   async function sign(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
-    const result = await requestSignature(recipe, terms)
-    // The list of this device does not have the block yet. With the new list, the recipe stops now.
-    if (result.state === 'revoked')
-      await refresh()
-    return result
-  }
-
-  async function requestSignature(recipe: Recipe, terms: RecipeTerms): Promise<RecipeSignResult> {
     const { member, hash: content } = await publishedOf(recipe)
     if (!active.value || !content)
       return { state: 'failed' }
@@ -197,6 +226,9 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     // Another server signed the base, or Cloud lost the record of an own release. The recipe then starts without it.
     if (answer.state === 'unknown-base' && (!before.confirmed || (before.release && authors.value.get(before.release.author.id)?.own)))
       answer = await cloud.sign(recipe.id, request)
+    // The list of this device does not have the block yet. With the new list, the recipe stops now.
+    if (answer.state === 'revoked')
+      await refresh()
     if (answer.state === 'revoked' || answer.state === 'taken-down')
       return answer
     if (answer.state !== 'signed')
@@ -241,6 +273,8 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     authors.value = new Map()
     lookUps.value = new Map()
     refused.value = new Set()
+    refusals.value = new Map()
+    renewals.clear()
   }, { flush: 'sync' })
   onScopeDispose(() => cloud.endSession())
 
@@ -251,6 +285,7 @@ export const useRecipeSignaturesStore = defineStore('recipe-signatures', () => {
     judge,
     authors,
     lookUps,
+    refusals,
     refresh,
     lookUpAuthors,
     renew,

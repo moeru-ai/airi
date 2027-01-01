@@ -119,6 +119,8 @@ const ready = computed(() => license.value !== '' && (!holds.value || holder.val
 let back = false
 const signing = ref(false)
 const failure = ref<SignFailure>()
+/** Cloud can refuse a new signature without a press too, after the key of the signature leaked. */
+const shownFailure = computed(() => failure.value ?? signatures.refusals.get(props.recipe.signed?.payload ?? ''))
 watch([license, holder], () => failure.value = undefined)
 async function submit() {
   back = false
@@ -508,18 +510,18 @@ const LABEL = 'm-0 text-xs font-normal text-neutral-500 dark:text-neutral-400'
 
       <TransitionVertical :duration="edgeDuration">
         <!-- After the block reaches this device, the head of the card shows it. -->
-        <div v-if="failure && !block">
+        <div v-if="shownFailure && !block">
           <div :class="['pt-4']">
-            <Alert v-if="failure.state === 'failed'" tone="warning" live="polite">
+            <Alert v-if="shownFailure.state === 'failed'" tone="warning" live="polite">
               {{ t('settings.pages.modules.memory-long-term.recipes.signature.failed') }}
             </Alert>
             <Alert
               v-else
-              :tone="failure.state === 'revoked' ? 'danger' : 'warning'"
-              :title="failure.state === 'revoked' ? t('settings.pages.modules.memory-long-term.recipes.signature.standings.blocked') : t('settings.pages.modules.memory-long-term.recipes.signature.taken_down')"
+              :tone="shownFailure.state === 'revoked' ? 'danger' : 'warning'"
+              :title="shownFailure.state === 'revoked' ? t('settings.pages.modules.memory-long-term.recipes.signature.standings.blocked') : t('settings.pages.modules.memory-long-term.recipes.signature.taken_down')"
               live="polite"
             >
-              {{ t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: failure.reason, id: failure.caseId }) }}
+              {{ t('settings.pages.modules.memory-long-term.recipes.signature.reason', { reason: shownFailure.reason, id: shownFailure.caseId }) }}
             </Alert>
           </div>
         </div>

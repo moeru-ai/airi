@@ -382,6 +382,10 @@ function evaluateModule(runtime: QuickJSRuntime, context: QuickJSContext, source
   return state.value
 }
 
+function stoppedMessage(name: string) {
+  return `The recipe of the module ${name} stopped, so its code does not run.`
+}
+
 /** Walks the keys of a path from `exports` and reads the value there with `use`. A step on no object reads undefined. */
 function at<T>(context: QuickJSContext, exports: QuickJSHandle, path: readonly string[], use: (handle: QuickJSHandle) => T): T {
   // `context.undefined` is static, so disposing it does nothing.
@@ -420,6 +424,7 @@ export class CardScript {
     private readonly exports: QuickJSHandle,
     private readonly source: string,
     private readonly name: string,
+    private readonly mayRun: () => boolean,
   ) {}
 
   /**
@@ -433,16 +438,16 @@ export class CardScript {
   private clockShiftMs = 0
 
   /**
-   * Evaluates the module source of a card script. The first load of a window waits for QuickJS, and a block of the recipe
-   * can come meanwhile. So `mayRun` answers right before the evaluation, with no await between.
+   * Evaluates the module source of a card script. `mayRun` answers right before this evaluation and before the one of each
+   * call, with no await between. So a block that comes during a load or a later wait stops the script, whoever holds it.
    *
    * @throws {Error} When `mayRun` refuses, when the module does not evaluate, or when it exports none of `view`, `cards`,
    * and `tools`.
    */
-  static async load(source: string, name: string, mayRun?: () => boolean): Promise<CardScript> {
+  static async load(source: string, name: string, mayRun: () => boolean): Promise<CardScript> {
     const quickjs = await getQuickJS()
-    if (mayRun && !mayRun())
-      throw new Error(`The recipe of the module ${name} stopped before the module ran.`)
+    if (!mayRun())
+      throw new Error(stoppedMessage(name))
     const runtime = quickjs.newRuntime()
     runtime.setMemoryLimit(MEMORY_LIMIT_BYTES)
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
@@ -456,7 +461,7 @@ export class CardScript {
         exports.dispose()
         throw new Error(`The module ${name} exports no view function, no cards, and no tools.`)
       }
-      return new CardScript(runtime, context, exports, source, name)
+      return new CardScript(runtime, context, exports, source, name, mayRun)
     }
     catch (error) {
       context.dispose()
@@ -657,6 +662,8 @@ export class CardScript {
    * evaluation of the module, which goes when the call ends.
    */
   private invoke(path: readonly string[], args: unknown[]): CallOutcome {
+    if (!this.mayRun())
+      return { error: stoppedMessage(this.name) }
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     const context = this.runtime.newContext()
     let exports: QuickJSHandle | undefined

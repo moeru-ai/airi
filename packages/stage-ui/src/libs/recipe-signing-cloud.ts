@@ -71,7 +71,7 @@ export type RecipeRefusal = { state: 'revoked' | 'taken-down' } & RecipeCase
 type RecipeSigningAnswer = { state: 'signed', token: RecipeToken } | { state: 'unknown-base' | 'failed' } | RecipeRefusal
 
 /** What Cloud answered to a request for a new signature of the same payload. `never-signed`: Cloud has no record of it. */
-type RecipeRenewalAnswer = { state: 'signed', token: RecipeToken } | { state: 'never-signed' | 'failed' } | RecipeRefusal
+type RecipeRenewalAnswer = { state: 'signed', token: RecipeToken } | { state: 'never-signed' } | { state: 'failed' } | RecipeRefusal
 
 const REFUSALS: Readonly<Record<string, RecipeRefusal['state']>> = { RECIPE_REVOKED: 'revoked', RECIPE_TAKEN_DOWN: 'taken-down' }
 

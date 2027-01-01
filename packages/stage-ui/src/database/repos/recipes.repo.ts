@@ -7,7 +7,7 @@ import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { normalizeKey, prefixStorage } from 'unstorage'
 
-import { approvedContentOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWith, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
+import { approvedRecipeOf, changedKeys, declaredContentOf, recipeContentOf, recipeNameKeyOf, recipeNamesOf, recipeWith, recipeWithName, renamedRecipe, sharedRecipeNamesOf, uniqueRecipeName } from '../../libs/recipe-content'
 import { recipeWithFittingMember } from '../../libs/recipe-file'
 import { listRawItems, storage } from '../storage'
 import { recipeHistoryRepo } from './recipe-history.repo'
@@ -48,9 +48,10 @@ export type RecipeAddResult = 'added' | 'name-taken'
  * What an approval did. `accepted`: the recipe runs with it. `gone`: the record that waits is gone. `stale`: another write
  * changed the record after its card showed. `name-taken`: another recipe has the new name. After `stale` and
  * `name-taken` the record still waits, and a new change of its recipe goes into it. A change whose recipe is gone takes
- * no new change, so a new proposal replaces it.
+ * no new change, so a new proposal replaces it. `blocked`: a block covers the recipe or what the approval saves, and
+ * nothing changed.
  */
-export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale' | 'name-taken'
+export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale' | 'name-taken' | 'blocked'
 
 /**
  * What a save of the edit page did: it saved every field, it saved all but the session lanes, the recipe is gone, or
@@ -68,9 +69,13 @@ export interface RecipeHistory {
 
 /**
  * What a return to an entry of the history did. `restored`: the recipe does what the entry says. `gone`: the recipe or
- * the entry is gone. `name-taken`: another recipe has the name of the entry, and nothing changed.
+ * the entry is gone. `name-taken`: another recipe has the name of the entry, and nothing changed. `blocked`: a block
+ * covers the entry, and nothing changed.
  */
-export type RecipeRestoreResult = 'restored' | 'gone' | 'name-taken'
+export type RecipeRestoreResult = 'restored' | 'gone' | 'name-taken' | 'blocked'
+
+/** Whether a block covers a recipe. A write asks it about the recipe that it saves, because the pages know older ones. */
+export type IsBlocked = (recipe: Recipe) => Promise<boolean>
 
 function sameCode(one: string | undefined, other: string | undefined) {
   return (one ?? '') === (other ?? '')
@@ -439,7 +444,7 @@ export const recipesRepo = {
    * result says `stale`. A grant changes no content, so it never makes the record stale. When another recipe took the new
    * name meanwhile, for example on the edit page, the record also stays as it is, and the result says `name-taken`.
    */
-  async accept(id: string, shown: RecipeContent, updatedAt: number): Promise<RecipeAcceptResult> {
+  async accept(id: string, shown: RecipeContent, updatedAt: number, isBlocked: IsBlocked): Promise<RecipeAcceptResult> {
     return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
@@ -452,12 +457,17 @@ export const recipesRepo = {
         // A proposal, or a change whose recipe the owner removed meanwhile, becomes a recipe of its own.
         if (nameHolderOf(all, stored.recipe.name, id))
           return 'name-taken'
-        const { replaces: _replaces, base: _base, ...recipe } = stored.recipe
+        const recipe = approvedRecipeOf(undefined, stored.recipe)
+        if (await isBlocked(recipe))
+          return 'blocked'
         await save(batch, { ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }, stored, { source: recipe.source })
         return 'accepted'
       }
-      const content = approvedContentOf(target.recipe, stored.recipe)
-      const next = recipeWith(target.recipe, { ...content, permissions: permissionsWithGrants(content.permissions, [target.recipe, stored.recipe]) })
+      const next = approvedRecipeOf(target.recipe, stored.recipe)
+      // The change starts from the code of the recipe and takes its grants, so it has the block of the recipe too.
+      if (await isBlocked(target.recipe) || await isBlocked(next))
+        return 'blocked'
+      next.permissions = permissionsWithGrants(next.permissions, [target.recipe, stored.recipe])
       // A change that keeps the name keeps a name that the recipe has, so only a new name can be taken.
       if (next.name !== target.recipe.name && nameHolderOf(all, next.name, target.id))
         return 'name-taken'
@@ -497,7 +507,7 @@ export const recipesRepo = {
    * Gives a recipe the content of its history entry `at`, in one write, as a new entry. A capability keeps the grant of
    * the owner while its kind and purpose stay the same, and the session lanes hold while the code stays.
    */
-  async restore(id: string, at: number, updatedAt: number): Promise<RecipeRestoreResult> {
+  async restore(id: string, at: number, updatedAt: number, isBlocked: IsBlocked): Promise<RecipeRestoreResult> {
     return write(async (batch) => {
       const all = await storedRecipes()
       const stored = all.find(record => record.id === id)
@@ -509,6 +519,8 @@ export const recipesRepo = {
       if (content.name !== stored.recipe.name && nameHolderOf(all, content.name, id))
         return 'name-taken'
       const next = recipeWith(stored.recipe, { ...content, permissions: permissionsWithGrants(content.permissions, [stored.recipe]) })
+      if (await isBlocked(next))
+        return 'blocked'
       withLanes(next, lanesFor(stored.recipe, next.module))
       await save(batch, { ...stored, recipe: next, updatedAt }, stored, { source: 'restore', restored: at })
       return 'restored'

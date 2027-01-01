@@ -147,6 +147,17 @@ export function uniqueRecipeName(name: string, taken: ReadonlySet<string>): stri
   return candidate
 }
 
+/**
+ * The recipe that an approval of `change` saves over `current`, without the grants and the session lanes of the owner. A
+ * change whose recipe is gone becomes a recipe of its own.
+ */
+export function approvedRecipeOf(current: Recipe | undefined, change: Recipe): Recipe {
+  if (current)
+    return recipeWith(current, approvedContentOf(current, change))
+  const { replaces: _replaces, base: _base, ...recipe } = change
+  return recipe
+}
+
 export function publishedNameOf({ name, publishedName }: Pick<Recipe, 'name' | 'publishedName'>): string {
   return publishedName ?? name
 }
