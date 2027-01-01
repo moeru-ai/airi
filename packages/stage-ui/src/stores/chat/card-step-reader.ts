@@ -5,9 +5,9 @@ import { useCharacterRuntimeConfig } from '../character/runtime-config'
 
 type CardStep = Pick<CardStepRequest, 'name' | 'does' | 'input' | 'sessionId'>
 
-/** Whether a reader found nothing, or did not answer. */
+/** Whether a reader found nothing, or did not answer. A reply in any language that goes on after OK names a fault. */
 function isFine(reply: string | undefined) {
-  return !reply || /^\W*ok\W*$/i.test(reply)
+  return !reply || /^[\p{P}\p{S}\s]*ok[\p{P}\p{S}\s]*$/iu.test(reply)
 }
 
 /** Reads the steps of a recipe, the code of this computer for them, in requests beside the chat that wrote the code. */
