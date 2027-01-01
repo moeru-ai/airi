@@ -1157,6 +1157,25 @@ describe('airi-card store', () => {
       expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'market-iru', version: 1 })
     })
 
+    // Found in the review of https://github.com/moeru-ai/airi/pull/4022
+    it('gives the starter card the item of the language that the user chose', async () => {
+      // Each language has its own market item.
+      cloudDefault.mockImplementation(async (options: unknown) => {
+        const locale = (options as { query: { locale: string } }).query.locale
+        return { data: { locale, detail: { item: { id: `iru-${locale}` }, latest: { version: 1, content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
+      })
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      await cardStore.refreshStarterCard()
+      expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'iru-en', version: 1 })
+
+      i18nLocale.value = 'zh-Hans'
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+      expect(cardStore.activeCard?.description).toBe('Market template (zh-Hans)')
+      expect(cardStore.activeCard?.extensions.airi.market).toEqual({ itemId: 'iru-zh-Hans', version: 1 })
+    })
+
     it('drops the market source when the starter card falls back to the bundled template', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()

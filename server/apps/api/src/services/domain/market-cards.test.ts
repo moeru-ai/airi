@@ -1,6 +1,7 @@
 import type { Database } from '../../libs/db'
 
 import { ApiError } from '@proj-airi/backend-shared/http'
+import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
@@ -247,6 +248,53 @@ describe('marketCardService', () => {
 
     expect(await cardOf('user-1', 'iru')).toMatchObject({ deleted: false, fields: { '/name': 'Iru' } })
     expect((await cards.list('user-1')).documents.find(document => document.id === 'starter-1')?.deletedAt).not.toBeNull()
+  })
+
+  // Found in the review of https://github.com/moeru-ai/airi/pull/4024
+  it('makes the server card when the card that a device wrote is deleted after the acquisition picked it', async () => {
+    await writeStarterCard('starter-1')
+    // A deletion takes no account lock. This one commits after the acquisition picked the card and before the
+    // acquisition locks it, as on another replica.
+    let deleted = false
+    const racing = createMarketCardService(db, {
+      ...cards,
+      changeInTransaction: async (tx, ownerId, documentId, change) => {
+        if (documentId === 'starter-1' && !deleted) {
+          deleted = true
+          const [document] = await tx.select().from(schema.characterCards)
+            .where(and(eq(schema.characterCards.ownerId, ownerId), eq(schema.characterCards.documentId, documentId)))
+          const revision = document.revision + 1
+          const now = new Date()
+          const fields = await tx.select({ key: schema.characterCardFields.key }).from(schema.characterCardFields)
+            .where(and(eq(schema.characterCardFields.ownerId, ownerId), eq(schema.characterCardFields.documentId, documentId)))
+          await tx.insert(schema.characterCardFields)
+            .values(fields.map(({ key }) => ({ ownerId, documentId, key, value: null, secret: false, revision, updatedAt: now })))
+          await tx.update(schema.characterCards)
+            .set({ revision, updatedAt: now, deletedAt: now })
+            .where(and(eq(schema.characterCards.ownerId, ownerId), eq(schema.characterCards.documentId, documentId)))
+        }
+        return cards.changeInTransaction(tx, ownerId, documentId, change)
+      },
+    })
+    const acquireRacing = () => racing.receiveAcquisition({ eventId: 'event-1', userId: 'user-1', itemId: 'iru', version: 2, content: { card: { name: 'Iru', description: 'New' } } })
+
+    expect(await acquireRacing()).toBe(true)
+
+    expect(deleted).toBe(true)
+    expect(await cardOf('user-1', 'iru')).toEqual({
+      deleted: false,
+      fields: { '/name': 'Iru', '/description': 'New', '/extensions/airi/market': { itemId: 'iru', version: 2 } },
+    })
+    const starter = (await cards.list('user-1')).documents.find(document => document.id === 'starter-1')
+    expect(starter).toMatchObject({ fields: [] })
+    expect(starter?.deletedAt).not.toBeNull()
+    const [written] = await db.select().from(schema.characterCards).where(eq(schema.characterCards.documentId, marketCardDocumentId('iru')))
+    expect(written.marketEventId).toBe('event-1')
+
+    // A second delivery finds its event on the server card and writes nothing.
+    const revisions = (await cards.list('user-1')).documents.map(document => [document.id, document.revision])
+    expect(await acquireRacing()).toBe(true)
+    expect((await cards.list('user-1')).documents.map(document => [document.id, document.revision])).toEqual(revisions)
   })
 
   it('returns false for content without a card', async () => {
