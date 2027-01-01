@@ -4,6 +4,7 @@ import type { ListedDisplayModel } from './use-listed-display-models'
 import { Progress } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger, EditableArea, EditableEditTrigger, EditableInput, EditablePreview, EditableRoot, EditableSubmitTrigger } from 'reka-ui'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { displayModelFormatNames, useDisplayModelsStore } from '../../../../stores/display-models'
@@ -31,6 +32,30 @@ const syncLabels = {
   'cloud-only': () => t('settings.model-select.select-model.sync.status.cloud-only'),
   'downloading': () => t('settings.model-select.select-model.sync.status.downloading'),
   'failed': () => t('settings.model-select.select-model.sync.status.failed'),
+}
+
+const savingName = ref(false)
+const editorRevision = ref(0)
+
+/** Submit once on Enter or blur and discard drafts rejected by the store or the API. */
+async function submitName(value: string | null | undefined) {
+  if (savingName.value)
+    return
+
+  const name = value?.trim()
+  if (!name || name === props.model.name || name.length > 200) {
+    editorRevision.value++
+    return
+  }
+
+  savingName.value = true
+  try {
+    await displayModelStore.renameDisplayModel(props.model.id, name)
+  }
+  finally {
+    savingName.value = false
+    editorRevision.value++
+  }
 }
 
 // The card store removes the references to a deleted model. A model that the account
@@ -281,10 +306,15 @@ async function handleRemoveModel(model: { id: string }) {
       >
         <EditableRoot
           v-slot="{ isEditing }"
+          :key="JSON.stringify([model.id, model.name, editorRevision])"
           :default-value="model.name"
+          :max-length="200"
+          :disabled="savingName"
+          submit-mode="both"
           :placeholder="t('settings.model-select.select-model.name')"
           class="flex gap-2"
           auto-resize
+          @submit="submitName"
         >
           <EditableArea class="w-[calc(100%-8px-1rem)] dark:text-white">
             <EditablePreview

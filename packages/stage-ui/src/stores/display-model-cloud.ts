@@ -18,6 +18,7 @@ import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { createItemMirror, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
 import { createImageThumbnail } from '../libs/chat-sync/image-thumbnail'
+import { deleteAccountModel, METADATA_REQUEST_TIMEOUT_MS, renameAccountModel } from '../libs/display-model-mutations'
 import { encodeDisplayModelPreview } from '../libs/display-model-preview'
 import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
@@ -26,9 +27,7 @@ import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import {
   completeDisplayModelPreview,
   completeDisplayModelUpload,
-  deleteCloudDisplayModel,
   listCloudDisplayModels,
-  renameCloudDisplayModel,
   reserveDisplayModelPreview,
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
@@ -42,8 +41,6 @@ const UploadPayloadSchema = v.object({
   request: v.optional(v.object({ id: v.string(), format: v.string(), sha256: v.string(), name: v.string() })),
 })
 
-/** A request without a response must not block all later runs. */
-const METADATA_REQUEST_TIMEOUT_MS = 10_000
 /** A preview is at most a few hundred kilobytes. One minute covers a slow mobile connection. */
 const PREVIEW_TRANSFER_TIMEOUT_MS = 60_000
 
@@ -260,12 +257,18 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     if (disposed || resolveCloudOwnerId(pinia) !== owner)
       return
 
-    const live = listed.filter(model => !model.deletedAt)
+    // A rename can finish while the directory request is in flight. Keep the newer revision.
+    const current = new Map(models.value.map(model => [model.id, model]))
+    const directory = listed.map((model) => {
+      const known = current.get(model.id)
+      return known && known.revision > model.revision ? known : model
+    })
+    const live = directory.filter(model => !model.deletedAt)
     if (!isEqual(live, models.value))
       models.value = live
     directoryLoaded.value = true
 
-    const deletedIds = listed.filter(model => model.deletedAt).map(model => model.id)
+    const deletedIds = directory.filter(model => model.deletedAt).map(model => model.id)
     await reconcileLocalCopies(owner, new Set(deletedIds))
     await transferQueue.retryFailed()
     completedRuns.value++
@@ -297,7 +300,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       }
 
       const cloud = models.value.find(model => model.id === record.id)
-      if (cloud && await reconcileName(record, cloud))
+      if (cloud && await reconcileName(owner, record, cloud))
         changed = true
       await reconcilePreview(record)
     }
@@ -306,7 +309,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   }
 
   /** Returns true when the local record changed. */
-  async function reconcileName(record: DisplayModelFile, cloud: CloudDisplayModel) {
+  async function reconcileName(owner: string, record: DisplayModelFile, cloud: CloudDisplayModel) {
     if (record.name === cloud.name) {
       clearError(record.id)
       if (record.syncedName === cloud.name)
@@ -324,22 +327,20 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     }
 
     try {
-      const renamed = await renameCloudDisplayModel(record.id, record.name, cloud.revision, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
-      // The next run reads the mirror, so it must hold the new name before the feed delivers it.
-      if (ownerId.value)
-        await mirrorOf(ownerId.value)?.put([renamed])
-      models.value = models.value.map(model => model.id === renamed.id ? renamed : model)
-      clearError(record.id)
+      const renamed = await commitRename(owner, cloud, record.name)
+      if (!renamed)
+        return false
       // The user can rename again during the request. Only the server can change the sent name, for example by trimming it.
       const latest = await displayModelsRepo.get(record.id)
-      if (!latest)
+      if (!isCurrentOwner(owner) || latest?.cloudOwnerId !== owner)
         return false
       await displayModelsRepo.save({ ...latest, name: latest.name === record.name ? renamed.name : latest.name, syncedName: renamed.name })
       return true
     }
     catch (error) {
       // The local name stays. The next run compares the names again.
-      setError(record.id, errorMessageFrom(error) ?? 'Rename failed')
+      if (isCurrentOwner(owner))
+        setError(record.id, errorMessageFrom(error) ?? 'Rename failed')
       return false
     }
   }
@@ -513,23 +514,56 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     await transferQueue.cancel(id)
   }
 
+  /** The replicated directory may still belong to the previous session. */
+  function isCurrentOwner(owner: string) {
+    return !disposed && owner === ownerId.value && owner === resolveCloudOwnerId(pinia)
+  }
+
+  /** Both rename paths must ignore late replies after a newer revision or an account switch. */
+  async function commitRename(owner: string, model: CloudDisplayModel, name: string) {
+    if (!isCurrentOwner(owner))
+      return
+    const renamed = await renameAccountModel(model, name, mirrorOf(owner))
+    if (!isCurrentOwner(owner) || !models.value.some(item => item.id === model.id && item.revision <= renamed.revision))
+      return
+    models.value = models.value.map(item => item.id === model.id ? renamed : item)
+    clearError(model.id)
+    return renamed
+  }
+
+  /** Rename without downloading the file. Reject stale revisions from other windows. */
+  async function renameRemoteModel(owner: string, id: string, name: string, revision: number) {
+    const model = models.value.find(item => item.id === id && item.revision === revision)
+    if (!model)
+      return
+    try {
+      await commitRename(owner, model, name)
+    }
+    catch (error) {
+      if (isCurrentOwner(owner))
+        setError(id, errorMessageFrom(error) ?? 'Rename failed')
+    }
+  }
+
   /** Deletes the model from the account. Other devices drop their copy on their next run. */
   async function deleteModel(id: string) {
-    // Another device can have renamed the model. A stale revision is refused.
+    const owner = ownerId.value
+    if (!owner || !isCurrentOwner(owner))
+      return
     await runner.request()
     const cloud = models.value.find(model => model.id === id)
-    // The account of the request. An account change during the request must not write this deletion into the mirror
-    // of the next account, and the mirror writes only while this account is current.
-    const owner = ownerId.value
-    if (!cloud || !owner)
+    if (!cloud || !isCurrentOwner(owner))
       return
 
-    const mirror = mirrorOf(owner)
-    await deleteCloudDisplayModel(id, cloud.revision)
-    // The server answers a deletion without the model. Its deletion takes the next revision.
-    await mirror?.put([{ ...cloud, revision: cloud.revision + 1, deletedAt: new Date().toISOString() }])
-    await transferQueue.cancel(id)
-    await displayModelsRepo.remove(id)
+    const deleted = await deleteAccountModel(cloud, mirrorOf(owner))
+    if (!isCurrentOwner(owner))
+      return
+    await transferQueue.cancel(deleted.id)
+    if (!isCurrentOwner(owner))
+      return
+    await displayModelsRepo.remove(deleted.id)
+    if (!isCurrentOwner(owner))
+      return
     localRevision.value++
     await modelsDeleted.trigger([id])
     await runner.request()
@@ -589,6 +623,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     synchronize,
     queueUpload,
     cancelUpload,
+    renameRemoteModel,
     deleteModel,
     announceLocalChange,
     attachAccountSync,
@@ -596,7 +631,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   }
 }, {
   synced: {
-    actions: ['synchronize', 'queueUpload', 'cancelUpload', 'deleteModel', 'announceLocalChange'],
+    actions: ['synchronize', 'queueUpload', 'cancelUpload', 'renameRemoteModel', 'deleteModel', 'announceLocalChange'],
     state: true,
   },
 })

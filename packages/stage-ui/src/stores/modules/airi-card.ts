@@ -21,7 +21,7 @@ import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/poli
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
-import { array, looseObject, object, parse, parseJson, pipe, record, safeParse, string, unknown } from 'valibot'
+import { array, looseObject, object, optional, parse, parseJson, pipe, record, safeParse, string, unknown } from 'valibot'
 import { computed, onScopeDispose, ref, shallowReactive, shallowRef, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
@@ -136,8 +136,8 @@ async function sha256Hex(text: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** The members that every card needs before `newAiriCard` can normalize it. */
-const synchronizedCardSchema = looseObject({ name: string(), version: string() })
+/** Older iOS cards and their history can omit the version. Preserve explicit versions and reject malformed values. */
+const synchronizedCardSchema = looseObject({ name: string(), version: optional(string(), '1.0.0') })
 
 const legacyModuleSelectionSchema = object({ provider: string(), model: string() })
 const legacyModuleDefaultsJsonSchema = pipe(string(), parseJson(), object({

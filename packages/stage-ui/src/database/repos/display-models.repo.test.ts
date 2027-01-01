@@ -21,6 +21,20 @@ function model(id: string, name = 'model.zip'): DisplayModelFile {
 }
 
 describe('displayModelsRepo', () => {
+  it('lists existing and newly downloaded mobile IDs without overwriting other files', async () => {
+    const old = { ...model('mobile-old'), cloudOwnerId: 'owner' }
+    const store = await createStore({ 'mobile-old': old, 'mobile-new': { background: true } })
+    const repo = createDisplayModelsRepo(store)
+    await repo.save({ ...model('mobile-new'), cloudOwnerId: 'owner' })
+    await repo.save({ ...old, name: 'renamed' })
+    expect((await repo.list()).map(item => item.id).sort()).toEqual(['mobile-new', 'mobile-old'])
+    expect((await repo.get(old.id))?.name).toBe('renamed')
+    await repo.remove('mobile-new')
+    await repo.remove(old.id)
+    expect(await repo.list()).toEqual([])
+    expect(await store.getItemRaw('mobile-new')).toEqual({ background: true })
+  })
+
   it('keeps the file bytes of a saved model', async () => {
     const repo = createDisplayModelsRepo(await createStore())
 
