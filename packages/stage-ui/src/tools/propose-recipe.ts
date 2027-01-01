@@ -638,7 +638,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const mayRun = () => !blockNow()
         const checkNotes: string[] = []
         const elementProblems: string[] = []
-        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes, elements: elementProblems, mayRun })
+        const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind), { notes: checkNotes, elements: elementProblems, words: commandWordsOf(fields.keywords), mayRun })
         const toolProblems = await problemsOfRecipeTools(module, mayRun)
         // The rules of the elements come with a problem of the elements, so the model can fix a card without guessing. A
         // problem of the script names its event and its error, which the rules do not explain.

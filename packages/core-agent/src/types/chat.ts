@@ -206,8 +206,8 @@ export interface ChatPartCall {
   id: string
   /**
    * The name of a tool with its server, for example `mail::list_unread`, or a helper of the scripts: `ask`, `fetch`,
-   * `writeFile`, and `readFile`. `step` is a step that went to the character, `check` is the question whether new code
-   * of a step worked, and `script` is the script itself, which failed outside its calls.
+   * `writeFile`, and `readFile`. `step` is a step that went to the character, and `script` is the script itself, which
+   * failed outside its calls.
    */
   tool: string
   /** `waiting` waits for the owner or the character. `unknown` was cut off, for example by a quit. */
@@ -354,6 +354,11 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    * recipe again, so another recipe with the code word never takes its place. `invoked` holds only what started.
    */
   commandRecipeId?: string
+  /**
+   * The text that the card of `commandRecipeId` got: what the owner wrote after the code word, without the name that told
+   * the recipe apart. A retry gives the card the same text, also when the names or the code words changed since then.
+   */
+  commandText?: string
   /**
    * The recipes that the owner invoked with this message, in the field that messages stored before `invoked` keep.
    * `invocationsOf` reads both. New messages store `invoked`.

@@ -5,10 +5,12 @@ import type { RecipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import type { CardScript } from '../libs/bubble-cards/script'
 
 import { errorMessageFrom } from '@moeru/std'
+import { commandWordsOf } from '@proj-airi/core-agent'
 
 import { recipeCardKind } from '../libs/bubble-cards'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
+import { startEventOf } from '../libs/bubble-cards/script'
 import { recipeToolNamesOf } from './recipe-tools'
 
 /** The manual of a recipe as the character reads it when it uses the recipe: its steps, and what the host read from its code. */
@@ -74,7 +76,7 @@ async function recipeReferenceOf(recipe: Recipe, cards: readonly RecipeCard[], l
   }
   const start = script.start()
   if (start)
-    lines.push(`- To start the recipe, show its card "${start.card}" with the data ${JSON.stringify(start.data)}, then send it the event \`start\` with the value ${JSON.stringify({ word: `/${recipe.keywords[0] ?? ''}`, text: '' })}, where \`text\` takes what the owner said for the card. A code word of the recipe does this without you.`)
+    lines.push(`- To start the recipe, show its card "${start.card}" with the data ${JSON.stringify(start.data)}, then send it the event \`start\` with the value ${JSON.stringify(startEventOf(commandWordsOf(recipe.keywords)[0] ?? '').value)}, where \`text\` takes what the owner said for the card. A code word of the recipe does this without you.`)
   // A card lists its actions from its state, for example a move only on the turn of the owner. builtIn_cardEvent says
   // which events the character sends.
   lines.push('- A shown part lists the actions that it takes now, which can differ from the actions of a new part.')

@@ -548,8 +548,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return 'stored'
   }
 
-  /** The messages of each session before its provisional cut, until the cut settles. */
-  const provisionalCuts = new Map<string, readonly ChatHistoryItem[]>()
+  /**
+   * The provisional cut of each session, until it settles: the messages before it, and the calls of cards that came while
+   * their message was out.
+   */
+  const provisionalCuts = new Map<string, { messages: readonly ChatHistoryItem[], late: Array<{ messageId: string, partId: string, calls: ChatPartCall[] }> }>()
 
   /**
    * Stores calls of the scripts of a card in its part: a call that the part has takes its new state, and another one goes
@@ -560,9 +563,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
     if (message?.role !== 'assistant' || !message.slices?.some(slice => slice.type === 'part' && slice.id === partId)) {
-      // A cut that can still come back keeps the details, which then say that the call ended (see `card-run-record.vue`).
-      if (provisionalCuts.get(sessionId)?.some(message => message.id === messageId))
+      // The message can still come back, so the calls wait for the end of the cut.
+      const cut = provisionalCuts.get(sessionId)
+      if (cut?.messages.some(message => message.id === messageId)) {
+        cut.late.push({ messageId, partId, calls })
         return
+      }
       // The message or its chat left while the call ran, so nothing shows its details any more.
       if (messages || !sessionMetas.value[sessionId])
         await cardCallsRepo.delete(sessionId, calls.map(call => call.id))
@@ -598,7 +604,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       throw new Error('Cannot replace the history of an unknown session')
     const previous = sessionMessages.value[sessionId] ?? []
     if (options?.provisional)
-      provisionalCuts.set(sessionId, previous)
+      provisionalCuts.set(sessionId, { messages: previous, late: [] })
     recordMessageDeletions(sessionId, previous, next, options?.provisional ? 'provisional' : 'final')
     replaceSessionMessages(sessionId, next, { persist: false })
     await persistSession(sessionId)
@@ -612,10 +618,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function settleProvisionalDeletions(sessionId: string) {
     const cut = provisionalCuts.get(sessionId)
     provisionalCuts.delete(sessionId)
+    // The calls go in before the first wait below, so a state that comes during the wait stays the newest one.
+    const late = Promise.all(cut?.late.map(({ messageId, partId, calls }) => storePartCalls(sessionId, messageId, partId, calls)) ?? [])
     const meta = sessionMetas.value[sessionId]
     const provisional = meta?.provisionalDeletedMessageIds
-    if (!meta || !provisional)
+    if (!meta || !provisional) {
+      await late
       return
+    }
     const kept = new Set((sessionMessages.value[sessionId] ?? []).flatMap(message => message.id ? [message.id] : []))
     const removed = provisional.filter(id => !kept.has(id))
     const next: ChatSessionMeta = { ...meta }
@@ -624,8 +634,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       next.deletedMessageIds = [...new Set([...meta.deletedMessageIds ?? [], ...removed])]
     sessionMetas.value[sessionId] = next
     await persistSessionMeta(sessionId)
+    await late
     if (cut)
-      await releaseRemovedCalls(sessionId, cut, sessionMessages.value[sessionId] ?? cut)
+      await releaseRemovedCalls(sessionId, cut.messages, sessionMessages.value[sessionId] ?? cut.messages)
   }
 
   /** Persists a control event under its turn's session. Retries retain the original event identity. */

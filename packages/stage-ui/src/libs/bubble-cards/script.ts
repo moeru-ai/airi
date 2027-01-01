@@ -22,6 +22,18 @@ export interface CardEvent {
 }
 
 /**
+ * The event of a card that a code word shows. `word` is a code word of the recipe with its slash, or an empty text for a
+ * recipe without one. The chat, the check of a proposal, and the manual of a recipe all take the event from here.
+ *
+ * @example
+ * startEventOf('/draw', 'a cat')
+ * // => { name: 'start', value: { word: '/draw', text: 'a cat' } }
+ */
+export function startEventOf(word: string, text = ''): CardEvent {
+  return { name: 'start', value: { word, text } }
+}
+
+/**
  * What a card script asks the chat to do after an event. One event can return any set of them. See "Every change of a
  * part goes through its card" in `docs/ai/adr/2026-12-15-bubble-cards.md`.
  */

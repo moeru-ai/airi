@@ -17,7 +17,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandOf, commandRecipeOf, commandRecipesOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, leadingNameOf, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, commandOf, commandRecipeOf, commandRecipesOf, commandWordsOf, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, invocationsOf, isBackgroundRecipe, leadingNameOf, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
@@ -41,6 +41,7 @@ import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { recipeCardKind } from '../libs/bubble-cards'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
+import { startEventOf } from '../libs/bubble-cards/script'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
@@ -1807,6 +1808,27 @@ export const useChatStore = defineStore('chat', () => {
   /** For each session, resolves when every send so far is in the queue of the runtime, or left before it. */
   const queueEntries = new Map<string, Promise<unknown>>()
 
+  /** The place of a send among the sends of its session. */
+  interface SendPlace {
+    /** Resolves when each send before this one is in the queue of the runtime, or left before it. */
+    before: Promise<unknown> | undefined
+    /** Lets the sends after this one go on. */
+    enter: () => void
+  }
+
+  /** Takes the next place among the sends of a session. A preparation can wait for the network, so a send takes it first. */
+  function takePlace(sessionId: string): SendPlace {
+    const before = queueEntries.get(sessionId)
+    const entry = Promise.withResolvers<void>()
+    const entries = Promise.all([before, entry.promise])
+    queueEntries.set(sessionId, entries)
+    void entries.then(() => {
+      if (queueEntries.get(sessionId) === entries)
+        queueEntries.delete(sessionId)
+    })
+    return { before, enter: () => entry.resolve() }
+  }
+
   /** Hold queued sends through local persistence, even after the provider stream ends. */
   function trackForegroundSend(
     key: string,
@@ -1816,6 +1838,7 @@ export const useChatStore = defineStore('chat', () => {
     prepare: () => Promise<ChatOrchestratorSendOptions>,
     signal = abort.signal,
     task?: ReturnType<typeof taskContext.capture>,
+    place = takePlace(sessionId),
   ): ReturnType<typeof runtime.submit> {
     const retryWrite = retryHistoryWrites.get(sessionId)
     const release = compactPriority.beginForeground()
@@ -1823,17 +1846,7 @@ export const useChatStore = defineStore('chat', () => {
     signal.addEventListener('abort', release, { once: true })
     if (signal.aborted)
       release()
-    // A preparation can wait for the network, so a later send can be ready first. Each send enters the queue after the
-    // sends before it. The request of a retry does not wait for them, because they wait for its cut.
-    const sendsBefore = queueEntries.get(sessionId)
-    const entry = Promise.withResolvers<void>()
-    const entries = Promise.all([sendsBefore, entry.promise])
-    queueEntries.set(sessionId, entries)
-    void entries.then(() => {
-      if (queueEntries.get(sessionId) === entries)
-        queueEntries.delete(sessionId)
-    })
-    signal.addEventListener('abort', () => entry.resolve(), { once: true })
+    signal.addEventListener('abort', place.enter, { once: true })
     const prepared = (async () => {
       signal.throwIfAborted()
       // Only the retry's own request can use the cut while it is uncommitted.
@@ -1841,15 +1854,17 @@ export const useChatStore = defineStore('chat', () => {
         await waitWithSignal(retryWrite.released, signal)
       // Other sends start preparation here. Without a cut, they still read synchronous preferences on this call.
       const options = await prepare()
-      if (sendsBefore && retryWrite?.key !== key)
-        await waitWithSignal(sendsBefore, signal)
+      // A later send can be ready first, so each one enters the queue after the sends before it. The request of a retry
+      // does not wait for them, because they wait for its cut.
+      if (place.before && retryWrite?.key !== key)
+        await waitWithSignal(place.before, signal)
       return submitWithTaskContext(options, sessionId, task, (scopedOptions) => {
         signal.throwIfAborted()
         signal.removeEventListener('abort', release)
         return runtime.submit(text, scopedOptions, sessionId)
       })
     })()
-    void prepared.catch(() => {}).finally(() => entry.resolve())
+    void prepared.catch(() => {}).finally(place.enter)
     const request = {
       accepted: prepared.then(value => value.accepted),
       done: prepared.then(value => value.done),
@@ -2323,7 +2338,7 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function startSend(payload: ChatSendPayload, extra: HostSendOptions = {}): ReturnType<typeof runtime.submit> {
+  function startSend(payload: ChatSendPayload, extra: HostSendOptions = {}, place?: SendPlace): ReturnType<typeof runtime.submit> {
     const messageId = payload.messageId ?? nanoid()
     // The card that wrote the text reaches the runtime one way, in the options of the send. A press of a card names it in
     // the payload, and a report and a retry name it in the options.
@@ -2352,7 +2367,7 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
       return prepareSend({ ...payload, messageId }, abort.signal, starts, cardSend.invoked ? cardSend : { ...cardSend, invoked: await invocationsFor(invoked), ...(commandRecipeId ? { commandRecipeId } : {}) }, Boolean(task))
-    }, abort.signal, task)
+    }, abort.signal, task, place)
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
       // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
@@ -2391,12 +2406,17 @@ export const useChatStore = defineStore('chat', () => {
    * Starts the card of the recipe with the code word, without a request to the model. The chat stores the message and a
    * reply that holds the card, and the card gets the event `start` with the code word and the text after it, as from a
    * press of the owner. Resolves to the receipt of the message, or to undefined when the recipe exports no `start`, so
-   * the message goes to the character. A cancel before the message is stored rejects.
+   * the message goes to the character. A cancel before the message is stored rejects. `said` is the text that the card of
+   * this message got before, for a retry.
    */
-  async function startCard({ sessionId, messageId, text, recipeId, replyToMessageId }: ChatSubmitPayload, command: NonNullable<ReturnType<typeof commandOf>>) {
+  async function startCard({ sessionId, messageId, text, recipeId, replyToMessageId }: ChatSubmitPayload, command: NonNullable<ReturnType<typeof commandOf>>, place: SendPlace, said?: string) {
     const key = JSON.stringify([sessionId, messageId])
     const abort = new AbortController()
     cardStarts.set(key, { sessionId, abort })
+    // The sends before this one end first. A retry does not wait for them, because they wait for its cut.
+    const sends = retryHistoryWrites.get(sessionId)?.key === key
+      ? []
+      : [place.before, ...[...requests.values()].filter(entry => entry.sessionId === sessionId).map(entry => entry.request.done)]
     try {
       const openingOf = async () => {
         const recipe = commandRecipeOf(recipes.startable, text, recipeId)
@@ -2410,14 +2430,18 @@ export const useChatStore = defineStore('chat', () => {
         return write?.key === key ? undefined : write
       }
       await recipes.ready()
-      let opening = await openingOf()
-      const runner = opening && await cardRuntime.ensureRunner()
-      // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does. The
-      // recipe can change meanwhile, for example in that reply.
-      while (opening && (cutOf() || isBusy())) {
+      if (!await openingOf())
+        return undefined
+      // The message goes to the end of the stored ones, and the write replaces the whole record, so they are here first.
+      if (!await chatSession.loadSession(sessionId))
+        throw new Error('Failed to load the target chat session')
+      const runner = await cardRuntime.ensureRunner()
+      await waitWithSignal(Promise.allSettled(sends), abort.signal)
+      // A reply that runs is stored at its end, so the card waits for it, as the next message of the owner does.
+      while (cutOf() || isBusy())
         await waitWithSignal<unknown>(cutOf()?.released ?? until(isBusy).toBe(false), abort.signal)
-        opening = await openingOf()
-      }
+      // The recipe can change meanwhile, for example in that reply.
+      const opening = await openingOf()
       abort.signal.throwIfAborted()
       if (!opening)
         return undefined
@@ -2425,22 +2449,24 @@ export const useChatStore = defineStore('chat', () => {
       // The name only tells apart the recipes that share the code word, so the card does not get it. The owner can pick a
       // recipe and go on with words that belong to the longer name of another one, so only the name of this one leaves.
       const shared = commandRecipesOf(recipes.startable, text).length > 1
-      const typed = (shared ? leadingNameOf(command.rest, [recipe.name])?.rest : undefined) ?? command.rest
-      const place = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
-      const { status } = await chatSession.commitUserMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, ...(replyToMessageId ? { replyToMessageId } : {}) }, {
-        id: place.messageId,
+      const typed = said ?? ((shared ? leadingNameOf(command.rest, [recipe.name])?.rest : undefined) ?? command.rest).trim()
+      const part = { sessionId, messageId: nanoid(), partId: nanoid(), kind: recipeCardKind(recipe.id, start.card) }
+      const { status } = await chatSession.commitUserMessage(sessionId, { id: messageId, role: 'user', content: text, createdAt: Date.now(), commandRecipeId: recipe.id, commandText: typed, ...(replyToMessageId ? { replyToMessageId } : {}) }, {
+        id: part.messageId,
         role: 'assistant',
         content: '',
-        slices: [{ type: 'part', id: place.partId, kind: place.kind, data: start.data, text: start.text || recipe.name, runner }],
+        slices: [{ type: 'part', id: part.partId, kind: part.kind, data: start.data, text: start.text || recipe.name, runner }],
         tool_results: [],
         createdAt: Date.now(),
       })
       // The chat has this message already, with the card that it opened.
       if (status === 'existing')
         return { sessionId, messageId }
-      void cardRuntime.dispatch(place, { name: 'start', value: { word: `/${command.word}`, text: typed.trim() } }, 'hand')
+      // The card gets the code word as the recipe declares it, because the letter case that the owner types does not count.
+      const word = commandWordsOf(recipe.keywords).find(word => word.toLowerCase() === `/${command.word}`.toLowerCase()) ?? `/${command.word}`
+      void cardRuntime.dispatch(part, startEventOf(word, typed), 'hand')
         .catch(error => console.warn('[chat] A card did not start:', errorMessageFrom(error)))
-      return { sessionId, messageId, replyId: place.messageId }
+      return { sessionId, messageId, replyId: part.messageId }
     }
     finally {
       cardStarts.delete(key)
@@ -2462,6 +2488,7 @@ export const useChatStore = defineStore('chat', () => {
     const messages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
     if (fromReplyId !== undefined && (sendingReplies.has(fromReplyId) || (messages && isReplySuperseded(messages, fromReplyId))))
       throw new Error('The reply already sent a message')
+    let place: SendPlace | undefined
     try {
       if (fromReplyId !== undefined)
         sendingReplies.add(fromReplyId)
@@ -2471,14 +2498,16 @@ export const useChatStore = defineStore('chat', () => {
       // A code word that starts a card asks no model, so it works before the chat model is configured. Another message
       // becomes a request in this same tick, so a cancel right after the send finds it.
       const command = cardCommandOf(payload)
-      const started = command && await startCard(payload, command)
+      // Its place among the sends holds from now on, also when it goes to the character after all.
+      place = command && takePlace(payload.sessionId)
+      const started = command && place && await startCard(payload, command, place)
       if (started)
         return started
       assertChatReady(payload.sessionId)
       const key = JSON.stringify([payload.sessionId, payload.messageId])
       if (payload.audioTranscriptPending && !liveTranscripts.has(key))
         liveTranscripts.set(key, Promise.withResolvers<void>())
-      const request = startSend(payload)
+      const request = startSend(payload, {}, place)
       const failure = request.done.then(() => undefined, error => droppedTurns.has(key) ? error : appendSendError(payload.sessionId, error))
       try {
         return await request.accepted
@@ -2492,6 +2521,7 @@ export const useChatStore = defineStore('chat', () => {
       throw localizeTaskError(error)
     }
     finally {
+      place?.enter()
       if (fromReplyId !== undefined)
         sendingReplies.delete(fromReplyId)
     }
@@ -2582,7 +2612,7 @@ export const useChatStore = defineStore('chat', () => {
       throw new Error('Retry target has no retriable user message')
 
     // A code word opens its card again without a model, as its first send did.
-    const commandRecipeId = sourceMessage?.role === 'user' ? sourceMessage.commandRecipeId : undefined
+    const { commandRecipeId, commandText } = sourceMessage?.role === 'user' ? sourceMessage : {}
     const command = sourceMessage?.notice ? undefined : cardCommandOf({ sessionId, messageId: '', ...retryContent, sentByCard: sourceMessage?.sentByCard })
     if (!command)
       assertChatReady(sessionId)
@@ -2595,6 +2625,7 @@ export const useChatStore = defineStore('chat', () => {
     const release = Promise.withResolvers<void>()
     const abort = new AbortController()
     retryHistoryWrites.set(sessionId, { key: JSON.stringify([sessionId, messageId]), released: release.promise, abort })
+    const place = takePlace(sessionId)
     let request: ReturnType<typeof runtime.submit>
     try {
       // The cut stays provisional until the account takes the new turn. A rollback below restores the old turn, and the
@@ -2607,7 +2638,7 @@ export const useChatStore = defineStore('chat', () => {
       // A retry names the recipe that the message named, also when its code word belongs to more recipes now, and also
       // when it did not start then. So another recipe with the code word never takes its place.
       const source = { sessionId, messageId, ...retryContent, ...(commandRecipeId ? { recipeId: commandRecipeId } : {}), replyToMessageId: sourceMessage?.replyToMessageId }
-      if (command && await startCard(source, command))
+      if (command && await startCard(source, command, place, commandText))
         return { sessionId, messages: chatSession.getSessionMessages(sessionId).slice(retryHistory.length).map(message => structuredClone(toRaw(message))) }
       assertChatReady(sessionId)
       request = startSend({
@@ -2616,7 +2647,7 @@ export const useChatStore = defineStore('chat', () => {
       }, {
         ...(sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {}),
         ...(sourceMessage?.sentByCard ? { sentByCard: { ...sourceMessage.sentByCard } } : {}),
-      })
+      }, place)
       await request.accepted
     }
     catch (error) {
@@ -2633,6 +2664,7 @@ export const useChatStore = defineStore('chat', () => {
       }
       finally {
         // The next sends of the session wait for this release, also when the save above fails.
+        place.enter()
         retryHistoryWrites.delete(sessionId)
         release.resolve()
       }

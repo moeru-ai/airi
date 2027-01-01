@@ -9,7 +9,7 @@ import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
 import { describeCardNode, readCardNode } from './card-node'
 import { readStored } from './card-storage'
-import { actionEvent, wakeTimeOf } from './script'
+import { actionEvent, startEventOf, wakeTimeOf } from './script'
 
 /** Whether an effect gives a new value: a value that it sets, other than the one before. */
 function changes(next: unknown, before: unknown) {
@@ -137,9 +137,9 @@ export async function problemsOfStepCode(code: string): Promise<string[]> {
  * `notes` takes the note that the check left events unchecked, which never keeps a recipe from saving. Without it, the
  * note goes to `advice`. `elements` takes the problems of the elements that a view returns, besides the problems, so the
  * caller can give the rules of the elements with them. `names` holds the names of all cards of the recipe, for a check of
- * some of them.
+ * some of them. `words` holds the code words of the recipe, and the card of `start` runs with each of them.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[], options: { mayRun: () => boolean, advice?: string[], notes?: string[], elements?: string[], stored?: unknown, names?: readonly string[] }): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[], options: { mayRun: () => boolean, advice?: string[], notes?: string[], elements?: string[], stored?: unknown, names?: readonly string[], words?: readonly string[] }): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
@@ -193,7 +193,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         const shown = script.explainView(opening.data, null, card.name)
         if ('problem' in shown)
           problems.push(`Card "${card.name}" with the data of \`start\`: ${shown.problem}`)
-        queue.push({ event: { name: 'start', value: { word: '/start', text: '' } }, state: null, stored: start, data: opening.data, word: true })
+        for (const word of options.words?.length ? options.words : [''])
+          queue.push({ event: startEventOf(word), state: null, stored: start, data: opening.data, word: true })
       }
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
@@ -218,8 +219,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       let unchecked = false
       for (const { event, state: queued, stored: queuedStored, text, action, fromTimer, data = card.data, word } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
-        // An action or a code word can share its name with a button and bring a value of another shape, so each runs alone.
-        const key = `${action ? 'action' : word ? 'word' : fromTimer !== undefined ? 'timer' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
+        // An action or a code word can share its name with a button and bring a value of another shape, so each runs alone,
+        // and so does each code word.
+        const key = `${action ? 'action' : word ? `word ${JSON.stringify(event.value)}` : fromTimer !== undefined ? 'timer' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
         if (seen.has(key))
           continue
         if (!action && checked === MAX_CHECKED_EVENTS) {

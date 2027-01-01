@@ -86,12 +86,8 @@ function briefOf(args: unknown) {
 const rows = computed(() => props.calls.map((call) => {
   const helper = HELPERS[call.tool]
   const detail = details.value.get(call.id)
-  // A card that left the chat and came back, for example after a retry that failed, stored no end of its calls. Only the
-  // device that ran a call has its details, and knows whether its script still runs.
-  const ended = !running.value && detail && (call.state === 'running' || call.state === 'waiting')
   return {
     ...call,
-    ...(ended ? { state: 'stopped' as const } : {}),
     name: helper?.name() ?? call.tool,
     // The server names the group of a tool, and the line of a finished run lists each group once.
     group: helper?.name() ?? call.tool.split('::')[0]!,

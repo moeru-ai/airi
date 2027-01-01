@@ -285,7 +285,7 @@ interface ScriptHelpers {
 - Each script runs in a QuickJS of its own, in a web worker, with no limit of time or memory. A stop ends the worker.
 - At the end of a script, `on` gets the event `name:done` with the value or `{}`, `{ error }`, or `{ refused: true, reason }`. A quit of the app and a new version of the code end a script with the reason `replaced`.
 - `view` and `on` get the scripts that run now as their last argument. A flag in the state is wrong after a quit.
-- The check of a proposal runs no script. It runs `on` with an error and a stop of each script. It also runs the event `start` with the data that a code word shows.
+- The check of a proposal runs no script. It runs `on` with an error and a stop of each script. It also runs the event `start` with the data that a code word shows, once for each code word of the recipe.
 - The module goes to other people with the recipe, and it works the same for them. Commands, programs, paths, and the names of MCP tools differ between computers, so they stay out of it.
 - `local` runs a step of this computer. Its code lives in a table of this device, and no recipe file or signature holds it. Another device of the account has no code for the step, because the table does not sync. The chat in which the character wrote the code syncs as every chat does, with the commands in it.
 - The host can ask the owner for each command. So work that goes on is one step, which starts once. It keeps its latest state in a file of the recipe, and `files.follow` gives the script the latest text of that file, about once a second. It is no stream of events, because texts between two looks do not come. The card shows this state and no count of its own, because a step can wait for the owner and can start slowly.
