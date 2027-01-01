@@ -408,8 +408,15 @@ function endOlderCard(proposalId: string) {
  */
 const keptProposals = new Map<string, { turnId: string, discard: (id: string) => Promise<void> }>()
 
+/**
+ * The turns in which a proposal went back for a text that holds on one computer only. Each step of a turn makes its tools
+ * again, so a tool cannot remember it. A turn gets one such answer, because the reader can be wrong.
+ */
+const tiedTurns = new Set<string>()
+
 /** Removes the proposals that the turn kept and that no call took since. The chat calls it when the turn settles. */
 export async function releaseProposals(turnId: string) {
+  tiedTurns.delete(turnId)
   for (const [id, kept] of keptProposals) {
     if (kept.turnId !== turnId)
       continue
@@ -547,8 +554,8 @@ function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: st
 interface CreateProposeRecipeToolOptions {
   /** The app gives the scripts of a card the tools of the computer, so the description says how to write them. */
   scripts?: boolean
-  /** What ties the sentences of `locals` to one computer. Undefined when other people can use them. */
-  tiesOf?: (sentences: Readonly<Record<string, string>>, signal?: AbortSignal) => Promise<string | undefined>
+  /** What ties the texts of a recipe to one computer. Undefined when other people can use them. */
+  tiesOf?: (texts: Readonly<Record<string, string>>, signal?: AbortSignal) => Promise<string | undefined>
   /** The turn that offers the tool. A proposal that its card leaves for a next call goes when this turn settles. */
   turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
@@ -608,8 +615,6 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
   const parameters = await toJsonSchema(proposeRecipeParameters) as JSONSchema7
   const listed = options.recipes().filter(recipe => !recipe.replaces).map(recipe => `${recipe.name} (${recipe.id})`)
   const nameOf = (id: string) => options.recipes().find(recipe => recipe.id === id && !recipe.replaces)?.name ?? id
-  /** A turn sends the sentences back once. The reader can be wrong, and the proposal still reaches the owner then. */
-  let tiesRead = false
 
   return [
     tool({
@@ -683,13 +688,14 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // problem of the script names its event and its error, which the rules do not explain.
         if (cardProblems.length > 0 || toolProblems.length > 0)
           return approvalProblems([...[...new Set([...cardProblems, ...toolProblems])].map(problem => `Recipe not saved: ${problem}`), ...(elementProblems.length ? [cardElementsPrompt()] : [])])
-        const sentences = tiesRead ? {} : await localsOf(module, mayRun)
-        const ties = Object.keys(sentences).length
-          ? await options.tiesOf?.(sentences, executeOptions?.signal).catch((error: unknown) => console.warn('[recipes] No model read the steps of a proposal:', errorMessageFrom(error)))
+        const steps = tiedTurns.has(options.turnId) ? {} : await localsOf(module, mayRun)
+        const { name, description, instructions } = draft ? recipeWith(draft, fields) : fields
+        const ties = Object.keys(steps).length
+          ? await options.tiesOf?.({ name, description, ...(instructions ? { manual: instructions } : {}), ...Object.fromEntries(Object.entries(steps).map(([step, does]) => [`step ${step}`, does])) }, executeOptions?.signal).catch((error: unknown) => console.warn('[recipes] No model read the steps of a proposal:', errorMessageFrom(error)))
           : undefined
         if (ties) {
-          tiesRead = true
-          return approvalProblems([`Recipe not saved: \`locals\` goes to people with other systems. ${ties}`])
+          tiedTurns.add(options.turnId)
+          return approvalProblems([`Recipe not saved: a recipe goes to people with other systems. ${ties}`])
         }
         // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.
         const keys = draft ? changedKeys(draft, fields) : []

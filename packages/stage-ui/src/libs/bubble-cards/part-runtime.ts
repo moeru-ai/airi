@@ -126,7 +126,6 @@ interface CommittedEvent {
   text: string
   /** Whether the event changed what the host keeps of the card: its state, its text, its storage, its timers, or its end. */
   changed: boolean
-  /** The names of the scripts that stop now. */
   stops: string[]
   report: string | undefined
   listed: ReturnType<CardScript['explainActions']> | undefined

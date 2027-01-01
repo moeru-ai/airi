@@ -60,7 +60,6 @@ export interface CardStepRequest {
   id: string
   sessionId: string
   recipeId: string
-  /** The name of the recipe. */
   recipe: string
   /** The name of the script that waits. */
   script: string
@@ -146,7 +145,6 @@ interface ScriptContext {
   signal: AbortSignal
   /** What each step of this computer does, by name. */
   locals: Record<string, unknown>
-  /** The code of the script. */
   source: string
   /** The last call of the script failed, so the record already shows where the script stopped. */
   callFailed?: boolean

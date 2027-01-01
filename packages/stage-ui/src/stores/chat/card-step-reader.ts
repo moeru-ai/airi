@@ -61,16 +61,16 @@ export function useCardStepReader() {
   }
 
   /**
-   * What ties the sentences of a recipe to one computer, in one sentence for each. Undefined when other people can use them.
-   * `sentences` holds what each step does, by its name. The character of another person writes the code from them.
+   * What ties the texts of a recipe to one computer, with the words that replace it. Undefined when other people can use
+   * them. `texts` holds what goes to them, by the name of each text: the manual, for example, and what each step does.
    */
-  async function tiesOf(sentences: Readonly<Record<string, string>>, sessionId: string, signal?: AbortSignal) {
+  async function tiesOf(texts: Readonly<Record<string, string>>, sessionId: string, signal?: AbortSignal) {
     const reply = await read({ sessionId }, [
-      'A recipe goes to other people. Each of them has another computer, with another operating system, other programs, other folders, and other accounts. For each step, a helper on that computer reads only the sentence below and writes the code that does the step there.',
-      'Ask for each sentence: can a helper on another operating system do what it says? When it can, the sentence has no tie. A tie is a word that only one system or one person has: the name of an operating system or of a part of it, a command, a program that another one can replace, a full path, or an account.',
-      'These are no ties: a common folder such as downloads or pictures, a name that the recipe gives to its own files and folders, a file format, a device that the work is about, the name of a step or of an input field, and a service or an app that the work itself is about.',
-      'Answer with one line for each sentence that has ties: the step, all of its ties, and the sentence as it reads without any of them, so that it says what happens and leaves open with what. When no sentence has a tie, answer only with OK.',
-    ].join('\n'), Object.entries(sentences).map(([name, sentence]) => `${name}: ${sentence}`).join('\n'), signal)
+      'A recipe goes to other people. Each of them has another computer, with another operating system, other programs, other folders, and other accounts. Below are its name, its description, its manual, and a sentence for each step. A helper on that computer reads the sentence of a step and writes the code that does it there.',
+      'Ask for each text: does it hold on another operating system? When it does, it has no tie. A tie is a word that only one system or one person has: the name of an operating system or of a part of it, a command of a terminal, a program that another one can replace, a full path, or an account.',
+      'These are no ties: a code word with a slash, for example `/morning`, which starts the recipe on every computer, a common folder such as downloads or pictures, a name that the recipe gives to its own files and folders, a file format, a device that the work is about, the name of a step or of an input field, and a service or an app that the work itself is about.',
+      'Answer with one line for each text that has ties: which text, all of its ties, and how the part around them reads without any of them, so that it says what happens and leaves open with what. When no text has a tie, answer only with OK.',
+    ].join('\n'), Object.entries(texts).map(([name, text]) => `${name}: ${text}`).join('\n'), signal)
     return isFine(reply) ? undefined : reply
   }
 

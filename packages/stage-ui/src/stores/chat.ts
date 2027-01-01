@@ -980,7 +980,7 @@ export const useChatStore = defineStore('chat', () => {
         ? await createProposeRecipeTool({
             turnId,
             scripts: isStageTamagotchi(),
-            tiesOf: (sentences, signal) => cardStepReader.tiesOf(sentences, sessionId, signal),
+            tiesOf: (texts, signal) => cardStepReader.tiesOf(texts, sessionId, signal),
             recipes: () => recipes.recipes,
             blockOf: recipe => recipes.blocked.get(recipe.id),
             blockOfVersion: recipes.blockOfVersion,
